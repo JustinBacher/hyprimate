@@ -56,6 +56,13 @@ show all four interrupted turns retreating to phase zero, with exact
 returned images. This is a functional software-rendering witness, not a
 timing comparison.
 
+The [replay of the complete guest recordings](/var/tmp/hyprimate-hypr-vkms-vm-fokpaz92/evidence/rotation-popup/verified-frozen-replay.json)
+also verifies the installed and explicit live-layer routes in all four
+fills. Its matched Still comparison selects the center frame by the
+non-HUD scene, not by HUD similarity. Unequal recording cadence makes the
+other live frame alignments inconclusive; the separate phase-locked GLES
+tests supply the raster comparison.
+
 The user waived the timing gate for this cutover, not functional or capture
 requirements. The earlier Mesa llvmpipe guest exceeded the 3% cadence margin
 for Still, Morph and Background; Wallpaper remained inconclusive. A fresh

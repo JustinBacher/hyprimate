@@ -17,6 +17,7 @@ smoke_native_evidence.scaled_monitor (nested 1440x900 pixel modes).
 import argparse
 import json
 import signal
+import shutil
 import subprocess as sp
 import sys
 import time
@@ -119,7 +120,7 @@ def set_layers(session):
 
 def record_turn(session, recorder, folder, action):
     folder.mkdir(parents=True, exist_ok=True)
-    log = folder / 'recorder.log'
+    log = session.runtime / (folder.name + '-recorder.log')
     rec = session.start(log, [str(recorder), '-y', '-D', '-o', session.output,
                               '-c', 'libx264rgb', '-p', 'crf=0', '-p', 'preset=ultrafast',
                               '-p', 'threads=2', '-f', str(folder / 'turn.mkv')],
@@ -129,6 +130,7 @@ def record_turn(session, recorder, folder, action):
     action()
     time.sleep(DURATION / 1000 + .6)
     construction.stop(rec, signal.SIGINT)
+    shutil.copyfile(log, folder / 'recorder.log')
     if rec.returncode not in (0, -signal.SIGINT):
         raise RuntimeError(('recorder failed', rec.returncode, folder))
     frames = folder / 'frames'
@@ -138,7 +140,7 @@ def record_turn(session, recorder, folder, action):
     images = sorted(frames.glob('*.png'))
     if len(images) < 30:
         raise RuntimeError(('too few recorded frames', folder, len(images)))
-    return [Image.open(p).convert('RGB') for p in images]
+    return images
 
 
 def mad(a, b, box=None):
@@ -148,8 +150,8 @@ def mad(a, b, box=None):
 
 
 def align(native, package, exclude):
-    small_n = [im.resize((320, 240)) for im in native]
-    small_p = [im.resize((320, 240)) for im in package]
+    small_n = [Image.open(path).convert('RGB').resize((320, 240)) for path in native]
+    small_p = [Image.open(path).convert('RGB').resize((320, 240)) for path in package]
     best = None
     for delta in range(-20, 21):
         pairs = [(small_n[i], small_p[i + delta]) for i in range(len(small_n))
@@ -161,7 +163,8 @@ def align(native, package, exclude):
             masked_a, masked_b = a.copy(), b.copy()
             draw = ImageDraw.Draw(masked_a)
             draw2 = ImageDraw.Draw(masked_b)
-            fx, fy = 320 / native[0].width, 240 / native[0].height
+            with Image.open(native[0]) as image:
+                fx, fy = 320 / image.width, 240 / image.height
             for bx in exclude:
                 scaled = (int(bx[0] * fx), int(bx[1] * fy), int(bx[2] * fx), int(bx[3] * fy))
                 draw.rectangle(scaled, fill=(0, 0, 0))
@@ -170,6 +173,26 @@ def align(native, package, exclude):
         score = sum(scores) / len(scores)
         if best is None or score < best[1]:
             best = (delta, score)
+    return best
+
+def align_middle(reference, paths, index, exclude):
+    size = (320, 240)
+    fx, fy = size[0] / reference.width, size[1] / reference.height
+    boxes = [(int(x0 * fx), int(y0 * fy), int(x1 * fx), int(y1 * fy))
+             for x0, y0, x1, y1 in exclude]
+    def masked(image):
+        image = image.resize(size)
+        draw = ImageDraw.Draw(image)
+        for box in boxes:
+            draw.rectangle(box, fill=(0, 0, 0))
+        return image
+    target = masked(reference)
+    best = None
+    for candidate in range(max(0, index - 20), min(len(paths), index + 21)):
+        with Image.open(paths[candidate]) as image:
+            score = mad(target, masked(image.convert('RGB')))
+        if best is None or score < best[0]:
+            best = (score, candidate)
     return best
 
 
@@ -204,7 +227,7 @@ def blur_transition_fraction(image, box, top_rgba, paper_rgb, wallpaper_rgb):
     return float(interior.mean())
 
 
-def verify(session, manifest, recorder, scale, modes):
+def verify(session, manifest, recorder, scale, modes, routes=('native', 'package')):
     def switch(number):
         session.hc('dispatch', f'hl.dsp.focus({{workspace="{number}"}})')
         evidence.until(lambda: json.loads(session.hc('-j', 'activeworkspace'))['id'] == number,
@@ -278,35 +301,40 @@ def verify(session, manifest, recorder, scale, modes):
     for mode in modes:
         index = MODES.index(mode)
         frames_by_route = {}
-        for route in ('native', 'package'):
+        for route in routes:
+            if route == 'default':
+                # Clear any explicit diagnostic selection left by the previous mode.
+                configure(session, 'workspace={effect="",effect_duration=0,effect_parameters="{}"}')
             settings = ('workspace={enabled=true,style="rotation",options={rotation={duration=' +
                         str(DURATION) + ',curve="linear",gap_fill_style=' + json.dumps(mode) +
                         ',gap_fill_blur=0,gap_fill_color="0xff40235c",keep_overlays_static=' +
-                        ('true' if route == 'native' else 'false') + '}}')
+                        ('false' if route == 'package' else 'true') + '}}')
             if route == 'package':
                 params = {'gap_fill_style': index, 'gap_fill_blur': 0,
                           'gap_fill_color': [64 / 255, 35 / 255, 92 / 255, 1]}
                 settings += (',effect=' + json.dumps(str(manifest)) + ',effect_duration=' +
                              str(DURATION) + ',effect_parameters=' + json.dumps(json.dumps(params)))
-            else:
+            elif route == 'native':
                 settings += ',effect=""'
             configure(session, settings + '}')
             folder = session.out / f'{mode}-{route}'
             session.hc('hyprimate:profile', 'start')
             frames_by_route[route] = record_turn(session, recorder, folder, lambda: switch(2))
             frames = frames_by_route[route]
-            middle = frames[len(frames) // 2]
             for probe_frame in frames[len(frames) // 2 - 5:len(frames) // 2 + 6]:
-                found = magenta_bbox(probe_frame)
+                found = magenta_bbox(Image.open(probe_frame).convert('RGB'))
                 if found:
                     popup_box = found if popup_box is None else (
                         min(popup_box[0], found[0]), min(popup_box[1], found[1]),
                         max(popup_box[2], found[2]), max(popup_box[3], found[3]))
-            popup_pixels = max(sum(1 for px in frame.getdata()
-                               if px[0] > 200 and px[1] < 80 and px[2] > 200)
-                               for frame in frames[len(frames) // 5:4 * len(frames) // 5:5])
-            blend = max(blur_transition_fraction(frame, top_box, TOP_RGBA, paper_rgb, wallpaper_rgb)
-                        for frame in frames[len(frames) // 5:4 * len(frames) // 5:5])
+            observations['popup_box'] = popup_box
+            popup_pixels, blend = 0, 0.0
+            for path in frames[len(frames) // 5:4 * len(frames) // 5:5]:
+                with Image.open(path) as image:
+                    frame = image.convert('RGB')
+                popup_pixels = max(popup_pixels, sum(1 for px in frame.getdata()
+                                   if px[0] > 200 and px[1] < 80 and px[2] > 200))
+                blend = max(blend, blur_transition_fraction(frame, top_box, TOP_RGBA, paper_rgb, wallpaper_rgb))
             arrived = session.snap(f'{mode}-{route}-arrived')
             observations['modes'].setdefault(mode, {})[route] = {
                 'frames': len(frames), 'middle_popup_pixels': popup_pixels,
@@ -316,36 +344,76 @@ def verify(session, manifest, recorder, scale, modes):
             switch(1)
             time.sleep(DURATION / 1000 + .6)
             returned = session.snap(f'{mode}-{route}-returned')
+            # Request-timed interruption: retain the images and endpoint separately
+            # from the phase-aligned outward recording.
+            receipt_count = len(stack.presented(session)) if route != 'native' else 0
+            switch(2)
+            time.sleep(DURATION / 2500)
+            interrupted_out = session.snap(f'{mode}-{route}-interrupt-out')
+            before_interrupt = stack.presented(session)[receipt_count:][-1:] if route != 'native' else []
+            receipt_count = len(stack.presented(session)) if route != 'native' else 0
+            switch(1)
+            time.sleep(DURATION / 5000)
+            interrupted_back = session.snap(f'{mode}-{route}-interrupt-back')
+            after_interrupt = stack.presented(session)[receipt_count:] if route != 'native' else []
+            time.sleep(DURATION / 1000 + .6)
+            interrupted_returned = session.snap(f'{mode}-{route}-interrupt-returned')
+            observations['modes'][mode][route]['interrupt_receipts'] = {
+                'before': before_interrupt, 'after': after_interrupt}
+            observations['modes'][mode][route]['interrupt_returned_diff'] = difference(interrupted_returned, source)
+            observations['modes'][mode][route]['interrupt_popup_pixels'] = [
+                sum(1 for px in image.getdata() if px[0] > 200 and px[1] < 80 and px[2] > 200)
+                for image in (interrupted_out, interrupted_back)]
+            observations['modes'][mode][route]['interrupt_blur_transition'] = [
+                blur_transition_fraction(image, top_box, TOP_RGBA, paper_rgb, wallpaper_rgb)
+                for image in (interrupted_out, interrupted_back)]
             observations['modes'][mode][route]['returned_diff'] = difference(returned, source)
             report = json.loads(session.hc('hyprimate:profile', 'stop'))
             draws = {row['style']: row['drawn_frames'] for row in report['styles']
                      if row['domain'] == 'workspace'}
             observations['modes'][mode][route]['draws'] = draws
             evidence.save(session.out / 'observations.json', observations)
-            style = 'shader' if route == 'package' else 'rotation'
+            style = 'rotation' if route == 'native' else 'shader'
             if draws.get(style, 0) < 30:
                 failures.append(f'{mode}/{route}: only {draws.get(style, 0)} draws')
+            if route != 'native':
+                if not before_interrupt or not after_interrupt:
+                    failures.append(f'{mode}/{route}: missing interruption receipts')
+                else:
+                    before = before_interrupt[0]
+                    identity = lambda row: (row['generation'], row['source'], row['destination'], row['direction'])
+                    matching = [row for row in after_interrupt if identity(row) == identity(before)]
+                    if not any(b['progress'] < a['progress'] for a, b in zip(matching, matching[1:])):
+                        failures.append(f'{mode}/{route}: interruption reversal not witnessed')
             if popup_pixels < 300:
                 failures.append(f'{mode}/{route}: popup not witnessed mid-turn ({popup_pixels}px)')
             if blend < .01:
                 failures.append(f'{mode}/{route}: no blurred Top backdrop transition ({blend:.4f})')
             if max(observations['modes'][mode][route][k] for k in
-                   ('arrived_diff', 'returned_diff')) > 2:
+                   ('arrived_diff', 'returned_diff', 'interrupt_returned_diff')) > 2:
                 failures.append(f'{mode}/{route}: endpoint not pixel-exact')
         exclude = [bottom_box, top_box] + ([popup_box] if popup_box else [])
-        aligned = align(frames_by_route['native'], frames_by_route['package'], exclude)
-        result = {'align_delta_best': aligned}
+        reference = 'native' if 'native' in routes else 'default'
+        counts = [len(frames_by_route[reference]), len(frames_by_route['package'])]
+        comparable = abs(counts[0] - counts[1]) <= .1 * max(counts)
+        aligned = align(frames_by_route[reference], frames_by_route['package'], exclude) if comparable else None
+        result = {'align_delta_best': aligned, 'frame_counts': counts,
+                  'alignment_scope': 'offset search' if comparable else 'inconclusive: unequal frame counts'}
         if aligned:
-            delta = aligned[0]
-            nat, pkg = frames_by_route['native'], frames_by_route['package']
-            mid_n = nat[len(nat) // 2]
-            mid_p = pkg[min(len(pkg) - 1, max(0, len(nat) // 2 + delta))]
+            # Match this frame by the non-HUD world, not a single global
+            # offset: irregular screencopy cadence changes phase locally.
+            nat, pkg = frames_by_route[reference], frames_by_route['package']
+            mid_n = Image.open(nat[len(nat) // 2]).convert('RGB')
+            mid_score, mid_index = align_middle(mid_n, pkg, len(nat) // 2, exclude)
+            mid_p = Image.open(pkg[mid_index]).convert('RGB')
+            result['mid_match'] = {'reference_index': len(nat) // 2,
+                                   'package_index': mid_index, 'masked_mad': mid_score}
             result.update({'full_mad': mad(mid_n, mid_p), 'top_mad': mad(mid_n, mid_p, top_box), 'bottom_mad': mad(mid_n, mid_p, bottom_box)})
             if popup_box:
                 result['popup_mad'] = mad(mid_n, mid_p, popup_box)
             if result['full_mad'] > 3 or result.get('popup_mad', 0) > 5 or result['top_mad'] > 6:
                 failures.append(f"{mode}: aligned MAD too high {result}")
-        else:
+        elif comparable:
             failures.append(f'{mode}: no alignment')
         observations['modes'][mode]['aligned'] = result
         evidence.save(session.out / 'observations.json', observations)

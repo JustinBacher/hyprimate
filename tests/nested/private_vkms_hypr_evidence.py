@@ -115,6 +115,12 @@ def main():
                       help='run Lava scale/reload/gesture/boundary/concurrency checks in the guest')
     mode.add_argument('--rotation-pairs', action='store_true',
                       help='run Rotation per-style paired timing (all four gap fills) in the guest')
+    mode.add_argument('--rotation-popup', action='store_true',
+                      help='run Rotation live HUD popup and blur visual evidence in the private guest')
+    parser.add_argument('--rotation-bundled-root', type=Path,
+                        help='compile-time bundled shader root for installed-default Rotation popup evidence')
+    parser.add_argument('--rotation-modes', default='morph,background,wallpaper,still',
+                        help='comma-separated popup gap fills')
     parser.add_argument('--cube-variant', choices=('solid', 'inside_out'), default='solid',
                         help='Cube variant for --cube-pairs/--cube-preflight (default: solid)')
     mode.add_argument('--swarm', action='store_true', help='run the private Swarm capture workload')
@@ -199,6 +205,15 @@ def main():
     parser.add_argument('--bubble-package', type=Path, help='built Bubble package effect.json')
     parser.add_argument('--bubble-bundled-root', type=Path, help='absolute bundled shader root compiled into plugin, beneath /var/tmp')
     args = parser.parse_args()
+    rotation_modes = args.rotation_modes.split(',')
+    if not rotation_modes or not set(rotation_modes) <= {'morph', 'background', 'wallpaper', 'still'}:
+        parser.error('--rotation-modes must name Rotation gap fills')
+    if args.rotation_bundled_root:
+        root = args.rotation_bundled_root
+        if not args.rotation_popup or not root.is_absolute() or root.parts[:3] != ('/', 'var', 'tmp') or '..' in root.parts or len(root.parts) < 5:
+            parser.error('--rotation-bundled-root requires --rotation-popup and an absolute path beneath /var/tmp')
+        if not (root / 'rotation/effect.json').is_file():
+            parser.error('--rotation-bundled-root must contain rotation/effect.json')
     if args.liquid_visual_only and not args.liquid_bench:
         parser.error('--liquid-visual-only requires --liquid-bench')
     if args.liquid_bench:
@@ -266,7 +281,7 @@ def main():
     smoke_guest = args.smoke_evidence or args.four_window_smoke or args.workspace_smoke or smoke_pairs
     guest_evidence = bool(args.cloth or args.retained_close or args.liquid_bench or args.paper or
                           args.swarm_acceptance or smoke_guest or args.bubble or args.bubble_wake or args.bubble_stock or
-                          args.worker_proof or args.cube_coverage or args.lava_cutover or args.rotation_pairs)
+                          args.worker_proof or args.cube_coverage or args.lava_cutover or args.rotation_pairs or args.rotation_popup)
     try:
         resume_source = validate_smoke_resume(args)
     except ValueError as exc:
@@ -401,6 +416,17 @@ def main():
         shutil.copytree(ROOT / 'examples/shaders/rotation', stage / 'artifacts/rotation')
         (stage / 'rotation-pairs').write_text('8\n')
         copy(HERE / 'private_vkms_rotation_guest.py', '/private_vkms_rotation_guest.py')
+    if args.rotation_popup:
+        rotation = (args.rotation_bundled_root / 'rotation' if args.rotation_bundled_root
+                    else ROOT / 'examples/shaders/rotation')
+        shutil.copytree(rotation, stage / 'artifacts/rotation')
+        if args.rotation_bundled_root:
+            (stage / 'rotation-bundled-root').write_text(str(args.rotation_bundled_root) + '\n')
+        (stage / 'rotation-pairs').write_text('visual\n')  # Mount writable evidence and fonts.
+        (stage / 'rotation-modes').write_text(args.rotation_modes + '\n')
+        copy(HERE / 'private_vkms_rotation_popup_guest.py', '/private_vkms_rotation_popup_guest.py')
+        executable(ROOT / '.project-manager/tools/usr/bin/wf-recorder', '/usr/bin/wf-recorder')
+        executable('/usr/bin/ffmpeg')
     if swarm:
         package = args.swarm_package.resolve(strict=True)
         shutil.copytree(package.parent, stage / 'artifacts/swarm')
@@ -497,6 +523,7 @@ def main():
         pending = (['cloth_transition_evidence', 'private_vkms_liquid_guest', 'paper_scene', 'burn_evidence'] if args.cloth else
                    ['retained_close_recenter_witness', 'paper_scene', 'burn_evidence'] if args.retained_close else
                    ['lava_cutover_evidence', 'paper_scene', 'burn_evidence'] if args.lava_cutover else
+                   ['rotation_popup_blur_evidence', 'paper_scene', 'burn_evidence'] if args.rotation_popup else
                    ['workspace_package_bench', 'paper_scene', 'burn_evidence'] if args.rotation_pairs else
                    ['window_package_bench', 'paper_scene', 'burn_evidence'] if args.liquid_bench else
                    ['paper_close_package_evidence', 'paper_scene', 'burn_evidence'] if args.paper else
@@ -581,6 +608,7 @@ def main():
         guest_script = ('private_vkms_cloth_guest.py' if args.cloth else
                         'private_vkms_retained_close_guest.py' if args.retained_close else
                         'private_vkms_lava_guest.py' if args.lava_cutover else
+                        'private_vkms_rotation_popup_guest.py' if args.rotation_popup else
                         'private_vkms_rotation_guest.py' if args.rotation_pairs else
                         'private_vkms_cube_guest.py' if args.cube_coverage else
                         'private_vkms_liquid_guest.py' if args.liquid_bench else
@@ -627,9 +655,9 @@ def main():
         def sha256(path):
             with path.open('rb') as stream:
                 return hashlib.file_digest(stream, 'sha256').hexdigest()
-        kind = 'cloth' if args.cloth else 'retained-close' if args.retained_close else 'rotation' if args.rotation_pairs else 'lava' if args.lava_cutover else 'cube' if args.cube_coverage else 'liquid' if args.liquid_bench else 'paper' if args.paper else 'worker' if args.worker_proof else 'bubble' if args.bubble or args.bubble_wake or args.bubble_stock else 'swarm' if swarm or args.swarm_acceptance else 'smoke'
+        kind = 'cloth' if args.cloth else 'retained-close' if args.retained_close else 'rotation' if args.rotation_pairs or args.rotation_popup else 'lava' if args.lava_cutover else 'cube' if args.cube_coverage else 'liquid' if args.liquid_bench else 'paper' if args.paper else 'worker' if args.worker_proof else 'bubble' if args.bubble or args.bubble_wake or args.bubble_stock else 'swarm' if swarm or args.swarm_acceptance else 'smoke'
         guest_name = ('bubble_stock' if args.bubble_stock else 'retained_close' if args.retained_close else 'swarm_acceptance' if args.swarm_acceptance
-                      else 'bubble_wake' if args.bubble_wake else kind)
+                      else 'bubble_wake' if args.bubble_wake else 'rotation_popup' if args.rotation_popup else kind)
         sources = [stage / 'artifacts/hyprimate.so', stage / f'private_vkms_{guest_name}_guest.py',
                    stage / 'smoke.sh', *sorted((stage / f'artifacts/{kind}').rglob('*')),
                    *sorted((stage / 'project/tests/nested').glob('*.py'))]
@@ -763,6 +791,11 @@ def main():
                     sheet.paste(image.convert('RGB'), (x, y))
                 draw.text((x + 2, y + height + 2), path.stem, fill='black')
             sheet.save(folder / 'contact-sheet.png')
+    if args.rotation_popup:
+        if proc.returncode or 'HYPR_ROTATION_POPUP_COMPLETE' not in text or 'HYPR_GUEST_EXIT 0' not in text:
+            raise RuntimeError(f'Rotation popup workload failed; evidence: {evidence_output}; serial log: {log}')
+        print('Private Rotation popup evidence:', evidence_output / 'rotation-popup')
+        return
     if args.rotation_pairs:
         if proc.returncode or 'HYPR_ROTATION_COMPLETE' not in text or 'HYPR_GUEST_EXIT 0' not in text:
             raise RuntimeError(f'Rotation guest pairs failed; evidence: {evidence_output}; serial log: {log}')
