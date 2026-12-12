@@ -1052,19 +1052,28 @@ std::expected<Package,std::string> load_package(const std::string &path) {
         return package;
     } catch(const std::exception &error) {return std::unexpected("package "+path+": "+error.what());}
 }
-std::expected<ParameterValues,std::string> parameter_values_with_explicit_keys(const Package &package,std::string_view overrides) {
+namespace {
+std::expected<Values,std::string> parse_parameter_values(const Package &package,std::string_view overrides,
+    std::vector<std::string> *explicit_keys) {
     try {
         const auto json=parse(overrides);require(json.is_object(),"parameter overrides must be an object");
-        ParameterValues result;result.values.reserve(package.parameters.size());
-        for(const auto &[key,unused]:json.items()) {(void)unused;require(std::any_of(package.parameters.begin(),package.parameters.end(),[&](const Parameter &p){return p.name==key;}),"unknown parameter: "+key);result.explicit_keys.push_back(key);}
-        for(const auto &p:package.parameters) {auto v=json.contains(p.name)?value(json.at(p.name),p.initial.type):p.initial;range(p,v);result.values.push_back(v);}
-        return result;
+        Values values;values.reserve(package.parameters.size());
+        if(explicit_keys)explicit_keys->reserve(json.size());
+        for(const auto &[key,unused]:json.items()) {(void)unused;require(std::any_of(package.parameters.begin(),package.parameters.end(),[&](const Parameter &p){return p.name==key;}),"unknown parameter: "+key);if(explicit_keys)explicit_keys->push_back(key);}
+        for(const auto &p:package.parameters) {auto v=json.contains(p.name)?value(json.at(p.name),p.initial.type):p.initial;range(p,v);values.push_back(v);}
+        return values;
     }catch(const std::exception &error){return std::unexpected(error.what());}
 }
+} // namespace
+std::expected<ParameterValues,std::string> parameter_values_with_explicit_keys(const Package &package,std::string_view overrides) {
+    ParameterValues result;
+    auto values=parse_parameter_values(package,overrides,&result.explicit_keys);
+    if(!values) return std::unexpected(values.error());
+    result.values=std::move(*values);
+    return result;
+}
 std::expected<Values,std::string> parameter_values(const Package &package,std::string_view overrides) {
-    auto result=parameter_values_with_explicit_keys(package,overrides);
-    if(!result) return std::unexpected(result.error());
-    return std::move(result->values);
+    return parse_parameter_values(package,overrides,nullptr);
 }
 compute::KernelDesc kernel_descriptor(const Package &package, const Pass &pass) {
     compute::KernelDesc descriptor;
