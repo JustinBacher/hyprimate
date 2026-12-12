@@ -13,14 +13,6 @@ add_custom_command(
     VERBATIM
 )
 add_custom_target(generate-smoke-shaders DEPENDS ${CONFIG_GENERATED_DIR}/smoke_shaders_generated.hpp)
-
-target_sources(hyprimate PRIVATE
-    src/window/smoke/SmokeLiveStyle.cpp
-    src/window/smoke/SmokeRenderer.cpp
-    src/window/smoke/SmokeMaterial.cpp
-)
-
-add_dependencies(hyprimate generate-smoke-shaders)
 if(TARGET clang-tidy-check)
     add_dependencies(clang-tidy-check generate-smoke-shaders)
 endif()
@@ -36,7 +28,7 @@ if(BUILD_TESTING)
         src/window/smoke/SmokeMaterial.cpp)
     add_dependencies(smoke-material-tests generate-smoke-shaders)
     target_include_directories(smoke-material-tests PRIVATE ${CONFIG_GENERATED_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/tests)
-    target_link_libraries(smoke-material-tests PRIVATE hyprimate-core PkgConfig::TEST_EGL)
+    target_link_libraries(smoke-material-tests PRIVATE hyprimate-core PkgConfig::TEST_EGL gl-allocation-fault)
     foreach(call glGenTextures glDeleteTextures glGenFramebuffers glDeleteFramebuffers glFramebufferTexture2D glDrawArrays)
         target_link_options(smoke-material-tests PRIVATE "LINKER:--wrap=${call}")
     endforeach()

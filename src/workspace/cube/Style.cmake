@@ -3,8 +3,6 @@ target_include_directories(cube-material PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
 # The material library calls GLES directly, including outside the plugin.
 target_link_libraries(cube-material PUBLIC PkgConfig::GLES)
 target_compile_options(cube-material PRIVATE -frtti $<$<CXX_COMPILER_ID:GNU>:-fno-gnu-unique>)
-target_sources(hyprimate PRIVATE src/workspace/cube/CubeRenderer.cpp)
-target_link_libraries(hyprimate PRIVATE cube-material)
 
 if(BUILD_TESTING)
     add_executable(cube-renderer-tests src/workspace/cube/tests/CubeRendererTests.cpp)

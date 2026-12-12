@@ -13,8 +13,6 @@ add_custom_command(
     VERBATIM
 )
 add_custom_target(generate-bubble-shaders DEPENDS ${CONFIG_GENERATED_DIR}/bubble_shaders_generated.hpp)
-
-target_sources(hyprimate PRIVATE src/window/bubble/BubbleWallpaper.cpp)
 if(BUILD_TESTING)
     add_executable(bubble-tests src/window/bubble/tests/BubbleTests.cpp)
     target_link_libraries(bubble-tests PRIVATE hyprimate-core)
@@ -53,18 +51,6 @@ if(BUILD_TESTING)
     add_test(NAME bubble-producer-tests COMMAND bubble-producer-tests)
 
 
-    pkg_check_modules(BUBBLE_TEST_PIXMAN REQUIRED IMPORTED_TARGET pixman-1)
-    add_executable(bubble-vestige-tests
-        src/window/bubble/tests/BubbleVestigeTests.cpp
-        src/window/bubble/BubbleLiveStyle.cpp
-        src/window/bubble/BubbleVestige.cpp)
-    add_dependencies(bubble-vestige-tests generate-config)
-    target_include_directories(bubble-vestige-tests PRIVATE ${CONFIG_GENERATED_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/tests)
-    target_compile_options(bubble-vestige-tests PRIVATE -ffunction-sections -fdata-sections)
-    target_link_options(bubble-vestige-tests PRIVATE -Wl,--gc-sections)
-    target_link_libraries(bubble-vestige-tests PRIVATE hyprimate-core PkgConfig::HYPRLAND PkgConfig::BUBBLE_TEST_PIXMAN)
-    add_test(NAME bubble-vestige-tests COMMAND bubble-vestige-tests)
-
     add_executable(bubble-material-tests
         src/window/bubble/tests/BubbleMaterialTests.cpp
         src/window/bubble/BubblePackage.cpp
@@ -73,7 +59,7 @@ if(BUILD_TESTING)
         src/window/bubble/BubbleMaterialEffects.cpp)
     add_dependencies(bubble-material-tests generate-bubble-shaders)
     target_include_directories(bubble-material-tests PRIVATE ${CONFIG_GENERATED_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/tests)
-    target_link_libraries(bubble-material-tests PRIVATE hyprimate-core PkgConfig::TEST_EGL)
+    target_link_libraries(bubble-material-tests PRIVATE hyprimate-core PkgConfig::TEST_EGL gl-allocation-fault)
     add_test(NAME bubble-material-tests COMMAND bubble-material-tests)
     if(HYPRIMATE_ENABLE_WASM)
         if(HYPRIMATE_STAGED_SHADER_DIR AND EXISTS "${HYPRIMATE_STAGED_SHADER_DIR}/wasm-bubble")
@@ -98,8 +84,7 @@ if(BUILD_TESTING)
         add_dependencies(shader-bubble-formation-package-replay generate-bubble-shaders)
         target_include_directories(shader-bubble-formation-package-replay PRIVATE
             ${CONFIG_GENERATED_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/tests)
-        # shader-gles is declared by the later shader style.
-        cmake_language(DEFER CALL target_link_libraries shader-bubble-formation-package-replay PRIVATE
+        target_link_libraries(shader-bubble-formation-package-replay PRIVATE
             shader-gles hyprimate-core PkgConfig::TEST_EGL)
         add_executable(shader-bubble-lifecycle-replay
             src/window/bubble/tests/BubbleLifecycleReplay.cpp
@@ -110,7 +95,7 @@ if(BUILD_TESTING)
         add_dependencies(shader-bubble-lifecycle-replay generate-bubble-shaders)
         target_include_directories(shader-bubble-lifecycle-replay PRIVATE
             ${CONFIG_GENERATED_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/tests)
-        cmake_language(DEFER CALL target_link_libraries shader-bubble-lifecycle-replay PRIVATE
+        target_link_libraries(shader-bubble-lifecycle-replay PRIVATE
             shader-gles hyprimate-core PkgConfig::TEST_EGL)
         add_executable(bubble-wake-parity-tests
             src/window/bubble/tests/BubbleWakeParity.cpp
@@ -121,18 +106,18 @@ if(BUILD_TESTING)
         add_dependencies(bubble-wake-parity-tests generate-bubble-shaders)
         target_include_directories(bubble-wake-parity-tests PRIVATE
             ${CONFIG_GENERATED_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/tests)
-        cmake_language(DEFER CALL target_link_libraries bubble-wake-parity-tests PRIVATE
+        target_link_libraries(bubble-wake-parity-tests PRIVATE
             shader-gles hyprimate-core PkgConfig::TEST_EGL)
         add_executable(shader-bubble-screen-replay ${bubble_screen_exclusion}
             src/window/bubble/tests/BubbleScreenReplay.cpp
             src/window/bubble/BubbleScreen.cpp)
         target_include_directories(shader-bubble-screen-replay PRIVATE
             ${CMAKE_CURRENT_SOURCE_DIR}/examples/shaders)
-        cmake_language(DEFER CALL target_link_libraries shader-bubble-screen-replay PRIVATE
+        target_link_libraries(shader-bubble-screen-replay PRIVATE
             shader-wasm hyprimate-core)
         add_executable(shader-bubble-fuel-probe EXCLUDE_FROM_ALL
             src/window/bubble/tests/BubbleFuelProbe.cpp)
-        cmake_language(DEFER CALL target_link_libraries shader-bubble-fuel-probe PRIVATE shader-wasm)
+        target_link_libraries(shader-bubble-fuel-probe PRIVATE shader-wasm)
         # Runtime tests work with either the staged package or the generated package.
         if(NOT bubble_generated OR (EXISTS "$ENV{WASI_SDK_PATH}/bin/clang++" AND EXISTS "$ENV{WASI_SDK_PATH}/share/wasi-sysroot"))
             if(bubble_generated)

@@ -30,34 +30,34 @@ if(BUILD_TESTING)
     if(HYPRIMATE_ENABLE_WASM)
         add_executable(shader-cloth-package-replay
             src/window/cloth/tests/ClothPackageReplay.cpp)
-        cmake_language(DEFER CALL target_link_libraries shader-cloth-package-replay PRIVATE
+        target_link_libraries(shader-cloth-package-replay PRIVATE
             shader-gles hyprimate-core PkgConfig::TEST_EGL nlohmann_json::nlohmann_json)
         target_link_options(shader-cloth-package-replay PRIVATE "LINKER:--wrap=glBufferSubData")
         target_include_directories(shader-cloth-package-replay PRIVATE
             ${CMAKE_CURRENT_SOURCE_DIR}/tests)
         add_executable(shader-cloth-transition-replay EXCLUDE_FROM_ALL
             src/window/cloth/tests/ClothTransitionPackageReplay.cpp)
-        cmake_language(DEFER CALL target_link_libraries shader-cloth-transition-replay PRIVATE
+        target_link_libraries(shader-cloth-transition-replay PRIVATE
             shader-gles hyprimate-core PkgConfig::TEST_EGL nlohmann_json::nlohmann_json)
         target_link_options(shader-cloth-transition-replay PRIVATE "LINKER:--wrap=glBufferSubData")
         target_include_directories(shader-cloth-transition-replay PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
         add_executable(shader-cloth-transition-fuel EXCLUDE_FROM_ALL
             src/window/cloth/tests/ClothTransitionFuel.cpp)
-        cmake_language(DEFER CALL target_link_libraries shader-cloth-transition-fuel PRIVATE
+        target_link_libraries(shader-cloth-transition-fuel PRIVATE
             shader-wasm hyprimate-core)
         target_include_directories(shader-cloth-transition-fuel PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
         add_executable(shader-cloth-resize-fuel
             src/window/cloth/tests/ClothResizeFuel.cpp)
-        cmake_language(DEFER CALL target_link_libraries shader-cloth-resize-fuel PRIVATE shader-wasm)
+        target_link_libraries(shader-cloth-resize-fuel PRIVATE shader-wasm)
         add_executable(shader-cloth-resize-replay
             src/window/cloth/tests/ClothResizeReplay.cpp)
-        cmake_language(DEFER CALL target_link_libraries shader-cloth-resize-replay PRIVATE
+        target_link_libraries(shader-cloth-resize-replay PRIVATE
             shader-gles hyprimate-core PkgConfig::TEST_EGL nlohmann_json::nlohmann_json)
         target_link_options(shader-cloth-resize-replay PRIVATE "LINKER:--wrap=glBufferSubData")
         target_include_directories(shader-cloth-resize-replay PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
         add_executable(shader-cloth-fault-tests
             src/window/cloth/tests/ClothFaultTests.cpp)
-        cmake_language(DEFER CALL target_link_libraries shader-cloth-fault-tests PRIVATE
+        target_link_libraries(shader-cloth-fault-tests PRIVATE
             shader-gles hyprimate-core PkgConfig::TEST_EGL nlohmann_json::nlohmann_json)
         target_link_options(shader-cloth-fault-tests PRIVATE "LINKER:--wrap=glBufferSubData")
         target_include_directories(shader-cloth-fault-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)

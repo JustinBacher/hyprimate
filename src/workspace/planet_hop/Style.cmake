@@ -16,7 +16,6 @@ add_custom_command(
     VERBATIM
 )
 add_custom_target(generate-planet-shaders DEPENDS ${CONFIG_GENERATED_DIR}/planet_shaders_generated.hpp)
-add_dependencies(hyprimate generate-planet-shaders)
 if(TARGET clang-tidy-check)
     add_dependencies(clang-tidy-check generate-planet-shaders)
 endif()
@@ -30,30 +29,8 @@ target_include_directories(planet-gl PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
 # depth_source is a production setting, not evidence tooling: retain bounded PNG decoding.
 target_link_libraries(planet-gl PUBLIC hyprimate-core PkgConfig::GLES PRIVATE PNG::PNG)
 target_compile_options(planet-gl PRIVATE -frtti $<$<CXX_COMPILER_ID:GNU>:-fno-gnu-unique>)
-target_sources(hyprimate PRIVATE src/workspace/planet_hop/PlanetRenderer.cpp
-    src/workspace/planet_hop/PlanetCurves.cpp src/workspace/planet_hop/PlanetSpring.cpp)
-target_link_libraries(hyprimate PRIVATE planet-gl)
 
 if(BUILD_TESTING)
-    pkg_check_modules(PLANET_HYPRUTILS REQUIRED IMPORTED_TARGET hyprutils)
-    add_executable(planet-spring-tests src/workspace/planet_hop/tests/PlanetSpringTests.cpp
-        src/workspace/planet_hop/PlanetSpring.cpp)
-    target_include_directories(planet-spring-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
-    target_link_libraries(planet-spring-tests PRIVATE hyprimate-core PkgConfig::PLANET_HYPRUTILS)
-    add_test(NAME planet-spring-tests COMMAND planet-spring-tests)
-
-    add_executable(planet-curves-tests
-        src/workspace/planet_hop/tests/PlanetCurvesTests.cpp
-        src/workspace/planet_hop/PlanetCurves.cpp
-        src/workspace/planet_hop/PlanetSpring.cpp)
-    target_include_directories(planet-curves-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
-    target_compile_options(planet-curves-tests PRIVATE -ffunction-sections -fdata-sections)
-    target_link_options(planet-curves-tests PRIVATE "LINKER:--gc-sections"
-        "LINKER:--wrap=_ZN9Hyprutils9Animation17CAnimationManager12bezierExistsERKNSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEEE")
-    target_link_libraries(planet-curves-tests PRIVATE
-        hyprimate-core PkgConfig::HYPRLAND PkgConfig::HYPRLAND_LUA PkgConfig::PLANET_HYPRUTILS)
-    add_test(NAME planet-curves-tests COMMAND planet-curves-tests)
-
     add_executable(planet-depth-io-tests
         src/workspace/planet_hop/tests/PlanetDepthIoTests.cpp
         src/workspace/planet_hop/PlanetDepth.cpp)
@@ -90,7 +67,7 @@ if(BUILD_TESTING)
     target_include_directories(planet-renderer-tests PRIVATE ${CONFIG_GENERATED_DIR})
     target_include_directories(planet-renderer-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
     target_compile_definitions(planet-renderer-tests PRIVATE GL_GLEXT_PROTOTYPES)
-    target_link_libraries(planet-renderer-tests PRIVATE planet-gl PkgConfig::TEST_EGL PkgConfig::TEST_PLANET_GL)
+    target_link_libraries(planet-renderer-tests PRIVATE planet-gl PkgConfig::TEST_EGL PkgConfig::TEST_PLANET_GL gl-allocation-fault)
     add_test(NAME planet-renderer-tests COMMAND planet-renderer-tests)
     set_tests_properties(planet-renderer-tests PROPERTIES ENVIRONMENT "EGL_PLATFORM=surfaceless" SKIP_RETURN_CODE 77)
     add_executable(planet-package-tests src/workspace/planet_hop/tests/PlanetPackageTests.cpp)

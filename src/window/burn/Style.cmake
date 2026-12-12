@@ -34,13 +34,13 @@ if(BUILD_TESTING)
             src/window/burn/tests/BurnPackageReplay.cpp
             src/window/burn/BurnMaterial.cpp
             src/gl/GlProgram.cpp)
-        cmake_language(DEFER CALL target_link_libraries shader-burn-package-replay PRIVATE
+        target_link_libraries(shader-burn-package-replay PRIVATE
             shader-gles burn-oracle PkgConfig::TEST_EGL)
         target_include_directories(shader-burn-package-replay PRIVATE
             "${CMAKE_CURRENT_SOURCE_DIR}/tests")
         add_executable(shader-burn-ground-package-replay EXCLUDE_FROM_ALL
             src/window/burn/tests/BurnGroundPackageReplay.cpp)
-        cmake_language(DEFER CALL target_link_libraries shader-burn-ground-package-replay PRIVATE
+        target_link_libraries(shader-burn-ground-package-replay PRIVATE
             shader-gles burn-oracle PkgConfig::TEST_EGL)
         target_include_directories(shader-burn-ground-package-replay PRIVATE
             "${CMAKE_CURRENT_SOURCE_DIR}/tests"

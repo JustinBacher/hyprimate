@@ -37,19 +37,23 @@ if(BUILD_TESTING)
     add_dependencies(construction-material-tests generate-construction-atlas)
     target_include_directories(construction-material-tests PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/src ${CMAKE_CURRENT_SOURCE_DIR}/tests ${CONFIG_GENERATED_DIR})
-    target_link_libraries(construction-material-tests PRIVATE hyprimate-core PkgConfig::TEST_EGL PNG::PNG)
+    target_link_libraries(construction-material-tests PRIVATE hyprimate-core PkgConfig::TEST_EGL PNG::PNG gl-allocation-fault)
     add_test(NAME construction-material-tests COMMAND construction-material-tests)
     add_test(NAME construction-material-es30-tests COMMAND construction-material-tests --require-es30)
     set_tests_properties(construction-material-tests construction-material-es30-tests
         PROPERTIES ENVIRONMENT "EGL_PLATFORM=surfaceless" SKIP_RETURN_CODE 77)
     set_property(TEST construction-material-es30-tests APPEND PROPERTY ENVIRONMENT MESA_GLES_VERSION_OVERRIDE=3.0)
+    if(SHADER_MESA_EGL_VENDOR_JSON)
+        set_property(TEST construction-material-es30-tests APPEND PROPERTY ENVIRONMENT
+            "__EGL_VENDOR_LIBRARY_FILENAMES=${SHADER_MESA_EGL_VENDOR_JSON}" "LIBGL_ALWAYS_SOFTWARE=true")
+    endif()
     if(HYPRIMATE_ENABLE_WASM)
         add_executable(shader-construction-package-replay EXCLUDE_FROM_ALL
             ${construction_dir}/tests/ConstructionPackageReplay.cpp
             ${construction_dir}/ConstructionMaterial.cpp
             ${CMAKE_CURRENT_SOURCE_DIR}/src/gl/GlProgram.cpp)
         add_dependencies(shader-construction-package-replay generate-construction-atlas)
-        cmake_language(DEFER CALL target_link_libraries shader-construction-package-replay PRIVATE
+        target_link_libraries(shader-construction-package-replay PRIVATE
             shader-gles hyprimate-core PkgConfig::TEST_EGL PNG::PNG)
         target_include_directories(shader-construction-package-replay PRIVATE
             ${CMAKE_CURRENT_SOURCE_DIR}/src ${CMAKE_CURRENT_SOURCE_DIR}/tests ${CONFIG_GENERATED_DIR})

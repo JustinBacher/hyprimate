@@ -62,8 +62,12 @@ endif()
 include(${CMAKE_CURRENT_SOURCE_DIR}/tools/fetch_wasm_sdks.cmake)
 
 
+find_package(PkgConfig REQUIRED)
+pkg_check_modules(GLES REQUIRED IMPORTED_TARGET GLOBAL glesv2)
+
 if(BUILD_TESTING)
     find_package(Python3 REQUIRED COMPONENTS Interpreter)
+    pkg_check_modules(TEST_EGL REQUIRED IMPORTED_TARGET GLOBAL egl glesv2)
 endif()
 
 add_compile_options(
@@ -232,13 +236,76 @@ if(BUILD_TESTING)
     find_file(SHADER_MESA_EGL_VENDOR_JSON 50_mesa.json
         PATHS /usr/share/glvnd/egl_vendor.d /usr/local/share/glvnd/egl_vendor.d
         NO_DEFAULT_PATH)
+    # Inject one failed storage request into offscreen GL test executables, not
+    # the plugin or its driver.
+    add_library(gl-allocation-fault STATIC tests/GlAllocationFault.cpp)
+    target_link_libraries(gl-allocation-fault PRIVATE PkgConfig::TEST_EGL)
+    foreach(call glTexStorage2D glTexStorage3D glRenderbufferStorage glBufferData)
+        target_link_options(gl-allocation-fault INTERFACE "LINKER:--wrap=${call}")
+    endforeach()
 endif()
 
 include(CTest)
-foreach(compositor IN LISTS HYPRIMATE_ENABLED_COMPOSITORS)
-    include(${CMAKE_CURRENT_SOURCE_DIR}/tools/compositors/${compositor}.cmake)
+
+# Compositor-independent GPU compute, WASM worker, and shader package runtimes.
+include(${CMAKE_CURRENT_SOURCE_DIR}/src/compute/Compute.cmake)
+include(${CMAKE_CURRENT_SOURCE_DIR}/src/wasm/Wasm.cmake)
+include(${CMAKE_CURRENT_SOURCE_DIR}/src/shader/Runtime.cmake)
+
+set(HYPRIMATE_STYLES liquid paper cloth swarm bubble smoke burn construction shader)
+foreach(style IN LISTS HYPRIMATE_STYLES)
+    include(${CMAKE_CURRENT_SOURCE_DIR}/src/window/${style}/Style.cmake)
 endforeach()
+set(HYPRIMATE_WORKSPACE_STYLES rotation planet_hop cube lava)
+foreach(style IN LISTS HYPRIMATE_WORKSPACE_STYLES)
+    include(${CMAKE_CURRENT_SOURCE_DIR}/src/workspace/${style}/Style.cmake)
+endforeach()
+
 if(BUILD_TESTING)
+    add_executable(gpu-timer-tests tests/GpuTimerTests.cpp src/perf/GpuTimer.cpp)
+    target_include_directories(gpu-timer-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src ${CMAKE_CURRENT_SOURCE_DIR}/tests)
+    target_link_libraries(gpu-timer-tests PRIVATE PkgConfig::TEST_EGL Threads::Threads)
+    target_link_options(gpu-timer-tests PRIVATE "LINKER:--wrap=glGetIntegerv")
+    add_test(NAME gpu-timer-tests COMMAND gpu-timer-tests)
+    set_tests_properties(gpu-timer-tests PROPERTIES ENVIRONMENT "EGL_PLATFORM=surfaceless" SKIP_RETURN_CODE 77)
+
+    add_executable(raw-gl-state-tests tests/RawGlStateTests.cpp)
+    target_include_directories(raw-gl-state-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+    target_link_libraries(raw-gl-state-tests PRIVATE PkgConfig::TEST_EGL)
+    add_test(NAME raw-gl-state-tests COMMAND raw-gl-state-tests)
+    add_test(NAME raw-gl-state-es30-tests COMMAND raw-gl-state-tests --require-es30)
+    add_test(NAME raw-gl-state-indexed-extension-tests COMMAND raw-gl-state-tests --require-indexed-extension)
+    set_tests_properties(raw-gl-state-tests PROPERTIES ENVIRONMENT "EGL_PLATFORM=surfaceless")
+    set_tests_properties(raw-gl-state-es30-tests raw-gl-state-indexed-extension-tests PROPERTIES
+        ENVIRONMENT "EGL_PLATFORM=surfaceless;MESA_GLES_VERSION_OVERRIDE=3.0"
+        SKIP_RETURN_CODE 77)
+    if(SHADER_MESA_EGL_VENDOR_JSON)
+        set_property(TEST raw-gl-state-es30-tests raw-gl-state-indexed-extension-tests APPEND PROPERTY
+            ENVIRONMENT "__EGL_VENDOR_LIBRARY_FILENAMES=${SHADER_MESA_EGL_VENDOR_JSON}" "LIBGL_ALWAYS_SOFTWARE=true")
+    endif()
+
+    add_executable(gl-storage-tests tests/GlStorageTests.cpp)
+    target_include_directories(gl-storage-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+    target_link_libraries(gl-storage-tests PRIVATE PkgConfig::TEST_EGL)
+    add_test(NAME gl-storage-tests COMMAND gl-storage-tests)
+    set_tests_properties(gl-storage-tests PROPERTIES ENVIRONMENT "EGL_PLATFORM=surfaceless")
+
+    add_executable(gl-context-tests tests/GlContextTests.cpp)
+    target_include_directories(gl-context-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+    target_link_libraries(gl-context-tests PRIVATE PkgConfig::TEST_EGL Threads::Threads)
+    add_test(NAME gl-context-tests COMMAND gl-context-tests)
+    set_tests_properties(gl-context-tests PROPERTIES ENVIRONMENT "EGL_PLATFORM=surfaceless")
+
+    add_executable(close-source-crop-tests tests/CloseSourceCropTests.cpp)
+    target_include_directories(close-source-crop-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+    target_link_libraries(close-source-crop-tests PRIVATE PkgConfig::TEST_EGL)
+    add_test(NAME close-source-crop-tests COMMAND close-source-crop-tests)
+    set_tests_properties(close-source-crop-tests PROPERTIES ENVIRONMENT "EGL_PLATFORM=surfaceless" SKIP_RETURN_CODE 77)
+    if(SHADER_MESA_EGL_VENDOR_JSON)
+        set_property(TEST close-source-crop-tests APPEND PROPERTY
+            ENVIRONMENT "__EGL_VENDOR_LIBRARY_FILENAMES=${SHADER_MESA_EGL_VENDOR_JSON}" "LIBGL_ALWAYS_SOFTWARE=true")
+    endif()
+
     add_test(NAME compositor-selection-tests COMMAND ${CMAKE_COMMAND} -P
         ${CMAKE_CURRENT_SOURCE_DIR}/tests/compositor-selection-tests.cmake)
     add_executable(live-profiler-probe tests/LiveProfilerProbe.cpp)
@@ -333,6 +400,9 @@ if(BUILD_TESTING)
     add_executable(slot-pool-tests tests/SlotPoolTests.cpp)
     target_include_directories(slot-pool-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
     add_test(NAME slot-pool-tests COMMAND slot-pool-tests)
-
-
 endif()
+
+# Compositor backends: only enabled compositors are configured and compiled.
+foreach(compositor IN LISTS HYPRIMATE_ENABLED_COMPOSITORS)
+    include(${CMAKE_CURRENT_SOURCE_DIR}/tools/compositors/${compositor}.cmake)
+endforeach()

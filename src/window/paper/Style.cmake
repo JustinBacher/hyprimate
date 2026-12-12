@@ -26,7 +26,7 @@ if(BUILD_TESTING)
     add_executable(paper-material-tests tests/PaperMaterialTests.cpp
         src/window/paper/PaperMaterial.cpp
         src/window/paper/PaperRenderMesh.cpp)
-    target_link_libraries(paper-material-tests PRIVATE hyprimate-core PkgConfig::TEST_EGL)
+    target_link_libraries(paper-material-tests PRIVATE hyprimate-core PkgConfig::TEST_EGL gl-allocation-fault)
     target_include_directories(paper-material-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests
         ${CMAKE_CURRENT_SOURCE_DIR}/tools/dev/bench)
     add_test(NAME paper-material-tests COMMAND paper-material-tests)
@@ -70,7 +70,7 @@ if(BUILD_TESTING)
             add_custom_target(paper-crumple-wasi-guest DEPENDS "${paper_crumple_wasi}")
             add_executable(paper-crumple-wasi-replay src/window/paper/tests/PaperCrumpleWasiReplay.cpp)
             add_dependencies(paper-crumple-wasi-replay paper-crumple-wasi-guest)
-            cmake_language(DEFER CALL target_link_libraries paper-crumple-wasi-replay PRIVATE
+            target_link_libraries(paper-crumple-wasi-replay PRIVATE
                 shader-wasm hyprimate-core)
             target_include_directories(paper-crumple-wasi-replay PRIVATE
                 "${CMAKE_CURRENT_SOURCE_DIR}/examples/shaders")
@@ -118,13 +118,13 @@ if(BUILD_TESTING)
                 src/window/paper/tests/PaperOpenPackageReplay.cpp
                 src/window/paper/PaperMaterial.cpp src/window/paper/PaperRenderMesh.cpp)
             add_dependencies(paper-open-package-replay paper-open-package-guest)
-            cmake_language(DEFER CALL target_link_libraries paper-open-package-replay PRIVATE
+            target_link_libraries(paper-open-package-replay PRIVATE
                 shader-gles shader-wasm hyprimate-core PkgConfig::TEST_EGL)
             target_include_directories(paper-open-package-replay PRIVATE
                 "${CMAKE_CURRENT_SOURCE_DIR}/tests")
             add_executable(paper-close-pacing-replay src/window/paper/tests/PaperClosePacingReplay.cpp)
             add_dependencies(paper-close-pacing-replay paper-open-package-guest)
-            cmake_language(DEFER CALL target_link_libraries paper-close-pacing-replay PRIVATE
+            target_link_libraries(paper-close-pacing-replay PRIVATE
                 shader-gles shader-wasm hyprimate-core PkgConfig::TEST_EGL)
             target_include_directories(paper-close-pacing-replay PRIVATE
                 "${CMAKE_CURRENT_SOURCE_DIR}/tests")
@@ -132,7 +132,7 @@ if(BUILD_TESTING)
                 src/window/paper/PaperCrumple.cpp src/window/paper/PaperRenderMesh.cpp)
             target_compile_definitions(paper-close-cost PRIVATE HYPRIMATE_PAPER_COMPACT_CLOSE_CONTACT)
             add_dependencies(paper-close-cost paper-open-package-guest)
-            cmake_language(DEFER CALL target_link_libraries paper-close-cost PRIVATE
+            target_link_libraries(paper-close-cost PRIVATE
                 shader-gles shader-wasm hyprimate-core)
             add_test(NAME paper-open-package-replay COMMAND paper-open-package-replay
                 "${paper_open_package}/effect.json")
@@ -179,7 +179,7 @@ if(BUILD_TESTING)
             src/window/paper/tests/PaperResizePackageReplay.cpp
             src/window/paper/PaperMaterial.cpp
             src/window/paper/PaperRenderMesh.cpp)
-        cmake_language(DEFER CALL target_link_libraries shader-paper-resize-package-replay PRIVATE
+        target_link_libraries(shader-paper-resize-package-replay PRIVATE
             shader-gles hyprimate-core PkgConfig::TEST_EGL)
         target_include_directories(shader-paper-resize-package-replay PRIVATE
             "${CMAKE_CURRENT_SOURCE_DIR}/tests")
