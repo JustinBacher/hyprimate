@@ -30,7 +30,7 @@
 #include <hyprland/src/state/MonitorState.hpp>
 
 #include "PluginRuntime.hpp"
-#include "config_generated.hpp"
+#include "hyprland_config_generated.hpp"
 #include "compositors/hyprland/gl/CompositorContext.hpp"
 #include "compositors/hyprland/gl/IndexedMesh.hpp"
 #include "compositors/hyprland/gl/NativeResource.hpp"

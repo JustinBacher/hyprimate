@@ -49,6 +49,19 @@ endfunction()
 hyprimate_check_continuation_fence()
 hyprimate_check_snapshot_paint()
 
+set(HYPRLAND_CONFIG_SNAPSHOT ${CONFIG_SNAPSHOT_DIR}/hyprland_config_generated.hpp)
+add_custom_command(
+    OUTPUT ${CONFIG_GENERATED_DIR}/hyprland_config_generated.hpp
+    COMMAND ${CMAKE_COMMAND} -E make_directory ${CONFIG_GENERATED_DIR}
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different ${HYPRLAND_CONFIG_SNAPSHOT} ${CONFIG_GENERATED_DIR}
+    DEPENDS ${HYPRLAND_CONFIG_SNAPSHOT}
+    VERBATIM
+)
+add_custom_target(generate-hyprland-config DEPENDS ${CONFIG_GENERATED_DIR}/hyprland_config_generated.hpp)
+if(TARGET clang-tidy-check)
+    add_dependencies(clang-tidy-check generate-hyprland-config)
+endif()
+
 add_library(hyprimate SHARED
     src/compositors/hyprland/main.cpp
     src/compositors/hyprland/PluginRuntime.cpp
@@ -132,6 +145,7 @@ target_compile_definitions(hyprimate PRIVATE
 set_target_properties(hyprimate PROPERTIES PREFIX "" INTERPROCEDURAL_OPTIMIZATION FALSE)
 add_dependencies(hyprimate
     generate-config
+    generate-hyprland-config
     generate-smoke-shaders
     generate-planet-shaders
     hyprimate-packages
@@ -209,7 +223,7 @@ if(BUILD_TESTING)
         src/compositors/hyprland/window/bubble/tests/BubbleVestigeTests.cpp
         src/compositors/hyprland/window/bubble/BubbleLiveStyle.cpp
         src/compositors/hyprland/window/bubble/BubbleVestige.cpp)
-    add_dependencies(bubble-vestige-tests generate-config)
+    add_dependencies(bubble-vestige-tests generate-config generate-hyprland-config)
     target_include_directories(bubble-vestige-tests PRIVATE ${CONFIG_GENERATED_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/tests)
     target_compile_options(bubble-vestige-tests PRIVATE -ffunction-sections -fdata-sections)
     target_link_options(bubble-vestige-tests PRIVATE -Wl,--gc-sections)
@@ -225,7 +239,7 @@ if(BUILD_TESTING)
         src/window/swarm/tests/SwarmAcceptanceFixture.cpp
         src/compositors/hyprland/window/swarm/tests/SwarmHostSelectionProbe.cpp)
     set_target_properties(swarm-native-pass-probe PROPERTIES PREFIX "")
-    add_dependencies(swarm-native-pass-probe generate-config generate-swarm-shaders)
+    add_dependencies(swarm-native-pass-probe generate-config generate-hyprland-config generate-swarm-shaders)
     target_include_directories(swarm-native-pass-probe PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/src ${CONFIG_GENERATED_DIR})
     target_link_libraries(swarm-native-pass-probe PRIVATE

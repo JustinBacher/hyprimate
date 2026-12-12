@@ -360,14 +360,34 @@ def settings_header(settings):
     return '\n'.join(out) + '\n'
 
 
-def config_header(settings):
+def parse_header(settings):
+    """Generate compositor-independent clamping, enum/set parsing, and schema inheritance resolution."""
     out = ['// Generated from config/settings.json; do not edit.', '#pragma once', '',
-           '#include <algorithm>', '#include <cmath>', '#include <expected>',
-           '#include <optional>', '#include <stdexcept>', '',
+           '#include <algorithm>', '#include <cmath>', '#include <optional>',
+           '#include <string>', '',
            '#include "config_settings_generated.hpp"', '', 'namespace hyprimate::config {', '']
-    fallback_paths = {item['fallback'] for item in settings if 'fallback' in item}
     enum_items = enums(settings)
     out.append('namespace detail {')
+    out.append('template <class Value>')
+    out.append('inline decltype(auto) read_value(const Value& entry) {')
+    out.append('    if constexpr (requires { entry->value(); }) {')
+    out.append('        return entry->value();')
+    out.append('    } else if constexpr (requires { entry.value(); }) {')
+    out.append('        return entry.value();')
+    out.append('    } else {')
+    out.append('        return (entry);')
+    out.append('    }')
+    out.append('}')
+    out.append('')
+    out.append('template <class Flag>')
+    out.append('inline bool was_set(const Flag& flag) {')
+    out.append('    if constexpr (requires { flag.setByUser(); }) {')
+    out.append('        return flag.setByUser();')
+    out.append('    } else {')
+    out.append('        return static_cast<bool>(flag);')
+    out.append('    }')
+    out.append('}')
+    out.append('')
     out.append('// Non-finite values read as the schema minimum, which turns a strength or drain off.')
     out.append('inline double clamp_float(float value, double low, double high) noexcept {')
     out.append('    return std::isfinite(value) ? std::clamp(static_cast<double>(value), low, high) : low;')
@@ -421,6 +441,66 @@ def config_header(settings):
         out.append('')
     out.append('} // namespace detail')
     out.append('')
+    out.append('// NOLINTNEXTLINE(readability-function-cognitive-complexity): Schema-generated reads include per-setting inheritance decisions.')
+    out.append('template <class Values>')
+    out.append('inline SConfig resolveConfig(const Values& values) {')
+    out.append('    SConfig config;')
+    by_path = {item['path']: item for item in settings}
+    for item in settings:
+        target = 'config.' + '.'.join(camel(s) for s in config_segments(item))
+        source = f'detail::read_value(values.{item["member"]})'
+        if item.get('inherited'):
+            parts = item['path'].split('.')
+            shared = by_path['.'.join(('window', 'options', *parts[3:]))]
+            shared_source = f'detail::read_value(values.{shared["member"]})'
+            if shared.get('optional'):
+                source = (f'(detail::was_set(values.{item["member"]}Set) || '
+                          f'!detail::was_set(values.{shared["member"]}Set) ? {source} : {shared_source})')
+            else:
+                source = f'(detail::was_set(values.{item["member"]}Set) ? {source} : {shared_source})'
+            if 'fallback' in item:
+                fallback = by_path[item['fallback']]
+                # Explicit legacy animation/shared values retain priority. An unset
+                # new material key must not change the historical transition default.
+                source = (f'(!detail::was_set(values.{item["member"]}Set) && '
+                          f'!detail::was_set(values.{shared["member"]}Set) && '
+                          f'detail::was_set(values.{fallback["member"]}Set) ? '
+                          f'detail::read_value(values.{fallback["member"]}) : {source})')
+        if item['type'] == 'int':
+            value = f'detail::clamp_int({source}, {item["min"]}, {item["max"]})'
+        elif item['type'] == 'set':
+            tokens = [token.strip(' \t') for token in item['default'].split(',')]
+            bits = ((1 << len(item['choices'])) - 1 if item['all'] in tokens else
+                    sum(1 << i for i, choice in enumerate(item['choices']) if choice in tokens))
+            value = f'detail::{_parse_name(item)}({source}).value_or(Flags<{enum_name(item)}>{{{bits}}})'
+        elif item['type'] == 'float':
+            bounds = ', '.join(float_literal(item[bound]) for bound in ('min', 'max') if bound in item)
+            value = f'detail::clamp_float({source}, {bounds})'
+            if item.get('natural_timing') and item.get('inherited'):
+                # Native settings are nonnegative. The model's -1 is only reachable when
+                # neither registered key was set, not by entering an out-of-range value.
+                value = (f'(detail::was_set(values.{item["member"]}Set) || '
+                         f'detail::was_set(values.{shared["member"]}Set) ? {value} : -1.0)')
+        elif item['type'] == 'string' and 'choices' in item:
+            value = f'detail::{_parse_name(item)}({source})'
+        elif item['type'] == 'color':
+            value = f'static_cast<std::uint32_t>({source})'
+        else:
+            value = source
+        out.append(f'    {target} = {value};')
+    out.append('    return config;')
+    out.append('}')
+    out.append('')
+    out.append('} // namespace hyprimate::config')
+    return '\n'.join(out) + '\n'
+
+
+def config_header(settings):
+    """Generate Hyprland-specific config value handles, registration, and readConfig()."""
+    out = ['// Generated from config/settings.json; do not edit.', '#pragma once', '',
+           '#include <expected>', '#include <stdexcept>', '',
+           '#include "config_parse_generated.hpp"', '', 'namespace hyprimate::config {', '']
+    fallback_paths = {item['fallback'] for item in settings if 'fallback' in item}
     out.append('struct SConfigValues {')
     for item in settings:
         out.append(f'    SP<Config::Values::{KINDS[item["type"]]}> {item["member"]};')
@@ -474,53 +554,8 @@ def config_header(settings):
             out.append(f'    values.{item["member"]}Set.bind({literal(key(item))});')
     out.append('}')
     out.append('')
-    out.append('// NOLINTNEXTLINE(readability-function-cognitive-complexity): Schema-generated reads include per-setting inheritance decisions.')
     out.append('inline SConfig readConfig(const SConfigValues& values) {')
-    out.append('    SConfig config;')
-    by_path = {item['path']: item for item in settings}
-    for item in settings:
-        target = 'config.' + '.'.join(camel(s) for s in config_segments(item))
-        source = f'values.{item["member"]}->value()'
-        if item.get('inherited'):
-            parts = item['path'].split('.')
-            shared = by_path['.'.join(('window', 'options', *parts[3:]))]
-            shared_source = f'values.{shared["member"]}->value()'
-            if shared.get('optional'):
-                source = (f'(values.{item["member"]}Set.setByUser() || '
-                          f'!values.{shared["member"]}Set.setByUser() ? {source} : {shared_source})')
-            else:
-                source = f'(values.{item["member"]}Set.setByUser() ? {source} : {shared_source})'
-            if 'fallback' in item:
-                fallback = by_path[item['fallback']]
-                # Explicit legacy animation/shared values retain priority. An unset
-                # new material key must not change the historical transition default.
-                source = (f'(!values.{item["member"]}Set.setByUser() && '
-                          f'!values.{shared["member"]}Set.setByUser() && '
-                          f'values.{fallback["member"]}Set.setByUser() ? '
-                          f'values.{fallback["member"]}->value() : {source})')
-        if item['type'] == 'int':
-            value = f'detail::clamp_int({source}, {item["min"]}, {item["max"]})'
-        elif item['type'] == 'set':
-            tokens = [token.strip(' \t') for token in item['default'].split(',')]
-            bits = ((1 << len(item['choices'])) - 1 if item['all'] in tokens else
-                    sum(1 << i for i, choice in enumerate(item['choices']) if choice in tokens))
-            value = f'detail::{_parse_name(item)}({source}).value_or(Flags<{enum_name(item)}>{{{bits}}})'
-        elif item['type'] == 'float':
-            bounds = ', '.join(float_literal(item[bound]) for bound in ('min', 'max') if bound in item)
-            value = f'detail::clamp_float({source}, {bounds})'
-            if item.get('natural_timing') and item.get('inherited'):
-                # Native settings are nonnegative. The model's -1 is only reachable when
-                # neither registered key was set, not by entering an out-of-range value.
-                value = (f'(values.{item["member"]}Set.setByUser() || '
-                         f'values.{shared["member"]}Set.setByUser() ? {value} : -1.0)')
-        elif item['type'] == 'string' and 'choices' in item:
-            value = f'detail::{_parse_name(item)}({source})'
-        elif item['type'] == 'color':
-            value = f'static_cast<std::uint32_t>({source})'
-        else:
-            value = source
-        out.append(f'    {target} = {value};')
-    out.append('    return config;')
+    out.append('    return resolveConfig(values);')
     out.append('}')
     out.append('')
     out.append('} // namespace hyprimate::config')
@@ -711,12 +746,13 @@ def main():
     parser.add_argument('--docs', type=Path, help='single configuration reference markdown file')
     parser.add_argument('--wiki', type=Path, help='GitHub Wiki checkout directory containing Configuration-Reference.md and per-style pages')
     parser.add_argument('--lua', type=Path, help='file containing a commented generated plugin block between markers')
-    parser.add_argument('--header', type=Path, help='generated configuration header')
+    parser.add_argument('--header', type=Path, help='generated Hyprland configuration adapter header')
+    parser.add_argument('--parse-header', type=Path, help='generated compositor-independent parse/resolve header')
     parser.add_argument('--settings-header', type=Path, help='generated standalone settings header')
     parser.add_argument('--check', action='store_true')
     args = parser.parse_args()
-    if not (args.docs or args.wiki or args.lua or args.header or args.settings_header):
-        parser.error('specify --docs, --wiki, --lua, --header, or --settings-header')
+    if not (args.docs or args.wiki or args.lua or args.header or args.parse_header or args.settings_header):
+        parser.error('specify --docs, --wiki, --lua, --header, --parse-header, or --settings-header')
     settings = json.loads(args.schema.read_text())
     validate(settings)
     settings = expanded_settings(settings)
@@ -724,8 +760,12 @@ def main():
     outputs = []
     if args.header:
         outputs.append((args.header, config_header(settings)))
-    if args.settings_header or args.header:
-        settings_path = args.settings_header or args.header.with_name('config_settings_generated.hpp')
+    if args.parse_header or args.header:
+        parse_path = args.parse_header or args.header.with_name('config_parse_generated.hpp')
+        outputs.append((parse_path, parse_header(settings)))
+    if args.settings_header or args.parse_header or args.header:
+        base = args.parse_header or args.header
+        settings_path = args.settings_header or base.with_name('config_settings_generated.hpp')
         outputs.append((settings_path, settings_header(settings)))
     if args.docs:
         text = args.docs.read_text()

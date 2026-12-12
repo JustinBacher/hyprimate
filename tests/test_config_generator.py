@@ -15,7 +15,8 @@ GEN = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(GEN)
 
 SCHEMA_PATH = ROOT / 'config' / 'settings.json'
-HEADER = ROOT / 'config' / 'generated' / 'config_generated.hpp'
+HEADER = ROOT / 'config' / 'generated' / 'hyprland_config_generated.hpp'
+PARSE_HEADER = ROOT / 'config' / 'generated' / 'config_parse_generated.hpp'
 SETTINGS_HEADER = ROOT / 'config' / 'generated' / 'config_settings_generated.hpp'
 LUA = ROOT / 'tests' / 'nested' / 'hyprland.lua'
 SCHEMA = GEN.expanded_settings(json.loads(SCHEMA_PATH.read_text()))
@@ -115,7 +116,7 @@ class ConfigGeneratorTests(unittest.TestCase):
                              for path, item in items.items() if path.startswith('workspace.')))
 
     def test_workspace_and_window_styles_have_independent_enums_and_validators(self):
-        header = GEN.settings_header(SCHEMA) + GEN.config_header(SCHEMA)
+        header = GEN.settings_header(SCHEMA) + GEN.parse_header(SCHEMA) + GEN.config_header(SCHEMA)
         self.assertIn('enum class WorkspaceStyle : std::uint8_t { Rotation, PlanetHop, Cube, Lava };', header)
         self.assertIn('WorkspaceStyle style{};', header)
         self.assertIn('Style style{};', header)
@@ -134,7 +135,7 @@ class ConfigGeneratorTests(unittest.TestCase):
                 self.assertIn(f'value == "{choice}"', registration)
             for choice in rejected:
                 self.assertNotIn(f'value == "{choice}"', registration)
-        self.assertIn('config.workspace.rotation.duration = detail::clamp_float(values.m_workspaceRotationDuration->value(), 0.0F);', header)
+        self.assertIn('config.workspace.rotation.duration = detail::clamp_float(detail::read_value(values.m_workspaceRotationDuration), 0.0F);', header)
 
     def test_settings_header_is_standalone(self):
         header = self.tmp / 'config_settings_generated.hpp'
@@ -225,7 +226,7 @@ class ConfigGeneratorTests(unittest.TestCase):
                           items['elevation']['max']), (0, 0.2, 1))
         self.assertEqual((items['sampling_quality']['min'], items['sampling_quality']['default'],
                           items['sampling_quality']['max']), (0, 2, 2))
-        header = GEN.settings_header(SCHEMA) + GEN.config_header(SCHEMA)
+        header = GEN.settings_header(SCHEMA) + GEN.parse_header(SCHEMA) + GEN.config_header(SCHEMA)
         for name, (choices, _) in modes.items():
             item = items[name]
             registration = header.split(f'values.{item["member"]} = makeShared', 1)[1].split('},});', 1)[0]
@@ -282,7 +283,7 @@ class ConfigGeneratorTests(unittest.TestCase):
                             'double cornerLift{};', 'double edgeCurl{};',
                             'double shadowSeparation{};', 'double creaseDensity{};'):
             self.assertIn(declaration, header)
-        generated = GEN.config_header(SCHEMA)
+        generated = GEN.parse_header(SCHEMA)
         self.assertIn('config.paper.move.flutter.airResistance = detail::clamp_float', generated)
         self.assertIn('config.paper.move.glide.shadowSeparation = detail::clamp_float', generated)
         self.assertIn('config.paper.resize.foldIntensity = detail::clamp_float', generated)
@@ -538,21 +539,28 @@ class ConfigGeneratorTests(unittest.TestCase):
         next(item for item in items if item['path'] == 'window.options.swarm.count')['default'] = 300
         schema = self.write_schema(items)
         docs, lua = self.copies()
-        header = self.tmp / 'config_generated.hpp'
+        header = self.tmp / 'hyprland_config_generated.hpp'
+        parse_header = self.tmp / 'config_parse_generated.hpp'
         settings_header = self.tmp / 'config_settings_generated.hpp'
         result = self.run_generator('--schema', str(schema), '--docs', str(docs), '--lua', str(lua),
-                                    '--header', str(header), '--settings-header', str(settings_header))
+                                    '--header', str(header), '--parse-header', str(parse_header),
+                                    '--settings-header', str(settings_header))
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn('#include "config_settings_generated.hpp"', header.read_text())
+        self.assertIn('#include "config_parse_generated.hpp"', header.read_text())
+        self.assertIn('#include "config_settings_generated.hpp"', parse_header.read_text())
         self.assertIn('struct SLiquidSettings', settings_header.read_text())
         self.assertNotIn('SConfigValues', settings_header.read_text())
         self.assertNotIn('HyprlandAPI', settings_header.read_text())
+        self.assertNotIn('SConfigValues', parse_header.read_text())
+        self.assertNotIn('HyprlandAPI', parse_header.read_text())
+        self.assertNotIn('CConfigValue', parse_header.read_text())
         self.assertIn('count = 300,', lua.read_text())
         self.assertNotIn('strength = 0.7,', lua.read_text())
         self.assertIn('0.7F', header.read_text())
         self.assertIn('count = 300,', docs.read_text())
         self.assertIn('moving `0.7`', docs.read_text())
         stale = self.run_generator('--schema', str(schema), '--header', str(HEADER),
+                                   '--parse-header', str(PARSE_HEADER),
                                    '--settings-header', str(SETTINGS_HEADER), '--lua', str(LUA), '--check')
         self.assertEqual(stale.returncode, 1)
 
@@ -612,7 +620,7 @@ class ConfigGeneratorTests(unittest.TestCase):
         item = {'path': 'window.example', 'member': 'm_example', 'type': 'set',
                 'choices': ['top', 'bottom'], 'all': 'all', 'default': ' top,\tbottom ', 'description': 'Example.'}
         GEN.validate([item])
-        self.assertIn('value_or(Flags<Example>{3})', GEN.config_header([item]))
+        self.assertIn('value_or(Flags<Example>{3})', GEN.parse_header([item]))
         for changes in ({'choices': []}, {'choices': ['top', 'top']}, {'choices': ['Bad']},
                         {'choices': [f'choice{i}' for i in range(9)]}, {'all': 'top'}, {'all': 'bad-name'}):
             with self.subTest(changes=changes):
@@ -620,8 +628,9 @@ class ConfigGeneratorTests(unittest.TestCase):
                     GEN.validate([dict(item, **changes)])
 
     def test_generated_config_inheritance_at_runtime(self):
-        header = self.tmp / 'config_generated.hpp'
+        header = self.tmp / 'hyprland_config_generated.hpp'
         header.write_text(GEN.config_header(SCHEMA))
+        (self.tmp / 'config_parse_generated.hpp').write_text(GEN.parse_header(SCHEMA))
         (self.tmp / 'config_settings_generated.hpp').write_text(GEN.settings_header(SCHEMA))
         binary = self.tmp / 'config-inheritance-tests'
         result = subprocess.run(['c++', '-std=c++23', '-I', str(self.tmp),

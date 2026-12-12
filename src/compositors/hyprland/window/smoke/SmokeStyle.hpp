@@ -10,7 +10,7 @@
 #include <hyprland/src/config/values/types/StringValue.hpp>
 #include <hyprland/src/plugins/PluginAPI.hpp>
 
-#include "config_generated.hpp"
+#include "hyprland_config_generated.hpp"
 #include "window/WindowStyle.hpp"
 #include "compositors/hyprland/window/shared/SheetResources.hpp"
 #include "compositors/hyprland/window/smoke/SmokeLiveState.hpp"

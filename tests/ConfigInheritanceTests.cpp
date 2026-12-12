@@ -104,7 +104,7 @@ namespace {
     }  // namespace HyprlandAPI
 }  // namespace
 
-#include "config_generated.hpp"
+#include "hyprland_config_generated.hpp"
 
 using namespace hyprimate::config;
 namespace {
