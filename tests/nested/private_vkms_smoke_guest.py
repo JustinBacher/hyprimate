@@ -177,6 +177,13 @@ def main():
     if list(Path('/dev/input').glob('event*')):
         raise RuntimeError('guest unexpectedly has input devices')
     witness_options = json.loads(Path('/mnt/smoke-witnesses').read_text())
+    root_file = Path('/mnt/rotation-bundled-root')
+    if witness_options['workspace'] and root_file.exists():
+        root = Path(root_file.read_text().strip())
+        root.parent.mkdir(parents=True, exist_ok=True)
+        root.symlink_to('/mnt/artifacts', target_is_directory=True)
+        if not (root / 'rotation/effect.json').is_file():
+            raise RuntimeError('installed Rotation manifest missing from compile-time root')
     if (witness_options['resize_pairs'] or witness_options['close_pairs']
             or witness_options['move_concurrency'] or witness_options['cold_pairs']):
         run_paired_smoke()
@@ -184,13 +191,14 @@ def main():
     modes = {p.parent.name: p.read_text() for p in Path('/sys/class/drm').glob('card*-*/modes')}
     evidence.save(OUT / 'available-modes.json', modes)
     cases = []
-    for scale in (.75, 1.5):
+    if not witness_options.get('workspace_only', False):
+        for scale in (.75, 1.5):
+            for mode in ('native', 'package'):
+                manifest = PACKAGE if mode == 'package' else None
+                cases.append((f'visual-{mode}-{scale}',
+                              lambda s, scale=scale, manifest=manifest: visual(s, scale, manifest)))
         for mode in ('native', 'package'):
-            manifest = PACKAGE if mode == 'package' else None
-            cases.append((f'visual-{mode}-{scale}',
-                          lambda s, scale=scale, manifest=manifest: visual(s, scale, manifest)))
-    for mode in ('native', 'package'):
-        cases.append((f'concurrent-{mode}-2', lambda s, mode=mode: dual(s, mode)))
+            cases.append((f'concurrent-{mode}-2', lambda s, mode=mode: dual(s, mode)))
     failed = []
     for name, workload in cases:
         print('HYPR_SMOKE_EVIDENCE_CASE', name, flush=True)
@@ -213,11 +221,15 @@ def main():
     if witness_options['workspace']:
         for scale in (0.75, 1.5):
             scale_label = '075' if scale == 0.75 else '150'
+            if scale_label not in witness_options.get('workspace_scales', ['075', '150']):
+                continue
             witness_commands.append((f'workspace-{scale_label}', [
                 sys.executable, '/mnt/project/tests/nested/smoke_workspace_evidence.py',
                 '--plugin', str(PLUGIN), '--probe', '/mnt/artifacts/workspace-swipe-probe.so',
                 '--package', str(PACKAGE), '--render-node', str(NODE), '--out',
-                str(OUT / f'workspace-{scale_label}'), '--es30', '--scale', str(scale)]))
+                str(OUT / f'workspace-{scale_label}'), '--es30', '--scale', str(scale),
+                *(['--cases', *witness_options['workspace_cases']]
+                  if witness_options.get('workspace_cases') else [])]))
     for name, command in witness_commands:
         print('HYPR_SMOKE_WITNESS', name, flush=True)
         output = io.StringIO()

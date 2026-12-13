@@ -11,6 +11,7 @@ import re
 import os
 import shutil
 import signal
+import subprocess
 import sys
 import tempfile
 import time
@@ -141,7 +142,8 @@ def run_case(session, name, origin, destination, dx, count, fixture, route, *,
         case['screenshots'].append(settled(session, destination, name + '-settled'))
         report = stop_profile(session, name + '-turn')
         case['turn_window_draws'] = drawn(report, 'window', route)
-        case['turn_workspace_draws'] = drawn(report, 'workspace', 'rotation')
+        case['turn_workspace_draws'] = drawn(report, 'workspace', 'shader')
+        case['turn_workspace_native_draws'] = drawn(report, 'workspace', 'rotation')
         case['turn_other_route_draws'] = drawn(report, 'window', 'shader' if route == 'smoke' else 'smoke')
         case['source_after_turn'] = next(
             (dict(address=c['address'], workspace=c['workspace']['id'], at=c['at'], size=c['size'])
@@ -158,8 +160,10 @@ def run_case(session, name, origin, destination, dx, count, fixture, route, *,
                                    'do not prove a draw occurred inside a workspace capture.')
         swipe.require(case['workspace_capture_setup_samples'] > 0,
                       'No Rotation workspace capture setup observed')
+        swipe.require(case['turn_workspace_native_draws'] == 0,
+                      'Unexpected native Rotation draw during package-backed workspace turn')
         if name != 'cancel':
-            swipe.require(case['turn_workspace_draws'] > 0, 'No Rotation workspace draws observed')
+            swipe.require(case['turn_workspace_draws'] > 0, 'No package-backed Rotation workspace draws observed')
         with log_path.open(errors='replace') as stream:
             stream.seek(log_offset)
             lines = list(stream)
@@ -224,7 +228,13 @@ def main():
     parser.add_argument('--es30', action='store_true', help='Force and verify software Mesa GLES 3.0')
     parser.add_argument('--scale', type=float, choices=(0.75, 1.0, 1.5), default=1.0,
                         help='Requested private output scale (default: 1)')
+    parser.add_argument('--cases', nargs='+',
+                        choices=('native-during-false', 'native-during-true',
+                                 'package-during-false', 'package-during-true'),
+                        help='route/policy groups to run (default: all four)')
     args = parser.parse_args()
+    if args.cases and len(args.cases) != len(set(args.cases)):
+        parser.error('--cases must not contain duplicates')
     backend = os.environ.get('HYPRIMATE_EVIDENCE_BACKEND', 'nested-wayland')
     if backend not in ('nested-wayland', 'drm-vkms'):
         parser.error(f'unknown evidence backend: {backend}')
@@ -250,12 +260,17 @@ def main():
                     visual_parity='inconclusive: request-timed captures are not phase-locked',
                     milestone_note=('Input fractions describe injected displacement, not measured native '
                                     'gesture or rendered animation progress.'))
+    metadata['selected_cases'] = args.cases or ['native-during-false', 'native-during-true',
+                                                'package-during-false', 'package-during-true']
     swipe.save(args.out/'environment.json', metadata)
     results = []
     matched_mode = None
     for route, manifest in (('smoke', None), ('shader', args.package)):
         for policy in (False, True):
-            folder = args.out / f'{"native" if not manifest else "package"}-during-{str(policy).lower()}'
+            case_name = f'{"native" if not manifest else "package"}-during-{str(policy).lower()}'
+            if args.cases is not None and case_name not in args.cases:
+                continue
+            folder = args.out / case_name
             folder.mkdir()
             result = dict(route=route, during_workspace_switch=policy, cases=[], passed=False,
                           visual_parity='inconclusive')
@@ -293,6 +308,16 @@ def main():
                     result['passed'] = True
                 except Exception as error:
                     result['error'] = str(error)
+                    if isinstance(error, subprocess.CalledProcessError):
+                        output = error.output
+                        if isinstance(output, bytes):
+                            output = output.decode('utf-8', errors='replace')
+                        result['command_failure'] = dict(
+                            command=[str(arg) for arg in error.cmd]
+                            if isinstance(error.cmd, (list, tuple)) else str(error.cmd),
+                            returncode=error.returncode,
+                            output=output[:16384] if output is not None else None,
+                            output_truncated=output is not None and len(output) > 16384)
                     print(f'{folder.name}: FAIL: {error}', flush=True)
                 finally:
                     session.cleanup()

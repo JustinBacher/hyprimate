@@ -118,7 +118,7 @@ def main():
     mode.add_argument('--rotation-popup', action='store_true',
                       help='run Rotation live HUD popup and blur visual evidence in the private guest')
     parser.add_argument('--rotation-bundled-root', type=Path,
-                        help='compile-time bundled shader root for installed-default Rotation popup evidence')
+                        help='compile-time bundled shader root for Rotation popup or Smoke workspace evidence')
     parser.add_argument('--rotation-modes', default='morph,background,wallpaper,still',
                         help='comma-separated popup gap fills')
     parser.add_argument('--cube-variant', choices=('solid', 'inside_out'), default='solid',
@@ -149,6 +149,10 @@ def main():
                       help='run the native Swarm acceptance probe on guest vkms')
     mode.add_argument('--smoke-evidence', action='store_true',
                       help='run native and package Smoke captures in the private guest')
+    mode.add_argument('--smoke-workspace-only', action='store_true',
+                      help='run only selected Smoke workspace scales, without visual or concurrency cases')
+    mode.add_argument('--smoke-live', action='store_true',
+                      help='record one native/package Smoke lifecycle on guest Mesa VKMS')
     mode.add_argument('--smoke-resize-pairs', action='store_true',
                       help='run the existing paired Smoke Resize benchmark in the private guest')
     mode.add_argument('--smoke-close-pairs', action='store_true',
@@ -195,6 +199,12 @@ def main():
                         help='run the four-owner Smoke witness in the private guest')
     parser.add_argument('--workspace-smoke', action='store_true',
                         help='run the Smoke workspace witness in the private guest')
+    parser.add_argument('--smoke-workspace-scales', nargs='+', choices=('075', '150'),
+                        help='workspace-only cases: 075 and/or 150 (default: both)')
+    parser.add_argument('--smoke-workspace-cases', nargs='+',
+                        choices=('native-during-false', 'native-during-true',
+                                 'package-during-false', 'package-during-true'),
+                        help='workspace-only route/policy cases (default: all four)')
     parser.add_argument('--workspace-probe', type=Path,
                         help='matching BUILD_TESTING workspace swipe probe')
     parser.add_argument('--paper-close', type=Path, help='Paper crumple Close package effect.json')
@@ -207,13 +217,23 @@ def main():
     parser.add_argument('--bubble-package', type=Path, help='built Bubble package effect.json')
     parser.add_argument('--bubble-bundled-root', type=Path, help='absolute bundled shader root compiled into plugin, beneath /var/tmp')
     args = parser.parse_args()
+    if args.smoke_workspace_scales is not None and not args.smoke_workspace_only:
+        parser.error('--smoke-workspace-scales requires --smoke-workspace-only')
+    if args.smoke_workspace_cases is not None and not args.smoke_workspace_only:
+        parser.error('--smoke-workspace-cases requires --smoke-workspace-only')
+    if args.smoke_workspace_cases and len(args.smoke_workspace_cases) != len(set(args.smoke_workspace_cases)):
+        parser.error('--smoke-workspace-cases must not contain duplicates')
+    if args.smoke_workspace_only:
+        if args.workspace_smoke or args.four_window_smoke or args.close_diagnostics:
+            parser.error('--smoke-workspace-only cannot be combined with other witnesses')
+        args.workspace_smoke = True
     rotation_modes = args.rotation_modes.split(',')
     if not rotation_modes or not set(rotation_modes) <= {'morph', 'background', 'wallpaper', 'still'}:
         parser.error('--rotation-modes must name Rotation gap fills')
     if args.rotation_bundled_root:
         root = args.rotation_bundled_root
-        if not args.rotation_popup or not root.is_absolute() or root.parts[:3] != ('/', 'var', 'tmp') or '..' in root.parts or len(root.parts) < 5:
-            parser.error('--rotation-bundled-root requires --rotation-popup and an absolute path beneath /var/tmp')
+        if not (args.rotation_popup or args.workspace_smoke) or not root.is_absolute() or root.parts[:3] != ('/', 'var', 'tmp') or '..' in root.parts or len(root.parts) < 5:
+            parser.error('--rotation-bundled-root requires Rotation popup or Smoke workspace evidence and an absolute path beneath /var/tmp')
         if not (root / 'rotation/effect.json').is_file():
             parser.error('--rotation-bundled-root must contain rotation/effect.json')
     if args.liquid_visual_only and not args.liquid_bench:
@@ -279,8 +299,10 @@ def main():
         parser.error('--workspace-probe is required for --cube-coverage or --lava-cutover')
     if args.workspace_smoke and not args.workspace_probe:
         parser.error('--workspace-probe is required for --workspace-smoke')
+    if args.smoke_live and (args.four_window_smoke or args.workspace_smoke or args.close_diagnostics):
+        parser.error('--smoke-live records one lifecycle only; run other witnesses separately')
     smoke_pairs = args.smoke_resize_pairs or args.smoke_close_pairs or args.smoke_move_concurrency or args.smoke_cold_pairs
-    smoke_guest = args.smoke_evidence or args.four_window_smoke or args.workspace_smoke or smoke_pairs
+    smoke_guest = args.smoke_evidence or args.smoke_live or args.four_window_smoke or args.workspace_smoke or smoke_pairs
     guest_evidence = bool(args.cloth or args.retained_close or args.worker_handoff or args.liquid_bench or args.paper or
                           args.swarm_acceptance or smoke_guest or args.bubble or args.bubble_wake or args.bubble_stock or
                           args.worker_proof or args.cube_coverage or args.lava_cutover or args.rotation_pairs or args.rotation_popup)
@@ -513,11 +535,23 @@ def main():
         shutil.copytree(package.parent, stage / 'artifacts/smoke')
         (stage / 'smoke-manifest').write_text(package.name + '\n')
         copy(HERE / 'private_vkms_smoke_guest.py', '/private_vkms_smoke_guest.py')
+        if args.smoke_live:
+            copy(HERE / 'private_vkms_smoke_live_guest.py', '/private_vkms_smoke_live_guest.py')
+            executable(ROOT / '.project-manager/tools/usr/bin/wf-recorder', '/usr/bin/wf-recorder')
+            executable('/usr/bin/ffprobe')
         if args.workspace_smoke:
             copy(args.workspace_probe, '/artifacts/workspace-swipe-probe.so')
+            if args.rotation_bundled_root:
+                shutil.copytree(args.rotation_bundled_root / 'rotation', stage / 'artifacts/rotation')
+                (stage / 'rotation-bundled-root').write_text(str(args.rotation_bundled_root) + '\n')
+            else:
+                shutil.copytree(ROOT / 'effects/rotation', stage / 'usr/local/share/hyprimate/shaders/rotation')
         (stage / 'smoke-witnesses').write_text(json.dumps({
             'four_window': args.four_window_smoke,
             'workspace': args.workspace_smoke,
+            'workspace_only': args.smoke_workspace_only,
+            'workspace_scales': args.smoke_workspace_scales or ['075', '150'],
+            'workspace_cases': args.smoke_workspace_cases,
             'cold_pairs': args.smoke_cold_pairs,
             'close_pairs': args.smoke_close_pairs,
             'resize_pairs': args.smoke_resize_pairs,
@@ -552,6 +586,8 @@ def main():
                    ['smoke_native_evidence', 'concurrent_window_evidence', 'paper_scene',
                     'smoke_package_bench'] if smoke_pairs else
                    ['smoke_native_evidence', 'concurrent_window_evidence', 'paper_scene'])
+        if args.smoke_live:
+            pending.append('smoke_live_phase_evidence')
         if args.smoke_cold_pairs:
             pending.append('smoke_cold_bench')
         if args.four_window_smoke:
@@ -622,6 +658,7 @@ def main():
         guest_script = ('private_vkms_cloth_guest.py' if args.cloth else
                         'private_vkms_retained_close_guest.py' if args.retained_close else
                         'private_vkms_worker_handoff_guest.py' if args.worker_handoff else
+                        'private_vkms_smoke_live_guest.py' if args.smoke_live else
                         'private_vkms_lava_guest.py' if args.lava_cutover else
                         'private_vkms_rotation_popup_guest.py' if args.rotation_popup else
                         'private_vkms_rotation_guest.py' if args.rotation_pairs else
@@ -671,7 +708,7 @@ def main():
             with path.open('rb') as stream:
                 return hashlib.file_digest(stream, 'sha256').hexdigest()
         kind = 'cloth' if args.cloth else 'retained-close' if args.retained_close else 'worker-handoff' if args.worker_handoff else 'rotation' if args.rotation_pairs or args.rotation_popup else 'lava' if args.lava_cutover else 'cube' if args.cube_coverage else 'liquid' if args.liquid_bench else 'paper' if args.paper else 'worker' if args.worker_proof else 'bubble' if args.bubble or args.bubble_wake or args.bubble_stock else 'swarm' if swarm or args.swarm_acceptance else 'smoke'
-        guest_name = ('bubble_stock' if args.bubble_stock else 'retained_close' if args.retained_close else 'worker_handoff' if args.worker_handoff else 'swarm_acceptance' if args.swarm_acceptance
+        guest_name = ('smoke_live' if args.smoke_live else 'bubble_stock' if args.bubble_stock else 'retained_close' if args.retained_close else 'worker_handoff' if args.worker_handoff else 'swarm_acceptance' if args.swarm_acceptance
                       else 'bubble_wake' if args.bubble_wake else 'rotation_popup' if args.rotation_popup else kind)
         sources = [stage / 'artifacts/hyprimate.so', stage / f'private_vkms_{guest_name}_guest.py',
                    stage / 'smoke.sh', *sorted((stage / f'artifacts/{kind}').rglob('*')),
@@ -680,6 +717,13 @@ def main():
             sources.append(stage / 'artifacts/swarm-native-pass-probe.so')
         if args.lava_cutover:
             sources.append(stage / 'artifacts/workspace-swipe-probe.so')
+        if args.workspace_smoke:
+            sources.extend([stage / 'artifacts/workspace-swipe-probe.so', stage / 'smoke-witnesses'])
+            rotation_assets = (stage / 'artifacts/rotation' if args.rotation_bundled_root else
+                               stage / 'usr/local/share/hyprimate/shaders/rotation')
+            sources.extend(sorted(rotation_assets.rglob('*')))
+            if args.rotation_bundled_root:
+                sources.append(stage / 'rotation-bundled-root')
         if args.cloth:
             sources.append(stage / 'cloth-mode')
         if args.bubble_stock:
@@ -837,6 +881,13 @@ def main():
         print(f'Private Swarm captures: {evidence_output}')
         return
     if smoke_guest:
+        if args.smoke_live:
+            if proc.returncode or 'HYPR_GUEST_EXIT 0' not in text or 'HYPR_SMOKE_LIVE_PHASE_COMPLETE' not in text:
+                raise RuntimeError(f'Smoke live workload failed; evidence: {evidence_output}; serial log: {log}')
+            if not (evidence_output / 'smoke-live' / 'result.json').is_file():
+                raise RuntimeError(f'Smoke live result missing: {evidence_output}')
+            print(f'Private Smoke live captures: {evidence_output}')
+            return
         if proc.returncode or 'HYPR_GUEST_EXIT 0' not in text or 'HYPR_SMOKE_EVIDENCE_COMPLETE' not in text:
             raise RuntimeError(f'Smoke workload failed; evidence: {evidence_output}; serial log: {log}')
         print(f'Private Smoke captures: {evidence_output}')
