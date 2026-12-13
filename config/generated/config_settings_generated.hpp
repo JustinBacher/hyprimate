@@ -24,7 +24,6 @@ enum class Direction : std::uint8_t { Inside, Top, Bottom, Left, Right };
 enum class Side : std::uint8_t { Auto, Nearest, Origin, Top, Bottom, Left, Right };
 enum class WorkspaceStyle : std::uint8_t { Rotation, PlanetHop, Cube, Lava };
 inline constexpr std::array WORKSPACE_STYLES{WorkspaceStyle::Rotation, WorkspaceStyle::PlanetHop, WorkspaceStyle::Cube, WorkspaceStyle::Lava};
-enum class LavaBackend : std::uint8_t { Native, Package };
 enum class RotationGapFillStyle : std::uint8_t { Morph, Background, Wallpaper, Still };
 enum class PlanetHopWindowMode : std::uint8_t { Surface, Floating, Fade };
 enum class PlanetHopOverlayMode : std::uint8_t { World, Hud, Fade };
@@ -406,58 +405,6 @@ struct SSwarmSettings {
     bool operator==(const SSwarmSettings &) const = default;
 };
 
-struct SWorkspaceLavaCoolingFlow {
-    double leadingBulge{};
-    double trailingStretch{};
-    double moltenTurbulence{};
-    bool operator==(const SWorkspaceLavaCoolingFlow &) const = default;
-};
-
-struct SWorkspaceLavaBasaltFlow {
-    double crustThickness{};
-    double fissureWidth{};
-    double emberVisibility{};
-    double massDensity{};
-    bool operator==(const SWorkspaceLavaBasaltFlow &) const = default;
-};
-
-struct SWorkspaceLavaPahoehoe {
-    double ropeStrength{};
-    double foldScale{};
-    double rippleSpeed{};
-    double surfaceRoll{};
-    bool operator==(const SWorkspaceLavaPahoehoe &) const = default;
-};
-
-struct SWorkspaceLavaCrustPlates {
-    double plateSize{};
-    double plateRigidity{};
-    double seamGlow{};
-    double plateDrift{};
-    double plateCompression{};
-    double submeltVisibility{};
-    bool operator==(const SWorkspaceLavaCrustPlates &) const = default;
-};
-
-struct SWorkspaceLava {
-    LavaBackend backend{};
-    LavaVariant variant{};
-    LavaWindowBehavior windowBehavior{};
-    double viscosity{};
-    double coolingRate{};
-    double crustAmount{};
-    double glowIntensity{};
-    double detailPreservation{};
-    double trailSmear{};
-    double edgeDrip{};
-    double ashAmount{};
-    SWorkspaceLavaCoolingFlow coolingFlow{};
-    SWorkspaceLavaBasaltFlow basaltFlow{};
-    SWorkspaceLavaPahoehoe pahoehoe{};
-    SWorkspaceLavaCrustPlates crustPlates{};
-    bool operator==(const SWorkspaceLava &) const = default;
-};
-
 struct SWorkspaceRotation {
     double duration{};
     std::string curve;
@@ -528,16 +475,67 @@ struct SWorkspaceCube {
     bool operator==(const SWorkspaceCube &) const = default;
 };
 
+struct SWorkspaceLavaCoolingFlow {
+    double leadingBulge{};
+    double trailingStretch{};
+    double moltenTurbulence{};
+    bool operator==(const SWorkspaceLavaCoolingFlow &) const = default;
+};
+
+struct SWorkspaceLavaBasaltFlow {
+    double crustThickness{};
+    double fissureWidth{};
+    double emberVisibility{};
+    double massDensity{};
+    bool operator==(const SWorkspaceLavaBasaltFlow &) const = default;
+};
+
+struct SWorkspaceLavaPahoehoe {
+    double ropeStrength{};
+    double foldScale{};
+    double rippleSpeed{};
+    double surfaceRoll{};
+    bool operator==(const SWorkspaceLavaPahoehoe &) const = default;
+};
+
+struct SWorkspaceLavaCrustPlates {
+    double plateSize{};
+    double plateRigidity{};
+    double seamGlow{};
+    double plateDrift{};
+    double plateCompression{};
+    double submeltVisibility{};
+    bool operator==(const SWorkspaceLavaCrustPlates &) const = default;
+};
+
+struct SWorkspaceLava {
+    LavaVariant variant{};
+    LavaWindowBehavior windowBehavior{};
+    double viscosity{};
+    double coolingRate{};
+    double crustAmount{};
+    double glowIntensity{};
+    double detailPreservation{};
+    double trailSmear{};
+    double edgeDrip{};
+    double ashAmount{};
+    SWorkspaceLavaCoolingFlow coolingFlow{};
+    SWorkspaceLavaBasaltFlow basaltFlow{};
+    SWorkspaceLavaPahoehoe pahoehoe{};
+    SWorkspaceLavaCrustPlates crustPlates{};
+    bool operator==(const SWorkspaceLava &) const = default;
+};
+
 struct SWorkspaceSettings {
     bool enabled{};
     WorkspaceStyle style{};
     std::string effect;
     std::string effectParameters;
     double effectDuration{};
-    SWorkspaceLava lava{};
     SWorkspaceRotation rotation{};
     SWorkspacePlanetHop planetHop{};
     SWorkspaceCube cube{};
+    SWorkspaceLava lava{};
     bool operator==(const SWorkspaceSettings &) const = default;
 };
 

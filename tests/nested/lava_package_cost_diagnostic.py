@@ -72,7 +72,8 @@ def trial(session, manifest, route, mode):
     selected = receipt['options']['plugin:hyprimate:workspace:effect'].get('str', '')
     if selected != (str(manifest) if route == 'package' else ''):
         raise RuntimeError('unexpected workspace effect selection')
-    style = 'shader' if route == 'package' else 'lava'
+    # 'default' selects no effect: a package-only build must route the bundle.
+    style = 'lava' if route == 'native' else 'shader'
     legs = []
     for name, destination in TURNS:
         session.hc('hyprimate:profile', 'start')
@@ -108,12 +109,27 @@ def main():
     parser.add_argument('--private-lib', type=Path, required=True)
     parser.add_argument('--bundle-root', type=Path)
     parser.add_argument('--mode', choices=('melt', 'burn-up'), default='melt')
+    parser.add_argument('--default-witness', action='store_true',
+                        help='one arm with no effect override; requires the installed bundle root')
     args = parser.parse_args()
     plugin = args.plugin.resolve(strict=True)
     manifest = (evidence.ROOT / 'effects' / 'lava' / (args.mode + '.json')).resolve(strict=True)
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=False)
     summaries = {}
+    if args.default_witness:
+        if not args.bundle_root:
+            raise SystemExit('--default-witness requires --bundle-root')
+        result = smoke_gpu_session.session_run(
+            out / 'default', plugin, lambda session: trial(session, manifest, 'default', args.mode),
+            private_lib=args.private_lib.resolve(strict=True), child_env={'HYPRIMATE_OUTPUT_TIMING': '1'},
+            pci=PCI, bundle_root=args.bundle_root)
+        evidence.save(out / 'default' / 'result.json', result)
+        evidence.save(out / 'summary.json', {
+            'pci': PCI, 'plugin_sha256': evidence.construction.digest(plugin), 'mode': args.mode,
+            'bundle_root': str(args.bundle_root), 'default_route': summarize(result)})
+        print(json.dumps({'out': str(out), 'default_route': summarize(result)}, indent=1))
+        return
     for label in ('native-a', 'package-a', 'native-b', 'package-b'):
         route = label.split('-')[0]
         result = smoke_gpu_session.session_run(

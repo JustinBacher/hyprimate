@@ -109,8 +109,6 @@ add_library(hyprimate SHARED
     src/compositors/hyprland/workspace/WorkspacePreviews.cpp
     src/compositors/hyprland/workspace/WorkspaceStyleDispatch.cpp
     src/compositors/hyprland/workspace/WorkspaceSpring.cpp
-    src/compositors/hyprland/workspace/lava/LavaRenderer.cpp
-    src/compositors/hyprland/workspace/lava/LavaCapture.cpp
     src/compositors/hyprland/workspace/planet_hop/PlanetCurves.cpp
     src/compositors/hyprland/workspace/planet_hop/PlanetSpring.cpp
 )

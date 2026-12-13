@@ -118,7 +118,6 @@ struct SConfigValues {
     SP<Config::Values::CStringValue> m_workspaceEffect;
     SP<Config::Values::CStringValue> m_workspaceEffectParameters;
     SP<Config::Values::CFloatValue> m_workspaceEffectDuration;
-    SP<Config::Values::CStringValue> m_workspaceLavaBackend;
     SP<Config::Values::CFloatValue> m_workspaceRotationDuration;
     SP<Config::Values::CStringValue> m_workspaceRotationCurve;
     SP<Config::Values::CStringValue> m_workspaceRotationGapFillStyle;
@@ -706,13 +705,6 @@ inline void registerConfigValues(HANDLE handle, SConfigValues& values) {
     values.m_workspaceEffectParameters = makeShared<Config::Values::CStringValue>("plugin:hyprimate:workspace:effect_parameters", "Changes the selected custom transition by overriding its declared shader parameters with a JSON object.", "{}");
     values.m_workspaceEffectDuration = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:workspace:effect_duration", "Sets the custom shader transition length in milliseconds. Zero uses the selected workspace style instead.", 600.0F,
         Config::Values::SFloatValueOptions{.min = 0.0F, .max = 60000.0F});
-    values.m_workspaceLavaBackend = makeShared<Config::Values::CStringValue>("plugin:hyprimate:workspace:options:lava:backend", "Chooses whether the lava workspace transition uses the native renderer (`native`, the default) or its bundled effect package (`package`). A missing or faulting package falls back to the native transition.", "native",
-        Config::Values::SStringValueOptions{.validator = [](const Config::STRING& value) -> std::expected<void, std::string> {
-            if (value == "native" || value == "package") {
-                return {};
-            }
-            return std::unexpected(std::string("plugin:hyprimate:workspace:options:lava:backend must be one of: native, package"));
-        },});
     values.m_workspaceRotationDuration = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:workspace:options:rotation:duration", "Sets how long the workspace rotation takes in milliseconds.", 600.0F,
         Config::Values::SFloatValueOptions{.min = 0.0F});
     values.m_workspaceRotationCurve = makeShared<Config::Values::CStringValue>("plugin:hyprimate:workspace:options:rotation:curve", "Changes the pace of rotation using an animation curve name, as defined with hl.curve. Unknown names leave the previous valid curve in place, and overshoot is limited to the rotation range.", "default");
@@ -1464,7 +1456,6 @@ inline void registerConfigValues(HANDLE handle, SConfigValues& values) {
      || !HyprlandAPI::addConfigValueV2(handle, values.m_workspaceEffect)
      || !HyprlandAPI::addConfigValueV2(handle, values.m_workspaceEffectParameters)
      || !HyprlandAPI::addConfigValueV2(handle, values.m_workspaceEffectDuration)
-     || !HyprlandAPI::addConfigValueV2(handle, values.m_workspaceLavaBackend)
      || !HyprlandAPI::addConfigValueV2(handle, values.m_workspaceRotationDuration)
      || !HyprlandAPI::addConfigValueV2(handle, values.m_workspaceRotationCurve)
      || !HyprlandAPI::addConfigValueV2(handle, values.m_workspaceRotationGapFillStyle)

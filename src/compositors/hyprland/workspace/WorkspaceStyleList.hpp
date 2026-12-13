@@ -3,6 +3,8 @@
 #include <concepts>
 #include <type_traits>
 
+#include <hyprland/src/render/Context.hpp>
+
 #include "shared/WindowStyleList.hpp"
 #include "compositors/hyprland/workspace/cube/CubeStyle.hpp"
 #include "compositors/hyprland/workspace/lava/LavaStyle.hpp"
@@ -24,9 +26,8 @@ namespace hyprimate::workspace {
                 return {true, false, settings.rotation.keepOverlaysStatic};
             case WorkspaceStyle::PlanetHop:
             case WorkspaceStyle::Cube:
-                return {true, false};
             case WorkspaceStyle::Lava:
-                return {settings.lava.backend == LavaBackend::Package};
+                return {true, false};
         }
         return {};
     }
