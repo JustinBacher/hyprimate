@@ -671,6 +671,7 @@ namespace hyprimate::shader {
             const gles_detail::Timing &time,
             const Source &source,
             const Target &target,
+            gles_detail::DrawState *guard,
             unsigned &active_blocks,
             bool &clear_final,
             std::string &error);
@@ -680,6 +681,7 @@ namespace hyprimate::shader {
             const gles_detail::Timing &frame,
             const Source &source,
             const Target &target,
+            gles_detail::DrawState *guard,
             unsigned &active_blocks,
             bool &clear_final,
             std::string &error,

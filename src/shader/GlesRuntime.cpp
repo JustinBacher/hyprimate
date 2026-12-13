@@ -476,7 +476,7 @@ namespace hyprimate::shader {
         }
     }
     bool Instance::Impl::draw(std::size_t index, unsigned iteration, const Timing &time, const Source &source,
-            const Target &target, unsigned &active_blocks, bool &clear_final, std::string &error) {
+            const Target &target, DrawState *guard, unsigned &active_blocks, bool &clear_final, std::string &error) {
             constexpr std::array<float, 4> FULL_DOMAIN{0, 0, 1, 1};
             const auto &pass = owner->package.passes[index];
 #ifdef HYPRIMATE_SMOKE_DIAGNOSTICS
@@ -693,22 +693,33 @@ namespace hyprimate::shader {
                     glBindVertexArray(empty_vao);
                 }
             }
+            const bool bind_items_at_draw = has_draw && !pass.transform_feedback &&
+                !(final && target.composite) && pass.workspace_items != WorkspaceItems::None &&
+                !(pass.workspace_items == WorkspaceItems::Previews ? source.workspace_scene->previews :
+                    source.workspace_scene->foreground).empty();
+            const auto bind_sampler = [guard](unsigned unit, GLuint sampler) {
+                if (guard) guard->bind_sampler(unit, sampler);
+                else glBindSampler(unit, sampler);
+            };
             for (unsigned i = 0; i < gpu.sampler_count; ++i) {
                 const auto ref = gpu.samplers[i];
+                // The item loop binds these units before every actual submission.
+                if (bind_items_at_draw && ref.kind == ResourceKind::WorkspaceItem) continue;
                 glActiveTexture(GL_TEXTURE0 + i);
                 const bool volume = (gpu.volume_units & (std::uint32_t{1} << i)) != 0;
                 glBindTexture(volume ? GL_TEXTURE_3D : GL_TEXTURE_2D, texture(ref, source));
-                if (!repeated) glBindSampler(i, linear_host_image(ref.kind) ? owner->source_sampler : 0);
+                if (!repeated) bind_sampler(i, linear_host_image(ref.kind) ? owner->source_sampler : 0);
                 if (ref.kind == ResourceKind::Field) {
                     const auto before = owner->compute_device->statistics();
                     auto sampled = owner->compute_device->sample(field(ref));
+                    if (guard) guard->invalidate_samplers();
                     const auto after = owner->compute_device->statistics();
                     compute_stats.barriers += after.barriers - before.barriers;
                     compute_stats.fetch_barriers += after.fetch_barriers - before.fetch_barriers;
                     if (!sampled) { error = sampled.error(); return false; }
                     ++compute_stats.samples;
                     glBindTexture(GL_TEXTURE_2D, sampled->texture);
-                    glBindSampler(i, 0);
+                    bind_sampler(i, 0);
                     if (gpu.field_sizes && (*gpu.field_sizes)[i] >= 0)
                         glUniform3i((*gpu.field_sizes)[i], static_cast<GLint>(sampled->desc.domain.x),
                             static_cast<GLint>(sampled->desc.domain.y), static_cast<GLint>(sampled->desc.domain.z));
@@ -818,7 +829,7 @@ namespace hyprimate::shader {
                                 const GLuint name = item.textures[ref.index];
                                 glActiveTexture(GL_TEXTURE0 + unit);
                                 glBindTexture(GL_TEXTURE_2D, name);
-                                glBindSampler(unit, item.mipmapped && name ? owner->workspace_mip_sampler : owner->source_sampler);
+                                bind_sampler(unit, item.mipmapped && name ? owner->workspace_mip_sampler : owner->source_sampler);
                             }
                             submit_mesh(mesh, draw_count, draw_instances, instanced);
                             ++submitted_draws;
@@ -885,7 +896,7 @@ namespace hyprimate::shader {
 #endif
 
     bool Instance::Impl::phase(Phase phase, const Timing &frame, const Source &source, const Target &target,
-            unsigned &active_blocks, bool &clear_final, std::string &error, std::size_t start_index) {
+            DrawState *guard, unsigned &active_blocks, bool &clear_final, std::string &error, std::size_t start_index) {
             const auto &passes = owner->package.passes;
 #ifdef HYPRIMATE_SMOKE_DIAGNOSTICS
             static const bool profile_render = [] {
@@ -911,12 +922,14 @@ namespace hyprimate::shader {
 #ifdef HYPRIMATE_ENABLE_WASM
                 if (!passes[i].cpu.empty()) {
                     if (capture_lane_role) { ++i; continue; }
+                    if (guard) guard->invalidate_samplers();
                     if (!cpu_phase_pass(i, phase, frame, error)) return false;
                     ++i;
                     continue;
                 }
 #endif
                 if (!passes[i].kernel.empty()) {
+                    if (guard) guard->invalidate_samplers();
                     std::size_t end = i + 1;
                     while (end < end_index && passes[end].phase == phase && !passes[end].kernel.empty()) ++end;
                     compute::Batch batch;
@@ -984,7 +997,7 @@ namespace hyprimate::shader {
                 }
 #endif
                 for (unsigned iteration = 0; iteration < passes[i].iterations; ++iteration) {
-                    if (!draw(i, iteration, frame, source, target, active_blocks, clear_final, error)) {
+                    if (!draw(i, iteration, frame, source, target, guard, active_blocks, clear_final, error)) {
                         faulted = phase != Phase::Render;
                         return false;
                     }
@@ -2746,17 +2759,18 @@ namespace hyprimate::shader {
                     instance.faulted = true;
                     return fail(error, "WASM tick: " + started.error());
                 }
+                if (guard) guard->invalidate_samplers();
             }
 #endif
             if (!instance.primed &&
                 !instance.phase(Phase::Initialize, instance.pending_frame, source, target,
-                    active_blocks, clear_final, error)) {
+                    guard ? &*guard : nullptr, active_blocks, clear_final, error)) {
                 if (pending_source_free) instance.faulted = true;
                 return false;
             }
             if (instance.pending &&
                 !instance.phase(Phase::Update, instance.pending_frame, source, target,
-                    active_blocks, clear_final, error)) {
+                    guard ? &*guard : nullptr, active_blocks, clear_final, error)) {
                 if (pending_source_free) instance.faulted = true;
                 return false;
             }
@@ -2769,6 +2783,7 @@ namespace hyprimate::shader {
                         instance.faulted = true;
                         return fail(error, published.error());
                     }
+                    if (guard) guard->invalidate_samplers();
                     instance.compute_stats.upload_bytes += program.compute_device->statistics().upload_bytes - before;
                 }
 #endif
@@ -2802,7 +2817,7 @@ namespace hyprimate::shader {
                 timing.frame.scale = 1.F;
             }
             const bool drawn = instance.draw(program.package.window_lifecycle->raster_begin(), 0,
-                timing, source, target, active_blocks, clear_final, error);
+                timing, source, target, &*guard, active_blocks, clear_final, error);
             scoped_target.reset();
             guard.reset();
             return drawn && gl_ok(error, "restoring caller state after retired window draw");
@@ -2829,6 +2844,7 @@ namespace hyprimate::shader {
                 instance.cancel_window_worker();
                 return false;
             }
+            guard->invalidate_samplers();
             const auto &pose = (promote || uses_staged_pose) ? w.staged : w.committed;
             Timing timing{pose.frame, seed_values(pose.frame.seed)};
             timing.raster_values = (promote || uses_staged_pose) ?
@@ -2842,7 +2858,7 @@ namespace hyprimate::shader {
             const auto raster_begin = program.package.window_lifecycle->raster_begin();
             if (capture_intent && !instance.primed &&
                 !instance.phase(Phase::Initialize, timing, source, target,
-                    active_blocks, clear_final, error)) return false;
+                    &*guard, active_blocks, clear_final, error)) return false;
 #ifdef HYPRIMATE_SMOKE_DIAGNOSTICS
             const auto timed_phase = [&](Phase phase, double &wall, std::uint64_t &draws) {
                 if (solver_execution) {
@@ -2850,7 +2866,7 @@ namespace hyprimate::shader {
                     const auto run = [&] {
                         return instance.phase(phase, timing, source,
                             phase == Phase::Update ? target : (depth_target ? *depth_target : target),
-                            active_blocks, clear_final, error, raster_begin);
+                            &*guard, active_blocks, clear_final, error, raster_begin);
                     };
                     bool result;
                     double wall_time = 0, cpu_time = 0;
@@ -2880,14 +2896,14 @@ namespace hyprimate::shader {
                 }
                 if (!instance.diagnostic_active)
                     return instance.phase(phase, timing, source, phase == Phase::Update ? target :
-                        (depth_target ? *depth_target : target), active_blocks, clear_final, error, raster_begin);
+                        (depth_target ? *depth_target : target), &*guard, active_blocks, clear_final, error, raster_begin);
                 const double cpu_start = thread_cpu_ms();
                 if (phase == Phase::Update) glFinish();
                 const auto start = std::chrono::steady_clock::now();
                 const auto before = instance.stats.draws;
                 const bool result = instance.phase(phase, timing, source,
                     phase == Phase::Update ? target : (depth_target ? *depth_target : target),
-                    active_blocks, clear_final, error, raster_begin);
+                    &*guard, active_blocks, clear_final, error, raster_begin);
                 if (phase == Phase::Update) {
                     glFinish();
                     wall = std::chrono::duration<double, std::milli>(
@@ -2930,7 +2946,7 @@ namespace hyprimate::shader {
                     [](const Pass &pass) { return pass.phase == Phase::Update && pass.cpu.empty() && !pass.outputs.empty(); }))
                 instance.pair_stateful_update = true;
             if (step_window_update && !instance.phase(Phase::Update, timing, source, target,
-                    active_blocks, clear_final, error, raster_begin)) {
+                    &*guard, active_blocks, clear_final, error, raster_begin)) {
 #endif
                 instance.faulted = true;
                 instance.cancel_window_worker();
@@ -2942,7 +2958,7 @@ namespace hyprimate::shader {
 #else
             const bool drawn = instance.phase(Phase::Render, timing, source,
                 depth_target ? *depth_target : target,
-                active_blocks, clear_final, error, raster_begin);
+                &*guard, active_blocks, clear_final, error, raster_begin);
 #endif
             scoped_target.reset();
             guard.reset();
@@ -2974,7 +2990,7 @@ namespace hyprimate::shader {
         }
 #endif
         const auto &timing = pending_source_free ? instance.pending_frame : instance.committed_frame;
-        const bool drawn = instance.phase(Phase::Render, timing, source, target, active_blocks, clear_final, error);
+        const bool drawn = instance.phase(Phase::Render, timing, source, target, &*guard, active_blocks, clear_final, error);
         if (source_free) {
             scoped_target.reset();
             guard.reset();

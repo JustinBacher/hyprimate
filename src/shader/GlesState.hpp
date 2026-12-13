@@ -374,7 +374,7 @@ namespace hyprimate::shader::gles_detail {
     };
     struct DrawState {
         struct Unit {
-            GLint texture = 0, texture3d = 0, sampler = 0;
+            GLint texture = 0, texture3d = 0, sampler = 0, current_sampler = 0;
         };
         struct BlockRange {
             GLint buffer = 0;
@@ -398,6 +398,7 @@ namespace hyprimate::shader::gles_detail {
         GLint feedback = 0, feedback_buffer = 0;
         unsigned unit_count, block_count;
         std::uint32_t volume_units;
+        std::uint32_t known_samplers = 0;
         bool uses_feedback;
 
         DrawState(GLint current,
@@ -437,6 +438,8 @@ namespace hyprimate::shader::gles_detail {
                     glActiveTexture(GL_TEXTURE0 + i);
                     units[i].texture = integer(GL_TEXTURE_BINDING_2D);
                     units[i].sampler = integer(GL_SAMPLER_BINDING);
+                    units[i].current_sampler = units[i].sampler;
+                    known_samplers |= std::uint32_t{1} << i;
                     if (volume_units & (std::uint32_t{1} << i))
                         units[i].texture3d = integer(GL_TEXTURE_BINDING_3D);
                 }
@@ -464,6 +467,16 @@ namespace hyprimate::shader::gles_detail {
             for (unsigned i = 0; i < colors.clip_count; ++i) enable(CLIP_DISTANCE0 + i, false);
             colors.depth_range(0, 1);
             glLineWidth(1);
+        }
+
+        void invalidate_samplers() noexcept { known_samplers = 0; }
+        void bind_sampler(unsigned unit, GLuint sampler) {
+            const auto bit = std::uint32_t{1} << unit;
+            if (!(known_samplers & bit) || static_cast<GLuint>(units[unit].current_sampler) != sampler) {
+                glBindSampler(unit, sampler);
+                units[unit].current_sampler = static_cast<GLint>(sampler);
+                known_samplers |= bit;
+            }
         }
 
         ~DrawState() {
