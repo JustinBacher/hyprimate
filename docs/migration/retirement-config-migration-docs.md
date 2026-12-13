@@ -28,8 +28,9 @@ The following relaxations were explicitly accepted during qualification and appl
 - **Bubble:** package-only on stock under the accepted interrupted-Close substitution: compositor-owned blur when admitted, otherwise film without a backdrop. Authorized mapped refraction retains the documented capture warning; detached wakes remain denied. Receipt/capability contracts exist, while exact retained-scene validation and final-capture exclusion require a capable host. These limits do not restore native fallback or reopen the [completed cutover](../unified-runtime.md#bubble-package-only-cutover).
 - **Rotation (2026-12-12):** the user waived the timing gate for the [package-only cutover](../unified-runtime.md#rotation-package-only-cutover), with the Mesa llvmpipe cadence misses and unqualified hardware presentation explicitly recorded. Functional and capture requirements were not waived.
 - **Cube (2026-12-13):** package-only retirement completed under the user's explicit physical-evidence waiver. Physical HDR10 range, hardware presentation/missed-refresh and associated physical timing/memory remain unqualified, not passed. Synthetic EDID, offscreen HDR and hardware-headless rendering are narrower evidence. Functional behavior, source authorization, isolation and cleanup are **not waived**; see the [cutover record](../unified-runtime.md#cube-package-only-cutover).
-- **Planet Hop (2026-12-13):** the user accepted the current observed timing gap and waived the strict 3% timing margin for this migration. The margin was not passed; the [evidence and limits](../unified-runtime.md#planet-hop-timing-waiver-2026-12-13) do not establish GPU-only, general or physical performance parity. Functional, visual, capture, privacy, lifecycle, Mesa, minimum-hardware and memory requirements are not waived. Native Planet Hop remains the default until the remaining checks and default cutover.
-- **Not waived (examples):** Cloth host-call-budget injection and current private lifecycle evidence; Planet Hop animated HUD blur/popups, wide layout and minimum-hardware equivalence. Lava’s pre-retirement steps remain required by the user; no Lava timing, presentation, memory or context-loss waiver has been granted.
+- **Planet Hop (2026-12-13):** package-only retirement completed under the accepted timing waiver. The strict 3% margin was not passed; the [cutover evidence and limits](../unified-runtime.md#planet-hop-package-only-cutover-2026-12-13) distinguish scoped NVIDIA memory and default-route checks from the approved 16-second normalized-phase Mesa diagnostic. Neither GPU-only/general/physical performance parity nor normal-speed software cadence is claimed. Functional, visual, capture, privacy, lifecycle, Mesa, minimum-hardware and memory requirements were not waived.
+- **Lava (2026-12-13):** the user explicitly dropped deliberate real-GPU-reset testing as a retirement blocker. Recovery from a real reset remains untested, not passed; the existing EGL context-recreation tests are narrower evidence. Non-disruptive live timing/presentation, memory, functional, capture and isolation requirements remain in force.
+- **Not waived (examples):** source authorization, isolation and cleanup remain required for every effect. Lava timing, presentation and memory have not been waived.
 
 ## Retirement criteria (concrete definition)
 
@@ -86,7 +87,7 @@ For each effect that passes the criteria above (as relaxed by the accepted waive
    - The example should be self-contained and buildable without Hyprimate's native C++ code.
 
 ### 2. Configuration migration contract
-Status: **active**. Construction, Paper, Liquid, Burn, Cloth, Bubble, Rotation and Cube are package-only
+Status: **active**. Construction, Paper, Liquid, Burn, Cloth, Bubble, Smoke, Rotation, Cube and Planet Hop are package-only
 without backend switches. Backend selection and parameter mapping are
 implemented in `src/shader/BackendSelection.hpp` (decision + one-time
 `FallbackLatch`) and `src/window/BackendParameters.hpp`,
@@ -95,13 +96,11 @@ wired in `src/plugin/PluginRuntime.cpp`, `src/window/shared/PackageWindowStyle.{
 Covered by `backend-selection-tests` (`src/shader/tests/BackendSelectionTests.cpp`).
 
 1. **Define the migration path:** done
-   - [x] Per-effect, per-case flag: `window.<open|close|movement>.options.<style>.backend`
-     (`native|package`) remains for Smoke. Construction, Paper, Liquid,
-     Burn, Cloth and Bubble backend switches were removed. Rotation and Cube
-     workspace backend switches were removed too. The remaining workspace flags
-     (`workspace.options.<planet_hop|lava>.backend`) default to `native`.
-     Cases override shared settings. Smoke has no bundled package;
-     Bubble has no independent Resize effect and leaves ordinary presentation.
+   - [x] Retired window effects and Rotation, Cube and Planet Hop use their bundled
+     packages without backend switches. `workspace.options.lava.backend` remains
+     for Lava, which is still under retirement qualification. Explicit per-event
+     and workspace effects remain supported. Bubble has no independent Resize
+     effect and leaves ordinary presentation.
    - [x] Missing/unloadable package: the event is declined and logged once
      per style/case/package. Compatibility routes still select their built-in
      renderer; package-only and explicit paths leave ordinary presentation.
