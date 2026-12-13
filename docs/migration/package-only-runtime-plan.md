@@ -126,6 +126,33 @@ before suppression, or a host-managed way to retain or requeue ordinary motion
 when a queued replacement is rejected. This is not qualified by the
 prepare-time denial witness.
 
+### Independent late-fault and protected-copy qualification
+
+On stock Hyprland 0.57.2, NVIDIA 620.85.02 and an isolated RTX 2070 SUPER
+virtual-output session, the independent
+[`workspace_late_fault_witness.py`](../../tests/nested/workspace_late_fault_witness.py)
+drew 59 package frames before a real WASM unreachable trap. No native style
+was substituted; the ordinary destination settled with zero image error.
+A subsequent healthy turn drew 238 package frames and also settled exactly.
+This qualifies safe terminal settlement and recovery, not resumption of the
+original compositor motion or atomic suppression.
+
+The independent
+[`worker_capture_mirror_witness.py`](../../tests/nested/worker_capture_mirror_witness.py)
+observed four active-worker predecessor fiducials before protection. Both
+the capture and headless-mirror arms then observed black protected patches
+and exact erasure of the retired output copy. These are negative privacy
+and cleanup witnesses for the sampled output-copy route, not independent
+display, first-mirrored-image, other capture transports, replay
+non-advancement or exact scene receipts. The real EGL recreation regressions
+exercise stale-resource disarming and fresh rendering across unshared
+offscreen contexts, not a compositor graphics reset.
+
+Evidence is retained at `/var/tmp/workspace-late-fault-2070-fix`,
+`/var/tmp/worker-capture-2070-fix` and `/var/tmp/worker-mirror-2070`. The
+device namespace exposes only the selected render/NVIDIA nodes, with no
+physical DRM card, host display, input or bus access.
+
 ## 4. Add the other capabilities through the same model
 
 Don’t bundle all of this into the first change. Give each capability its own host contract and stock verification:
@@ -288,13 +315,15 @@ blocker to that completed stock cutover.
 - **Hyprimate qualification.** Independent worker handoff and non-advancing
   GPU replay have the scoped evidence above. Exact presentation receipts
   remain distinct from the stock best-effort receipt; do not turn an
-  unverified pose into an accepted one. Context replacement and capture/mirror
-  replay still need scoped evidence; display-only and model tests cannot
-  close those gates.
+  unverified pose into an accepted one. Real unshared offscreen context
+  recreation and the sampled protected output-copy/mirror routes now have
+  the independent witnesses above. Compositor graphics reset, independent
+  display/first-mirrored-image behavior and capture-replay non-advancement
+  remain distinct from those scoped passes.
 - **Renderer retirement.** Use the [effect qualification matrix](../unified-native-matrix.md)
   and the [accepted waivers](retirement-config-migration-docs.md#accepted-relaxations-and-waivers-user-decisions-2026-12-09)
   for each effect's remaining scope. Construction, Paper, Liquid, Burn,
-  Cloth, Bubble and Rotation are package-only. [Rotation's first workspace
+  Cloth, Bubble, Rotation and Smoke are package-only. [Rotation’s first workspace
   cutover](../unified-runtime.md#rotation-package-only-cutover) accepts the
   timing limits, not capture risks or revival of native motion. The
   [Burn cutover](../unified-runtime.md#burn-package-only-cutover) records

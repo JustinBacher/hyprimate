@@ -170,9 +170,15 @@ class GpuHeadlessSession(evidence.DrmSession):
         self.processes.append(parent)
         evidence.until(lambda: (self.runtime / 'gpu-parent').is_socket(), parent)
         self.env['WAYLAND_DISPLAY'] = 'gpu-parent'
+        with (self.out / 'parent-wayland-info.txt').open('w') as log:
+            subprocess.run(['wayland-info'], env=self.env, stdout=log, stderr=subprocess.STDOUT,
+                           check=True, timeout=5)
         self.child_env['AQ_BACKENDS'] = 'wayland'
 
     def start_hyprland(self, config):
+        self.config = Path(config)
+        with self.config.open('a') as stream:
+            stream.write(f'\nhl.monitor({{output="{OUTPUT}",mode="1280x960@60",position="0x0",scale=1}})\n')
         return self.start(self.out / 'hyprland.log', ['Hyprland', '-c', config])
 
     def hc(self, *args):
@@ -183,11 +189,57 @@ class GpuHeadlessSession(evidence.DrmSession):
             if result != 'ok':
                 raise RuntimeError(f'headless output creation failed: {result}')
             super().hc('eval', f'hl.monitor({{output="{OUTPUT}",mode="1280x960@60",position="0x0",scale=1}})')
-            monitor = evidence.until(
-                lambda: next((m for m in json.loads(super(GpuHeadlessSession, self).hc('-j', 'monitors'))
-                              if m['name'] == OUTPUT and m['width'] == 1280 and m['height'] == 960), None),
-                self.hypr)
-            evidence.save(self.out / 'headless-monitor.json', monitor)
+            last_monitors = []
+
+            def monitors():
+                nonlocal last_monitors
+                last_monitors = json.loads(super(GpuHeadlessSession, self).hc('-j', 'monitors', 'all'))
+                return last_monitors
+
+            def ready_monitors():
+                rows = monitors()
+                return rows if any(m['name'] == OUTPUT and m['width'] == 1280 and m['height'] == 960
+                                   and not m['disabled'] for m in rows) else None
+
+            def isolated_monitors():
+                rows = monitors()
+                active = [m for m in rows if not m['disabled']]
+                return rows if len(active) == 1 and active[0]['name'] == OUTPUT else None
+
+            def focused_monitors():
+                rows = isolated_monitors()
+                if rows is None:
+                    return None
+                headless = next(m for m in rows if m['name'] == OUTPUT)
+                if headless['focused'] and headless['activeWorkspace']['id'] > 0:
+                    return rows
+                return None
+
+            try:
+                before = evidence.until(ready_monitors, self.hypr)
+                evidence.save(self.out / 'monitors-before-isolation.json', before)
+                for row in before:
+                    if row['name'] == OUTPUT or row['disabled']:
+                        continue
+                    if not row['name'].startswith('WAYLAND-'):
+                        raise RuntimeError(f"unexpected active private output: {row['name']}")
+                    name = json.dumps(row['name'])
+                    with self.config.open('a') as stream:
+                        stream.write(f'hl.monitor({{output={name},disabled=true}})\n')
+                    super().hc('eval', f'hl.monitor({{output={name},disabled=true}})')
+                disconnected = evidence.until(isolated_monitors, self.hypr)
+                evidence.save(self.out / 'monitors-after-disconnect.json', disconnected)
+                super().hc('dispatch', f'hl.dsp.focus({{monitor={json.dumps(OUTPUT)}}})')
+                after = evidence.until(focused_monitors, self.hypr)
+                evidence.save(self.out / 'monitors-after-isolation.json', after)
+                monitor = next(m for m in after if m['name'] == OUTPUT)
+                evidence.save(self.out / 'headless-monitor.json', monitor)
+            except BaseException:
+                focused = next((m for m in last_monitors if m.get('focused')), None)
+                evidence.save(self.out / 'monitor-isolation-failure.json', {
+                    'monitors': last_monitors,
+                    'active_workspace': focused.get('activeWorkspace') if focused else None})
+                raise
             self.verify_device(hardware=True)
             if self.preflight_only:
                 raise PreflightComplete()
