@@ -165,7 +165,7 @@ def selected_gpu_view(gpu):
 
 
 def sandbox_argv(argv, *, out, host_runtime, devices, bundle_root=None, software=False,
-                 inventory_name='namespace-inventory.json', gpu=None):
+                 inventory_name='namespace-inventory.json', gpu=None, binds=()):
     """Wrap an absolute executable in the private device and desktop namespace."""
     if not argv or not Path(argv[0]).is_absolute():
         raise ValueError('sandbox executable must be an absolute path')
@@ -186,6 +186,9 @@ def sandbox_argv(argv, *, out, host_runtime, devices, bundle_root=None, software
             wrapped += ['--tmpfs', path]
     for node in devices:
         wrapped += ['--dev-bind', str(node), str(node)]
+    # Explicit extra paths (e.g. one parent Wayland socket) after the masks.
+    for source, target in binds:
+        wrapped += ['--bind', str(source), str(target)]
     if bundle_root is not None:
         wrapped += ['--tmpfs', '/usr/local/share',
                     '--dir', '/usr/local/share/hyprimate',

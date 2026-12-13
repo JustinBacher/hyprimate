@@ -89,6 +89,17 @@ def summarize(rows):
         'worst_p95_ms': max((item['p95_ms'] for item in intervals), default=None),
         'worst_max_ms': max((item['max_ms'] for item in intervals), default=None),
         'median_p50_ms': sorted(item['p50_ms'] for item in intervals)[len(intervals) // 2] if intervals else None,
+        # Untimestamped routes (e.g. a nested Wayland output) only have frame-callback cadence.
+        'callback_median_p50_ms': (lambda values: values[len(values) // 2] if values else None)(
+            sorted(row['presentation_callback_intervals']['p50_ms'] for row in rows
+                   if row['presentation_callback_intervals'].get('samples'))),
+        'callback_worst_p95_ms': max((row['presentation_callback_intervals']['p95_ms'] for row in rows
+            if row['presentation_callback_intervals'].get('samples')), default=None),
+        'callback_worst_max_ms': max((row['presentation_callback_intervals']['max_ms'] for row in rows
+            if row['presentation_callback_intervals'].get('samples')), default=None),
+        'rows_with_late_callback': sum(1 for row in rows if row['presentation_callback_intervals'].get('samples')
+            and row['presentation_callback_intervals']['max_ms'] >
+                1.5 * row['presentation_callback_intervals']['p50_ms']),
         'styles': sorted({f"{row['domain']}/{row['style']}/{row['operation']}" for row in rows}),
         'late': [{'event': row['event'], 'row': f"{row['style']}/{row['operation']}",
                   'of_presentations': row['presentation_events'], **late}
@@ -140,6 +151,13 @@ def window_case(style, workspace, repeats, monitor, cross_monitor=None):
             dx = round(target['x'] + target['width'] / 2 - (window['at'][0] + window['size'][0] / 2))
             dy = round(target['y'] + target['height'] / 2 - (window['at'][1] + window['size'][1] / 2))
             rows += profile(lambda: move(dx, dy, True), 1.4, 'cross-monitor')
+            moved, = clients(title)
+            center_x = moved['at'][0] + moved['size'][0] / 2
+            center_y = moved['at'][1] + moved['size'][1] / 2
+            if (moved['address'] != window['address'] or
+                    not target['x'] <= center_x < target['x'] + target['width'] / target['scale'] or
+                    not target['y'] <= center_y < target['y'] + target['height'] / target['scale']):
+                raise RuntimeError(f'{style}: test window did not reach {cross_monitor}')
         pid = found[0]['pid']
         rows += profile(lambda: os.kill(pid, signal.SIGTERM), 1.6, 'close')
         if clients(title):
