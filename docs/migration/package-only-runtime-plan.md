@@ -308,6 +308,17 @@ blocker to that completed stock cutover.
   or no backdrop for interrupted Close and denies detached wakes. The
   [Bubble Wiki warning](https://github.com/JustinBacher/hyprimate/wiki/Bubble)
   still applies to authorized mapped refraction.
+- **Upstream — presentation association for detached continuations.**
+  A stock Aquamarine present event carries a `commitID`, but Hyprland gives
+  plugins no way to learn the ID of the commit that carries their render
+  pass. Without that link, Hyprimate cannot prove which submission was
+  presented, so detached continuations such as Burn's shared ground fail
+  closed on stock Hyprland 0.57.2 (`stock continuation denied: previous frame
+  unresolved`). The optional continuation-fence host ABI
+  (`hyprland/src/render/ContinuationFence.hpp`, detected as
+  `HYPRIMATE_HAS_CONTINUATION_FENCE_V2_V3`) defines the needed composed,
+  queued and result events. Stock Hyprland only has to expose that commit
+  association; Hyprimate already consumes it.
 - **Upstream — workspace late rejection.** Admission and compositor
   suppression need to be atomic, or the compositor must let the plugin retain
   and requeue ordinary motion. The current stock terminal fallback is settled
