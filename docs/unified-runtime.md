@@ -1581,8 +1581,28 @@ and [package retreat](/var/tmp/hyprimate-hypr-vkms-vm-qgu9mx50/evidence/observat
 Backend callback delivery was observed in both modes, but callbacks are not
 timestamped scanout receipts. Neither those observations nor software VKMS
 qualify physical presentation, presentation timing or missed refreshes.
-Real graphics reset/compositor context loss and physical VRAM and total
-memory remain unqualified; native Lava stays in place.
+A private RTX 2070 SUPER memory comparison at 1920×1440 used `crust_plates`,
+both modes, and native/package/native/package sessions with the same frozen
+plugin (SHA-256 `1621525d81021ba5a5890a8d33a3e04f606cbbf7dc53ff44dd4454d47acabdc7`).
+Sampled maxima for the private owned-process tree's proportional set size
+(PSS) were within 10% across the native and package arms; native/native
+observations provide a same-route control. Per-PID Hyprland graphics-memory
+samples matched between routes in each mode: 122,347,520 bytes for melt
+and 210,427,904 bytes for burn-up. The separately attributed KWin sample was
+13,885,440 bytes in each arm; these per-process GPU numbers are not summed as
+unique physical memory. The [melt observations](/var/tmp/lava2070-memory-melt-01/observations.json)
+and [burn-up observations](/var/tmp/lava2070-memory-burn-up-01/observations.json)
+identify all four raw `memory-samples.jsonl` files per mode
+([melt raw example](/var/tmp/lava2070-memory-melt-01/1-native/memory-samples.jsonl),
+[burn-up raw example](/var/tmp/lava2070-memory-burn-up-01/1-native/memory-samples.jsonl)).
+The target sampling interval was 10 ms; the maximum observed sampling latency
+was 33.79 ms. Sampling began after factory boot and plugin load at 1280×960,
+before the 1920×1440 setup, effect configuration, warmup and turns. It does
+not establish the initial startup peak, unsampled transient maxima, full
+physical VRAM, or live memory coverage for the other materials.
+
+Real graphics reset/compositor context loss and physical presentation and
+timing remain unqualified; native Lava stays in place without a waiver.
 
 The following earlier, matched-fixture profiles are from
 [the visual comparison run](/tmp/hyprimate-unified-vimZxv/lava-package-live/comparison-contact-sheet.png).
