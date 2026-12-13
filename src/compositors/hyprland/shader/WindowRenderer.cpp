@@ -1036,7 +1036,7 @@ void main() { matte = vec4(texelFetch(hypr_color, ivec2(gl_FragCoord.xy), 0).a);
             if (bridge && !predecessor->m_impl->instance.fits_window_output(
                     output_size->width, output_size->height, actual_ancillary))
                 return fail(error, "retired window output exceeds shader storage budget");
-            target->window_scratch = WindowScratch{output_size->width, output_size->height, actual_ancillary};
+            target->private_output = PrivateOutput{output_size->width, output_size->height, actual_ancillary};
             if (pose->pose.flags & HYPRIMATE_WINDOW_CLIP_PRESENT) {
                 const auto &clip = pose->pose.clip;
                 const auto left = std::clamp(std::floor(pose_source.x + clip[0] * draw.scale - canvas.x),

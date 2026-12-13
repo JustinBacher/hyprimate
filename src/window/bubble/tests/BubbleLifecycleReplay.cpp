@@ -192,7 +192,7 @@ void replay(s::Package package,Native &native,GLuint image,int count,int scenari
     s::Target target{actual.fbo,actual.tex,CW,CH};
     target.domain={float(-left/source_width),float(-top/source_height),float(CW)/source_width,float(CH)/source_height};
     target.clear_before_render=true;
-    target.window_scratch=s::WindowScratch{CW,CH,CW*CH*4};
+    target.private_output=s::PrivateOutput{CW,CH,CW*CH*4};
     std::optional<Target> matte;
     if(shape_texture) matte.emplace();
     const s::Source shape_source{shape_texture,source_width,source_height};

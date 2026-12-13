@@ -170,9 +170,22 @@ void depth_attachment_contract() {
     bad = v2;
     bad["passes"][0]["depth_attachment"]["load"] = "preserve";
     check(!f.load(bad), "depth load option is constrained");
-    bad = v2;
-    bad["passes"][0]["outputs"] = Json::array({"output"});
-    check(!f.load(bad), "depth attachment cannot target borrowed compositor output");
+    auto output = v2;
+    output["passes"][0]["outputs"] = Json::array({"output"});
+    output["passes"][1]["outputs"] = Json::array({"output"});
+    output["passes"].erase(2);
+    check(bool(f.load(output)), "ordinary output supports shared named depth");
+    bad = output;
+    bad["passes"][0]["depth_attachment"]["load"] = "load";
+    check(!f.load(bad), "output depth load requires an earlier same-phase clear");
+    bad = output;
+    bad["passes"][1]["depth_attachment"]["name"] = "other_depth";
+    check(!f.load(bad), "output depth load cannot inherit another group");
+    bad["passes"][1]["depth_attachment"]["load"] = "clear";
+    check(bool(f.load(bad)), "distinct output depth group can clear independently");
+    bad = output;
+    bad["version"] = 1;
+    check(!f.load(bad), "output depth requires version 2");
 
     auto legacy = v2;
     legacy["passes"][0].erase("depth_attachment");
@@ -1166,7 +1179,7 @@ void window_lifecycle_manifest() {
     non_lifecycle_depth["passes"] = Json::array({
         {{"name", "draw"}, {"phase", "render"}, {"fragment", "simple.frag"},
          {"outputs", {"output"}}, {"depth_test", "less_equal"}}});
-    check(!f.load(non_lifecycle_depth), "ordinary borrowed output cannot opt into depth");
+    check(bool(f.load(non_lifecycle_depth)), "ordinary private output accepts depth");
     check(bool(loaded), "minimal window lifecycle manifest");
     auto named_source = manifest;
     f.file("lifecycle-lowp.frag", "uniform lowp sampler2D u_window; layout(location=0) out vec4 color; void main(){color=hypr_sample_source(u_window,hypr_uv);}");

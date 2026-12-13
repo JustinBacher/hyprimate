@@ -43,8 +43,11 @@ namespace hyprimate::shader {
     }
     namespace {
         std::uint64_t scene_bytes(unsigned width, unsigned height, DRMFormat format) {
-            return std::uint64_t{width} * height *
-                (format == DRM_FORMAT_ABGR16161616F ? 8U : 4U);
+            const bool wide = format == DRM_FORMAT_ABGR16161616F || format == DRM_FORMAT_XBGR16161616F ||
+                format == DRM_FORMAT_ARGB16161616F || format == DRM_FORMAT_XRGB16161616F ||
+                format == DRM_FORMAT_ABGR16161616 || format == DRM_FORMAT_XBGR16161616 ||
+                format == DRM_FORMAT_ARGB16161616 || format == DRM_FORMAT_XRGB16161616;
+            return std::uint64_t{width} * height * (wide ? 8U : 4U);
         }
     }
 
@@ -157,8 +160,14 @@ namespace hyprimate::shader {
         if (!size) return fail(error, "invalid workspace target extent");
         const auto bytes = scene_bytes(size->width, size->height, presentation->m_drmFormat);
         constexpr std::array<float, 4> FULL{0, 0, 1, 1};
-        const auto target = private_target(presentation, *size, FULL);
+        auto target = private_target(presentation, *size, FULL);
         if (!target) return fail(error, "invalid private workspace render target");
+        for (const auto &host : {ctx.m_data.currentFB, ctx.m_data.outFB}) {
+            const auto texture = host ? host->getTexture() : nullptr;
+            if (texture && texture->m_texID == target->texture)
+                return fail(error, "private workspace output aliases a compositor target");
+        }
+        target->private_output = PrivateOutput{size->width, size->height, bytes};
 
         const Render::GL::CFramebufferBindingGuard bindings{g_pHyprRenderer->glBackend()};
         if (size != state.initialized_size) {

@@ -17,6 +17,7 @@ namespace hyprimate::shader {
         }
         if (window_depth.framebuffer) glDeleteFramebuffers(1, &window_depth.framebuffer);
         if (window_depth.renderbuffer) glDeleteRenderbuffers(1, &window_depth.renderbuffer);
+        if (private_output_framebuffer) glDeleteFramebuffers(1, &private_output_framebuffer);
         if (feedback != 0) {
             glDeleteTransformFeedbacks(1, &feedback);
         }
@@ -140,49 +141,51 @@ namespace hyprimate::shader {
         for (std::size_t i = 0; i < package.passes.size(); ++i) {
             const auto &pass = package.passes[i];
             const auto &outputs = pass.outputs;
-            if (outputs.empty() || outputs.front().kind != ResourceKind::Texture) {
-                continue;
-            }
-            if (package.textures[outputs.front().index].first_owner_extent) {
+            if (outputs.empty()) continue;
+            const bool output = outputs.front().kind == ResourceKind::Output;
+            if (output && (pass.depth_test == DepthTest::Disabled || (package.window_lifecycle &&
+                    (package.continuations.empty() || i < package.continuations.front().begin)))) continue;
+            if (!output && outputs.front().kind != ResourceKind::Texture) continue;
+            if (!output && package.textures[outputs.front().index].first_owner_extent) {
                 first_owner.framebuffers |= std::uint32_t{1} << i;
                 continue;
             }
-            const auto size = textures[outputs.front().index].size;
-            if (!owner->limits.viewport_fits(size.width, size.height) ||
-                std::ranges::any_of(
-                    outputs, [&](Ref ref) { return textures[ref.index].size != size; })) {
-                return fail(
-                    error, "incompatible GLES output dimensions: " + package.passes[i].name);
-            }
-            framebuffers[i].size = size;
-            if (package.passes[i].depth_test != DepthTest::Disabled) {
-                if (depth_count == 0) max_renderbuffer = integer(GL_MAX_RENDERBUFFER_SIZE);
+            const auto size = output ? Extent{} : textures[outputs.front().index].size;
+            if (!output && (!owner->limits.viewport_fits(size.width, size.height) ||
+                    std::ranges::any_of(outputs, [&](Ref ref) { return textures[ref.index].size != size; })))
+                return fail(error, "incompatible GLES output dimensions: " + pass.name);
+            if (!output) framebuffers[i].size = size;
+            if (pass.depth_test == DepthTest::Disabled) continue;
+            if (!output) {
+                if (max_renderbuffer == 0) max_renderbuffer = integer(GL_MAX_RENDERBUFFER_SIZE);
                 if (max_renderbuffer <= 0 || size.width > static_cast<unsigned>(max_renderbuffer) ||
-                    size.height > static_cast<unsigned>(max_renderbuffer)) {
-                    return fail(error, "depth dimensions exceed the GLES renderbuffer limit: " +
-                        package.passes[i].name);
-                }
-                const bool named = pass.depth_attachment.has_value();
-                const std::string_view group = named ? pass.depth_attachment->name : std::string_view{};
-                unsigned index = 0;
-                while (index < depth_count &&
-                    (depth_attachments[index].named != named ||
-                     (named ? depth_attachments[index].group != group :
-                         depth_attachments[index].size != size))) ++index;
-                if (index < depth_count && depth_attachments[index].size != size)
-                    return fail(error, "named depth attachment has incompatible color extents: " +
-                        std::string(group));
-                if (index == depth_count) {
-                    const auto amount = std::uint64_t{size.width} * size.height * 4;
-                    if (!add_bytes(amount))
-                        return fail(error, "shader instance exceeds its 128 MiB storage budget");
-                    depth_attachments[depth_count].size = size;
-                    depth_attachments[depth_count].named = named;
-                    depth_attachments[depth_count].group = group;
-                    ++depth_count;
-                }
-                framebuffers[i].depth_index = index;
+                    size.height > static_cast<unsigned>(max_renderbuffer))
+                    return fail(error, "depth dimensions exceed the GLES renderbuffer limit: " + pass.name);
             }
+            const bool named = pass.depth_attachment.has_value();
+            const std::string_view group = named ? pass.depth_attachment->name : std::string_view{};
+            unsigned index = 0;
+            while (index < depth_count &&
+                (depth_attachments[index].named != named ||
+                 (named ? depth_attachments[index].group != group : depth_attachments[index].size != size))) ++index;
+            if (index == depth_count) {
+                depth_attachments[index].named = named;
+                depth_attachments[index].group = group;
+                depth_attachments[index].output_only = output;
+                ++depth_count;
+            }
+            auto &depth = depth_attachments[index];
+            if (!output) {
+                if (depth.size.width && depth.size != size)
+                    return fail(error, "named depth attachment has incompatible color extents: " + std::string(group));
+                if (!depth.size.width) {
+                    if (!add_bytes(std::uint64_t{size.width} * size.height * 4))
+                        return fail(error, "shader instance exceeds its 128 MiB storage budget");
+                    depth.size = size;
+                }
+                depth.output_only = false;
+            }
+            framebuffers[i].depth_index = index;
         }
         if (!budget_fits(bytes, 0, 0))
             return fail(error, "shader instance exceeds its 128 MiB storage budget");
@@ -623,6 +626,58 @@ namespace hyprimate::shader {
         first_owner.textures = first_owner.framebuffers = 0;
         return true;
     }
+    bool Instance::Impl::prepare_output_depth(Extent size, std::uint64_t ancillary, std::uint32_t groups, std::string &error) {
+        const auto maximum = integer(GL_MAX_RENDERBUFFER_SIZE);
+        if (!size.bounded() || maximum <= 0 || size.width > static_cast<unsigned>(maximum) ||
+            size.height > static_cast<unsigned>(maximum))
+            return fail(error, "private output depth exceeds the GLES renderbuffer limit");
+        auto bytes = owned_budget_bytes();
+        for (unsigned i = 0; i < depth_count; ++i) {
+            const auto &depth = depth_attachments[i];
+            if ((groups & (std::uint32_t{1} << i)) == 0) continue;
+            if (!depth.output_only && depth.size != size)
+                return fail(error, "named output depth has incompatible color extent");
+            if (depth.output_only && depth.size != size) {
+                bytes -= std::uint64_t{depth.size.width} * depth.size.height * 4;
+                bytes += std::uint64_t{size.width} * size.height * 4;
+            }
+        }
+        if (!budget_fits(bytes, asset_budget_bytes, ancillary))
+            return fail(error, "private output depth exceeds the shader storage budget");
+        const auto previous_fbo = integer(GL_DRAW_FRAMEBUFFER_BINDING);
+        const auto previous_rb = integer(GL_RENDERBUFFER_BINDING);
+        if (!private_output_framebuffer) glGenFramebuffers(1, &private_output_framebuffer);
+        if (!private_output_framebuffer) return fail(error, "cannot create private output framebuffer");
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, private_output_framebuffer);
+        glFramebufferRenderbuffer(GL_DRAW_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, 0);
+        for (unsigned i = 0; i < depth_count; ++i) {
+            auto &depth = depth_attachments[i];
+            if ((groups & (std::uint32_t{1} << i)) == 0 || !depth.output_only || depth.size == size) continue;
+            if (depth.name) {
+                glDeleteRenderbuffers(1, &depth.name);
+                retired_output_depth_bytes += std::uint64_t{depth.size.width} * depth.size.height * 4;
+                depth.name = 0;
+                depth.size = {};
+            }
+            glGenRenderbuffers(1, &depth.name);
+            if (depth.name) {
+                glBindRenderbuffer(GL_RENDERBUFFER, depth.name);
+                glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT24, size.width, size.height);
+            }
+            if (!depth.name || !gl_ok(error, "allocating private output depth")) {
+                if (depth.name) glDeleteRenderbuffers(1, &depth.name);
+                depth.name = 0;
+                glBindRenderbuffer(GL_RENDERBUFFER, previous_rb);
+                glBindFramebuffer(GL_DRAW_FRAMEBUFFER, previous_fbo);
+                return fail(error, "cannot allocate private output depth");
+            }
+            depth.size = size;
+            count_storage(stats, std::size_t{size.width} * size.height * 4);
+        }
+        glBindRenderbuffer(GL_RENDERBUFFER, previous_rb);
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, previous_fbo);
+        return gl_ok(error, "preparing private output depth");
+    }
     bool Instance::Impl::prepare_window_depth(Extent size, std::string &error) {
         if (window_depth.renderbuffer && window_depth.size == size) return true;
         const auto max_renderbuffer = integer(GL_MAX_RENDERBUFFER_SIZE);
@@ -782,6 +837,7 @@ namespace hyprimate::shader {
             } binding;
             for (unsigned i = 0; i < depth_count; ++i) {
                 auto &depth = depth_attachments[i];
+                if (!depth.size.width) continue;
                 glGenRenderbuffers(1, &depth.name);
                 if (depth.name == 0) return fail(error, "cannot create depth renderbuffer");
                 glBindRenderbuffer(GL_RENDERBUFFER, depth.name);

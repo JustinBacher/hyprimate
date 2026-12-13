@@ -143,7 +143,7 @@ int main(int argc, char **argv) try {
     s::Target target{fbo, color, CANVAS_W, CANVAS_H};
     target.domain = {-2.5F, -200.0F / 120.0F, 8.0F, 8.0F};
     target.clear_before_render = true;
-    target.window_scratch = s::WindowScratch{CANVAS_W, CANVAS_H, CANVAS_W * CANVAS_H * 4};
+    target.private_output = s::PrivateOutput{CANVAS_W, CANVAS_H, CANVAS_W * CANVAS_H * 4};
 
     const auto parameter_index = [&](std::string_view name) {
         const auto &ps = program.package().parameters;

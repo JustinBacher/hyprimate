@@ -360,13 +360,14 @@ syntax, run commands, GLSL ABI, and standalone C++ example.
 ## Depth-tested geometry
 
 A version 2 **raster** pass can set `depth_test` to `"less"` or `"less_equal"`.
-The pass normally writes private texture color outputs, not `output`; composite
-its color in an ordinary later pass. A window-lifecycle render pass may instead
-depth-test its private `output` scratch directly. It may not name a
-`depth_attachment`: each such pass iteration clears its own depth to `1` and
-writes passing depth, independently of other passes. This scratch matches the
-actual window output backing, including expanded or clipped domains. It is
-never attached to the compositor's framebuffer.
+The pass may write private texture color outputs or a trusted private `output`
+target; execution fails if the host cannot provide an isolated attachable output.
+Output depth never changes the compositor's framebuffer attachments. A
+window-lifecycle render pass may depth-test its private output scratch directly,
+but may not name a `depth_attachment`; it retains its lifecycle depth behavior.
+The trusted compositor supplies the actual backing extent and storage charge;
+the runtime validates the framebuffer's texture attachment and bounds and uses
+its own framebuffer for depth. Package code cannot supply or authorize that lease.
 
 Attachments use normal vertex clip-space Z and support `gl_FragDepth`.
 By default each iteration clears scratch depth to `1`, then writes depth for

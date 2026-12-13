@@ -989,15 +989,15 @@ namespace {
             CHECK(!instance.render_window(source.source, target.target, WindowDrawMode::Owner, 1, error));
             CHECK(instance.statistics().allocations == initial_allocations);
             CHECK(instance.window_pose(WindowPoseSelection::Committed) == nullptr);
-            target.target.window_scratch = WindowScratch{32, 32, 32 * 32 * 4};
+            target.target.private_output = PrivateOutput{32, 32, 32 * 32 * 4};
             auto mismatch = target.target;
             mismatch.texture = other.target.texture;
             CHECK(!instance.render_window(source.source, mismatch, WindowDrawMode::Owner, 1, error));
             mismatch = target.target;
-            mismatch.window_scratch = WindowScratch{16, 16, 32 * 32 * 4};
+            mismatch.private_output = PrivateOutput{16, 16, 32 * 32 * 4};
             CHECK(!instance.render_window(source.source, mismatch, WindowDrawMode::Owner, 1, error));
             mismatch = target.target;
-            mismatch.window_scratch->ancillary_bytes = MAX_INSTANCE_BYTES;
+            mismatch.private_output->ancillary_bytes = MAX_INSTANCE_BYTES;
             CHECK(!instance.render_window(source.source, mismatch, WindowDrawMode::Owner, 1, error));
             GLuint mip_texture = 0;
             glGenTextures(1, &mip_texture);
@@ -1008,7 +1008,7 @@ namespace {
             mismatch = target.target;
             mismatch.texture = mip_texture;
             mismatch.width = mismatch.height = 16;
-            mismatch.window_scratch = WindowScratch{16, 16, 16 * 16 * 4};
+            mismatch.private_output = PrivateOutput{16, 16, 16 * 16 * 4};
             CHECK(!instance.render_window(source.source, mismatch, WindowDrawMode::Owner, 1, error));
             glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D,
                 target.target.texture, 0);
@@ -1074,7 +1074,7 @@ namespace {
             CHECK(instance.statistics().allocations == allocated);
             CHECK(instance.statistics().upload_bytes == uploads && instance.wasm_statistics().host_calls == calls);
 
-            other.target.window_scratch = WindowScratch{48, 48, 48 * 48 * 4};
+            other.target.private_output = PrivateOutput{48, 48, 48 * 48 * 4};
             if (owner_drawn && private_framebuffer != 0) {
                 const auto committed = instance.window_pose(WindowPoseSelection::Committed);
                 const auto before_uploads = instance.statistics().upload_bytes;
@@ -1172,7 +1172,7 @@ namespace {
         if (!ready) std::fprintf(stderr, "shared final depth setup: %s\n", error.c_str());
         CHECK(ready);
         if (!ready) return;
-        target.target.window_scratch = WindowScratch{32, 32, 32 * 32 * 4};
+        target.target.private_output = PrivateOutput{32, 32, 32 * 32 * 4};
         target.fill(OLD_PIXEL);
         CHECK(render(instance, source, target, WindowDrawMode::Owner, 1, error));
         CHECK(pixel_is(target.pixel(16, 16), {255, 0, 0, 255}, "later final pass depth-tests against the first"));
@@ -5825,9 +5825,9 @@ namespace {
         if (!ready) return;
         TargetImage owner(32, 32), captured(32, 32), resized(48, 24);
         if (!owner.valid || !captured.valid || !resized.valid) { CHECK(false); return; }
-        owner.target.window_scratch = WindowScratch{32, 32, 32 * 32 * 8 + 48 * 24 * 4};
-        captured.target.window_scratch = WindowScratch{32, 32, 32 * 32 * 8 + 48 * 24 * 4};
-        resized.target.window_scratch = WindowScratch{48, 24, 32 * 32 * 8 + 48 * 24 * 4};
+        owner.target.private_output = PrivateOutput{32, 32, 32 * 32 * 8 + 48 * 24 * 4};
+        captured.target.private_output = PrivateOutput{32, 32, 32 * 32 * 8 + 48 * 24 * 4};
+        resized.target.private_output = PrivateOutput{48, 24, 32 * 32 * 8 + 48 * 24 * 4};
         const auto input = observation(1, Event::Open);
         CHECK(observe_project(instance, input, *values, error));
         CHECK(render(instance, source, owner, WindowDrawMode::Owner, 1, error));

@@ -681,7 +681,7 @@ void replay_retired_predecessor(s::Instance &instance, s::Program &close_program
     const auto source = isolated.source();
     auto target = targets.dst();
     const auto scratch_bytes = std::uint64_t{target.width} * target.height * 4;
-    target.window_scratch = s::WindowScratch{target.width, target.height, scratch_bytes};
+    target.private_output = s::PrivateOutput{target.width, target.height, scratch_bytes};
     require(instance.fits_window_output(target.width, target.height, scratch_bytes),
         "existing replay target does not fit the retired output budget");
 
@@ -692,7 +692,7 @@ void replay_retired_predecessor(s::Instance &instance, s::Program &close_program
         static_cast<unsigned>(capture.h), error),
         "retired draw accepted an invalid presentation extent");
     auto wrong_target = target;
-    wrong_target.window_scratch = s::WindowScratch{
+    wrong_target.private_output = s::PrivateOutput{
         target.width - 1, target.height, std::uint64_t{target.width - 1} * target.height * 4};
     require(!instance.render_retired_window(source, wrong_target, accepted_serial,
         static_cast<unsigned>(capture.w), static_cast<unsigned>(capture.h), error),

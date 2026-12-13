@@ -10,6 +10,7 @@
 #include <memory>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 #ifdef HYPRIMATE_SMOKE_DIAGNOSTICS
 #include <cstdlib>
@@ -322,6 +323,7 @@ namespace hyprimate::shader::gles_detail {
         Extent size;
         std::string_view group;
         bool named = false;
+        bool output_only = false;
     };
 
     struct DrawFramebuffer {
@@ -614,6 +616,8 @@ namespace hyprimate::shader {
         std::array<gles_detail::DrawFramebuffer, MAX_PASSES> framebuffers;
         std::array<gles_detail::DepthAttachment, MAX_PASSES> depth_attachments;
         unsigned depth_count = 0;
+        GLuint private_output_framebuffer = 0;
+        std::uint64_t retired_output_depth_bytes = 0;
         struct WindowOutputDepth {
             gles_detail::Extent size{};
             GLuint framebuffer = 0, renderbuffer = 0;
@@ -654,12 +658,13 @@ namespace hyprimate::shader {
         bool resize_window_raster(gles_detail::Extent extent, std::string &error,
             std::uint64_t scratch_bytes = 0, gles_detail::Extent depth_size = {});
         bool prepare_window_depth(gles_detail::Extent size, std::string &error);
+        bool prepare_output_depth(gles_detail::Extent size, std::uint64_t ancillary, std::uint32_t groups, std::string &error);
 #ifdef HYPRIMATE_SMOKE_DIAGNOSTICS
         bool diagnostic_copy_textures(const Impl &source, std::string &error);
         bool diagnostic_read_texture(unsigned index, DiagnosticTextureImage &image, std::string &error) const;
 #endif
         std::uint64_t owned_budget_bytes() const noexcept {
-            return stats.allocated_bytes - retired_raster_bytes - window_depth.allocated +
+            return stats.allocated_bytes - retired_raster_bytes - window_depth.allocated - retired_output_depth_bytes +
                 WindowOutputDepth::bytes(window_depth.size) + first_owner.reserved_bytes;
         }
         bool owns_texture(GLuint name) const;
@@ -677,6 +682,7 @@ namespace hyprimate::shader {
             std::string &error);
         bool dispatch_compute(std::size_t pass_index, unsigned iteration,
             const gles_detail::Timing &time, compute::Batch &batch, std::string &error);
+        std::optional<std::pair<std::size_t, std::size_t>> phase_range(Phase phase) const;
         bool phase(Phase phase,
             const gles_detail::Timing &frame,
             const Source &source,

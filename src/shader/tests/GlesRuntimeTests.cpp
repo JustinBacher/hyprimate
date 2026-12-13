@@ -24,6 +24,8 @@
 namespace driver_probe {
     bool fail_draw = false, fail_format_probe = false, observe_feedback = false;
     unsigned draws_until_failure = 0;
+    bool capture_draw_framebuffer = false;
+    GLint draw_framebuffer = 0;
     unsigned texture_calls = 0, large_textures = 0, buffer_calls = 0, binding_violations = 0;
     bool observe_3d = false;
     unsigned touches_3d = 0;
@@ -73,6 +75,8 @@ extern "C" void GL_APIENTRY glBindTexture(GLenum target, GLuint texture) {
 extern "C" void GL_APIENTRY glDrawArrays(GLenum mode, GLint first, GLsizei count) {
     static const auto draw = driver_probe::resolve<decltype(&glDrawArrays)>("glDrawArrays");
     const bool scheduled_failure = driver_probe::draws_until_failure && !--driver_probe::draws_until_failure;
+    if (driver_probe::capture_draw_framebuffer)
+        glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &driver_probe::draw_framebuffer);
     draw((std::exchange(driver_probe::fail_draw, false) || scheduled_failure) ? GLenum{GL_TEXTURE_2D} : mode,
         first, count);
 }
@@ -2365,7 +2369,7 @@ void main() { color = vec4(0.25, 0.0, 0.0, 1.0); }
         CHECK(!validate_package(bad));
         bad = *loaded;
         bad.passes.back().depth_test = DepthTest::Less;
-        CHECK(!validate_package(bad));
+        CHECK(validate_package(bad));
 
         constexpr unsigned WIDTH = 16, HEIGHT = 16;
         Layers layers{WIDTH, HEIGHT};
@@ -2627,6 +2631,336 @@ void main() {
         glDeleteProgram(depth_probe);
         CHECK(glGetError() == GL_NO_ERROR);
     }
+    Package output_depth_layers() {
+        const auto manifest = std::filesystem::path{HYPRIMATE_SHADER_EXAMPLES} / "depth/layers.json";
+        auto loaded = load_package(manifest.string());
+        CHECK(loaded.has_value());
+        if (!loaded) return {};
+        loaded->passes.pop_back();
+        for (auto &pass : loaded->passes) pass.outputs = {OUTPUT};
+        return std::move(*loaded);
+    }
+
+    void private_output_depth_preserves_host_and_rejects_invalid_targets() {
+        constexpr unsigned WIDTH = 64, HEIGHT = 64;
+        const auto package = output_depth_layers();
+        Program program;
+        Instance instance;
+        std::string error;
+        const bool ready = checked(program.initialize(package, {}, error, eglGetProcAddress), error) &&
+            checked(instance.initialize(program, WIDTH, HEIGHT, error), error);
+        if (!ready) return;
+        Layers layers{WIDTH, HEIGHT};
+        layers.target.clear_before_render = true;
+        layers.target.private_output = PrivateOutput{WIDTH, HEIGHT, WIDTH * HEIGHT * 4};
+        const auto original_depth_func = integer(GL_DEPTH_FUNC);
+        const auto original_depth_mask = integer(GL_DEPTH_WRITEMASK);
+        const bool original_depth_test = glIsEnabled(GL_DEPTH_TEST);
+        const auto original_renderbuffer = integer(GL_RENDERBUFFER_BINDING);
+        GLuint host_depth = 0;
+        glGenRenderbuffers(1, &host_depth);
+        glBindRenderbuffer(GL_RENDERBUFFER, host_depth);
+        glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT24, WIDTH, HEIGHT);
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, layers.target.framebuffer);
+        glFramebufferRenderbuffer(GL_DRAW_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, host_depth);
+        glDepthFunc(GL_GREATER);
+        glDepthMask(GL_FALSE);
+        glEnable(GL_DEPTH_TEST);
+        constexpr std::array<float, 4> SENTINEL{1.F, 0.F, 0.F, 1.F};
+        glClearBufferfv(GL_COLOR, 0, SENTINEL.data());
+        const auto host_state = [&] {
+            CHECK(integer(GL_DRAW_FRAMEBUFFER_BINDING) == static_cast<GLint>(layers.target.framebuffer));
+            CHECK(integer(GL_RENDERBUFFER_BINDING) == static_cast<GLint>(host_depth));
+            CHECK(integer(GL_DEPTH_FUNC) == GL_GREATER);
+            CHECK(integer(GL_DEPTH_WRITEMASK) == GL_FALSE);
+            CHECK(glIsEnabled(GL_DEPTH_TEST));
+            GLint color = 0, depth = 0;
+            glGetFramebufferAttachmentParameteriv(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0,
+                GL_FRAMEBUFFER_ATTACHMENT_OBJECT_NAME, &color);
+            glGetFramebufferAttachmentParameteriv(GL_DRAW_FRAMEBUFFER, GL_DEPTH_ATTACHMENT,
+                GL_FRAMEBUFFER_ATTACHMENT_OBJECT_NAME, &depth);
+            CHECK(color == static_cast<GLint>(layers.target.texture));
+            CHECK(depth == static_cast<GLint>(host_depth));
+        };
+        const auto rejected = [&](const Source &source, const Target &target) {
+            CHECK(!instance.render(source, target, true, error));
+            CHECK(near(pixel(layers.target, 32, 32), {255, 0, 0, 255}));
+            host_state();
+        };
+        instance.advance({.tick = 1});
+        auto bad = layers.target;
+        bad.private_output.reset();
+        rejected(layers.source, bad);
+        bad = layers.target;
+        bad.framebuffer = 0;
+        rejected(layers.source, bad);
+        bad = layers.target;
+        bad.texture = 0;
+        rejected(layers.source, bad);
+        bad = layers.target;
+        bad.composite = true;
+        rejected(layers.source, bad);
+        bad = layers.target;
+        bad.clear_before_render = false;
+        rejected(layers.source, bad);
+        bad = layers.target;
+        bad.texture = layers.source.texture;
+        rejected(layers.source, bad);
+        bad = layers.target;
+        bad.private_output = PrivateOutput{WIDTH / 2, HEIGHT, WIDTH * HEIGHT * 4};
+        rejected(layers.source, bad);
+        bad = layers.target;
+        bad.origin_x = 1;
+        rejected(layers.source, bad);
+        bad = layers.target;
+        bad.private_output->ancillary_bytes = WIDTH * HEIGHT * 4 - 1;
+        rejected(layers.source, bad);
+        bad = layers.target;
+        bad.private_output->ancillary_bytes = MAX_INSTANCE_BYTES;
+        rejected(layers.source, bad);
+        auto alias = layers.source;
+        alias.texture = layers.target.texture;
+        rejected(alias, layers.target);
+
+        GLuint mip = 0;
+        glGenTextures(1, &mip);
+        glBindTexture(GL_TEXTURE_2D, mip);
+        glTexStorage2D(GL_TEXTURE_2D, 2, GL_RGBA8, WIDTH * 2, HEIGHT * 2);
+        glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, mip, 1);
+        glClearBufferfv(GL_COLOR, 0, SENTINEL.data());
+        bad = layers.target;
+        bad.texture = mip;
+        CHECK(!instance.render(layers.source, bad, true, error));
+        CHECK(near(pixel(bad, 32, 32), {255, 0, 0, 255}));
+        glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D,
+            layers.target.texture, 0);
+        glDeleteTextures(1, &mip);
+        host_state();
+
+        driver_probe::capture_draw_framebuffer = true;
+        CHECK(checked(instance.render(layers.source, layers.target, true, error), error));
+        driver_probe::capture_draw_framebuffer = false;
+        const auto private_fbo = driver_probe::draw_framebuffer;
+        CHECK(private_fbo != 0 && private_fbo != static_cast<GLint>(layers.target.framebuffer));
+        CHECK(near(pixel(layers.target, 23, 32), {14, 206, 92, 255}));
+        CHECK(near(pixel(layers.target, 40, 32), {20, 110, 242, 255}));
+        CHECK(near(pixel(layers.target, 27, 32), {245, 46, 138, 255}));
+        host_state();
+        if (private_fbo && private_fbo != static_cast<GLint>(layers.target.framebuffer)) {
+            glBindFramebuffer(GL_DRAW_FRAMEBUFFER, static_cast<GLuint>(private_fbo));
+            GLint type = 0;
+            glGetFramebufferAttachmentParameteriv(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0,
+                GL_FRAMEBUFFER_ATTACHMENT_OBJECT_TYPE, &type);
+            CHECK(type == GL_NONE);
+            glBindFramebuffer(GL_DRAW_FRAMEBUFFER, layers.target.framebuffer);
+        }
+        driver_probe::fail_draw = true;
+        CHECK(!instance.render(layers.source, layers.target, false, error));
+        host_state();
+        if (private_fbo && private_fbo != static_cast<GLint>(layers.target.framebuffer)) {
+            glBindFramebuffer(GL_DRAW_FRAMEBUFFER, static_cast<GLuint>(private_fbo));
+            GLint type = 0;
+            glGetFramebufferAttachmentParameteriv(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0,
+                GL_FRAMEBUFFER_ATTACHMENT_OBJECT_TYPE, &type);
+            CHECK(type == GL_NONE);
+            glBindFramebuffer(GL_DRAW_FRAMEBUFFER, layers.target.framebuffer);
+        }
+
+        Layers larger{96, 64};
+        larger.target.clear_before_render = true;
+        larger.target.private_output = PrivateOutput{96, 64, MAX_INSTANCE_BYTES};
+        CHECK(!instance.render(larger.source, larger.target, false, error));
+        larger.target.private_output = PrivateOutput{96, 64, 96 * 64 * 4};
+        CHECK(checked(instance.render(larger.source, larger.target, false, error), error));
+        CHECK(near(pixel(larger.target, 60, 32), {20, 110, 242, 255}));
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, layers.target.framebuffer);
+        CHECK(checked(instance.render(layers.source, layers.target, false, error), error));
+        CHECK(near(pixel(layers.target, 27, 32), {245, 46, 138, 255}));
+        host_state();
+
+        auto distinct = package;
+        distinct.passes[1].depth_attachment->name = "other_depth";
+        distinct.passes[1].depth_attachment->clear = true;
+        distinct.passes[1].depth_attachment->write = true;
+        Program other_program;
+        Instance other_instance;
+        if (checked(other_program.initialize(std::move(distinct), {}, error, eglGetProcAddress), error) &&
+            checked(other_instance.initialize(other_program, WIDTH, HEIGHT, error), error)) {
+            other_instance.advance({.tick = 1});
+            CHECK(checked(other_instance.render(layers.source, layers.target, true, error), error));
+            CHECK(near(pixel(layers.target, 40, 32), {14, 206, 92, 255}));
+            CHECK(near(pixel(layers.target, 27, 32), {245, 46, 138, 255}));
+            host_state();
+        }
+
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, layers.target.framebuffer);
+        glFramebufferRenderbuffer(GL_DRAW_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, 0);
+        glBindRenderbuffer(GL_RENDERBUFFER, static_cast<GLuint>(original_renderbuffer));
+        glDeleteRenderbuffers(1, &host_depth);
+        glDepthFunc(static_cast<GLenum>(original_depth_func));
+        glDepthMask(static_cast<GLboolean>(original_depth_mask));
+        if (original_depth_test) glEnable(GL_DEPTH_TEST); else glDisable(GL_DEPTH_TEST);
+        CHECK(glGetError() == GL_NO_ERROR);
+    }
+
+    void private_output_depth_float_color() {
+        constexpr unsigned WIDTH = 64, HEIGHT = 64;
+        Layers layers{WIDTH, HEIGHT};
+        const auto rgba8 = layers.target.texture;
+        const auto float_color = texture(WIDTH, HEIGHT, nullptr, GL_RGBA16F);
+        glBindFramebuffer(GL_FRAMEBUFFER, layers.target.framebuffer);
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, float_color, 0);
+        if (glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE) {
+            layers.target.texture = float_color;
+            layers.target.clear_before_render = true;
+            layers.target.private_output = PrivateOutput{WIDTH, HEIGHT, WIDTH * HEIGHT * 8};
+            Program program;
+            Instance instance;
+            std::string error;
+            if (checked(program.initialize(output_depth_layers(), {}, error, eglGetProcAddress), error) &&
+                checked(instance.initialize(program, WIDTH, HEIGHT, error), error)) {
+                instance.advance({.tick = 1});
+                CHECK(checked(instance.render(layers.source, layers.target, true, error), error));
+                glBindFramebuffer(GL_FRAMEBUFFER, layers.target.framebuffer);
+                glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, rgba8, 0);
+                auto copy_target = layers.target;
+                copy_target.texture = rgba8;
+                copy_target.private_output.reset();
+                copy_target.clear_before_render = false;
+                const Source float_source{float_color, WIDTH, HEIGHT};
+                Program copy_program;
+                Instance copy_instance;
+                if (checked(copy_program.initialize(simple(), {}, error, eglGetProcAddress), error) &&
+                    checked(copy_instance.initialize(copy_program, WIDTH, HEIGHT, error), error)) {
+                    copy_instance.advance({.tick = 1});
+                    CHECK(checked(copy_instance.render(float_source, copy_target, true, error), error));
+                    CHECK(near(pixel(copy_target, 40, 32), {20, 110, 242, 255}));
+                }
+                std::fprintf(stderr, "Private output depth: RGBA16F executed\n");
+            }
+            layers.target.texture = rgba8;
+        } else {
+            std::fprintf(stderr, "Private output depth: RGBA16F framebuffer unsupported; skipped\n");
+        }
+        glBindFramebuffer(GL_FRAMEBUFFER, layers.target.framebuffer);
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, rgba8, 0);
+        glDeleteTextures(1, &float_color);
+        CHECK(glGetError() == GL_NO_ERROR);
+    }
+
+    void private_output_depth_shares_owned_group_and_rejects_extent_mismatch() {
+        auto package = output_depth_layers();
+        package.passes[0].outputs = {{ResourceKind::Texture, 0, Side::Single}};
+        Program program;
+        Instance instance;
+        std::string error;
+        if (!checked(program.initialize(std::move(package), {}, error, eglGetProcAddress), error) ||
+            !checked(instance.initialize(program, 64, 64, error), error)) return;
+        Layers larger{96, 64};
+        larger.target.clear_before_render = true;
+        larger.target.private_output = PrivateOutput{96, 64, 96 * 64 * 4};
+        constexpr std::array<float, 4> red{1.F, 0.F, 0.F, 1.F};
+        glClearBufferfv(GL_COLOR, 0, red.data());
+        instance.advance({.tick = 1});
+        const auto before = instance.statistics().draws;
+        CHECK(!instance.render(larger.source, larger.target, true, error));
+        CHECK(instance.statistics().draws == before);
+        CHECK(near(pixel(larger.target, 48, 32), {255, 0, 0, 255}));
+        Layers matching{64, 64};
+        matching.target.clear_before_render = true;
+        constexpr std::uint64_t LIMIT = MAX_INSTANCE_BYTES - 2 * (64 * 64 * 4);
+        matching.target.private_output = PrivateOutput{64, 64, LIMIT + 1};
+        glClearBufferfv(GL_COLOR, 0, red.data());
+        CHECK(!instance.render(matching.source, matching.target, true, error));
+        CHECK(instance.statistics().draws == before);
+        CHECK(near(pixel(matching.target, 32, 32), {255, 0, 0, 255}));
+        matching.target.private_output = PrivateOutput{64, 64, LIMIT};
+        CHECK(checked(instance.render(matching.source, matching.target, true, error), error));
+        CHECK(near(pixel(matching.target, 40, 32), {0, 0, 0, 0}));
+        CHECK(near(pixel(matching.target, 27, 32), {245, 46, 138, 255}));
+        auto half_size = output_depth_layers();
+        half_size.passes[0].outputs = {{ResourceKind::Texture, 0, Side::Single}};
+        half_size.textures[0].size.scale = {.5F, .5F};
+        Program half_program;
+        Instance half_instance;
+        if (checked(half_program.initialize(std::move(half_size), {}, error, eglGetProcAddress), error) &&
+            checked(half_instance.initialize(half_program, 64, 64, error), error)) {
+            matching.target.private_output = PrivateOutput{64, 64, 64 * 64 * 4};
+            glBindFramebuffer(GL_DRAW_FRAMEBUFFER, matching.target.framebuffer);
+            glClearBufferfv(GL_COLOR, 0, red.data());
+            half_instance.advance({.tick = 1});
+            const auto draws = half_instance.statistics().draws;
+            CHECK(!half_instance.render(matching.source, matching.target, true, error));
+            CHECK(half_instance.statistics().draws == draws);
+            CHECK(near(pixel(matching.target, 32, 32), {255, 0, 0, 255}));
+        }
+    }
+
+    void private_output_depth_context_recreation() {
+        const auto display = eglGetCurrentDisplay();
+        const auto original = eglGetCurrentContext();
+        const auto draw_surface = eglGetCurrentSurface(EGL_DRAW);
+        const auto read_surface = eglGetCurrentSurface(EGL_READ);
+        EGLint config_id = 0, count = 0;
+        EGLConfig config{};
+        CHECK(display != EGL_NO_DISPLAY && original != EGL_NO_CONTEXT);
+        if (display == EGL_NO_DISPLAY || original == EGL_NO_CONTEXT) return;
+        CHECK(eglQueryContext(display, original, EGL_CONFIG_ID, &config_id) == EGL_TRUE);
+        const std::array<EGLint, 3> attributes{EGL_CONFIG_ID, config_id, EGL_NONE};
+        CHECK(eglChooseConfig(display, attributes.data(), &config, 1, &count) == EGL_TRUE && count == 1);
+        if (count != 1) return;
+        const std::array<EGLint, 3> context_attributes{EGL_CONTEXT_CLIENT_VERSION, 3, EGL_NONE};
+        auto context = eglCreateContext(display, config, EGL_NO_CONTEXT, context_attributes.data());
+        CHECK(context != EGL_NO_CONTEXT);
+        if (context == EGL_NO_CONTEXT) return;
+        const bool first_current = eglMakeCurrent(display, draw_surface, read_surface, context) == EGL_TRUE;
+        CHECK(first_current);
+        if (!first_current) { eglDestroyContext(display, context); return; }
+        Program program;
+        Instance instance;
+        std::string error;
+        {
+            Layers layers{64, 64};
+            layers.target.clear_before_render = true;
+            layers.target.private_output = PrivateOutput{64, 64, 64 * 64 * 4};
+            const bool ready = checked(program.initialize(output_depth_layers(), {}, error, eglGetProcAddress), error) &&
+                checked(instance.initialize(program, 64, 64, error), error);
+            if (ready) {
+                instance.advance({.tick = 1});
+                CHECK(checked(instance.render(layers.source, layers.target, true, error), error));
+                CHECK(near(pixel(layers.target, 40, 32), {20, 110, 242, 255}));
+                program.abandon();
+                CHECK(!instance.render(layers.source, layers.target, false, error));
+                CHECK(near(pixel(layers.target, 40, 32), {20, 110, 242, 255}));
+            }
+            instance.abandon();
+            program.abandon();
+        }
+        CHECK(eglMakeCurrent(display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT) == EGL_TRUE);
+        CHECK(eglDestroyContext(display, context) == EGL_TRUE);
+        context = eglCreateContext(display, config, EGL_NO_CONTEXT, context_attributes.data());
+        CHECK(context != EGL_NO_CONTEXT);
+        const bool second_current = context != EGL_NO_CONTEXT &&
+            eglMakeCurrent(display, draw_surface, read_surface, context) == EGL_TRUE;
+        CHECK(second_current);
+        if (second_current) {
+            Layers layers{64, 64};
+            layers.target.clear_before_render = true;
+            layers.target.private_output = PrivateOutput{64, 64, 64 * 64 * 4};
+            const bool ready = checked(program.initialize(output_depth_layers(), {}, error, eglGetProcAddress), error) &&
+                checked(instance.initialize(program, 64, 64, error), error);
+            if (ready) {
+                instance.advance({.tick = 1});
+                CHECK(checked(instance.render(layers.source, layers.target, true, error), error));
+                CHECK(near(pixel(layers.target, 27, 32), {245, 46, 138, 255}));
+            }
+            instance.release();
+            program.release();
+        }
+        CHECK(eglMakeCurrent(display, draw_surface, read_surface, original) == EGL_TRUE);
+        if (context != EGL_NO_CONTEXT) CHECK(eglDestroyContext(display, context) == EGL_TRUE);
+    }
+
 }  // namespace
 
 int main(int argc, char **argv) {
@@ -2675,6 +3009,10 @@ int main(int argc, char **argv) {
     indexed_color_state_is_preserved_during_prepare_and_mrt_draws();
     private_depth_occludes_geometry_without_touching_caller_depth();
     shared_depth_layers_render_and_replay_without_borrowing_host_depth();
+    private_output_depth_preserves_host_and_rejects_invalid_targets();
+    private_output_depth_float_color();
+    private_output_depth_context_recreation();
+    private_output_depth_shares_owned_group_and_rejects_extent_mismatch();
     full_source_edges_ignore_borrowed_sampler_state();
     return g_failures == 0 ? 0 : 1;
 }

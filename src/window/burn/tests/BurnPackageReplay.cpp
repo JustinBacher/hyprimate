@@ -285,9 +285,123 @@ void tail_cost(s::Program &program, std::string &error, bool buffers, bool finis
     glDeleteFramebuffers(1,&fbo); glDeleteTextures(1,&color);
     glDeleteFramebuffers(1,&scratch_fbo); glDeleteTextures(1,&scratch_color);
 }
+std::array<std::uint64_t,2> visual_continuation_scope(s::Program &program, GLuint pkg_fbo, GLuint pkg,
+    bool depth_required=false, bool reject_without_proof=false) {
+    std::string error;
+    // The production visual consumer must handle a zero-length upload before
+    // a later scoped record produces a nonempty vertex prefix.
+    {
+        s::Instance visual; require(visual.initialize_continuation(program,1,CANVAS_W,CANVAS_H,error),error);
+        s::Target visual_target{pkg_fbo,pkg,CANVAS_W,CANVAS_H};
+        visual_target.clear_before_render=true;
+        HyprimateContinuationScreenV1 screen{1,0,DT,CANVAS_W,CANVAS_H,{0,0}};
+        const HyprimateContinuationOutputV1 output{{0,0,960,640},1,11,0,1};
+        HyprimateContinuationFrameResultV1 result{};
+        std::array<HyprimateContinuationDrawV1,1> draws{};
+        const auto empty_upload_bytes=visual.statistics().upload_bytes;
+        const auto initial_allocations=visual.statistics().allocations;
+        const auto initial_bytes=visual.statistics().allocated_bytes;
+        const bool empty_updated=visual.update_continuation(screen,output,{},visual_target,result,draws,error);
+        require(empty_updated,"empty visual update: "+error);
+        require(visual.statistics().allocations==initial_allocations,
+            "update-only scratch allocated an output depth group");
+        require(result.status==HYPRIMATE_CONTINUATION_COMPLETE && result.draw_count==0,
+            "empty visual prefix produced a draw");
+        require(visual.statistics().upload_bytes==empty_upload_bytes,
+            "empty visual prefix uploaded bytes");
+        require(visual.accept_continuation(screen.tick),"empty visual candidate acceptance");
+
+        BurnGroundRecord record{};
+        record.event=HYPRIMATE_CLOSE; record.seed_lo=71;
+        record.flags=HYPRIMATE_WINDOW_WORKSPACE_VISIBLE|HYPRIMATE_WINDOW_DYING;
+        record.capture[0]=100; record.capture[1]=100; record.capture[2]=250; record.capture[3]=190;
+        record.progress=.6F; record.sample_s=DT; record.elapsed_s=DT;
+        record.variation=.7F; record.front_width=.055F; record.fragment_density=.55F;
+        record.smoke_density=.22F; record.ember_density=.65F; record.wind_strength=100;
+        record.gravity_strength=300; record.scorch_lifetime=1.4F; record.healing_duration=1.8F;
+        const s::ContinuationInput input{71,.6F,11,std::as_bytes(std::span(&record,1))};
+        screen.tick=2; screen.elapsed_s=DT;
+        const bool nonempty_updated=visual.update_continuation(screen,output,std::span(&input,1),visual_target,result,draws,error);
+        require(nonempty_updated,"nonempty visual update: "+error);
+        require(visual.statistics().allocations==initial_allocations,
+            "update-only scratch allocated an output depth group");
+        require(result.status==HYPRIMATE_CONTINUATION_RUNNING && result.draw_count==1 &&
+            draws[0].count>0 && draws[0].placement==HYPRIMATE_CONTINUATION_POST_WALLPAPER,
+            "scoped visual record did not produce a draw");
+        require(visual.statistics().upload_bytes>empty_upload_bytes,
+            "nonempty visual prefix was not uploaded");
+        if (depth_required && reject_without_proof) {
+            const auto before=pixels(pkg_fbo);
+            const bool rendered=visual.render_continuation(0,visual_target,error);
+            require(!rendered && !error.empty(),"depthful continuation accepted an unproven output");
+            require(pixels(pkg_fbo)==before,"rejected depthful continuation changed the target");
+            return {initial_allocations,initial_bytes};
+        }
+        if (depth_required)
+            visual_target.private_output=s::PrivateOutput{CANVAS_W,CANVAS_H,CANVAS_W*CANVAS_H*4};
+        const bool rendered=visual.render_continuation(0,visual_target,error);
+        require(rendered,"visual draw: "+error);
+        if (!depth_required)
+            require(visual.statistics().allocations==initial_allocations,
+                "depth-free continuation allocated an unselected output depth group");
+        const auto visual_pixels=pixels(pkg_fbo);
+        bool visible=false;
+        for (std::size_t p=3;p<visual_pixels.size();p+=4) visible |= visual_pixels[p]!=0;
+        const auto &clip=draws[0].clip;
+        for (unsigned y=0;y<CANVAS_H;++y) for (unsigned x=0;x<CANVAS_W;++x)
+            if (x<clip[0] || y<clip[1] || x>=clip[0]+clip[2] || y>=clip[1]+clip[3])
+                require(visual_pixels[((CANVAS_H-1-y)*CANVAS_W+x)*4+3]==0,
+                    "visual ground escaped its draw clip");
+        require(visible,"scoped visual draw was transparent");
+        // Scene coordinates start at the top; glReadPixels rows start at the bottom.
+        // Compare the capture's upper scene band with its reflection across the output.
+        std::uint64_t upper_alpha=0, reflected_alpha=0;
+        for (unsigned scene_y=32;scene_y<120;++scene_y)
+            for (unsigned x=40;x<140;++x) {
+                upper_alpha += visual_pixels[((CANVAS_H-1-scene_y)*CANVAS_W+x)*4+3];
+                reflected_alpha += visual_pixels[(scene_y*CANVAS_W+x)*4+3];
+            }
+        require(upper_alpha>reflected_alpha,"visual ground was reflected vertically");
+        require(visual.accept_continuation(screen.tick),"visual candidate acceptance");
+        return {initial_allocations,initial_bytes};
+    }
+}
+
+void continuation_depth_scope_only(s::Program &program) {
+    const auto color=texture(CANVAS_W,CANVAS_H), fbo=framebuffer(color);
+    const auto baseline=visual_continuation_scope(program,fbo,color);
+    auto variant=program.package();
+    auto ground=std::find_if(variant.passes.begin(),variant.passes.end(),
+        [](const s::Pass &pass) { return pass.name=="ground_field"; });
+    require(ground!=variant.passes.end(),"missing ground continuation pass");
+    ground->depth_test=s::DepthTest::LessEqual;
+    ground->depth_attachment=s::DepthAttachmentOptions{"unselected_ground_depth",true,true};
+    auto values=s::parameter_values(variant);
+    std::string error;
+    require(bool(values),"continuation depth variant values missing");
+    s::Program other_depth;
+    const bool initialized=other_depth.initialize_window(variant,*values,error,eglGetProcAddress);
+    require(initialized,"unselected continuation depth program: "+error);
+    const auto unselected=visual_continuation_scope(other_depth,fbo,color);
+    require(unselected==baseline,"unselected continuation depth group consumed instance storage");
+    auto visual=std::find_if(variant.passes.begin(),variant.passes.end(),
+        [](const s::Pass &pass) { return pass.name=="visual_field"; });
+    require(visual!=variant.passes.end(),"missing visual continuation pass");
+    visual->depth_test=s::DepthTest::LessEqual;
+    visual->depth_attachment=s::DepthAttachmentOptions{"selected_visual_depth",true,true};
+    s::Program visual_depth;
+    const bool depth_initialized=visual_depth.initialize_window(std::move(variant),*values,error,eglGetProcAddress);
+    require(depth_initialized,"selected continuation depth program: "+error);
+    visual_continuation_scope(visual_depth,fbo,color,true,true);
+    visual_continuation_scope(visual_depth,fbo,color,true,false);
+    glDeleteFramebuffers(1,&fbo); glDeleteTextures(1,&color);
+}
+
 }
 int main(int argc, char **argv) try {
-    const bool es30=argc==3 && std::string_view(argv[2])=="--require-es30";
+    const bool scope_only=(argc==3 || argc==4) && std::string_view(argv[2])=="--continuation-depth-scope-only";
+    const bool es30=(argc==3 && std::string_view(argv[2])=="--require-es30") ||
+        (scope_only && argc==4 && std::string_view(argv[3])=="--require-es30");
     const bool tail=argc>=3 && std::string_view(argv[2])=="--tail-cost";
     const bool seed_only=argc==3 && std::string_view(argv[2]).starts_with("--seed=");
     bool valid_seed=true;
@@ -299,7 +413,7 @@ int main(int argc, char **argv) try {
     }
     bool buffers=false, finish_after_update=false, update_set=false, seed_set=seed_only;
     std::string_view render_node;
-    bool valid=argc==2 || es30 || tail || (seed_only && valid_seed);
+    bool valid=argc==2 || es30 || tail || (scope_only && argc==3) || (seed_only && valid_seed);
     for (int i=3; tail && valid && i<argc; ++i) {
         const std::string_view flag=argv[i];
         if (flag=="--tail-finish-after-update" && !finish_after_update) {
@@ -323,7 +437,7 @@ int main(int argc, char **argv) try {
     if (!valid) {
         std::fprintf(stderr,"usage: %s effect.json [--seed=0x...] [--require-es30 | --tail-cost "
             "[--tail-update=framebuffer|buffer] [--tail-finish-after-update] "
-            "[--tail-render-node=/dev/dri/renderDNNN]]\n",argv[0]);
+            "[--tail-render-node=/dev/dri/renderDNNN] | --continuation-depth-scope-only [--require-es30]]\n",argv[0]);
         return 2;
     }
     std::optional<gl_harness::CContext> default_context;
@@ -356,6 +470,7 @@ int main(int argc, char **argv) try {
     s::Program program; std::string error;
     require(program.initialize_window(std::move(*loaded),*defaults,error,eglGetProcAddress),error);
     if (tail) { tail_cost(program,error,buffers,finish_after_update); return 0; }
+    if (scope_only) { continuation_depth_scope_only(program); return 0; }
     const auto parameter_index=[&](std::string_view name) {
         const auto &parameters=program.package().parameters;
         const auto it=std::find_if(parameters.begin(),parameters.end(),
@@ -393,7 +508,7 @@ int main(int argc, char **argv) try {
         {4,4,static_cast<float>(WIDTH),static_cast<float>(HEIGHT)}};
     s::Target target{pkg_fbo,pkg,CANVAS_W,CANVAS_H}; target.domain={-1.5F,-1.5F,4,4};
     target.clear_before_render=true;
-    target.window_scratch=s::WindowScratch{CANVAS_W,CANVAS_H,CANVAS_W*CANVAS_H*4};
+    target.private_output=s::PrivateOutput{CANVAS_W,CANVAS_H,CANVAS_W*CANVAS_H*4};
     s::Instance instance; require(instance.initialize(program,WIDTH,HEIGHT,error),error);
     s::Instance default_open; require(default_open.initialize(program,WIDTH,HEIGHT,error),error);
     s::Instance rim_open; require(rim_open.initialize(program,WIDTH,HEIGHT,error),error);
@@ -652,7 +767,7 @@ int main(int argc, char **argv) try {
         s::Target large_target{large_pkg_fbo,large_pkg,CW,CH};
         large_target.domain={-.5F,-.5F,2,2};
         large_target.clear_before_render=true;
-        large_target.window_scratch=s::WindowScratch{CW,CH,CW*CH*4};
+        large_target.private_output=s::PrivateOutput{CW,CH,CW*CH*4};
         const SBurnTarget large_placement{.canvas={CW,CH},.origin={0,0},
             .source={W/2,H/2,W,H},.texture_origin={W/2,H/2},.texture_size={W,H},
             .alpha=1,.output_top_first=true};
@@ -780,7 +895,7 @@ int main(int argc, char **argv) try {
             s::Target open_target{open_fbo,open_pkg,CW,CH};
             open_target.domain={-.5F,-.5F,2,2};
             open_target.clear_before_render=true;
-            open_target.window_scratch=s::WindowScratch{CW,CH,CW*CH*4};
+            open_target.private_output=s::PrivateOutput{CW,CH,CW*CH*4};
             const auto read_open=[&]() {
                 std::vector<unsigned char> out(CW*CH*4);
                 glBindFramebuffer(GL_FRAMEBUFFER,open_fbo);
@@ -939,63 +1054,7 @@ int main(int argc, char **argv) try {
         }
         require(observed && terminal,"configured scorch veil did not add visible pixels or complete");
     }
-    // The production visual consumer must handle a zero-length upload before
-    // a later scoped record produces a nonempty vertex prefix.
-    {
-        s::Instance visual; require(visual.initialize_continuation(program,1,CANVAS_W,CANVAS_H,error),error);
-        s::Target visual_target{pkg_fbo,pkg,CANVAS_W,CANVAS_H};
-        visual_target.clear_before_render=true;
-        HyprimateContinuationScreenV1 screen{1,0,DT,CANVAS_W,CANVAS_H,{0,0}};
-        const HyprimateContinuationOutputV1 output{{0,0,960,640},1,11,0,1};
-        HyprimateContinuationFrameResultV1 result{};
-        std::array<HyprimateContinuationDrawV1,1> draws{};
-        const auto empty_upload_bytes=visual.statistics().upload_bytes;
-        require(visual.update_continuation(screen,output,{},visual_target,result,draws,error),
-            "empty visual update: "+error);
-        require(result.status==HYPRIMATE_CONTINUATION_COMPLETE && result.draw_count==0,
-            "empty visual prefix produced a draw");
-        require(visual.statistics().upload_bytes==empty_upload_bytes,
-            "empty visual prefix uploaded bytes");
-        require(visual.accept_continuation(screen.tick),"empty visual candidate acceptance");
-
-        BurnGroundRecord record{};
-        record.event=HYPRIMATE_CLOSE; record.seed_lo=71;
-        record.flags=HYPRIMATE_WINDOW_WORKSPACE_VISIBLE|HYPRIMATE_WINDOW_DYING;
-        record.capture[0]=100; record.capture[1]=100; record.capture[2]=250; record.capture[3]=190;
-        record.progress=.6F; record.sample_s=DT; record.elapsed_s=DT;
-        record.variation=.7F; record.front_width=.055F; record.fragment_density=.55F;
-        record.smoke_density=.22F; record.ember_density=.65F; record.wind_strength=100;
-        record.gravity_strength=300; record.scorch_lifetime=1.4F; record.healing_duration=1.8F;
-        const s::ContinuationInput input{71,.6F,11,std::as_bytes(std::span(&record,1))};
-        screen.tick=2; screen.elapsed_s=DT;
-        require(visual.update_continuation(screen,output,std::span(&input,1),visual_target,result,draws,error),
-            "nonempty visual update: "+error);
-        require(result.status==HYPRIMATE_CONTINUATION_RUNNING && result.draw_count==1 &&
-            draws[0].count>0 && draws[0].placement==HYPRIMATE_CONTINUATION_POST_WALLPAPER,
-            "scoped visual record did not produce a draw");
-        require(visual.statistics().upload_bytes>empty_upload_bytes,
-            "nonempty visual prefix was not uploaded");
-        require(visual.render_continuation(0,visual_target,error),"visual draw: "+error);
-        const auto visual_pixels=pixels(pkg_fbo);
-        bool visible=false;
-        for (std::size_t p=3;p<visual_pixels.size();p+=4) visible |= visual_pixels[p]!=0;
-        const auto &clip=draws[0].clip;
-        for (unsigned y=0;y<CANVAS_H;++y) for (unsigned x=0;x<CANVAS_W;++x)
-            if (x<clip[0] || y<clip[1] || x>=clip[0]+clip[2] || y>=clip[1]+clip[3])
-                require(visual_pixels[((CANVAS_H-1-y)*CANVAS_W+x)*4+3]==0,
-                    "visual ground escaped its draw clip");
-        require(visible,"scoped visual draw was transparent");
-        // Scene coordinates start at the top; glReadPixels rows start at the bottom.
-        // Compare the capture's upper scene band with its reflection across the output.
-        std::uint64_t upper_alpha=0, reflected_alpha=0;
-        for (unsigned scene_y=32;scene_y<120;++scene_y)
-            for (unsigned x=40;x<140;++x) {
-                upper_alpha += visual_pixels[((CANVAS_H-1-scene_y)*CANVAS_W+x)*4+3];
-                reflected_alpha += visual_pixels[(scene_y*CANVAS_W+x)*4+3];
-            }
-        require(upper_alpha>reflected_alpha,"visual ground was reflected vertically");
-        require(visual.accept_continuation(screen.tick),"visual candidate acceptance");
-    }
+    visual_continuation_scope(program,pkg_fbo,pkg);
     {
         s::Instance visual; require(visual.initialize_continuation(program,1,CANVAS_W,CANVAS_H,error),error);
         s::Target visual_target{pkg_fbo,pkg,CANVAS_W,CANVAS_H};
@@ -1133,7 +1192,7 @@ int main(int argc, char **argv) try {
         offscreen.domain={float((1000-CAPTURE.x)/WIDTH),float((1000-CAPTURE.y)/HEIGHT),
             1.F/WIDTH,1.F/HEIGHT};
         offscreen.clear_before_render=true;
-        offscreen.window_scratch=s::WindowScratch{1,1,4};
+        offscreen.private_output=s::PrivateOutput{1,1,4};
         s::Instance closing; require(closing.initialize(program,WIDTH,HEIGHT,error),error);
         hyprimate::BurnSimulation expected; expected.close(CAPTURE,params,SEED);
         bool projected=false, terminal=false;

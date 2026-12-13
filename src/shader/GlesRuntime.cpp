@@ -585,6 +585,9 @@ namespace hyprimate::shader {
                     !pass.depth_attachment || pass.depth_attachment->write);
             if (final || pass.transform_feedback) {
                 glBindFramebuffer(GL_DRAW_FRAMEBUFFER, target.framebuffer);
+                if (final && target.framebuffer == private_output_framebuffer && fbo.depth_index != MAX_PASSES)
+                    glFramebufferRenderbuffer(GL_DRAW_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER,
+                        depth_attachments[fbo.depth_index].name);
             } else {
                 attach_outputs(fbo, pass, textures);
             }
@@ -895,6 +898,24 @@ namespace hyprimate::shader {
     }
 #endif
 
+    std::optional<std::pair<std::size_t, std::size_t>> Instance::Impl::phase_range(Phase phase) const {
+        const auto &package = owner->package;
+        std::size_t begin = continuation ? package.continuations[*continuation].begin : 0U;
+        std::size_t end = continuation ? package.continuations[*continuation].end :
+            package.continuations.empty() ? package.passes.size() : package.continuations.front().begin;
+        if (continuation && phase == Phase::Render) {
+            const auto &decl = package.continuations[*continuation];
+            const auto placement = continuation_state->draws[continuation_state->selected].placement;
+            const auto found = std::find_if(decl.slices.begin(), decl.slices.end(), [&](const auto &slice) {
+                return static_cast<unsigned>(slice.placement) == placement;
+            });
+            if (found == decl.slices.end()) return std::nullopt;
+            begin = found->begin;
+            end = found->end;
+        }
+        return std::pair{begin, end};
+    }
+
     bool Instance::Impl::phase(Phase phase, const Timing &frame, const Source &source, const Target &target,
             DrawState *guard, unsigned &active_blocks, bool &clear_final, std::string &error, std::size_t start_index) {
             const auto &passes = owner->package.passes;
@@ -904,19 +925,9 @@ namespace hyprimate::shader {
                 return value && std::string_view{value} == "1";
             }();
 #endif
-            std::size_t begin = continuation ? owner->package.continuations[*continuation].begin : 0U;
-            std::size_t end_index = continuation ? owner->package.continuations[*continuation].end :
-                owner->package.continuations.empty() ? passes.size() : owner->package.continuations.front().begin;
-            if (continuation && phase == Phase::Render) {
-                const auto &decl = owner->package.continuations[*continuation];
-                const auto placement = continuation_state->draws[continuation_state->selected].placement;
-                const auto found = std::find_if(decl.slices.begin(), decl.slices.end(), [&](const auto &slice) {
-                    return static_cast<unsigned>(slice.placement) == placement;
-                });
-                if (found == decl.slices.end()) return fail(error, "undeclared continuation placement");
-                begin = found->begin;
-                end_index = found->end;
-            }
+            const auto range = phase_range(phase);
+            if (!range) return fail(error, "undeclared continuation placement");
+            const auto [begin, end_index] = *range;
             for (std::size_t i = std::max<std::size_t>(start_index, begin); i < end_index;) {
                 if (passes[i].phase != phase) { ++i; continue; }
 #ifdef HYPRIMATE_ENABLE_WASM
@@ -2308,6 +2319,25 @@ namespace hyprimate::shader {
             return fail(error, "retired window requires its dedicated draw route");
         if (instance.continuation ? (window || !source_free) : program.package.window_lifecycle.has_value() != window)
             return fail(error, "incompatible shader render route");
+        bool output_depth = false;
+        std::uint32_t output_depth_groups = 0;
+        if (!update_only) {
+            const auto range = instance.phase_range(Phase::Render);
+            if (!range) return fail(error, "undeclared continuation placement");
+            auto [begin, end] = *range;
+            if (retired) {
+                begin = program.package.window_lifecycle->raster_begin();
+                end = begin + 1;
+            }
+            for (auto i = begin; i < end; ++i) {
+                const auto &pass = program.package.passes[i];
+                if (pass.phase != Phase::Render || pass.depth_test == DepthTest::Disabled ||
+                    pass.outputs.empty() || pass.outputs.front().kind != ResourceKind::Output) continue;
+                output_depth = true;
+                const auto group = instance.framebuffers[i].depth_index;
+                if (group != MAX_PASSES) output_depth_groups |= std::uint32_t{1} << group;
+            }
+        }
         if (source_free && ((!instance.continuation && !program.source_free) || !target.framebuffer || !target.texture ||
                 target.composite || target.blur_mask || !target.clips.empty()))
             return fail(error, "source-free rendering requires an eligible package and private color target");
@@ -2329,15 +2359,15 @@ namespace hyprimate::shader {
                 (!program.package.window_lifecycle->normalized_worker() &&
                     (receipt.frame.scale != 1.F || receipt.frame.width != static_cast<float>(retired_width) ||
                      receipt.frame.height != static_cast<float>(retired_height))) ||
-                target.blur_mask || !target.window_scratch || !target.clear_before_render ||
-                target.window_scratch->ancillary_bytes <
-                    std::uint64_t{target.window_scratch->width} * target.window_scratch->height * 4 ||
+                target.blur_mask || !target.private_output || !target.clear_before_render ||
+                target.private_output->ancillary_bytes <
+                    std::uint64_t{target.private_output->width} * target.private_output->height * 4 ||
                 std::uint64_t{target.origin_x < 0 ? 0U : static_cast<unsigned>(target.origin_x)} +
-                    target.width > target.window_scratch->width ||
+                    target.width > target.private_output->width ||
                 std::uint64_t{target.origin_y < 0 ? 0U : static_cast<unsigned>(target.origin_y)} +
-                    target.height > target.window_scratch->height ||
-                !fits_window_output(target.window_scratch->width, target.window_scratch->height,
-                    target.window_scratch->ancillary_bytes) ||
+                    target.height > target.private_output->height ||
+                !fits_window_output(target.private_output->width, target.private_output->height,
+                    target.private_output->ancillary_bytes) ||
                 source.destination_texture || source.environment.original || source.environment.processed ||
                 source.environment.state || source.environment.disturbances ||
                 !source.environment.interactions.empty() || !source.workspace_views.empty() ||
@@ -2498,7 +2528,7 @@ namespace hyprimate::shader {
                 "compute package cannot run with active EXT_window_rectangles state" :
                 "depth package cannot run with active EXT_window_rectangles state");
         }
-        if ((instance.depth_count != 0 || (window && program.final_depth)) &&
+        if ((instance.depth_count != 0 || output_depth) &&
             !validate_depth_state(program.limits, error)) return false;
         if (!window && !advance_simulation && !instance.primed) {
             return fail(error, "read-only shader draw requires a live initialization");
@@ -2532,17 +2562,17 @@ namespace hyprimate::shader {
                      std::int64_t{target.private_clip->y} + target.private_clip->height >
                          std::int64_t{target.origin_y} + extent.height))))
             return fail(error, "window lifecycle requires a valid private target and clip");
-        if (target.window_scratch && !window)
-            return fail(error, "window scratch lease requires lifecycle rendering");
-        if (window && program.final_depth) {
-            if (!target.window_scratch || !target.clear_before_render ||
-                target.window_scratch->ancillary_bytes <
-                    std::uint64_t{target.window_scratch->width} * target.window_scratch->height * 4 ||
-                static_cast<std::uint64_t>(target.origin_x) + target.width > target.window_scratch->width ||
-                static_cast<std::uint64_t>(target.origin_y) + target.height > target.window_scratch->height ||
-                !fits_window_output(target.window_scratch->width, target.window_scratch->height,
-                    target.window_scratch->ancillary_bytes))
-                return fail(error, "window output depth requires a bounded private scratch lease within budget");
+        if (output_depth) {
+            if (!target.private_output || !target.framebuffer || !target.texture || target.composite ||
+                !target.clips.empty() || !target.clear_before_render ||
+                !Extent{target.private_output->width, target.private_output->height}.bounded() ||
+                target.private_output->ancillary_bytes <
+                    std::uint64_t{target.private_output->width} * target.private_output->height * 4 ||
+                static_cast<std::uint64_t>(target.origin_x) + target.width > target.private_output->width ||
+                static_cast<std::uint64_t>(target.origin_y) + target.height > target.private_output->height ||
+                (window && !fits_window_output(target.private_output->width, target.private_output->height,
+                    target.private_output->ancillary_bytes)))
+                return fail(error, "output depth requires a bounded private color lease within budget");
         }
         if (source.snapshot_sampling) {
             const auto &snapshot = *source.snapshot_sampling;
@@ -2648,12 +2678,18 @@ namespace hyprimate::shader {
             if (!instance.validate_target(source, target, error)) {
                 return false;
             }
-            if (window && program.final_depth &&
+            if (output_depth &&
                 (attachment(GL_COLOR_ATTACHMENT0, GL_FRAMEBUFFER_ATTACHMENT_OBJECT_TYPE) != GL_TEXTURE ||
                  attachment(GL_COLOR_ATTACHMENT0, GL_FRAMEBUFFER_ATTACHMENT_TEXTURE_LEVEL) != 0 ||
                  attachment(GL_COLOR_ATTACHMENT0, GL_FRAMEBUFFER_ATTACHMENT_TEXTURE_CUBE_MAP_FACE) != 0 ||
                  attachment(GL_COLOR_ATTACHMENT0, GL_FRAMEBUFFER_ATTACHMENT_TEXTURE_LAYER) != 0))
-                return fail(error, "window output depth requires a level-zero 2D color attachment");
+                return fail(error, "output depth requires a level-zero 2D color attachment");
+            if (output_depth) {
+                glBindTexture(GL_TEXTURE_2D, target.texture);
+                if (!gl_ok(error, "validating private output texture") ||
+                    static_cast<GLuint>(integer(GL_TEXTURE_BINDING_2D)) != target.texture)
+                    return fail(error, "private output must be a 2D texture");
+            }
             if (source_free && attachment(GL_COLOR_ATTACHMENT0, GL_FRAMEBUFFER_ATTACHMENT_ALPHA_SIZE) <= 0)
                 return fail(error, "source-free rendering requires a color attachment with alpha");
             if (program.source_sampler != 0 || (program.package.environment.used() && program.sampler_count)) {
@@ -2684,24 +2720,43 @@ namespace hyprimate::shader {
                 return false;
             }
         }
-#ifdef HYPRIMATE_ENABLE_WASM
         std::optional<Target> depth_target;
         std::optional<WindowDepthLease> window_depth_lease;
+        if (!window && output_depth) {
+            const auto &lease = *target.private_output;
+            if (!instance.prepare_output_depth({lease.width, lease.height}, lease.ancillary_bytes, output_depth_groups, error))
+                return false;
+            window_depth_lease.emplace(instance.private_output_framebuffer, target.texture, 0);
+            if (!gl_ok(error, "preparing private output framebuffer") ||
+                glCheckFramebufferStatus(GL_DRAW_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE)
+                return fail(error, "incompatible private output color attachment");
+            for (const auto &fbo : instance.framebuffers) {
+                if (fbo.size.width || fbo.depth_index == MAX_PASSES ||
+                    !(output_depth_groups & (std::uint32_t{1} << fbo.depth_index))) continue;
+                glFramebufferRenderbuffer(GL_DRAW_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER,
+                    instance.depth_attachments[fbo.depth_index].name);
+                if (!gl_ok(error, "validating private output depth") ||
+                    glCheckFramebufferStatus(GL_DRAW_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE)
+                    return fail(error, "incompatible private output color/depth attachments");
+            }
+            depth_target.emplace(target).framebuffer = instance.private_output_framebuffer;
+        }
+#ifdef HYPRIMATE_ENABLE_WASM
         if ((promote || capture_intent) && !program.package.window_lifecycle->worker_version) {
             const double width = std::ceil(window_state->staged_capture_pixels[0]);
             const double height = std::ceil(window_state->staged_capture_pixels[1]);
             if (!std::isfinite(width) || !std::isfinite(height) ||
                 width < 1 || height < 1 || width > MAX_EXTENT || height > MAX_EXTENT)
                 return fail(error, "capture dimensions exceed the GLES/bounded extent");
-            const auto *scratch = program.final_depth ? &*target.window_scratch : nullptr;
+            const auto *scratch = output_depth ? &*target.private_output : nullptr;
             if (!instance.resize_window_raster(
                     {static_cast<unsigned>(width), static_cast<unsigned>(height)}, error,
                     scratch ? scratch->ancillary_bytes : 0,
                     scratch ? Extent{scratch->width, scratch->height} : Extent{}))
                 return false;
         }
-        if (window && program.final_depth) {
-            const Extent size{target.window_scratch->width, target.window_scratch->height};
+        if (window && output_depth) {
+            const Extent size{target.private_output->width, target.private_output->height};
             if (!instance.prepare_window_depth(size, error)) return false;
             window_depth_lease.emplace(instance.window_depth.framebuffer, target.texture,
                 instance.window_depth.renderbuffer);
@@ -2817,7 +2872,7 @@ namespace hyprimate::shader {
                 timing.frame.scale = 1.F;
             }
             const bool drawn = instance.draw(program.package.window_lifecycle->raster_begin(), 0,
-                timing, source, target, &*guard, active_blocks, clear_final, error);
+                timing, source, depth_target ? *depth_target : target, &*guard, active_blocks, clear_final, error);
             scoped_target.reset();
             guard.reset();
             return drawn && gl_ok(error, "restoring caller state after retired window draw");
@@ -2990,7 +3045,8 @@ namespace hyprimate::shader {
         }
 #endif
         const auto &timing = pending_source_free ? instance.pending_frame : instance.committed_frame;
-        const bool drawn = instance.phase(Phase::Render, timing, source, target, &*guard, active_blocks, clear_final, error);
+        const bool drawn = instance.phase(Phase::Render, timing, source, depth_target ? *depth_target : target,
+            &*guard, active_blocks, clear_final, error);
         if (source_free) {
             scoped_target.reset();
             guard.reset();

@@ -118,7 +118,7 @@ namespace hyprimate::shader {
         GLint x, y;
         GLsizei width, height;
     };
-    struct WindowScratch {
+    struct PrivateOutput {
         // Actual level-zero color texture allocation from an isolated work lease,
         // not the viewport or rendered subregion. Supplied only by the trusted host.
         unsigned width, height;
@@ -156,8 +156,8 @@ namespace hyprimate::shader {
         // Set before any host-visible submission. A false return afterward
         // must not cause replay over potentially modified compositor pixels.
         bool *submitted = nullptr;
-        // Required for window lifecycle output depth. No host attachment is changed.
-        std::optional<WindowScratch> window_scratch{};
+        // Trusted host's isolated color lease and its actual allocation budget.
+        std::optional<PrivateOutput> private_output{};
         // Trusted-host placement for final physical-coordinate shader helpers.
         std::optional<PhysicalPlacement> physical_placement{};
         // Native presentation rounding, in device pixels, retained-material coverage only.
@@ -361,7 +361,7 @@ namespace hyprimate::shader {
         const WindowPose *retired_window_pose(std::uint64_t serial) const noexcept;
         // The host lends its proven isolated Close source for this call only.
         // Supply the physical presentation extent (not texture backing size)
-        // and a private color target with its actual window_scratch budget.
+        // and a private color target with its actual private_output budget.
         bool render_retired_window(const Source &source, const Target &target, std::uint64_t serial,
             unsigned presentation_width, unsigned presentation_height, std::string &error);
         bool set_window_handoff(std::span<const std::byte> bytes, std::uint64_t producer_serial);

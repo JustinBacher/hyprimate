@@ -1303,7 +1303,8 @@ namespace hyprimate::shader::package_detail {
                 "invalid depth test");
             if (pass.depth_test != DepthTest::Disabled) {
                 require(p.version == 2 && !compute_pass && !cpu_pass && !pass.transform_feedback &&
-                            (lifecycle_output ||
+                            (lifecycle_output || (pass.phase == Phase::Render && pass.outputs.size() == 1 &&
+                                pass.outputs.front().kind == ResourceKind::Output) ||
                                 (!pass.outputs.empty() && std::ranges::all_of(pass.outputs, [&](Ref ref) {
                                     return ref.kind == ResourceKind::Texture && ref.index < p.textures.size() &&
                                            p.textures[ref.index].image.empty() &&
@@ -1318,11 +1319,13 @@ namespace hyprimate::shader::package_detail {
                 require(p.version == 2 && pass.depth_test != DepthTest::Disabled &&
                             !compute_pass && !cpu_pass && !pass.transform_feedback &&
                             !pass.outputs.empty() &&
-                            std::ranges::all_of(pass.outputs, [&](Ref ref) {
+                            ((pass.phase == Phase::Render && pass.outputs.size() == 1 &&
+                                pass.outputs.front().kind == ResourceKind::Output && !lifecycle_output) ||
+                             std::ranges::all_of(pass.outputs, [&](Ref ref) {
                                 return ref.kind == ResourceKind::Texture && ref.index < p.textures.size() &&
                                        p.textures[ref.index].image.empty() &&
                                        !p.textures[ref.index].image_depth;
-                            }),
+                            })),
                     "depth attachment requires a version 2 raster pass with private depth_test outputs");
                 const bool initialized = std::find(cleared_depth.begin(), clear_end, depth.name) != clear_end;
                 if (!depth.clear) {
