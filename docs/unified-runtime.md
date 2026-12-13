@@ -1,6 +1,6 @@
 # Unified effect runtime: qualification milestones
 
-The [native capability and migration matrix](unified-native-matrix.md) lists the references to preserve. **[Rotation](#rotation-package-only-cutover), [Bubble](#bubble-package-only-cutover), [Cloth](#cloth-package-only-cutover), [Burn](#burn-package-only-cutover), [Liquid](#liquid-package-only-cutover-2026-12-11), [Paper](#paper-package-only-cutover-2026-12-11) and [Construction](#construction-package-only-cutover-2026-12-11) are package-only**; the production native renderers and backend switches are gone. Swarm was already package-only. Cube, Lava, Planet Hop and Smoke retain native defaults for the reasons in the [scoped package-default review](#scoped-package-default-review-2026-12-10).
+The [native capability and migration matrix](unified-native-matrix.md) lists the references to preserve. **[Rotation](#rotation-package-only-cutover), [Bubble](#bubble-package-only-cutover), [Cloth](#cloth-package-only-cutover), [Burn](#burn-package-only-cutover), [Liquid](#liquid-package-only-cutover-2026-12-11), [Paper](#paper-package-only-cutover-2026-12-11), [Construction](#construction-package-only-cutover-2026-12-11) and [Smoke](#smoke-package-only-cutover-2026-12-12) are package-only**; their production native renderers and backend switches are gone. Swarm was already package-backed. Cube, Lava and Planet Hop remain under retirement review against their own gates and explicit dispositions.
 
 **Evidence links:** This qualification log references temporary `/tmp` and `/var/tmp` artifacts from the original local runs. Those files are not included in the repository, so the absolute links will not resolve for other readers; this document records the qualification narrative, not checked-in copies of that evidence.
 
@@ -134,6 +134,13 @@ safe: it neither tracks all contributor protection through retirement nor
 guarantees removal of previously composed wake pixels from captures. Stock
 does not authorize these wakes; patched-host and offscreen placement evidence
 is not an authorization to draw them on stock.
+
+This is a completed stock-compatible Bubble migration, not a missing
+Hyprimate ABI. Hyprimate has receipt and capability contracts; their strength
+depends on the host provider. Stock mapped sampling and the accepted
+interrupted-Close blur path are distinct from a fenced host’s exact scene
+validation and capture exclusion. The latter remain optional unavailable
+capabilities on stock, not a reason to reopen Bubble’s package-only cutover.
 
 The [Mesa GLES 3.0 VKMS run](/var/tmp/hyprimate-hypr-vkms-vm-mr7hag3c/evidence/bubble-stock/observations.json)
 witnessed the installed default, not an explicit package path: one standalone

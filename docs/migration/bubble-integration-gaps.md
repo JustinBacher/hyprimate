@@ -1,5 +1,7 @@
 # Brief D — Bubble integration gaps
 
+> **Current disposition:** Bubble is package-only on stock Hyprland. The accepted Open/Move path uses bounded, repainted backdrop sampling; interrupted Close uses compositor-owned blur when admitted, otherwise no backdrop. Detached wakes remain denied on stock. Hyprimate receipt/capability contracts exist, but exact host scene validation and final-capture exclusion are stronger optional guarantees, not missing Bubble migration work. See the [completed cutover and witnesses](../unified-runtime.md#bubble-package-only-cutover). The design scope and acceptance list below are historical; they do not reopen that stock cutover or restore native fallback.
+
 **Agent:** `senior-developer` — the integration gaps (independent clock mechanism for wakes/vestiges) require designing new runtime capabilities with resource-ownership and synchronization implications. This is not a test-run brief; it involves API design decisions.
 
 **Subagents to spawn (via `task`):**

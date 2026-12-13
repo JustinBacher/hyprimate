@@ -5,7 +5,7 @@
 **Status:** Stock retained Close placement, compositor-owned Close blur, and
 explicit window/workspace no-substitution are implemented. Standalone Close
 passed on stock NVIDIA and stock Mesa/VKMS. Construction, Paper, Liquid,
-Burn, Cloth and Bubble are package-only. Other effect backends still follow the
+Burn, Cloth, Bubble, Rotation and Smoke are package-only. Other effect backends still follow the
 [remaining gates](#remaining-gates-for-a-package-only-cutover).
 
 ### Retained Close qualification
@@ -261,6 +261,16 @@ Once the public contract passes independently, migrate each bundled effect as an
 - On stock Hyprland 0.57.2, adapt `tests/nested/liquid_package_evidence.py`, `tests/nested/first_open_fallback_witness.py`, `tests/nested/window_open_lifecycle_evidence.py` and `tests/nested/mapped_package_blur_evidence.py` to run an **unset-backend** Construction arm first: Open, each Move transport, Resize, fresh and retained Close; compare fractional/off-screen Close against native controls; check protected parity, missing and faulting packages with zero native substitution, healthy sibling instances and unaffected other effects. Verify actual package draws, ordinary presentation on denial, cleanup, and visual review separately (`tests/nested/liquid_package_evidence.py:40-76,307-346`; `tests/nested/first_open_fallback_witness.py:114-141,163-184`; `tests/nested/window_open_lifecycle_evidence.py:392-411`; `tests/nested/mapped_package_blur_evidence.py:444-484`; `docs/migration/package-only-runtime-plan.md:162-169`).
 
 ### Remaining gates for a package-only cutover
+
+**Scope distinction:** Hyprimate already implements receipt/capability
+contracts, including a stock best-effort presentation acknowledgment and
+adapters for stronger host receipts. An ABI transports a provider’s proof;
+it does not make a stock acknowledgment an exact scene or capture fence.
+Bubble’s accepted stock migration is complete: mapped refraction uses the
+bounded repaint provider, interrupted Close uses compositor blur or no
+backdrop, and detached wakes remain denied. The upstream items below name
+optional stronger behavior, not an unimplemented receipt ABI or a new
+blocker to that completed stock cutover.
 
 - **Upstream — scene validity and capture exclusion.** The compositor must
   certify the contributors, protection and owner/output generation at the
