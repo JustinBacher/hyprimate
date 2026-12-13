@@ -52,6 +52,8 @@ class ResumeTests(unittest.TestCase):
                 '--output', str(self.out), '--phase', 'open', *extra]
         with patch.object(sys, 'argv', argv), \
              patch.object(bench.fcntl, 'flock'), \
+             patch.object(bench, 'require_native_smoke'), \
+             patch.object(bench.evidence, 'resolve_render_node', return_value=Path('/dev/null')), \
              patch.object(bench.evidence, 'quiet_environment'), \
              patch.object(bench.evidence, 'session_run', side_effect=session or self.fake_session):
             bench.main()

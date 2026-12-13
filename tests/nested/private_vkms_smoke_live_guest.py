@@ -22,6 +22,7 @@ def main():
     manifest = Path('/mnt/artifacts/smoke') / Path('/mnt/smoke-manifest').read_text().strip()
     sys.argv = ['smoke_live_phase_evidence.py', '--out', '/evidence/smoke-live',
                 '--plugin', '/mnt/artifacts/hyprimate.so', '--package', str(manifest),
+                '--native-plugin', '/mnt/artifacts/hyprimate-native.so',
                 '--recorder', '/usr/bin/wf-recorder', '--mesa-es30', '--receipts', '--phase-marker']
     live.main()
 

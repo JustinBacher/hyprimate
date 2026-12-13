@@ -165,6 +165,9 @@ extern "C" HYPRIMATE_ENTRY("begin") std::int32_t begin() {
 extern "C" HYPRIMATE_ENTRY("observe") std::int32_t observe() {
     HyprimateWindowObservationV1 o{};
     if (!begun || hyprimate_window_observation(&o) != 0 || !reconcile()) return -1;
+#ifdef HYPRIMATE_SMOKE_EVIDENCE_UPDATE_TRAP
+    if (o.delta_s > 0) __builtin_trap();
+#endif
     const Vec2 size{o.capture[2], o.capture[3]};
     if (o.flags & HYPRIMATE_WINDOW_EVENT_ENTRY) {
         if (!read_config()) return -1;

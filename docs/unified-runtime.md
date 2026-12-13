@@ -352,6 +352,62 @@ erased exactly. An independent resize in each default run drew zero shader
 frames; protected-source controls also drew zero. The recentered waiver
 does not grant access to any additional retained pixels.
 
+### Smoke package-only cutover (2026-12-12)
+
+`window.style = "smoke"` uses `bundled:wasm-smoke` for Open, Move, Resize
+and Close. Normal installation includes the capture-state bundle; no manual
+shader path is needed. Existing Smoke tuning is forwarded to the guest.
+Remove shared and per-animation `options.smoke.backend` settings. The native
+production adapter and fallback are retired; the shared model, shaders and
+native material remain available to guest builds and test oracles. Missing
+or faulting bundles and unauthorized sources leave ordinary compositor
+presentation, not a native Smoke substitute.
+
+The current-source candidate was qualified before retiring the reference:
+
+| Evidence | Witnessed scope | Not established by this evidence |
+|---|---|---|
+| Controlled material replay | 495 small-output frames each on NVIDIA GLES 3.2 and Mesa GLES 3.0: Open, inset Open, Move, meaningful shrink/growth Resize, early-completing slow Resize and natural Close. All per-frame policies pass; maximum RGB/alpha byte deltas are 1/0 on NVIDIA and 2/1 on Mesa. | Compositor capture or physical presentation. Numeric raster deltas are diagnostics under the general visual policy, not standalone retirement blockers. |
+| Stock live phases | Open, Move, Resize and Close on Mesa and an isolated RTX 5060 Ti; marker integrity and native draw-time uniforms establish comparable model phases. NVIDIA evidence was also repeated on the current 620.85.02 stack. | A model-clock match alone does not attest every seed, geometry, input-history or presentation-clock detail. |
+| Workspace capture | Native reference/package × suppressed/enabled window animation × forward/reverse/cancel × 0.75/1.5 scale: all 24 cases pass. The normal Rotation bundle is staged and isolated-capture receipts remain mandatory. | These functional receipts are not a workspace visual phase-parity or physical timing claim. |
+| Replay and owners | Authorized workspace capture/replay, natural source-unavailable handling and independent owners pass on NVIDIA and Mesa. An unproved offscreen Close crop is denied; positive live Close uses a certified onscreen crop. | Capture transports without equivalent source proof. |
+
+The user explicitly approved package-only retirement with the remaining
+timing, physical-presentation and total-memory limitations recorded. The
+isolated NVIDIA compositor exposes only the selected GPU nodes and no input
+devices, but its headless output is timer-driven, not KMS scanout. The 5060
+connectors are disconnected and logind/desktop retain the KMS device; no
+master, seat, connector, driver or desktop changes were made. A short
+single/four-owner headless diagnostic is not a performance sign-off: native
+controls drifted and the four-owner package profile dropped four GPU timing
+samples. Process RSS and style-resource lower bounds do not establish total
+peak VRAM. These are accepted limitations, not passing measurements. Source
+authorization, instance isolation, resource retirement and functional
+behavior remain required.
+
+The NVIDIA phase recordings and fixed-control comparisons are retained at
+`/var/tmp/hyprimate-smoke-5060-live-current-20261212`; the bounded cost
+diagnostic is at `/var/tmp/hyprimate-smoke-5060-short-cost-current-20261212`.
+The pre-cutover plugin is frozen separately for native-reference tooling;
+the current production plugin must not be labeled as a native reference.
+
+Post-cutover, the normal DESTDIR installation was mounted read-only at the
+compiled bundle root inside the isolated NVIDIA session. With no Smoke
+backend or shader-effect selections, all four default events drew, with a
+manifest-open audit of the installed Smoke path. A protected source was
+denied after protection changed. Missing assets and a real positive-time
+Smoke guest trap left the ordinary fixture visible without stale draws or
+native substitution. Restoring the healthy bundle and unloading/reloading
+the owned plugin recovered all four events; this is not hot-reload proof.
+The workspace matrix also passed again against the frozen native plugin
+and package-only candidate at both scales. Reproduce the default and
+negative cases with [`smoke_default_witness.py`](../tests/nested/smoke_default_witness.py)
+and [`smoke_default_negative_witness.py`](../tests/nested/smoke_default_negative_witness.py).
+Evidence is retained in `/var/tmp/smoke-default-evidence-v4`,
+`/var/tmp/smoke-default-negative-v2`, and the workspace runs
+`/var/tmp/hyprimate-hypr-vkms-vm-f7v3ax3l/evidence/workspace-075` and
+`/var/tmp/hyprimate-hypr-vkms-vm-_u_a73wk/evidence/workspace-150`.
+
 ### Burn package-only cutover
 
 `window.style = "burn"` selects `bundled:wasm-burn`. Open and Close use the
@@ -3092,11 +3148,11 @@ and per-run fallback checks. Reproduce with:
 
 ### Smoke retirement gate
 
-Native Smoke has a separate workspace-source fluid field. The default
+The following qualification history predates the [package-only cutover](#smoke-package-only-cutover-2026-12-12). Native Smoke had a separate workspace-source fluid field. The default
 `window.during_workspace_switch = false` suppresses window effects during
 a switch; enabling it makes workspace capture part of qualification, not
-an out-of-scope feature. Native Smoke and the ordinary 22-pressure-iteration
-default remain unchanged and selectable.
+an out-of-scope feature. The cutover preserves the ordinary 22-pressure-iteration
+default but retires the selectable native production path.
 
 #### Reproducible native material comparison
 

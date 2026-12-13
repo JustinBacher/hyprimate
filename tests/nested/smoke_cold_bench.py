@@ -180,6 +180,7 @@ def main():
     if args.pairs < 1:
         parser.error('--pairs must be positive')
     plugin = args.plugin.resolve(strict=True)
+    smoke.require_native_smoke(plugin)
     manifest = args.manifest.resolve(strict=True)
     backend = os.environ.get('HYPRIMATE_EVIDENCE_BACKEND', 'nested-wayland')
     if backend not in ('nested-wayland', 'drm-vkms'):

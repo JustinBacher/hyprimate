@@ -12,6 +12,8 @@ parser.add_argument('--pressure-iterations', type=int, choices=range(1, 23), def
 parser.add_argument('--capture-state', action='store_true')
 parser.add_argument('--private-phase-marker', action='store_true',
                     help='embed private in-band Smoke phase diagnostics')
+parser.add_argument('--evidence-update-trap', action='store_true',
+                    help='build a private guest that traps on a positive-time update')
 args = parser.parse_args()
 root = Path(__file__).resolve().parents[2]
 out = Path(args.output)
@@ -127,6 +129,8 @@ def aliases(prefix, names):
     return ''.join(f'constexpr unsigned {prefix}_{name.upper()} = {index};\n'
                    for index, name in enumerate(names))
 header = '#pragma once\n' + aliases('PARAM', sorted(parameters))
+if args.evidence_update_trap:
+    header += '#define HYPRIMATE_SMOKE_EVIDENCE_UPDATE_TRAP 1\n'
 header += aliases('WRITE_PROJECT', project_params)
 if args.capture_state:
     header += aliases('WRITE_OBSERVE', model_params)

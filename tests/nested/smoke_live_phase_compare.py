@@ -189,7 +189,7 @@ def main():
     args = parser.parse_args()
     root = args.evidence
     result = json.loads((root / 'result.json').read_text())
-    routes = {route['route']: route for route in result['routes']}
+    routes = {name: result['sessions'][name]['routes'][0] for name in ('native', 'package')}
     summary = {'method': 'nearest actual tagged shader time; fixed adjacent unique-phase controls',
                'max_phase_skew_s': MAX_PHASE_SKEW,
                'limitations': ['Not a presentation or scene-ownership receipt.',
@@ -199,8 +199,8 @@ def main():
                'phases': {}}
     with tempfile.TemporaryDirectory(prefix='smoke-live-compare-') as directory:
         for phase in ((args.phase,) if args.phase else PHASES):
-            nt, nf = decode(root / 'native' / phase, Path(directory))
-            pt, pf = decode(root / 'package' / phase, Path(directory))
+            nt, nf = decode(root / 'native' / 'native' / phase, Path(directory))
+            pt, pf = decode(root / 'package' / 'package' / phase, Path(directory))
             if nf.shape[1:] != pf.shape[1:]:
                 raise RuntimeError(f'capture geometry mismatch: {phase}')
             nr = routes['native']['phases'][phase]['request_monotonic_ns']

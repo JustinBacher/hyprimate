@@ -214,6 +214,7 @@ def main():
     parser.add_argument('--swarm-acceptance-probe', type=Path,
                         help='prebuilt native Swarm acceptance probe DSO')
     parser.add_argument('--smoke-package', type=Path, help='ordinary Smoke package effect.json')
+    parser.add_argument('--smoke-native-plugin', type=Path, help='frozen native Smoke reference plugin')
     parser.add_argument('--bubble-package', type=Path, help='built Bubble package effect.json')
     parser.add_argument('--bubble-bundled-root', type=Path, help='absolute bundled shader root compiled into plugin, beneath /var/tmp')
     args = parser.parse_args()
@@ -531,8 +532,17 @@ def main():
         (stage / 'worker-handoff').touch()
         copy(HERE / 'private_vkms_worker_handoff_guest.py', '/private_vkms_worker_handoff_guest.py')
     if smoke_guest:
+        if args.smoke_native_plugin is None:
+            parser.error('Smoke evidence requires --smoke-native-plugin for frozen native reference routes')
+        from smoke_native_evidence import require_native_smoke
+        require_native_smoke(args.smoke_native_plugin.resolve(strict=True))
+        copy(args.smoke_native_plugin, '/artifacts/hyprimate-native.so')
         package = args.smoke_package.resolve(strict=True)
         shutil.copytree(package.parent, stage / 'artifacts/smoke')
+        if args.workspace_smoke:
+            bundled = (stage / 'artifacts/wasm-smoke' if args.rotation_bundled_root else
+                       stage / 'usr/local/share/hyprimate/shaders/wasm-smoke')
+            shutil.copytree(package.parent, bundled)
         (stage / 'smoke-manifest').write_text(package.name + '\n')
         copy(HERE / 'private_vkms_smoke_guest.py', '/private_vkms_smoke_guest.py')
         if args.smoke_live:

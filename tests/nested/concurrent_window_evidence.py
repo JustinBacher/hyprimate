@@ -20,7 +20,7 @@ from PIL import ImageChops
 import compute_evidence as evidence
 import construction_evidence as construction
 from cube_package_evidence import configure, difference
-from smoke_native_evidence import smoke_settings
+from smoke_native_evidence import require_native_smoke, smoke_settings
 from swarm_close_evidence import configure_events, count_frames, profile, require
 from swarm_open_evidence import (SWARM_OPTIONS, package_artifacts, require_package_selection,
                                  stable_wallpaper)
@@ -593,6 +593,8 @@ def protected_swarm_sibling(session, args, processes, background):
 
 
 def run(session, args):
+    if args.style == 'smoke' and args.mode == 'native':
+        require_native_smoke(session.plugin)
     session.hc('eval', 'hl.monitor({output=' + json.dumps(session.output) +
                f',mode="1280x960@60",position="0x0",scale={args.scale}}})')
     monitor = evidence.until(lambda: (m := session.monitor()) and abs(m['scale'] - args.scale) < .001 and m,
@@ -906,6 +908,8 @@ def main():
                               args.worker_receipts or args.overlap_close):
         parser.error('--strict-smoke requires Smoke package and excludes worker options')
     args.plugin = args.plugin.resolve(strict=True)
+    if args.style == 'smoke' and args.mode == 'native':
+        require_native_smoke(args.plugin)
     args.render_node = evidence.resolve_render_node(args.render_node)
     swarm_package = None
     if args.mode == 'package':

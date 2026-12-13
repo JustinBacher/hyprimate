@@ -16,7 +16,7 @@ import time
 
 import compute_evidence as evidence
 from cube_package_evidence import configure
-from smoke_native_evidence import scaled_monitor, smoke_settings
+from smoke_native_evidence import require_native_smoke, scaled_monitor, smoke_settings
 from workspace_package_bench import MIN_PAIRS, MIN_SAMPLES, compare
 
 from PIL import ImageChops
@@ -676,6 +676,7 @@ def main():
         if args.concurrency and args.phase != 'move':
             parser.error('--phase-duration-ms with concurrency requires --phase move')
     plugin = args.plugin.resolve(strict=True)
+    require_native_smoke(plugin)
     manifest = args.manifest.resolve(strict=True)
     node = evidence.resolve_render_node(args.render_node)
     if not node.is_char_device():

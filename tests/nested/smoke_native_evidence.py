@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Capture window open, travel, resize and interrupted close privately.
 
-The default is native Smoke. An ordinary Smoke manifest can replay the
-same input requests; screenshot times are not phase-locked.
+Without a manifest, Smoke is the frozen native reference, not the current plugin.
+An ordinary Smoke manifest can replay the same input requests; screenshot times are not phase-locked.
 """
 import argparse
 import json
@@ -18,6 +18,14 @@ FIXTURE_GL_ENV = {
     'GALLIUM_DRIVER': 'llvmpipe',
     '__EGL_VENDOR_LIBRARY_FILENAMES': '/usr/share/glvnd/egl_vendor.d/50_mesa.json',
 }
+
+
+NATIVE_SMOKE_SHA256 = '8c08ab32f8f2a5074e098eb137ed87884e38df1c32b70a208be741c9e10bbaa3'
+
+
+def require_native_smoke(plugin):
+    if evidence.construction.digest(plugin) != NATIVE_SMOKE_SHA256:
+        raise ValueError('native Smoke evidence requires the frozen native reference plugin')
 
 
 def smoke_settings(manifest=None, direction=None, *, bottom_open=False):
@@ -60,6 +68,8 @@ def scaled_monitor(session, scale):
 
 
 def verify(session, style='smoke', manifest=None, *, bottom_open=False, scale=None):
+    if style == 'smoke' and manifest is None:
+        require_native_smoke(session.plugin)
     if scale is not None:
         monitor = scaled_monitor(session, scale)
     else:

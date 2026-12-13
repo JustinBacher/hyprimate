@@ -22,6 +22,7 @@ import smoke_native_evidence as smoke
 
 OUT = Path('/evidence')
 PLUGIN = Path('/mnt/artifacts/hyprimate.so')
+NATIVE_PLUGIN = Path('/mnt/artifacts/hyprimate-native.so')
 PACKAGE = Path('/mnt/artifacts/smoke') / Path('/mnt/smoke-manifest').read_text().strip()
 NODE = Path('/dev/dri/card0')
 os.environ['HYPRIMATE_EVIDENCE_BACKEND'] = 'drm-vkms'
@@ -78,7 +79,7 @@ def paired_smoke(phase, concurrency, output_timing):
     evidence.session_run = guest_session_run
     previous_argv = sys.argv
     try:
-        sys.argv = ['smoke_package_bench.py', '--plugin', str(PLUGIN),
+        sys.argv = ['smoke_package_bench.py', '--plugin', str(NATIVE_PLUGIN),
                     '--manifest', str(PACKAGE), '--render-node', str(NODE),
                     '--output', str(OUT / f'{phase}-pairs'), '--phase', phase,
                     '--pairs', Path('/mnt/smoke-pairs').read_text().strip(),
@@ -111,7 +112,7 @@ def cold_pairs():
     import smoke_cold_bench as benchmark
     previous_argv = sys.argv
     try:
-        sys.argv = ['smoke_cold_bench.py', '--plugin', str(PLUGIN),
+        sys.argv = ['smoke_cold_bench.py', '--plugin', str(NATIVE_PLUGIN),
                     '--manifest', str(PACKAGE), '--render-node', str(NODE),
                     '--output', str(OUT / 'cold-pairs'),
                     '--pairs', Path('/mnt/smoke-pairs').read_text().strip()]
@@ -204,7 +205,8 @@ def main():
         print('HYPR_SMOKE_EVIDENCE_CASE', name, flush=True)
         output = OUT / name
         try:
-            result = evidence.session_run(output, PLUGIN, NODE, 'native', workload, es30=True)
+            plugin = NATIVE_PLUGIN if '-native-' in name else PLUGIN
+            result = evidence.session_run(output, plugin, NODE, 'native', workload, es30=True)
             evidence.save(output / 'observations.json', result)
         except Exception:
             failed.append(name)
@@ -226,6 +228,7 @@ def main():
             witness_commands.append((f'workspace-{scale_label}', [
                 sys.executable, '/mnt/project/tests/nested/smoke_workspace_evidence.py',
                 '--plugin', str(PLUGIN), '--probe', '/mnt/artifacts/workspace-swipe-probe.so',
+                '--native-plugin', str(NATIVE_PLUGIN),
                 '--package', str(PACKAGE), '--render-node', str(NODE), '--out',
                 str(OUT / f'workspace-{scale_label}'), '--es30', '--scale', str(scale),
                 *(['--cases', *witness_options['workspace_cases']]

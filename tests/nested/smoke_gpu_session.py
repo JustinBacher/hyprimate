@@ -92,8 +92,9 @@ class PreflightComplete(Exception):
 class GpuHeadlessSession(evidence.DrmSession):
     OUTPUT_PREFIX = OUTPUT
 
-    def __init__(self, *args, private_lib, preflight=False, **kwargs):
+    def __init__(self, *args, private_lib, bundle_root=None, preflight=False, **kwargs):
         self.private_lib = private_lib
+        self.bundle_root = bundle_root
         self.host_runtime = Path(os.environ['XDG_RUNTIME_DIR']).resolve(strict=True)
         self.preflight_only = preflight
         self.output_created = False
@@ -128,6 +129,11 @@ class GpuHeadlessSession(evidence.DrmSession):
                 wrapped += ['--tmpfs', path]
         for node in devices:
             wrapped += ['--dev-bind', str(node), str(node)]
+        if self.bundle_root is not None:
+            wrapped += ['--tmpfs', '/usr/local/share',
+                        '--dir', '/usr/local/share/hyprimate',
+                        '--dir', '/usr/local/share/hyprimate/shaders',
+                        '--ro-bind', str(self.bundle_root), '/usr/local/share/hyprimate/shaders']
         return wrapped + [sys.executable, str(Path(__file__).resolve()), '--sandbox-exec',
                           str(self.out / 'namespace-inventory.json'), '--',
                           '/usr/bin/Hyprland', *map(str, argv[1:])]
@@ -210,13 +216,18 @@ class GpuHeadlessSession(evidence.DrmSession):
         return result
 
 
-def session_run(out, plugin, callback, *, private_lib, child_env, preflight=False):
+def session_run(out, plugin, callback, *, private_lib, child_env, preflight=False, bundle_root=None):
     private_lib = Path(private_lib).resolve(strict=True)
+    if bundle_root is not None:
+        bundle_root = Path(bundle_root).resolve(strict=True)
+        if not bundle_root.is_dir():
+            raise ValueError('bundle root must be a directory')
     out.mkdir(parents=True)
     evidence.save(out / 'host-inventory.json', inventory(private_lib))
     with tempfile.TemporaryDirectory(prefix='smoke-gpu-', dir='/tmp') as temp:
         session = GpuHeadlessSession(Path(temp), out, plugin, str(RENDER), 'native',
-                                     private_lib=private_lib, child_env=child_env, preflight=preflight)
+                                     private_lib=private_lib, child_env=child_env, preflight=preflight,
+                                     bundle_root=bundle_root)
         try:
             try:
                 session.boot()

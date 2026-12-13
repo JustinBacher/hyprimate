@@ -21,6 +21,7 @@ import compute_evidence as compute
 import workspace_swipe_evidence as swipe
 from smoke_native_evidence import scaled_monitor, smoke_settings
 from smoke_package_bench import sweep
+from swarm_open_evidence import option_value
 
 
 CASES = (('forward', 1, 2, 20, 10), ('reverse', 2, 1, -20, 10),
@@ -62,11 +63,18 @@ def focus(session, target, label):
 
 
 def configure(session, manifest, policy):
-    settings = smoke_settings(manifest, 0 if manifest else None)
+    settings = (smoke_settings(None) if manifest is None else
+                'movement={enabled=true},open={enabled=true},close={enabled=true}')
     session.hc('eval', 'hl.config({plugin={hyprimate={'
                'workspace={enabled=true,style="rotation"},'
                'window={enabled=true,style="smoke",during_workspace_switch=' +
                str(policy).lower() + ',' + settings + '}}}})')
+    if manifest is not None:
+        for event in ('open', 'close', 'move', 'resize'):
+            effect = option_value(session, f'plugin:hyprimate:window:{event}:effect')
+            parameters = option_value(session, f'plugin:hyprimate:window:{event}:effect_parameters')
+            swipe.require(effect == '' and json.loads(parameters) == {},
+                          f'Default Smoke selection overridden for {event}: {effect}, {parameters}')
     session.hc('eval', 'hl.animation({leaf="windowsMove",enabled=false})')
     for key, expected in (('workspace:enabled', True),
                           ('window:during_workspace_switch', policy)):
@@ -221,6 +229,8 @@ def compare_milestones(results):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--plugin', required=True, type=lambda p: Path(p).resolve(strict=True))
+    parser.add_argument('--native-plugin', required=True, type=lambda p: Path(p).resolve(strict=True),
+                        help='frozen native Smoke reference plugin')
     parser.add_argument('--probe', required=True, type=lambda p: Path(p).resolve(strict=True))
     parser.add_argument('--package', required=True, type=lambda p: Path(p).resolve(strict=True))
     parser.add_argument('--render-node', type=lambda p: Path(p).resolve(strict=True))
@@ -233,6 +243,8 @@ def main():
                                  'package-during-false', 'package-during-true'),
                         help='route/policy groups to run (default: all four)')
     args = parser.parse_args()
+    from smoke_native_evidence import require_native_smoke
+    require_native_smoke(args.native_plugin)
     if args.cases and len(args.cases) != len(set(args.cases)):
         parser.error('--cases must not contain duplicates')
     backend = os.environ.get('HYPRIMATE_EVIDENCE_BACKEND', 'nested-wayland')
@@ -251,6 +263,9 @@ def main():
     plugin, probe = args.out/'tested-hyprimate.so', args.out/'tested-workspace-swipe-probe.so'
     shutil.copyfile(args.plugin, plugin)
     shutil.copyfile(args.probe, probe)
+    native_plugin = args.out/'tested-native-hyprimate.so'
+    shutil.copyfile(args.native_plugin, native_plugin)
+    require_native_smoke(native_plugin)
     swipe.require(swipe.evidence.digest(plugin) == metadata['plugin_sha256'] and
                   swipe.evidence.digest(probe) == metadata['probe_sha256'], 'Plugin changed during copy')
     metadata.update(command=sys.argv, render_node=str(args.render_node) if args.render_node else None, es30=args.es30 or drm,
@@ -258,6 +273,7 @@ def main():
                     package=str(args.package), package_files_sha256={p.name: swipe.evidence.digest(p)
                     for p in sorted(args.package.parent.iterdir()) if p.is_file()},
                     visual_parity='inconclusive: request-timed captures are not phase-locked',
+                    native_plugin=str(args.native_plugin), native_plugin_sha256=swipe.evidence.digest(native_plugin),
                     milestone_note=('Input fractions describe injected displacement, not measured native '
                                     'gesture or rendered animation progress.'))
     metadata['selected_cases'] = args.cases or ['native-during-false', 'native-during-true',
@@ -279,7 +295,7 @@ def main():
                 runtime = Path(temporary)
                 runtime.chmod(0o700)
                 session = (compute.DrmSession if drm else compute.Session)(
-                    runtime, folder, plugin, args.render_node, 'native',
+                    runtime, folder, native_plugin if manifest is None else plugin, args.render_node, 'native',
                     es30=args.es30 or drm,
                     child_env={'HYPRIMATE_SMOKE_SYNCHRONOUS_EVIDENCE': '1'})
                 session.parent_mode = (None if drm else (1440, 900))
