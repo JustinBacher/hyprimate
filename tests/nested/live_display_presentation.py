@@ -1,0 +1,203 @@
+#!/usr/bin/env python3
+"""Measure hardware presentation of built-in effects on the user's live Hyprland.
+
+Runs only against the live session named by HYPRLAND_INSTANCE_SIGNATURE, on one
+monitor and two dedicated workspaces. The plugin is loaded for the run and
+unloaded afterwards. Each profiled event records the plugin's presentation
+statistics: timestamped presentation intervals, late intervals and estimated
+missed refreshes. Nothing here changes monitor modes, animations or user config.
+"""
+import argparse
+import json
+import os
+from pathlib import Path
+import signal
+import subprocess
+import time
+
+WORKSPACE_CASES = (
+    ('rotation', 'style="rotation"'),
+    ('cube-solid', 'style="cube",options={cube={variant="solid"}}'),
+    ('planet_hop', 'style="planet_hop"'),
+    ('lava-melt', 'style="lava",options={lava={variant="crust_plates",window_behavior="melt_with_workspace"}}'),
+    ('lava-burn-up', 'style="lava",options={lava={variant="crust_plates",window_behavior="burn_up"}}'),
+)
+WINDOW_STYLES = ('liquid', 'paper', 'cloth', 'swarm', 'bubble', 'smoke', 'burn', 'construction')
+NATIVE_CASES = {
+    'planet_hop': 'style="planet_hop",options={planet_hop={backend="native"}}',
+    'lava-melt': ('style="lava",options={lava={backend="native",variant="crust_plates",'
+                  'window_behavior="melt_with_workspace"}}'),
+    'lava-burn-up': ('style="lava",options={lava={backend="native",variant="crust_plates",'
+                     'window_behavior="burn_up"}}'),
+}
+ROW_KEYS = ('domain', 'style', 'operation', 'drawn_frames', 'presentation_events',
+            'untimestamped_presentation_events', 'late_presentation_intervals',
+            'estimated_missed_refreshes', 'presentation_intervals', 'presentation_callback_intervals')
+
+
+def hc(*args):
+    result = subprocess.run(['hyprctl', *args], capture_output=True, text=True, timeout=15)
+    if result.returncode:
+        raise RuntimeError((args, result.stdout, result.stderr))
+    return result.stdout.strip()
+
+
+def dispatch(expression):
+    reply = hc('dispatch', expression)
+    if reply.lower() != 'ok':
+        raise RuntimeError((expression, reply))
+
+
+def configure(settings):
+    hc('eval', 'hl.config({plugin={hyprimate={' + settings + '}}})')
+    errors = hc('configerrors')
+    if errors:
+        raise RuntimeError(('configuration errors', settings, errors))
+
+
+def loaded_plugins():
+    return [line.split()[1] for line in hc('plugin', 'list').splitlines() if line.startswith('Plugin ')]
+
+
+def profile(action, settle):
+    hc('hyprimate:profile', 'start')
+    action()
+    time.sleep(settle)
+    report = json.loads(hc('hyprimate:profile', 'stop'))
+    return [{key: row.get(key) for key in ROW_KEYS} for row in report.get('styles', [])
+            if row.get('drawn_frames')]
+
+
+def clients(title):
+    return [c for c in json.loads(hc('-j', 'clients')) if c['title'] == title]
+
+
+def summarize(rows):
+    rows = [row for row in rows if row['drawn_frames']]
+    intervals = [row['presentation_intervals'] for row in rows if row['presentation_intervals'].get('samples')]
+    return {
+        'events': len(rows),
+        'drawn_frames': sum(row['drawn_frames'] for row in rows),
+        'presentation_events': sum(row['presentation_events'] or 0 for row in rows),
+        'untimestamped': sum(row['untimestamped_presentation_events'] or 0 for row in rows),
+        'late_intervals': sum(row['late_presentation_intervals'] or 0 for row in rows),
+        'estimated_missed_refreshes': sum(row['estimated_missed_refreshes'] or 0 for row in rows),
+        'interval_samples': sum(item['samples'] for item in intervals),
+        'worst_p95_ms': max((item['p95_ms'] for item in intervals), default=None),
+        'worst_max_ms': max((item['max_ms'] for item in intervals), default=None),
+        'median_p50_ms': sorted(item['p50_ms'] for item in intervals)[len(intervals) // 2] if intervals else None,
+        'styles': sorted({f"{row['domain']}/{row['style']}/{row['operation']}" for row in rows}),
+    }
+
+
+def workspace_case(settings, workspaces, turns):
+    configure('window={enabled=false,movement={enabled=false}},workspace={enabled=true,' + settings + '}')
+    rows = []
+    for index in range(turns + 2):
+        destination = workspaces[index % 2]
+        turn = profile(lambda: dispatch(f'hl.dsp.focus({{workspace="{destination}"}})'), 1.3)
+        if index >= 2:  # two warmup turns
+            rows += [row for row in turn if row['domain'] == 'workspace']
+    return rows
+
+
+def window_case(style, workspace, repeats):
+    configure('workspace={enabled=false},window={enabled=true,style="' + style + '",'
+              'open={enabled=true},close={enabled=true},movement={enabled=true}}')
+    dispatch(f'hl.dsp.focus({{workspace="{workspace}"}})')
+    rows = []
+    for index in range(repeats):
+        title = f'hyprimate-live-{style}-{index}'
+        rows += profile(lambda: dispatch(f'hl.dsp.exec_cmd("alacritty --title {title}")'), 1.5)
+        found = clients(title)
+        if len(found) != 1:
+            raise RuntimeError(f'{style}: expected one test window {title}, found {len(found)}')
+        selector = json.dumps('address:' + found[0]['address'])
+        dispatch(f'hl.dsp.window.float({{action="toggle",window={selector}}})')
+        time.sleep(.6)
+        rows += profile(lambda: hc('eval', f'assert(hl.dispatch(hl.dsp.window.move({{x=240,y=0,relative=true,'
+                                           f'window={selector}}})).ok)'), 1.2)
+        pid = found[0]['pid']
+        rows += profile(lambda: os.kill(pid, signal.SIGTERM), 1.6)
+        if clients(title):
+            raise RuntimeError(f'{style}: test window {title} did not close')
+    return [row for row in rows if row['domain'] == 'window']
+
+
+def run(plugin, phase, args, out):
+    if 'hyprimate' in loaded_plugins():
+        raise RuntimeError('a hyprimate plugin is already loaded; unload it first')
+    hc('plugin', 'load', str(plugin))
+    try:
+        dispatch(f'hl.dsp.focus({{monitor="{args.monitor}"}})')
+        monitor = next(m for m in json.loads(hc('-j', 'monitors')) if m['name'] == args.monitor)
+        results = {'plugin': str(plugin), 'monitor': {key: monitor[key] for key in
+                   ('name', 'width', 'height', 'refreshRate', 'scale', 'currentFormat', 'vrr')}}
+        for workspace in args.workspaces:
+            dispatch(f'hl.dsp.focus({{workspace="{workspace}"}})')
+            if not any(c['workspace']['id'] == workspace for c in json.loads(hc('-j', 'clients'))):
+                dispatch(f'hl.dsp.exec_cmd("alacritty --title hyprimate-live-{workspace}")')
+                time.sleep(1.2)
+        if phase == 'package':
+            for name, settings in WORKSPACE_CASES:
+                rows = workspace_case(settings, args.workspaces, args.turns)
+                results[name] = {'summary': summarize(rows), 'rows': rows}
+                print(name, json.dumps(results[name]['summary']), flush=True)
+            for style in WINDOW_STYLES:
+                rows = window_case(style, args.workspaces[0], args.repeats)
+                results['window-' + style] = {'summary': summarize(rows), 'rows': rows}
+                print('window-' + style, json.dumps(results['window-' + style]['summary']), flush=True)
+        else:
+            for name, settings in NATIVE_CASES.items():
+                rows = workspace_case(settings, args.workspaces, args.turns)
+                results[name] = {'summary': summarize(rows), 'rows': rows}
+                print(phase, name, json.dumps(results[name]['summary']), flush=True)
+        (out / f'{phase}.json').write_text(json.dumps(results, indent=1))
+        return results
+    finally:
+        configure('window={enabled=false},workspace={enabled=false}')
+        hc('plugin', 'unload', str(plugin))
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--plugin', type=Path, required=True)
+    parser.add_argument('--native-plugin', type=Path, help='native-capable reference for Planet Hop and Lava')
+    parser.add_argument('--monitor', required=True)
+    parser.add_argument('--workspaces', type=int, nargs=2, default=(51, 52))
+    parser.add_argument('--turns', type=int, default=8)
+    parser.add_argument('--repeats', type=int, default=3)
+    parser.add_argument('--out', type=Path, required=True)
+    args = parser.parse_args()
+    if not os.environ.get('HYPRLAND_INSTANCE_SIGNATURE'):
+        raise SystemExit('no live Hyprland instance in the environment')
+    args.out.mkdir(parents=True, exist_ok=False)
+    (args.out / 'provenance.json').write_text(json.dumps({
+        'hyprland': hc('version'), 'plugin': str(args.plugin.resolve()),
+        'native_plugin': str(args.native_plugin.resolve()) if args.native_plugin else None,
+        'monitor': args.monitor, 'workspaces': args.workspaces}, indent=1))
+    order = ['package'] if not args.native_plugin else ['native-a', 'package', 'native-b']
+    view = current_view()
+    try:
+        for phase in order:
+            run(args.native_plugin if phase.startswith('native') else args.plugin, phase, args, args.out)
+    finally:
+        restore_view(view)
+
+
+def current_view():
+    """Each monitor's workspace and the focused monitor, to return the user afterwards."""
+    monitors = json.loads(hc('-j', 'monitors'))
+    return {'workspaces': {m['name']: m['activeWorkspace']['id'] for m in monitors},
+            'focused': next(m['name'] for m in monitors if m['focused'])}
+
+
+def restore_view(view):
+    for name, workspace in view['workspaces'].items():
+        dispatch(f'hl.dsp.focus({{monitor="{name}"}})')
+        dispatch(f'hl.dsp.focus({{workspace="{workspace}"}})')
+    dispatch(f'hl.dsp.focus({{monitor="{view["focused"]}"}})')
+
+
+if __name__ == '__main__':
+    main()
