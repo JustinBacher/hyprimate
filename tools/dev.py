@@ -89,11 +89,23 @@ def build_parser() -> argparse.ArgumentParser:
     q = bsub.add_parser("run", help="build and run the benchmark suite; write build/dev/bench/NAME.json")
     q.add_argument("--name", default="latest")
     q.add_argument("--filter")
-    q.add_argument("--samples", type=int, help="batches per scenario (core: 30; native: 2 for determinism smoke)")
-    q.add_argument("--warmup", type=int, help="unmeasured batches per scenario (core: 5; native: 0)")
+    q.add_argument("--samples", type=int, help="batches per scenario (core: 30; compositor: 2 for determinism smoke)")
+    q.add_argument("--warmup", type=int, help="unmeasured batches per scenario (core: 5; compositor: 0)")
     q.add_argument("--windows", type=int, choices=(4, 16), default=16,
-                   help="simultaneous native close animations in windows.many (default 16)")
-    q.epilog = ("Native timing uses existing compositor profiler scopes. Private-session wall includes startup, "
+                   help="simultaneous close animations in windows.many (default 16)")
+    plugins = q.add_mutually_exclusive_group()
+    plugins.add_argument("--compositor-candidate-plugin", type=Path, metavar="PATH",
+                         help="explicit candidate plugin for compositor timing (default: current built candidate)")
+    plugins.add_argument("--compositor-native-plugin", type=Path, metavar="PATH",
+                         help="frozen native reference plugin for compositor timing")
+    q.add_argument("--compositor-private-lib", type=Path, metavar="PATH", default=Path("/usr/lib"),
+                   help="library directory for the private compositor session (default: /usr/lib)")
+    q.add_argument("--compositor-gpu-pci", metavar="PCI", default="0000:04:00.0",
+                   help="PCI address of the GPU for the private compositor session (default: 0000:04:00.0)")
+    q.add_argument("--compositor-bundle-root", type=Path, metavar="PATH",
+                   help="installed shader bundle directory for the private compositor session "
+                        "(default: use the normal installed location)")
+    q.epilog = ("Compositor timing uses existing compositor profiler scopes. Private-session wall includes startup, "
                 "fixture control and waiting, excludes building, and is not the performance statistic. "
                 "Burn and Planet visual witnesses use grim and Pillow. "
                 "For performance comparisons use at least eight batches per side on a quiet machine.")
@@ -128,17 +140,24 @@ def prepare_native_bench() -> Path:
     directory = configure("default")
     result = build(directory, ["hyprimate-bench", "hyprimate"])
     if result.returncode:
-        raise ToolError(f"native benchmark failed to build:\n{tail(result.stdout, 40)}")
+        raise ToolError(f"compositor benchmark failed to build:\n{tail(result.stdout, 40)}")
     return bench.bench_binary(directory)
 
 
 def measure_compositor(binary: Path, scenario: str, args) -> dict:
     started = perf_counter_ns()
-    samples, warmups = [], []
-    with compositor_bench.CompositorBench(binary, args.windows) as compositor:
+
+    def collect(compositor):
+        samples, warmups = [], []
         for index in range(args.warmup + args.samples):
             receipt = compositor.sample(scenario)
             (warmups if index < args.warmup else samples).append(receipt)
+        return samples, warmups
+
+    samples, warmups = compositor_bench.run_compositor(
+        binary, args.windows, collect, native_plugin=args.compositor_native_plugin,
+        private_lib=args.compositor_private_lib, gpu_pci=args.compositor_gpu_pci,
+        bundle_root=args.compositor_bundle_root, candidate_plugin=args.compositor_candidate_plugin)
 
     checksums = [sample["checksum"] for sample in samples]
     warmup_checksums = [sample["checksum"] for sample in warmups]
@@ -155,6 +174,8 @@ def measure_compositor(binary: Path, scenario: str, args) -> dict:
         "checksums": checksums, "warmup_checksums": warmup_checksums,
         "semantic_workloads": [sample["semantic"] for sample in samples],
         "warmup_semantic_workloads": [sample["semantic"] for sample in warmups],
+        "compositor_evidence": [sample["evidence"] for sample in samples],
+        "warmup_compositor_evidence": [sample["evidence"] for sample in warmups],
         "samples": args.samples, "warmup": args.warmup,
         "profiler_reports": [sample["profile"] for sample in samples],
     }
@@ -167,10 +188,18 @@ def run_native_bench(args, selected) -> int:
     start = perf_counter_ns()
     report = Report("bench-run")
     try:
-        native = argparse.Namespace(samples=2 if args.samples is None else args.samples,
-                                    warmup=0 if args.warmup is None else args.warmup, windows=args.windows)
-        if native.samples < 2 or native.warmup < 0:
-            raise ToolError("native benchmarks need at least two batches and a nonnegative warmup")
+        timing = argparse.Namespace(
+            samples=2 if args.samples is None else args.samples,
+            warmup=0 if args.warmup is None else args.warmup,
+            windows=args.windows,
+            compositor_native_plugin=args.compositor_native_plugin,
+            compositor_candidate_plugin=args.compositor_candidate_plugin,
+            compositor_private_lib=args.compositor_private_lib,
+            compositor_gpu_pci=args.compositor_gpu_pci,
+            compositor_bundle_root=args.compositor_bundle_root,
+        )
+        if timing.samples < 2 or timing.warmup < 0:
+            raise ToolError("compositor benchmarks need at least two batches and a nonnegative warmup")
         binary = prepare_native_bench()
         build_wall_ns = perf_counter_ns() - start
         core_filter = ["--filter", args.filter] if args.filter else []
@@ -193,13 +222,13 @@ def run_native_bench(args, selected) -> int:
                 failed = core.returncode == 1
 
         for scenario in selected:
-            row = measure_compositor(binary, scenario, native)
+            row = measure_compositor(binary, scenario, timing)
             scenarios.append(row)
             failed |= not row["deterministic"]
             tag = "" if row["deterministic"] else " CHECKSUM MISMATCH"
-            smoke = " (determinism smoke)" if native.samples < 8 else ""
+            smoke = " (determinism smoke)" if timing.samples < 8 else ""
             print(f"{scenario}: {row['timer']} median {statistics.median(row['ns_per_run']) / 1e6:.3f} ms; "
-                  f"private-session wall {row['wall_ns'] / 1e9:.3f} s; {native.samples} batches{smoke}{tag}",
+                  f"private-session wall {row['wall_ns'] / 1e9:.3f} s; {timing.samples} batches{smoke}{tag}",
                   flush=True)
         output = bench.BENCH_DIR / f"{args.name}.json"
         data = {"schema": 1, "scenarios": scenarios, "build_wall_ns": build_wall_ns,
@@ -235,7 +264,7 @@ def list_scenarios(args) -> int:
         print(listed.stdout, end="")
     for scenario, description in compositor_bench.SCENARIOS.items():
         if not args.filter or args.filter in scenario:
-            print(f"{scenario:<28}    native    {description}")
+            print(f"{scenario:<28}    compositor    {description}")
     return 0
 
 
