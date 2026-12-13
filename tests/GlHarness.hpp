@@ -51,6 +51,9 @@ namespace gl_harness {
             m_context = eglCreateContext(m_display, config, EGL_NO_CONTEXT, CONTEXT.data());
             m_valid = m_surface != EGL_NO_SURFACE && m_context != EGL_NO_CONTEXT &&
                       eglMakeCurrent(m_display, m_surface, m_surface, m_context) != EGL_FALSE;
+            if (m_valid) {
+                (void)std::fprintf(stderr, "GL_RENDERER: %s\n", glGetString(GL_RENDERER));
+            }
         }
 
         ~CContext() {

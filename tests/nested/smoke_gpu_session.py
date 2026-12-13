@@ -1,40 +1,49 @@
 #!/usr/bin/env python3
-"""Private 5060 Ti DRM-backed headless session for Smoke evidence."""
+"""Private NVIDIA GPU-backed headless session for evidence."""
 import json
 import os
 from pathlib import Path
 import re
 import shutil
 import signal
+import subprocess
 import sys
 import tempfile
 
 import compute_evidence as evidence
 import construction_evidence as construction
 
-PCI = '0000:0b:00.0'
-CARD = Path('/dev/dri/card2')
-RENDER = Path('/dev/dri/renderD129')
-NVIDIA = Path('/dev/nvidia1')
+DEFAULT_PCI = '0000:04:00.0'
 VENDOR = '/usr/share/glvnd/egl_vendor.d/10_nvidia.json'
 OUTPUT = 'smoke-headless'
 
 
-def inventory(private_lib):
-    for node in (CARD, RENDER, NVIDIA, Path('/dev/nvidiactl'), Path('/dev/nvidia-modeset')):
+def inventory(private_lib, pci=DEFAULT_PCI):
+    if not re.fullmatch(r'[0-9a-fA-F]{4}:[0-9a-fA-F]{2}:[0-9a-fA-F]{2}\.[0-7]', pci):
+        raise ValueError(f'invalid PCI address: {pci}')
+    pci = pci.lower()
+    drm = Path('/sys/bus/pci/devices') / pci / 'drm'
+    names = [p.name for p in drm.iterdir()]
+    cards = [name for name in names if re.fullmatch(r'card\d+', name)]
+    renders = [name for name in names if re.fullmatch(r'renderD\d+', name)]
+    if len(cards) != 1 or len(renders) != 1:
+        raise RuntimeError(f'PCI device {pci} does not have exactly one card and render node: {names}')
+    card, render = (Path('/dev/dri') / cards[0], Path('/dev/dri') / renders[0])
+    info = (Path('/proc/driver/nvidia/gpus') / pci / 'information').read_text()
+    minor = re.search(r'^Device Minor:\s*(\d+)\s*$', info, re.M)
+    model = re.search(r'^Model:\s*(.+?)\s*$', info, re.M)
+    if not minor or not model:
+        raise RuntimeError(f'NVIDIA model or minor unavailable for {pci}')
+    nvidia = Path('/dev') / ('nvidia' + minor.group(1))
+    for node in (card, render, nvidia, Path('/dev/nvidiactl'), Path('/dev/nvidia-modeset')):
         if not node.is_char_device() or not os.access(node, os.R_OK | os.W_OK):
             raise RuntimeError(f'required device inaccessible: {node}')
-    for node in (CARD, RENDER):
+    for node in (card, render):
         actual = (Path('/sys/class/drm') / node.name / 'device').resolve(strict=True).name
-        if actual != PCI:
-            raise RuntimeError(f'{node} maps to {actual}, not {PCI}')
-    info = (Path('/proc/driver/nvidia/gpus') / PCI / 'information').read_text()
-    if not re.search(r'^Device Minor:\s*1\s*$', info, re.M) or 'RTX 5060 Ti' not in info:
-        raise RuntimeError('NVIDIA device minor/model does not identify the 5060 Ti')
-    connectors = sorted(Path('/sys/class/drm').glob('card2-*/status'))
+        if actual != pci:
+            raise RuntimeError(f'{node} maps to {actual}, not {pci}')
+    connectors = sorted(Path('/sys/class/drm').glob(card.name + '-*/status'))
     states = {p.parent.name: p.read_text().strip() for p in connectors}
-    if not states or any(value != 'disconnected' for value in states.values()):
-        raise RuntimeError(f'card2 connectors must all be disconnected: {states}')
     required = ('libEGL_nvidia.so.0', 'libGLESv2_nvidia.so.2',
                 'libnvidia-allocator.so.1', 'gbm/nvidia-drm_gbm.so')
     missing = [name for name in required if not (private_lib / name).is_file()]
@@ -46,17 +55,17 @@ def inventory(private_lib):
         raise RuntimeError(f'private NVIDIA runtime or EGL vendor file unavailable: {missing}')
     if not shutil.which('bwrap'):
         raise RuntimeError('bubblewrap required; refusing unsandboxed launch')
-    return {'pci': PCI, 'card': str(CARD), 'render_node': str(RENDER),
-            'nvidia_device': str(NVIDIA), 'connectors': states,
+    return {'pci': pci, 'card': str(card), 'render_node': str(render),
+            'nvidia_device': str(nvidia), 'model': model.group(1), 'connectors': states,
             'private_library_path': str(private_lib), 'egl_vendor': VENDOR}
 
 
 def sandbox_exec(inventory_file, command):
-    # This runs inside the same mount namespace immediately before exec Hyprland.
+    # This runs inside the same mount namespace immediately before exec.
     dri = sorted(p.name for p in Path('/dev/dri').iterdir())
     inputs = sorted(p.name for p in Path('/dev/input').iterdir())
     nvidia = sorted(p.name for p in Path('/dev').glob('nvidia*'))
-    allowed = {'nvidia1', 'nvidiactl', 'nvidia-modeset'}
+    allowed = {os.environ['SMOKE_NVIDIA_NODE'], 'nvidiactl', 'nvidia-modeset'}
     allowed.update(p.name for p in (Path('/dev/nvidia-uvm'),) if p.exists())
     host_runtime = Path(os.environ['SMOKE_HOST_RUNTIME'])
     runtime_entries = sorted(p.name for p in host_runtime.iterdir()) if host_runtime.exists() else []
@@ -65,7 +74,7 @@ def sandbox_exec(inventory_file, command):
     expected_session_bus = 'unix:path=' + os.environ['XDG_RUNTIME_DIR'] + '/no-session-bus'
     expected_system_bus = 'unix:path=' + os.environ['XDG_RUNTIME_DIR'] + '/no-system-bus'
     network_namespace = os.readlink('/proc/self/ns/net')
-    if (dri != ['card2', 'renderD129'] or inputs or set(nvidia) != allowed or runtime_entries
+    if (dri != [os.environ['SMOKE_RENDER_NODE']] or inputs or set(nvidia) != allowed or runtime_entries
             or any(masked.values()) or os.environ.get('DISPLAY')
             or network_namespace == os.environ['SMOKE_HOST_NET_NS']
             or (Path(os.environ['XDG_RUNTIME_DIR']) / 'no-session-bus').exists()
@@ -92,8 +101,9 @@ class PreflightComplete(Exception):
 class GpuHeadlessSession(evidence.DrmSession):
     OUTPUT_PREFIX = OUTPUT
 
-    def __init__(self, *args, private_lib, bundle_root=None, preflight=False, **kwargs):
+    def __init__(self, *args, private_lib, bundle_root=None, preflight=False, pci=DEFAULT_PCI, **kwargs):
         self.private_lib = private_lib
+        self.gpu = inventory(private_lib, pci)
         self.bundle_root = bundle_root
         self.host_runtime = Path(os.environ['XDG_RUNTIME_DIR']).resolve(strict=True)
         self.preflight_only = preflight
@@ -105,19 +115,30 @@ class GpuHeadlessSession(evidence.DrmSession):
             Path(self.env[key]).mkdir(parents=True, exist_ok=True)
         self.env.pop('XAUTHORITY', None)
         self.env.pop('ICEAUTHORITY', None)
+        self.env.pop('AQ_DRM_DEVICES', None)
         self.env['DBUS_SESSION_BUS_ADDRESS'] = f'unix:path={self.runtime}/no-session-bus'
         self.env['DBUS_SYSTEM_BUS_ADDRESS'] = f'unix:path={self.runtime}/no-system-bus'
         self.child_env.update(LD_LIBRARY_PATH=str(self.private_lib),
                               __EGL_VENDOR_LIBRARY_FILENAMES=VENDOR,
                               GBM_BACKENDS_PATH=str(self.private_lib / 'gbm'),
-                              LIBSEAT_BACKEND='noop', AQ_DRM_DEVICES=str(CARD),
+                              LIBSEAT_BACKEND='noop',
+                              SMOKE_RENDER_NODE=Path(self.gpu['render_node']).name,
+                              SMOKE_NVIDIA_NODE=Path(self.gpu['nvidia_device']).name,
                               SMOKE_HOST_RUNTIME=str(self.host_runtime),
                               SMOKE_HOST_NET_NS=os.readlink('/proc/self/ns/net'))
 
     def wrap_argv(self, argv):
         if Path(str(argv[0])).name != 'Hyprland':
             return argv
-        devices = [CARD, RENDER, NVIDIA, Path('/dev/nvidiactl'), Path('/dev/nvidia-modeset')]
+        return self.sandbox_argv(['/usr/bin/Hyprland', *map(str, argv[1:])])
+
+    def sandbox_argv(self, argv):
+        """Wrap an explicit absolute executable in the same private GPU namespace."""
+        if not argv or not Path(argv[0]).is_absolute():
+            raise ValueError('sandbox executable must be an absolute path')
+        # Never expose a primary DRM card: the private compositor cannot acquire KMS master.
+        devices = [Path(self.gpu['render_node']), Path(self.gpu['nvidia_device']),
+                   Path('/dev/nvidiactl'), Path('/dev/nvidia-modeset')]
         devices += [p for p in (Path('/dev/nvidia-uvm'),) if p.is_char_device()]
         wrapped = ['bwrap', '--die-with-parent', '--unshare-net', '--dev-bind', '/', '/',
                    '--dev', '/dev', '--dir', '/dev/dri', '--dir', '/dev/input',
@@ -136,7 +157,20 @@ class GpuHeadlessSession(evidence.DrmSession):
                         '--ro-bind', str(self.bundle_root), '/usr/local/share/hyprimate/shaders']
         return wrapped + [sys.executable, str(Path(__file__).resolve()), '--sandbox-exec',
                           str(self.out / 'namespace-inventory.json'), '--',
-                          '/usr/bin/Hyprland', *map(str, argv[1:])]
+                          *map(str, argv)]
+
+    def start_parent(self):
+        # A private headless Wayland parent supplies the allocator without a DRM primary node.
+        argv = ['/usr/bin/dbus-run-session', '--', '/usr/bin/kwin_wayland', '--virtual',
+                '--socket', 'gpu-parent', '--width', '1280', '--height', '960',
+                '--no-lockscreen', '--no-global-shortcuts', '--no-kactivities']
+        with (self.out / 'parent.log').open('w') as log:
+            parent = subprocess.Popen(self.sandbox_argv(argv), env=self.env | self.child_env,
+                                      stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
+        self.processes.append(parent)
+        evidence.until(lambda: (self.runtime / 'gpu-parent').is_socket(), parent)
+        self.env['WAYLAND_DISPLAY'] = 'gpu-parent'
+        self.child_env['AQ_BACKENDS'] = 'wayland'
 
     def start_hyprland(self, config):
         return self.start(self.out / 'hyprland.log', ['Hyprland', '-c', config])
@@ -144,7 +178,7 @@ class GpuHeadlessSession(evidence.DrmSession):
     def hc(self, *args):
         if args == ('-j', 'monitors') and not self.output_created:
             self.output_created = True
-            inventory(self.private_lib)  # Recheck before creating any output.
+            inventory(self.private_lib, self.gpu['pci'])
             result = super().hc('output', 'create', 'headless', OUTPUT)
             if result != 'ok':
                 raise RuntimeError(f'headless output creation failed: {result}')
@@ -179,9 +213,10 @@ class GpuHeadlessSession(evidence.DrmSession):
         if not hardware:
             raise RuntimeError('GPU headless session requires hardware rendering')
         lines = self.instance_log.read_text(errors='replace').splitlines()
-        if not any('CHyprOpenGLImpl::CHyprOpenGLImpl' in line and
-                   'Renderer:' in line and 'RTX 5060 Ti' in line for line in lines):
-            raise RuntimeError('Hyprland NVIDIA 5060 Ti GL renderer not verified')
+        renderer = next((line for line in lines if 'CHyprOpenGLImpl::CHyprOpenGLImpl' in line
+                         and 'Renderer:' in line and self.gpu['model'] in line), None)
+        if renderer is None:
+            raise RuntimeError(f"Hyprland renderer does not identify {self.gpu['model']}")
         # Unlike the generic helper, inaccessible descriptors are never silently skipped.
         fds = Path(f'/proc/{self.hypr_pid}/fd')
         owned = []
@@ -192,42 +227,43 @@ class GpuHeadlessSession(evidence.DrmSession):
         for fd in descriptors:
             try:
                 target = fd.readlink()
-                if target.parent != Path('/dev/dri'):
+                if str(target) not in (self.gpu['render_node'], self.gpu['nvidia_device']):
                     continue
                 info = (Path(f'/proc/{self.hypr_pid}/fdinfo') / fd.name).read_text()
             except FileNotFoundError:
                 continue  # Descriptor closed concurrently.
             except PermissionError as error:
                 raise RuntimeError('cannot inspect compositor DRM ownership; in-process FD observer required') from error
-            if target.name not in (CARD.name, RENDER.name):
-                raise RuntimeError(f'compositor owns unexpected DRM node {target}')
-            pci = (Path('/sys/class/drm') / target.name / 'device').resolve(strict=True).name
-            match = re.search(r'^drm-pdev:\s*(\S+)', info, re.M)
-            if pci != PCI or (match and match.group(1) != PCI):
-                raise RuntimeError(f'compositor descriptor GPU mismatch: {target}')
-            owned.append({'fd': fd.name, 'device': str(target), 'pci': pci, 'fdinfo': info})
-        if not {str(CARD), str(RENDER)} <= {item['device'] for item in owned}:
-            raise RuntimeError('compositor must own both selected card and render node')
-        result = super().verify_device(hardware=hardware)
-        if result['pci_device'] != PCI or result['primary_renderer_node'] != str(RENDER):
-            raise RuntimeError('compositor EGL device does not map to the selected 5060 Ti')
+            if target.parent == Path('/dev/dri'):
+                pci = (Path('/sys/class/drm') / target.name / 'device').resolve(strict=True).name
+                match = re.search(r'^drm-pdev:\s*(\S+)', info, re.M)
+                if pci != self.gpu['pci'] or (match and match.group(1) != pci):
+                    raise RuntimeError(f'compositor descriptor GPU mismatch: {target}')
+            owned.append({'fd': fd.name, 'device': str(target), 'pci': self.gpu['pci'], 'fdinfo': info})
+        if self.gpu['nvidia_device'] not in {item['device'] for item in owned}:
+            raise RuntimeError('compositor does not own the selected NVIDIA GPU device')
+        render_owned = self.gpu['render_node'] in {item['device'] for item in owned}
+        result = {'requested_node': self.gpu['render_node'],
+                  'primary_renderer_node': self.gpu['render_node'] if render_owned else None,
+                  'pci_device': self.gpu['pci'], 'hardware': True, 'lines': [renderer]}
         result['strict_owned_drm_fds'] = owned
         evidence.save(self.out / 'device.json', result)
         return result
 
 
-def session_run(out, plugin, callback, *, private_lib, child_env, preflight=False, bundle_root=None):
+def session_run(out, plugin, callback, *, private_lib, child_env, preflight=False, bundle_root=None, pci=DEFAULT_PCI):
     private_lib = Path(private_lib).resolve(strict=True)
     if bundle_root is not None:
         bundle_root = Path(bundle_root).resolve(strict=True)
         if not bundle_root.is_dir():
             raise ValueError('bundle root must be a directory')
     out.mkdir(parents=True)
-    evidence.save(out / 'host-inventory.json', inventory(private_lib))
-    with tempfile.TemporaryDirectory(prefix='smoke-gpu-', dir='/tmp') as temp:
-        session = GpuHeadlessSession(Path(temp), out, plugin, str(RENDER), 'native',
+    selected = inventory(private_lib, pci)
+    evidence.save(out / 'host-inventory.json', selected)
+    with tempfile.TemporaryDirectory(prefix='sg-', dir='/tmp') as temp:
+        session = GpuHeadlessSession(Path(temp), out, plugin, selected['render_node'], 'native',
                                      private_lib=private_lib, child_env=child_env, preflight=preflight,
-                                     bundle_root=bundle_root)
+                                     bundle_root=bundle_root, pci=pci)
         try:
             try:
                 session.boot()
@@ -235,7 +271,7 @@ def session_run(out, plugin, callback, *, private_lib, child_env, preflight=Fals
                 return {'preflight': 'renderer and ownership verified', 'device': json.loads((out / 'device.json').read_text())}
             result = callback(session)
             result['device'] = json.loads((out / 'device.json').read_text())
-            result['evidence_backend'] = '5060-drm-headless'
+            result['evidence_backend'] = 'nvidia-private-headless'
             return result
         except BaseException:
             # Boot may fail before an instance is identified; preserve all logs

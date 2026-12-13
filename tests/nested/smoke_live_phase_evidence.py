@@ -185,10 +185,10 @@ def main():
                         help='request diagnostic owner/output receipts (not capture association)')
     parser.add_argument('--phase-marker', action='store_true',
                         help='enable the private native shader marker; package must also be marked')
-    parser.add_argument('--gpu-5060', action='store_true',
-                        help='use isolated standalone 5060 Ti DRM and headless output')
+    parser.add_argument('--gpu-pci', metavar='PCI',
+                        help='use isolated selected NVIDIA GPU for a private headless output')
     parser.add_argument('--gpu-private-libs', type=Path,
-                        help='matching NVIDIA userspace library directory, required with --gpu-5060')
+                        help='matching NVIDIA userspace library directory, required with --gpu-pci')
     parser.add_argument('--gpu-preflight', action='store_true',
                         help='verify isolated GPU startup without loading the plugin or running Smoke')
     args = parser.parse_args()
@@ -204,22 +204,22 @@ def main():
         raise ValueError('package must be a built Smoke effect.json with simulation.wasm')
     child_env = ({'HYPRIMATE_SMOKE_SYNCHRONOUS_EVIDENCE': '1'} if args.receipts else {}) | (
         {'HYPRIMATE_SMOKE_PHASE_MARKER': '1'} if args.phase_marker else {})
-    if args.gpu_preflight and not args.gpu_5060:
-        parser.error('--gpu-preflight requires --gpu-5060')
-    if bool(args.gpu_private_libs) != args.gpu_5060:
-        parser.error('--gpu-private-libs is required with --gpu-5060 and only valid in that mode')
+    if args.gpu_preflight and not args.gpu_pci:
+        parser.error('--gpu-preflight requires --gpu-pci')
+    if bool(args.gpu_private_libs) != bool(args.gpu_pci):
+        parser.error('--gpu-private-libs is required with --gpu-pci and only valid in that mode')
     args.out.mkdir(parents=True)
     results = {}
     for route, selected_plugin in (('native', native_plugin), ('package', plugin)):
         out = args.out / route
         callback = lambda session: run(session, manifest, recorder, args.receipts, route)
-        if args.gpu_5060:
-            if args.mesa_es30 or (args.render_node and args.render_node != '/dev/dri/renderD129'):
-                parser.error('--gpu-5060 requires the NVIDIA renderD129 hardware renderer')
+        if args.gpu_pci:
+            if args.mesa_es30 or args.render_node:
+                parser.error('--gpu-pci is incompatible with --mesa-es30 and --render-node')
             import smoke_gpu_session
             result = smoke_gpu_session.session_run(
                 out, selected_plugin, callback, private_lib=args.gpu_private_libs,
-                child_env=child_env, preflight=args.gpu_preflight)
+                child_env=child_env, preflight=args.gpu_preflight, pci=args.gpu_pci)
         else:
             result = evidence.session_run(out, selected_plugin, args.render_node, 'native',
                                           callback, es30=args.mesa_es30,
