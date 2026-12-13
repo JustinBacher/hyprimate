@@ -41,6 +41,7 @@ bool movement_frame = false, moved_capture_valid = false;
 std::uint64_t last_open_tick = 0;
 std::uint32_t event = HYPRIMATE_WINDOW_NO_PREVIOUS_EVENT;
 bool begun = false, positive_open = false;
+bool open_sliding = false;  // Open frames while the layout slides the window between pixels.
 
 Box box(const double (&v)[4]) { return {v[0], v[1], v[2], v[3]}; }
 bool same(Box a, Box b) { return a.x == b.x && a.y == b.y && a.w == b.w && a.h == b.h; }
@@ -137,7 +138,7 @@ bool stage_ground(const HyprimateWindowObservationV1 &o, const BurnFront &front)
 }
 
 extern "C" HYPRIMATE_ENTRY("begin") std::int32_t begin() {
-    simulation.reset(); begun = false; positive_open = false; last_open_tick = 0;
+    simulation.reset(); begun = false; positive_open = false; last_open_tick = 0; open_sliding = false;
     movement_frame = false; moved_capture_valid = false;
     event = HYPRIMATE_WINDOW_NO_PREVIOUS_EVENT; return 0;
 }
@@ -178,6 +179,7 @@ extern "C" HYPRIMATE_ENTRY("observe") std::int32_t observe() {
     }
     const bool entry = o.flags & HYPRIMATE_WINDOW_EVENT_ENTRY;
     const bool retained = o.flags & HYPRIMATE_WINDOW_RETAINED_EVENT_ENTRY;
+    if (entry || retained || o.event != HYPRIMATE_OPEN) open_sliding = false;
     if (!begun || o.event != event) {
         if (!entry) return -31;
         if (!read_params(o.requested_duration_s)) return -32;
@@ -211,12 +213,21 @@ extern "C" HYPRIMATE_ENTRY("observe") std::int32_t observe() {
             simulation.close(original, params, o.event_seed);
         }
         event = o.event;
+    } else if (event == HYPRIMATE_OPEN && !entry && !retained && same(screen, box(o.screen)) &&
+        is_usable(box(o.capture)) &&
+        !(moved_capture_valid && same(movement_capture, box(o.capture)))) {
+        // A tiling layout can slide the opening window. Mid-slide its capture
+        // sits between pixels: keep burning at the last pixel-aligned geometry
+        // (the pose is capture-relative, so it travels with the window). Once
+        // it settles somewhere new, carry on there without restarting.
+        open_sliding = !fixed(o, box(o.capture));
+        if (!open_sliding) original = box(o.capture);
     } else if (entry || retained ||
         (!same(original, box(o.capture)) && !(event == HYPRIMATE_OPEN && moved_capture_valid &&
             same(movement_capture, box(o.capture)))) ||
         !same(screen, box(o.screen)) || !fixed(o, box(o.capture)) ||
         (o.motion_flags & HYPRIMATE_WINDOW_MOTION_SAMPLE)) return -36;
-    simulation.advance(o.delta_s, box(o.capture));
+    simulation.advance(o.delta_s, open_sliding ? original : box(o.capture));
     if (event == HYPRIMATE_OPEN) {
         last_open_tick = o.tick;
         positive_open |= o.delta_s > 0;
@@ -236,10 +247,10 @@ extern "C" HYPRIMATE_ENTRY("project") std::int32_t project() {
     if (begun && o.scale != acquisition_scale) return -1;
     if (movement_frame) {
         if (o.event != movement_event || !same(movement_capture, box(o.capture))) return -1;
-    } else if (!begun || o.event != event ||
-        (!same(original, box(o.capture)) && !(event == HYPRIMATE_OPEN && moved_capture_valid &&
-            same(movement_capture, box(o.capture)))) || !same(screen, box(o.screen)) ||
-        !fixed(o, box(o.capture))) return -1;
+    } else if (!begun || o.event != event || !same(screen, box(o.screen)) ||
+        (!(event == HYPRIMATE_OPEN && open_sliding) &&
+            ((!same(original, box(o.capture)) && !(event == HYPRIMATE_OPEN && moved_capture_valid &&
+                same(movement_capture, box(o.capture)))) || !fixed(o, box(o.capture))))) return -1;
     const Box capture = box(o.capture), body = box(o.body);
     if (!is_usable(capture) || !is_usable(body)) return -1;
     const std::array<float, 4> body_capture{
