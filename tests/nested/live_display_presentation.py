@@ -149,7 +149,7 @@ def run(plugin, phase, args, out):
                 rows = workspace_case(settings, args.workspaces, args.turns)
                 results[name] = {'summary': summarize(rows), 'rows': rows}
                 print(name, json.dumps(results[name]['summary']), flush=True)
-            for style in WINDOW_STYLES:
+            for style in args.styles or WINDOW_STYLES:
                 rows = window_case(style, args.workspaces[0], args.repeats)
                 results['window-' + style] = {'summary': summarize(rows), 'rows': rows,
                     'by_event': {event: summarize([row for row in rows if row['event'] == event])
@@ -177,6 +177,7 @@ def main():
     parser.add_argument('--repeats', type=int, default=3)
     parser.add_argument('--out', type=Path, required=True)
     parser.add_argument('--window-only', action='store_true', help='package window effects only')
+    parser.add_argument('--styles', nargs='+', choices=WINDOW_STYLES, help='window styles to run')
     args = parser.parse_args()
     if not os.environ.get('HYPRLAND_INSTANCE_SIGNATURE'):
         raise SystemExit('no live Hyprland instance in the environment')

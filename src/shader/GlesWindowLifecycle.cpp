@@ -587,24 +587,30 @@ namespace hyprimate::shader {
             const auto &edge_rule = open ? profile.open_edge : profile.close_edge;
             const bool edge_required =
                 (open || closing) && edge_rule && !edge_rule->preferred_parameter;
-            const bool valid =
-                observation_ok(input, HYPRIMATE_WINDOW_OBSERVE) &&
-                std::ranges::find(package.events, static_cast<Event>(input.event)) !=
-                    package.events.end() &&
-                (!w.accepted_tick || input.event == w.observation.event || transition) &&
-                (!w.worker->closing_requested || transition) && !edge_sides &&
-                (!edge_required || input.edge != HYPRIMATE_WINDOW_EDGE_NONE) &&
-                bank_ok(package, values) && (!w.have_bank || w.bank == values || transition) &&
-                worker_key_ok(input,
-                    baseline,
-                    profile.normalized_worker(),
-                    profile.worker_version == 3,
-                    open && w.worker->lease) &&
-                (!open || !w.worker->lease || same_box(input.capture, baseline.capture));
-            if (!valid || w.worker->completed) {
+            // Name the first failed condition so a live fault is diagnosable.
+            const char *invalid =
+                !observation_ok(input, HYPRIMATE_WINDOW_OBSERVE) ? "malformed observation"
+                : std::ranges::find(package.events, static_cast<Event>(input.event)) ==
+                        package.events.end()
+                    ? "event not declared by the package"
+                : w.accepted_tick && input.event != w.observation.event && !transition
+                    ? "event changed"
+                : w.worker->closing_requested && !transition ? "closing already requested"
+                : edge_sides ? "edge sides supplied"
+                : edge_required && input.edge == HYPRIMATE_WINDOW_EDGE_NONE ? "required edge missing"
+                : !bank_ok(package, values) ? "parameter bank rejected"
+                : w.have_bank && w.bank != values && !transition ? "parameter bank changed"
+                : !worker_key_ok(input, baseline, profile.normalized_worker(),
+                      profile.worker_version == 3, open && w.worker->lease)
+                    ? "worker key mismatch"
+                : open && w.worker->lease && !same_box(input.capture, baseline.capture)
+                    ? "leased capture changed"
+                : w.worker->completed ? "worker already completed"
+                                      : nullptr;
+            if (invalid) {
                 self.faulted = true;
                 self.cancel_window_worker();
-                return fail(error, "invalid or incompatible worker window observation");
+                return fail(error, std::string{"invalid or incompatible worker window observation: "} + invalid);
             }
             if (!w.have_bank || transition) {
                 w.bank = values;

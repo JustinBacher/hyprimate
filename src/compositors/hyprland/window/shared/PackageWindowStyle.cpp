@@ -27,6 +27,8 @@ namespace {
         shader::Event::Move, shader::Event::Resize};
     constexpr std::array EVENT_NAMES{"open", "close", "move", "resize"};
     constexpr std::size_t OPEN = 0, CLOSE = 1, MOVE = 2, RESIZE = 3;
+    // A guest-timed natural Open/Close that never completes still ends here.
+    constexpr float NATURAL_LIMIT_S = 30.F;
 #ifdef HYPRIMATE_DIAGNOSTICS
     void trace_package_window_event(const char *event, std::uint64_t seed) noexcept {
         if (!smoke_evidence::enabled()) return;
@@ -295,14 +297,16 @@ namespace {
         const bool MOTION = motion_event(state.event);
         const auto DELTA = static_cast<float>(step.elapsed);
         const auto PREVIOUS = state.elapsed;
-        state.elapsed = MOTION ? PREVIOUS + DELTA : std::min(state.duration, PREVIOUS + DELTA);
+        // Trusted Swarm natural timing (negative duration): the guest ends Open/Close.
+        const bool NATURAL = !MOTION && state.duration < 0;
+        state.elapsed = MOTION || NATURAL ? PREVIOUS + DELTA : std::min(state.duration, PREVIOUS + DELTA);
         const auto *sample = step.motion_geometry ? &*step.motion_geometry : nullptr;
         const bool SETTLING = MOTION && sample && !sample->active;
         if (MOTION) {
             state.settle_elapsed = SETTLING ? std::min(state.duration, state.settle_elapsed + DELTA) : 0;
         }
         shader::Frame frame{.tick = ++state.tick, .seed = state.seed, .event = state.event,
-            .progress = (MOTION ? state.settle_elapsed : state.elapsed) / state.duration,
+            .progress = NATURAL ? 0.F : (MOTION ? state.settle_elapsed : state.elapsed) / state.duration,
             .elapsed = state.elapsed, .delta = MOTION ? DELTA : state.elapsed - PREVIOUS,
             .duration = state.duration,
             .width = static_cast<float>(step.capture.w), .height = static_cast<float>(step.capture.h),
@@ -792,7 +796,9 @@ namespace {
         wire.delta_s = step.elapsed;
         state.window_elapsed += step.elapsed;
         wire.event_elapsed_s = state.window_elapsed;
-        wire.requested_duration_s = state.duration;
+        // Natural timing crosses the ABI as exactly -0.001 s; the float
+        // selection duration would otherwise arrive as -0.0010000000475.
+        wire.requested_duration_s = state.duration < 0 ? -0.001 : state.duration;
         wire.scale = step.scale;
         store_box(wire.body, step.body); store_box(wire.capture, step.capture);
         store_box(wire.goal_body, step.goal_body); store_box(wire.rest_capture, step.rest_capture);
@@ -1002,7 +1008,8 @@ hyprimate::animation::Frame SPackageWindowBackend::advance(State &state, const S
         return {.interrupted = true};
     }
     if (MOTION ? (!step.motion_geometry->active && state.settle_elapsed >= state.duration)
-               : state.elapsed >= state.duration) return {};
+               : state.duration < 0 ? state.elapsed >= NATURAL_LIMIT_S : state.elapsed >= state.duration)
+        return {};
     if (!CLOSING) {
         try {
             std::string error;
