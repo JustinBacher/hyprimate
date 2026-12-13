@@ -7,8 +7,6 @@
 #include "shared/StyleSettingsCache.hpp"
 #include "compositors/hyprland/workspace/WorkspaceFrame.hpp"
 #include "workspace/WorkspaceTransition.hpp"
-#include "workspace/cube/CubeMaterial.hpp"
-#include "compositors/hyprland/workspace/cube/CubeRenderer.hpp"
 
 namespace hyprimate::workspace {
     struct CubeStyle {
@@ -20,12 +18,9 @@ namespace hyprimate::workspace {
         struct Prepared {
             double duration = 0.0;
             std::string curve;
-            cube::Settings material{};
         };
         struct Resources {
-            CubeRenderer renderer;
             SStyleSettingsCache<config::SWorkspaceCube, Prepared> settings;
-            bool ready = false;
         };
 
         static double duration(const Resources &resources,
@@ -54,30 +49,9 @@ namespace hyprimate::workspace {
         }
         static void prepare(Resources &resources, const config::SWorkspaceSettings &settings) {
             resources.settings.update(options(settings), [](const auto &value) {
-                const bool SOLID = value.variant == config::CubeVariant::Solid;
-                return Prepared{
-                    .duration = value.duration / 1000.0,
-                    .curve = value.curve,
-                    .material =
-                        {
-                            .variant = SOLID ? cube::Variant::Solid : cube::Variant::InsideOut,
-                            .tilt_degrees = static_cast<float>(
-                                SOLID ? value.solid.cubeTilt : value.insideOut.cubeTilt),
-                            .zoom =
-                                static_cast<float>(SOLID ? value.solid.zoom : value.insideOut.zoom),
-                        },
-                };
+                return Prepared{.duration = value.duration / 1000.0, .curve = value.curve};
             });
         }
 
-        static bool draw(Resources &resources,
-            Render::CRenderContext &ctx,
-            const WorkspaceFrame &frame,
-            double progress,
-            Direction direction,
-            bool /*matching_wallpaper*/) {
-            return resources.renderer.draw(
-                ctx, frame, progress, direction, resources.settings.prepared.material);
-        }
     };
 }  // namespace hyprimate::workspace

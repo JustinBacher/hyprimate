@@ -25,7 +25,6 @@ enum class Side : std::uint8_t { Auto, Nearest, Origin, Top, Bottom, Left, Right
 enum class WorkspaceStyle : std::uint8_t { Rotation, PlanetHop, Cube, Lava };
 inline constexpr std::array WORKSPACE_STYLES{WorkspaceStyle::Rotation, WorkspaceStyle::PlanetHop, WorkspaceStyle::Cube, WorkspaceStyle::Lava};
 enum class PlanetHopBackend : std::uint8_t { Native, Package };
-enum class CubeBackend : std::uint8_t { Native, Package };
 enum class LavaBackend : std::uint8_t { Native, Package };
 enum class RotationGapFillStyle : std::uint8_t { Morph, Background, Wallpaper, Still };
 enum class PlanetHopWindowMode : std::uint8_t { Surface, Floating, Fade };
@@ -448,28 +447,6 @@ struct SWorkspacePlanetHop {
     bool operator==(const SWorkspacePlanetHop &) const = default;
 };
 
-struct SWorkspaceCubeSolid {
-    double cubeTilt{};
-    double zoom{};
-    bool operator==(const SWorkspaceCubeSolid &) const = default;
-};
-
-struct SWorkspaceCubeInsideOut {
-    double cubeTilt{};
-    double zoom{};
-    bool operator==(const SWorkspaceCubeInsideOut &) const = default;
-};
-
-struct SWorkspaceCube {
-    CubeBackend backend{};
-    CubeVariant variant{};
-    double duration{};
-    std::string curve;
-    SWorkspaceCubeSolid solid{};
-    SWorkspaceCubeInsideOut insideOut{};
-    bool operator==(const SWorkspaceCube &) const = default;
-};
-
 struct SWorkspaceLavaCoolingFlow {
     double leadingBulge{};
     double trailingStretch{};
@@ -532,6 +509,27 @@ struct SWorkspaceRotation {
     bool operator==(const SWorkspaceRotation &) const = default;
 };
 
+struct SWorkspaceCubeSolid {
+    double cubeTilt{};
+    double zoom{};
+    bool operator==(const SWorkspaceCubeSolid &) const = default;
+};
+
+struct SWorkspaceCubeInsideOut {
+    double cubeTilt{};
+    double zoom{};
+    bool operator==(const SWorkspaceCubeInsideOut &) const = default;
+};
+
+struct SWorkspaceCube {
+    CubeVariant variant{};
+    double duration{};
+    std::string curve;
+    SWorkspaceCubeSolid solid{};
+    SWorkspaceCubeInsideOut insideOut{};
+    bool operator==(const SWorkspaceCube &) const = default;
+};
+
 struct SWorkspaceSettings {
     bool enabled{};
     WorkspaceStyle style{};
@@ -539,9 +537,9 @@ struct SWorkspaceSettings {
     std::string effectParameters;
     double effectDuration{};
     SWorkspacePlanetHop planetHop{};
-    SWorkspaceCube cube{};
     SWorkspaceLava lava{};
     SWorkspaceRotation rotation{};
+    SWorkspaceCube cube{};
     bool operator==(const SWorkspaceSettings &) const = default;
 };
 

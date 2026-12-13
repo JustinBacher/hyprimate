@@ -1,8 +1,9 @@
 # Unified effect runtime: qualification milestones
 
-The [native capability and migration matrix](unified-native-matrix.md) lists the references to preserve. **[Rotation](#rotation-package-only-cutover), [Bubble](#bubble-package-only-cutover), [Cloth](#cloth-package-only-cutover), [Burn](#burn-package-only-cutover), [Liquid](#liquid-package-only-cutover-2026-12-11), [Paper](#paper-package-only-cutover-2026-12-11), [Construction](#construction-package-only-cutover-2026-12-11) and [Smoke](#smoke-package-only-cutover-2026-12-12) are package-only**; their production native renderers and backend switches are gone. Swarm was already package-backed. Cube, Lava and Planet Hop remain under retirement review against their own gates and explicit dispositions.
+The [native capability and migration matrix](unified-native-matrix.md) lists the references to preserve. **[Rotation](#rotation-package-only-cutover), [Cube](#cube-package-only-cutover), [Bubble](#bubble-package-only-cutover), [Cloth](#cloth-package-only-cutover), [Burn](#burn-package-only-cutover), [Liquid](#liquid-package-only-cutover-2026-12-11), [Paper](#paper-package-only-cutover-2026-12-11), [Construction](#construction-package-only-cutover-2026-12-11) and [Smoke](#smoke-package-only-cutover-2026-12-12) are package-only**; their production native renderers and backend switches are gone. Swarm was already package-backed. Lava and Planet Hop remain under retirement review against their own gates and explicit dispositions.
 
 **Evidence links:** This qualification log references temporary `/tmp` and `/var/tmp` artifacts from the original local runs. Those files are not included in the repository, so the absolute links will not resolve for other readers; this document records the qualification narrative, not checked-in copies of that evidence.
+
 
 ```mermaid
 flowchart LR
@@ -23,6 +24,23 @@ backdrop, blur and final composition. This does not add stock recentered source
 proof, normalized Close, blurred worker-predecessor handoff, capture re-render
 qualification or an exact scene receipt. Historical measurements below retain
 their original build scope.
+
+## Cube package-only cutover
+
+Both `solid` and `inside_out` use the normally installed `bundled:cube` by default. Existing variant, duration, curve, tilt and zoom settings continue to apply; remove `workspace.options.cube.backend` from configurations. An explicit workspace effect remains available. Missing or faulted packages leave ordinary compositor presentation, not a native Cube fallback. The native material and mesh remain test oracles only.
+
+Current stock-Hyprland functional witnesses on the NVIDIA RTX 2070 SUPER used the normal installed bundle without effect or backend overrides. Both variants covered protected admission and black redaction, later revocation, calibrated queued workspace 11→12→13 turns at scales 1 and 1.5, forward/reverse/cancel gestures, missing bundles, a delayed WASM trap after 59 draws, and output removal followed by recreation and a fresh healthy package turn (115 draws, zero native draws, endpoint error zero). The quick RGBA16F oracle ran on NVIDIA and Mesa GLES 3.0; CPU, configuration and normal-install checks also passed. These are scoped functional and offscreen results, not physical-display measurements.
+
+| Witness | Solid | Inside out |
+|---|---|---|
+| Protected admission | [result](/var/tmp/cube-final-solid-protected/result.json) | [result](/var/tmp/cube-final-inside-protected/result.json) |
+| Later revocation | [result](/var/tmp/cube-final-solid-late-revocation/result.json) | [result](/var/tmp/cube-durable-i-late-revocation/result.json) |
+| Queued turns, scale 1 / 1.5 | [1](/var/tmp/cube-final-solid-queued/result.json), [1.5](/var/tmp/cube-final-solid-queued-scale/result.json) | [1](/var/tmp/cube-durable-i-queued-b/result.json), [1.5](/var/tmp/cube-durable-i-queued-scale/result.json) |
+| Gestures | [result](/var/tmp/cube-final-solid-swipe/result.json) | [result](/var/tmp/cube-durable-i-swipe/result.json) |
+| Missing bundle / delayed fault | [missing](/var/tmp/cube-missing-receipt-solid/result.json), [fault](/var/tmp/cube-final-solid-fault/result.json) | [missing](/var/tmp/cube-missing-receipt-inside_out/result.json), [fault](/var/tmp/cube-durable-i-fault/result.json) |
+| Output recreation and fresh turn | [result](/var/tmp/cube-recreated-turn-solid-b/result.json) | [result](/var/tmp/cube-recreated-turn-inside/result.json) |
+
+The user explicitly waived Cube's physical HDR10 range, hardware presentation/missed-refresh and associated physical timing/memory qualification. Those measurements remain **unqualified**, not passed. Functional behavior, capture authorization, isolation and cleanup were not waived. This disposition does not apply to Lava or Planet Hop.
 
 ## Rotation package-only cutover
 
@@ -315,7 +333,7 @@ against the native raster oracle and exact erasure at completion. Evidence:
 | Bubble | **Package-only.** Bundled Open, translated Move and Close; no built-in retry. Independent Resize leaves ordinary presentation. Stock detached wakes are denied; see the [cutover record](#bubble-package-only-cutover). |
 | Cloth | **Package-only.** The Open, Close, translated Move and translated Resize workers are installed by default. Missing or denied sources and worker failures leave ordinary presentation. See the [cutover record](#cloth-package-only-cutover) for the stock evidence and receipt limits. |
 | Rotation | **Package-only under a timing waiver.** The default bundle preserves gap fills, curve, timing, and optional stationary HUD. Missing or denied effects leave ordinary Hyprland presentation. [Cutover scope and timing limits](#rotation-package-only-cutover). |
-| Cube | Native default retained. [Prompt 10](#cube-output-evidence-disposition-2026-12-10) records NVIDIA functional coverage and emulated HDR activation, not physical HDR10 or retirement-grade presentation timing. Mesa functional parity is distinct from diagnostic guest timing. The open evidence limits are not waived in Brief I. |
+| Cube | **Package-only under a physical-evidence waiver.** Both variants use `bundled:cube`, with no backend switch or native substitution. Functional and capture requirements remain in force; physical HDR10, hardware presentation/missed-refresh and associated physical timing/memory are unqualified. [Cutover evidence](#cube-package-only-cutover). |
 | Lava | Native default retained. [Prompt 11](migration/workspace-qualification.md#outcome) records the four qualified variants and scoped prerequisite probes on both drivers. Among the limits are untimestamped NVIDIA nested callbacks, gesture cancel/retreat using native, no stock EGL context-loss injection, and no claim beyond the sampled larger/concurrent workloads. Brief G carries the limitations forward, but there is no Lava disposition in Brief I's waiver section. |
 | Burn | **Retired, package-only.** [Prompt 12](migration/liquid-burn-construction-closeouts.md#revised-burn-closeout-gates) previously witnessed live-owner protection revocation and repeated inner-screencopy repair. The [cutover](#burn-package-only-cutover) preserves that scope and denies detached continuation on source and destination mirror outputs. The motion waiver does not grant broader transport or sampling rights. |
 | Planet Hop | Native default retained. [Prompts 7/8](#focused-planet-hop-end-to-end-compositor-performance-2026-12-09) measured focused-layout NVIDIA hardware cadence at 1.000× with zero missed refreshes, but whole-output CPU p50 rose from 0.801 to 1.011 ms (1.262×) and terminal GPU completion p50 from 0.297 to 0.349 ms (1.174×). On Mesa the per-frame timer improved from 39.29 to 38.63 ms (0.983×). The record does not clear the unwaived end-to-end gate; animated HUD blur/popups are not phase-locked, and wide layouts and hardware below GLES 3.0 are outside the measured focused scope. |

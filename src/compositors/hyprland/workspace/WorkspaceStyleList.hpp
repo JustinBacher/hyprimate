@@ -25,7 +25,7 @@ namespace hyprimate::workspace {
             case WorkspaceStyle::PlanetHop:
                 return {settings.planetHop.backend == PlanetHopBackend::Package};
             case WorkspaceStyle::Cube:
-                return {settings.cube.backend == CubeBackend::Package};
+                return {true, false};
             case WorkspaceStyle::Lava:
                 return {settings.lava.backend == LavaBackend::Package};
         }
@@ -55,7 +55,7 @@ namespace hyprimate::workspace {
         { Style::prepare(resources, settings) } -> std::same_as<void>;
         { resources.settings.prepared.duration } -> std::convertible_to<double>;
         { resources.settings.prepared.curve } -> std::convertible_to<std::string_view>;
-    } && (Style::KIND == config::WorkspaceStyle::Rotation || requires(
+    } && (!requires(typename Style::Resources &resources) { resources.renderer; } || requires(
         typename Style::Resources &resources, Render::CRenderContext &context,
         const WorkspaceFrame &frame, double progress, Direction direction, bool matching) {
         { resources.renderer.initialize() } -> std::same_as<bool>;

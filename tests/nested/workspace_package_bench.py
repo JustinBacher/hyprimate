@@ -2,8 +2,8 @@
 """Collect serial, paired workspace timing evidence in private sessions.
 
 This is a provisional single-workload comparison, not native retirement proof.
-Each observation uses the same plugin, fresh compositor, scene and matched
-transition timing. Native/native controls and native/package pairs are interleaved.
+Each observation uses a fresh compositor, scene and matched transition timing.
+Native/native controls and native/package pairs are interleaved.
 """
 import argparse
 import fcntl
@@ -172,6 +172,8 @@ def compare(a, b, ca, cb, name, percentile):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--plugin', required=True, type=Path)
+    parser.add_argument('--native-plugin', type=Path,
+                        help='frozen native reference plugin (required for Cube and Rotation)')
     parser.add_argument('--render-node', type=Path,
                         help='override the active compositor GPU DRM render node')
     parser.add_argument('--output', '--out', required=True, type=Path)
@@ -186,10 +188,13 @@ def main():
     if args.pairs < MIN_PAIRS or args.legs < 2 or args.legs % 2 or args.warmup < 2 or args.warmup % 2:
         parser.error('require at least 8 pairs and positive even --legs and --warmup (at least 2)')
     plugin = args.plugin.resolve(strict=True)
+    native_plugin = args.native_plugin.resolve(strict=True) if args.native_plugin else plugin
     node = evidence.resolve_render_node(args.render_node)
     if not node.is_char_device():
         parser.error('--render-node must be a DRM character device')
     workloads = (args.behavior,) if args.behavior else ('melt_with_workspace', 'burn_up')
+    if any(MATERIALS[name][0] in ('cube', 'rotation') for name in workloads) and not args.native_plugin:
+        parser.error('--native-plugin is required for Cube and Rotation native controls')
     manifests = {name: ((args.packages or PACKAGES / MATERIALS[name][0]) /
                        MATERIALS[name][1]).resolve(strict=True) for name in workloads}
     configurations = {name: workload_configuration(name, path) for name, path in manifests.items()}
@@ -197,6 +202,8 @@ def main():
     out.mkdir(parents=True, exist_ok=False)
     evidence.save(out / 'provenance.json', {
         'command': sys.argv, 'plugin': str(plugin),
+        'native_plugin': str(native_plugin),
+        'native_plugin_sha256': evidence.construction.digest(native_plugin),
         'plugin_sha256': evidence.construction.digest(plugin), 'render_node': str(node),
         'package_files_sha256': {str(p): evidence.construction.digest(p)
                                  for folder in {path.parent for path in manifests.values()}
@@ -225,7 +232,7 @@ def main():
                         route = 'package' if name == 'package' else 'native'
                         path = out / behavior / f'{pair:03d}-{name}'
                         result = evidence.session_run(
-                            path, plugin, node, 'native',
+                            path, plugin if route == 'package' else native_plugin, node, 'native',
                             lambda s, r=route: trial(s, native_key, package if r == 'package' else native,
                                                      r, args.legs, args.warmup),
                             cpu_affinity=args.cpu_affinity)

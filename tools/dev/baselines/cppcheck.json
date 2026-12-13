@@ -34,7 +34,6 @@
   "src/compositors/hyprland/workspace/WorkspaceCaptureBuffers.cpp|normalCheckLevelMaxBranches|information|Limiting analysis of branches. Use --check-level=exhaustive to analyze all branches.": 1,
   "src/compositors/hyprland/workspace/WorkspacePreviews.cpp|normalCheckLevelMaxBranches|information|Limiting analysis of branches. Use --check-level=exhaustive to analyze all branches.": 1,
   "src/compositors/hyprland/workspace/WorkspaceStyleDispatch.cpp|normalCheckLevelMaxBranches|information|Limiting analysis of branches. Use --check-level=exhaustive to analyze all branches.": 1,
-  "src/compositors/hyprland/workspace/cube/CubeRenderer.cpp|normalCheckLevelMaxBranches|information|Limiting analysis of branches. Use --check-level=exhaustive to analyze all branches.": 1,
   "src/compositors/hyprland/workspace/planet_hop/PlanetCurves.cpp|normalCheckLevelMaxBranches|information|Limiting analysis of branches. Use --check-level=exhaustive to analyze all branches.": 1,
   "src/compositors/hyprland/workspace/planet_hop/PlanetRenderer.cpp|internalAstError|error|Syntax error in lambda": 1,
   "src/compositors/hyprland/workspace/planet_hop/tests/PlanetSpringTests.cpp|normalCheckLevelMaxBranches|information|Limiting analysis of branches. Use --check-level=exhaustive to analyze all branches.": 1,

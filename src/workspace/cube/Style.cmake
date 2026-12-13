@@ -1,10 +1,9 @@
-add_library(cube-material STATIC src/workspace/cube/CubeMaterial.cpp src/workspace/cube/CubeMesh.cpp)
-target_include_directories(cube-material PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
-# The material library calls GLES directly, including outside the plugin.
-target_link_libraries(cube-material PUBLIC PkgConfig::GLES)
-target_compile_options(cube-material PRIVATE -frtti $<$<CXX_COMPILER_ID:GNU>:-fno-gnu-unique>)
-
 if(BUILD_TESTING)
+    # Retain the native material as a test oracle, not a production dependency.
+    add_library(cube-material STATIC src/workspace/cube/CubeMaterial.cpp src/workspace/cube/CubeMesh.cpp)
+    target_include_directories(cube-material PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
+    target_link_libraries(cube-material PUBLIC PkgConfig::GLES)
+    target_compile_options(cube-material PRIVATE -frtti $<$<CXX_COMPILER_ID:GNU>:-fno-gnu-unique>)
     add_executable(cube-renderer-tests src/workspace/cube/tests/CubeRendererTests.cpp)
     target_include_directories(cube-renderer-tests PRIVATE tests tools/cube-preview)
     target_link_libraries(cube-renderer-tests PRIVATE cube-material hyprimate-core PkgConfig::TEST_EGL)

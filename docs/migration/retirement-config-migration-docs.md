@@ -27,7 +27,7 @@ The following relaxations were explicitly accepted during qualification and appl
 - **Burn:** performance qualification superseded by the completed motion review (user approved Open; Close/Move satisfactory); no further optimization or extensive benchmarking is required absent a regression. The [package-only cutover](../unified-runtime.md#burn-package-only-cutover) leaves unsupported routes to the compositor; the waiver does not qualify capture transports or grant access to unproven pixels.
 - **Bubble:** package-only on stock under the accepted interrupted-Close substitution: compositor-owned blur when admitted, otherwise film without a backdrop. Authorized mapped refraction retains the documented capture warning; detached wakes remain denied. Receipt/capability contracts exist, while exact retained-scene validation and final-capture exclusion require a capable host. These limits do not restore native fallback or reopen the [completed cutover](../unified-runtime.md#bubble-package-only-cutover).
 - **Rotation (2026-12-12):** the user waived the timing gate for the [package-only cutover](../unified-runtime.md#rotation-package-only-cutover), with the Mesa llvmpipe cadence misses and unqualified hardware presentation explicitly recorded. Functional and capture requirements were not waived.
-- **Cube (2026-12-13):** the user explicitly permits retirement with physical HDR10 range, hardware presentation/missed-refresh and associated physical timing/memory qualification recorded as unqualified. Synthetic EDID, offscreen HDR and hardware-headless rendering remain narrower evidence, not physical proof. Functional behavior, source authorization, isolation and cleanup are **not waived**.
+- **Cube (2026-12-13):** package-only retirement completed under the user's explicit physical-evidence waiver. Physical HDR10 range, hardware presentation/missed-refresh and associated physical timing/memory remain unqualified, not passed. Synthetic EDID, offscreen HDR and hardware-headless rendering are narrower evidence. Functional behavior, source authorization, isolation and cleanup are **not waived**; see the [cutover record](../unified-runtime.md#cube-package-only-cutover).
 - **Not waived (examples):** Cloth host-call-budget injection and current private lifecycle evidence; Planet Hop end-to-end performance, animated HUD blur/popups, wide layout and minimum-hardware equivalence. Lava’s pre-retirement steps remain required by the user; no Lava timing, presentation, memory or context-loss waiver has been granted.
 
 ## Retirement criteria (concrete definition)
@@ -85,7 +85,7 @@ For each effect that passes the criteria above (as relaxed by the accepted waive
    - The example should be self-contained and buildable without Hyprimate's native C++ code.
 
 ### 2. Configuration migration contract
-Status: **active**. Construction, Paper, Liquid, Burn, Cloth, Bubble and Rotation are package-only
+Status: **active**. Construction, Paper, Liquid, Burn, Cloth, Bubble, Rotation and Cube are package-only
 without backend switches. Backend selection and parameter mapping are
 implemented in `src/shader/BackendSelection.hpp` (decision + one-time
 `FallbackLatch`) and `src/window/BackendParameters.hpp`,
@@ -96,9 +96,9 @@ Covered by `backend-selection-tests` (`src/shader/tests/BackendSelectionTests.cp
 1. **Define the migration path:** done
    - [x] Per-effect, per-case flag: `window.<open|close|movement>.options.<style>.backend`
      (`native|package`) remains for Smoke. Construction, Paper, Liquid,
-     Burn, Cloth and Bubble backend switches were removed. Rotation's
-     workspace backend switch was removed too. The remaining workspace flags
-     (`workspace.options.<planet_hop|cube|lava>.backend`) default to `native`.
+     Burn, Cloth and Bubble backend switches were removed. Rotation and Cube
+     workspace backend switches were removed too. The remaining workspace flags
+     (`workspace.options.<planet_hop|lava>.backend`) default to `native`.
      Cases override shared settings. Smoke has no bundled package;
      Bubble has no independent Resize effect and leaves ordinary presentation.
    - [x] Missing/unloadable package: the event is declined and logged once

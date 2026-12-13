@@ -239,16 +239,6 @@ inline PlanetHopBackend parse_planet_hop_backend(const std::string& text) noexce
     return PlanetHopBackend::Native;
 }
 
-inline CubeBackend parse_cube_backend(const std::string& text) noexcept {
-    if (text == "native") {
-        return CubeBackend::Native;
-    }
-    if (text == "package") {
-        return CubeBackend::Package;
-    }
-    return CubeBackend::Native;
-}
-
 inline LavaBackend parse_lava_backend(const std::string& text) noexcept {
     if (text == "native") {
         return LavaBackend::Native;
@@ -497,7 +487,6 @@ inline SConfig resolveConfig(const Values& values) {
     config.workspace.effectParameters = detail::read_value(values.m_workspaceEffectParameters);
     config.workspace.effectDuration = detail::clamp_float(detail::read_value(values.m_workspaceEffectDuration), 0.0F, 60000.0F);
     config.workspace.planetHop.backend = detail::parse_planet_hop_backend(detail::read_value(values.m_workspacePlanetHopBackend));
-    config.workspace.cube.backend = detail::parse_cube_backend(detail::read_value(values.m_workspaceCubeBackend));
     config.workspace.lava.backend = detail::parse_lava_backend(detail::read_value(values.m_workspaceLavaBackend));
     config.workspace.rotation.duration = detail::clamp_float(detail::read_value(values.m_workspaceRotationDuration), 0.0F);
     config.workspace.rotation.curve = detail::read_value(values.m_workspaceRotationCurve);

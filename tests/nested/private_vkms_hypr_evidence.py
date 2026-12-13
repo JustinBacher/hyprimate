@@ -17,7 +17,7 @@ is uncontrolled even when the cooperative timing lock is held.
 For Rotation per-style Mesa timing (all four gap fills, same bench protocol):
 
     flock -n /tmp/hyprimate-compute-timing.lock python tests/nested/private_vkms_hypr_evidence.py \
-        --plugin /path/to/pinned/hyprimate.so --rotation-pairs --timeout 3600
+        --plugin /path/to/pinned/hyprimate.so --rotation-native-plugin /path/to/native/hyprimate.so --rotation-pairs --timeout 3600
 
 Worker owner proof (private patched host and plugin built against its complete
 matching headers, plus the worker fixture built with build.sh --worker):
@@ -115,6 +115,8 @@ def main():
                       help='run Lava scale/reload/gesture/boundary/concurrency checks in the guest')
     mode.add_argument('--rotation-pairs', action='store_true',
                       help='run Rotation per-style paired timing (all four gap fills) in the guest')
+    parser.add_argument('--rotation-native-plugin', type=Path,
+                        help='frozen native Rotation plugin for --rotation-pairs')
     mode.add_argument('--rotation-popup', action='store_true',
                       help='run Rotation live HUD popup and blur visual evidence in the private guest')
     parser.add_argument('--rotation-bundled-root', type=Path,
@@ -295,6 +297,10 @@ def main():
             parser.error('--paper requires --paper-close, --paper-move and --paper-resize')
         if args.paper != 'all' and not re.fullmatch(r'(0\.75|1|1\.25|1\.5):[01]', args.paper):
             parser.error('--paper must be all or SCALE:FADE with scale 0.75, 1, 1.25 or 1.5')
+    if args.rotation_pairs and (not args.rotation_native_plugin or not args.rotation_native_plugin.is_file()):
+        parser.error('--rotation-pairs requires an existing --rotation-native-plugin')
+    if args.rotation_native_plugin and not args.rotation_pairs:
+        parser.error('--rotation-native-plugin requires --rotation-pairs')
     cube = args.cube_pairs or args.cube_preflight or args.cube_coverage
     if (args.cube_coverage or args.lava_cutover) and not args.workspace_probe:
         parser.error('--workspace-probe is required for --cube-coverage or --lava-cutover')
@@ -444,6 +450,7 @@ def main():
         copy(HERE / 'private_vkms_lava_guest.py', '/private_vkms_lava_guest.py')
         copy(args.workspace_probe, '/artifacts/workspace-swipe-probe.so')
     if args.rotation_pairs:
+        executable(args.rotation_native_plugin.resolve(strict=True), '/artifacts/hyprimate-rotation-native.so')
         shutil.copytree(ROOT / 'effects/rotation', stage / 'artifacts/rotation')
         (stage / 'rotation-pairs').write_text('8\n')
         copy(HERE / 'private_vkms_rotation_guest.py', '/private_vkms_rotation_guest.py')
@@ -741,7 +748,7 @@ def main():
         if args.liquid_bench:
             sources.append(stage / 'liquid-mode')
         if args.rotation_pairs:
-            sources.append(stage / 'rotation-pairs')
+            sources.extend([stage / 'rotation-pairs', stage / 'artifacts/hyprimate-rotation-native.so'])
         if smoke_pairs:
             sources.extend(stage / name for name in ('smoke-pairs', 'smoke-warmup', 'smoke-witnesses'))
         if args.private_capture_timing:

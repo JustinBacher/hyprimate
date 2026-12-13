@@ -560,6 +560,20 @@ namespace {
             "lava burn-up selector");
         settings.style = config::WorkspaceStyle::Cube;
         check(bundled_workspace_selector(settings) == std::optional{"bundled:cube"}, "cube selector");
+        settings.cube.solid.cubeTilt = 12;
+        settings.cube.solid.zoom = 0.25;
+        settings.cube.insideOut.cubeTilt = -7;
+        settings.cube.insideOut.zoom = 0.75;
+        settings.cube.variant = config::CubeVariant::Solid;
+        check(workspace_parameters(settings) == NamedValues{{"variant", int_value(0)},
+                {"tiltDegrees", real_value(12)}, {"zoom", real_value(0.25)}},
+            "solid cube forwards its own options");
+        settings.cube.variant = config::CubeVariant::InsideOut;
+        check(bundled_workspace_selector(settings) == std::optional{"bundled:cube"},
+            "inside-out cube uses the same package");
+        check(workspace_parameters(settings) == NamedValues{{"variant", int_value(1)},
+                {"tiltDegrees", real_value(-7)}, {"zoom", real_value(0.75)}},
+            "inside-out cube forwards its own options");
     }
 }  // namespace
 

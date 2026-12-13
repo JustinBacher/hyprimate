@@ -92,20 +92,6 @@ hl.window_rule({ name = "suppress-maximize-events", match = { class = ".*" }, su
 --                         depth_strength = 0.018,
 --                         depth_source = "",
 --                     },
---                     cube = {
---                         backend = "native",
---                         variant = "solid",
---                         duration = 600,
---                         curve = "default",
---                         solid = {
---                             cube_tilt = 0,
---                             zoom = 0.25,
---                         },
---                         inside_out = {
---                             cube_tilt = 0,
---                             zoom = 0.45,
---                         },
---                     },
 --                     lava = {
 --                         backend = "native",
 --                         variant = "crust_plates",
@@ -151,6 +137,19 @@ hl.window_rule({ name = "suppress-maximize-events", match = { class = ".*" }, su
 --                         gap_fill_color = 0xff000000,
 --                         gap_fill_blur = 0,
 --                         keep_overlays_static = false,
+--                     },
+--                     cube = {
+--                         variant = "solid",
+--                         duration = 600,
+--                         curve = "default",
+--                         solid = {
+--                             cube_tilt = 0,
+--                             zoom = 0.25,
+--                         },
+--                         inside_out = {
+--                             cube_tilt = 0,
+--                             zoom = 0.45,
+--                         },
 --                     },
 --                 },
 --             },

@@ -99,6 +99,11 @@ class ConfigGeneratorTests(unittest.TestCase):
         self.assertIs(items['workspace.enabled']['default'], False)
         self.assertEqual(items['workspace.style']['choices'], ['rotation', 'planet_hop', 'cube', 'lava'])
         self.assertEqual(items['workspace.style']['default'], 'rotation')
+        self.assertNotIn('workspace.options.cube.backend', items)
+        self.assertEqual({path.removeprefix('workspace.options.cube.') for path in items
+                          if path.startswith('workspace.options.cube.')},
+                         {'variant', 'duration', 'curve', 'solid.cube_tilt', 'solid.zoom',
+                          'inside_out.cube_tilt', 'inside_out.zoom'})
         duration = items['workspace.options.rotation.duration']
         self.assertEqual((duration['default'], duration['min']), (600, 0))
         self.assertNotIn('max', duration)

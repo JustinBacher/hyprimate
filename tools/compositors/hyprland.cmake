@@ -109,7 +109,6 @@ add_library(hyprimate SHARED
     src/compositors/hyprland/workspace/WorkspacePreviews.cpp
     src/compositors/hyprland/workspace/WorkspaceStyleDispatch.cpp
     src/compositors/hyprland/workspace/WorkspaceSpring.cpp
-    src/compositors/hyprland/workspace/cube/CubeRenderer.cpp
     src/compositors/hyprland/workspace/lava/LavaRenderer.cpp
     src/compositors/hyprland/workspace/lava/LavaCapture.cpp
     src/compositors/hyprland/workspace/planet_hop/PlanetRenderer.cpp
@@ -155,7 +154,6 @@ target_link_libraries(hyprimate PRIVATE
     hyprimate-core
     shader-gles
     swarm-sprite-assets
-    cube-material
     planet-gl
     ${CMAKE_DL_LIBS}
 )
@@ -275,7 +273,7 @@ if(BUILD_TESTING)
     add_library(workspace-style-coverage-tests OBJECT src/compositors/hyprland/workspace/tests/WorkspaceStyleCoverageTests.cpp)
     add_dependencies(workspace-style-coverage-tests generate-config)
     target_include_directories(workspace-style-coverage-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src ${CONFIG_GENERATED_DIR})
-    target_link_libraries(workspace-style-coverage-tests PRIVATE PkgConfig::HYPRLAND)
+    target_link_libraries(workspace-style-coverage-tests PRIVATE PkgConfig::HYPRLAND shader-gles)
     add_library(workspace-swipe-probe SHARED tests/nested/WorkspaceSwipeProbe.cpp)
     set_target_properties(workspace-swipe-probe PROPERTIES PREFIX "")
     target_link_libraries(workspace-swipe-probe PRIVATE PkgConfig::HYPRLAND PkgConfig::HYPRLAND_LUA)

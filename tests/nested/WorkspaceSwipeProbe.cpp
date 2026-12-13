@@ -39,8 +39,8 @@ int swipe_event(lua_State *L) {
 
     const char *phase = lua_tostring(L, 1);
     if (std::strcmp(phase, "begin") != 0 && std::strcmp(phase, "update") != 0 &&
-        std::strcmp(phase, "end") != 0) {
-        return luaL_error(L, "phase must be begin, update, or end");
+        std::strcmp(phase, "end") != 0 && std::strcmp(phase, "cancel") != 0) {
+        return luaL_error(L, "phase must be begin, update, end, or cancel");
     }
 
     double dx = 0.0;
@@ -69,7 +69,8 @@ int swipe_event(lua_State *L) {
         g_pInputManager->onSwipeUpdate(IPointer::SSwipeUpdateEvent{
             .timeMs = timeMs, .fingers = 3, .delta = {dx, dy}});
     } else {
-        g_pInputManager->onSwipeEnd(IPointer::SSwipeEndEvent{.timeMs = timeMs, .cancelled = false});
+        g_pInputManager->onSwipeEnd(IPointer::SSwipeEndEvent{
+            .timeMs = timeMs, .cancelled = std::strcmp(phase, "cancel") == 0});
     }
     const bool result = gesture_in_progress();
     diagnostic("return", phase, dx, dy, result);

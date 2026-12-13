@@ -323,7 +323,7 @@ blocker to that completed stock cutover.
 - **Renderer retirement.** Use the [effect qualification matrix](../unified-native-matrix.md)
   and the [accepted waivers](retirement-config-migration-docs.md#accepted-relaxations-and-waivers-user-decisions-2026-12-09)
   for each effect's remaining scope. Construction, Paper, Liquid, Burn,
-  Cloth, Bubble, Rotation and Smoke are package-only. [Rotation’s first workspace
+  Cloth, Bubble, Rotation, Smoke and Cube are package-only. [Rotation’s first workspace
   cutover](../unified-runtime.md#rotation-package-only-cutover) accepts the
   timing limits, not capture risks or revival of native motion. The
   [Burn cutover](../unified-runtime.md#burn-package-only-cutover) records

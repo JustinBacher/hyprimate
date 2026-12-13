@@ -25,6 +25,7 @@ import compute_evidence as evidence
 
 OUT = Path('/evidence')
 PLUGIN = Path('/mnt/artifacts/hyprimate.so')
+NATIVE_PLUGIN = Path('/mnt/artifacts/hyprimate-rotation-native.so')
 PACKAGE = Path('/mnt/artifacts/rotation/effect.json')
 NODE = Path('/dev/dri/card0')
 BEHAVIORS = ('rotation_still', 'rotation_morph', 'rotation_background', 'rotation_wallpaper')
@@ -69,7 +70,8 @@ def run_bench(behavior, pairs):
     previous_argv = sys.argv
     try:
         sys.argv = ['workspace_package_bench.py', '--plugin', str(PLUGIN),
-                    '--render-node', str(NODE), '--packages', str(PACKAGE.parent),
+                    '--native-plugin', str(NATIVE_PLUGIN), '--render-node', str(NODE),
+                    '--packages', str(PACKAGE.parent),
                     '--output', str(OUT / behavior),
                     '--behavior', behavior, '--pairs', str(pairs)]
         bench.main()
