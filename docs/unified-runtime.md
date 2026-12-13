@@ -81,11 +81,13 @@ Callback medians were about 13.35 ms on the 74.889 Hz host output; the
 nested output advertised 60 Hz and supplied no hardware presentation timestamps.
 This is callback cadence, not a 75 Hz physical scanout or missed-refresh result.
 
-In the [private crossing run](/var/tmp/dp9-crossing-all-01/), the same window
-reached the headless destination coordinates and each style drew during the
-Move interval. Close after crossing produced no draw for Liquid, Paper, Cloth,
-Smoke or Construction in that run. Neither a headless destination nor a
-callback trace proves presentation across two physical monitors.
+The [initial crossing run](/var/tmp/dp9-crossing-all-01/) moved windows to
+headless destination coordinates without transferring ownership, so its missing
+Close draws did not test Close on the destination output. The runner now verifies
+the same window belongs to the visible destination workspace and sits within
+that output before closing it. All eight styles recorded actual Close draws
+in the [corrected run](/var/tmp/dp9-close-transfer-verified-01/); shared rows
+alone do not count. This still does not qualify two physical monitors.
 
 ## Lava package-only cutover (2026-12-13)
 

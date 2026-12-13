@@ -148,20 +148,34 @@ def window_case(style, workspace, repeats, monitor, cross_monitor=None):
             # Carry the floating window onto the other output (centre to centre).
             window = clients(title)[0]
             target = next(m for m in json.loads(hc('-j', 'monitors')) if m['name'] == cross_monitor)
-            dx = round(target['x'] + target['width'] / 2 - (window['at'][0] + window['size'][0] / 2))
-            dy = round(target['y'] + target['height'] / 2 - (window['at'][1] + window['size'][1] / 2))
-            rows += profile(lambda: move(dx, dy, True), 1.4, 'cross-monitor')
+            x = round(target['x'] + (target['width'] / target['scale'] - window['size'][0]) / 2)
+            y = round(target['y'] + (target['height'] / target['scale'] - window['size'][1]) / 2)
+            rows += profile(lambda: move(x - window['at'][0], y - window['at'][1], True), 1.4, 'cross-monitor')
             moved, = clients(title)
-            center_x = moved['at'][0] + moved['size'][0] / 2
-            center_y = moved['at'][1] + moved['size'][1] / 2
-            if (moved['address'] != window['address'] or
-                    not target['x'] <= center_x < target['x'] + target['width'] / target['scale'] or
-                    not target['y'] <= center_y < target['y'] + target['height'] / target['scale']):
+            if moved['address'] != window['address'] or moved['at'] != [x, y]:
                 raise RuntimeError(f'{style}: test window did not reach {cross_monitor}')
+
+            # Coordinates alone do not move ownership. Transfer to the visible destination
+            # workspace, then undo the coordinate translation that the transfer applies.
+            destination = target['activeWorkspace']['id']
+            if moved['monitor'] != target['id'] or moved['workspace']['id'] != destination:
+                dispatch(f'hl.dsp.window.move({{workspace="{destination}",follow=false,window={selector}}})')
+                move(x, y, False)
+                time.sleep(1.2)
+            placed, = clients(title)
+            if (placed['address'] != window['address'] or placed['monitor'] != target['id'] or
+                    placed['workspace']['id'] != destination or placed['at'] != [x, y]):
+                raise RuntimeError(f'{style}: destination did not own the in-bounds Close window')
         pid = found[0]['pid']
-        rows += profile(lambda: os.kill(pid, signal.SIGTERM), 1.6, 'close')
+        close_rows = profile(lambda: os.kill(pid, signal.SIGTERM), 1.6, 'close')
         if clients(title):
             raise RuntimeError(f'{style}: test window {title} did not close')
+        if cross_monitor:
+            # A shared row (e.g. Burn's overlapping ground) is not proof of a Close draw.
+            close_rows = [row for row in close_rows if row['domain'] == 'window' and row['operation'] == 'close']
+            if not close_rows:
+                raise RuntimeError(f'{style}: no Close draw after transfer to {cross_monitor}')
+        rows += close_rows
     return [row for row in rows if row['domain'] == 'window']
 
 
