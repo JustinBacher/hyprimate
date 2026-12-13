@@ -45,8 +45,11 @@ target_compile_options(shader-wasm PRIVATE $<$<CXX_COMPILER_ID:GNU>:-fno-gnu-uni
 install(FILES "${WASMTIME_LIBRARY}" DESTINATION "${CMAKE_INSTALL_LIBDIR}/wasmtime")
 
 if(BUILD_TESTING)
+    # The CI container lacks the Arch lld package; the pinned WASI SDK carries wasm-ld.
+    # clang stays on PATH: SDK clang codegen emits memset/memcpy calls the freestanding
+    # guest link cannot resolve.
     find_program(WASM_CLANG NAMES clang REQUIRED)
-    find_program(WASM_LD NAMES wasm-ld REQUIRED)
+    find_program(WASM_LD NAMES wasm-ld HINTS "$ENV{WASI_SDK_PATH}/bin" REQUIRED)
     function(compile_wasm_guest output source)
         add_custom_command(OUTPUT "${output}"
             BYPRODUCTS "${output}.o"
