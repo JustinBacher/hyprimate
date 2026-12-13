@@ -32,7 +32,7 @@ Every built-in window and workspace effect now runs from its bundled package. Th
 - **Physical presentation and timing:** Rotation, Cube, Planet Hop and Lava were qualified headlessly on the RTX 2070 SUPER. Hardware scanout, missed-refresh and HDR presentation are not qualified. Rotation, Cube and Lava carry explicit waivers, and Planet Hop's accepted timing-margin waiver makes no physical-presentation claim.
 - **Real GPU reset:** recovery from a real graphics reset or compositor context loss is untested (waived for Lava); EGL context-recreation tests are narrower evidence.
 - **Stock Hyprland continuation:** stock presentation events cannot be tied to a submission, so detached continuations such as Burn's shared ground fail closed on stock Hyprland 0.57.2 (`stock continuation denied: previous frame unresolved`). The [four-scenario compositor benchmark](../tools/dev/lib/compositor_bench.py) records that denial instead of a committed draw. Committed ground continuation needs an upstream presentation association.
-- **Style independence:** `style-independence-tests` still reports that `PluginRuntime.cpp` names the shader module and Liquid's fixed-Close restriction (introduced 2026-12-09/10). Workspace orchestration no longer names styles.
+- **Style independence:** `style-independence-tests` pass; the plugin runtime and workspace orchestration reach styles only through their style lists.
 
 ## Lava package-only cutover (2026-12-13)
 
