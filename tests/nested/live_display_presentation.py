@@ -107,7 +107,7 @@ def workspace_case(settings, workspaces, turns):
     return rows
 
 
-def window_case(style, workspace, repeats):
+def window_case(style, workspace, repeats, monitor, cross_monitor=None):
     configure('workspace={enabled=false},window={enabled=true,style="' + style + '",'
               'open={enabled=true},close={enabled=true},movement={enabled=true}}')
     dispatch(f'hl.dsp.focus({{workspace="{workspace}"}})')
@@ -115,15 +115,31 @@ def window_case(style, workspace, repeats):
     rows = []
     for index in range(repeats):
         title = f'hyprimate-live-{style}-{index}'
-        rows += profile(lambda: dispatch(f'hl.dsp.exec_cmd("alacritty --title {title}")'), 1.5, 'open')
+        # Open on the test workspace even if pointer focus is on another output.
+        rows += profile(lambda: dispatch(f'hl.dsp.exec_cmd("alacritty --title {title}", '
+                                         f'{{workspace="{workspace} silent"}})'), 1.5, 'open')
         found = clients(title)
-        if len(found) != 1:
-            raise RuntimeError(f'{style}: expected one test window {title}, found {len(found)}')
+        if len(found) != 1 or found[0]['workspace']['id'] != workspace:
+            raise RuntimeError(f'{style}: expected test window {title} on workspace {workspace}')
         selector = json.dumps('address:' + found[0]['address'])
+        move = lambda x, y, relative: hc('eval', f'assert(hl.dispatch(hl.dsp.window.move({{x={x},y={y},'
+                                                f'relative={str(relative).lower()},window={selector}}})).ok)')
+        resize = lambda x, y, relative: hc('eval', f'assert(hl.dispatch(hl.dsp.window.resize({{x={x},y={y},'
+                                                  f'relative={str(relative).lower()},window={selector}}})).ok)')
+        # Float at a fixed size well inside the test output, then measure.
         dispatch(f'hl.dsp.window.float({{action="toggle",window={selector}}})')
-        time.sleep(.6)
-        rows += profile(lambda: hc('eval', f'assert(hl.dispatch(hl.dsp.window.move({{x=240,y=0,relative=true,'
-                                           f'window={selector}}})).ok)'), 1.2, 'move')
+        resize(monitor['width'] // 2, monitor['height'] // 2, False)
+        move(monitor['x'] + monitor['width'] // 8, monitor['y'] + monitor['height'] // 8, False)
+        time.sleep(1.2)
+        rows += profile(lambda: move(monitor['width'] // 8, 0, True), 1.2, 'move')
+        rows += profile(lambda: resize(monitor['width'] // 10, monitor['height'] // 10, True), 1.2, 'resize')
+        if cross_monitor:
+            # Carry the floating window onto the other output (centre to centre).
+            window = clients(title)[0]
+            target = next(m for m in json.loads(hc('-j', 'monitors')) if m['name'] == cross_monitor)
+            dx = round(target['x'] + target['width'] / 2 - (window['at'][0] + window['size'][0] / 2))
+            dy = round(target['y'] + target['height'] / 2 - (window['at'][1] + window['size'][1] / 2))
+            rows += profile(lambda: move(dx, dy, True), 1.4, 'cross-monitor')
         pid = found[0]['pid']
         rows += profile(lambda: os.kill(pid, signal.SIGTERM), 1.6, 'close')
         if clients(title):
@@ -143,7 +159,8 @@ def run(plugin, phase, args, out):
         for workspace in args.workspaces:
             dispatch(f'hl.dsp.focus({{workspace="{workspace}"}})')
             if not any(c['workspace']['id'] == workspace for c in json.loads(hc('-j', 'clients'))):
-                dispatch(f'hl.dsp.exec_cmd("alacritty --title hyprimate-live-{workspace}")')
+                dispatch(f'hl.dsp.exec_cmd("alacritty --title hyprimate-live-{workspace}", '
+                         f'{{workspace="{workspace} silent"}})')
                 time.sleep(1.2)
         if phase == 'package':
             for name, settings in () if args.window_only else WORKSPACE_CASES:
@@ -151,10 +168,10 @@ def run(plugin, phase, args, out):
                 results[name] = {'summary': summarize(rows), 'rows': rows}
                 print(name, json.dumps(results[name]['summary']), flush=True)
             for style in args.styles or WINDOW_STYLES:
-                rows = window_case(style, args.workspaces[0], args.repeats)
+                rows = window_case(style, args.workspaces[0], args.repeats, monitor, args.cross_monitor)
                 results['window-' + style] = {'summary': summarize(rows), 'rows': rows,
                     'by_event': {event: summarize([row for row in rows if row['event'] == event])
-                                 for event in ('open', 'move', 'close')}}
+                                 for event in ('open', 'move', 'resize', 'cross-monitor', 'close')}}
                 print('window-' + style, json.dumps(results['window-' + style]['summary']), flush=True)
         else:
             for name, settings in NATIVE_CASES.items():
@@ -179,6 +196,7 @@ def main():
     parser.add_argument('--out', type=Path, required=True)
     parser.add_argument('--window-only', action='store_true', help='package window effects only')
     parser.add_argument('--styles', nargs='+', choices=WINDOW_STYLES, help='window styles to run')
+    parser.add_argument('--cross-monitor', help='also move each floating test window onto this output')
     args = parser.parse_args()
     if not os.environ.get('HYPRLAND_INSTANCE_SIGNATURE'):
         raise SystemExit('no live Hyprland instance in the environment')
