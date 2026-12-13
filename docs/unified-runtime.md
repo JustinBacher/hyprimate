@@ -1,6 +1,6 @@
 # Unified effect runtime: qualification milestones
 
-The [native capability and migration matrix](unified-native-matrix.md) lists the references to preserve. **[Rotation](#rotation-package-only-cutover), [Cube](#cube-package-only-cutover), [Bubble](#bubble-package-only-cutover), [Cloth](#cloth-package-only-cutover), [Burn](#burn-package-only-cutover), [Liquid](#liquid-package-only-cutover-2026-12-11), [Paper](#paper-package-only-cutover-2026-12-11), [Construction](#construction-package-only-cutover-2026-12-11) [Smoke](#smoke-package-only-cutover-2026-12-12) and [Planet Hop](#planet-hop-package-only-cutover-2026-12-13) are package-only**; their production native renderers and backend switches are gone. Swarm was already package-backed. Lava remains under retirement review against its remaining non-disruptive gates; deliberate real-GPU-reset testing is explicitly waived, not reported as passed.
+The [native capability and migration matrix](unified-native-matrix.md) lists the references to preserve. **[Rotation](#rotation-package-only-cutover), [Cube](#cube-package-only-cutover), [Bubble](#bubble-package-only-cutover), [Cloth](#cloth-package-only-cutover), [Burn](#burn-package-only-cutover), [Liquid](#liquid-package-only-cutover-2026-12-11), [Paper](#paper-package-only-cutover-2026-12-11), [Construction](#construction-package-only-cutover-2026-12-11) [Smoke](#smoke-package-only-cutover-2026-12-12), [Planet Hop](#planet-hop-package-only-cutover-2026-12-13) and [Lava](#lava-package-only-cutover-2026-12-13) are package-only**; their production native renderers and backend switches are gone. Swarm was already package-backed. Lava's deliberate real-GPU-reset testing and physical presentation were explicitly waived, not reported as passed.
 
 **Evidence links:** This qualification log references temporary `/tmp` and `/var/tmp` artifacts from the original local runs. Those files are not included in the repository, so the absolute links will not resolve for other readers; this document records the qualification narrative, not checked-in copies of that evidence.
 
@@ -24,6 +24,30 @@ backdrop, blur and final composition. This does not add stock recentered source
 proof, normalized Close, blurred worker-predecessor handoff, capture re-render
 qualification or an exact scene receipt. Historical measurements below retain
 their original build scope.
+
+## Remaining limits after the package-only cutover (2026-12-13)
+
+Every built-in window and workspace effect now runs from its bundled package. The following are accepted limits or upstream-dependent gaps, not passes:
+
+- **Physical presentation and timing:** Rotation, Cube, Planet Hop and Lava were qualified headlessly on the RTX 2070 SUPER. Hardware scanout, missed-refresh and HDR presentation are not qualified. Rotation, Cube and Lava carry explicit waivers, and Planet Hop's accepted timing-margin waiver makes no physical-presentation claim.
+- **Real GPU reset:** recovery from a real graphics reset or compositor context loss is untested (waived for Lava); EGL context-recreation tests are narrower evidence.
+- **Stock Hyprland continuation:** stock presentation events cannot be tied to a submission, so detached continuations such as Burn's shared ground fail closed on stock Hyprland 0.57.2 (`stock continuation denied: previous frame unresolved`). The [four-scenario compositor benchmark](../tools/dev/lib/compositor_bench.py) records that denial instead of a committed draw. Committed ground continuation needs an upstream presentation association.
+- **Style independence:** `style-independence-tests` still reports that `PluginRuntime.cpp` names the shader module and Liquid's fixed-Close restriction (introduced 2026-12-09/10). Workspace orchestration no longer names styles.
+
+## Lava package-only cutover (2026-12-13)
+
+Keep `workspace.style = "lava"` and the existing material and `window_behavior` options; remove `workspace.options.lava.backend`. `melt_with_workspace` selects the normally installed `bundled:lava/melt`, `burn_up` selects `bundled:lava/burn-up`, and timing still follows Hyprland's `workspacesIn` animation. Explicit workspace effects still work. A missing or faulted package leaves ordinary compositor presentation, never a native Lava renderer. The native GL material remains a test oracle only.
+
+On the isolated RTX 2070 SUPER, `lava-renderer-tests` and `lava-package-tests` passed (paired four-variant package renders matched native RGBA8 in both modes, directions and six phases), and `lava-package-es30-tests` passed on software GLES 3.0. With the normal plugin `29657f5f` and the normally installed bundles, [melt](/var/tmp/lava2070-default-melt-29657f/) and [burn-up](/var/tmp/lava2070-default-burn-up-29657f/) default-route witnesses used no effect or backend override: six crust-plates turns each landed with exclusive shader draws. The selector is covered by `backend-selection-tests`; the witnesses do not record the manifest path itself. With an [empty bundle root](/var/tmp/lava2070-missing-bundle-29657f/), Lava drew nothing, logged the unavailable shader and both turns landed.
+
+The [alternating native/package frame-cost diagnostic](/var/tmp/lava2070-cost-melt-01/summary.json) ([burn-up](/var/tmp/lava2070-cost-burn-up-01/summary.json)) ran fresh 1280×960 private compositors in N/P/N/P order, about 144 frames per arm in the route draw interval. Median whole-output thread CPU per frame was:
+
+| Mode | Native A / B (ms) | Package A / B (ms) | Package/native pairs | Native A/A |
+|---|---:|---:|---:|---:|
+| melt | 1.109 / 1.155 | 1.102 / 1.115 | 0.99× / 0.97× | 1.04× |
+| burn-up | 1.825 / 1.713 | 1.795 / 1.607 | 0.98× / 0.94× | 0.94× |
+
+These values include other compositor work and are not GPU-only or physical-presentation timings. The user accepted this headless comparison and explicitly waived physical presentation; real-GPU-reset recovery is also waived and remains untested. The earlier [sampled memory comparison](#authored-workspace-views-and-lava) and bounded lifecycle evidence below still apply.
 
 ## Planet Hop package-only cutover (2026-12-13)
 
@@ -346,7 +370,7 @@ against the native raster oracle and exact erasure at completion. Evidence:
 | Cloth | **Package-only.** The Open, Close, translated Move and translated Resize workers are installed by default. Missing or denied sources and worker failures leave ordinary presentation. See the [cutover record](#cloth-package-only-cutover) for the stock evidence and receipt limits. |
 | Rotation | **Package-only under a timing waiver.** The default bundle preserves gap fills, curve, timing, and optional stationary HUD. Missing or denied effects leave ordinary Hyprland presentation. [Cutover scope and timing limits](#rotation-package-only-cutover). |
 | Cube | **Package-only under a physical-evidence waiver.** Both variants use `bundled:cube`, with no backend switch or native substitution. Functional and capture requirements remain in force; physical HDR10, hardware presentation/missed-refresh and associated physical timing/memory are unqualified. [Cutover evidence](#cube-package-only-cutover). |
-| Lava | Native default retained. [Prompt 11](migration/workspace-qualification.md#outcome) records the four qualified variants and scoped prerequisite probes on both drivers. Among the limits are untimestamped NVIDIA nested callbacks, gesture cancel/retreat using native, no stock EGL context-loss injection, and no claim beyond the sampled larger/concurrent workloads. Brief G carries the limitations forward, but there is no Lava disposition in Brief I's waiver section. |
+| Lava | **Retired, package-only (2026-12-13).** See the [cutover](#lava-package-only-cutover-2026-12-13). [Prompt 11](migration/workspace-qualification.md#outcome) records the four qualified variants and scoped prerequisite probes on both drivers. Physical presentation and real-GPU-reset recovery were explicitly waived, not passed; callback delivery is not timestamped scanout. |
 | Burn | **Retired, package-only.** [Prompt 12](migration/liquid-burn-construction-closeouts.md#revised-burn-closeout-gates) previously witnessed live-owner protection revocation and repeated inner-screencopy repair. The [cutover](#burn-package-only-cutover) preserves that scope and denies detached continuation on source and destination mirror outputs. The motion waiver does not grant broader transport or sampling rights. |
 | Planet Hop | Native default retained. [Prompts 7/8](#focused-planet-hop-end-to-end-compositor-performance-2026-12-09) measured focused-layout NVIDIA hardware cadence at 1.000× with zero missed refreshes, but whole-output CPU p50 rose from 0.801 to 1.011 ms (1.262×) and terminal GPU completion p50 from 0.297 to 0.349 ms (1.174×). On Mesa the per-frame timer improved from 39.29 to 38.63 ms (0.983×). The record does not clear the unwaived end-to-end gate; animated HUD blur/popups are not phase-locked, and wide layouts and hardware below GLES 3.0 are outside the measured focused scope. |
 | Smoke | Native default retained for all four events. Prompts 5/6 have [current-source and physical evidence](#smoke-retirement-gate), not a full phase-lock pass: live Mesa remains blocked and the NVIDIA Move/Resize early-frame differences remain. Physical presentation and missed-refresh measurements exist; heap excludes guest mmap and VRAM is a device-scoped diagnostic. Brief I accepts NVIDIA timing and waives Mesa timing p95 only, not the residual lifecycle or physical-memory limits. |
@@ -1555,8 +1579,8 @@ declined a subsequent turn with protected content (zero package frames).
 
 The Lava qualification was signed off on 2026-12-08: `lava-package-tests` passed on NVIDIA GLES 3.2 (RTX 2070 SUPER, driver 620.73.04), `lava-package-es30-tests` passed on Mesa llvmpipe GLES 3.0 (Mesa 26.3.1), and `workspace-turn-tests` (forward/reverse, cancellation, protection, queued turns) and `workspace-transition-tests` passed. The Lava workspace-qualification criterion is met; the cutover and retirement caveats below still apply.
 
-**Current bounded lifecycle evidence (2026-12-12).** Lava remains native by
-default; no Lava retirement or waiver is approved. The current NVIDIA RTX
+**Bounded lifecycle evidence (2026-12-12).** At that time Lava was still native by
+default; it became package-only on 2026-12-13 (see the [cutover](#lava-package-only-cutover-2026-12-13)). The current NVIDIA RTX
 2070 SUPER offscreen C++ package test passed its normal four-material,
 two-mode matrix, including context destruction and recreation. The latter is
 an offscreen EGL lifetime test, not an injected graphics reset or loss of the
@@ -1613,8 +1637,9 @@ before the 1920×1440 setup, effect configuration, warmup and turns. It does
 not establish the initial startup peak, unsampled transient maxima, full
 physical VRAM, or live memory coverage for the other materials.
 
-Real graphics reset/compositor context loss and physical presentation and
-timing remain unqualified; native Lava stays in place without a waiver.
+Real graphics reset/compositor context loss and physical presentation remain
+unqualified; both were explicitly waived for the 2026-12-13 cutover, and
+headless frame cost was measured there.
 
 The following earlier, matched-fixture profiles are from
 [the visual comparison run](/tmp/hyprimate-unified-vimZxv/lava-package-live/comparison-contact-sheet.png).
