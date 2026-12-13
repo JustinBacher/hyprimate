@@ -1,16 +1,20 @@
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cmath>
+#include <chrono>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
 #include <string>
 #include <string_view>
+#include <ctime>
 #include <vector>
 
 #include <EGL/egl.h>
 #include <GLES3/gl32.h>
+#include <GLES2/gl2ext.h>
 #include <png.h>
 
 #include "GlHarness.hpp"
@@ -35,6 +39,7 @@ namespace {
     constexpr std::array<WorkspaceView, 4> PLANES{WorkspaceView::Wallpaper,
         WorkspaceView::BeforeWindows, WorkspaceView::AfterWindows, WorkspaceView::AfterShell};
     bool BENCH = false;
+    bool QUICK_WIDE = false;
     double bench_native_ms = 0, bench_package_ms = 0;
     long bench_native_frames = 0, bench_package_frames = 0;
     std::string DEPTH_PNG = "effects/planet-hop/depth.png";
@@ -456,6 +461,7 @@ namespace {
                 const auto journey = planet::make_journey(from, to, options, double(WIDTH) / HEIGHT);
                 for (bool descending : {false, true}) {
                     for (std::size_t phase_index = 0; phase_index < PHASES.size(); ++phase_index) {
+                        if (QUICK_WIDE && (descending || phase_index != 4)) continue;
                         const float phase = PHASES[descending ? PHASES.size()-1-phase_index : phase_index];
                         const auto frame = planet::evaluate(journey, phase, double(WIDTH) / HEIGHT);
                         auto native_textures = fixture.native(.3F, .7F, reversed);
@@ -636,9 +642,131 @@ namespace {
     }
 }
 
+bool micro(const shader::Package &package) {
+    constexpr int warmup = 2, frames = 8;
+    constexpr float phase = .5F;
+    auto values = shader::parameter_values(package);
+    std::string error;
+    shader::Program program;
+    shader::Instance instance;
+    if (!values || !program.initialize(package, *values, error, resolver) ||
+        !instance.initialize(program, WIDTH, HEIGHT, error)) {
+        std::fprintf(stderr, "micro initialization failed: %s\n", error.c_str());
+        return false;
+    }
+    Fixture fixture;
+    PlanetTestRenderer renderer;
+    if (!fixture.valid() || !renderer.initialize_raw() || !renderer.prepare_depth("")) return false;
+    const JourneyEndpoint from{.identity=1, .numbered=1, .logical_order=1};
+    const JourneyEndpoint to{.identity=2, .numbered=2, .logical_order=2};
+    const auto journey = planet::make_journey(from, to, planet::SceneOptions{}, double(WIDTH)/HEIGHT);
+    const auto scene = planet::evaluate(journey, phase, double(WIDTH)/HEIGHT);
+    const auto native = fixture.native(1.F, 1.F, false);
+    const auto source = fixture.source(1.F, 1.F, false);
+    const auto target = fixture.target();
+    PlanetRenderSettings settings{};
+    std::uint64_t tick = 0;
+    const auto draw = [&](bool authored) {
+        if (!authored) return renderer.draw_raw(native, scene, phase, settings);
+        instance.advance({.tick=++tick, .event=shader::Event::Workspace, .progress=phase,
+            .elapsed=phase*DURATION, .duration=DURATION, .width=WIDTH, .height=HEIGHT, .direction=1.F});
+        return instance.render(source, target, true, error);
+    };
+    bool timer = false;
+    GLint count = 0;
+    glGetIntegerv(GL_NUM_EXTENSIONS, &count);
+    for (GLint i = 0; i < count; ++i) {
+        const auto *extension = reinterpret_cast<const char *>(glGetStringi(GL_EXTENSIONS, i));
+        if (extension && std::string_view(extension) == "GL_EXT_disjoint_timer_query") timer = true;
+    }
+    const auto result = reinterpret_cast<PFNGLGETQUERYOBJECTUI64VEXTPROC>(eglGetProcAddress("glGetQueryObjectui64vEXT"));
+    timer = timer && result;
+    Pixels images[2];
+    for (int route = 0; route < 2; ++route) {
+        for (int i = 0; i < warmup; ++i) {
+            fixture.clear();
+            if (!draw(route != 0)) return false;
+        }
+        glFinish();
+        GLuint query = 0;
+        GLint before = 0, after = 0;
+        if (timer) {
+            glGenQueries(1, &query);
+            glGetIntegerv(GL_GPU_DISJOINT_EXT, &before);
+            glBeginQuery(GL_TIME_ELAPSED_EXT, query);
+        }
+        timespec start{}, end{};
+        clock_gettime(CLOCK_THREAD_CPUTIME_ID, &start);
+        bool ok = true;
+        for (int i = 0; i < frames; ++i) {
+            fixture.clear();
+            if (!draw(route != 0)) { ok = false; break; }
+        }
+        clock_gettime(CLOCK_THREAD_CPUTIME_ID, &end);
+        if (timer) glEndQuery(GL_TIME_ELAPSED_EXT);
+        glFinish();
+        GLuint64 ns = 0;
+        if (timer) {
+            result(query, GL_QUERY_RESULT, &ns);
+            glGetIntegerv(GL_GPU_DISJOINT_EXT, &after);
+            glDeleteQueries(1, &query);
+        }
+        images[route] = fixture.read();
+        const double cpu_ms = (double(end.tv_sec-start.tv_sec)*1000.0 + double(end.tv_nsec-start.tv_nsec)/1e6)/frames;
+        std::printf("micro route=%s phase=%.2f frames=%d cpu_ms=%.6f", route ? "package" : "native", phase, frames, cpu_ms);
+        if (timer && !before && !after) std::printf(" gpu_ms=%.6f", double(ns)/1e6/frames);
+        else std::printf(" gpu_ms=unavailable");
+        std::puts("");
+        if (!ok) { std::fprintf(stderr, "micro draw failed: %s\n", error.c_str()); return false; }
+    }
+    glUseProgram(0);
+    return compare(images[0], images[1], false) && glGetError() == GL_NO_ERROR;
+}
+
+bool marker_test() {
+    Fixture fixture;
+    PlanetTestRenderer renderer;
+    if (!fixture.valid() || !renderer.initialize_raw() || !renderer.prepare_depth("")) return false;
+    const JourneyEndpoint from{.identity=1, .numbered=1, .logical_order=1};
+    const JourneyEndpoint to{.identity=2, .numbered=2, .logical_order=2};
+    const auto journey = planet::make_journey(from, to, planet::SceneOptions{}, double(WIDTH)/HEIGHT);
+    const auto textures = fixture.native(1.F, 1.F, false);
+    const PlanetRenderSettings settings{};
+    const auto draw = [&](float phase) {
+        fixture.clear();
+        return renderer.draw_raw(textures, planet::evaluate(journey, phase, double(WIDTH)/HEIGHT), phase, settings);
+    };
+    unsetenv("HYPRIMATE_PLANET_PHASE_MARKER");
+    if (!draw(.5F)) return false;
+    const auto original = fixture.read();
+    setenv("HYPRIMATE_PLANET_PHASE_MARKER", "1", 1);
+    for (float phase : {.25F, .5F}) {
+        if (!draw(phase)) return false;
+        const auto pixels = fixture.read();
+        const auto word = std::bit_cast<std::uint32_t>(phase);
+        for (int y = 0; y < 12; ++y) for (int x = 0; x < 12; ++x) {
+            const bool border = x == 0 || y == 0 || x == 11 || y == 11;
+            const int bit = (y-1)*10+x-1;
+            const std::uint32_t value = bit >= 64 ? 0xd39a65c7U : word;
+            bool white = border ? ((x+y)%2 == 0) : ((value >> (bit%32)) & 1U) != 0;
+            if (!border && bit >= 32 && bit < 64) white = !white;
+            const auto offset = static_cast<std::size_t>(((10+y*4)*WIDTH + 10+x*4)*4);
+            const unsigned char expected = white ? 255 : 0;
+            if (pixels[offset] != expected || pixels[offset+1] != expected || pixels[offset+2] != expected) {
+                std::fprintf(stderr, "Planet marker mismatch phase=%g cell=%d,%d\n", phase, x, y);
+                return false;
+            }
+        }
+    }
+    unsetenv("HYPRIMATE_PLANET_PHASE_MARKER");
+    if (!draw(.5F) || fixture.read() != original) return false;
+    glUseProgram(0);
+    return glGetError() == GL_NO_ERROR;
+}
+
 int main(int argc, char **argv) {
-    if (argc < 2 || argc > 3 || (argc == 3 && std::string_view(argv[2]) != "--require-es30" && std::string_view(argv[2]) != "--bench")) {
-        std::fprintf(stderr, "usage: planet-package-tests EFFECT.json [--require-es30|--bench]\n");
+    if (argc < 2 || argc > 3 || (argc == 3 && std::string_view(argv[2]) != "--require-es30" && std::string_view(argv[2]) != "--bench" && std::string_view(argv[2]) != "--micro" && std::string_view(argv[2]) != "--wide-depth" && std::string_view(argv[2]) != "--marker")) {
+        std::fprintf(stderr, "usage: planet-package-tests EFFECT.json [--require-es30|--bench|--micro|--wide-depth|--marker]\n");
         return 2;
     }
     const gl_harness::CContext context(WIDTH, HEIGHT);
@@ -652,6 +780,26 @@ int main(int argc, char **argv) {
     DEPTH_PNG = (std::filesystem::path(argv[1]).parent_path() / "depth.png").string();
     const auto package = shader::load_package(argv[1]);
     if (!package) { std::fprintf(stderr, "Planet package load failed: %s\n", package.error().c_str()); return 1; }
+    if (argc == 3 && std::string_view(argv[2]) == "--micro") return micro(*package) ? 0 : 1;
+    if (argc == 3 && std::string_view(argv[2]) == "--marker") return marker_test() ? 0 : 1;
+    if (argc == 3 && std::string_view(argv[2]) == "--wide-depth") {
+        QUICK_WIDE = true;
+        const auto wide = shader::load_package((std::filesystem::path(argv[1]).parent_path() / "effect-wide.json").string());
+        if (!wide) { std::fprintf(stderr, "wide Planet package failed: %s\n", wide.error().c_str()); return 1; }
+        PlanetRenderSettings off{};
+        off.depth_enabled = false;
+        PlanetRenderSettings png{};
+        png.depth_strength = .06F;
+        PlanetRenderSettings low{};
+        low.quality = 0;
+        PlanetRenderSettings medium{};
+        medium.quality = 1;
+        return run_wide(*wide, false, false, false) &&
+            run_wide(*wide, false, false, false, &off, "\"depth_enabled\":false", "depth-off") &&
+            run_wide(*wide, false, false, false, &png, "\"depth_png\":true,\"depth_strength\":0.06", "depth-png", .7, true) &&
+            run_wide(*wide, false, false, false, &low, "\"sampling_quality\":0", "quality0") &&
+            run_wide(*wide, false, false, false, &medium, "\"sampling_quality\":1", "quality1") ? 0 : 1;
+    }
     if (argc == 3 && std::string_view(argv[2]) == "--bench") {
         BENCH = true;
         std::vector<double> native_means, package_means;

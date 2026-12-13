@@ -1,6 +1,8 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <cstdio>
+#include <cstdlib>
 
 #include <numbers>
 
@@ -535,6 +537,24 @@ namespace hyprimate::workspace {
                 .source = false});
         if (settings.overlay_mode == 1 && !textures.native_hud) {
             draw_hud(CONTEXT, true);
+        }
+        // This marker labels the model phase used for this raster only; it is
+        // neither a capture identity nor an output presentation receipt.
+        if (std::getenv("HYPRIMATE_PLANET_PHASE_MARKER")) {
+            glDisable(GL_DEPTH_TEST);
+            glDisable(GL_BLEND);
+            glUseProgram(m_quad.id);
+            const GLint enabled = glGetUniformLocation(m_quad.id, "planetPhaseMarker");
+            const GLint phase = glGetUniformLocation(m_quad.id, "planetMarkerPhase");
+            glUniform1i(enabled, 1);
+            glUniform1f(phase, static_cast<float>(progress));
+            GLfloat actual = 0;
+            glGetUniformfv(m_quad.id, phase, &actual);
+            std::fprintf(stderr, "[hyprimate] planet-evidence native-raster phase=%.9g requested=%.17g\n",
+                static_cast<double>(actual), progress);
+            draw_quad({.primary = {.image = textures.source.composite}, .view_projection = IDENTITY,
+                .model = full_screen, .opacity = 1});
+            glUniform1i(enabled, 0);
         }
         return true;
     }
