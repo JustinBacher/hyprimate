@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import re
 import shutil
+import signal
 import sys
 import tempfile
 
@@ -58,11 +59,29 @@ def sandbox_exec(inventory_file, command):
     allowed = {'nvidia1', 'nvidiactl', 'nvidia-modeset'}
     allowed.update(p.name for p in (Path('/dev/nvidia-uvm'),) if p.exists())
     host_runtime = Path(os.environ['SMOKE_HOST_RUNTIME'])
-    runtime_entries = sorted(p.name for p in host_runtime.iterdir())
-    if dri != ['card2', 'renderD129'] or inputs or set(nvidia) != allowed or runtime_entries:
-        raise RuntimeError(f'unsafe sandbox inventory: {dri}, {inputs}, {nvidia}, {runtime_entries}')
+    runtime_entries = sorted(p.name for p in host_runtime.iterdir()) if host_runtime.exists() else []
+    masked = {str(path): sorted(p.name for p in path.iterdir()) if path.is_dir() else []
+              for path in (Path('/run/user'), Path('/run/dbus'), Path('/tmp/.X11-unix'))}
+    expected_session_bus = 'unix:path=' + os.environ['XDG_RUNTIME_DIR'] + '/no-session-bus'
+    expected_system_bus = 'unix:path=' + os.environ['XDG_RUNTIME_DIR'] + '/no-system-bus'
+    network_namespace = os.readlink('/proc/self/ns/net')
+    if (dri != ['card2', 'renderD129'] or inputs or set(nvidia) != allowed or runtime_entries
+            or any(masked.values()) or os.environ.get('DISPLAY')
+            or network_namespace == os.environ['SMOKE_HOST_NET_NS']
+            or (Path(os.environ['XDG_RUNTIME_DIR']) / 'no-session-bus').exists()
+            or (Path(os.environ['XDG_RUNTIME_DIR']) / 'no-system-bus').exists()
+            or os.environ.get('HYPRLAND_NO_SD_VARS') != '1'
+            or os.environ.get('DBUS_SESSION_BUS_ADDRESS') != expected_session_bus
+            or os.environ.get('DBUS_SYSTEM_BUS_ADDRESS') != expected_system_bus):
+        raise RuntimeError(f'unsafe sandbox inventory: {dri}, {inputs}, {nvidia}, {runtime_entries}, {masked}')
     construction.save(Path(inventory_file), {'dri': dri, 'input': inputs, 'nvidia': nvidia,
-                                               'masked_host_runtime_entries': runtime_entries})
+                                               'masked_host_runtime_entries': runtime_entries,
+                                               'masked_socket_directories': masked,
+                                               'network_namespace': network_namespace,
+                                               'host_network_namespace': os.environ['SMOKE_HOST_NET_NS'],
+                                               'hyprland_no_sd_vars': os.environ['HYPRLAND_NO_SD_VARS'],
+                                               'session_bus': expected_session_bus,
+                                               'system_bus': expected_system_bus})
     os.execv(command[0], command)
 
 
@@ -81,20 +100,32 @@ class GpuHeadlessSession(evidence.DrmSession):
         super().__init__(*args, **kwargs)
         if self.runtime == self.host_runtime or self.host_runtime in self.runtime.parents:
             raise RuntimeError('private runtime must be outside the desktop runtime')
+        for key in ('XDG_CONFIG_HOME', 'XDG_CACHE_HOME', 'XDG_DATA_HOME', 'XDG_STATE_HOME'):
+            Path(self.env[key]).mkdir(parents=True, exist_ok=True)
+        self.env.pop('XAUTHORITY', None)
+        self.env.pop('ICEAUTHORITY', None)
+        self.env['DBUS_SESSION_BUS_ADDRESS'] = f'unix:path={self.runtime}/no-session-bus'
+        self.env['DBUS_SYSTEM_BUS_ADDRESS'] = f'unix:path={self.runtime}/no-system-bus'
         self.child_env.update(LD_LIBRARY_PATH=str(self.private_lib),
                               __EGL_VENDOR_LIBRARY_FILENAMES=VENDOR,
                               GBM_BACKENDS_PATH=str(self.private_lib / 'gbm'),
                               LIBSEAT_BACKEND='noop', AQ_DRM_DEVICES=str(CARD),
-                              SMOKE_HOST_RUNTIME=str(self.host_runtime))
+                              SMOKE_HOST_RUNTIME=str(self.host_runtime),
+                              SMOKE_HOST_NET_NS=os.readlink('/proc/self/ns/net'))
 
     def wrap_argv(self, argv):
         if Path(str(argv[0])).name != 'Hyprland':
             return argv
         devices = [CARD, RENDER, NVIDIA, Path('/dev/nvidiactl'), Path('/dev/nvidia-modeset')]
         devices += [p for p in (Path('/dev/nvidia-uvm'),) if p.is_char_device()]
-        wrapped = ['bwrap', '--die-with-parent', '--dev-bind', '/', '/',
+        wrapped = ['bwrap', '--die-with-parent', '--unshare-net', '--dev-bind', '/', '/',
                    '--dev', '/dev', '--dir', '/dev/dri', '--dir', '/dev/input',
-                   '--tmpfs', str(self.host_runtime)]
+                   '--tmpfs', '/run/user']
+        if not self.host_runtime.is_relative_to('/run/user'):
+            wrapped += ['--tmpfs', str(self.host_runtime)]
+        for path in ('/run/dbus', '/tmp/.X11-unix'):
+            if Path(path).is_dir():
+                wrapped += ['--tmpfs', path]
         for node in devices:
             wrapped += ['--dev-bind', str(node), str(node)]
         return wrapped + [sys.executable, str(Path(__file__).resolve()), '--sandbox-exec',
@@ -121,6 +152,22 @@ class GpuHeadlessSession(evidence.DrmSession):
             if self.preflight_only:
                 raise PreflightComplete()
         return super().hc(*args)
+
+    def cleanup(self):
+        try:
+            if hasattr(self, 'hypr_pid') and self.hypr.poll() is None:
+                if self.plugin_loaded:
+                    self.unload_plugin()
+                if not self.owns_instance(self.hypr_pid):
+                    raise RuntimeError('private compositor process ownership lost before shutdown')
+                # Keep the bubblewrap supervisor alive until Hyprland closes its
+                # buffered log; signalling its whole group can kill it early.
+                os.kill(self.hypr_pid, signal.SIGTERM)
+                self.hypr.wait(timeout=6)
+        except BaseException:
+            construction.Session.cleanup(self)
+            raise
+        super().cleanup()
 
     def verify_device(self, hardware=True):
         if not hardware:
@@ -179,6 +226,15 @@ def session_run(out, plugin, callback, *, private_lib, child_env, preflight=Fals
             result['device'] = json.loads((out / 'device.json').read_text())
             result['evidence_backend'] = '5060-drm-headless'
             return result
+        except BaseException:
+            # Boot may fail before an instance is identified; preserve all logs
+            # and crash reports from this private runtime before its cleanup.
+            for path in (*session.runtime.glob('hypr/*/hyprland*.log'),
+                         *session.runtime.glob('home/cache/hyprland/*CrashReport*')):
+                destination = out / 'failure-diagnostics' / path.relative_to(session.runtime)
+                destination.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(path, destination)
+            raise
         finally:
             session.cleanup()
 

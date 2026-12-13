@@ -31,6 +31,10 @@ FIXTURES = ROOT / 'effects'
 PLUGIN_UNLOADED = re.compile(r'\bPlugin\s+hyprimate\s+unloaded\b', re.IGNORECASE)
 
 
+def has_new_unload_receipt(before, after):
+    return len(PLUGIN_UNLOADED.findall(after)) > len(PLUGIN_UNLOADED.findall(before))
+
+
 _clock_getcpuclockid = ctypes.CDLL(None).clock_getcpuclockid
 _clock_getcpuclockid.argtypes = (ctypes.c_int, ctypes.POINTER(ctypes.c_int))
 _clock_getcpuclockid.restype = ctypes.c_int
@@ -349,6 +353,8 @@ class Session(construction.Session):
         self.expect_compute = False
         self.unload_requested = False
         self.unload_live_snapshot = None
+        self.unload_before_log = ''
+        self.unload_rolling_receipt = False
 
     def start(self, log, argv, *, stdin=None, extra=None):
         extra = self.child_env | dict(extra or {})
@@ -423,17 +429,24 @@ class Session(construction.Session):
         if self.plugin_loaded:
             text = self.instance_log.read_text(errors='replace')
             prepared = len(re.findall(r'\[hyprimate\] compute generation prepare\b', text))
+            self.unload_before_log = text
+            rolling_before = self.hc('rollinglog')
             self.hc('plugin', 'unload', str(self.plugin))
             self.plugin_loaded = False
             self.unload_requested = True
 
             current = self.instance_log.read_text(errors='replace')
+            file_receipt = has_new_unload_receipt(self.unload_before_log, current)
+            if not file_receipt:
+                rolling_after = self.hc('rollinglog')
+                (self.out / 'unload-rollinglog.txt').write_text(rolling_after + '\n')
+                self.unload_rolling_receipt = has_new_unload_receipt(rolling_before, rolling_after)
             self.unload_live_snapshot = dict(
                 prepared_generations=len(re.findall(
                     r'\[hyprimate\] compute generation prepare\b', current)),
                 retired_generations=len(re.findall(
                     r'\[hyprimate\] compute generation retire\b', current)),
-                plugin_unloaded=bool(PLUGIN_UNLOADED.search(current)))
+                plugin_unloaded=file_receipt or self.unload_rolling_receipt)
 
     def cleanup(self):
         try:
@@ -449,11 +462,13 @@ class Session(construction.Session):
             text = (self.out/'private-hyprland.log').read_text(errors='replace')
             prepared = len(re.findall(r'\[hyprimate\] compute generation prepare\b', text))
             retired = len(re.findall(r'\[hyprimate\] compute generation retire\b', text))
-            unloaded = bool(PLUGIN_UNLOADED.search(text))
-            if self.unload_requested and not unloaded:
-                raise RuntimeError('plugin unload was acknowledged but final log lacks plugin-unloaded receipt')
+            file_receipt = has_new_unload_receipt(self.unload_before_log, text)
+            source = 'instance-log' if file_receipt else 'rollinglog' if self.unload_rolling_receipt else None
+            if source is None:
+                raise RuntimeError('plugin unload was acknowledged but neither instance log nor rolling log has a new plugin-unloaded receipt')
             if self.expect_compute and (prepared == 0 or retired < prepared):
                 raise RuntimeError(('final log lacks compute generation retirement receipts', prepared, retired))
+            save(self.out / 'unload-receipt.json', {'source': source, 'instance': self.signature})
 
     def verify_device(self, hardware=True):
         log = self.instance_log.read_text(errors='replace')
