@@ -60,13 +60,23 @@ def inventory(private_lib, pci=DEFAULT_PCI):
             'private_library_path': str(private_lib), 'egl_vendor': VENDOR}
 
 
-def sandbox_exec(inventory_file, command):
+def sandbox_exec(inventory_file, command, *, software=False):
     # This runs inside the same mount namespace immediately before exec.
     dri = sorted(p.name for p in Path('/dev/dri').iterdir())
     inputs = sorted(p.name for p in Path('/dev/input').iterdir())
     nvidia = sorted(p.name for p in Path('/dev').glob('nvidia*'))
-    allowed = {os.environ['SMOKE_NVIDIA_NODE'], 'nvidiactl', 'nvidia-modeset'}
-    allowed.update(p.name for p in (Path('/dev/nvidia-uvm'),) if p.exists())
+    allowed = set() if software else {os.environ['SMOKE_NVIDIA_NODE'], 'nvidiactl', 'nvidia-modeset'}
+    if not software:
+        allowed.update(p.name for p in (Path('/dev/nvidia-uvm'),) if p.exists())
+    inherited_gpu_fds = []
+    if software:
+        for fd in Path('/proc/self/fd').iterdir():
+            try:
+                target = str(fd.readlink())
+            except FileNotFoundError:
+                continue
+            if target.startswith(('/dev/dri/', '/dev/nvidia')):
+                inherited_gpu_fds.append(target)
     host_runtime = Path(os.environ['SMOKE_HOST_RUNTIME'])
     runtime_entries = sorted(p.name for p in host_runtime.iterdir()) if host_runtime.exists() else []
     masked = {str(path): sorted(p.name for p in path.iterdir()) if path.is_dir() else []
@@ -74,7 +84,8 @@ def sandbox_exec(inventory_file, command):
     expected_session_bus = 'unix:path=' + os.environ['XDG_RUNTIME_DIR'] + '/no-session-bus'
     expected_system_bus = 'unix:path=' + os.environ['XDG_RUNTIME_DIR'] + '/no-system-bus'
     network_namespace = os.readlink('/proc/self/ns/net')
-    if (dri != [os.environ['SMOKE_RENDER_NODE']] or inputs or set(nvidia) != allowed or runtime_entries
+    if (dri != ([] if software else [os.environ['SMOKE_RENDER_NODE']]) or inputs or
+            set(nvidia) != allowed or inherited_gpu_fds or runtime_entries
             or any(masked.values()) or os.environ.get('DISPLAY')
             or network_namespace == os.environ['SMOKE_HOST_NET_NS']
             or (Path(os.environ['XDG_RUNTIME_DIR']) / 'no-session-bus').exists()
@@ -83,15 +94,49 @@ def sandbox_exec(inventory_file, command):
             or os.environ.get('DBUS_SESSION_BUS_ADDRESS') != expected_session_bus
             or os.environ.get('DBUS_SYSTEM_BUS_ADDRESS') != expected_system_bus):
         raise RuntimeError(f'unsafe sandbox inventory: {dri}, {inputs}, {nvidia}, {runtime_entries}, {masked}')
-    construction.save(Path(inventory_file), {'dri': dri, 'input': inputs, 'nvidia': nvidia,
-                                               'masked_host_runtime_entries': runtime_entries,
-                                               'masked_socket_directories': masked,
-                                               'network_namespace': network_namespace,
-                                               'host_network_namespace': os.environ['SMOKE_HOST_NET_NS'],
-                                               'hyprland_no_sd_vars': os.environ['HYPRLAND_NO_SD_VARS'],
-                                               'session_bus': expected_session_bus,
-                                               'system_bus': expected_system_bus})
+    result = {'dri': dri, 'input': inputs, 'nvidia': nvidia,
+              'masked_host_runtime_entries': runtime_entries,
+              'masked_socket_directories': masked,
+              'network_namespace': network_namespace,
+              'host_network_namespace': os.environ['SMOKE_HOST_NET_NS'],
+              'hyprland_no_sd_vars': os.environ['HYPRLAND_NO_SD_VARS'],
+              'session_bus': expected_session_bus, 'system_bus': expected_system_bus}
+    if software:
+        sysfs_entries = sorted(p.name for p in Path('/sys').iterdir())
+        if sysfs_entries:
+            raise RuntimeError(f'host sysfs not masked: {sysfs_entries}')
+        result['masked_sysfs_entries'] = sysfs_entries
+        result['inherited_gpu_fds'] = inherited_gpu_fds
+        result['backend'] = 'software'
+    construction.save(Path(inventory_file), result)
     os.execv(command[0], command)
+
+def sandbox_argv(argv, *, out, host_runtime, devices, bundle_root=None, software=False):
+    """Wrap an absolute executable in the private device and desktop namespace."""
+    if not argv or not Path(argv[0]).is_absolute():
+        raise ValueError('sandbox executable must be an absolute path')
+    wrapped = ['bwrap', '--die-with-parent', '--unshare-net', '--dev-bind', '/', '/',
+               '--dev', '/dev', '--dir', '/dev/dri', '--dir', '/dev/input',
+               '--tmpfs', '/run/user']
+    if software:
+        # Do not let a software-only test enumerate host PCI/DRM sysfs devices.
+        wrapped += ['--tmpfs', '/sys']
+    if not host_runtime.is_relative_to('/run/user'):
+        wrapped += ['--tmpfs', str(host_runtime)]
+    for path in ('/run/dbus', '/tmp/.X11-unix'):
+        if Path(path).is_dir():
+            wrapped += ['--tmpfs', path]
+    for node in devices:
+        wrapped += ['--dev-bind', str(node), str(node)]
+    if bundle_root is not None:
+        wrapped += ['--tmpfs', '/usr/local/share',
+                    '--dir', '/usr/local/share/hyprimate',
+                    '--dir', '/usr/local/share/hyprimate/shaders',
+                    '--ro-bind', str(bundle_root), '/usr/local/share/hyprimate/shaders']
+    mode = '--sandbox-exec-software' if software else '--sandbox-exec'
+    return wrapped + [sys.executable, str(Path(__file__).resolve()), mode,
+                      str(out / 'namespace-inventory.json'), '--', *map(str, argv)]
+
 
 
 class PreflightComplete(Exception):
@@ -134,30 +179,12 @@ class GpuHeadlessSession(evidence.DrmSession):
 
     def sandbox_argv(self, argv):
         """Wrap an explicit absolute executable in the same private GPU namespace."""
-        if not argv or not Path(argv[0]).is_absolute():
-            raise ValueError('sandbox executable must be an absolute path')
         # Never expose a primary DRM card: the private compositor cannot acquire KMS master.
         devices = [Path(self.gpu['render_node']), Path(self.gpu['nvidia_device']),
                    Path('/dev/nvidiactl'), Path('/dev/nvidia-modeset')]
         devices += [p for p in (Path('/dev/nvidia-uvm'),) if p.is_char_device()]
-        wrapped = ['bwrap', '--die-with-parent', '--unshare-net', '--dev-bind', '/', '/',
-                   '--dev', '/dev', '--dir', '/dev/dri', '--dir', '/dev/input',
-                   '--tmpfs', '/run/user']
-        if not self.host_runtime.is_relative_to('/run/user'):
-            wrapped += ['--tmpfs', str(self.host_runtime)]
-        for path in ('/run/dbus', '/tmp/.X11-unix'):
-            if Path(path).is_dir():
-                wrapped += ['--tmpfs', path]
-        for node in devices:
-            wrapped += ['--dev-bind', str(node), str(node)]
-        if self.bundle_root is not None:
-            wrapped += ['--tmpfs', '/usr/local/share',
-                        '--dir', '/usr/local/share/hyprimate',
-                        '--dir', '/usr/local/share/hyprimate/shaders',
-                        '--ro-bind', str(self.bundle_root), '/usr/local/share/hyprimate/shaders']
-        return wrapped + [sys.executable, str(Path(__file__).resolve()), '--sandbox-exec',
-                          str(self.out / 'namespace-inventory.json'), '--',
-                          *map(str, argv)]
+        return sandbox_argv(argv, out=self.out, host_runtime=self.host_runtime,
+                            devices=devices, bundle_root=self.bundle_root)
 
     def start_parent(self):
         # A private headless Wayland parent supplies the allocator without a DRM primary node.
@@ -339,6 +366,6 @@ def session_run(out, plugin, callback, *, private_lib, child_env, preflight=Fals
 
 
 if __name__ == '__main__':
-    if len(sys.argv) < 5 or sys.argv[1] != '--sandbox-exec' or sys.argv[3] != '--':
+    if len(sys.argv) < 5 or sys.argv[1] not in ('--sandbox-exec', '--sandbox-exec-software') or sys.argv[3] != '--':
         raise SystemExit('internal sandbox entry point only')
-    sandbox_exec(sys.argv[2], sys.argv[4:])
+    sandbox_exec(sys.argv[2], sys.argv[4:], software=sys.argv[1] == '--sandbox-exec-software')
