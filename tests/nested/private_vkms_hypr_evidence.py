@@ -99,6 +99,304 @@ def smoke_guest_script(guest_script, private_diagnostics=None):
             + (f'export HYPRIMATE_SMOKE_PRIVATE_DIAGNOSTICS={private_diagnostics}\n'
                if private_diagnostics else '')
             + f'exec /usr/bin/python /mnt/{guest_script}\n')
+PLANET_BUNDLE_ROOT = Path('/usr/local/share/hyprimate/shaders')
+PLANET_PRESENT_SOURCE_SHA256 = 'c55068f31f64084f45eba64731f147d443471b6cefe824e60875e9e948bb6b0c'
+PLANET_PRESENT_MARKED_SHA256 = 'd3648f32976775c52c1f7043772514fa440afcc0d0343d55e65f6e2a8049e431'
+PLANET_FROZEN_ASSETS = {
+    "capture.glsl": "0b32cbd076f7b6168b155dc7e7f4c19386a6057850171d7759645899d30aa27a",
+    "depth.png": "1956eeb0cfb30d1826cde450986a0132097c07c6dd345e087087d2331bb8e8b6",
+    "effect-live-layers.json": "18a0000f691e49d3552f99740320db5f2c81a09bd85944cbe17daded845717f2",
+    "effect-wide-live-layers.json": "8cd7ac14b566a83da0e06ce80375e59244fffb28705749c757c50c3e9521d013",
+    "effect-wide.json": "f12bc26146d57c18e7d4f1a138f58458dd5c61c84bcb2b93a6f5927bc1e06044",
+    "effect.json": "d803871875d2443f8c757bbac732147f97f23a43f4f7442e92deb0cb1e15cc95",
+    "foreground-indices.u32le": "5d4a80f5627b8758f72a11a2803572e0024d34bf87e6f8f4b5ad503ac3a4b333",
+    "foreground.frag": "a25087a1acfd8dfc8985bbf31da593b9ead0600d36eb01cf76d8467b96f3d164",
+    "planet-foreground.vert": "f5af31d71354ec761a7f1c0d2ea69b7e536c2a6803ba396c42ddee726a195798",
+    "planet-geometry.glsl": "d0f719c1c1ffc42fcf04de69beedc86a40c5f5cc1112e163cb4b7f7e0ef19108",
+    "planet-opaque.vert": "58886b8fecb5389713cfe55d3bf26285165dee2f80116ce89e22c37e6bccfbda",
+    "planet.frag": "2e7a3846a0890de3190e80062067c9b12ee2e5f12da037680be5dd55290cccfe",
+    "present.frag": "c55068f31f64084f45eba64731f147d443471b6cefe824e60875e9e948bb6b0c",
+    "scene.frag": "f9131905dfde17b8cd50453367b0ad6bf4953fbff318ce2ef57983a7a44de9a0",
+    "sky.frag": "0f5794c1dc917c21ffa7382477ceab1d7e8397a44d62d303e140a1102a4695f4",
+    "wide-foreground.frag": "f0372405d4882def20a9fafc0ae6b10f0fadbb27c59fc18c958ee9225df3bdc6",
+    "wide-foreground.vert": "0a59c4084e13b42a42fa64e30d5f2a5ffd7370378cf07634d724f36e5a5114f2",
+    "wide-geometry.glsl": "ed71d492f3237cd99226a89d073ef0d149ce79e0cb36d636bf71e365e1f084e7",
+    "wide-opaque.vert": "373b39058551e524a2a934672dddba5fb2904f983821264d1daf7fc3365992bc",
+    "wide-planet.frag": "69a1906a2f1b6eca5a509ae3f625a49b0ca9dc69d16bba8d4995a8adc5b12ec0",
+    "wide-preview.frag": "f510f95f9b280cd3d522bdb129e46e9d974796d72416914d5732ee1b00c6b59f",
+    "wide-preview.vert": "f5cc47856492301b8f1b1149c202f417aa8a150fdb7b12e9a6e865826d63d89c",
+    "wide-sky.frag": "681ff3bdb24a75bbd0d4d56e3bdc0faa75a48a88d65ad3a44438cec37ee2948b",
+    "worlds-indices.u32le": "f47da1808b07b998159ea61958b68781cdac237ede48438f7837c0a8ef3273c5"
+}
+
+
+def planet_expected_manifest(layout):
+    variant = 'effect-live-layers' if layout == 'focused' else 'effect-wide-live-layers'
+    return variant + '.json', 'bundled:planet-hop/' + variant
+
+
+def planet_bundle_digests(root):
+    root = Path(root)
+    files = {}
+    for path in sorted(root.rglob('*')):
+        if path.is_symlink():
+            raise RuntimeError(f'Planet bundle contains symlink: {path}')
+        if path.is_file():
+            files[str(path.relative_to(root))] = hashlib.sha256(path.read_bytes()).hexdigest()
+        elif not path.is_dir():
+            raise RuntimeError(f'Planet bundle contains nonregular entry: {path}')
+    return files
+
+
+def prepare_planet_auto_bundle(source, destination, layout, plugin):
+    """Stage the installed tree; instrument only its byte-verified present shader."""
+    from planet_popup_blur_evidence import marked_package
+
+    source, destination, plugin = Path(source), Path(destination), Path(plugin)
+    if not source.is_dir() or source.is_symlink():
+        raise RuntimeError('Planet installed bundle root is not a regular directory')
+    if (str(PLANET_BUNDLE_ROOT).encode() + b'\0') not in plugin.read_bytes():
+        raise RuntimeError('Planet plugin does not contain the expected bundled root')
+    original = planet_bundle_digests(source)
+    shader = 'planet-hop/present.frag'
+    manifest, selector = planet_expected_manifest(layout)
+    manifest_key = 'planet-hop/' + manifest
+    planet_files = {key.removeprefix('planet-hop/'): value for key, value in original.items()
+                    if key.startswith('planet-hop/')}
+    if (planet_files != PLANET_FROZEN_ASSETS or original.get(shader) != PLANET_PRESENT_SOURCE_SHA256 or
+            manifest_key not in original):
+        raise RuntimeError('Planet normal bundle does not match the frozen present/manifest contract')
+    if hashlib.sha256((ROOT / 'effects/planet-hop/present.frag').read_bytes()).hexdigest() != original[shader]:
+        raise RuntimeError('marked Planet shader source differs from the installed bundle')
+    parsed = json.loads((source / manifest_key).read_text())
+    capture = parsed.get('workspace_capture') or {}
+    scene_invalid = ('scene' in capture) if layout == 'focused' else capture.get('scene') != 'planet_hop'
+    if (capture.get('profile') != 'scene_stack' or scene_invalid or
+            capture.get('live_layers') is not True or
+            not any(p.get('name') == 'present' and p.get('fragment') == 'present.frag'
+                    for p in parsed.get('passes', []))):
+        raise RuntimeError('selected Planet manifest is not the frozen live-HUD scene-stack variant')
+    refs = list(parsed.get('helpers', []))
+    for item in parsed.get('textures', {}).values():
+        if 'path' in item:
+            refs.append(item['path'])
+    for item in parsed.get('meshes', {}).values():
+        if 'path' in item.get('indices', {}):
+            refs.append(item['indices']['path'])
+    for item in parsed.get('passes', []):
+        refs.extend(item[key] for key in ('vertex', 'fragment') if key in item)
+    planet_root = (source / 'planet-hop').resolve(strict=True)
+    for ref in refs:
+        if not isinstance(ref, str) or not ref or Path(ref).is_absolute() or '..' in Path(ref).parts:
+            raise RuntimeError('Planet manifest contains an invalid asset reference')
+        path = (planet_root / ref).resolve(strict=True)
+        if not path.is_relative_to(planet_root) or not path.is_file() or 'planet-hop/' + ref not in original:
+            raise RuntimeError(f'Planet manifest asset is missing or outside the bundle: {ref}')
+    shutil.copytree(source, destination)
+    with tempfile.TemporaryDirectory(prefix='planet-marked-') as temp:
+        marked_manifest = marked_package(Path(temp) / 'planet-hop', layout)
+        shutil.copyfile(marked_manifest.parent / 'present.frag', destination / shader)
+    staged = planet_bundle_digests(destination)
+    if (set(staged) != set(original) or staged[shader] != PLANET_PRESENT_MARKED_SHA256 or
+            any(staged[k] != v for k, v in original.items() if k != shader)):
+        raise RuntimeError('Planet instrumentation changed the bundle beyond present.frag')
+    return {'selection': 'automatic', 'expected_selector': selector,
+            'compiled_bundle_root': str(PLANET_BUNDLE_ROOT), 'manifest_relative': manifest_key,
+            'plugin_sha256': hashlib.sha256(plugin.read_bytes()).hexdigest(),
+            'source_present_sha256': original[shader], 'marked_present_sha256': staged[shader],
+            'manifest_sha256': original[manifest_key], 'source_files': original, 'staged_files': staged}
+
+
+def validate_planet_auto_bundle(root, metadata, layout, plugin):
+    manifest, selector = planet_expected_manifest(layout)
+    if (not isinstance(metadata, dict) or metadata.get('selection') != 'automatic' or
+            metadata.get('compiled_bundle_root') != str(PLANET_BUNDLE_ROOT) or
+            metadata.get('expected_selector') != selector or
+            metadata.get('manifest_relative') != 'planet-hop/' + manifest or
+            metadata.get('source_present_sha256') != PLANET_PRESENT_SOURCE_SHA256 or
+            metadata.get('plugin_sha256') != hashlib.sha256(Path(plugin).read_bytes()).hexdigest()):
+        raise RuntimeError('Planet automatic bundle provenance mismatch')
+    actual = planet_bundle_digests(root)
+    original = metadata.get('source_files')
+    staged = metadata.get('staged_files')
+    shader = 'planet-hop/present.frag'
+    if (not isinstance(original, dict) or not isinstance(staged, dict) or actual != staged or
+            set(original) != set(staged) or original.get(shader) != PLANET_PRESENT_SOURCE_SHA256 or
+            {key.removeprefix('planet-hop/'): value for key, value in original.items()
+             if key.startswith('planet-hop/')} != PLANET_FROZEN_ASSETS or
+            staged.get(shader) != PLANET_PRESENT_MARKED_SHA256 or
+            staged.get(shader) != metadata.get('marked_present_sha256') or
+            any(staged[k] != v for k, v in original.items() if k != shader) or
+            original.get(metadata['manifest_relative']) != metadata.get('manifest_sha256')):
+        raise RuntimeError('Planet automatic staged files or marked manifest differ')
+    return metadata
+
+
+def validate_planet_package_mode(item, mode, layout, stage, plugin, source_root=None, duration_ms=8000):
+    if type(duration_ms) is not int or duration_ms not in (8000, 16000):
+        raise RuntimeError('unsupported Planet witness duration')
+    if mode not in ('explicit', 'automatic') or item.get('package_mode') != mode:
+        raise RuntimeError('Planet requested and observed package modes differ')
+    routes = item.get('routes') or {}
+    if set(routes) != {'native', 'native-no-blur', 'package'}:
+        raise RuntimeError('Planet package mode lacks all three routes')
+    def option(config, name):
+        value = config.get(name) or {}
+        return next((value[key] for key in ('str', 'bool', 'int', 'float') if key in value), None)
+    for route, receipt in routes.items():
+        if receipt.get('package_mode') != mode:
+            raise RuntimeError('Planet route package mode mismatch')
+        common = receipt.get('effective_config') or {}
+        if (option(common, 'enabled') is not True or option(common, 'options:planet_hop:curve') != 'linear' or
+                option(common, 'options:planet_hop:duration') != duration_ms or
+                option(common, 'options:planet_hop:overlay_mode') != 'hud' or
+                option(common, 'options:planet_hop:planet_layout') != layout):
+            raise RuntimeError('Planet route native options do not match the witness')
+        if route != 'package' and ((receipt.get('effective_config') or {}).get('effect') or {}).get('str') != '':
+            raise RuntimeError('Planet native route has a custom effect')
+        if route != 'package' and receipt.get('bundle_receipt') is not None:
+            raise RuntimeError('Planet native route unexpectedly reports a bundle')
+    package = routes['package']
+    config = package.get('effective_config') or {}
+    manifest, selector = planet_expected_manifest(layout)
+    if mode == 'explicit':
+        if (option(config, 'effect') != '/evidence/marked-package/' + manifest or
+                option(config, 'effect_duration') != duration_ms or package.get('bundle_receipt') is not None or
+                item.get('bundle_provenance') is not None):
+            raise RuntimeError('Planet explicit package selection mismatch')
+        return
+    if source_root is None:
+        raise RuntimeError('Planet automatic mode lacks a frozen source bundle')
+    staged_root = Path(stage) / str(PLANET_BUNDLE_ROOT).lstrip('/')
+    if staged_root.is_symlink() or not staged_root.resolve(strict=True).is_relative_to(Path(stage).resolve(strict=True)):
+        raise RuntimeError('Planet staged bundle escapes its private stage')
+    metadata_path = Path(stage) / 'planet-bundle.json'
+    metadata = json.loads(metadata_path.read_text())
+    validate_planet_auto_bundle(staged_root, metadata, layout, plugin)
+    if planet_bundle_digests(source_root) != metadata['source_files'] or item.get('bundle_provenance') != metadata:
+        raise RuntimeError('Planet staged provenance does not match the frozen normal bundle')
+    if (option(config, 'effect') != '' or option(config, 'effect_parameters') != '{}' or
+            option(config, 'effect_duration') != 600):
+        raise RuntimeError('Planet automatic mode does not retain default custom-effect settings')
+    manifest_path = str(PLANET_BUNDLE_ROOT / 'planet-hop' / manifest)
+    receipt = {'bundle_root': str(PLANET_BUNDLE_ROOT), 'expected_selector': selector,
+               'manifest_path': manifest_path, 'manifest_sha256': metadata['manifest_sha256'],
+               'present_path': str(PLANET_BUNDLE_ROOT / 'planet-hop/present.frag'),
+               'present_sha256': metadata['marked_present_sha256']}
+    if (package.get('bundle_receipt') != receipt or
+            item.get('marked_manifest_sha256') != metadata['manifest_sha256'] or
+            item.get('marked_present_sha256') != metadata['marked_present_sha256']):
+        raise RuntimeError('Planet automatic expected manifest/marker receipt mismatch')
+
+
+def validate_planet_matches(evidence_output, routes, matched):
+    """Bind each comparison to real per-route frames, PTS and independent coverage."""
+    import math
+    import numpy as np
+    from PIL import Image, UnidentifiedImageError
+    from smoke_live_phase_compare import marker as decode_marker
+
+    def number(value):
+        return type(value) in (int, float) and math.isfinite(value)
+
+    def image_file(route, value):
+        if not isinstance(value, str):
+            raise RuntimeError('Planet image path is not a string')
+        image = Path(value)
+        if (not image.is_absolute() or image.parts[:3] != ('/', 'evidence', route) or
+                '..' in image.parts or image.suffix.lower() != '.png'):
+            raise RuntimeError(f'Planet image path is outside its route: {value}')
+        base = evidence_output.resolve(strict=True)
+        route_path = evidence_output / route
+        root = route_path.resolve(strict=True)
+        actual = (evidence_output / image.relative_to('/evidence')).resolve(strict=True)
+        if (route_path.is_symlink() or not root.is_relative_to(base) or
+                not actual.is_relative_to(root) or not actual.is_file()):
+            raise RuntimeError(f'Planet image is missing or escapes its route: {value}')
+        try:
+            with Image.open(actual) as opened:
+                if opened.format != 'PNG':
+                    raise RuntimeError(f'Planet image is not PNG: {value}')
+                opened.verify()
+        except (OSError, UnidentifiedImageError) as error:
+            raise RuntimeError(f'Planet image cannot be decoded: {value}') from error
+        stat = actual.stat()
+        return (stat.st_dev, stat.st_ino), actual
+
+    decoded = {}
+    def verify_pixels(identity, actual, receipt, phase, hud, expected_marker):
+        width, height, sf = receipt.get('width'), receipt.get('height'), receipt.get('scale_factor')
+        if (type(width) is not int or type(height) is not int or width <= 0 or height <= 0 or
+                not number(sf) or sf <= 0):
+            raise RuntimeError('Planet route dimensions are invalid')
+        key = (identity, width, height, sf)
+        if key not in decoded:
+            try:
+                with Image.open(actual) as opened:
+                    image = opened.convert('RGB')
+                    image.load()
+            except (OSError, UnidentifiedImageError) as error:
+                raise RuntimeError(f'Planet frame cannot be decoded: {actual}') from error
+            if image.size != (round(width * sf), round(height * sf)):
+                raise RuntimeError(f'Planet frame dimensions do not match its route: {actual}')
+            pixels = np.asarray(image)
+            tagged = (decode_marker(pixels, (0, max(0, image.height - 70), 70, image.height)) or
+                      decode_marker(pixels, (0, 0, 70, min(70, image.height))))
+            px = round((width - 460 + 187) * sf)
+            py = round((int(height * .47) + 82) * sf)
+            if not (0 <= px < image.width and 0 <= py < image.height):
+                raise RuntimeError('Planet HUD sample is outside the frame')
+            rgb = image.getpixel((px, py))
+            observed_hud = 0 if rgb[0] > 220 and rgb[2] < 35 else 1 if rgb[2] > 220 and rgb[0] < 35 else None
+            decoded[key] = (tagged, observed_hud)
+        tagged, observed_hud = decoded[key]
+        if (tagged is None or tagged[0] != phase or list(tagged[1]) != list(expected_marker) or
+                observed_hud != hud):
+            raise RuntimeError(f'Planet frame pixels do not match phase/marker/HUD receipt: {actual}')
+
+    independent = []
+    used = {'native': set(), 'package': set(), 'native-no-blur': set()}
+    for row in matched:
+        hud = row.get('hud_frame')
+        fields = ('native_phase', 'package_phase', 'no_blur_phase', 'blur_control_top_mad',
+                  'blur_control_outside_mad', 'planet_mask_overlap', 'native_control_overlap')
+        if (type(hud) is not int or hud not in (0, 1) or any(not number(row.get(k)) for k in fields) or
+                not row.get('native_popup') or not row.get('package_popup') or
+                abs(row['native_phase'] - row['package_phase']) > .003 or
+                abs(row['native_phase'] - row['no_blur_phase']) > .005 or
+                row['blur_control_top_mad'] <= max(1.0, 2 * row['blur_control_outside_mad']) or
+                row['planet_mask_overlap'] < max(.70, row['native_control_overlap'] - .15)):
+            raise RuntimeError('Planet matched popup/blur/landmark controls incomplete')
+        pts = row.get('native_package_control_recording_pts_seconds')
+        if not isinstance(pts, list) or len(pts) != 3 or not all(number(value) for value in pts):
+            raise RuntimeError('Planet matched frame PTS are not three finite numbers')
+        identities = {}
+        for index, (route, prefix) in enumerate((('native', 'native'), ('package', 'package'),
+                                                  ('native-no-blur', 'no_blur'))):
+            phase, image, marker = row.get(prefix + '_phase'), row.get(prefix + '_image'), row.get(prefix + '_marker')
+            if not isinstance(marker, (list, tuple)) or len(marker) != 4 or not all(number(x) for x in marker):
+                raise RuntimeError(f'Planet {route} marker is invalid')
+            receipt = routes[route]
+            sample = [phase, hud, image, list(marker)]
+            if sample not in receipt.get('samples', []):
+                raise RuntimeError(f'Planet {route} matched frame is not a route sample')
+            recorded = receipt.get('frame_pts', {}).get(image)
+            if not number(recorded) or recorded != pts[index]:
+                raise RuntimeError(f'Planet {route} PTS does not match its frame')
+            identities[route], actual = image_file(route, image)
+            verify_pixels(identities[route], actual, receipt, phase, hud, marker)
+        if len(set(identities.values())) != 3:
+            raise RuntimeError('Planet comparison reused the same file across routes')
+        if not any(identities[route] in used[route] for route in used):
+            independent.append(row)
+            for route in used:
+                used[route].add(identities[route])
+    if (any(sum(row['hud_frame'] == state for row in independent) < 2 for state in (0, 1)) or
+            any(not any(lo <= row['native_phase'] < hi for row in independent)
+                for lo, hi in ((.05, .30), (.30, .70), (.70, .95)))):
+        raise RuntimeError('Planet independent HUD/phase frame coverage incomplete')
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--plugin', type=Path, required=True, help='prebuilt Hyprimate plugin (read-only)')
@@ -118,6 +416,15 @@ def main():
     parser.add_argument('--lava-route', choices=('native', 'package'), default='package')
     parser.add_argument('--lava-mode', choices=('melt', 'burn-up'), default='burn-up')
     parser.add_argument('--lava-variant', choices=('cooling_flow', 'basalt_flow', 'pahoehoe', 'crust_plates'), default='crust_plates')
+    mode.add_argument('--planet-live-witness', action='store_true',
+                      help='run the native/control/package Planet popup witness in a private Mesa vkms guest')
+    parser.add_argument('--planet-native-plugin', type=Path, help='frozen marked native Planet plugin')
+    parser.add_argument('--planet-layout', choices=('focused', 'monitor', 'all', 'solar_system'))
+    parser.add_argument('--planet-window-mode', choices=('surface', 'floating', 'fade'))
+    parser.add_argument('--planet-package-mode', choices=('explicit', 'automatic'), default='explicit')
+    parser.add_argument('--planet-duration-ms', type=int, choices=(8000, 16000), default=8000,
+                        help='bounded matched Planet diagnostic duration per route')
+    parser.add_argument('--planet-bundled-root', type=Path, help='frozen installed bundle root for automatic Planet')
     mode.add_argument('--rotation-pairs', action='store_true',
                       help='run Rotation per-style paired timing (all four gap fills) in the guest')
     parser.add_argument('--rotation-native-plugin', type=Path,
@@ -304,6 +611,24 @@ def main():
             parser.error('--paper must be all or SCALE:FADE with scale 0.75, 1, 1.25 or 1.5')
     if args.lava_case and not args.lava_cutover:
         parser.error('--lava-case requires --lava-cutover')
+    if args.planet_live_witness:
+        if not args.planet_native_plugin or not args.planet_native_plugin.is_file():
+            parser.error('--planet-live-witness requires an existing --planet-native-plugin')
+        if not args.planet_layout or not args.planet_window_mode:
+            parser.error('--planet-live-witness requires --planet-layout and --planet-window-mode')
+        if args.planet_layout == 'focused' and args.planet_window_mode == 'floating':
+            parser.error('focused Planet does not support floating window mode')
+        if args.planet_package_mode == 'automatic':
+            root = args.planet_bundled_root
+            if (not root or not root.is_absolute() or root.parts[:3] != ('/', 'var', 'tmp') or
+                    '..' in root.parts or root.is_symlink() or not root.is_dir() or
+                    not root.resolve().is_relative_to(Path('/var/tmp'))):
+                parser.error('automatic Planet requires --planet-bundled-root beneath /var/tmp')
+        elif args.planet_bundled_root:
+            parser.error('--planet-bundled-root requires automatic Planet mode')
+    elif (any((args.planet_native_plugin, args.planet_layout, args.planet_window_mode, args.planet_bundled_root)) or
+          args.planet_package_mode != 'explicit' or args.planet_duration_ms != 8000):
+        parser.error('Planet options require --planet-live-witness')
     if args.rotation_pairs and (not args.rotation_native_plugin or not args.rotation_native_plugin.is_file()):
         parser.error('--rotation-pairs requires an existing --rotation-native-plugin')
     if args.rotation_native_plugin and not args.rotation_pairs:
@@ -319,7 +644,7 @@ def main():
     smoke_guest = args.smoke_evidence or args.smoke_live or args.four_window_smoke or args.workspace_smoke or smoke_pairs
     guest_evidence = bool(args.cloth or args.retained_close or args.worker_handoff or args.liquid_bench or args.paper or
                           args.swarm_acceptance or smoke_guest or args.bubble or args.bubble_wake or args.bubble_stock or
-                          args.worker_proof or args.cube_coverage or args.lava_cutover or args.rotation_pairs or args.rotation_popup)
+                          args.worker_proof or args.cube_coverage or args.lava_cutover or args.rotation_pairs or args.rotation_popup or args.planet_live_witness)
     try:
         resume_source = validate_smoke_resume(args)
     except ValueError as exc:
@@ -460,6 +785,28 @@ def main():
                 variant=args.lava_variant)))
         copy(HERE / 'private_vkms_lava_guest.py', '/private_vkms_lava_guest.py')
         copy(args.workspace_probe, '/artifacts/workspace-swipe-probe.so')
+    if args.planet_live_witness:
+        executable(args.planet_native_plugin.resolve(strict=True), '/artifacts/hyprimate-planet-native.so')
+        if args.planet_package_mode == 'automatic':
+            source_root = args.planet_bundled_root.resolve(strict=True)
+            metadata = prepare_planet_auto_bundle(source_root, stage / str(PLANET_BUNDLE_ROOT).lstrip('/'),
+                                                  args.planet_layout, plugin)
+            validate_planet_auto_bundle(stage / str(PLANET_BUNDLE_ROOT).lstrip('/'), metadata, args.planet_layout, plugin)
+            (stage / 'planet-bundle.json').write_text(json.dumps(metadata, sort_keys=True))
+            shutil.copytree(source_root / 'planet-hop', stage / 'artifacts/planet')
+        else:
+            shutil.copytree(ROOT / 'effects/planet-hop', stage / 'artifacts/planet')
+        (stage / 'project/effects').mkdir(parents=True, exist_ok=True)
+        (stage / 'project/effects/planet-hop').symlink_to('../../artifacts/planet', target_is_directory=True)
+        (stage / 'planet-live.json').write_text(json.dumps({'layout': args.planet_layout,
+                    'window_mode': args.planet_window_mode, 'package_mode': args.planet_package_mode,
+                    'duration_ms': args.planet_duration_ms}))
+        # Existing guest init uses this marker solely to mount evidence and fonts.
+        (stage / 'rotation-pairs').write_text('visual\n')
+        copy(HERE / 'private_vkms_planet_guest.py', '/private_vkms_planet_guest.py')
+        executable(ROOT / '.project-manager/tools/usr/bin/wf-recorder', '/usr/bin/wf-recorder')
+        executable('/usr/bin/ffmpeg')
+        executable('/usr/bin/ffprobe')
     if args.rotation_pairs:
         executable(args.rotation_native_plugin.resolve(strict=True), '/artifacts/hyprimate-rotation-native.so')
         shutil.copytree(ROOT / 'effects/rotation', stage / 'artifacts/rotation')
@@ -599,6 +946,7 @@ def main():
                    ['retained_close_recenter_witness', 'paper_scene', 'burn_evidence'] if args.retained_close else
                    ['worker_handoff_witness', 'paper_scene', 'burn_evidence'] if args.worker_handoff else
                    ['lava_cutover_evidence', 'paper_scene', 'burn_evidence'] if args.lava_cutover else
+                   ['planet_popup_blur_evidence', 'paper_scene', 'burn_evidence'] if args.planet_live_witness else
                    ['rotation_popup_blur_evidence', 'paper_scene', 'burn_evidence'] if args.rotation_popup else
                    ['workspace_package_bench', 'paper_scene', 'burn_evidence'] if args.rotation_pairs else
                    ['window_package_bench', 'paper_scene', 'burn_evidence'] if args.liquid_bench else
@@ -688,6 +1036,7 @@ def main():
                         'private_vkms_worker_handoff_guest.py' if args.worker_handoff else
                         'private_vkms_smoke_live_guest.py' if args.smoke_live else
                         'private_vkms_lava_guest.py' if args.lava_cutover else
+                        'private_vkms_planet_guest.py' if args.planet_live_witness else
                         'private_vkms_rotation_popup_guest.py' if args.rotation_popup else
                         'private_vkms_rotation_guest.py' if args.rotation_pairs else
                         'private_vkms_cube_guest.py' if args.cube_coverage else
@@ -735,12 +1084,17 @@ def main():
         def sha256(path):
             with path.open('rb') as stream:
                 return hashlib.file_digest(stream, 'sha256').hexdigest()
-        kind = 'cloth' if args.cloth else 'retained-close' if args.retained_close else 'worker-handoff' if args.worker_handoff else 'rotation' if args.rotation_pairs or args.rotation_popup else 'lava' if args.lava_cutover else 'cube' if args.cube_coverage else 'liquid' if args.liquid_bench else 'paper' if args.paper else 'worker' if args.worker_proof else 'bubble' if args.bubble or args.bubble_wake or args.bubble_stock else 'swarm' if swarm or args.swarm_acceptance else 'smoke'
+        kind = 'planet' if args.planet_live_witness else 'cloth' if args.cloth else 'retained-close' if args.retained_close else 'worker-handoff' if args.worker_handoff else 'rotation' if args.rotation_pairs or args.rotation_popup else 'lava' if args.lava_cutover else 'cube' if args.cube_coverage else 'liquid' if args.liquid_bench else 'paper' if args.paper else 'worker' if args.worker_proof else 'bubble' if args.bubble or args.bubble_wake or args.bubble_stock else 'swarm' if swarm or args.swarm_acceptance else 'smoke'
         guest_name = ('smoke_live' if args.smoke_live else 'bubble_stock' if args.bubble_stock else 'retained_close' if args.retained_close else 'worker_handoff' if args.worker_handoff else 'swarm_acceptance' if args.swarm_acceptance
                       else 'bubble_wake' if args.bubble_wake else 'rotation_popup' if args.rotation_popup else kind)
         sources = [stage / 'artifacts/hyprimate.so', stage / f'private_vkms_{guest_name}_guest.py',
                    stage / 'smoke.sh', *sorted((stage / f'artifacts/{kind}').rglob('*')),
                    *sorted((stage / 'project/tests/nested').glob('*.py'))]
+        if args.planet_live_witness:
+            sources.extend([stage / 'artifacts/hyprimate-planet-native.so', stage / 'planet-live.json'])
+            if args.planet_package_mode == 'automatic':
+                sources.extend([stage / 'planet-bundle.json',
+                    *sorted((stage / str(PLANET_BUNDLE_ROOT).lstrip('/')).rglob('*'))])
         if args.swarm_acceptance:
             sources.append(stage / 'artifacts/swarm-native-pass-probe.so')
         if args.lava_cutover:
@@ -878,6 +1232,61 @@ def main():
                     sheet.paste(image.convert('RGB'), (x, y))
                 draw.text((x + 2, y + height + 2), path.stem, fill='black')
             sheet.save(folder / 'contact-sheet.png')
+    if args.planet_live_witness:
+        path = evidence_output / 'observations.json'
+        if (proc.returncode or 'HYPR_PLANET_LIVE_COMPLETE' not in text or
+                'HYPR_GUEST_EXIT 0' not in text or not path.is_file()):
+            raise RuntimeError(f'Planet live guest failed; evidence: {evidence_output}; serial log: {log}')
+        item = json.loads(path.read_text())
+        if (item.get('witness') != 'planet-live-popup-blur' or item.get('layout') != args.planet_layout or
+                item.get('window_mode') != args.planet_window_mode or
+                item.get('package_mode') != args.planet_package_mode or
+                item.get('duration_ms') != args.planet_duration_ms or item.get('attempts_per_route') != 4 or
+                item.get('backend') != 'private guest drm-vkms / Mesa llvmpipe GLES 3.0'):
+            raise RuntimeError(f'Planet witness identity mismatch: {path}')
+        preflight = item.get('preflight') or {}
+        if (not str(preflight.get('node', '')).startswith('/dev/dri/card') or
+                '/vkms' not in str(preflight.get('sysfs_device', '')) or
+                preflight.get('input_event_devices') != [] or preflight.get('nvidia_devices') != []):
+            raise RuntimeError(f'Planet guest device isolation incomplete: {path}')
+        if (item.get('native_plugin_sha256') != sha256(stage / 'artifacts/hyprimate-planet-native.so') or
+                item.get('package_plugin_sha256') != sha256(stage / 'artifacts/hyprimate.so')):
+            raise RuntimeError(f'Planet plugin hash mismatch: {path}')
+        routes = item.get('routes') or {}
+        required = ('native', 'native-no-blur', 'package')
+        if set(routes) != set(required):
+            raise RuntimeError(f'Planet route set incomplete: {path}')
+        for route in required:
+            receipt = routes[route]
+            expected_style = 'shader' if route == 'package' else 'planet_hop'
+            device = receipt.get('device') or {}
+            lines = device.get('lines') or []
+            samples = receipt.get('samples') or []
+            config = receipt.get('effective_config') or {}
+            if (receipt.get('route') != route or receipt.get('layout') != args.planet_layout or
+                    receipt.get('window_mode') != args.planet_window_mode or
+                    receipt.get('evidence_backend') != 'drm-vkms' or device.get('hardware') is not False or
+                    not any('Renderer:' in line and 'llvmpipe' in line.lower() for line in lines) or
+                    not any('OpenGL ES 3.0' in line for line in lines) or
+                    receipt.get('plugin_sha256') != item['package_plugin_sha256' if route == 'package' else 'native_plugin_sha256'] or
+                    set(receipt.get('draws') or {}) != {expected_style} or
+                    receipt['draws'][expected_style] < 4 or not receipt.get('topology') or not config or
+                    len(receipt.get('attempt_draws') or []) != 4 or
+                    any(set(draws) != {expected_style} or draws[expected_style] < 4
+                        for draws in receipt['attempt_draws']) or
+                    (config.get('options:planet_hop:planet_layout') or {}).get('str') != args.planet_layout or
+                    (config.get('options:planet_hop:window_mode') or {}).get('str') != args.planet_window_mode or
+                    {sample[1] for sample in samples} != {0, 1} or not receipt.get('frame_pts')):
+                raise RuntimeError(f'Planet {route} receipt incomplete: {path}')
+        validate_planet_package_mode(item, args.planet_package_mode, args.planet_layout,
+                                     stage, plugin, args.planet_bundled_root, duration_ms=args.planet_duration_ms)
+        compare = item.get('comparison') or {}
+        matched = compare.get('matched_frames') or []
+        if compare.get('layout') != args.planet_layout or compare.get('window_mode') != args.planet_window_mode:
+            raise RuntimeError(f'Planet comparison identity mismatch: {path}')
+        validate_planet_matches(evidence_output, routes, matched)
+        print(f'Private Planet popup/blur evidence: {path}')
+        return
     if args.rotation_popup:
         if proc.returncode or 'HYPR_ROTATION_POPUP_COMPLETE' not in text or 'HYPR_GUEST_EXIT 0' not in text:
             raise RuntimeError(f'Rotation popup workload failed; evidence: {evidence_output}; serial log: {log}')

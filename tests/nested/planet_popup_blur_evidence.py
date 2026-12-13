@@ -7,6 +7,7 @@ from the opaque marker on the live Bottom layer. Pair only matching identities.
 """
 import argparse
 import json
+import re
 import shutil
 import subprocess
 import sys
@@ -22,7 +23,7 @@ import construction_evidence as construction
 import rotation_popup_blur_evidence as popup
 import smoke_gpu_session
 from cube_package_evidence import configure
-from planet_focused_evidence import scene_topology, effective_config, common_config, validate_config, resolve_plugin
+from planet_focused_evidence import scene_topology, effective_config, common_config, validate_config, resolve_plugin, option_value
 from smoke_live_phase_compare import marker
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -145,7 +146,10 @@ def marked_package(directory, layout):
     return directory / ('effect-live-layers.json' if layout == 'focused' else 'effect-wide-live-layers.json')
 
 
-def record_route(session, manifest, recorder, layout, window_mode, route, *, output_name, duration_ms=2000):
+def record_route(session, manifest, recorder, layout, window_mode, route, *, output_name, duration_ms=2000,
+                 package_mode='explicit', bundle_root=None):
+    if package_mode not in ('explicit', 'automatic'):
+        raise ValueError(('invalid package mode', package_mode))
     if route not in ('native', 'native-no-blur', 'package'):
         raise ValueError(('invalid Planet route', route))
     if output_name != session.output:
@@ -153,6 +157,26 @@ def record_route(session, manifest, recorder, layout, window_mode, route, *, out
     if duration_ms < 1000:
         raise ValueError('duration must be at least 1000 ms')
     popup.DURATION = duration_ms
+    expected_selector = None
+    bundle_receipt = None
+    if route == 'package' and package_mode == 'automatic':
+        if bundle_root is None:
+            raise ValueError('automatic Planet route requires the private bundled root')
+        root = Path(bundle_root).resolve(strict=True)
+        package_root = (root / 'planet-hop').resolve(strict=True)
+        if package_root != root / 'planet-hop' or not package_root.is_dir():
+            raise ValueError('Planet package must be inside the private bundled root without symlink escape')
+        variant = 'effect-live-layers' if layout == 'focused' else 'effect-wide-live-layers'
+        expected_selector = 'bundled:planet-hop/' + variant
+        selected = package_root / (variant + '.json')
+        present = package_root / 'present.frag'
+        if (not selected.is_file() or selected.resolve(strict=True) != selected or
+                not present.is_file() or present.resolve(strict=True) != present or
+                Path(manifest).resolve(strict=True) != selected):
+            raise ValueError('automatic Planet manifest/present must be the private bundled variant')
+        bundle_receipt = {'bundle_root': str(root), 'expected_selector': expected_selector,
+                          'manifest_path': str(selected), 'manifest_sha256': construction.digest(selected),
+                          'present_path': str(present), 'present_sha256': construction.digest(present)}
     def switch(number):
         session.hc('dispatch', f'hl.dsp.focus({{workspace="{number}"}})')
         evidence.until(lambda: json.loads(session.hc('-j', 'activeworkspace'))['id'] == number, session.hypr)
@@ -200,7 +224,7 @@ def record_route(session, manifest, recorder, layout, window_mode, route, *, out
                    ('true' if blur_enabled else 'false') + ',size=8,passes=3}}})')
         options = f'curve="linear",duration={popup.DURATION},planet_layout="{layout}",overlay_mode="hud",window_mode="{window_mode}"'
         settings = 'workspace={enabled=true,style="planet_hop",options={planet_hop={' + options + '}}'
-        if route == 'package':
+        if route == 'package' and package_mode == 'explicit':
             settings += ',effect=' + json.dumps(str(manifest)) + ',effect_duration=' + str(popup.DURATION)
             if layout == 'focused':
                 params = {'overlay_world': False, 'window_fade': window_mode == 'fade'}
@@ -210,7 +234,7 @@ def record_route(session, manifest, recorder, layout, window_mode, route, *, out
         configure(session, settings + '}')
         config = effective_config(session)
         validate_config(config, route=route, selector=manifest, layout=layout, overlay='hud',
-                        windows=window_mode, duration=popup.DURATION)
+                        windows=window_mode, duration=popup.DURATION, package_mode=package_mode)
         session.hc('hyprimate:profile', 'start')
         def start_turn():
             token = f'{route}-{attempt}'
@@ -254,6 +278,8 @@ def record_route(session, manifest, recorder, layout, window_mode, route, *, out
         switch(1)
         time.sleep(popup.DURATION / 1000 + .3)
     return {'route': route, 'layout': layout, 'window_mode': window_mode,
+            'package_mode': package_mode,
+            'bundle_receipt': bundle_receipt,
             'width': width, 'height': height, 'scale_factor': sf, 'top_box': top_box,
             'topology': topology, 'effective_config': config, 'draws': draws, 'attempt_draws': attempt_draws,
             'samples': routes[route], 'frame_pts': frame_pts}
@@ -264,10 +290,12 @@ def compare_recordings(recordings):
     if set(recordings) != set(required):
         raise ValueError(('expected three routes', sorted(recordings)))
     base = recordings['native']
+    if base['package_mode'] not in ('explicit', 'automatic'):
+        raise RuntimeError(('invalid recorded package mode', base['package_mode']))
     for route in required:
         item = recordings[route]
         if item['route'] != route or any(item[k] != base[k] for k in
-                ('layout', 'window_mode', 'width', 'height', 'scale_factor', 'top_box', 'topology')):
+                ('layout', 'window_mode', 'package_mode', 'width', 'height', 'scale_factor', 'top_box', 'topology')):
             raise RuntimeError(('route scene mismatch', route))
         if common_config(item['effective_config']) != common_config(base['effective_config']):
             raise RuntimeError(('route effective configuration mismatch', route))
@@ -275,6 +303,29 @@ def compare_recordings(recordings):
         if set(item['draws']) != {expected} or item['draws'][expected] < 4:
             raise RuntimeError(('wrong Planet owner', route, item['draws']))
     layout, window_mode = base['layout'], base['window_mode']
+    package = recordings['package']
+    if base['package_mode'] == 'automatic':
+        receipt = package['bundle_receipt']
+        variant = 'effect-live-layers' if layout == 'focused' else 'effect-wide-live-layers'
+        expected_selector = 'bundled:planet-hop/' + variant
+        if (not isinstance(receipt, dict) or receipt.get('expected_selector') != expected_selector or
+                not all(isinstance(receipt.get(key), str) and re.fullmatch(r'[0-9a-f]{64}', receipt[key])
+                        for key in ('manifest_sha256', 'present_sha256'))):
+            raise RuntimeError(('automatic Planet bundle provenance incomplete', receipt))
+        root_string = receipt.get('bundle_root')
+        if not isinstance(root_string, str):
+            raise RuntimeError(('automatic Planet bundle root missing', receipt))
+        root = Path(root_string)
+        if (not root.is_absolute() or str(root) != root_string or '..' in root.parts or
+                receipt.get('manifest_path') != str(root / 'planet-hop' / (variant + '.json')) or
+                receipt.get('present_path') != str(root / 'planet-hop' / 'present.frag')):
+            raise RuntimeError(('automatic Planet bundle paths inconsistent', receipt))
+        validate_config(package['effective_config'], route='package', selector=receipt['manifest_path'],
+                        layout=layout, overlay='hud', windows=window_mode,
+                        duration=option_value(package['effective_config']['options:planet_hop:duration']),
+                        package_mode='automatic')
+    elif package['bundle_receipt'] is not None:
+        raise RuntimeError('explicit Planet route unexpectedly claims automatic bundle provenance')
     width, height, sf, top_box = base['width'], base['height'], base['scale_factor'], base['top_box']
     routes = {route: recordings[route]['samples'] for route in required}
     frame_pts = {path: pts for item in recordings.values() for path, pts in item['frame_pts'].items()}

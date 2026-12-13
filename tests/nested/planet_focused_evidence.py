@@ -48,7 +48,7 @@ def scene_topology(session, roles):
 
 
 def effective_config(session):
-    names = ('enabled', 'effect', 'effect_duration', 'options:planet_hop:curve',
+    names = ('enabled', 'effect', 'effect_duration', 'effect_parameters', 'options:planet_hop:curve',
              'options:planet_hop:duration', 'options:planet_hop:planet_layout',
              'options:planet_hop:overlay_mode', 'options:planet_hop:window_mode')
     return {name: json.loads(session.hc('getoption', '-j', 'plugin:hyprimate:workspace:' + name))
@@ -60,16 +60,22 @@ def option_value(receipt):
 
 
 def common_config(config):
-    return {k: option_value(v) for k, v in config.items() if k not in ('effect', 'effect_duration')}
+    return {k: option_value(v) for k, v in config.items() if k not in ('effect', 'effect_duration', 'effect_parameters')}
 
 
-def validate_config(config, *, route, selector, layout, overlay, windows, duration):
-    expected = {'enabled': True, 'effect': str(selector) if route == 'package' else '',
+def validate_config(config, *, route, selector, layout, overlay, windows, duration,
+                    package_mode='explicit'):
+    if package_mode not in ('explicit', 'automatic'):
+        raise ValueError(('invalid package mode', package_mode))
+    automatic = route == 'package' and package_mode == 'automatic'
+    expected = {'enabled': True, 'effect': str(selector) if route == 'package' and not automatic else '',
                 'options:planet_hop:curve': 'linear', 'options:planet_hop:duration': duration,
                 'options:planet_hop:planet_layout': layout, 'options:planet_hop:overlay_mode': overlay,
                 'options:planet_hop:window_mode': windows}
     if route == 'package':
-        expected['effect_duration'] = duration
+        expected['effect_duration'] = 600 if automatic else duration
+    if automatic:
+        expected['effect_parameters'] = '{}'
     actual = {key: option_value(config[key]) for key in expected}
     if actual != expected:
         raise RuntimeError(('effective Planet configuration mismatch', route, expected, actual))
