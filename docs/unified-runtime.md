@@ -65,6 +65,28 @@ The run found four real-display failures, fixed before this confirmation:
 
 Resize was exercised only through the floating toggle. Liquid's short Open is its configured pop-out, not a fallback.
 
+### DP-9 nested presentation and window crossing
+
+Use the [nested runner](../tests/nested/nested_display_presentation.py) with
+`--serve --out SESSION_DIR` to leave one private Hyprland full-screen on DP-9.
+For subsequent probes, pass `--reuse SESSION_DIR/session.json --plugin PLUGIN --out NEW_RUN_DIR`.
+The live compositor hosts only the private window; it does not load the test plugin.
+Keep the private workspace visible during a probe. Ctrl-C in the serving terminal
+closes the private instance and restores the output's previous workspace.
+
+The [DP-9 run](/var/tmp/nested-dp9-full-01/) exercised five workspace cases
+and Open, floating Move, explicit Resize and Close for eight window styles.
+Native references bracketed the package run for Planet Hop and both Lava modes.
+Callback medians were about 13.35 ms on the 74.889 Hz host output; the
+nested output advertised 60 Hz and supplied no hardware presentation timestamps.
+This is callback cadence, not a 75 Hz physical scanout or missed-refresh result.
+
+In the [private crossing run](/var/tmp/dp9-crossing-all-01/), the same window
+reached the headless destination coordinates and each style drew during the
+Move interval. Close after crossing produced no draw for Liquid, Paper, Cloth,
+Smoke or Construction in that run. Neither a headless destination nor a
+callback trace proves presentation across two physical monitors.
+
 ## Lava package-only cutover (2026-12-13)
 
 Keep `workspace.style = "lava"` and the existing material and `window_behavior` options; remove `workspace.options.lava.backend`. `melt_with_workspace` selects the normally installed `bundled:lava/melt`, `burn_up` selects `bundled:lava/burn-up`, and timing still follows Hyprland's `workspacesIn` animation. Explicit workspace effects still work. A missing or faulted package leaves ordinary compositor presentation, never a native Lava renderer. The native GL material remains a test oracle only.
