@@ -93,9 +93,6 @@ add_library(hyprimate SHARED
     src/compositors/hyprland/window/shared/SolidFill.cpp
     src/compositors/hyprland/window/shared/PackageWindowStyle.cpp
     src/compositors/hyprland/window/bubble/BubbleWallpaper.cpp
-    src/compositors/hyprland/window/smoke/SmokeLiveStyle.cpp
-    src/compositors/hyprland/window/smoke/SmokeRenderer.cpp
-    src/window/smoke/SmokeMaterial.cpp
     src/compositors/hyprland/window/swarm/SwarmLiveStyle.cpp
     src/compositors/hyprland/window/shader/ShaderLiveStyle.cpp
     src/compositors/hyprland/shader/WindowRenderer.cpp
@@ -146,7 +143,6 @@ set_target_properties(hyprimate PROPERTIES PREFIX "" INTERPROCEDURAL_OPTIMIZATIO
 add_dependencies(hyprimate
     generate-config
     generate-hyprland-config
-    generate-smoke-shaders
     generate-planet-shaders
     hyprimate-packages
 )

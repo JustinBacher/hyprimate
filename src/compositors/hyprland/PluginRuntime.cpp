@@ -414,29 +414,6 @@ void CPluginRuntime::Impl::configure(bool refresh_effects) {
         m_backend_warnings.clear();
         m_backend_request = BackendRequestKey{m_config.style, shader_requests};
     }
-    // Warn only for a compatibility opt-in (Smoke) with no bundled package.
-    // An unsupported case of a package-only style intentionally draws nothing.
-    {
-        using namespace hyprimate::backend;
-        constexpr std::array CASES{Case::Open, Case::Close, Case::Move, Case::Resize};
-        for (std::size_t i = 0; i < CASES.size(); ++i) {
-            const auto &explicit_path = shader_requests[i].path;
-            if (!explicit_path.empty() ||
-                !allows_native_fallback(m_config.style) ||
-                window_backend(m_config, m_config.style, CASES[i]) != Backend::Package ||
-                bundled_package_selector(m_config.style, CASES[i]))
-                continue;
-            const std::string key = "nobundled:" + std::to_string(i) + ":" +
-                std::to_string(static_cast<int>(m_config.style));
-            if (m_backend_warnings.insert(key).second) {
-                LOG(Log::WARN,
-                    "[hyprimate] no bundled package for the selected style's {} backend; using the native renderer",
-                    case_name(CASES[i]));
-                notify(std::string{"[hyprimate] no bundled package for "} +
-                    std::string{case_name(CASES[i])} + " backend; using native renderer");
-            }
-        }
-    }
     m_resources.for_each([&]<class Style>(auto &resources) {
         if constexpr (requires { Style::refresh(resources, Style::requests(m_config), refresh_effects); }) {
             const auto errors = [&] {

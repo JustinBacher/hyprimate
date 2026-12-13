@@ -161,8 +161,6 @@ add_library(hyprimate-core STATIC
     src/window/bubble/BubbleMicrobubbles.cpp
     src/window/bubble/BubbleMotionTrail.cpp
     src/window/bubble/BubbleWake.cpp
-    src/window/smoke/Smoke.cpp
-    src/window/smoke/SmokeTransit.cpp
     src/window/construction/ConstructionSite.cpp
     src/window/construction/ConstructionCrew.cpp
     src/window/construction/ConstructionCloseSite.cpp

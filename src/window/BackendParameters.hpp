@@ -472,15 +472,10 @@ namespace hyprimate::backend {
         return out;
     }
 
-    inline Backend to_backend(config::Backend value) {
-        return value == config::Backend::Package ? Backend::Package : Backend::Native;
-    }
 
-    // The effective backend for one window case of the selected style. The
-    // generated reader resolves per-case flags over the shared flag, so the
-    // per-case field is authoritative for styles with a backend switch.
-    inline Backend window_backend(const config::SConfig &config, config::Style style,
-        Case which) {
+    // Package-only styles always request their bundled package.
+    inline Backend window_backend([[maybe_unused]] const config::SConfig &config, config::Style style,
+        [[maybe_unused]] Case which) {
         using namespace config;
         switch (style) {
             case Style::Liquid:
@@ -489,11 +484,8 @@ namespace hyprimate::backend {
             case Style::Cloth:
             case Style::Bubble:
             case Style::Construction:
-                return Backend::Package;
             case Style::Smoke:
-                if (which == Case::Open) return to_backend(config.smoke.open.backend);
-                if (which == Case::Close) return to_backend(config.smoke.close.backend);
-                return to_backend(config.smoke.movement.backend);
+                return Backend::Package;
             case Style::Swarm:
             case Style::Shader:
                 // Swarm is package-backed already; Shader is the package

@@ -9,8 +9,6 @@
 namespace hyprimate::config {
 
 struct SConfigValues {
-    SP<Config::Values::CStringValue> m_globalSmokeBackend;
-    CConfigValue<Config::STRING> m_globalSmokeBackendSet;
     SP<Config::Values::CFloatValue> m_globalConstructionDuration;
     CConfigValue<Config::FLOAT> m_globalConstructionDurationSet;
     SP<Config::Values::CFloatValue> m_globalBurnDuration;
@@ -217,12 +215,6 @@ struct SConfigValues {
     SP<Config::Values::CStringValue> m_resizeEffect;
     SP<Config::Values::CStringValue> m_resizeEffectParameters;
     SP<Config::Values::CFloatValue> m_resizeEffectDuration;
-    SP<Config::Values::CStringValue> m_smokeOpenBackend;
-    CConfigValue<Config::STRING> m_smokeOpenBackendSet;
-    SP<Config::Values::CStringValue> m_smokeCloseBackend;
-    CConfigValue<Config::STRING> m_smokeCloseBackendSet;
-    SP<Config::Values::CStringValue> m_smokeMovementBackend;
-    CConfigValue<Config::STRING> m_smokeMovementBackendSet;
     SP<Config::Values::CFloatValue> m_openConstructionDuration;
     CConfigValue<Config::FLOAT> m_openConstructionDurationSet;
     SP<Config::Values::CFloatValue> m_closeConstructionDuration;
@@ -542,13 +534,6 @@ struct SConfigValues {
 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity): Schema-generated registration keeps each value and validator together.
 inline void registerConfigValues(HANDLE handle, SConfigValues& values) {
-    values.m_globalSmokeBackend = makeShared<Config::Values::CStringValue>("plugin:hyprimate:window:options:smoke:backend", "Shared smoke backend setting.", "native",
-        Config::Values::SStringValueOptions{.validator = [](const Config::STRING& value) -> std::expected<void, std::string> {
-            if (value == "native" || value == "package") {
-                return {};
-            }
-            return std::unexpected(std::string("plugin:hyprimate:window:options:smoke:backend must be one of: native, package"));
-        },});
     values.m_globalConstructionDuration = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:options:construction:duration", "Shared construction duration setting.", 620.0F,
         Config::Values::SFloatValueOptions{.min = 0.0F});
     values.m_globalBurnDuration = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:options:burn:duration", "Shared burn duration setting.", 1000.0F,
@@ -924,7 +909,7 @@ inline void registerConfigValues(HANDLE handle, SConfigValues& values) {
     values.m_wallpaperSourceNamespace = makeShared<Config::Values::CStringValue>("plugin:hyprimate:wallpaper:source_namespace", "Selects the exact background layer namespace that a wallpaper shader may use as its source. An empty string allows only the unobscured stock wallpaper.", "");
     values.m_enabled = makeShared<Config::Values::CBoolValue>("plugin:hyprimate:window:enabled", "Turns window movement, opening and closing effects on or off.", true);
     values.m_duringWorkspaceSwitch = makeShared<Config::Values::CBoolValue>("plugin:hyprimate:window:during_workspace_switch", "Shows window effects during workspace switches. When off, windows use Hyprland's normal appearance where available until the switch ends.", false);
-    values.m_style = makeShared<Config::Values::CStringValue>("plugin:hyprimate:window:style", "Chooses the window animation: `liquid` flows like water, `paper` crumples, `cloth` drapes like a curtain, `swarm` scatters into little creatures, `bubble` becomes a soap bubble, `smoke` turns to smoke, `burn` burns away like a page, and `construction` has a tiny crew build the window. Liquid, Paper, Cloth, Bubble, Burn and Construction use their bundled packages. Remove any former `backend` settings for these styles. If a package is unavailable, denied, or faults, ordinary compositor presentation remains. Bubble has no bundled effect for resizing alone.", "liquid",
+    values.m_style = makeShared<Config::Values::CStringValue>("plugin:hyprimate:window:style", "Chooses the window animation: `liquid` flows like water, `paper` crumples, `cloth` drapes like a curtain, `swarm` scatters into little creatures, `bubble` becomes a soap bubble, `smoke` turns to smoke, `burn` burns away like a page, and `construction` has a tiny crew build the window. Liquid, Paper, Cloth, Bubble, Smoke, Burn and Construction use their bundled packages. Remove any former `backend` settings for these styles. If a package is unavailable, denied, or faults, ordinary compositor presentation remains. Bubble has no bundled effect for resizing alone.", "liquid",
         Config::Values::SStringValueOptions{.validator = [](const Config::STRING& value) -> std::expected<void, std::string> {
             if (value == "liquid" || value == "paper" || value == "cloth" || value == "swarm" || value == "bubble" || value == "smoke" || value == "burn" || value == "construction") {
                 return {};
@@ -947,27 +932,6 @@ inline void registerConfigValues(HANDLE handle, SConfigValues& values) {
     values.m_resizeEffectParameters = makeShared<Config::Values::CStringValue>("plugin:hyprimate:window:resize:effect_parameters", "Changes the resize shader effect using JSON text that overrides parameters declared by its package.", "{}");
     values.m_resizeEffectDuration = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:resize:effect_duration", "Sets how long the custom resize effect settles, in milliseconds. Zero falls back to Hyprland's own resize animation.", 350.0F,
         Config::Values::SFloatValueOptions{.min = 0.0F, .max = 60000.0F});
-    values.m_smokeOpenBackend = makeShared<Config::Values::CStringValue>("plugin:hyprimate:window:open:options:smoke:backend", "Chooses whether opening uses the native smoke renderer (`native`, the default) or its bundled effect package (`package`). A missing or faulting package falls back to the native renderer for this case only.", "native",
-        Config::Values::SStringValueOptions{.validator = [](const Config::STRING& value) -> std::expected<void, std::string> {
-            if (value == "native" || value == "package") {
-                return {};
-            }
-            return std::unexpected(std::string("plugin:hyprimate:window:open:options:smoke:backend must be one of: native, package"));
-        },});
-    values.m_smokeCloseBackend = makeShared<Config::Values::CStringValue>("plugin:hyprimate:window:close:options:smoke:backend", "Chooses whether closing uses the native smoke renderer (`native`, the default) or its bundled effect package (`package`). A missing or faulting package falls back to the native renderer for this case only.", "native",
-        Config::Values::SStringValueOptions{.validator = [](const Config::STRING& value) -> std::expected<void, std::string> {
-            if (value == "native" || value == "package") {
-                return {};
-            }
-            return std::unexpected(std::string("plugin:hyprimate:window:close:options:smoke:backend must be one of: native, package"));
-        },});
-    values.m_smokeMovementBackend = makeShared<Config::Values::CStringValue>("plugin:hyprimate:window:movement:options:smoke:backend", "Chooses whether movement uses the native smoke renderer (`native`, the default) or its bundled effect package (`package`). A missing or faulting package falls back to the native renderer for this case only.", "native",
-        Config::Values::SStringValueOptions{.validator = [](const Config::STRING& value) -> std::expected<void, std::string> {
-            if (value == "native" || value == "package") {
-                return {};
-            }
-            return std::unexpected(std::string("plugin:hyprimate:window:movement:options:smoke:backend must be one of: native, package"));
-        },});
     values.m_openConstructionDuration = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:open:options:construction:duration", "Sets how long the crew takes to build the opening window, in milliseconds.", 620.0F,
         Config::Values::SFloatValueOptions{.min = 0.0F});
     values.m_closeConstructionDuration = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:close:options:construction:duration", "Sets how long the crew takes to clear the closing window and let it collapse, in milliseconds.", 850.0F,
@@ -1459,8 +1423,7 @@ inline void registerConfigValues(HANDLE handle, SConfigValues& values) {
         Config::Values::SFloatValueOptions{.min = 0.0F, .max = 1.0F});
     values.m_closeSwarmVariation = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:close:options:swarm:variation", "Changes how much creatures differ in speed, grip and curved paths. Zero makes them travel straight and alike.", 0.5F,
         Config::Values::SFloatValueOptions{.min = 0.0F, .max = 1.0F});
-    if (!HyprlandAPI::addConfigValueV2(handle, values.m_globalSmokeBackend)
-     || !HyprlandAPI::addConfigValueV2(handle, values.m_globalConstructionDuration)
+    if (!HyprlandAPI::addConfigValueV2(handle, values.m_globalConstructionDuration)
      || !HyprlandAPI::addConfigValueV2(handle, values.m_globalBurnDuration)
      || !HyprlandAPI::addConfigValueV2(handle, values.m_globalLiquidStrength)
      || !HyprlandAPI::addConfigValueV2(handle, values.m_globalLiquidViscosity)
@@ -1614,9 +1577,6 @@ inline void registerConfigValues(HANDLE handle, SConfigValues& values) {
      || !HyprlandAPI::addConfigValueV2(handle, values.m_resizeEffect)
      || !HyprlandAPI::addConfigValueV2(handle, values.m_resizeEffectParameters)
      || !HyprlandAPI::addConfigValueV2(handle, values.m_resizeEffectDuration)
-     || !HyprlandAPI::addConfigValueV2(handle, values.m_smokeOpenBackend)
-     || !HyprlandAPI::addConfigValueV2(handle, values.m_smokeCloseBackend)
-     || !HyprlandAPI::addConfigValueV2(handle, values.m_smokeMovementBackend)
      || !HyprlandAPI::addConfigValueV2(handle, values.m_openConstructionDuration)
      || !HyprlandAPI::addConfigValueV2(handle, values.m_closeConstructionDuration)
      || !HyprlandAPI::addConfigValueV2(handle, values.m_constructionWorkerSize)
@@ -1808,7 +1768,6 @@ inline void registerConfigValues(HANDLE handle, SConfigValues& values) {
      || !HyprlandAPI::addConfigValueV2(handle, values.m_closeSwarmVariation)) {
         throw std::runtime_error("[hyprimate] failed to register configuration values");
     }
-    values.m_globalSmokeBackendSet.bind("plugin:hyprimate:window:options:smoke:backend");
     values.m_globalConstructionDurationSet.bind("plugin:hyprimate:window:options:construction:duration");
     values.m_globalBurnDurationSet.bind("plugin:hyprimate:window:options:burn:duration");
     values.m_globalLiquidStrengthSet.bind("plugin:hyprimate:window:options:liquid:strength");
@@ -1861,9 +1820,6 @@ inline void registerConfigValues(HANDLE handle, SConfigValues& values) {
     values.m_globalLiquidSideSet.bind("plugin:hyprimate:window:options:liquid:side");
     values.m_globalLiquidSplashSet.bind("plugin:hyprimate:window:options:liquid:splash");
     values.m_globalClothSideSet.bind("plugin:hyprimate:window:options:cloth:side");
-    values.m_smokeOpenBackendSet.bind("plugin:hyprimate:window:open:options:smoke:backend");
-    values.m_smokeCloseBackendSet.bind("plugin:hyprimate:window:close:options:smoke:backend");
-    values.m_smokeMovementBackendSet.bind("plugin:hyprimate:window:movement:options:smoke:backend");
     values.m_openConstructionDurationSet.bind("plugin:hyprimate:window:open:options:construction:duration");
     values.m_closeConstructionDurationSet.bind("plugin:hyprimate:window:close:options:construction:duration");
     values.m_openBurnDurationSet.bind("plugin:hyprimate:window:open:options:burn:duration");

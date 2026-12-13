@@ -44,16 +44,6 @@ inline int clamp_int(long long value, long long low, long long high) noexcept {
     return static_cast<int>(std::clamp(value, low, high));
 }
 
-inline Backend parse_backend(const std::string& text) noexcept {
-    if (text == "native") {
-        return Backend::Native;
-    }
-    if (text == "package") {
-        return Backend::Package;
-    }
-    return Backend::Native;
-}
-
 inline Shape parse_shape(const std::string& text) noexcept {
     if (text == "pillow") {
         return Shape::Pillow;
@@ -449,7 +439,6 @@ inline Variant parse_variant(const std::string& text) noexcept {
 template <class Values>
 inline SConfig resolveConfig(const Values& values) {
     SConfig config;
-    config.smoke.shared.backend = detail::parse_backend(detail::read_value(values.m_globalSmokeBackend));
     config.construction.shared.duration = detail::clamp_float(detail::read_value(values.m_globalConstructionDuration), 0.0F);
     config.burn.shared.duration = detail::clamp_float(detail::read_value(values.m_globalBurnDuration), 0.0F);
     config.liquid.shared.strength = detail::clamp_float(detail::read_value(values.m_globalLiquidStrength), 0.0F, 1.5F);
@@ -604,9 +593,6 @@ inline SConfig resolveConfig(const Values& values) {
     config.resize.shared.effect = detail::read_value(values.m_resizeEffect);
     config.resize.shared.effectParameters = detail::read_value(values.m_resizeEffectParameters);
     config.resize.shared.effectDuration = detail::clamp_float(detail::read_value(values.m_resizeEffectDuration), 0.0F, 60000.0F);
-    config.smoke.open.backend = detail::parse_backend((detail::was_set(values.m_smokeOpenBackendSet) || !detail::was_set(values.m_globalSmokeBackendSet) ? detail::read_value(values.m_smokeOpenBackend) : detail::read_value(values.m_globalSmokeBackend)));
-    config.smoke.close.backend = detail::parse_backend((detail::was_set(values.m_smokeCloseBackendSet) || !detail::was_set(values.m_globalSmokeBackendSet) ? detail::read_value(values.m_smokeCloseBackend) : detail::read_value(values.m_globalSmokeBackend)));
-    config.smoke.movement.backend = detail::parse_backend((detail::was_set(values.m_smokeMovementBackendSet) || !detail::was_set(values.m_globalSmokeBackendSet) ? detail::read_value(values.m_smokeMovementBackend) : detail::read_value(values.m_globalSmokeBackend)));
     config.construction.open.duration = detail::clamp_float((detail::was_set(values.m_openConstructionDurationSet) || !detail::was_set(values.m_globalConstructionDurationSet) ? detail::read_value(values.m_openConstructionDuration) : detail::read_value(values.m_globalConstructionDuration)), 0.0F);
     config.construction.close.duration = detail::clamp_float((detail::was_set(values.m_closeConstructionDurationSet) || !detail::was_set(values.m_globalConstructionDurationSet) ? detail::read_value(values.m_closeConstructionDuration) : detail::read_value(values.m_globalConstructionDuration)), 0.0F);
     config.construction.shared.workerSize = detail::clamp_float(detail::read_value(values.m_constructionWorkerSize), 0.0F, 2.0F);

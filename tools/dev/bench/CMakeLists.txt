@@ -1,6 +1,7 @@
 # Benchmark executable: links the production core library unchanged. Warnings are kept on; the
 # operator new counting replacement lives only in this executable.
-add_executable(hyprimate-bench BenchMain.cpp BenchGeometry.cpp BenchBubble.cpp BenchSmoke.cpp BenchSheets.cpp BenchConstruction.cpp)
+add_executable(hyprimate-bench BenchMain.cpp BenchGeometry.cpp BenchBubble.cpp BenchSmoke.cpp BenchSheets.cpp BenchConstruction.cpp
+    ${HYPRIMATE_SOURCE_DIR}/src/window/smoke/Smoke.cpp ${HYPRIMATE_SOURCE_DIR}/src/window/smoke/SmokeTransit.cpp)
 target_link_libraries(hyprimate-bench PRIVATE hyprimate-core)
 target_compile_options(hyprimate-bench PRIVATE -Wall -Wextra)
 

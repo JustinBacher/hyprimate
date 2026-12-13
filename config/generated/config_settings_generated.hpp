@@ -13,7 +13,6 @@ template <class E> struct Flags {
     constexpr bool operator==(const Flags &) const = default;
 };
 
-enum class Backend : std::uint8_t { Native, Package };
 enum class Shape : std::uint8_t { Pillow, Ellipse, Circle };
 enum class DefaultAnimationEdge : std::uint8_t { Bottom, Top, Left, Right };
 enum class EdgeBounds : std::uint8_t { Screen, WorkArea };
@@ -40,51 +39,6 @@ enum class ClosingStyle : std::uint8_t { Consume, Curl };
 enum class DebrisDirection : std::uint8_t { Natural, Fall, Rise, Wind };
 enum class PaperMoveStyle : std::uint8_t { Flutter, Glide };
 enum class Variant : std::uint8_t { Native, CrewCarry, Crane, PieceByPiece };
-
-struct SSmokeShared {
-    Backend backend{};
-    double strength{};
-    double turbulence{};
-    double trail{};
-    double duration{};
-    Direction direction{};
-    std::uint32_t color{};
-    double density{};
-    double variation{};
-    bool operator==(const SSmokeShared &) const = default;
-};
-
-struct SSmokeTransition {
-    Backend backend{};
-    double duration{};
-    double turbulence{};
-    Direction direction{};
-    bool operator==(const SSmokeTransition &) const = default;
-};
-
-struct SSmokeMovement {
-    Backend backend{};
-    double strength{};
-    double turbulence{};
-    double trail{};
-    double dragFollow{};
-    double trailLength{};
-    double trailLifetime{};
-    double trailThickness{};
-    double reform{};
-    double settleSpeed{};
-    double mass{};
-    double roundness{};
-    bool operator==(const SSmokeMovement &) const = default;
-};
-
-struct SSmokeSettings {
-    SSmokeShared shared{};
-    SSmokeTransition open{};
-    SSmokeTransition close{};
-    SSmokeMovement movement{};
-    bool operator==(const SSmokeSettings &) const = default;
-};
 
 struct SConstructionShared {
     double duration{};
@@ -279,6 +233,48 @@ struct SBubbleSettings {
     SBubbleTransition open{};
     SBubbleTransition close{};
     bool operator==(const SBubbleSettings &) const = default;
+};
+
+struct SSmokeShared {
+    double strength{};
+    double turbulence{};
+    double trail{};
+    double duration{};
+    Direction direction{};
+    std::uint32_t color{};
+    double density{};
+    double variation{};
+    bool operator==(const SSmokeShared &) const = default;
+};
+
+struct SSmokeMovement {
+    double strength{};
+    double turbulence{};
+    double trail{};
+    double dragFollow{};
+    double trailLength{};
+    double trailLifetime{};
+    double trailThickness{};
+    double reform{};
+    double settleSpeed{};
+    double mass{};
+    double roundness{};
+    bool operator==(const SSmokeMovement &) const = default;
+};
+
+struct SSmokeTransition {
+    double duration{};
+    double turbulence{};
+    Direction direction{};
+    bool operator==(const SSmokeTransition &) const = default;
+};
+
+struct SSmokeSettings {
+    SSmokeShared shared{};
+    SSmokeMovement movement{};
+    SSmokeTransition open{};
+    SSmokeTransition close{};
+    bool operator==(const SSmokeSettings &) const = default;
 };
 
 struct SPaperShared {
@@ -596,12 +592,12 @@ struct SMovement {
 };
 
 struct SConfig {
-    SSmokeSettings smoke{};
     SConstructionSettings construction{};
     SBurnSettings burn{};
     SLiquidSettings liquid{};
     SClothSettings cloth{};
     SBubbleSettings bubble{};
+    SSmokeSettings smoke{};
     SPaperSettings paper{};
     SSwarmSettings swarm{};
     SWorkspaceSettings workspace{};

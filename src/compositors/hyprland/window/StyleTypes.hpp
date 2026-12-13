@@ -2,7 +2,6 @@
 
 #include "HyprWindowAnimations.hpp"
 #include "compositors/hyprland/window/shader/ShaderStyle.hpp"
-#include "compositors/hyprland/window/smoke/SmokeStyle.hpp"
 #include "compositors/hyprland/window/swarm/SwarmStyle.hpp"
 
 namespace hyprimate::window {

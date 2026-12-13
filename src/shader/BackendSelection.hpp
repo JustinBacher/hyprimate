@@ -107,11 +107,10 @@ namespace hyprimate::backend {
                 // Close handoff keeps working.
                 return "bundled:wasm-construction/effect-unified";
             case Style::Smoke:
+                return "bundled:wasm-smoke";
             case Style::Swarm:
             case Style::Shader:
-                // Smoke has no bundled package yet. Swarm is package-backed
-                // already (its trusted package is not an opt-in backend), and
-                // Shader is the package route itself, not a native effect.
+                // Swarm is package-backed already and Shader is the package route itself.
                 return std::nullopt;
         }
         return std::nullopt;
@@ -126,7 +125,8 @@ namespace hyprimate::backend {
     [[nodiscard]] constexpr bool allows_native_fallback(config::Style style) noexcept {
         return style != config::Style::Liquid && style != config::Style::Construction &&
             style != config::Style::Paper && style != config::Style::Burn &&
-            style != config::Style::Cloth && style != config::Style::Bubble;
+            style != config::Style::Cloth && style != config::Style::Bubble &&
+            style != config::Style::Smoke;
     }
 
     // Bundled workspace package for a style whose backend is "package".

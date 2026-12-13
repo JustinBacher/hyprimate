@@ -4,7 +4,6 @@
 
 class CHyprWindowPort;
 struct SSwarmModule;
-struct SSmokeModule;
 struct SShaderModule;
 
 namespace hyprimate::animation {
@@ -14,7 +13,6 @@ namespace hyprimate::animation {
 
 using ProductionStyles = hyprimate::animation::StyleList<
     SSwarmModule,
-    SSmokeModule,
     SShaderModule>;
 using HyprWindowAnimations =
     hyprimate::animation::CWindowAnimations<CHyprWindowPort, ProductionStyles>;

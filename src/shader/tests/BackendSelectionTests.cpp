@@ -36,12 +36,10 @@ namespace {
         check(parse_backend("Package") == Backend::Native, "case-sensitive");
         check(backend_name(Backend::Package) == "package", "name round trip");
 
-        // This deliberately tests the unpopulated struct, not the defaults
-        // applied by the generated configuration reader.
         const config::SConfig config{};
         for (const auto which : {Case::Open, Case::Close, Case::Move, Case::Resize})
-            check(window_backend(config, config::Style::Smoke, which) == Backend::Native,
-                "unpopulated Smoke switch selects native");
+            check(window_backend(config, config::Style::Smoke, which) == Backend::Package,
+                "Smoke selects its package for every event");
         check(resolve_backend(Backend::Native, std::nullopt) == Backend::Native, "default shared");
         const auto decision = decide(Backend::Native, true, false);
         check(decision.effective == Backend::Native && !decision.fell_back, "native stays native");
@@ -51,9 +49,6 @@ namespace {
         // Requested package, but unavailable: native serves the case.
         const auto decision = decide(Backend::Package, false, false);
         check(decision.effective == Backend::Native && decision.fell_back, "missing falls back");
-        // Smoke has no built-in package selector, in any case.
-        for (const auto which : {Case::Open, Case::Close, Case::Move, Case::Resize})
-            check(!bundled_package_selector(config::Style::Smoke, which), "smoke has no bundled route");
         // A bundled selector naming a package that is not installed fails
         // resolution, which is exactly the missing-package signal.
         const auto examples = std::filesystem::path{HYPRIMATE_SHADER_EXAMPLES};
@@ -102,6 +97,9 @@ namespace {
         for (const auto which : {Case::Open, Case::Close, Case::Move, Case::Resize})
             check(bundled_package_selector(config::Style::Liquid, which) == std::optional{"bundled:wasm-liquid"},
                 "liquid uses a unified bundle");
+        for (const auto which : {Case::Open, Case::Close, Case::Move, Case::Resize})
+            check(bundled_package_selector(config::Style::Smoke, which) == std::optional{"bundled:wasm-smoke"},
+                "smoke uses a unified bundle");
         for (const auto which : {Case::Open, Case::Move, Case::Close})
             check(bundled_package_selector(config::Style::Bubble, which) == std::optional{"bundled:wasm-bubble"},
                 "bubble uses one package through Open, Move and Close");
@@ -146,8 +144,8 @@ namespace {
         check(!allows_native_fallback(config::Style::Burn), "burn has no native fallback");
         check(!allows_native_fallback(config::Style::Cloth), "cloth has no native fallback");
         check(!allows_native_fallback(config::Style::Bubble), "bubble has no native fallback");
-        for (const auto style : {config::Style::Smoke, config::Style::Shader})
-            check(allows_native_fallback(style), "other styles keep native fallback");
+        check(!allows_native_fallback(config::Style::Smoke), "smoke has no native fallback");
+        check(allows_native_fallback(config::Style::Shader), "shader keeps native fallback");
 
         config::SConfig config{};
         for (const auto which : {Case::Open, Case::Close, Case::Move, Case::Resize}) {
@@ -410,7 +408,7 @@ namespace {
                     "Smoke transition uses event-specific turbulence");
             }
         }
-        for (const auto [direction, code] : {std::pair{config::Direction::Inside, 0},
+        for (const auto &[direction, code] : {std::pair{config::Direction::Inside, 0},
                  std::pair{config::Direction::Top, 1}, std::pair{config::Direction::Bottom, 2},
                  std::pair{config::Direction::Left, 3}, std::pair{config::Direction::Right, 4}}) {
             config.smoke.open.direction = direction;
