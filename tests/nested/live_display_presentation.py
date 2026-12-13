@@ -111,6 +111,7 @@ def window_case(style, workspace, repeats):
     configure('workspace={enabled=false},window={enabled=true,style="' + style + '",'
               'open={enabled=true},close={enabled=true},movement={enabled=true}}')
     dispatch(f'hl.dsp.focus({{workspace="{workspace}"}})')
+    time.sleep(1.5)  # let the workspace switch finish; events during it are a separate case
     rows = []
     for index in range(repeats):
         title = f'hyprimate-live-{style}-{index}'

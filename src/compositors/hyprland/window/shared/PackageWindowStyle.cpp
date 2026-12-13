@@ -996,12 +996,19 @@ hyprimate::animation::Frame SPackageWindowBackend::advance(State &state, const S
             return {.interrupted = true};
         }
         // A worker Open is leased at its first geometry. When a tiling layout
-        // then resizes the window, restart the Open at the new geometry
-        // instead of faulting to native presentation (bounded per window).
-        if (state.event == shader::Event::Open && state.renderer->uses_window_worker() &&
-            state.observation.tick && (!same_wire_box(state.observation.capture, step.capture) ||
+        // resizes the window before the Open finishes, restart it at the new
+        // geometry instead of faulting to native presentation (bounded per
+        // window). Later geometry changes belong to Move/Resize, not Open.
+        const bool OPEN_GEOMETRY_CHANGED = state.event == shader::Event::Open &&
+            state.renderer->uses_window_worker() && state.observation.tick &&
+            (!same_wire_box(state.observation.capture, step.capture) ||
                 !same_wire_box(state.observation.rest_capture, step.rest_capture) ||
-                !same_wire_box(state.observation.goal_body, step.goal_body))) {
+                !same_wire_box(state.observation.goal_body, step.goal_body));
+        // A finished Open retained for later events ends normally when the
+        // window is reshaped, instead of faulting its lease.
+        if (OPEN_GEOMETRY_CHANGED && !(state.duration > 0 && state.window_elapsed < state.duration))
+            return {};
+        if (OPEN_GEOMETRY_CHANGED) {
             if (state.open_restarts >= MAX_OPEN_RESTARTS) return {.interrupted = true};
             const auto restarts = state.open_restarts + 1;
             const Place place{.body = step.body, .capture = step.capture, .goal_body = step.goal_body,

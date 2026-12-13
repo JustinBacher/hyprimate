@@ -180,11 +180,14 @@ namespace hyprimate::shader {
             }
             return has_owner;
         }
+        // Why the last worker key check failed, for the fault message.
+        thread_local const char *worker_key_problem = nullptr;
         bool worker_key_ok(const HyprimateWindowObservationV1 &input,
             const HyprimateWindowObservationV1 &original,
             bool normalized,
             bool resizable,
             bool open_at_goal = false) {
+            worker_key_problem = "open or close key";
             if (input.event == original.event &&
                 (input.event == HYPRIMATE_OPEN || input.event == HYPRIMATE_CLOSE) &&
                 (input.edge != original.edge ||
@@ -215,48 +218,54 @@ namespace hyprimate::shader {
                        (!open_at_goal || (same_box(input.body, original.goal_body) &&
                                              same_box(input.capture, input.rest_capture)));
             }
+            const auto reject = [](const char *reason) {
+                worker_key_problem = reason;
+                return false;
+            };
+            constexpr auto INACTIVE = HYPRIMATE_WINDOW_RETAINED_EVENT_ENTRY | HYPRIMATE_WINDOW_DYING |
+                HYPRIMATE_WINDOW_WORKSPACE_BYPASS | HYPRIMATE_WINDOW_WORKSPACE_MOVING;
             if (input.event == HYPRIMATE_RESIZE && (normalized || resizable)) {
-                if (input.sample_s < 0 || !(input.flags & HYPRIMATE_WINDOW_MOVEMENT_ENABLED) ||
-                    (input.flags & (HYPRIMATE_WINDOW_RETAINED_EVENT_ENTRY | HYPRIMATE_WINDOW_DYING |
-                                       HYPRIMATE_WINDOW_WORKSPACE_BYPASS |
-                                       HYPRIMATE_WINDOW_WORKSPACE_MOVING)) ||
-                    (input.motion_flags & HYPRIMATE_WINDOW_WORKSPACE_SHIFTED) ||
-                    input.acquisition_seed != original.acquisition_seed ||
-                    input.event_seed != original.event_seed || (normalized && !resizable && input.scale != 1) ||
-                    input.scale != original.scale || !same_box(input.screen, original.screen) ||
-                    !same_box(input.work_area, original.work_area))
-                    return false;
-                if (input.motion_flags & HYPRIMATE_WINDOW_MOTION_SAMPLE)
-                    return box(input.motion_from_body, true) &&
-                           box(input.motion_from_capture, true) && box(input.motion_body, true) &&
-                           box(input.motion_capture, true);
+                if (input.sample_s < 0) return reject("negative sample time");
+                if (!(input.flags & HYPRIMATE_WINDOW_MOVEMENT_ENABLED)) return reject("movement disabled");
+                if (input.flags & INACTIVE) return reject("retained, dying, bypassed or workspace moving");
+                if (input.motion_flags & HYPRIMATE_WINDOW_WORKSPACE_SHIFTED) return reject("workspace shifted");
+                if (input.acquisition_seed != original.acquisition_seed ||
+                    input.event_seed != original.event_seed) return reject("seed changed");
+                if ((normalized && !resizable && input.scale != 1) || input.scale != original.scale)
+                    return reject("scale changed");
+                if (!same_box(input.screen, original.screen)) return reject("screen changed");
+                if (!same_box(input.work_area, original.work_area)) return reject("work area changed");
+                if ((input.motion_flags & HYPRIMATE_WINDOW_MOTION_SAMPLE) &&
+                    !(box(input.motion_from_body, true) && box(input.motion_from_capture, true) &&
+                        box(input.motion_body, true) && box(input.motion_capture, true)))
+                    return reject("invalid motion sample");
                 return true;
             }
-            if (input.event != HYPRIMATE_MOVE || input.sample_s < 0 ||
-                !(input.flags & HYPRIMATE_WINDOW_MOVEMENT_ENABLED) ||
-                (input.flags &
-                    (HYPRIMATE_WINDOW_RETAINED_EVENT_ENTRY | HYPRIMATE_WINDOW_DYING |
-                        HYPRIMATE_WINDOW_WORKSPACE_BYPASS | HYPRIMATE_WINDOW_WORKSPACE_MOVING |
-                        HYPRIMATE_WINDOW_RESIZE_HELD)) ||
-                (input.motion_flags &
-                    (HYPRIMATE_WINDOW_RESIZED | HYPRIMATE_WINDOW_WORKSPACE_SHIFTED)) ||
-                input.acquisition_seed != original.acquisition_seed ||
-                input.event_seed != original.event_seed || (normalized && !resizable && input.scale != 1) ||
-                input.scale != original.scale || !same_extent(input.body, original.body) ||
-                !same_extent(input.capture, original.capture) ||
+            if (input.event != HYPRIMATE_MOVE) return reject("unsupported event");
+            if (input.sample_s < 0) return reject("negative sample time");
+            if (!(input.flags & HYPRIMATE_WINDOW_MOVEMENT_ENABLED)) return reject("movement disabled");
+            if (input.flags & (INACTIVE | HYPRIMATE_WINDOW_RESIZE_HELD))
+                return reject("retained, dying, bypassed, workspace moving or resize held");
+            if (input.motion_flags & HYPRIMATE_WINDOW_RESIZED) return reject("resized during Move");
+            if (input.motion_flags & HYPRIMATE_WINDOW_WORKSPACE_SHIFTED) return reject("workspace shifted");
+            if (input.acquisition_seed != original.acquisition_seed ||
+                input.event_seed != original.event_seed) return reject("seed changed");
+            if ((normalized && !resizable && input.scale != 1) || input.scale != original.scale)
+                return reject("scale changed");
+            if (!same_extent(input.body, original.body) || !same_extent(input.capture, original.capture) ||
                 !same_extent(input.goal_body, original.goal_body) ||
-                !same_extent(input.rest_capture, original.rest_capture) ||
-                !same_box(input.screen, original.screen) ||
-                !same_box(input.work_area, original.work_area))
-                return false;
-            if (input.motion_flags & HYPRIMATE_WINDOW_MOTION_SAMPLE) {
-                return box(input.motion_from_body, true) && box(input.motion_from_capture, true) &&
-                       box(input.motion_body, true) && box(input.motion_capture, true) &&
-                       same_extent(input.motion_from_body, original.body) &&
-                       same_extent(input.motion_body, original.body) &&
-                       same_extent(input.motion_from_capture, original.capture) &&
-                       same_extent(input.motion_capture, original.capture);
-            }
+                !same_extent(input.rest_capture, original.rest_capture))
+                return reject("window size changed during Move");
+            if (!same_box(input.screen, original.screen)) return reject("screen changed");
+            if (!same_box(input.work_area, original.work_area)) return reject("work area changed");
+            if ((input.motion_flags & HYPRIMATE_WINDOW_MOTION_SAMPLE) &&
+                !(box(input.motion_from_body, true) && box(input.motion_from_capture, true) &&
+                    box(input.motion_body, true) && box(input.motion_capture, true) &&
+                    same_extent(input.motion_from_body, original.body) &&
+                    same_extent(input.motion_body, original.body) &&
+                    same_extent(input.motion_from_capture, original.capture) &&
+                    same_extent(input.motion_capture, original.capture)))
+                return reject("motion sample size changed");
             return true;
         }
     }  // namespace
@@ -602,7 +611,7 @@ namespace hyprimate::shader {
                 : w.have_bank && w.bank != values && !transition ? "parameter bank changed"
                 : !worker_key_ok(input, baseline, profile.normalized_worker(),
                       profile.worker_version == 3, open && w.worker->lease)
-                    ? "worker key mismatch"
+                    ? (worker_key_problem ? worker_key_problem : "worker key mismatch")
                 : open && w.worker->lease && !same_box(input.capture, baseline.capture)
                     ? "leased capture changed"
                 : w.worker->completed ? "worker already completed"
