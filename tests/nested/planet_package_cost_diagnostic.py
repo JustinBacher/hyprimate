@@ -2,7 +2,10 @@
 """Bounded private-output Planet cost diagnostic; not a retirement benchmark."""
 import argparse
 import json
+import math
 from pathlib import Path
+import re
+import statistics
 import subprocess
 import sys
 import time
@@ -82,7 +85,7 @@ def selected_frames(report, row):
     return [frames[i * (len(frames) - 1) // 3] for i in range(4)]
 
 
-def trial(session, route):
+def trial(session, route, *, raster_pass_only=False):
     configure(session, 'window={enabled=false,movement={enabled=false}},workspace={enabled=false}')
     session.hc('eval', 'hl.animation({leaf="windowsIn",enabled=false}); '
                'hl.animation({leaf="windowsMove",enabled=false}); '
@@ -133,6 +136,8 @@ def trial(session, route):
     evidence.save(session.out / 'configuration.json', result)
     expected_style = 'shader' if route == 'package' else 'planet_hop'
     for name, destination in (('outward', 2), ('return', 1)):
+        if raster_pass_only:
+            log_start = (session.out / 'hyprland.log').stat().st_size
         previous = session.hc('rollinglog').splitlines()
         session.hc('hyprimate:profile', 'start')
         switch(session, destination)
@@ -154,7 +159,111 @@ def trial(session, route):
                                'gpu_dropped_samples': report.get('gpu_dropped_samples'),
                                'selected_output_frames': selected_frames(report, rows[0]),
                                'raw_profile': f'profile-{name}.json'})
+        if raster_pass_only:
+            result['legs'][-1].update(raster_stderr_start=log_start,
+                                      raster_stderr_end=(session.out / 'hyprland.log').stat().st_size)
     return result
+
+
+RASTER_LABELS = ('night_sky', 'inventory', 'opaque_worlds', 'foreground_layers', 'present')
+RASTER_RECORD = re.compile(
+    rb'shader-raster-pass name=([^\s]+) wall_ms=([0-9.eE+-]+) cpu_ms=([0-9.eE+-]+) draws=([0-9]+)')
+
+
+def raster_pass_diagnostic(out, plugin, private_lib, manifest):
+    provenance = {
+        'pci': PCI, 'plugin': str(plugin), 'plugin_sha256': evidence.construction.digest(plugin),
+        'manifest': str(manifest),
+        'package_sha256': {str(p): evidence.construction.digest(p)
+                           for p in sorted(manifest.parent.iterdir()) if p.is_file()},
+        'private_lib': str(private_lib), 'duration_ms_per_leg': DURATION_MS,
+        'schedule': ['package-only'],
+        'child_env': {'HYPRIMATE_OUTPUT_TIMING': '1', 'HYPRIMATE_RASTER_PASS_PROFILE': '1'},
+        'stderr_log': 'package-only/hyprland.log',
+        'scope': ('Intrusive diagnostic only; no native comparison, A/A ratio, 3% claim, '
+                  'physical presentation, or retirement qualification.'),
+        'raster_scope': ('Each record is one instrumented pass invocation. glFinish before and after '
+                         'each pass perturbs execution. wall_ms includes CPU work and GPU completion; '
+                         'cpu_ms is thread CPU through submission, not GPU query time. No frame IDs '
+                         'are emitted; records cannot be grouped into frames. Output timing does not '
+                         'cover the complete style or presentation.'),
+    }
+    evidence.save(out / 'provenance.json', provenance)
+    result = smoke_gpu_session.session_run(
+        out / 'package-only', plugin,
+        lambda session: trial(session, 'package', raster_pass_only=True),
+        private_lib=private_lib,
+        child_env={'HYPRIMATE_OUTPUT_TIMING': '1', 'HYPRIMATE_RASTER_PASS_PROFILE': '1'}, pci=PCI)
+    evidence.save(out / 'package-only' / 'result.json', result)
+    # GpuHeadlessSession.start_hyprland writes the child stdout and stderr to this file.
+    # Parse after session cleanup so the retained log is complete.
+    log = (out / 'package-only' / 'hyprland.log').read_bytes()
+    records = []
+    for match in RASTER_RECORD.finditer(log):
+        wall, cpu = float(match.group(2)), float(match.group(3))
+        if not math.isfinite(wall) or not math.isfinite(cpu) or wall < 0 or cpu < 0:
+            raise RuntimeError(f'invalid raster timing at byte {match.start()}')
+        records.append({'name': match.group(1).decode('utf-8'), 'wall_ms': wall, 'cpu_ms': cpu,
+                        'draws': int(match.group(4)), 'byte_offset': match.start(),
+                        'raw': match.group(0).decode('utf-8')})
+    evidence.save(out / 'raster-pass-records.json', {'source': provenance['stderr_log'], 'rows': records})
+    # Progress receipts have no identity linking them to individual stderr pass records.
+    # Retain every observed receipt and a separate session-wide histogram.
+    instance_log = (out / 'package-only' / 'private-hyprland.log').read_text(errors='replace')
+    phase_pattern = re.compile(r'workspace scene_stack presented monitor=([^\s]+).*?\bprogress=([^\s]+)')
+    phases = []
+    for line in instance_log.splitlines():
+        match = phase_pattern.search(line)
+        if match and match.group(1) == 'smoke-headless':
+            progress = float(match.group(2))
+            if not math.isfinite(progress):
+                raise RuntimeError('non-finite workspace phase receipt')
+            phases.append({'progress': progress, 'raw': line})
+    bins = [0] * 10
+    below = above = 0
+    for phase in phases:
+        progress = phase['progress']
+        if progress < 0:
+            below += 1
+        elif progress > 1:
+            above += 1
+        else:
+            bins[min(int(progress * 10), 9)] += 1
+    evidence.save(out / 'phase-histogram.json', {
+        'source': 'package-only/private-hyprland.log', 'count': len(phases), 'bins_0_to_1': bins,
+        'below_zero': below, 'above_one': above, 'receipts': phases,
+        'scope': 'Session-wide independent presented-progress receipts; no per-pass or frame association.'})
+    summaries = {}
+    errors = []
+    if not phases:
+        errors.append('no workspace scene-stack progress receipts for phase histogram')
+    if log.count(b'shader-raster-pass name=') != len(records):
+        errors.append('one or more raster records could not be parsed; inspect the raw log')
+    for leg in result['legs']:
+        name = leg['name']
+        selected = [row for row in records
+                    if leg['raster_stderr_start'] <= row['byte_offset'] < leg['raster_stderr_end']]
+        labels = {}
+        for label in RASTER_LABELS:
+            rows = [row for row in selected if row['name'] == label]
+            if not rows:
+                errors.append(f'{name}: missing raster records for {label}')
+                continue
+            labels[label] = {'count': len(rows), 'draws_sum': sum(row['draws'] for row in rows),
+                             'median_cpu_ms': statistics.median(row['cpu_ms'] for row in rows),
+                             'median_finish_wall_ms': statistics.median(row['wall_ms'] for row in rows)}
+        if 'present' in labels and labels['present']['draws_sum'] <= 0:
+            errors.append(f'{name}: no present draws')
+        summaries[name] = labels
+    if errors:
+        evidence.save(out / 'raster-pass-limitation.json', {'status': 'limitation', 'errors': errors})
+        raise RuntimeError(('raster profiling unavailable or incomplete', errors))
+    evidence.save(out / 'summary.json', {
+        'status': 'instrumented diagnostic', 'retirement_qualified': False,
+        'records': 'raster-pass-records.json', 'phase_histogram': 'phase-histogram.json',
+        'per_leg_labels': summaries,
+        'scope': provenance['raster_scope'], 'trial': result})
+    print(f'Planet instrumented raster-pass diagnostic written to {out}; not a retirement qualification.')
 
 
 def main():
@@ -163,6 +272,8 @@ def main():
     parser.add_argument('--plugin', type=Path, required=True)
     parser.add_argument('--native-plugin', type=Path, required=True)
     parser.add_argument('--private-lib', type=Path, required=True)
+    parser.add_argument('--raster-pass-only', action='store_true',
+                        help='run one intrusive package-only raster-pass diagnostic')
     args = parser.parse_args()
     plugin = args.plugin.resolve(strict=True)
     native = args.native_plugin.resolve(strict=True)
@@ -170,6 +281,9 @@ def main():
     manifest = MANIFEST.resolve(strict=True)
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=False)
+    if args.raster_pass_only:
+        raster_pass_diagnostic(out, plugin, private_lib, manifest)
+        return
     provenance = {'pci': PCI, 'plugins': {'native': str(native), 'package': str(plugin)},
                   'plugin_sha256': {'native': evidence.construction.digest(native),
                                     'package': evidence.construction.digest(plugin)},
