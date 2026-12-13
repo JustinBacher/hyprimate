@@ -29,8 +29,8 @@ The following relaxations were explicitly accepted during qualification and appl
 - **Rotation (2026-12-12):** the user waived the timing gate for the [package-only cutover](../unified-runtime.md#rotation-package-only-cutover), with the Mesa llvmpipe cadence misses and unqualified hardware presentation explicitly recorded. Functional and capture requirements were not waived.
 - **Cube (2026-12-13):** package-only retirement completed under the user's explicit physical-evidence waiver. Physical HDR10 range, hardware presentation/missed-refresh and associated physical timing/memory remain unqualified, not passed. Synthetic EDID, offscreen HDR and hardware-headless rendering are narrower evidence. Functional behavior, source authorization, isolation and cleanup are **not waived**; see the [cutover record](../unified-runtime.md#cube-package-only-cutover).
 - **Planet Hop (2026-12-13):** package-only retirement completed under the accepted timing waiver. The strict 3% margin was not passed; the [cutover evidence and limits](../unified-runtime.md#planet-hop-package-only-cutover-2026-12-13) distinguish scoped NVIDIA memory and default-route checks from the approved 16-second normalized-phase Mesa diagnostic. Neither GPU-only/general/physical performance parity nor normal-speed software cadence is claimed. Functional, visual, capture, privacy, lifecycle, Mesa, minimum-hardware and memory requirements were not waived.
-- **Lava (2026-12-13):** the user explicitly dropped deliberate real-GPU-reset testing as a retirement blocker. Recovery from a real reset remains untested, not passed; the existing EGL context-recreation tests are narrower evidence. Non-disruptive live timing/presentation, memory, functional, capture and isolation requirements remain in force.
-- **Not waived (examples):** source authorization, isolation and cleanup remain required for every effect. Lava timing, presentation and memory have not been waived.
+- **Lava (2026-12-13):** the user explicitly dropped deliberate real-GPU-reset testing as a retirement blocker. Recovery from a real reset remains untested, not passed; the existing EGL context-recreation tests are narrower evidence. On 2026-12-13 the user also accepted the headless native/package frame-cost comparison and waived physical presentation; Lava is now package-only. Functional, capture and isolation requirements were not waived.
+- **Not waived (examples):** source authorization, isolation and cleanup remain required for every effect. Lava's memory comparison was measured, not waived.
 
 ## Retirement criteria (concrete definition)
 
@@ -96,9 +96,9 @@ wired in `src/plugin/PluginRuntime.cpp`, `src/window/shared/PackageWindowStyle.{
 Covered by `backend-selection-tests` (`src/shader/tests/BackendSelectionTests.cpp`).
 
 1. **Define the migration path:** done
-   - [x] Retired window effects and Rotation, Cube and Planet Hop use their bundled
-     packages without backend switches. `workspace.options.lava.backend` remains
-     for Lava, which is still under retirement qualification. Explicit per-event
+   - [x] Retired window effects and Rotation, Cube, Planet Hop and Lava use their
+     bundled packages without backend switches; remove
+     `workspace.options.lava.backend` from configurations. Explicit per-event
      and workspace effects remain supported. Bubble has no independent Resize
      effect and leaves ordinary presentation.
    - [x] Missing/unloadable package: the event is declined and logged once
@@ -173,7 +173,7 @@ Covered by `backend-selection-tests` (`src/shader/tests/BackendSelectionTests.cp
 
 ### Workspace animations
 - `src/workspace/WorkspaceStyleList.hpp` — workspace style registry
-- `src/workspace/rotation/`, `src/workspace/cube/`, `src/workspace/planet_hop/`, `src/workspace/lava/` — native renderers to potentially retire
+- `src/workspace/rotation/`, `src/workspace/cube/`, `src/workspace/planet_hop/`, `src/workspace/lava/` — native GL materials kept only as test oracles; no production native workspace renderer remains
 
 ### Package runtime
 - `src/shader/GlesRuntime.cpp` / `.hpp` — package runtime

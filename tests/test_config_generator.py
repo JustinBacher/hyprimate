@@ -182,9 +182,7 @@ class ConfigGeneratorTests(unittest.TestCase):
         behavior = items.pop('window_behavior')
         self.assertEqual((behavior['type'], behavior['choices'], behavior['default']),
                          ('string', ['melt_with_workspace', 'burn_up'], 'melt_with_workspace'))
-        backend = items.pop('backend')
-        self.assertEqual((backend['type'], backend['choices'], backend['default']),
-                         ('string', ['native', 'package'], 'native'))
+        self.assertNotIn('backend', items)  # Lava is package-only.
         defaults = {
             'viscosity': .72, 'cooling_rate': .80, 'crust_amount': .68, 'glow_intensity': .55,
             'detail_preservation': .75, 'trail_smear': .35, 'edge_drip': .15, 'ash_amount': .08,
