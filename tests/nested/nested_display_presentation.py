@@ -10,9 +10,11 @@ only hosts that one window; its monitors are returned to their previous
 workspaces afterwards.
 """
 import argparse
+import fcntl
 import json
 import os
 from pathlib import Path
+import signal
 import subprocess
 import tempfile
 import time
@@ -122,11 +124,44 @@ def place_window(process, live_monitor, live_workspace):
     return next(c for c in json.loads(live_hc('-j', 'clients')) if c['address'] == window['address'])
 
 
+def run_probes(args, out, session):
+    os.environ.update(session['private_env'])
+    primary, = json.loads(live.hc('-j', 'monitors'))
+    args.monitor = primary['name']
+    args.workspaces = (1, 2)
+    secondary = 'PRESENTATION-HEADLESS' if args.cross_monitor else None
+    args.cross_monitor = secondary
+    if secondary and live.hc('output', 'create', 'headless', secondary).strip() != 'ok':
+        raise RuntimeError('the private compositor could not create a headless output')
+    try:
+        if secondary:
+            x = primary['x'] + round(primary['width'] / primary['scale'])
+            live.hc('eval', f'hl.monitor({{output="{secondary}",mode="1600x900@60",'
+                     f'position="{x}x0",scale=1}})')
+            until(lambda: any(m['name'] == secondary and m['x'] == x and m['width'] == 1600
+                              for m in json.loads(live.hc('-j', 'monitors'))), 'private secondary output')
+            args.workspaces = (primary['activeWorkspace']['id'],)
+        (out / 'provenance.json').write_text(json.dumps({
+            **session, 'private_monitors': json.loads(live.hc('-j', 'monitors')),
+            'plugin': str(args.plugin.resolve()),
+            'native_plugin': str(args.native_plugin.resolve()) if args.native_plugin else None,
+        }, indent=1))
+        order = ['package'] if not args.native_plugin else ['native-a', 'package', 'native-b']
+        for phase in order:
+            live.run(args.native_plugin if phase.startswith('native') else args.plugin, phase, args, out)
+    finally:
+        if secondary and live.hc('output', 'remove', secondary).strip() != 'ok':
+            raise RuntimeError('the private compositor could not remove its headless output')
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--plugin', type=Path, required=True)
+    parser.add_argument('--plugin', type=Path)
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument('--serve', action='store_true', help='keep one private compositor open until Ctrl-C')
+    mode.add_argument('--reuse', type=Path, metavar='SESSION', help='attach to a running session.json')
     parser.add_argument('--native-plugin', type=Path)
-    parser.add_argument('--live-monitor', required=True)
+    parser.add_argument('--live-monitor', default='DP-9')
     parser.add_argument('--live-workspace', type=int, default=59)
     parser.add_argument('--private-lib', type=Path, default=Path('/usr/lib'))
     parser.add_argument('--pci', default=gpu.DEFAULT_PCI)
@@ -140,7 +175,24 @@ def main():
     args = parser.parse_args()
     if args.cross_monitor and not args.window_only:
         parser.error('--cross-monitor requires --window-only')
+    if not args.serve and args.plugin is None:
+        parser.error('--plugin is required unless serving a session')
     out = args.out.resolve()
+    if args.reuse:
+        with args.reuse.open() as receipt:
+            fcntl.flock(receipt, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            session = json.load(receipt)
+            host = next((c for c in json.loads(live_hc('-j', 'clients'))
+                         if c['address'] == session['host_address'] and c['pid'] == session['host_pid']), None)
+            monitor = next((m for m in json.loads(live_hc('-j', 'monitors'))
+                            if m['name'] == args.live_monitor), None)
+            if (session['live_monitor'] != args.live_monitor or monitor is None or host is None or
+                    host['monitor'] != monitor['id'] or host['fullscreen'] != 2 or
+                    monitor['activeWorkspace']['id'] != session['live_workspace']):
+                raise SystemExit('show the running private compositor on the selected monitor before reusing it')
+            out.mkdir(parents=True, exist_ok=False)
+            run_probes(args, out, session)
+        return
     out.mkdir(parents=True, exist_ok=False)
     gpu_info = gpu.inventory(args.private_lib.resolve(strict=True), args.pci)
     live_socket = Path(LIVE_ENV['XDG_RUNTIME_DIR']) / LIVE_ENV['WAYLAND_DISPLAY']
@@ -155,36 +207,32 @@ def main():
         process, env, signature = start_private(Path(temp), out, gpu_info, live_socket)
         try:
             host = place_window(process, args.live_monitor, args.live_workspace)
-            # Point the shared measurement code at the private instance.
-            os.environ.update(XDG_RUNTIME_DIR=env['XDG_RUNTIME_DIR'], HYPRLAND_INSTANCE_SIGNATURE=signature)
             if host['monitor'] != host_monitor['id'] or host['fullscreen'] != 2:
                 raise RuntimeError('the private compositor did not fullscreen on the selected output')
-            primary, = json.loads(live.hc('-j', 'monitors'))
-            args.monitor = primary['name']
-            args.workspaces = (1, 2)
-            if args.cross_monitor:
-                secondary = 'PRESENTATION-HEADLESS'
-                if live.hc('output', 'create', 'headless', secondary).strip() != 'ok':
-                    raise RuntimeError('the private compositor could not create a headless output')
-                x = primary['x'] + round(primary['width'] / primary['scale'])
-                live.hc('eval', f'hl.monitor({{output="{secondary}",mode="1600x900@60",'
-                         f'position="{x}x0",scale=1}})')
-                until(lambda: any(m['name'] == secondary and m['x'] == x and m['width'] == 1600
-                                  for m in json.loads(live.hc('-j', 'monitors'))), 'private secondary output')
-                args.cross_monitor = secondary
-                args.workspaces = (primary['activeWorkspace']['id'],)
-            else:
-                args.cross_monitor = None
-            monitors = json.loads(live.hc('-j', 'monitors'))
-            (out / 'provenance.json').write_text(json.dumps({
+            session = {
                 'live_monitor': args.live_monitor, 'live_workspace': args.live_workspace,
                 'host_window': {key: host[key] for key in ('at', 'size', 'fullscreen', 'monitor')},
-                'private_monitors': monitors, 'gpu': gpu_info, 'plugin': str(args.plugin.resolve()),
-                'native_plugin': str(args.native_plugin.resolve()) if args.native_plugin else None,
-            }, indent=1))
-            order = ['package'] if not args.native_plugin else ['native-a', 'package', 'native-b']
-            for phase in order:
-                live.run(args.native_plugin if phase.startswith('native') else args.plugin, phase, args, out)
+                'host_address': host['address'], 'host_pid': host['pid'], 'gpu': gpu_info,
+                'private_env': {'XDG_RUNTIME_DIR': env['XDG_RUNTIME_DIR'],
+                                'HYPRLAND_INSTANCE_SIGNATURE': signature},
+            }
+            if args.serve:
+                def stop(_signal, _frame):
+                    raise KeyboardInterrupt
+
+                signal.signal(signal.SIGTERM, stop)
+                session['launcher_pid'] = os.getpid()
+                if original_focus != args.live_monitor:
+                    live_dispatch(f'hl.dsp.focus({{monitor="{original_focus}"}})')
+                receipt = out / 'session.json'
+                receipt.write_text(json.dumps(session, indent=1))
+                print(receipt, flush=True)
+                try:
+                    process.wait()
+                except KeyboardInterrupt:
+                    pass
+            else:
+                run_probes(args, out, session)
         finally:
             os.environ.update(XDG_RUNTIME_DIR=LIVE_ENV['XDG_RUNTIME_DIR'],
                               HYPRLAND_INSTANCE_SIGNATURE=LIVE_ENV['HYPRLAND_INSTANCE_SIGNATURE'])
