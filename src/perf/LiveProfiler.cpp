@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <utility>
 #include <atomic>
 #include <bitset>
 #include <cmath>
@@ -71,6 +72,10 @@ namespace hyprimate::perf {
             std::uint64_t first_draw_monotonic_ns = 0, last_draw_monotonic_ns = 0;
             std::uint64_t late_draws = 0, late_presentations = 0;
             std::uint64_t estimated_missed_refreshes = 0;
+            // Where late intervals fall: the row's presentation index and the interval.
+            static constexpr std::size_t LATE_RECORDS = 16;
+            std::array<std::pair<std::uint64_t, double>, LATE_RECORDS> late_records{};
+            std::size_t late_record_count = 0;
             std::uint64_t rss_min = std::numeric_limits<std::uint64_t>::max(), rss_max = 0;
             std::uint64_t known_cpu_peak = 0, known_gpu_peak = 0, resource_samples = 0;
             double worker_dropped_seconds = 0;
@@ -489,6 +494,8 @@ namespace hyprimate::perf {
             row.presentation_intervals.add(interval);
             if (hz > 0 && interval > 1500.0 / hz) {
                 ++row.late_presentations;
+                if (row.late_record_count < Row::LATE_RECORDS)
+                    row.late_records[row.late_record_count++] = {row.presentations, interval};
                 row.estimated_missed_refreshes += static_cast<std::uint64_t>(
                     std::max(0.0, std::round(interval * hz / 1000.0) - 1.0));
             }
@@ -705,6 +712,11 @@ namespace hyprimate::perf {
                 << ",\"late_draw_intervals\":" << row.late_draws
                 << ",\"late_presentation_intervals\":" << row.late_presentations
                 << ",\"estimated_missed_refreshes\":" << row.estimated_missed_refreshes
+                << ",\"late_presentations\":[";
+            for (std::size_t late = 0; late < row.late_record_count; ++late)
+                out << (late ? "," : "") << "{\"presentation\":" << row.late_records[late].first
+                    << ",\"interval_ms\":" << row.late_records[late].second << '}';
+            out << ']'
                 << ",\"worker_dropped_seconds\":" << row.worker_dropped_seconds
                 << ",\"worker_overload_events\":" << row.worker_overload_events
                 << ",\"worker_stretch_timeouts\":" << row.worker_stretch_timeouts

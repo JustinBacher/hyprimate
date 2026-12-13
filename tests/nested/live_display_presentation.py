@@ -32,7 +32,8 @@ NATIVE_CASES = {
 }
 ROW_KEYS = ('domain', 'style', 'operation', 'drawn_frames', 'presentation_events',
             'untimestamped_presentation_events', 'late_presentation_intervals',
-            'estimated_missed_refreshes', 'presentation_intervals', 'presentation_callback_intervals')
+            'estimated_missed_refreshes', 'late_presentations', 'presentation_intervals',
+            'presentation_callback_intervals')
 
 
 def hc(*args):
@@ -59,12 +60,14 @@ def loaded_plugins():
     return [line.split()[1] for line in hc('plugin', 'list').splitlines() if line.startswith('Plugin ')]
 
 
-def profile(action, settle):
+def profile(action, settle, event=None):
     hc('hyprimate:profile', 'start')
     action()
     time.sleep(settle)
     report = json.loads(hc('hyprimate:profile', 'stop'))
-    return [{key: row.get(key) for key in ROW_KEYS} for row in report.get('styles', [])
+    # Live window draws are charged to a shared row, so tag each row with the
+    # single event this profile window covered.
+    return [{key: row.get(key) for key in ROW_KEYS} | {'event': event} for row in report.get('styles', [])
             if row.get('drawn_frames')]
 
 
@@ -87,6 +90,9 @@ def summarize(rows):
         'worst_max_ms': max((item['max_ms'] for item in intervals), default=None),
         'median_p50_ms': sorted(item['p50_ms'] for item in intervals)[len(intervals) // 2] if intervals else None,
         'styles': sorted({f"{row['domain']}/{row['style']}/{row['operation']}" for row in rows}),
+        'late': [{'event': row['event'], 'row': f"{row['style']}/{row['operation']}",
+                  'of_presentations': row['presentation_events'], **late}
+                 for row in rows for late in (row.get('late_presentations') or [])],
     }
 
 
@@ -108,7 +114,7 @@ def window_case(style, workspace, repeats):
     rows = []
     for index in range(repeats):
         title = f'hyprimate-live-{style}-{index}'
-        rows += profile(lambda: dispatch(f'hl.dsp.exec_cmd("alacritty --title {title}")'), 1.5)
+        rows += profile(lambda: dispatch(f'hl.dsp.exec_cmd("alacritty --title {title}")'), 1.5, 'open')
         found = clients(title)
         if len(found) != 1:
             raise RuntimeError(f'{style}: expected one test window {title}, found {len(found)}')
@@ -116,9 +122,9 @@ def window_case(style, workspace, repeats):
         dispatch(f'hl.dsp.window.float({{action="toggle",window={selector}}})')
         time.sleep(.6)
         rows += profile(lambda: hc('eval', f'assert(hl.dispatch(hl.dsp.window.move({{x=240,y=0,relative=true,'
-                                           f'window={selector}}})).ok)'), 1.2)
+                                           f'window={selector}}})).ok)'), 1.2, 'move')
         pid = found[0]['pid']
-        rows += profile(lambda: os.kill(pid, signal.SIGTERM), 1.6)
+        rows += profile(lambda: os.kill(pid, signal.SIGTERM), 1.6, 'close')
         if clients(title):
             raise RuntimeError(f'{style}: test window {title} did not close')
     return [row for row in rows if row['domain'] == 'window']
@@ -139,13 +145,15 @@ def run(plugin, phase, args, out):
                 dispatch(f'hl.dsp.exec_cmd("alacritty --title hyprimate-live-{workspace}")')
                 time.sleep(1.2)
         if phase == 'package':
-            for name, settings in WORKSPACE_CASES:
+            for name, settings in () if args.window_only else WORKSPACE_CASES:
                 rows = workspace_case(settings, args.workspaces, args.turns)
                 results[name] = {'summary': summarize(rows), 'rows': rows}
                 print(name, json.dumps(results[name]['summary']), flush=True)
             for style in WINDOW_STYLES:
                 rows = window_case(style, args.workspaces[0], args.repeats)
-                results['window-' + style] = {'summary': summarize(rows), 'rows': rows}
+                results['window-' + style] = {'summary': summarize(rows), 'rows': rows,
+                    'by_event': {event: summarize([row for row in rows if row['event'] == event])
+                                 for event in ('open', 'move', 'close')}}
                 print('window-' + style, json.dumps(results['window-' + style]['summary']), flush=True)
         else:
             for name, settings in NATIVE_CASES.items():
@@ -168,6 +176,7 @@ def main():
     parser.add_argument('--turns', type=int, default=8)
     parser.add_argument('--repeats', type=int, default=3)
     parser.add_argument('--out', type=Path, required=True)
+    parser.add_argument('--window-only', action='store_true', help='package window effects only')
     args = parser.parse_args()
     if not os.environ.get('HYPRLAND_INSTANCE_SIGNATURE'):
         raise SystemExit('no live Hyprland instance in the environment')
@@ -178,10 +187,16 @@ def main():
         'monitor': args.monitor, 'workspaces': args.workspaces}, indent=1))
     order = ['package'] if not args.native_plugin else ['native-a', 'package', 'native-b']
     view = current_view()
+    if any(workspace in args.workspaces for workspace in view['workspaces'].values()):
+        raise SystemExit('a monitor is already showing a test workspace; return it to your own workspace first')
     try:
         for phase in order:
             run(args.native_plugin if phase.startswith('native') else args.plugin, phase, args, args.out)
     finally:
+        # Remove the endpoint windows this run created, then return the user.
+        for client in json.loads(hc('-j', 'clients')):
+            if client['title'].startswith('hyprimate-live-'):
+                os.kill(client['pid'], signal.SIGTERM)
         restore_view(view)
 
 
