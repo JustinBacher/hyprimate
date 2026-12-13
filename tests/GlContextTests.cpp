@@ -181,5 +181,64 @@ int main() {
     glDeleteBuffers(1, &caller_buffer);
     eglDestroySurface(display, read);
     eglDestroyContext(display, owner);
+    // Destroy an offscreen context while a cached texture is still referenced,
+    // then replace its backend with a distinct unshared context. This is EGL
+    // context recreation, not a graphics-reset or compositor-loss witness.
+    const EGLContext old_context = eglCreateContext(display, config, EGL_NO_CONTEXT, attrs.data());
+    const EGLContext replacement = eglCreateContext(display, config, EGL_NO_CONTEXT, attrs.data());
+    if (old_context == EGL_NO_CONTEXT || replacement == EGL_NO_CONTEXT) return 1;
+    {
+        using namespace sheet_shade_test;
+        Anchors anchors;
+        Cache cache;
+        unsigned uploads = 0, stale_deletes = 0;
+        auto create = [&](std::uint8_t *pixels, int width) {
+            auto texture = makeShared<Texture>();
+            glGenTextures(1, &texture->m_texID);
+            glBindTexture(GL_TEXTURE_2D, texture->m_texID);
+            glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, width, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, pixels);
+            ++uploads;
+            return texture;
+        };
+        auto retain = [&](SP<Texture> texture) {
+            sheet_shade_test::Owner resource_owner;
+            if (!resource_owner.ensure_current()) return SP<Texture>{};
+            anchors.keep(texture, resource_owner);
+            return texture;
+        };
+        auto retire = [&](const SP<Texture> &texture, const Current &current) {
+            return anchors.disarm_replaced(texture, current, [](Texture &stale) { stale.m_texID = 0; });
+        };
+        if (!eglMakeCurrent(display, draw, draw, old_context)) return 1;
+        backend = {display, old_context};
+        auto old = cache.texture(create, retain, retire);
+        if (!old) return 1;
+        old->delete_calls = &stale_deletes;
+        const GLuint old_name = old->m_texID;
+        CHECK(old_name != 0 && uploads == 1);
+        if (!eglMakeCurrent(display, draw, draw, replacement)) return 1;
+        CHECK(eglDestroyContext(display, old_context));
+        backend = {display, replacement};
+        GLuint sentinel = 0;
+        glGenTextures(1, &sentinel);
+        glBindTexture(GL_TEXTURE_2D, sentinel);
+        const std::array<unsigned char, 4> expected{23, 67, 111, 255};
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 1, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, expected.data());
+        auto fresh = cache.texture(create, retain, retire);
+        CHECK(fresh && fresh != old && old->m_texID == 0 && uploads == 2);
+        if (fresh) {
+            CHECK((pixel(fresh->m_texID, 255) == std::array<unsigned char, 4>{115, 115, 115, 115}));
+            CHECK(cache.texture(create, retain, retire) == fresh && uploads == 2);
+        }
+        old.reset();
+        anchors.collect();
+        CHECK(stale_deletes == 0);
+        CHECK(glIsTexture(sentinel));
+        CHECK(pixel(sentinel, 0) == expected);
+        glDeleteTextures(1, &sentinel);
+        fresh.reset();
+    }
+    if (!eglMakeCurrent(display, draw, draw, caller)) return 1;
+    CHECK(eglDestroyContext(display, replacement));
     return g_failures ? 1 : 0;
 }

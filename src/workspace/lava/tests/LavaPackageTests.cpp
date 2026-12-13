@@ -15,6 +15,7 @@
 #include "Check.hpp"
 #include "GlHarness.hpp"
 #include "LavaRendererTestFixture.hpp"
+#include "gl/ContextOwnerState.hpp"
 #include "shader/GlesRuntime.hpp"
 #include "workspace/WorkspaceTransition.hpp"
 #include "workspace/lava/LavaRenderer.hpp"
@@ -610,11 +611,134 @@ namespace {
         return true;
     }
 
+    // Exercises the standalone native reference and the real package runtime. The
+    // latter relies on its compositor caller to reject a replaced owner; it does
+    // not itself promise safe rendering in a foreign context.
+    bool context_recreation(const std::array<Package, MODE_COUNT> &packages, bool native_burn) {
+        using hyprimate::gl::ContextOwnerState;
+        using hyprimate::gl::EglContextId;
+        using hyprimate::gl::detail::classify_context_owner;
+        const EGLDisplay display = eglGetCurrentDisplay();
+        const EGLContext caller = eglGetCurrentContext();
+        const EGLSurface draw = eglGetCurrentSurface(EGL_DRAW);
+        const EGLSurface read = eglGetCurrentSurface(EGL_READ);
+        EGLint config_id = 0, count = 0;
+        EGLConfig config{};
+        if (!eglQueryContext(display, caller, EGL_CONFIG_ID, &config_id)) return false;
+        const std::array filter{EGL_CONFIG_ID, config_id, EGL_NONE};
+        if (!eglChooseConfig(display, filter.data(), &config, 1, &count) || count != 1) return false;
+        const std::array attrs{EGL_CONTEXT_CLIENT_VERSION, 3, EGL_NONE};
+        EGLContext old_context = eglCreateContext(display, config, EGL_NO_CONTEXT, attrs.data());
+        const EGLContext replacement = eglCreateContext(display, config, EGL_NO_CONTEXT, attrs.data());
+        if (old_context == EGL_NO_CONTEXT || replacement == EGL_NO_CONTEXT) {
+            if (old_context != EGL_NO_CONTEXT) eglDestroyContext(display, old_context);
+            if (replacement != EGL_NO_CONTEXT) eglDestroyContext(display, replacement);
+            return false;
+        }
+        const bool exercised = [&] {
+            if (!eglMakeCurrent(display, draw, read, old_context)) return false;
+            Renderer old_renderer;
+            hyprimate::shader::Program old_program;
+            hyprimate::shader::Instance old_instance;
+            Material old_material;
+            std::string error;
+            if (!old_renderer.initialize() ||
+                !prepare_instance(packages[0], 3, old_material, old_program, old_instance, error))
+                return false;
+            {
+                WorkspacePair pair;
+                Target target;
+                if (!lava_renderer_tests::draw(old_renderer, pair.view(false, WorkspaceView::Composite),
+                        pair.view(true, WorkspaceView::Composite), target.texture, target.framebuffer,
+                        WIDTH, HEIGHT, 0.43, Direction::Forward, old_material) ||
+                    !render_package(old_instance, pair, target, 0.43, Direction::Forward, 1, error))
+                    return false;
+            }
+            const EglContextId old_owner{display, old_context};
+            if (!eglMakeCurrent(display, draw, read, replacement)) return false;
+            const EGLBoolean destroyed = eglDestroyContext(display, old_context);
+            CHECK(destroyed == EGL_TRUE);
+            if (destroyed) old_context = EGL_NO_CONTEXT;
+            const EglContextId current{display, replacement};
+            CHECK(classify_context_owner(old_owner, current, false) == ContextOwnerState::replaced);
+            CHECK(!old_owner.current());
+            WorkspacePair pair;
+            Target target;
+            const Pixels sentinel = read_output(target.framebuffer, WIDTH, HEIGHT);
+            const GLuint sentinel_program = gl_harness::build_program(
+                "#version 300 es\nvoid main(){gl_Position=vec4(0.0);}",
+                "#version 300 es\nprecision mediump float; out vec4 c; void main(){c=vec4(1.0);}");
+            GLuint sentinel_vao = 0;
+            glGenVertexArrays(1, &sentinel_vao);
+            glBindVertexArray(sentinel_vao);
+            glBindVertexArray(0);
+            CHECK(sentinel_program != 0 && sentinel_vao != 0);
+            CHECK(!old_renderer.initialize());
+            CHECK(!lava_renderer_tests::draw(old_renderer, pair.view(false, WorkspaceView::Composite),
+                pair.view(true, WorkspaceView::Composite), target.texture, target.framebuffer,
+                WIDTH, HEIGHT, 0.43, Direction::Forward, old_material));
+            CHECK(read_output(target.framebuffer, WIDTH, HEIGHT) == sentinel);
+            // SceneShader checks the owner before invoking Instance::render and
+            // abandons on loss. Do not invoke the unguarded runtime cross-context.
+            old_instance.abandon();
+            old_program.abandon();
+            old_renderer.release();
+            CHECK(glIsTexture(target.texture) == GL_TRUE);
+            CHECK(glIsFramebuffer(target.framebuffer) == GL_TRUE);
+            CHECK(glIsProgram(sentinel_program) == GL_TRUE);
+            CHECK(glIsVertexArray(sentinel_vao) == GL_TRUE);
+            CHECK(read_output(target.framebuffer, WIDTH, HEIGHT) == sentinel);
+            glDeleteVertexArrays(1, &sentinel_vao);
+            glDeleteProgram(sentinel_program);
+
+            Renderer fresh_renderer;
+            if (!fresh_renderer.initialize()) return false;
+            for (std::size_t mode = 0; mode != MODE_COUNT; ++mode) {
+                const bool burn = mode != 0;
+                hyprimate::shader::Program program;
+                hyprimate::shader::Instance instance;
+                Material material;
+                if (!prepare_instance(packages[mode], 3, material, program, instance, error)) return false;
+                material.burn_up = burn;
+                const auto view = burn ? WorkspaceView::AfterShell : WorkspaceView::Composite;
+                for (std::size_t index = 0; index != 3; ++index) {
+                    const double progress = std::array{0.0, 0.43, 1.0}[index];
+                    if (!render_package(instance, pair, target, progress, Direction::Forward, index + 1, error))
+                        return false;
+                    const Pixels candidate = read_output(target.framebuffer, WIDTH, HEIGHT);
+                    if (index != 1) {
+                        const auto &capture = pair.capture(index == 2);
+                        CHECK(endpoint_matches(candidate, burn ? capture.after_shell : capture.composite));
+                    } else {
+                        CHECK(different_pixels(candidate, pair.capture(false).composite) > 32);
+                        CHECK(different_pixels(candidate, pair.capture(true).composite) > 32);
+                    }
+                    if (!burn || native_burn) {
+                        if (!lava_renderer_tests::draw(fresh_renderer, pair.view(false, view),
+                                pair.view(true, view), target.texture, target.framebuffer, WIDTH, HEIGHT,
+                                progress, Direction::Forward, material, burn ? pair.planes() : WindowPlanes{}))
+                            return false;
+                        const PairError delta = paired_error(read_output(target.framebuffer, WIDTH, HEIGHT), candidate);
+                        CHECK(delta.alpha_errors == 0 && delta.maximum <= 2 && delta.mean <= 0.25);
+                    }
+                }
+            }
+            return true;
+        }();
+        const bool restored = eglMakeCurrent(display, draw, read, caller) == EGL_TRUE;
+        if (old_context != EGL_NO_CONTEXT) eglDestroyContext(display, old_context);
+        const bool removed = eglDestroyContext(display, replacement) == EGL_TRUE;
+        if (exercised && restored && removed && g_failures == 0)
+            std::puts("Lava offscreen unshared context recreation passed; not a compositor graphics-reset witness");
+        return exercised && restored && removed;
+    }
+
     int run(int argc, char **argv) {
         const bool package_only_es30 = argc == 4 && std::string_view(argv[3]) == "--package-only-es30";
-        if (argc != (package_only_es30 ? 4 : 3)) {
+        const bool recreate = argc == 4 && std::string_view(argv[3]) == "--context-recreate";
+        if (argc != 3 && !package_only_es30 && !recreate) {
             std::fprintf(stderr,
-                "usage: lava-package-tests MELT.json BURN-UP.json [--package-only-es30]\n");
+                "usage: lava-package-tests MELT.json BURN-UP.json [--package-only-es30|--context-recreate]\n");
             return 2;
         }
         const gl_harness::CContext context(WIDTH, HEIGHT);
@@ -632,7 +756,7 @@ namespace {
                 std::fprintf(stderr, "package-only ES3.0 lane requires exactly GLES 3.0\n");
                 return 1;
             }
-        } else if (major < 3 || (major == 3 && minor < 1)) {
+        } else if (!recreate && (major < 3 || (major == 3 && minor < 1))) {
             std::puts("native burn raw parity skipped: Renderer::draw_raw burn validates external texture levels with GLES 3.1 queries; lava-package-es30-tests covers deterministic package endpoints only");
             return 77;
         }
@@ -640,6 +764,11 @@ namespace {
         std::array<Package, MODE_COUNT> packages;
         if (!load_package(argv[1], packages[0]) || !load_package(argv[2], packages[1])) {
             return 1;
+        }
+        if (recreate) {
+            const bool native_burn = major > 3 || (major == 3 && minor >= 1);
+            if (!native_burn) std::puts("GLES 3.0: fresh native melt and both package modes; native burn requires GLES 3.1");
+            return context_recreation(packages, native_burn) && g_failures == 0 ? 0 : 1;
         }
         WorkspacePair pair;
         Target target;

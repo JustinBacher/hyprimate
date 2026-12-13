@@ -108,6 +108,7 @@ namespace {
 
         bool match(bool exact, bool room) const {
             std::size_t outliers = 0, alpha_errors = 0, seam_pixels = 0;
+            int max_delta = 0;
             std::uint64_t total = 0;
             for (std::size_t i = 0; i < reference.size(); ++i) {
                 if (candidate[i] == CANARY_PIXEL) {
@@ -121,6 +122,7 @@ namespace {
                     const int delta = std::abs(reference[i][c] - candidate[i][c]);
                     sum += delta;
                     worst = std::max(worst, delta);
+                    max_delta = std::max(max_delta, delta);
                 }
                 // The authored room overlaps independently clipped neighbor
                 // faces by a subpixel amount. Accept changed edge ownership
@@ -133,6 +135,8 @@ namespace {
                 outliers += worst > 24;
             }
             const auto mean = static_cast<double>(total) / (3 * reference.size());
+            std::printf("Cube comparison exact=%d room=%d mean=%.4f max=%d alpha=%zu seams=%zu outliers=%zu/%zu\n",
+                exact, room, mean, max_delta, alpha_errors, seam_pixels, outliers, reference.size());
             const bool within_tolerance =
                 mean <= .50 && outliers * 500 <= reference.size() && seam_pixels * 100 <= reference.size();
             if (alpha_errors == 0 && (exact ? total == 0 : within_tolerance))
@@ -207,7 +211,7 @@ namespace {
     // both renderers RGBA16F workspace views whose destination exceeds 1.0
     // (impossible in an SDR capture) and require the values to survive
     // unclamped and agree between native and package.
-    bool extended_range(Material &native, const shader::Package &package) {
+    bool extended_range(Material &native, const shader::Package &package, bool &executed) {
         constexpr Size size{96, 64};
         constexpr std::array<float, 4> SOURCE{0.20F, 0.35F, 0.50F, 1.0F};
         constexpr std::array<float, 4> DEST{2.50F, 1.50F, 0.75F, 1.0F};
@@ -351,14 +355,18 @@ namespace {
         }
         glDeleteFramebuffers(1, &framebuffer);
         glDeleteTextures(3, textures.data());
-        if (ok) std::puts("extended-range RGBA16F Cube render: values >2.0 preserved, native/package agree");
-        return ok && glGetError() == GL_NO_ERROR;
+        ok = glGetError() == GL_NO_ERROR && ok;
+        executed = ok;
+        if (executed) std::puts("extended-range RGBA16F Cube render: values >2.0 preserved, native/package agree");
+        return ok;
     }
 
-    bool verify(Material &native, const shader::Package &package, const std::filesystem::path &evidence) {
+    bool verify(Material &native, const shader::Package &package, const std::filesystem::path &evidence, bool quick) {
         for (const auto variant : {Variant::Solid, Variant::InsideOut}) {
             for (const auto tilt : {-20.F, 0.F, 20.F}) {
+                if (quick && tilt != 0.F) continue;
                 for (const auto zoom : {0.F, 1.F}) {
+                    if (quick && zoom != 0.F) continue;
                     const Settings settings{variant, tilt, zoom};
                     std::string error;
                     const auto overrides = std::string{"{\"variant\":"} +
@@ -375,6 +383,7 @@ namespace {
                         return false;
                     }
                     for (const auto size : {Size{320, 180}, Size{297, 127}, Size{131, 209}}) {
+                        if (quick && size.width != 131) continue;
                         Pair pair(size, native, program);
                         if (!pair.initialize(error)) {
                             std::fprintf(stderr, "Cube pair initialization: %s\n", error.c_str());
@@ -382,6 +391,7 @@ namespace {
                         }
                         for (const auto direction : {Direction::Forward, Direction::Backward}) {
                             for (const auto phase : PHASES) {
+                                if (quick && phase != 0 && phase != .2 && phase != .5 && phase != .8 && phase != 1) continue;
                                 const bool matched = pair.compare(phase, direction, settings, error);
                                 if (!evidence.empty() && !matched)
                                     pair.capture(evidence, "mismatch");
@@ -407,8 +417,17 @@ namespace {
 }
 
 int main(int argc, char **argv) {
-    if (argc < 2 || argc > 3) return 2;
-    const bool require_es30 = argc == 3 && std::string_view(argv[2]) == "--require-es30";
+    if (argc < 2) return 2;
+    bool require_es30 = false, require_fp16 = false, quick = false;
+    std::filesystem::path evidence;
+    for (int i = 2; i < argc; ++i) {
+        const std::string_view arg{argv[i]};
+        if (arg == "--require-es30") require_es30 = true;
+        else if (arg == "--require-fp16") require_fp16 = true;
+        else if (arg == "--quick") quick = true;
+        else if (!arg.starts_with("--") && evidence.empty()) evidence = argv[i];
+        else return 2;
+    }
     const gl_harness::CContext context(1, 1);
     if (!context.valid()) return 77;
     std::printf("%s | %s\n", glGetString(GL_VERSION), glGetString(GL_RENDERER));
@@ -421,11 +440,13 @@ int main(int argc, char **argv) {
     }
     Material native;
     if (!native.initialize()) return 1;
-    const std::filesystem::path evidence = argc == 3 && !require_es30 ? argv[2] : "";
     if (!evidence.empty()) std::filesystem::create_directories(evidence);
-    bool matched = verify(native, *package, evidence);
-    if (matched) matched = extended_range(native, *package);
+    bool matched = verify(native, *package, evidence, quick);
+    bool fp16_executed = false;
+    if (matched) matched = extended_range(native, *package, fp16_executed);
     native.release();
-    if (matched) std::puts("936 paired Cube frames matched; both variants, directions and parameter extrema");
+    if (matched) std::printf("Cube paired frames matched (%s); RGBA16F %s\n",
+        quick ? "quick" : "full", fp16_executed ? "executed" : "skipped");
+    if (matched && require_fp16 && !fp16_executed) return 77;
     return matched ? 0 : 1;
 }
