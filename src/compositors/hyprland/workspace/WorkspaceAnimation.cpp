@@ -1524,16 +1524,18 @@ namespace {
                         if (entry->source_blend.stale) entry->source_blend.published = true;
                         if (entry->destination_blend.stale) entry->destination_blend.published = true;
                         if (hyprimate::perf::enabled()) {
+                            const auto monotonic_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(
+                                Clock::now().time_since_epoch()).count();
                             LOG(Log::DEBUG, "[hyprimate] workspace scene_stack presented monitor={} generation={} "
                                 "progress={} direction={} source={} destination={} source_receipt={} "
                                 "destination_receipt={} source_previous={} destination_previous={} "
-                                "source_mix={} destination_mix={}",
+                                "source_mix={} destination_mix={} monotonic_ns={}",
                                 m_monitor->m_name, sample.generation, sample.progress,
                                 sample.direction == Direction::Forward ? 1 : -1, m_frame.source.identity,
                                 m_frame.destination.identity, m_frame.source_view.current.receipt,
                                 m_frame.destination_view.current.receipt, m_frame.source_view.previous.receipt,
                                 m_frame.destination_view.previous.receipt, m_frame.source_view.mix,
-                                m_frame.destination_view.mix);
+                                m_frame.destination_view.mix, monotonic_ns);
                         }
                     }
                     if (drawn && authorized()) {

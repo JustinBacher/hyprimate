@@ -52,8 +52,9 @@ void main(){
   vec3 origin=camera-center;
   float co=vFrameParams.z,si=vFrameParams.w;
   mat3 shellRotation=mat3(co,0.0,-si,0.0,1.0,0.0,si,0.0,co);
-  vec3 shellCenter=vec3(0.0,0.0,1.0*(1.0-envelope));
-  vec3 shellAxes=vec3(mix(a,1.0,envelope),1.0,envelope)+0.035*envelope;
+  float r=planet_size;
+  vec3 shellCenter=vec3(0.0,0.0,r*(1.0-envelope));
+  vec3 shellAxes=vec3(mix(a,r,envelope),mix(1.0,r,envelope),r*envelope)+0.035*r*envelope;
   vec3 localOrigin=transpose(shellRotation)*origin-shellCenter;
   vec3 localRay=transpose(shellRotation)*ray;
   vec3 q=localOrigin/shellAxes,d=localRay/shellAxes;
@@ -63,7 +64,7 @@ void main(){
    float root=sqrt(discriminant),farRoot=-b+(b<0.0?root:-root);
    float t0=farRoot/aa,t1=abs(farRoot)>0.000001?cc/farRoot:t0;
    float hit=min(t0,t1);if(hit<0.0)hit=max(t0,t1);
-   if(hit>0.0&&hit<=surfaceDistance+0.001){
+   if(hit>0.0&&hit<=surfaceDistance+r*0.001){
     vec3 localCloudNormal=normalize(q+d*hit);
     vec3 shellNormal=shellRotation*normalize(localCloudNormal/shellAxes);
     float density=clouds(localCloudNormal);

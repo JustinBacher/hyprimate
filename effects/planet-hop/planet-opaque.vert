@@ -16,10 +16,11 @@ void main(){
  PlanetVertex v=planet_geometry(gl_VertexID,endpoint,-1,frame);
  float p=clamp(hypr_progress,0.0,1.0),envelope=clamp(v.envelope,0.0,1.0);
  float focal=2.414213562373095,a=max(hypr_size.x/hypr_size.y,0.001);
- float pull=planet_quintic((p-0.09)/0.23)*planet_quintic((1.0-p-0.09)/0.23)*(2.0+focal*0.65*4.0/a);
- float cameraZ=1.0+focal+pull,travel=p>=0.9?1.0:planet_quintic((p-0.1)/0.8);
+ float spacing=planet_spacing();
+ float pull=planet_quintic((p-0.09)/0.23)*planet_quintic((1.0-p-0.09)/0.23)*(2.0*planet_size+focal*0.65*spacing/a);
+ float cameraZ=planet_size+focal+pull,travel=p>=0.9?1.0:planet_quintic((p-0.1)/0.8);
  float direction=hypr_direction<0.0?-1.0:1.0;
- float centerX=endpoint==0?-direction*4.0*travel:direction*4.0*(1.0-travel);
+ float centerX=endpoint==0?-direction*spacing*travel:direction*spacing*(1.0-travel);
  float spin=(rotation_enabled?rotation_limit:0.0)*(16.0*p*p*(1.0-p)*(1.0-p))*direction*(endpoint==0?1.0:-1.0)*envelope;
  vec3 lightInput=light_direction;
  vFrameParams=vec4(cameraZ,centerX,cos(spin),sin(spin));

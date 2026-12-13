@@ -3,8 +3,8 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
-#include <vector>
 
+#include "config_settings_generated.hpp"
 #include "compositors/hyprland/gl/NativeResource.hpp"
 #include "shader/GlesRuntime.hpp"
 #include "compositors/hyprland/workspace/WorkspaceFrame.hpp"
@@ -38,7 +38,7 @@ namespace hyprimate::workspace {
             inputs.origin = vec(scene.world_origin, scene.travel_progress);
             inputs.options = {static_cast<float>(scene.radius), static_cast<float>(scene.coverage),
                 static_cast<float>(settings.scene.rotation_enabled ? settings.scene.rotation_limit : 0),
-                static_cast<float>(settings.render.elevation)};
+                static_cast<float>(settings.scene.elevation)};
             previews.clear();
             foreground.clear();
             const auto texture = [&](const SP<Render::IFramebuffer> &image) -> GLuint {
@@ -61,7 +61,7 @@ namespace hyprimate::workspace {
                         pos.y - scene.world_origin.y, pos.z - scene.world_origin.z};
                     const double owner_aspect = preview.endpoint.monitor_height > 0 ?
                         preview.endpoint.monitor_width / preview.endpoint.monitor_height : 1;
-                    const double radius = scene.radius * std::max(0.F, settings.render.solar_background_scale);
+                    const double radius = scene.radius * std::max(0.F, settings.solar_background_scale);
                     if (radius <= 0 || !planet_hop::neighbor_visible(scene, center,
                             radius * std::max(1.0, owner_aspect) / std::max(1.0, scene.aspect))) continue;
                     shader::WorkspaceSceneItem item{};
@@ -105,15 +105,15 @@ namespace hyprimate::workspace {
                 const auto *old = capture.previous.get();
                 const float mix = old ? static_cast<float>(capture.live_mix) : 1.F;
                 const float d = static_cast<float>(side == 0 ? progress : 1 - progress);
-                const float width = std::clamp(settings.render.fade, .02F, 1.F);
+                const float width = std::clamp(settings.fade, .02F, 1.F);
                 const float f = std::clamp(d / width, 0.F, 1.F);
                 const float fade = 1.F - f * f * (3.F - 2.F * f);
-                const float shell_opacity = settings.render.overlay_mode == 2 ? fade : 1.F;
+                const float shell_opacity = settings.overlay_mode == config::PlanetHopOverlayMode::Fade ? fade : 1.F;
                 if (!frame.native_hud && !layer(capture.bottom, old ? &old->bottom : nullptr,
                         0, side, shell_opacity, mix)) return false;
-                if (settings.render.window_mode != 1 &&
+                if (settings.window_mode != config::PlanetHopWindowMode::Floating &&
                     !layer(capture.windows, old ? &old->windows : nullptr, 1, side,
-                        settings.render.window_mode == 2 ? fade : 1.F, mix)) return false;
+                        settings.window_mode == config::PlanetHopWindowMode::Fade ? fade : 1.F, mix)) return false;
                 if (capture.floating) for (const auto &window : *capture.floating) {
                     shader::WorkspaceSceneItem item{};
                     item.textures = {texture(window.layer.accumulated), texture(window.layer.backdrop),
@@ -138,9 +138,9 @@ namespace hyprimate::workspace {
                             .radius = scene.radius, .coverage = scene.coverage, .curvature = curve,
                             .rotation = rotation, .center = center, .elevation = elevation});
                     };
-                    const auto anchor = project(u, (settings.render.depth_enabled ?
-                        std::abs(settings.render.depth_strength) * .5 : 0) +
-                        std::max(0.F, settings.render.elevation));
+                    const auto anchor = project(u, (settings.depth_enabled ?
+                        std::abs(settings.depth_strength) * .5 : 0) +
+                        std::max(0.F, static_cast<float>(settings.scene.elevation)));
                     const auto east = project(u + .001, 0).position, west = project(u - .001, 0).position;
                     planet_hop::Vec3 right{east.x-west.x, east.y-west.y, east.z-west.z};
                     const double length = std::hypot(right.x, right.y, right.z);

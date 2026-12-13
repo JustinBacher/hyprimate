@@ -12,6 +12,7 @@
 #include <array>
 #include <charconv>
 #include <cmath>
+#include <expected>
 #include <optional>
 #include <ranges>
 #include <string>
@@ -82,6 +83,17 @@ namespace hyprimate::backend {
         }
     }  // namespace detail
 
+    inline std::expected<shader::Values, std::string> mapped_parameter_values(
+        const shader::Package &package, const NamedValues &mapped, std::string_view explicit_json) {
+        auto parsed = shader::parameter_values_with_explicit_keys(package, explicit_json);
+        if (!parsed) return std::unexpected(std::move(parsed.error()));
+        for (const auto &[name, value] : mapped) {
+            if (!std::ranges::contains(parsed->explicit_keys, name))
+                apply_named_parameter(package, parsed->values, name, value);
+        }
+        return std::move(parsed->values);
+    }
+
     // Builds the final parameter JSON for a backend-driven package request:
     // package defaults, then explicit effect_parameters, then mapped
     // existing-config values for names the explicit JSON did not set.
@@ -94,17 +106,13 @@ namespace hyprimate::backend {
         if (!resolved) return std::nullopt;
         const auto package = shader::load_package(*resolved);
         if (!package) return std::nullopt;
-        auto parsed = shader::parameter_values_with_explicit_keys(*package, explicit_json);
-        if (!parsed) return std::nullopt;
-        for (const auto &[name, value] : mapped) {
-            if (!std::ranges::contains(parsed->explicit_keys, name))
-                apply_named_parameter(*package, parsed->values, name, value);
-        }
+        auto values = mapped_parameter_values(*package, mapped, explicit_json);
+        if (!values) return std::nullopt;
         std::string result = "{";
         for (std::size_t i = 0; i < package->parameters.size(); ++i) {
             if (i != 0) result += ",";
             result += "\"" + package->parameters[i].name +
-                "\":" + detail::serialize(parsed->values.at(i));
+                "\":" + detail::serialize(values->at(i));
         }
         result += "}";
         return result;
@@ -395,6 +403,8 @@ namespace hyprimate::backend {
                 break;
             case WorkspaceStyle::PlanetHop: {
                 const auto &planet = settings.planetHop;
+                put(out, "overlay_world", bool_value(planet.overlayMode == PlanetHopOverlayMode::World));
+                put(out, "window_fade", bool_value(planet.windowMode == PlanetHopWindowMode::Fade));
                 put(out, "stars_enabled", bool_value(planet.starsEnabled));
                 put(out, "star_density", real_value(planet.starDensity));
                 put(out, "star_parallax", real_value(planet.starParallax));
@@ -417,6 +427,8 @@ namespace hyprimate::backend {
                 put(out, "sampling_quality", int_value(planet.samplingQuality));
                 put(out, "elevation", real_value(planet.elevation));
                 put(out, "fade", real_value(planet.fade));
+                put(out, "planet_size", real_value(planet.planetSize));
+                put(out, "planet_separation", real_value(planet.planetSeparation));
                 put(out, "planet_coverage", real_value(planet.planetCoverage));
                 put(out, "rotation_enabled", bool_value(planet.rotationEnabled));
                 put(out, "rotation_limit", real_value(planet.rotationLimit));

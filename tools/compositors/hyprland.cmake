@@ -111,7 +111,6 @@ add_library(hyprimate SHARED
     src/compositors/hyprland/workspace/WorkspaceSpring.cpp
     src/compositors/hyprland/workspace/lava/LavaRenderer.cpp
     src/compositors/hyprland/workspace/lava/LavaCapture.cpp
-    src/compositors/hyprland/workspace/planet_hop/PlanetRenderer.cpp
     src/compositors/hyprland/workspace/planet_hop/PlanetCurves.cpp
     src/compositors/hyprland/workspace/planet_hop/PlanetSpring.cpp
 )
@@ -142,7 +141,6 @@ set_target_properties(hyprimate PROPERTIES PREFIX "" INTERPROCEDURAL_OPTIMIZATIO
 add_dependencies(hyprimate
     generate-config
     generate-hyprland-config
-    generate-planet-shaders
     hyprimate-packages
 )
 target_include_directories(hyprimate PRIVATE ${CONFIG_GENERATED_DIR})
@@ -153,8 +151,8 @@ target_link_libraries(hyprimate PRIVATE
     PkgConfig::GLES
     hyprimate-core
     shader-gles
+    planet-package
     swarm-sprite-assets
-    planet-gl
     ${CMAKE_DL_LIBS}
 )
 # Internal static libraries must not interpose on symbols in the compositor process.

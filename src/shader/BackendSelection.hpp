@@ -129,14 +129,23 @@ namespace hyprimate::backend {
             style != config::Style::Smoke;
     }
 
-    // Bundled workspace package for a style whose backend is "package".
-    // Lava's two manifests split on the existing window_behavior setting.
+    // Bundled workspace manifest selected from the style and its options.
     [[nodiscard]] inline std::optional<std::string> bundled_workspace_selector(
         const config::SWorkspaceSettings &settings) {
         using namespace hyprimate::config;
         switch (settings.style) {
             case WorkspaceStyle::Rotation: return "bundled:rotation";
-            case WorkspaceStyle::PlanetHop: return "bundled:planet-hop";
+            case WorkspaceStyle::PlanetHop: {
+                const auto &planet = settings.planetHop;
+                const bool focused = planet.planetLayout == PlanetHopPlanetLayout::Focused;
+                const bool hud = planet.overlayMode == PlanetHopOverlayMode::Hud;
+                if (focused) {
+                    if (planet.windowMode == PlanetHopWindowMode::Floating) return std::nullopt;
+                    return hud ? "bundled:planet-hop/effect-live-layers" : "bundled:planet-hop";
+                }
+                return hud ? "bundled:planet-hop/effect-wide-live-layers"
+                           : "bundled:planet-hop/effect-wide";
+            }
             case WorkspaceStyle::Cube: return "bundled:cube";
             case WorkspaceStyle::Lava:
                 return settings.lava.windowBehavior == LavaWindowBehavior::BurnUp

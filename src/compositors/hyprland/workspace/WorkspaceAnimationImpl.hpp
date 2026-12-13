@@ -574,7 +574,6 @@ class CWorkspaceAnimation::Impl : public std::enable_shared_from_this<Impl> {
     bool m_native_hud = false;
     bool m_package_live_layers = false;
     bool m_uses_previews = false;
-    double m_max_frame_gap = hyprimate::STALL_SECONDS;
     hyprimate::workspace::WorkspaceTravel m_travel = nullptr;
     struct WallpaperAllocation {
         Vector2D size;
@@ -604,6 +603,8 @@ class CWorkspaceAnimation::Impl : public std::enable_shared_from_this<Impl> {
     bool m_package_native_timing = false;
     double m_effect_duration = 0.0;
     std::pair<std::string, std::string> m_effect_request;
+    double m_max_frame_gap = hyprimate::STALL_SECONDS;
+    bool m_effect_automatic_planet = false;
     bool m_effect_required = false;
     bool m_admit_turns = false;
     std::optional<std::string> m_invalid_curve;

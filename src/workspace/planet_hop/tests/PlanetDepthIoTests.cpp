@@ -13,7 +13,7 @@
 #include <unistd.h>
 
 #include "Check.hpp"
-#include "workspace/planet_hop/PlanetGlRenderer.hpp"
+#include "workspace/planet_hop/PlanetDepth.hpp"
 
 namespace {
     std::string source_path;
@@ -82,8 +82,7 @@ int main() {
         const pid_t child = fork();
         CHECK(child >= 0);
         if (child == 0) {
-            hyprimate::workspace::PlanetGlRenderer renderer;
-            const bool prepared = renderer.prepare_depth(source_path);
+            const auto prepared = hyprimate::workspace::planet_hop::read_depth_image(source_path);
             _exit(open_called && hook_fired && swapped && !prepared ? 0 : 1);
         }
         if (child > 0) {

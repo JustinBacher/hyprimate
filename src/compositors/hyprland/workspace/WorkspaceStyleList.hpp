@@ -23,7 +23,6 @@ namespace hyprimate::workspace {
             case WorkspaceStyle::Rotation:
                 return {true, false, settings.rotation.keepOverlaysStatic};
             case WorkspaceStyle::PlanetHop:
-                return {settings.planetHop.backend == PlanetHopBackend::Package};
             case WorkspaceStyle::Cube:
                 return {true, false};
             case WorkspaceStyle::Lava:

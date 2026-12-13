@@ -558,6 +558,36 @@ namespace {
         settings.lava.windowBehavior = config::LavaWindowBehavior::BurnUp;
         check(bundled_workspace_selector(settings) == std::optional{"bundled:lava/burn-up"},
             "lava burn-up selector");
+        settings.style = config::WorkspaceStyle::PlanetHop;
+        for (const auto layout : {config::PlanetHopPlanetLayout::Focused,
+                 config::PlanetHopPlanetLayout::Monitor, config::PlanetHopPlanetLayout::All,
+                 config::PlanetHopPlanetLayout::SolarSystem}) {
+            settings.planetHop.planetLayout = layout;
+            const bool focused = layout == config::PlanetHopPlanetLayout::Focused;
+            for (const auto overlay : {config::PlanetHopOverlayMode::Fade,
+                     config::PlanetHopOverlayMode::World, config::PlanetHopOverlayMode::Hud}) {
+                settings.planetHop.overlayMode = overlay;
+                settings.planetHop.windowMode = config::PlanetHopWindowMode::Fade;
+                const auto selector = bundled_workspace_selector(settings);
+                check(bool(selector), "Planet Hop supports fading windows in every layout");
+                const auto path = shader::resolve_package_selection(*selector, HYPRIMATE_SHADER_EXAMPLES);
+                check(bool(path), "Planet Hop selector loads a bundled manifest");
+                const auto package = shader::load_package(*path);
+                check(package && package->supports(shader::Event::Workspace) &&
+                          package->workspace_capture.profile == shader::WorkspaceCaptureProfile::SceneStack,
+                    "Planet Hop models compositing with the captured workspace stack");
+                check(package->workspace_capture.live_layers == (overlay == config::PlanetHopOverlayMode::Hud),
+                    "Only HUD overlays use native live shell replay");
+                check(package->workspace_capture.scene == (focused ? shader::WorkspaceScene::None :
+                          shader::WorkspaceScene::PlanetHop),
+                    "Only wide layouts use individually captured scene items");
+                settings.planetHop.windowMode = config::PlanetHopWindowMode::Surface;
+                check(bundled_workspace_selector(settings) == selector, "Surface mode uses the same scene");
+                settings.planetHop.windowMode = config::PlanetHopWindowMode::Floating;
+                const auto floating = bundled_workspace_selector(settings);
+                check(focused ? !floating : floating == selector, "Floating requires a wide scene");
+            }
+        }
         settings.style = config::WorkspaceStyle::Cube;
         check(bundled_workspace_selector(settings) == std::optional{"bundled:cube"}, "cube selector");
         settings.cube.solid.cubeTilt = 12;

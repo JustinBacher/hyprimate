@@ -4,8 +4,11 @@
 #include <cstdio>
 #include <cstdlib>
 
+#include <new>
 #include <numbers>
+#include <utility>
 
+#include "workspace/planet_hop/PlanetDepth.hpp"
 #include "workspace/planet_hop/PlanetGlRenderer.hpp"
 #include "workspace/planet_hop/PlanetGlPrivate.hpp"
 
@@ -13,6 +16,28 @@ namespace hyprimate::workspace {
     namespace {
         constexpr std::array<float, 16> IDENTITY{1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
         using detail::capture_mix;
+    }
+    bool PlanetGlRenderer::prepare_depth(const std::string &path) {
+        if (m_depth_prepared && path == m_depth_path) return m_depth_error.empty();
+        try {
+            std::string prepared_path = path;
+            auto depth = path.empty() ? std::expected<planet_hop::DepthImage, std::string>{std::in_place}
+                                      : planet_hop::read_depth_image(path);
+            m_depth_path = std::move(prepared_path);
+            m_depth_width = depth ? static_cast<int>(depth->width) : 0;
+            m_depth_height = depth ? static_cast<int>(depth->height) : 0;
+            m_depth_pixels = depth ? std::move(depth->pixels) : std::vector<unsigned char>{};
+            m_depth_error = depth ? std::string{} : std::move(depth.error());
+            m_depth_prepared = depth.has_value();
+        } catch (const std::bad_alloc &) {
+            m_depth_path.clear();
+            m_depth_error.clear();
+            m_depth_pixels.clear();
+            m_depth_width = m_depth_height = 0;
+            m_depth_prepared = false;
+        }
+        m_depth_dirty = true;
+        return m_depth_prepared;
     }
     bool PlanetGlRenderer::valid_draw(
         const DrawContext &context, std::span<const PlanetNeighborTextures> neighbors) {

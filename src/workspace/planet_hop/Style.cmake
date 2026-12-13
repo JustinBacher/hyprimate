@@ -1,42 +1,49 @@
-# The hash31 variants in the planet shaders are from the Hash without Sine family
-# (David Hoskins, MIT); see THIRD_PARTY_NOTICES.md.
-set(PLANET_SHADER_DIR ${CMAKE_CURRENT_SOURCE_DIR}/src/workspace/planet_hop/shaders)
-set(PLANET_SHADER_EMBEDDER ${CMAKE_CURRENT_SOURCE_DIR}/tools/embed_shaders.cmake)
-add_custom_command(
-    OUTPUT ${CONFIG_GENERATED_DIR}/planet_shaders_generated.hpp
-    COMMAND ${CMAKE_COMMAND}
-            -DSTYLE=planet_hop
-            -DSOURCE_DIR=${PLANET_SHADER_DIR}
-            -DOUTPUT=${CONFIG_GENERATED_DIR}/planet_shaders_generated.hpp
-            -P ${PLANET_SHADER_EMBEDDER}
-    DEPENDS ${PLANET_SHADER_DIR}/planet.vert ${PLANET_SHADER_DIR}/planet.frag
-            ${PLANET_SHADER_DIR}/quad.vert ${PLANET_SHADER_DIR}/quad.frag
-            ${PLANET_SHADER_DIR}/sky.vert ${PLANET_SHADER_DIR}/sky.frag
-            ${PLANET_SHADER_EMBEDDER}
-    VERBATIM
-)
-add_custom_target(generate-planet-shaders DEPENDS ${CONFIG_GENERATED_DIR}/planet_shaders_generated.hpp)
-if(TARGET clang-tidy-check)
-    add_dependencies(clang-tidy-check generate-planet-shaders)
-endif()
+add_library(planet-depth STATIC src/workspace/planet_hop/PlanetDepth.cpp)
+target_include_directories(planet-depth PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
+target_link_libraries(planet-depth PRIVATE PNG::PNG)
 
-add_library(planet-gl STATIC
-    src/workspace/planet_hop/PlanetGlRenderer.cpp
-    src/workspace/planet_hop/PlanetGlResources.cpp
-    src/workspace/planet_hop/PlanetGlPasses.cpp
-    src/workspace/planet_hop/PlanetDepth.cpp)
-target_include_directories(planet-gl PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
-# depth_source is a production setting, not evidence tooling: retain bounded PNG decoding.
-target_link_libraries(planet-gl PUBLIC hyprimate-core PkgConfig::GLES PRIVATE PNG::PNG)
-target_compile_options(planet-gl PRIVATE -frtti $<$<CXX_COMPILER_ID:GNU>:-fno-gnu-unique>)
+add_library(planet-package STATIC src/workspace/planet_hop/PlanetPackage.cpp)
+add_dependencies(planet-package generate-config)
+target_include_directories(planet-package PRIVATE ${CONFIG_GENERATED_DIR})
+target_link_libraries(planet-package PRIVATE planet-depth shader-package)
 
 if(BUILD_TESTING)
+    # The hash31 variants in the planet shaders are from the Hash without Sine family
+    # (David Hoskins, MIT); see THIRD_PARTY_NOTICES.md.
+    set(PLANET_SHADER_DIR ${CMAKE_CURRENT_SOURCE_DIR}/src/workspace/planet_hop/shaders)
+    set(PLANET_SHADER_EMBEDDER ${CMAKE_CURRENT_SOURCE_DIR}/tools/embed_shaders.cmake)
+    add_custom_command(
+        OUTPUT ${CONFIG_GENERATED_DIR}/planet_shaders_generated.hpp
+        COMMAND ${CMAKE_COMMAND}
+                -DSTYLE=planet_hop
+                -DSOURCE_DIR=${PLANET_SHADER_DIR}
+                -DOUTPUT=${CONFIG_GENERATED_DIR}/planet_shaders_generated.hpp
+                -P ${PLANET_SHADER_EMBEDDER}
+        DEPENDS ${PLANET_SHADER_DIR}/planet.vert ${PLANET_SHADER_DIR}/planet.frag
+                ${PLANET_SHADER_DIR}/quad.vert ${PLANET_SHADER_DIR}/quad.frag
+                ${PLANET_SHADER_DIR}/sky.vert ${PLANET_SHADER_DIR}/sky.frag
+                ${PLANET_SHADER_EMBEDDER}
+        VERBATIM
+    )
+    add_custom_target(generate-planet-shaders DEPENDS ${CONFIG_GENERATED_DIR}/planet_shaders_generated.hpp)
+    if(TARGET clang-tidy-check)
+        add_dependencies(clang-tidy-check generate-planet-shaders)
+    endif()
+
+    # Native reference for standalone render and visual comparison tests.
+    add_library(planet-gl STATIC
+        src/workspace/planet_hop/PlanetGlRenderer.cpp
+        src/workspace/planet_hop/PlanetGlResources.cpp
+        src/workspace/planet_hop/PlanetGlPasses.cpp)
+    target_include_directories(planet-gl PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
+    target_link_libraries(planet-gl PUBLIC hyprimate-core PkgConfig::GLES PRIVATE planet-depth)
+    target_compile_options(planet-gl PRIVATE -frtti $<$<CXX_COMPILER_ID:GNU>:-fno-gnu-unique>)
+
     add_executable(planet-depth-io-tests
-        src/workspace/planet_hop/tests/PlanetDepthIoTests.cpp
-        src/workspace/planet_hop/PlanetDepth.cpp)
+        src/workspace/planet_hop/tests/PlanetDepthIoTests.cpp)
     target_include_directories(planet-depth-io-tests PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/src ${CMAKE_CURRENT_SOURCE_DIR}/tests)
-    target_link_libraries(planet-depth-io-tests PRIVATE PNG::PNG)
+    target_link_libraries(planet-depth-io-tests PRIVATE planet-depth)
     target_link_options(planet-depth-io-tests PRIVATE "LINKER:--wrap=open"
         "LINKER:--wrap=_ZNSt10filesystem9file_sizeERKNS_7__cxx114pathERSt10error_code")
     add_test(NAME planet-depth-io-tests COMMAND planet-depth-io-tests)
@@ -71,11 +78,17 @@ if(BUILD_TESTING)
     add_test(NAME planet-renderer-tests COMMAND planet-renderer-tests)
     set_tests_properties(planet-renderer-tests PROPERTIES ENVIRONMENT "EGL_PLATFORM=surfaceless" SKIP_RETURN_CODE 77)
     add_executable(planet-package-tests src/workspace/planet_hop/tests/PlanetPackageTests.cpp)
-    add_dependencies(planet-package-tests generate-planet-shaders)
+    add_dependencies(planet-package-tests generate-planet-shaders generate-config)
     target_include_directories(planet-package-tests PRIVATE ${CONFIG_GENERATED_DIR} tests)
-    target_link_libraries(planet-package-tests PRIVATE planet-gl shader-gles PkgConfig::TEST_EGL PNG::PNG)
+    target_link_libraries(planet-package-tests PRIVATE planet-gl planet-package shader-gles PkgConfig::TEST_EGL PNG::PNG)
     set(PLANET_PACKAGE "${CMAKE_CURRENT_SOURCE_DIR}/effects/planet-hop/effect.json")
     add_test(NAME planet-package-tests COMMAND planet-package-tests "${PLANET_PACKAGE}")
+    add_test(NAME planet-package-settings-tests COMMAND planet-package-tests "${PLANET_PACKAGE}" --settings)
+    set_tests_properties(planet-package-settings-tests PROPERTIES TIMEOUT 10)
+    add_test(NAME planet-package-focused-geometry-tests
+        COMMAND planet-package-tests "${PLANET_PACKAGE}" --focused-geometry)
+    set_tests_properties(planet-package-focused-geometry-tests PROPERTIES
+        ENVIRONMENT "EGL_PLATFORM=surfaceless" SKIP_RETURN_CODE 77)
     set_tests_properties(planet-package-tests PROPERTIES
         ENVIRONMENT "EGL_PLATFORM=surfaceless" SKIP_RETURN_CODE 77)
     add_test(NAME planet-package-es30-tests COMMAND planet-package-tests "${PLANET_PACKAGE}" --require-es30)

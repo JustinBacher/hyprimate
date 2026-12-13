@@ -229,16 +229,6 @@ inline WorkspaceStyle parse_workspace_style(const std::string& text) noexcept {
     return WorkspaceStyle::Rotation;
 }
 
-inline PlanetHopBackend parse_planet_hop_backend(const std::string& text) noexcept {
-    if (text == "native") {
-        return PlanetHopBackend::Native;
-    }
-    if (text == "package") {
-        return PlanetHopBackend::Package;
-    }
-    return PlanetHopBackend::Native;
-}
-
 inline LavaBackend parse_lava_backend(const std::string& text) noexcept {
     if (text == "native") {
         return LavaBackend::Native;
@@ -486,7 +476,6 @@ inline SConfig resolveConfig(const Values& values) {
     config.workspace.effect = detail::read_value(values.m_workspaceEffect);
     config.workspace.effectParameters = detail::read_value(values.m_workspaceEffectParameters);
     config.workspace.effectDuration = detail::clamp_float(detail::read_value(values.m_workspaceEffectDuration), 0.0F, 60000.0F);
-    config.workspace.planetHop.backend = detail::parse_planet_hop_backend(detail::read_value(values.m_workspacePlanetHopBackend));
     config.workspace.lava.backend = detail::parse_lava_backend(detail::read_value(values.m_workspaceLavaBackend));
     config.workspace.rotation.duration = detail::clamp_float(detail::read_value(values.m_workspaceRotationDuration), 0.0F);
     config.workspace.rotation.curve = detail::read_value(values.m_workspaceRotationCurve);

@@ -65,13 +65,8 @@ namespace hyprimate::shader {
         return program.prepared->program.package().workspace_capture;
     }
 
-    std::shared_ptr<SceneProgram> prepare_scene_program(Event event, const std::string &path,
-        const std::string &parameters, std::string &error) {
-        if (event != Event::Workspace && event != Event::Wallpaper) {
-            fail(error, "not a scene shader event");
-            return {};
-        }
-        auto program = prepare_window_program(event, path, parameters, error);
+    static std::shared_ptr<SceneProgram> retain_scene_program(
+        Event event, std::shared_ptr<WindowProgram> program, std::string &error) {
         if (!program) return {};
         if (std::ranges::any_of(program->program.package().bounds, [](float pad) { return pad != 0; })) {
             fail(error, "scene shader bounds must fit the output");
@@ -87,6 +82,26 @@ namespace hyprimate::shader {
         auto prepared = std::make_shared<SceneProgram>(SceneProgram{std::move(program), event});
         cache.emplace_back(prepared);
         return prepared;
+    }
+
+    std::shared_ptr<SceneProgram> prepare_scene_program(Event event, const std::string &path,
+        const std::string &parameters, std::string &error) {
+        if (event != Event::Workspace && event != Event::Wallpaper) {
+            fail(error, "not a scene shader event");
+            return {};
+        }
+        return retain_scene_program(event, prepare_window_program(event, path, parameters, error), error);
+    }
+
+    std::shared_ptr<SceneProgram> prepare_workspace_program(Package package, Values values,
+        std::string &error) {
+        if (package.window_lifecycle) {
+            fail(error, "window lifecycle requires the window selection route");
+            return {};
+        }
+        auto selection = prepare_window_selection_from_package(Event::Workspace, std::move(package),
+            std::move(values), WindowProgramOrigin::User, error);
+        return retain_scene_program(Event::Workspace, std::move(selection.program), error);
     }
 
     struct SceneShader::Impl {

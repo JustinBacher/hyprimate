@@ -492,6 +492,24 @@ namespace {
         CHECK(!fixture.turn.active());
     }
 
+    void planet_slow_frame_preserves_only_the_builtin_journey() {
+        for (bool automatic : {false, true}) {
+            Fixture fixture;
+            fixture.port.frame_gap = configured_frame_gap(1.0, true, automatic);
+            fixture.start();
+            fixture.present();
+            fixture.frame(fixture.b, .32);
+            if (automatic) {
+                CHECK(fixture.turn.active());
+                CHECK(std::abs(fixture.turn.progress() - .32) < 1e-6);
+                fixture.frame(fixture.b, 1.01);
+                CHECK(!fixture.turn.active());
+            } else {
+                CHECK(!fixture.turn.active());
+            }
+        }
+    }
+
     void adaptive_capture_and_queued_distance() {
         Fixture fixture;
         fixture.port.boundary = 0.22;
@@ -1458,6 +1476,7 @@ int main() {
     reversal_rebases_the_clock_before_the_first_return_frame();
     endpoint_sample_can_be_reversed_before_or_after_display();
     destination_swap_and_stall();
+    planet_slow_frame_preserves_only_the_builtin_journey();
     adaptive_capture_and_queued_distance();
     cancellation_and_monitors();
     lifetime_and_curve_latching();

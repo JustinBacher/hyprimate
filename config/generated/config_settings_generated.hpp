@@ -24,7 +24,6 @@ enum class Direction : std::uint8_t { Inside, Top, Bottom, Left, Right };
 enum class Side : std::uint8_t { Auto, Nearest, Origin, Top, Bottom, Left, Right };
 enum class WorkspaceStyle : std::uint8_t { Rotation, PlanetHop, Cube, Lava };
 inline constexpr std::array WORKSPACE_STYLES{WorkspaceStyle::Rotation, WorkspaceStyle::PlanetHop, WorkspaceStyle::Cube, WorkspaceStyle::Lava};
-enum class PlanetHopBackend : std::uint8_t { Native, Package };
 enum class LavaBackend : std::uint8_t { Native, Package };
 enum class RotationGapFillStyle : std::uint8_t { Morph, Background, Wallpaper, Still };
 enum class PlanetHopWindowMode : std::uint8_t { Surface, Floating, Fade };
@@ -407,46 +406,6 @@ struct SSwarmSettings {
     bool operator==(const SSwarmSettings &) const = default;
 };
 
-struct SWorkspacePlanetHop {
-    PlanetHopBackend backend{};
-    PlanetHopWindowMode windowMode{};
-    PlanetHopOverlayMode overlayMode{};
-    PlanetHopPlanetLayout planetLayout{};
-    double duration{};
-    std::string curve;
-    double liveBoundary{};
-    int samplingQuality{};
-    double planetSize{};
-    double planetSeparation{};
-    double solarVerticalSpread{};
-    double solarBackgroundScale{};
-    double planetCoverage{};
-    double indirectBrightness{};
-    double elevation{};
-    double fade{};
-    bool rotationEnabled{};
-    double rotationLimit{};
-    bool starsEnabled{};
-    double starDensity{};
-    double starParallax{};
-    bool atmosphereEnabled{};
-    double atmosphereIntensity{};
-    double atmosphereThickness{};
-    bool lightingEnabled{};
-    double lightDirectionX{};
-    double lightDirectionY{};
-    double lightDirectionZ{};
-    double nightBrightness{};
-    bool cloudsEnabled{};
-    double cloudCoverage{};
-    double cloudOpacity{};
-    double cloudSpeed{};
-    bool depthEnabled{};
-    double depthStrength{};
-    std::string depthSource;
-    bool operator==(const SWorkspacePlanetHop &) const = default;
-};
-
 struct SWorkspaceLavaCoolingFlow {
     double leadingBulge{};
     double trailingStretch{};
@@ -509,6 +468,45 @@ struct SWorkspaceRotation {
     bool operator==(const SWorkspaceRotation &) const = default;
 };
 
+struct SWorkspacePlanetHop {
+    PlanetHopWindowMode windowMode{};
+    PlanetHopOverlayMode overlayMode{};
+    PlanetHopPlanetLayout planetLayout{};
+    double duration{};
+    std::string curve;
+    double liveBoundary{};
+    int samplingQuality{};
+    double planetSize{};
+    double planetSeparation{};
+    double solarVerticalSpread{};
+    double solarBackgroundScale{};
+    double planetCoverage{};
+    double indirectBrightness{};
+    double elevation{};
+    double fade{};
+    bool rotationEnabled{};
+    double rotationLimit{};
+    bool starsEnabled{};
+    double starDensity{};
+    double starParallax{};
+    bool atmosphereEnabled{};
+    double atmosphereIntensity{};
+    double atmosphereThickness{};
+    bool lightingEnabled{};
+    double lightDirectionX{};
+    double lightDirectionY{};
+    double lightDirectionZ{};
+    double nightBrightness{};
+    bool cloudsEnabled{};
+    double cloudCoverage{};
+    double cloudOpacity{};
+    double cloudSpeed{};
+    bool depthEnabled{};
+    double depthStrength{};
+    std::string depthSource;
+    bool operator==(const SWorkspacePlanetHop &) const = default;
+};
+
 struct SWorkspaceCubeSolid {
     double cubeTilt{};
     double zoom{};
@@ -536,9 +534,9 @@ struct SWorkspaceSettings {
     std::string effect;
     std::string effectParameters;
     double effectDuration{};
-    SWorkspacePlanetHop planetHop{};
     SWorkspaceLava lava{};
     SWorkspaceRotation rotation{};
+    SWorkspacePlanetHop planetHop{};
     SWorkspaceCube cube{};
     bool operator==(const SWorkspaceSettings &) const = default;
 };

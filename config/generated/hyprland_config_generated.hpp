@@ -118,7 +118,6 @@ struct SConfigValues {
     SP<Config::Values::CStringValue> m_workspaceEffect;
     SP<Config::Values::CStringValue> m_workspaceEffectParameters;
     SP<Config::Values::CFloatValue> m_workspaceEffectDuration;
-    SP<Config::Values::CStringValue> m_workspacePlanetHopBackend;
     SP<Config::Values::CStringValue> m_workspaceLavaBackend;
     SP<Config::Values::CFloatValue> m_workspaceRotationDuration;
     SP<Config::Values::CStringValue> m_workspaceRotationCurve;
@@ -703,17 +702,10 @@ inline void registerConfigValues(HANDLE handle, SConfigValues& values) {
             }
             return std::unexpected(std::string("plugin:hyprimate:workspace:style must be one of: rotation, planet_hop, cube, lava"));
         },});
-    values.m_workspaceEffect = makeShared<Config::Values::CStringValue>("plugin:hyprimate:workspace:effect", "Selects a custom shader transition using the path to its manifest. An empty string uses the selected workspace style. Rotation and cube use their bundled packages by default.", "");
+    values.m_workspaceEffect = makeShared<Config::Values::CStringValue>("plugin:hyprimate:workspace:effect", "Selects a custom shader transition using the path to its manifest. An empty string uses the selected workspace style. Rotation, Planet Hop, and Cube use their bundled packages by default.", "");
     values.m_workspaceEffectParameters = makeShared<Config::Values::CStringValue>("plugin:hyprimate:workspace:effect_parameters", "Changes the selected custom transition by overriding its declared shader parameters with a JSON object.", "{}");
     values.m_workspaceEffectDuration = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:workspace:effect_duration", "Sets the custom shader transition length in milliseconds. Zero uses the selected workspace style instead.", 600.0F,
         Config::Values::SFloatValueOptions{.min = 0.0F, .max = 60000.0F});
-    values.m_workspacePlanetHopBackend = makeShared<Config::Values::CStringValue>("plugin:hyprimate:workspace:options:planet_hop:backend", "Chooses whether the planet_hop workspace transition uses the native renderer (`native`, the default) or its bundled effect package (`package`). A missing or faulting package falls back to the native transition.", "native",
-        Config::Values::SStringValueOptions{.validator = [](const Config::STRING& value) -> std::expected<void, std::string> {
-            if (value == "native" || value == "package") {
-                return {};
-            }
-            return std::unexpected(std::string("plugin:hyprimate:workspace:options:planet_hop:backend must be one of: native, package"));
-        },});
     values.m_workspaceLavaBackend = makeShared<Config::Values::CStringValue>("plugin:hyprimate:workspace:options:lava:backend", "Chooses whether the lava workspace transition uses the native renderer (`native`, the default) or its bundled effect package (`package`). A missing or faulting package falls back to the native transition.", "native",
         Config::Values::SStringValueOptions{.validator = [](const Config::STRING& value) -> std::expected<void, std::string> {
             if (value == "native" || value == "package") {
@@ -735,7 +727,7 @@ inline void registerConfigValues(HANDLE handle, SConfigValues& values) {
     values.m_workspaceRotationGapFillBlur = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:workspace:options:rotation:gap_fill_blur", "Blurs the enlarged wallpaper copies used to fill gaps in `wallpaper` mode. The radius is in pixels; zero disables the blur.", 0.0F,
         Config::Values::SFloatValueOptions{.min = 0.0F, .max = 64.0F});
     values.m_workspaceRotationKeepOverlaysStatic = makeShared<Config::Values::CBoolValue>("plugin:hyprimate:workspace:options:rotation:keep_overlays_static", "Keeps bars, overlays, and their popups still on screen instead of rotating with the workspace.", false);
-    values.m_workspacePlanetHopWindowMode = makeShared<Config::Values::CStringValue>("plugin:hyprimate:workspace:options:planet_hop:window_mode", "Changes how windows travel: `surface` places them on the planet, `floating` lifts them above it, and `fade` fades them during the hop.", "surface",
+    values.m_workspacePlanetHopWindowMode = makeShared<Config::Values::CStringValue>("plugin:hyprimate:workspace:options:planet_hop:window_mode", "Changes how windows travel: `surface` places them on the planet, `floating` lifts them above it, and `fade` fades them during the hop. Floating windows are only supported with the `monitor`, `all`, and `solar_system` layouts.", "surface",
         Config::Values::SStringValueOptions{.validator = [](const Config::STRING& value) -> std::expected<void, std::string> {
             if (value == "surface" || value == "floating" || value == "fade") {
                 return {};
@@ -1472,7 +1464,6 @@ inline void registerConfigValues(HANDLE handle, SConfigValues& values) {
      || !HyprlandAPI::addConfigValueV2(handle, values.m_workspaceEffect)
      || !HyprlandAPI::addConfigValueV2(handle, values.m_workspaceEffectParameters)
      || !HyprlandAPI::addConfigValueV2(handle, values.m_workspaceEffectDuration)
-     || !HyprlandAPI::addConfigValueV2(handle, values.m_workspacePlanetHopBackend)
      || !HyprlandAPI::addConfigValueV2(handle, values.m_workspaceLavaBackend)
      || !HyprlandAPI::addConfigValueV2(handle, values.m_workspaceRotationDuration)
      || !HyprlandAPI::addConfigValueV2(handle, values.m_workspaceRotationCurve)

@@ -92,6 +92,12 @@ namespace hyprimate::workspace {
                    built_in_duration > 0));
     }
 
+    // The automatic Planet package replaces the same built-in journey. Explicit
+    // authored packages retain the standard stall limit, even when selecting it.
+    constexpr double configured_frame_gap(double style_gap, bool authored, bool automatic_planet) {
+        return !authored || automatic_planet ? std::max(STALL_SECONDS, style_gap) : STALL_SECONDS;
+    }
+
     struct LatchedShaderFacts {
         bool active = false;
         bool has_program = false;

@@ -16,6 +16,7 @@ float planet_noise3(vec3 p){
  return mix(mix(mix(planet_hash31(i),planet_hash31(i+vec3(1,0,0)),f.x),mix(planet_hash31(i+vec3(0,1,0)),planet_hash31(i+vec3(1,1,0)),f.x),f.y),mix(mix(planet_hash31(i+vec3(0,0,1)),planet_hash31(i+vec3(1,0,1)),f.x),mix(planet_hash31(i+vec3(0,1,1)),planet_hash31(i+vec3(1,1,1)),f.x),f.y),f.z);
 }
 float planet_quintic(float x){x=clamp(x,0.0,1.0);return x*x*x*(x*(x*6.0-15.0)+10.0);}
+float planet_spacing(){return max(planet_separation*planet_size,2.0*(planet_size+abs(elevation)));}
 PlanetVertex planet_geometry(int vertexID,int endpoint,int layer,highp sampler2D frame){
  PlanetVertex result;
  const int side=65,vertexCount=side*side;
@@ -28,25 +29,27 @@ PlanetVertex planet_geometry(int vertexID,int endpoint,int layer,highp sampler2D
  float p=clamp(hypr_progress,0.0,1.0),env=16.0*p*p*(1.0-p)*(1.0-p);
  float travel=p>=0.9?1.0:planet_quintic((p-0.1)/0.8),dir=hypr_direction<0.0?-1.0:1.0;
  float a=max(hypr_size.x/hypr_size.y,0.001),f=2.414213562373095;
- float pull=planet_quintic((p-0.09)/0.23)*planet_quintic((1.0-p-0.09)/0.23)*(2.0+f*0.65*4.0/a),cz=1.0+f+pull;
- float sx=-dir*4.0*travel,dx=dir*4.0*(1.0-travel);
- float bc=f/max(0.001,length(vec2(sx,cz))-1.0),bd=f/max(0.001,length(vec2(dx,cz))-1.0);
+ float r=planet_size,spacing=planet_spacing();
+ float pull=planet_quintic((p-0.09)/0.23)*planet_quintic((1.0-p-0.09)/0.23)*(2.0*r+f*0.65*spacing/a),cz=r+f+pull;
+ float sx=-dir*spacing*travel,dx=dir*spacing*(1.0-travel);
+ float bc=f/max(0.001,length(vec2(sx,cz))-r),bd=f/max(0.001,length(vec2(dx,cz))-r);
  float bend=endpoint==0?max(planet_quintic((1.0-bc)/0.18),planet_quintic(p/0.15)):max(planet_quintic((1.0-bd)/0.18),planet_quintic((1.0-p)/0.15));
  float curve=bend,hemi=hemisphere==0?1.0:-1.0;
  vec2 n=vec2(2.0*guv.x-1.0,1.0-2.0*guv.y),density=planet_coverage*vec2(min(1.0,a),min(1.0,1.0/a));
  vec2 q=n*(density+(1.0-density)*n*n),root=sqrt(max(vec2(0.0),1.0-0.5*q.yx*q.yx));
  float z=sqrt(max(0.0,(1.0-q.x*q.x)*(1.0-q.y*q.y)));
- vec3 sph=vec3(q*root,hemi*z),desktop=vec3(a*n.x,n.y,1.0);
- vec3 pos=vec3(mix(desktop.xy,sph.xy,curve),1.0-curve+curve*hemi*z);
+ vec3 sph=vec3(q*root,hemi*z),desktop=vec3(a*n.x,n.y,r);
+ vec3 pos=vec3(mix(desktop.xy,r*sph.xy,curve),r*(1.0-curve+curve*hemi*z));
  float angle=(rotation_enabled?rotation_limit:0.0)*env*dir*(endpoint==0?1.0:-1.0)*curve,co=cos(angle),si=sin(angle);
  pos=vec3(co*pos.x+si*pos.z,pos.y,-si*pos.x+co*pos.z);
  vec3 localNormal=normalize(sph);vec2 derivative=density+3.0*(1.0-density)*n*n;
- float xx=(1.0-curve)*a+curve*derivative.x*root.x;
- float xy=-curve*q.x*q.y*derivative.y/(2.0*max(root.x,0.000001));
- float yx=-curve*q.y*q.x*derivative.x/(2.0*max(root.y,0.000001));
- float yy=(1.0-curve)+curve*derivative.y*root.y;
- float zx=-hemi*curve*q.x*(1.0-q.y*q.y)*derivative.x;
- float zy=-hemi*curve*q.y*(1.0-q.x*q.x)*derivative.y;
+ float curved=curve*r;
+ float xx=(1.0-curve)*a+curved*derivative.x*root.x;
+ float xy=-curved*q.x*q.y*derivative.y/(2.0*max(root.x,0.000001));
+ float yx=-curved*q.y*q.x*derivative.x/(2.0*max(root.y,0.000001));
+ float yy=(1.0-curve)+curved*derivative.y*root.y;
+ float zx=-hemi*curved*q.x*(1.0-q.y*q.y)*derivative.x;
+ float zy=-hemi*curved*q.y*(1.0-q.x*q.x)*derivative.y;
  vec3 crossed=hemi*vec3(yx*zy-zx*yy,zx*xy-xx*zy,(xx*yy-yx*xy)*z);
  vec3 surfaceNormal=curve==0.0?vec3(0.0,0.0,hemi):(length(crossed)>0.000001?normalize(crossed):localNormal);
  vec3 normal=normalize(vec3(co*surfaceNormal.x+si*surfaceNormal.z,surfaceNormal.y,-si*surfaceNormal.x+co*surfaceNormal.z));

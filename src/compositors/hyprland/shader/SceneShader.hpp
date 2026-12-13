@@ -13,6 +13,9 @@ namespace hyprimate::shader {
     std::shared_ptr<SceneProgram> prepare_scene_program(
         Event event, const std::string &path, const std::string &parameters, std::string &error);
 
+    std::shared_ptr<SceneProgram> prepare_workspace_program(
+        Package package, Values values, std::string &error);
+
     const Environment &scene_environment(const SceneProgram &program) noexcept;
     const WorkspaceCaptureOptions &scene_workspace_capture(const SceneProgram &program) noexcept;
     // The caller owns and revalidates the provenance of both endpoint leases.

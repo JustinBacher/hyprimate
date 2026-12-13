@@ -1,13 +1,14 @@
 #pragma once
 
-#include <optional>
+#include <string>
+#include <string_view>
 
 #include "config_settings_generated.hpp"
 #include "shared/StyleSettingsCache.hpp"
 #include "compositors/hyprland/workspace/WorkspaceFrame.hpp"
 #include "compositors/hyprland/workspace/planet_hop/PlanetCurves.hpp"
 #include "compositors/hyprland/workspace/planet_hop/PlanetPackageScene.hpp"
-#include "compositors/hyprland/workspace/planet_hop/PlanetRenderer.hpp"
+#include "workspace/WorkspaceTransition.hpp"
 #include "workspace/planet_hop/PlanetScene.hpp"
 
 namespace hyprimate::workspace {
@@ -20,112 +21,51 @@ namespace hyprimate::workspace {
             double duration = 0.8;
             std::string curve = "linear";
             double live_boundary = 0.22;
-            PlanetRenderSettings render;
+            config::PlanetHopWindowMode window_mode{};
+            config::PlanetHopOverlayMode overlay_mode{};
+            float fade = 0;
+            float solar_background_scale = 0;
+            float depth_strength = 0;
+            bool depth_enabled = false;
             planet_hop::SceneOptions scene;
         };
         struct Resources {
-            PlanetRenderer renderer;
             planet_hop::PlanetCurves curves;
             SStyleSettingsCache<config::SWorkspacePlanetHop, Prepared> settings;
-            bool ready = false;
-            std::optional<planet_hop::Journey> journey;
         };
         static const auto &options(const config::SWorkspaceSettings &settings) {
             return settings.planetHop;
         }
         static void prepare(Resources &resources, const config::SWorkspaceSettings &settings) {
-            const bool CHANGED =
-                resources.settings.update(options(settings), [](const auto &value) {
-                    Prepared result;
-                    result.duration = value.duration / 1000.0;
-                    result.curve = value.curve;
-                    result.live_boundary = value.liveBoundary;
-                    auto &render = result.render;
-                    render.quality = value.samplingQuality;
-                    render.fade = static_cast<float>(value.fade);
-                    render.elevation = static_cast<float>(value.elevation);
-                    render.duration = static_cast<float>(result.duration);
-                    render.depth_enabled = value.depthEnabled;
-                    render.depth_strength = static_cast<float>(value.depthStrength);
-                    render.lighting = value.lightingEnabled;
-                    render.clouds = value.cloudsEnabled;
-                    render.cloud_coverage = static_cast<float>(value.cloudCoverage);
-                    render.cloud_opacity = static_cast<float>(value.cloudOpacity);
-                    render.cloud_speed = static_cast<float>(value.cloudSpeed);
-                    render.atmosphere_intensity =
-                        value.atmosphereEnabled ? static_cast<float>(value.atmosphereIntensity) : 0;
-                    render.atmosphere_thickness = static_cast<float>(value.atmosphereThickness);
-                    render.night_brightness = static_cast<float>(value.nightBrightness);
-                    render.indirect_brightness = static_cast<float>(value.indirectBrightness);
-                    render.star_density =
-                        value.starsEnabled ? static_cast<float>(value.starDensity) : 0;
-                    render.star_parallax = static_cast<float>(value.starParallax);
-                    render.light_direction = {static_cast<float>(value.lightDirectionX),
-                        static_cast<float>(value.lightDirectionY),
-                        static_cast<float>(value.lightDirectionZ)};
-                    render.window_mode = 0;
-                    if (value.windowMode == config::PlanetHopWindowMode::Floating) {
-                        render.window_mode = 1;
-                    } else if (value.windowMode == config::PlanetHopWindowMode::Fade) {
-                        render.window_mode = 2;
-                    }
-                    render.overlay_mode = 0;
-                    if (value.overlayMode == config::PlanetHopOverlayMode::Hud) {
-                        render.overlay_mode = 1;
-                    } else if (value.overlayMode == config::PlanetHopOverlayMode::Fade) {
-                        render.overlay_mode = 2;
-                    }
-                    auto &scene = result.scene;
-                    scene.planet_layout = planet_hop::Layout::Focused;
-                    if (value.planetLayout == config::PlanetHopPlanetLayout::SolarSystem) {
-                        scene.planet_layout = planet_hop::Layout::SolarSystem;
-                    } else if (value.planetLayout == config::PlanetHopPlanetLayout::Monitor) {
-                        scene.planet_layout = planet_hop::Layout::Monitor;
-                    } else if (value.planetLayout == config::PlanetHopPlanetLayout::All) {
-                        scene.planet_layout = planet_hop::Layout::All;
-                    }
-                    scene.planet_size = value.planetSize;
-                    scene.solar_vertical_spread = value.solarVerticalSpread;
-                    render.solar_background_scale = static_cast<float>(value.solarBackgroundScale);
-                    scene.planet_separation = value.planetSeparation;
-                    scene.planet_coverage = value.planetCoverage;
-                    scene.elevation = value.elevation;
-                    scene.rotation_enabled = value.rotationEnabled;
-                    scene.rotation_limit = value.rotationLimit;
-                    return result;
-                });
-            if (CHANGED) {
-                resources.journey.reset();
-            }
-            // Cached successful/invalid paths are cheap; transient CPU allocation
-            // failure must get another attempt even when settings are unchanged.
-            if (resources.settings.prepared.duration > 0.0) {
-                (void)resources.renderer.prepare_depth(settings.planetHop.depthSource);
-            }
-        }
-        static bool draw(Resources &resources,
-            Render::CRenderContext &ctx,
-            const WorkspaceFrame &frame,
-            double progress,
-            Direction direction,
-            bool matching) {
-            const auto &prepared = resources.settings.prepared;
-            if (!frame.presentation) {
-                return false;
-            }
-            const auto SIZE = frame.presentation->m_size;
-            if (SIZE.y <= 0) {
-                return false;
-            }
-            const double ASPECT = SIZE.x / SIZE.y;
-            if (!resources.journey || resources.journey->from != frame.source.endpoint ||
-                resources.journey->to != frame.destination.endpoint ||
-                resources.journey->aspect != ASPECT) {
-                resources.journey = planet_hop::make_journey(
-                    frame.source.endpoint, frame.destination.endpoint, prepared.scene, ASPECT);
-            }
-            return resources.renderer.draw(
-                ctx, frame, *resources.journey, progress, direction, matching, prepared.render);
+            resources.settings.update(options(settings), [](const auto &value) {
+                Prepared result;
+                result.duration = value.duration / 1000.0;
+                result.curve = value.curve;
+                result.live_boundary = value.liveBoundary;
+                result.window_mode = value.windowMode;
+                result.overlay_mode = value.overlayMode;
+                result.fade = static_cast<float>(value.fade);
+                result.solar_background_scale = static_cast<float>(value.solarBackgroundScale);
+                result.depth_strength = static_cast<float>(value.depthStrength);
+                result.depth_enabled = value.depthEnabled;
+                auto &scene = result.scene;
+                using Layout = planet_hop::Layout;
+                using ConfigLayout = config::PlanetHopPlanetLayout;
+                switch (value.planetLayout) {
+                    case ConfigLayout::Focused: scene.planet_layout = Layout::Focused; break;
+                    case ConfigLayout::Monitor: scene.planet_layout = Layout::Monitor; break;
+                    case ConfigLayout::All: scene.planet_layout = Layout::All; break;
+                    case ConfigLayout::SolarSystem: scene.planet_layout = Layout::SolarSystem; break;
+                }
+                scene.planet_size = value.planetSize;
+                scene.solar_vertical_spread = value.solarVerticalSpread;
+                scene.planet_separation = value.planetSeparation;
+                scene.planet_coverage = value.planetCoverage;
+                scene.elevation = value.elevation;
+                scene.rotation_enabled = value.rotationEnabled;
+                scene.rotation_limit = value.rotationLimit;
+                return result;
+            });
         }
         static double duration(const Resources &resources,
             const JourneyEndpoint & /*from*/,
@@ -143,8 +83,7 @@ namespace hyprimate::workspace {
                 return planet_hop::remaining_travel(position, destination, false);
             };
         }
-        // A missed refresh samples the same wall-clock journey, not a reason
-        // to hand a long flight back to native 250 ms into its duration.
+        // A missed refresh can still sample the same wall-clock Planet journey.
         static double max_frame_gap(const Resources &resources) {
             return resources.settings.prepared.duration;
         }
@@ -152,7 +91,7 @@ namespace hyprimate::workspace {
             return resources.settings.prepared.live_boundary;
         }
         static bool uses_native_hud(const Resources &resources) {
-            return resources.settings.prepared.render.overlay_mode == 1;
+            return resources.settings.prepared.overlay_mode == config::PlanetHopOverlayMode::Hud;
         }
         static bool uses_workspace_previews(const Resources &resources) {
             return resources.settings.prepared.scene.planet_layout != planet_hop::Layout::Focused;
@@ -165,7 +104,7 @@ namespace hyprimate::workspace {
                 candidate, source, destination, resources.settings.prepared.scene.planet_layout);
         }
         static bool needs_individual_windows(const Resources &resources) {
-            return resources.settings.prepared.render.window_mode == 1;
+            return resources.settings.prepared.window_mode == config::PlanetHopWindowMode::Floating;
         }
         static bool supports_package_scene(
             const Resources &resources, shader::WorkspaceScene scene, bool live_layers) {

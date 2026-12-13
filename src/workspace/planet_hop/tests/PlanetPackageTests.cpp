@@ -7,6 +7,8 @@
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
+#include <fstream>
+#include <sys/stat.h>
 #include <string>
 #include <string_view>
 #include <ctime>
@@ -18,8 +20,10 @@
 #include <png.h>
 
 #include "GlHarness.hpp"
+#include "config_settings_generated.hpp"
 #include "PlanetTestRenderer.hpp"
 #include "shader/GlesRuntime.hpp"
+#include "workspace/planet_hop/PlanetPackage.hpp"
 #include "workspace/planet_hop/PlanetScene.hpp"
 
 namespace {
@@ -273,8 +277,9 @@ namespace {
 
     bool run(const shader::Package &package, bool overlay_world, bool window_fade, Pixels &witness, bool hud = false,
              const PlanetRenderSettings *material = nullptr, const std::string &material_overrides = {},
-             std::string_view material_label = "default", double coverage = .7, bool depth_png = false) {
-        if (package.parameters.size() != 25 || package.workspace_capture.profile != shader::WorkspaceCaptureProfile::SceneStack ||
+             std::string_view material_label = "default", double coverage = .7, bool depth_png = false,
+             double radius = 1, double separation = 4) {
+        if (package.workspace_capture.profile != shader::WorkspaceCaptureProfile::SceneStack ||
             package.workspace_capture.timing != shader::WorkspaceCaptureTiming::Configured ||
             package.workspace_capture.live_layers != hud ||
             std::abs(package.workspace_capture.live_boundary - .22) > 1e-9 || !package.supports(shader::Event::Workspace)) {
@@ -325,6 +330,8 @@ namespace {
                 .numbered = reversed ? 1U : 2U, .logical_order = reversed ? 1U : 2U};
             planet::SceneOptions journey_options{};
             journey_options.planet_coverage = coverage;
+            journey_options.planet_size = radius;
+            journey_options.planet_separation = separation;
             if (material) {
                 journey_options.rotation_enabled = material->rotation_enabled;
                 journey_options.rotation_limit = material->rotation_limit;
@@ -764,10 +771,90 @@ bool marker_test() {
     return glGetError() == GL_NO_ERROR;
 }
 
+static bool configured_package_settings(const std::filesystem::path &manifest) {
+    const auto bundle = shader::load_package(manifest.string());
+    if (!bundle) return false;
+    const auto asset = std::ranges::find_if(bundle->textures,
+        [](const shader::Texture &texture) { return texture.name == "depth_image"; });
+    const auto depth = std::ranges::find_if(bundle->parameters,
+        [](const shader::Parameter &parameter) { return parameter.name == "depth_png"; });
+    if (asset == bundle->textures.end() || depth == bundle->parameters.end()) return false;
+    const auto asset_index = asset - bundle->textures.begin();
+    const auto depth_index = depth - bundle->parameters.begin();
+
+    auto directory = (std::filesystem::temp_directory_path() / "planet-package-depth-XXXXXX").string();
+    if (!mkdtemp(directory.data())) return false;
+    struct Cleanup {
+        const std::string &directory;
+        ~Cleanup() {
+            std::error_code error;
+            std::filesystem::remove_all(directory, error);
+        }
+    } cleanup{directory};
+    const auto root = std::filesystem::path(directory);
+    const auto png = root / "custom.png";
+    const auto malformed = root / "malformed.png";
+    const auto oversized = root / "oversized.png";
+    const auto fifo = root / "fifo.png";
+    std::ofstream(malformed) << "not a PNG";
+    std::ofstream(oversized).put(' ');
+    std::error_code error;
+    std::filesystem::resize_file(oversized, 16 * 1024 * 1024 + 1, error);
+    if (error || mkfifo(fifo.c_str(), 0600) != 0) return false;
+    const std::array<unsigned char, 6> pixels{3, 57, 76, 133, 175, 244};
+    png_image image{};
+    image.version = PNG_IMAGE_VERSION;
+    image.width = 3;
+    image.height = 2;
+    image.format = PNG_FORMAT_GRAY;
+    if (!png_image_write_to_file(&image, png.c_str(), 0, pixels.data(), 0, nullptr)) return false;
+
+    hyprimate::config::SWorkspaceSettings settings{};
+    settings.style = hyprimate::config::WorkspaceStyle::PlanetHop;
+    auto &planet_options = settings.planetHop;
+    planet_options.liveBoundary = .08;
+    planet_options.depthSource = png.string();
+    planet_options.planetSize = 1.35;
+    planet_options.planetSeparation = 6.5;
+    auto prepared = planet::prepare_bundled_package(*bundle, settings, "{}");
+    if (!prepared || !shader::validate_package(prepared->package) ||
+        prepared->package.workspace_capture.live_boundary != planet_options.liveBoundary ||
+        prepared->package.workspace_capture.live_boundary == bundle->workspace_capture.live_boundary ||
+        prepared->values[depth_index].integer != 1) return false;
+    const auto setting = [&](std::string_view name) {
+        const auto parameter = std::ranges::find_if(bundle->parameters,
+            [name](const shader::Parameter &item) { return item.name == name; });
+        return parameter == bundle->parameters.end() ? -1.F :
+            prepared->values[parameter - bundle->parameters.begin()].numbers[0];
+    };
+    if (setting("planet_size") != 1.35F || setting("planet_separation") != 6.5F) return false;
+    const auto &configured = prepared->package.textures[asset_index];
+    const std::vector<std::uint8_t> expected{3,3,3,255,57,57,57,255,76,76,76,255,
+        133,133,133,255,175,175,175,255,244,244,244,255};
+    if (configured.image_width != 3 || configured.image_height != 2 || configured.image != expected)
+        return false;
+
+    planet_options.liveBoundary = .35;
+    for (const auto &bad : {root / "missing.png", malformed, oversized, fifo, root}) {
+        planet_options.depthSource = bad.string();
+        auto fallback = planet::prepare_bundled_package(*bundle, settings, "{}");
+        if (!fallback || !shader::validate_package(fallback->package) ||
+            fallback->package.workspace_capture.live_boundary != planet_options.liveBoundary ||
+            fallback->values[depth_index].integer != 0 || fallback->package.textures[asset_index] != *asset)
+            return false;
+    }
+    return true;
+}
+
 int main(int argc, char **argv) {
-    if (argc < 2 || argc > 3 || (argc == 3 && std::string_view(argv[2]) != "--require-es30" && std::string_view(argv[2]) != "--bench" && std::string_view(argv[2]) != "--micro" && std::string_view(argv[2]) != "--wide-depth" && std::string_view(argv[2]) != "--marker")) {
-        std::fprintf(stderr, "usage: planet-package-tests EFFECT.json [--require-es30|--bench|--micro|--wide-depth|--marker]\n");
+    if (argc < 2 || argc > 3 || (argc == 3 && std::string_view(argv[2]) != "--require-es30" && std::string_view(argv[2]) != "--bench" && std::string_view(argv[2]) != "--micro" && std::string_view(argv[2]) != "--wide-depth" && std::string_view(argv[2]) != "--marker" && std::string_view(argv[2]) != "--settings" && std::string_view(argv[2]) != "--focused-geometry")) {
+        std::fprintf(stderr, "usage: planet-package-tests EFFECT.json [--require-es30|--bench|--micro|--wide-depth|--marker|--settings|--focused-geometry]\n");
         return 2;
+    }
+    if (argc == 3 && std::string_view(argv[2]) == "--settings") {
+        if (configured_package_settings(argv[1])) return 0;
+        std::fprintf(stderr, "Configured Planet package did not preserve depth or capture boundary\n");
+        return 1;
     }
     const gl_harness::CContext context(WIDTH, HEIGHT);
     if (!context.valid()) return 77;
@@ -780,6 +867,13 @@ int main(int argc, char **argv) {
     DEPTH_PNG = (std::filesystem::path(argv[1]).parent_path() / "depth.png").string();
     const auto package = shader::load_package(argv[1]);
     if (!package) { std::fprintf(stderr, "Planet package load failed: %s\n", package.error().c_str()); return 1; }
+    if (argc == 3 && std::string_view(argv[2]) == "--focused-geometry") {
+        PlanetRenderSettings material{};
+        Pixels witness;
+        return run(*package, false, false, witness, false, &material,
+            "\"planet_size\":1.35,\"planet_separation\":6.5", "focused-geometry",
+            .7, false, 1.35, 6.5) ? 0 : 1;
+    }
     if (argc == 3 && std::string_view(argv[2]) == "--micro") return micro(*package) ? 0 : 1;
     if (argc == 3 && std::string_view(argv[2]) == "--marker") return marker_test() ? 0 : 1;
     if (argc == 3 && std::string_view(argv[2]) == "--wide-depth") {
