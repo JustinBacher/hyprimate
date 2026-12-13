@@ -1,5 +1,55 @@
 #!/usr/bin/env bash
 # Exercise the production shader path in a disposable nested compositor.
+check_workspace_presentations() {
+    local log=$1 monitor=$2 owners=$3
+    awk -v monitor="$monitor" -v owners="$owners" '
+        function fail(message) { reason=message; exit 1 }
+        function field(key, i, value, prefix) {
+            prefix=key "="
+            for (i=1; i<=NF; i++) if (index($i, prefix)==1) {
+                if (value!="") fail("duplicate " key)
+                value=substr($i, length(prefix)+1)
+                if (value=="") fail("empty " key)
+            }
+            return value
+        }
+        BEGIN { if (split(owners, expected) != 18) fail("invalid study plan") }
+        /\[hyprimate\] workspace request / && field("accepted")=="true" {
+            if (pending) fail("next request arrived without a presentation")
+            if (field("monitor")!=monitor) fail("unexpected request monitor")
+            # Force string comparison: composition IDs are opaque, not numbers.
+            src="id:" field("before"); dst="id:" field("after")
+            if (src=="id:" || dst=="id:" || src==dst) fail("invalid request identities")
+            pending=1
+        }
+        /\[hyprimate\] workspace presented / {
+            if (!pending || count>=18) fail("unmatched presentation")
+            if (field("monitor")!=monitor || "id:" field("source")!=src ||
+                "id:" field("destination")!=dst) fail("presentation does not match request")
+            owner=field("style")
+            if (owner!=expected[count+1]) fail("expected " expected[count+1] ", got " owner)
+            pending=0; count++
+        }
+        END {
+            if (reason || pending || count!=18) {
+                print "expected 18 request-matched workspace presentations; found " count+0 \
+                    (reason ? ": " reason : "") > "/dev/stderr"
+                exit 1
+            }
+        }
+    ' "$log"
+}
+
+check_smoke_draws() {
+    jq -e '
+        (.dropped_style_samples // 0) == 0 and (.dropped_monitor_samples // 0) == 0 and
+        ([.styles[] | select(.domain == "window" and .drawn_frames > 0) | .style] |
+         length > 0 and all(. == "shader"))
+    ' >/dev/null
+}
+
+# Allow CPU-only receipt checks to source these functions without starting the runner.
+[[ ${BASH_SOURCE[0]} == "$0" ]] || return 0
 set -euo pipefail
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 for tool in hyprctl jq kitty; do
@@ -44,6 +94,17 @@ for style in "${styles[@]}"; do
         for _ in {1..50}; do output_ready && break; sleep .1; done
         output_ready || { echo "$style: no usable nested Wayland output" >&2; exit 1; }
     fi
+    smoke_profile_start() {
+        local result
+        result=$(hc hyprimate:profile start)
+        [[ $result == ok ]] || { echo "smoke: could not start profile: $result" >&2; exit 1; }
+    }
+    smoke_profile_stop() {
+        hc hyprimate:profile stop | check_smoke_draws || {
+            echo "smoke: $1 did not draw exclusively through shader" >&2; exit 1;
+        }
+    }
+    if [[ $style == smoke ]]; then smoke_profile_start; fi
     hc dispatch 'hl.dsp.exec_cmd("kitty")' >/dev/null
     address=''
     for _ in $(seq 100); do
@@ -62,14 +123,23 @@ for style in "${styles[@]}"; do
     result=$(hc dispatch "hl.dsp.focus({ window = \"address:$address\" })")
     [[ $result == ok ]] || { echo "$style: could not focus kitty: $result" >&2; exit 1; }
     sleep 2
+    if [[ $style == smoke ]]; then smoke_profile_stop open; fi
     hc dispatch 'hl.dsp.window.float({ action = "toggle" })' >/dev/null
+    if [[ $style == smoke ]]; then
+        # Do not credit the float transition as the explicit Move's draw.
+        sleep 2
+        smoke_profile_start
+    fi
     before_pos=$(hc clients -j | jq -r --arg a "$address" '.[] | select(.address == $a) | .at | @tsv')
     hc dispatch 'hl.dsp.window.move({ x = 120, y = 80, relative = true })' >/dev/null
     sleep 2
     after_pos=$(hc clients -j | jq -r --arg a "$address" '.[] | select(.address == $a) | .at | @tsv')
     [[ -n $before_pos && -n $after_pos && $before_pos != "$after_pos" ]] || { echo "$style: window did not move" >&2; exit 1; }
+    if [[ $style == smoke ]]; then smoke_profile_stop move; fi
     if (( ! workspace_checked )); then
-        # Cross the native capture/renderer seam for each workspace presentation.
+        workspace_monitor=$(hc activeworkspace -j | jq -er '.monitor | select(type == "string" and length > 0)')
+        workspace_owners=()
+        # Keep the logical study styles while requiring the actual renderer owners.
         for study in rotation planet_hop cube:solid cube:inside_out lava:cooling_flow lava:basalt_flow lava:pahoehoe lava:crust_plates lava:burn_up; do
             workspace_style=${study%%:*}
             options=''
@@ -86,7 +156,10 @@ for style in "${styles[@]}"; do
             fi
             result=$(hc eval "hl.config({ plugin = { hyprimate = { workspace = { enabled = true, style = \"$workspace_style\" $options } } } })")
             [[ $result == ok ]] || { echo "$study settings rejected: $result" >&2; exit 1; }
+            workspace_owner=shader
+            if [[ $workspace_style == lava ]]; then workspace_owner=lava; fi
             for workspace in 2 1; do
+                workspace_owners+=("$workspace_owner")
                 result=$(hc dispatch "hl.dsp.focus({ workspace = $workspace })")
                 [[ $result == ok ]] || { echo "workspace $workspace switch failed: $result" >&2; exit 1; }
                 sleep 1
@@ -98,10 +171,12 @@ for style in "${styles[@]}"; do
         result=$(hc dispatch "hl.dsp.focus({ window = \"address:$address\" })")
         [[ $result == ok ]] || { echo "could not refocus nested kitty: $result" >&2; exit 1; }
     fi
+    if [[ $style == smoke ]]; then smoke_profile_start; fi
     hc dispatch 'hl.dsp.window.close()' >/dev/null
     sleep 2
     kill -0 "$runner" 2>/dev/null || { cat "$log" >&2; exit 1; }
     [[ $(hc clients -j | jq --arg a "$address" '[.[] | select(.address == $a)] | length') == 0 ]] || { echo "$style: window did not close" >&2; exit 1; }
+    if [[ $style == smoke ]]; then smoke_profile_stop close; fi
     # Exercise teardown while the driver, work-buffer pool and output are still live.
     # A process exit alone cannot distinguish safe cleanup from context destruction.
     plugin=${HYPRIMATE_PLUGIN:-$root/build/hyprimate.so}
@@ -128,21 +203,17 @@ for style in "${styles[@]}"; do
         echo "$style: failed to read nested compositor logs" >&2
         exit 1
     fi
+    if [[ $style == smoke ]]; then
+        grep_status=0
+        grep -E 'using native fallback|falling back to the native renderer|shader (open|move|close) instance fault:' \
+            "$nested_log" "$compositor_log" || grep_status=$?
+        if (( grep_status != 1 )); then
+            echo "smoke: shader fallback/fault found or nested logs unreadable" >&2
+            exit 1
+        fi
+    fi
     if (( ! workspace_checked )); then
-        # The log uses composition identities, not workspace numbers: empty workspaces
-        # can be destroyed and recreated. Pair each accepted request with its actual draw.
-        awk '
-            function field(key, i) { for (i=1; i<=NF; i++) if (index($i, key "=")==1) return substr($i, length(key)+2); return "" }
-            /\[hyprimate\] workspace request / && field("accepted")=="true" {
-                if (pending) exit 1
-                monitor=field("monitor"); src=field("before"); dst=field("after"); pending=1
-            }
-            /\[hyprimate\] workspace presented / && pending && field("monitor")==monitor &&
-                field("source")==src && field("destination")==dst && field("style")==((count<2) ? "rotation" : (count<4) ? "planet_hop" : (count<8) ? "cube" : "lava") {
-                pending=0; count++
-            }
-            END { if (count!=18 || pending) { print "expected 18 request-matched workspace presentations; found " count+0 > "/dev/stderr"; exit 1 } }
-        ' "$compositor_log"
+        check_workspace_presentations "$compositor_log" "$workspace_monitor" "${workspace_owners[*]}"
         echo "rotation, planet_hop, both cube variants and all Lava variants (including burn_up): plugin presented 1 -> 2 -> 1"
         workspace_checked=1
     fi
