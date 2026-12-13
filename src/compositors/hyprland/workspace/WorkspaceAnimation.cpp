@@ -2838,7 +2838,7 @@ void CWorkspaceAnimation::Impl::pre_render(const PHLMONITOR &monitor) {
     const auto NOW = Clock::now();
     const auto ELAPSED = std::chrono::duration<double>(NOW - entry->last).count();
     entry->last = NOW;
-    const auto current = composition(monitor);
+    const auto current = composition(monitor, true);
     entry->frame_feedback = {};
     const hyprimate::workspace::ScopedRestore feedback{entry->allow_feedback_capture};
     entry->allow_feedback_capture = true;
