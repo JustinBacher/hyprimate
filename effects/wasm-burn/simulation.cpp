@@ -179,14 +179,15 @@ extern "C" HYPRIMATE_ENTRY("observe") std::int32_t observe() {
     const bool entry = o.flags & HYPRIMATE_WINDOW_EVENT_ENTRY;
     const bool retained = o.flags & HYPRIMATE_WINDOW_RETAINED_EVENT_ENTRY;
     if (!begun || o.event != event) {
-        if (!entry || !read_params(o.requested_duration_s)) return -1;
+        if (!entry) return -31;
+        if (!read_params(o.requested_duration_s)) return -32;
         if (!begun) {
             if (retained && (o.event != HYPRIMATE_CLOSE ||
                     (event != HYPRIMATE_MOVE && event != HYPRIMATE_RESIZE) ||
-                    o.previous_event != event)) return -1;
+                    o.previous_event != event)) return -33;
             original = o.event == HYPRIMATE_OPEN ? box(o.rest_capture) : box(o.capture);
             screen = box(o.screen);
-            if (!fixed(o, original)) return -1;
+            if (!fixed(o, original)) return -34;
             acquisition_scale = o.scale;
             if (o.event == HYPRIMATE_OPEN) {
                 // Native Open never uses the close-only style or debris direction.
@@ -199,7 +200,7 @@ extern "C" HYPRIMATE_ENTRY("observe") std::int32_t observe() {
                 simulation.close(original, params, o.event_seed);
             }
             begun = simulation.initialized();
-            if (!begun) return -1;
+            if (!begun) return -35;
         } else {
             std::uint64_t promoted = 0;
             if (!retained || event != HYPRIMATE_OPEN || o.event != HYPRIMATE_CLOSE ||
@@ -214,7 +215,7 @@ extern "C" HYPRIMATE_ENTRY("observe") std::int32_t observe() {
         (!same(original, box(o.capture)) && !(event == HYPRIMATE_OPEN && moved_capture_valid &&
             same(movement_capture, box(o.capture)))) ||
         !same(screen, box(o.screen)) || !fixed(o, box(o.capture)) ||
-        (o.motion_flags & HYPRIMATE_WINDOW_MOTION_SAMPLE)) return -1;
+        (o.motion_flags & HYPRIMATE_WINDOW_MOTION_SAMPLE)) return -36;
     simulation.advance(o.delta_s, box(o.capture));
     if (event == HYPRIMATE_OPEN) {
         last_open_tick = o.tick;
@@ -226,7 +227,7 @@ extern "C" HYPRIMATE_ENTRY("observe") std::int32_t observe() {
         result.action = HYPRIMATE_WINDOW_DRIVE;
         std::copy(std::begin(o.goal_body), std::end(o.goal_body), result.body);
     }
-    if (!stage_ground(o, simulation.front())) return -1;
+    if (!stage_ground(o, simulation.front())) return -37;
     return hyprimate_window_step_result(&result);
 }
 extern "C" HYPRIMATE_ENTRY("project") std::int32_t project() {
