@@ -41,10 +41,10 @@ int32_t step(void) {
     return 0;
 }
 ''')
-    subprocess.run(['clang', '--target=wasm32', '-O2', '-ffreestanding', '-I',
+    subprocess.run([evidence.wasm_tool('clang'), '--target=wasm32', '-O2', '-ffreestanding', '-I',
                     str(ROOT / 'sdk/include'), '-c', str(out / 'simulation.c'),
                     '-o', str(out / 'simulation.o')], check=True)
-    subprocess.run(['wasm-ld', '--no-entry', '--export-memory', str(out / 'simulation.o'),
+    subprocess.run([evidence.wasm_tool('wasm-ld'), '--no-entry', '--export-memory', str(out / 'simulation.o'),
                     '-o', str(out / 'simulation.wasm')], check=True)
     (out / 'marker.frag').write_text(
         'layout(location = 0) out vec4 color;\n'

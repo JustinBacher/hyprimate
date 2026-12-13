@@ -31,6 +31,14 @@ FIXTURES = ROOT / 'effects'
 PLUGIN_UNLOADED = re.compile(r'\bPlugin\s+hyprimate\s+unloaded\b', re.IGNORECASE)
 
 
+def wasm_tool(name):
+    """Resolve a wasm32 guest toolchain binary: the WASI SDK when set, otherwise PATH."""
+    wasi = os.environ.get('WASI_SDK_PATH')
+    if wasi and (Path(wasi) / 'bin' / name).exists():
+        return str(Path(wasi) / 'bin' / name)
+    return name
+
+
 def has_new_unload_receipt(before, after):
     return len(PLUGIN_UNLOADED.findall(after)) > len(PLUGIN_UNLOADED.findall(before))
 

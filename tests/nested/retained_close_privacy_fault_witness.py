@@ -414,10 +414,10 @@ def main():
     package_dir.mkdir()
     for name in ('effect.json', 'copy.frag'):
         shutil.copyfile(FIXTURE / name, package_dir / name)
-    subprocess.run(['clang', '--target=wasm32', '-O2', '-ffreestanding', '-I',
+    subprocess.run([evidence.wasm_tool('clang'), '--target=wasm32', '-O2', '-ffreestanding', '-I',
                     str(ROOT / 'sdk/include'), '-c', str(FIXTURE / 'fuel_exhaustion.c'),
                     '-o', str(package_dir / 'simulation.o')], check=True)
-    subprocess.run(['wasm-ld', '--no-entry', '--export-memory', str(package_dir / 'simulation.o'),
+    subprocess.run([evidence.wasm_tool('wasm-ld'), '--no-entry', '--export-memory', str(package_dir / 'simulation.o'),
                     '-o', str(package_dir / 'simulation.wasm')], check=True)
     if args.repeated_privacy_only:
         # Privacy-only mode: run only repeated privacy cycles, skip unrelated scenes

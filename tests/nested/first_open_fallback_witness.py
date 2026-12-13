@@ -63,10 +63,10 @@ def make_fixtures(out):
     require('HYPRIMATE_CLOSE' in source and 'observation.body[0] < 64.0' in source,
             'lifecycle fixture no longer supports selective trap adaptation')
     (wasm / 'simulation.c').write_text(source.replace('HYPRIMATE_CLOSE', 'HYPRIMATE_OPEN'))
-    subprocess.run(['clang', '--target=wasm32', '-O2', '-ffreestanding',
+    subprocess.run([evidence.wasm_tool('clang'), '--target=wasm32', '-O2', '-ffreestanding',
                     '-I', str(ROOT / 'sdk/include'), '-c',
                     str(wasm / 'simulation.c'), '-o', str(wasm / 'simulation.o')], check=True)
-    subprocess.run(['wasm-ld', '--no-entry', '--export-memory',
+    subprocess.run([evidence.wasm_tool('wasm-ld'), '--no-entry', '--export-memory',
                     str(wasm / 'simulation.o'), '-o', str(wasm / 'simulation.wasm')], check=True)
     invalid = out / 'invalid.json'
     invalid.write_text('{ invalid json')
