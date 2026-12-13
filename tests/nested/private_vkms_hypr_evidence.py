@@ -113,6 +113,11 @@ def main():
                       help='run Cube queued-turn, HDR-requested and gesture coverage in the guest')
     mode.add_argument('--lava-cutover', action='store_true',
                       help='run Lava scale/reload/gesture/boundary/concurrency checks in the guest')
+    parser.add_argument('--lava-case', choices=('retreat', 'cancel', 'reverse', 'queued', 'callbacks', 'privacy', 'scale', 'transform', 'reload', 'output-recreate', 'larger', 'concurrent'),
+                        help='run one bounded Lava lifecycle witness')
+    parser.add_argument('--lava-route', choices=('native', 'package'), default='package')
+    parser.add_argument('--lava-mode', choices=('melt', 'burn-up'), default='burn-up')
+    parser.add_argument('--lava-variant', choices=('cooling_flow', 'basalt_flow', 'pahoehoe', 'crust_plates'), default='crust_plates')
     mode.add_argument('--rotation-pairs', action='store_true',
                       help='run Rotation per-style paired timing (all four gap fills) in the guest')
     parser.add_argument('--rotation-native-plugin', type=Path,
@@ -297,6 +302,8 @@ def main():
             parser.error('--paper requires --paper-close, --paper-move and --paper-resize')
         if args.paper != 'all' and not re.fullmatch(r'(0\.75|1|1\.25|1\.5):[01]', args.paper):
             parser.error('--paper must be all or SCALE:FADE with scale 0.75, 1, 1.25 or 1.5')
+    if args.lava_case and not args.lava_cutover:
+        parser.error('--lava-case requires --lava-cutover')
     if args.rotation_pairs and (not args.rotation_native_plugin or not args.rotation_native_plugin.is_file()):
         parser.error('--rotation-pairs requires an existing --rotation-native-plugin')
     if args.rotation_native_plugin and not args.rotation_pairs:
@@ -447,6 +454,10 @@ def main():
     if args.lava_cutover:
         shutil.copytree(ROOT / 'effects/lava', stage / 'artifacts/lava')
         (stage / 'lava-mode').write_text('cutover\n')
+        if args.lava_case:
+            (stage / 'lava-case.json').write_text(json.dumps(dict(
+                case=args.lava_case, route=args.lava_route, mode=args.lava_mode,
+                variant=args.lava_variant)))
         copy(HERE / 'private_vkms_lava_guest.py', '/private_vkms_lava_guest.py')
         copy(args.workspace_probe, '/artifacts/workspace-swipe-probe.so')
     if args.rotation_pairs:
@@ -878,6 +889,57 @@ def main():
         print(f'Private Rotation guest evidence: {evidence_output / "summary.json"}')
         return
     if args.lava_cutover:
+        if args.lava_case:
+            path = evidence_output / 'observations.json'
+            if (proc.returncode or 'HYPR_LAVA_CASE_COMPLETE' not in text or
+                    'HYPR_GUEST_EXIT 0' not in text or not path.is_file()):
+                raise RuntimeError(f'Lava bounded case failed; evidence: {evidence_output}; serial log: {log}')
+            item = json.loads(path.read_text())
+            expected = {'case': args.lava_case, 'route': args.lava_route,
+                        'mode': args.lava_mode, 'variant': args.lava_variant, 'status': 'verified'}
+            if (any(item.get(key) != value for key, value in expected.items()) or
+                    not item.get('configuration_before_dispatch')):
+                raise RuntimeError(f'Lava bounded case identity/configuration mismatch: {path}')
+            case = args.lava_case
+            if case in ('retreat', 'cancel', 'reverse'):
+                control = item.get('positive_control') or {}
+                if (item.get('active_after') != 11 or item.get('endpoint_difference', float('inf')) > 2 or
+                        any((control.get(leg) or {}).get('route_frames', 0) <= 0 for leg in ('outward', 'returning')) or
+                        (control.get('outward') or {}).get('active_after') != 12 or
+                        (control.get('returning') or {}).get('active_after') != 11 or
+                        (case == 'cancel' and not any('phase=cancel' in line for line in item.get('probe_diagnostics', [])))):
+                    raise RuntimeError(f'Lava gesture lacks positive route/control evidence: {path}')
+            elif case == 'queued':
+                first = item.get('legs_before_queue') or []
+                legs = item.get('legs_after_queue') or []
+                if (len(first) != 1 or item.get('landed_before_queue') or
+                        item.get('workspace_before_queue') != 12 or item.get('active_after') != 13 or
+                        not any(leg[0] == first[0][1] and leg[1] not in first[0] for leg in legs)):
+                    raise RuntimeError(f'Lava queued handoff evidence incomplete: {path}')
+            elif case == 'privacy':
+                if (item.get('no_screen_share') != 'true' or item.get('protected_workspace') != 11 or
+                        any((item.get('protected_frames') or {'missing': 1}).values()) or
+                        item.get('recovery_workspace') != 11):
+                    raise RuntimeError(f'Lava privacy evidence incomplete: {path}')
+            elif case == 'reload':
+                if (not (item.get('unload_receipt') or {}).get('plugin_unloaded') or
+                        (item.get('after_reload') or {}).get('route_frames', 0) <= 0):
+                    raise RuntimeError(f'Lava reload evidence incomplete: {path}')
+            elif case == 'output-recreate':
+                if (not item.get('old_absent') or not item.get('finalized_removal_boundary') or
+                        not item.get('finalized_old_presented') or item.get('finalized_old_landed_before_removal') or
+                        item.get('finalized_old_late_receipts') or not item.get('finalized_new_presented') or
+                        not item.get('blank_baseline_equal') or item.get('old_baseline_clients') or
+                        item.get('new_baseline_clients') or (item.get('new_turn') or {}).get('route_frames', 0) <= 0):
+                    raise RuntimeError(f'Lava output recreation evidence incomplete: {path}')
+            elif case == 'concurrent':
+                if len(item.get('presented_to_landed_indices') or {}) != 2:
+                    raise RuntimeError(f'Lava concurrency evidence incomplete: {path}')
+            elif (item.get('route_frames', 0) <= 0 or
+                  (case == 'callbacks' and not item.get('callback_delivery'))):
+                raise RuntimeError(f'Lava route draw evidence incomplete: {path}')
+            print(f'Private Lava bounded evidence: {path}')
+            return
         if (proc.returncode or 'HYPR_LAVA_CUTOVER_COMPLETE' not in text
                 or 'HYPR_GUEST_EXIT 0' not in text):
             raise RuntimeError(f'Lava cutover checks failed; evidence: {evidence_output}; serial log: {log}')

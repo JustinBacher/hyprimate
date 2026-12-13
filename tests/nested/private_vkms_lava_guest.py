@@ -5,6 +5,7 @@ This is the same private KVM/vkms route used by the other live Mesa witnesses,
 not the host nested-Wayland route whose GLES 3.0 override aborts Hyprland at
 startup. Synthetic gestures pass through native handlers via the swipe probe.
 """
+import json
 import os
 import sys
 import traceback
@@ -34,6 +35,23 @@ def main():
     if list(Path('/dev/input').glob('event*')):
         raise RuntimeError('guest unexpectedly has input devices')
     os.environ['HYPRIMATE_EVIDENCE_BACKEND'] = 'drm-vkms'
+    case_file = Path('/mnt/lava-case.json')
+    if case_file.exists():
+        options = json.loads(case_file.read_text())
+        manifest = PACKAGES / (options['mode'] + '.json')
+        result = evidence.session_run(
+            OUT / options['case'], PLUGIN, NODE, 'native',
+            lambda session: cutover.run_bounded(session, manifest, PROBE, **options), es30=True)
+        result = cutover.finalize_bounded(result, OUT / options['case'])
+        result.update(plugin_sha256=evidence.construction.digest(PLUGIN),
+                      manifest_sha256=evidence.construction.digest(manifest),
+                      probe_sha256=evidence.construction.digest(PROBE),
+                      evidence_scope='Mesa software vkms; not physical presentation')
+        evidence.save(OUT / 'observations.json', result)
+        if result['status'] != 'verified':
+            raise SystemExit(1)
+        print('HYPR_LAVA_CASE_COMPLETE', flush=True)
+        return
     manifest = PACKAGES / 'burn-up.json'
     results = []
     failed = []

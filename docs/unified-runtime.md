@@ -1543,6 +1543,47 @@ declined a subsequent turn with protected content (zero package frames).
 
 The Lava qualification was signed off on 2026-12-08: `lava-package-tests` passed on NVIDIA GLES 3.2 (RTX 2070 SUPER, driver 620.73.04), `lava-package-es30-tests` passed on Mesa llvmpipe GLES 3.0 (Mesa 26.3.1), and `workspace-turn-tests` (forward/reverse, cancellation, protection, queued turns) and `workspace-transition-tests` passed. The Lava workspace-qualification criterion is met; the cutover and retirement caveats below still apply.
 
+**Current bounded lifecycle evidence (2026-12-12).** Lava remains native by
+default; no Lava retirement or waiver is approved. The current NVIDIA RTX
+2070 SUPER offscreen C++ package test passed its normal four-material,
+two-mode matrix, including context destruction and recreation. The latter is
+an offscreen EGL lifetime test, not an injected graphics reset or loss of the
+compositor's context. The live cases below use `crust_plates`; they do not
+qualify all four materials live.
+
+On private stock Hyprland, native and package retreat, reverse and true
+cancel each returned to the source. The gesture itself drew no Lava frames;
+each same-configuration positive control completed outward and return turns
+with actual native or package draws, so the zero-frame cases are not mistaken
+for inactive admission. [Native retreat](/var/tmp/lava2070-oneoutput-v15/burn-up-retreat-native/observations.json),
+[package retreat](/var/tmp/lava2070-oneoutput-v15/burn-up-retreat-package/observations.json),
+and the [six gesture cases](/var/tmp/lava2070-oneoutput-v8/) retain the
+configuration and controls. These establish ordinary compositor gesture
+behavior, not an active Lava gesture animation or native Lava fallback.
+
+For both melt and burn-up, [queued turns](/var/tmp/lava2070-oneoutput-v15/)
+retained a live log-follow receipt of the first presented leg before the
+third destination request and the subsequent opaque-identity handoff. The
+[two-output cases](/var/tmp/lava2070-oneoutput-v13/) observed overlapping
+presented-to-landed intervals, and removal after an old-output presentation
+followed by a healthy new-output turn. The finalized instance log showed no
+later old-output presentation or landing; exact empty-output screenshots
+matched before and after recreation. This logged absence and sampled image
+are not a GPU retirement fence or proof of every intermediate pixel.
+Scale, transform, protection, plugin reload and a 1920×1440 output were
+also exercised for both modes in the private NVIDIA runs
+([scale/transform/reload](/var/tmp/lava2070-oneoutput-v11/),
+[protection](/var/tmp/lava2070-oneoutput-v10/),
+[larger output](/var/tmp/lava2070-oneoutput-v12/)).
+
+The software Mesa VKMS guest passed bounded [queued melt](/var/tmp/hyprimate-hypr-vkms-vm-i9pgnf4r/evidence/observations.json)
+and [package retreat](/var/tmp/hyprimate-hypr-vkms-vm-qgu9mx50/evidence/observations.json).
+Backend callback delivery was observed in both modes, but callbacks are not
+timestamped scanout receipts. Neither those observations nor software VKMS
+qualify physical presentation, presentation timing or missed refreshes.
+Real graphics reset/compositor context loss and physical VRAM and total
+memory remain unqualified; native Lava stays in place.
+
 The following earlier, matched-fixture profiles are from
 [the visual comparison run](/tmp/hyprimate-unified-vimZxv/lava-package-live/comparison-contact-sheet.png).
 
