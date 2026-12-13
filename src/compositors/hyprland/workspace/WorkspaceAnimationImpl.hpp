@@ -604,7 +604,7 @@ class CWorkspaceAnimation::Impl : public std::enable_shared_from_this<Impl> {
     double m_effect_duration = 0.0;
     std::pair<std::string, std::string> m_effect_request;
     double m_max_frame_gap = hyprimate::STALL_SECONDS;
-    bool m_effect_automatic_planet = false;
+    bool m_effect_style_bundle = false;
     bool m_effect_required = false;
     bool m_admit_turns = false;
     std::optional<std::string> m_invalid_curve;

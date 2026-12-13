@@ -2,6 +2,7 @@
 
 #include <string>
 #include <string_view>
+#include <utility>
 
 #include "config_settings_generated.hpp"
 #include "shared/StyleSettingsCache.hpp"
@@ -9,6 +10,7 @@
 #include "compositors/hyprland/workspace/planet_hop/PlanetCurves.hpp"
 #include "compositors/hyprland/workspace/planet_hop/PlanetPackageScene.hpp"
 #include "workspace/WorkspaceTransition.hpp"
+#include "workspace/planet_hop/PlanetPackage.hpp"
 #include "workspace/planet_hop/PlanetScene.hpp"
 
 namespace hyprimate::workspace {
@@ -33,6 +35,11 @@ namespace hyprimate::workspace {
             planet_hop::PlanetCurves curves;
             SStyleSettingsCache<config::SWorkspacePlanetHop, Prepared> settings;
         };
+        // The automatic bundle derives its configured assets from these options.
+        static auto prepare_bundled_package(shader::Package package,
+            const config::SWorkspaceSettings &settings, std::string_view parameters) {
+            return planet_hop::prepare_bundled_package(std::move(package), settings, parameters);
+        }
         static const auto &options(const config::SWorkspaceSettings &settings) {
             return settings.planetHop;
         }

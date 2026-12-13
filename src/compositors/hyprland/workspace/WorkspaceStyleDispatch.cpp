@@ -1,7 +1,6 @@
 #include <concepts>
 
 #include "window/BackendParameters.hpp"
-#include "workspace/planet_hop/PlanetPackage.hpp"
 #include "compositors/hyprland/workspace/WorkspaceAnimationImpl.hpp"
 
 using hyprimate::shader::WorkspaceCaptureProfile;
@@ -87,12 +86,23 @@ void CWorkspaceAnimation::Impl::configure(
     std::string effective_effect = policy.native_fallback || EXPLICIT_EFFECT ? settings.effect : std::string{};
     std::string effective_parameters = settings.effectParameters;
     double effective_duration_ms = settings.effectDuration;
-    const bool AUTOMATIC_PLANET = !EXPLICIT_EFFECT && settings.style ==
-        hyprimate::config::WorkspaceStyle::PlanetHop;
+    // A style may prepare its automatic bundle from its own options instead of
+    // mapped manifest parameters; explicit effects always use the generic path.
+    bool style_bundle = false;
+    bool same_style_options = false;
+    m_styles.for_each([&]<class Style>(auto & /*resources*/) {
+        if constexpr (requires { &Style::prepare_bundled_package; }) {
+            if (Style::KIND == settings.style && !EXPLICIT_EFFECT) {
+                style_bundle = true;
+                same_style_options = previous && Style::options(*previous) == Style::options(settings);
+            }
+        }
+    });
+    const bool STYLE_BUNDLE = style_bundle;
     if (effective_effect.empty() && policy.automatic_package) {
         if (const auto selector = hyprimate::backend::bundled_workspace_selector(settings)) {
             effective_effect = *selector;
-            if (!AUTOMATIC_PLANET) {
+            if (!STYLE_BUNDLE) {
                 effective_parameters = hyprimate::backend::mapped_parameters_json(*selector,
                     hyprimate::backend::workspace_parameters(settings), effective_parameters)
                     .value_or(effective_parameters);
@@ -102,14 +112,13 @@ void CWorkspaceAnimation::Impl::configure(
     }
     const bool EFFECT_REQUIRED = !policy.native_fallback || EXPLICIT_EFFECT;
     const double EFFECT_DURATION = effective_duration_ms / 1000.0;
-    const bool SAME_EFFECT = !AUTOMATIC_PLANET && previous && previous->enabled &&
+    const bool SAME_EFFECT = !STYLE_BUNDLE && previous && previous->enabled &&
                              previous->effectDuration > 0.0 &&
                              previous->effect == effective_effect &&
                              previous->effectParameters == effective_parameters;
     const bool MATCHES_PREPARED = m_effect_program && m_effect_request.first == effective_effect &&
         m_effect_request.second == effective_parameters &&
-        m_effect_automatic_planet == AUTOMATIC_PLANET &&
-        (!AUTOMATIC_PLANET || (previous && previous->planetHop == settings.planetHop));
+        m_effect_style_bundle == STYLE_BUNDLE && (!STYLE_BUNDLE || same_style_options);
     if (!settings.enabled || effective_effect.empty() || !std::isfinite(EFFECT_DURATION) ||
         EFFECT_DURATION <= 0.0) {
         m_effect_program.reset();
@@ -121,7 +130,7 @@ void CWorkspaceAnimation::Impl::configure(
         std::string error;
         auto effect = [&]() -> std::shared_ptr<hyprimate::shader::SceneProgram> {
             using namespace hyprimate;
-            if (!AUTOMATIC_PLANET) {
+            if (!STYLE_BUNDLE) {
                 return shader::prepare_scene_program(
                     shader::Event::Workspace, effective_effect, effective_parameters, error);
             }
@@ -135,14 +144,21 @@ void CWorkspaceAnimation::Impl::configure(
                 error = std::move(package.error());
                 return {};
             }
-            auto prepared = workspace::planet_hop::prepare_bundled_package(
-                std::move(*package), settings, effective_parameters);
-            if (!prepared) {
-                error = std::move(prepared.error());
-                return {};
-            }
-            return shader::prepare_workspace_program(
-                std::move(prepared->package), std::move(prepared->values), error);
+            std::shared_ptr<shader::SceneProgram> program;
+            m_styles.for_each([&]<class Style>(auto & /*resources*/) {
+                if constexpr (requires { &Style::prepare_bundled_package; }) {
+                    if (Style::KIND != settings.style) return;
+                    auto prepared = Style::prepare_bundled_package(
+                        std::move(*package), settings, effective_parameters);
+                    if (!prepared) {
+                        error = std::move(prepared.error());
+                        return;
+                    }
+                    program = shader::prepare_workspace_program(
+                        std::move(prepared->package), std::move(prepared->values), error);
+                }
+            });
+            return program;
         }();
         if (m_lifecycle != lifecycle) {
             return;
@@ -175,7 +191,7 @@ void CWorkspaceAnimation::Impl::configure(
     m_settings_changed = m_settings_changed || native_changed || force || CAPTURE_POLICY_CHANGED;
     m_last_settings = settings;
     m_effect_required = EFFECT_REQUIRED;
-    m_effect_automatic_planet = AUTOMATIC_PLANET;
+    m_effect_style_bundle = STYLE_BUNDLE;
     m_styles.for_each([&]<class Style>(auto &resources) {
         if (settings.style != Style::KIND) {
             return;
@@ -213,7 +229,7 @@ void CWorkspaceAnimation::Impl::configure(
         m_max_frame_gap = hyprimate::STALL_SECONDS;
         if constexpr (requires { Style::max_frame_gap(resources); }) {
             m_max_frame_gap = hyprimate::workspace::configured_frame_gap(
-                Style::max_frame_gap(resources), AUTHORED, AUTOMATIC_PLANET);
+                Style::max_frame_gap(resources), AUTHORED, STYLE_BUNDLE);
         }
         m_individual_windows = (!AUTHORED || ITEM_SCENE) && Style::needs_individual_windows(resources);
         m_native_hud = !AUTHORED && Style::uses_native_hud(resources);
