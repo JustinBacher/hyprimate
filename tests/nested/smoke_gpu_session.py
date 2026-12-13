@@ -126,6 +126,19 @@ def sandbox_exec(inventory_file, command, *, software=False):
               'hyprland_no_sd_vars': os.environ['HYPRLAND_NO_SD_VARS'],
               'session_bus': expected_session_bus, 'system_bus': expected_system_bus,
               'pid': os.getpid(), 'pid_start_ticks': process_identity('self')[1]}
+    if not software:
+        # Only the selected GPU may be visible through sysfs DRM or NVIDIA's listing.
+        drm_entries = sorted(p.name for p in Path('/sys/class/drm').iterdir())
+        gpus = Path('/proc/driver/nvidia/gpus')
+        nvidia_gpus = sorted(p.name for p in gpus.iterdir()) if gpus.is_dir() else []
+        render = os.environ['SMOKE_RENDER_NODE']
+        if (render not in drm_entries or any(
+                not (name == render or name == os.environ['SMOKE_CARD'] or
+                     name.startswith(os.environ['SMOKE_CARD'] + '-')) for name in drm_entries)
+                or nvidia_gpus not in ([], [os.environ['SMOKE_GPU_PCI']])):
+            raise RuntimeError(f'other GPUs visible in the sandbox: {drm_entries}, {nvidia_gpus}')
+        result['visible_drm_entries'] = drm_entries
+        result['visible_nvidia_gpus'] = nvidia_gpus
     if software:
         sysfs_entries = sorted(p.name for p in Path('/sys').iterdir())
         if sysfs_entries:
@@ -136,8 +149,23 @@ def sandbox_exec(inventory_file, command, *, software=False):
     construction.save(Path(inventory_file), result)
     os.execv(command[0], command)
 
+def selected_gpu_view(gpu):
+    """bwrap arguments that leave only the selected GPU in /sys/class/drm and NVIDIA's /proc listing."""
+    drm = Path('/sys/class/drm')
+    card = Path(gpu['card']).name
+    keep = [Path(gpu['render_node']).name, card]
+    keep += sorted(entry.name for entry in drm.iterdir() if entry.name.startswith(card + '-'))
+    view = ['--tmpfs', str(drm)]
+    for name in keep:
+        view += ['--symlink', os.readlink(drm / name), str(drm / name)]
+    gpus = Path('/proc/driver/nvidia/gpus')
+    if gpus.is_dir():
+        view += ['--tmpfs', str(gpus), '--ro-bind', str(gpus / gpu['pci']), str(gpus / gpu['pci'])]
+    return view
+
+
 def sandbox_argv(argv, *, out, host_runtime, devices, bundle_root=None, software=False,
-                 inventory_name='namespace-inventory.json'):
+                 inventory_name='namespace-inventory.json', gpu=None):
     """Wrap an absolute executable in the private device and desktop namespace."""
     if not argv or not Path(argv[0]).is_absolute():
         raise ValueError('sandbox executable must be an absolute path')
@@ -147,6 +175,10 @@ def sandbox_argv(argv, *, out, host_runtime, devices, bundle_root=None, software
     if software:
         # Do not let a software-only test enumerate host PCI/DRM sysfs devices.
         wrapped += ['--tmpfs', '/sys']
+    elif gpu is not None:
+        # GPU mode: the selected device nodes are the only ones in /dev, and
+        # the DRM class and NVIDIA GPU listing show only that device too.
+        wrapped += selected_gpu_view(gpu)
     if not host_runtime.is_relative_to('/run/user'):
         wrapped += ['--tmpfs', str(host_runtime)]
     for path in ('/run/dbus', '/tmp/.X11-unix'):
@@ -197,6 +229,7 @@ class GpuHeadlessSession(evidence.DrmSession):
                               LIBSEAT_BACKEND='noop',
                               SMOKE_RENDER_NODE=Path(self.gpu['render_node']).name,
                               SMOKE_NVIDIA_NODE=Path(self.gpu['nvidia_device']).name,
+                              SMOKE_CARD=Path(self.gpu['card']).name, SMOKE_GPU_PCI=self.gpu['pci'],
                               SMOKE_HOST_RUNTIME=str(self.host_runtime),
                               SMOKE_HOST_NET_NS=os.readlink('/proc/self/ns/net'))
 
@@ -237,7 +270,8 @@ class GpuHeadlessSession(evidence.DrmSession):
                    Path('/dev/nvidiactl'), Path('/dev/nvidia-modeset')]
         devices += [p for p in (Path('/dev/nvidia-uvm'),) if p.is_char_device()]
         return sandbox_argv(argv, out=self.out, host_runtime=self.host_runtime,
-                            devices=devices, bundle_root=self.bundle_root, inventory_name=inventory_name)
+                            devices=devices, bundle_root=self.bundle_root, inventory_name=inventory_name,
+                            gpu=self.gpu)
 
     def start_parent(self):
         # A private headless Wayland parent supplies the allocator without a DRM primary node.
