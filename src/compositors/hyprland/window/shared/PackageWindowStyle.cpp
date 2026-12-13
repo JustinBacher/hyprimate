@@ -29,6 +29,10 @@ namespace {
     constexpr std::size_t OPEN = 0, CLOSE = 1, MOVE = 2, RESIZE = 3;
     // A guest-timed natural Open/Close that never completes still ends here.
     constexpr float NATURAL_LIMIT_S = 30.F;
+    constexpr std::uint32_t MAX_OPEN_RESTARTS = 4;
+    bool same_wire_box(const double (&wire)[4], const Box &box) noexcept {
+        return wire[0] == box.x && wire[1] == box.y && wire[2] == box.w && wire[3] == box.h;
+    }
 #ifdef HYPRIMATE_DIAGNOSTICS
     void trace_package_window_event(const char *event, std::uint64_t seed) noexcept {
         if (!smoke_evidence::enabled()) return;
@@ -990,6 +994,24 @@ hyprimate::animation::Frame SPackageWindowBackend::advance(State &state, const S
             step.workspace != state.workspace) {
             state.renderer->revoke_window_worker();
             return {.interrupted = true};
+        }
+        // A worker Open is leased at its first geometry. When a tiling layout
+        // then resizes the window, restart the Open at the new geometry
+        // instead of faulting to native presentation (bounded per window).
+        if (state.event == shader::Event::Open && state.renderer->uses_window_worker() &&
+            state.observation.tick && (!same_wire_box(state.observation.capture, step.capture) ||
+                !same_wire_box(state.observation.rest_capture, step.rest_capture) ||
+                !same_wire_box(state.observation.goal_body, step.goal_body))) {
+            if (state.open_restarts >= MAX_OPEN_RESTARTS) return {.interrupted = true};
+            const auto restarts = state.open_restarts + 1;
+            const Place place{.body = step.body, .capture = step.capture, .goal_body = step.goal_body,
+                .rest_capture = step.rest_capture, .screen = step.screen, .work_area = step.work_area,
+                .seed = state.seed, .opening_edge = state.opening_edge, .monitor = step.monitor,
+                .workspace = step.workspace, .pinned = step.pinned, .scale = step.scale,
+                .fullscreen = step.fullscreen};
+            const auto banks = state.banks;
+            if (!begin(state, place, banks, shader::Event::Open)) return {.interrupted = true};
+            state.open_restarts = restarts;
         }
         auto result = observe_profile(state, step, effects, resources, update_values);
         if (state.event == shader::Event::Close && result.running && !result.native_presentation) {

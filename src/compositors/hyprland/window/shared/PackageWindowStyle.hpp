@@ -67,6 +67,8 @@ struct SPackageWindowState {
     bool event_entry = false, retained_entry = false;
     bool rebind_pending = false;
     bool worker_open_pending = false;
+    // Worker Opens restarted because the layout resized the window mid-Open.
+    std::uint32_t open_restarts = 0;
     double worker_capture_width = 0, worker_capture_height = 0;
     hyprimate::shader::WindowHandoff close_handoff{};
     bool worker_close_continuation = false, blank_close = false;

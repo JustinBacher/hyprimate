@@ -172,7 +172,9 @@ std::int32_t begin_event(const HyprimateWindowObservationV1 &observation) {
         if (state->begun) {
             if (!closing || (state->event != HYPRIMATE_OPEN && state->event != HYPRIMATE_MOVE))
                 return TransitionMode;
-            if (const auto error = placement_error(observation)) return error;
+            // Tiling can resize a window after Open placed its creatures. The
+            // model continues loose agents from where they are toward the new
+            // Close geometry, which begin() records as the placement below.
         }
         if (observation.requested_duration_s == 0 ||
             (observation.requested_duration_s < 0 && observation.requested_duration_s != -0.001)) return Duration;
