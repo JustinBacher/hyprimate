@@ -2572,8 +2572,24 @@ performance is now measured on stock Hyprland 0.57.2 across NVIDIA GLES 3.2
 faster (`0.983×`) on Mesa, and the `+0.051 ms` NVIDIA CPU draw delta is
 launcher/pass-binding overhead (0.3% of a 60 Hz frame). Wide layouts
 (`monitor`/`all`/`solar_system`), multi-output, and animated HUD blur/popups
-remain outside this focused-layout timing scope; retain native Planet Hop until
-those gates are decided.
+remain outside this focused-layout timing scope.
+
+#### Planet Hop timing waiver (2026-12-13)
+
+The user accepted the current observed timing gap and waived the strict 3%
+timing margin for this migration. The margin was not passed. This supersedes
+the timing disposition in the December 10 scoped package-default review.
+
+On an isolated RTX 2070 (`/var/tmp/planet-cost-2070-04`), the output-scope
+thread CPU ratios were 1.192× and 1.105× package/native, with a 0.986× native
+B/A control. The comparison covered only two pairs, with eight selected frames
+per trial. The `glFinish` instrumentation is intrusive, and the timed scope
+excludes earlier and later compositor work. This is neither a GPU-only
+measurement nor a general or physical performance sign-off.
+
+Functional, visual, capture, privacy, lifecycle, Mesa, minimum-hardware and
+memory requirements remain in force. Native Planet Hop remains the default
+until the remaining checks and default cutover. The waiver does not apply to Lava.
 
 The separate `effect-wide.json` and `effect-wide-live-layers.json` candidates
 request an experimental Planet scene/item extension to `scene_stack`: it
