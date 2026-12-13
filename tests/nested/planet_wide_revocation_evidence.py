@@ -16,6 +16,8 @@ from PIL import ImageStat
 
 import compute_evidence as evidence
 import workspace_stack_evidence as stack
+import smoke_gpu_session
+from planet_focused_evidence import effective_config, option_value, resolve_plugin
 
 ROOT = Path(__file__).resolve().parents[2]
 LAYERS = ROOT / 'tests/nested/workspace_stack_evidence.py'
@@ -136,6 +138,13 @@ def verify(session, probe, manifest, layout, windows):
             'style="planet_hop",options={planet_hop={curve="linear",planet_layout=' + json.dumps(layout) +
             ',window_mode=' + json.dumps(windows) + ',overlay_mode="fade"}},effect=' +
             json.dumps(str(manifest)) + ',effect_duration=2100}')
+        config = effective_config(session)
+        config['style'] = json.loads(session.hc('getoption', '-j', 'plugin:hyprimate:workspace:style'))
+        expected = {'enabled': True, 'style': 'planet_hop', 'effect': str(manifest), 'effect_duration': 2100,
+                    'options:planet_hop:curve': 'linear', 'options:planet_hop:planet_layout': layout,
+                    'options:planet_hop:window_mode': windows, 'options:planet_hop:overlay_mode': 'fade'}
+        actual = {key: option_value(config[key]) for key in expected}
+        require(actual == expected, ('effective Planet configuration mismatch', expected, actual))
         session.hc('hyprimate:profile', 'start')
         switch(session, 2)
 
@@ -173,13 +182,17 @@ def verify(session, probe, manifest, layout, windows):
                 ('profile lost successful pre-revocation shader frames', running['report'], final_report))
         evidence.save(session.out / 'workspace-revocation-profile.json', final_report)
         result = {
+            'requested_manifest': str(manifest),
+            'requested_layout': layout, 'requested_window_mode': windows,
+            'effective_config': config,
             'target_address': target['address'],
             'initial_no_screen_share': initial_protection,
             'restored_no_screen_share': restored_protection,
             'pre_revocation_shader_drawn_frames': stack.shader_frames(running['report']),
             'total_shader_drawn_frames': shader_drawn_frames,
-            'native_wallpaper_before_rgb': baseline_rgb,
-            'native_wallpaper_recovered_rgb': recovery['rgb'],
+            'compositor_wallpaper_before_rgb': baseline_rgb,
+            'compositor_wallpaper_recovered_rgb': recovery['rgb'],
+            'recovery_scope': 'ordinary compositor wallpaper, not native Planet',
         }
         return result
     finally:
@@ -190,27 +203,39 @@ def verify(session, probe, manifest, layout, windows):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('output', type=Path)
-    parser.add_argument('--plugin', required=True, type=lambda path: Path(path).resolve(strict=True))
-    parser.add_argument('--probe', required=True, type=lambda path: Path(path).resolve(strict=True))
-    parser.add_argument('--render-node', type=Path,
-                        help='override the active compositor GPU DRM render node')
+    parser.add_argument('--plugin', required=True, type=Path)
+    parser.add_argument('--probe', required=True, type=Path)
+    parser.add_argument('--private-lib', type=Path, required=True)
+    parser.add_argument('--pci', default=smoke_gpu_session.DEFAULT_PCI)
     parser.add_argument('--package', type=lambda path: Path(path).resolve(strict=True), default=PACKAGE)
     parser.add_argument('--layout', choices=('monitor', 'all', 'solar_system'), required=True)
     parser.add_argument('--windows', choices=('surface', 'floating', 'fade'), default='floating')
     args = parser.parse_args()
+    args.plugin = resolve_plugin(parser, args.plugin, '--plugin')
+    args.probe = resolve_plugin(parser, args.probe, '--probe')
     output = args.output.resolve()
-    args.render_node = evidence.resolve_render_node(args.render_node)
     if not args.package.is_file():
         parser.error('package must be a SceneStack manifest')
+    try:
+        manifest = json.loads(args.package.read_text())
+    except (OSError, ValueError) as error:
+        parser.error(f'cannot read package manifest: {error}')
+    if not isinstance(manifest, dict):
+        parser.error('package manifest must be an object')
+    capture = manifest.get('workspace_capture', {})
+    if not isinstance(capture, dict) or capture.get('profile') != 'scene_stack' or capture.get('scene') != 'planet_hop':
+        parser.error('package must select the Planet Hop SceneStack scene')
     if output.exists():
         parser.error(f'evidence directory already exists: {output}')
     output.parent.mkdir(parents=True, exist_ok=True)
-    result = evidence.session_run(output, args.plugin, args.render_node, 'native',
-                                  lambda session: verify(session, args.probe, args.package, args.layout, args.windows),
-                                  compute=False, runtime_root='/var/tmp')
+    result = smoke_gpu_session.session_run(
+        output, args.plugin,
+        lambda session: verify(session, args.probe, args.package, args.layout, args.windows),
+        private_lib=args.private_lib, child_env={}, pci=args.pci)
     result.update(finalized_trace(output / 'private-hyprland.log'))
     result['plugin_sha256'] = evidence.construction.digest(args.plugin)
     result['probe_sha256'] = evidence.construction.digest(args.probe)
+    result['manifest_sha256'] = evidence.construction.digest(args.package)
     evidence.save(output / 'observations.json', result)
     print(f'Late workspace revocation evidence written to {output}', flush=True)
 

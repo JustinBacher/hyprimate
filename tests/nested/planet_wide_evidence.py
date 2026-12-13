@@ -13,6 +13,8 @@ import compute_evidence as evidence
 from cube_package_evidence import configure, difference
 import workspace_live_layers_evidence as live
 import workspace_stack_evidence as stack
+import smoke_gpu_session
+from planet_focused_evidence import scene_topology, effective_config, common_config, validate_config, resolve_plugin
 
 DURATION_MS = 2000
 PACKAGE = Path(__file__).resolve().parents[2] / 'effects/planet-hop/effect-wide.json'
@@ -23,7 +25,7 @@ def require(condition, detail):
         raise RuntimeError(detail)
 
 
-def verify(session, selector, layout, hud=False):
+def verify(session, selector, layout, hud=False, window_mode=None, lifecycle=True, *, route):
     def switch(workspace):
         session.hc('dispatch', f'hl.dsp.focus({{workspace="{workspace}"}})')
         evidence.until(lambda: json.loads(session.hc('-j', 'activeworkspace'))['id'] == workspace,
@@ -64,10 +66,12 @@ def verify(session, selector, layout, hud=False):
         time.sleep(.8)
         endpoints[workspace] = session.snap(f'flat-{workspace}')
     require(difference(endpoints[1], endpoints[2]) > 5, 'expected visually distinct workspace endpoints')
+    topology = scene_topology(session, ('planet-source-1', 'planet-overlap-1', 'planet-source-2', 'planet-overlap-2', 'planet-inactive-preview', 'planet-remote-preview'))
+    configs = {}
     observations = {}
     for overlay in (('hud',) if hud else ('fade', 'world')):
-        for windows in ('surface', 'floating', 'fade'):
-            for route in ('native', 'package'):
+        for windows in ((window_mode,) if window_mode else ('surface', 'floating', 'fade')):
+            for route in (route,):
                 mode = f'{overlay}-{windows}-{route}'
                 expected = 'shader' if route == 'package' else 'planet_hop'
                 options = (f'curve=\"linear\",duration={DURATION_MS},planet_layout=\"{layout}\",'
@@ -79,6 +83,9 @@ def verify(session, selector, layout, hud=False):
                 else:
                     settings += ',effect=""'
                 configure(session, settings + '}')
+                configs[f'{overlay}-{windows}'] = effective_config(session)
+                validate_config(configs[f'{overlay}-{windows}'], route=route, selector=selector,
+                                layout=layout, overlay=overlay, windows=windows, duration=DURATION_MS)
                 turns = []
                 for workspace in (2, 1):
                     session.hc('hyprimate:profile', 'start')
@@ -128,6 +135,9 @@ def verify(session, selector, layout, hud=False):
                     turns.append(dict(workspace=workspace, drawn_frames=draws[expected],
                                       exact_endpoint=True, receipts=receipts, repaint=repaint))
                 observations[mode] = turns
+    if not lifecycle or route == 'native':
+        return dict(modes=observations, topology=topology, effective_configs=configs, effect=selector, layout=layout, version=json.loads(session.hc('-j', 'version')),
+                    scope='Private forward and reverse selected modes; sampling not phase-matched; lifecycle omitted.')
     # Remove an inventory owner during an authored turn. Its retained preview
     # must not keep a dead output alive or prevent native handoff.
     configure(session, 'workspace={enabled=true,style="planet_hop",options={planet_hop={curve="linear",'
@@ -192,7 +202,7 @@ def verify(session, selector, layout, hud=False):
     report = json.loads(session.hc('hyprimate:profile', 'stop'))
     require(stack.shader_frames(report) > 0, 'no authored frames during safety/lifecycle witness')
     observations['lifecycle_profile'] = report
-    return dict(modes=observations, effect=selector, layout=layout, version=json.loads(session.hc('-j', 'version')),
+    return dict(modes=observations, topology=topology, effective_configs=configs, effect=selector, layout=layout, version=json.loads(session.hc('-j', 'version')),
                 scope='Private forward and reverse lifecycle, inactive inventory and exact endpoints; sampling not phase-matched.')
 
 
@@ -200,18 +210,36 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('output', type=Path)
     parser.add_argument('--plugin', type=Path, required=True)
-    parser.add_argument('--render-node', type=Path,
-                        help='override the active compositor GPU DRM render node')
+    parser.add_argument('--native-plugin', type=Path, required=True)
+    parser.add_argument('--private-lib', type=Path, required=True)
+    parser.add_argument('--pci', default=smoke_gpu_session.DEFAULT_PCI)
     parser.add_argument('--effect', help='Manifest path or installed bundled selector')
     parser.add_argument('--hud', action='store_true', help='Verify stationary, repainting live shells')
     parser.add_argument('--layout', choices=('monitor', 'all', 'solar_system'), required=True)
+    parser.add_argument('--window-mode', choices=('surface', 'floating', 'fade'), help='Run one window mode')
+    parser.add_argument('--no-lifecycle', action='store_true', help='Omit output revocation and queued-turn witnesses')
     args = parser.parse_args()
-    node = evidence.resolve_render_node(args.render_node)
     selector = args.effect or str(PACKAGE.with_name('effect-wide-live-layers.json') if args.hud else PACKAGE)
-    result = evidence.session_run(args.output.resolve(), args.plugin.resolve(strict=True), node, 'native',
-                                  lambda session: verify(session, selector, args.layout, args.hud),
-                                  runtime_root='/var/tmp')
-    evidence.save(args.output / 'observations.json', result)
+    plugins = {'native': resolve_plugin(parser, args.native_plugin, '--native-plugin'),
+               'package': resolve_plugin(parser, args.plugin, '--plugin')}
+    output = args.output.resolve()
+    output.mkdir(parents=True, exist_ok=False)
+    results = {}
+    for route, plugin in plugins.items():
+        results[route] = smoke_gpu_session.session_run(
+            output / route, plugin, lambda session: verify(session, selector, args.layout, args.hud, args.window_mode, not args.no_lifecycle, route=route),
+            private_lib=args.private_lib, child_env={}, pci=args.pci)
+        results[route]['plugin_sha256'] = evidence.construction.digest(plugin)
+        results[route]['plugin'] = str(plugin)
+        evidence.save(output / route / 'observations.json', results[route])
+    if results['native']['topology'] != results['package']['topology']:
+        raise RuntimeError(('native/package client topology mismatch', results['native']['topology'], results['package']['topology']))
+    native_configs = results['native']['effective_configs']
+    package_configs = results['package']['effective_configs']
+    if set(native_configs) != set(package_configs) or any(
+            common_config(native_configs[k]) != common_config(package_configs[k]) for k in native_configs):
+        raise RuntimeError(('native/package effective configuration mismatch', native_configs, package_configs))
+    evidence.save(output / 'observations.json', {'routes': results})
     print(f'Wide Planet evidence written to {args.output}', flush=True)
 
 
