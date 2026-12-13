@@ -42,6 +42,7 @@
 #include <hyprland/src/managers/input/UnifiedWorkspaceSwipeGesture.hpp>
 #include <hyprland/src/output/Monitor.hpp>
 #include <hyprland/src/output/MonitorResources.hpp>
+#include <hyprland/src/protocols/InputMethodV2.hpp>
 #include <hyprland/src/protocols/core/Compositor.hpp>
 #include <hyprland/src/render/Context.hpp>
 #include <hyprland/src/render/OpenGL.hpp>
@@ -211,6 +212,99 @@ namespace {
         return hyprimate::workspace::capture_hud_safe(native_hud_facts(monitor).retiring_shell);
     }
 
+    // An input method only collides with a captured-and-replayed scene while it shows
+    // on-screen UI: a live preedit or a mapped popup. A connected idle IME (e.g. a
+    // passthrough engine) exposes no surfaces. Popups are tracked by weak reference and
+    // their public m_mapped is read at check time, so destroyed popups self-heal.
+    class InputMethodWatcher {
+      public:
+        bool composing() {
+            watch_relay_ime();
+            const auto IME = relay_ime();
+            return hyprimate::workspace::input_method_composing({
+                .preedit_active = IME != nullptr && !IME->m_current.preeditString.string.empty(),
+                .popup_mapped = popup_mapped()});
+        }
+
+        void install() {
+            if (m_installed) {
+                return;
+            }
+            m_installed = PROTO::ime != nullptr;
+            if (PROTO::ime != nullptr) {
+                m_new_ime = PROTO::ime->m_events.newIME.listen(
+                    [this](const SP<CInputMethodV2> &ime) { watch_ime(ime); });
+            }
+            watch_relay_ime();
+        }
+
+        void clear() {
+            m_new_ime.reset();
+            m_watched_imes.clear();
+            m_popups.clear();
+            m_installed = false;
+        }
+
+      private:
+        struct WatchedIme {
+            WP<CInputMethodV2> ime;
+            CHyprSignalListener new_popup;
+        };
+
+        static SP<CInputMethodV2> relay_ime() {
+            return g_pInputManager != nullptr ? g_pInputManager->m_relay.m_inputMethod.lock()
+                                              : nullptr;
+        }
+
+        // An IME that connected before the plugin was installed never fires newIME; the
+        // relay still holds the active one. This tracks popups created from now on:
+        // CInputMethodV2::m_popups is private and no public surface registry exists, so
+        // a popup already mapped when the watch attaches stays invisible for its whole
+        // lifetime. Only hot reload/reinstall reaches that state — at normal startup the
+        // plugin loads before any client connects, so newIME always fires first.
+        void watch_relay_ime() {
+            prune_watched_imes();
+            const auto IME = relay_ime();
+            if (IME != nullptr) {
+                watch_ime(IME);
+            }
+        }
+
+        void prune_watched_imes() {
+            std::erase_if(m_watched_imes,
+                [](const WatchedIme &watched) { return watched.ime.expired(); });
+        }
+
+        void watch_ime(const SP<CInputMethodV2> &ime) {
+            prune_watched_imes();
+            if (std::ranges::any_of(m_watched_imes,
+                    [&](const WatchedIme &watched) { return watched.ime == ime; })) {
+                return;
+            }
+            m_watched_imes.push_back({
+                .ime = ime,
+                .new_popup = ime->m_events.newPopup.listen(
+                    [this](const SP<CInputMethodPopupV2> &popup) { m_popups.push_back(popup); }),
+            });
+        }
+
+        bool popup_mapped() {
+            std::erase_if(m_popups,
+                [](const WP<CInputMethodPopupV2> &popup) { return popup.expired(); });
+            return std::ranges::any_of(m_popups, [](const WP<CInputMethodPopupV2> &popup) {
+                const auto LOCKED = popup.lock();
+                return LOCKED != nullptr && LOCKED->m_mapped;
+            });
+        }
+
+        CHyprSignalListener m_new_ime;
+        std::vector<WatchedIme> m_watched_imes;
+        std::vector<WP<CInputMethodPopupV2>> m_popups;
+        bool m_installed = false;
+    };
+
+    InputMethodWatcher g_input_method_watcher;
+
     hyprimate::workspace::CaptureSafetyFacts scene_facts() {
         hyprimate::workspace::CaptureSafetyFacts facts;
         facts.session_available = g_pSessionLockManager != nullptr;
@@ -218,9 +312,7 @@ namespace {
         facts.input_available = g_pInputManager != nullptr;
         facts.exclusive_input =
             g_pInputManager != nullptr && !g_pInputManager->m_exclusiveKeyboardLSes.empty();
-        facts.input_method = g_pInputManager != nullptr &&
-                             g_pInputManager->m_relay.m_inputMethod.lock() != nullptr &&
-                             g_pInputManager->m_relay.getFocusedTextInput() != nullptr;
+        facts.input_method = g_input_method_watcher.composing();
         const auto FOCUS = Desktop::focusState();
         facts.non_window_focus =
             FOCUS != nullptr && FOCUS->surface() != nullptr && FOCUS->window() == nullptr;
@@ -1797,6 +1889,7 @@ bool CWorkspaceAnimation::Impl::install(std::string &error) {
         workspaces.renamed.listen(CHANGED),
         workspaces.moveToMonitor.listen(
             [this](const PHLWORKSPACE &, const PHLMONITOR &) { ++m_inventory_revision; })};
+    g_input_method_watcher.install();
     prime_outputs();
     return true;
 }
@@ -1909,6 +2002,7 @@ void CWorkspaceAnimation::Impl::finish_shutdown() {
     m_wallpaper_listener.reset();
     m_lock_listener.reset();
     m_inventory_listeners = {};
+    g_input_method_watcher.clear();
     m_observed.clear();
     m_ready_monitors.clear();
     const std::array HOOKS{m_gesture_cancel_hook,
@@ -2438,7 +2532,11 @@ void CWorkspaceAnimation::Impl::TurnPort::diagnostic(std::string_view reason) co
         static_cast<std::uint64_t>(owner->m_style_kind));
     if (reason.contains("scene") || reason == "stage-buffers") {
         const auto FACTS = scene_facts();
-        LOG(Log::DEBUG,
+        // An IME-only decline was invisible at WARN+ and above, leaving idle-IME
+        // users without a diagnostic. Surface it once per turn.
+        const auto LEVEL = hyprimate::workspace::input_method_blocking(FACTS) ? Log::WARN
+                                                                              : Log::DEBUG;
+        LOG(LEVEL,
             "[hyprimate] workspace safety session={} locked={} input={} exclusive={} ime={} "
             "non_window_focus={} protected={} invalid_fadeout={}",
             FACTS.session_available,

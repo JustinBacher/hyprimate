@@ -477,6 +477,22 @@ namespace hyprimate::workspace::test::capture_plan_tests {
         CHECK(!reordered.complete(COMPLETE));
     }
 
+    inline void input_method_composition_gating() {
+        // A connected idle IME (no preedit, no popup) must not block capture.
+        CHECK(!input_method_composing({}));
+        CHECK(input_method_composing({.preedit_active = true}));
+        CHECK(input_method_composing({.popup_mapped = true}));
+        CHECK(input_method_composing({.preedit_active = true, .popup_mapped = true}));
+
+        CaptureSafetyFacts facts;
+        facts.input_method = true;
+        CHECK(!capture_scene_safe(facts));
+        // The IME is the sole blocker: the decline must be visible at WARN.
+        CHECK(input_method_blocking(facts));
+        facts.non_window_focus = true;
+        CHECK(!input_method_blocking(facts));
+    }
+
     inline void run() {
         compact_planes_and_overlap();
         popup_selection_and_hud();
@@ -484,6 +500,7 @@ namespace hyprimate::workspace::test::capture_plan_tests {
         invalid_crop_geometry();
         invalid_boundaries_keep_native_drawing();
         privacy_and_frozen_buffers();
+        input_method_composition_gating();
         burn_window_planes_reject_special_effects();
         view_receipts_require_ordered_complete_boundaries();
         native_failures_and_inactive_capture();

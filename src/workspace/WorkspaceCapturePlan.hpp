@@ -37,6 +37,26 @@ namespace hyprimate::workspace {
                !facts.protected_content && !facts.invalid_fadeout;
     }
 
+    struct InputMethodFacts {
+        bool preedit_active = false;  // Non-empty preedit on the active input method.
+        bool popup_mapped = false;    // At least one input method popup is mapped.
+    };
+
+    // An input method only collides with a captured-and-replayed scene while it shows
+    // on-screen UI: a live preedit or a mapped popup. A connected idle IME (e.g. a
+    // passthrough engine) exposes no surfaces and must not block capture.
+    constexpr bool input_method_composing(const InputMethodFacts &facts) {
+        return facts.preedit_active || facts.popup_mapped;
+    }
+
+    // True only when the input method is the sole fact blocking an otherwise safe
+    // scene: used to surface IME-caused declines at WARN rather than DEBUG.
+    constexpr bool input_method_blocking(const CaptureSafetyFacts &facts) {
+        return facts.input_method && facts.session_available && !facts.locked &&
+               facts.input_available && !facts.exclusive_input && !facts.non_window_focus &&
+               !facts.protected_content && !facts.invalid_fadeout;
+    }
+
     struct WindowPlaneCaptureFacts {
         bool required = false;
         bool active_special = false;
