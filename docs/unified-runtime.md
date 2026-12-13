@@ -29,10 +29,41 @@ their original build scope.
 
 Every built-in window and workspace effect now runs from its bundled package. The following are accepted limits or upstream-dependent gaps, not passes:
 
-- **Physical presentation and timing:** Rotation, Cube, Planet Hop and Lava were qualified headlessly on the RTX 2070 SUPER. Hardware scanout, missed-refresh and HDR presentation are not qualified. Rotation, Cube and Lava carry explicit waivers, and Planet Hop's accepted timing-margin waiver makes no physical-presentation claim.
+- **Physical presentation and timing:** every built-in effect now has [real-display presentation evidence](#real-display-presentation-2026-12-13) on one SDR 1920×1080 output at 100 Hz on the RTX 2070 SUPER. Other refresh rates, VRR, HDR10 (Cube), multi-output transitions and window events that start during a workspace slide remain unqualified. Planet Hop's accepted CPU timing margin is unchanged.
 - **Real GPU reset:** recovery from a real graphics reset or compositor context loss is untested (waived for Lava); EGL context-recreation tests are narrower evidence.
 - **Stock Hyprland continuation:** stock presentation events cannot be tied to a submission, so detached continuations such as Burn's shared ground fail closed on stock Hyprland 0.57.2 (`stock continuation denied: previous frame unresolved`). The [four-scenario compositor benchmark](../tools/dev/lib/compositor_bench.py) records that denial instead of a committed draw. Committed ground continuation needs an upstream presentation association.
 - **Style independence:** `style-independence-tests` pass; the plugin runtime and workspace orchestration reach styles only through their style lists.
+
+## Real-display presentation (2026-12-13)
+
+The [live runner](../tests/nested/live_display_presentation.py) loaded the normal plugin (`0d2340a`, SHA-256 `a2007179…`) into the user's running Hyprland 0.57.2 for the run only. It used HDMI-A-3, which is driven by the RTX 2070 SUPER at 1920×1080, 100 Hz, SDR, XRGB8888 and VRR off. Two dedicated workspaces held tiled Alacritty endpoints. Every event was profiled with the plugin's hardware-timestamped presentation statistics, with no override of the effect or backend. A missed refresh is a presentation interval above 1.5 refresh periods. After the run, the plugin was unloaded, the test windows were closed and each monitor returned to its previous workspace. [Raw results](/var/tmp/live-display-2070-final-01/).
+
+| Workspace effect, 8 measured turns each | Frames | Missed refreshes | Worst interval |
+|---|---:|---:|---:|
+| Planet Hop: native / package / native | 1050 / 1050 / 1052 | 0 / 0 / 0 | 10.79 / 10.17 / 10.89 ms |
+| Lava melt: native / package / native | 240 / 240 / 241 | 0 / 0 / 0 | 10.16 / 10.15 / 10.11 ms |
+| Lava burn-up: native / package / native | 241 / 241 / 240 | 0 / 0 / 0 | 10.20 / 10.29 / 10.17 ms |
+| Rotation (package; no native build remains) | 494 | 0 | 10.21 ms |
+| Cube solid (package; no native build remains) | 815 | 0 | 11.07 ms |
+
+| Window effect, 3 rounds of Open, floating Move and Close | Frames: Open / Move / Close | Missed refreshes |
+|---|---|---:|
+| Liquid | 8 / 234 / 251 | 1 |
+| Paper | 220 / 269 / 308 | 0 |
+| Cloth | 319 / 359 / 260 | 0 |
+| Swarm | 424 / 364 / 479 | 5 |
+| Bubble | 242 / 363 / 106 | 1 |
+| Smoke | 389 / 361 / 273 | 2 |
+| Burn | 606 / 364 / 482 | 2 |
+| Construction | 422 / 291 / 478 | 0 |
+
+The window phase logged no package faults. Every missed refresh was a single frame at about 20 ms. Median intervals stayed at 10 ms, and each row's 95th percentile stayed at or below 10.11 ms. Some counts include the tail of the previous window's Close, which can still be drawing when the next window opens. Swarm's misses fell at the start of its Open. Window effects no longer have a native baseline, so their results are absolute rather than comparative.
+
+The run found four real-display failures, fixed before this confirmation:
+- Swarm's natural-timing sentinel lost precision crossing the ABI, so every default Open and Close was rejected (`cfc04f0`).
+- Paper Open, Swarm Close and Burn Open gave up when a tiling layout resized or slid the window mid-event (`4f80638`, `215d1ea`, `0d2340a`).
+
+Resize was exercised only through the floating toggle. Liquid's short Open is its configured pop-out, not a fallback.
 
 ## Lava package-only cutover (2026-12-13)
 
@@ -47,7 +78,7 @@ The [alternating native/package frame-cost diagnostic](/var/tmp/lava2070-cost-me
 | melt | 1.109 / 1.155 | 1.102 / 1.115 | 0.99× / 0.97× | 1.04× |
 | burn-up | 1.825 / 1.713 | 1.795 / 1.607 | 0.98× / 0.94× | 0.94× |
 
-These values include other compositor work and are not GPU-only or physical-presentation timings. The user accepted this headless comparison and explicitly waived physical presentation; real-GPU-reset recovery is also waived and remains untested. The earlier [sampled memory comparison](#authored-workspace-views-and-lava) and bounded lifecycle evidence below still apply.
+These values include other compositor work and are not GPU-only or physical-presentation timings. The user accepted this headless comparison and explicitly waived physical presentation; real-GPU-reset recovery is also waived and remains untested. Physical presentation was measured afterwards and matched native; see [real-display presentation](#real-display-presentation-2026-12-13). The earlier [sampled memory comparison](#authored-workspace-views-and-lava) and bounded lifecycle evidence below still apply.
 
 ## Planet Hop package-only cutover (2026-12-13)
 
@@ -76,7 +107,7 @@ Current stock-Hyprland functional witnesses on the NVIDIA RTX 2070 SUPER used th
 | Missing bundle / delayed fault | [missing](/var/tmp/cube-missing-receipt-solid/result.json), [fault](/var/tmp/cube-final-solid-fault/result.json) | [missing](/var/tmp/cube-missing-receipt-inside_out/result.json), [fault](/var/tmp/cube-durable-i-fault/result.json) |
 | Output recreation and fresh turn | [result](/var/tmp/cube-recreated-turn-solid-b/result.json) | [result](/var/tmp/cube-recreated-turn-inside/result.json) |
 
-The user explicitly waived Cube's physical HDR10 range, hardware presentation/missed-refresh and associated physical timing/memory qualification. Those measurements remain **unqualified**, not passed. Functional behavior, capture authorization, isolation and cleanup were not waived. This disposition does not apply to Lava or Planet Hop.
+The user explicitly waived Cube's physical HDR10 range, hardware presentation/missed-refresh and associated physical timing/memory qualification. Those measurements remain **unqualified**, not passed. Functional behavior, capture authorization, isolation and cleanup were not waived. This disposition does not apply to Lava or Planet Hop. Hardware presentation was later measured on one real SDR output (see [real-display presentation](#real-display-presentation-2026-12-13)); HDR10 remains unqualified.
 
 ## Rotation package-only cutover
 
