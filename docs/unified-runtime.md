@@ -1,6 +1,6 @@
 # Unified effect runtime: qualification milestones
 
-The [native capability and migration matrix](unified-native-matrix.md) lists the references to preserve. **[Rotation](#rotation-package-only-cutover), [Cube](#cube-package-only-cutover), [Bubble](#bubble-package-only-cutover), [Cloth](#cloth-package-only-cutover), [Burn](#burn-package-only-cutover), [Liquid](#liquid-package-only-cutover-2026-12-11), [Paper](#paper-package-only-cutover-2026-12-11), [Construction](#construction-package-only-cutover-2026-12-11) and [Smoke](#smoke-package-only-cutover-2026-12-12) are package-only**; their production native renderers and backend switches are gone. Swarm was already package-backed. Lava and Planet Hop remain under retirement review against their own gates and explicit dispositions.
+The [native capability and migration matrix](unified-native-matrix.md) lists the references to preserve. **[Rotation](#rotation-package-only-cutover), [Cube](#cube-package-only-cutover), [Bubble](#bubble-package-only-cutover), [Cloth](#cloth-package-only-cutover), [Burn](#burn-package-only-cutover), [Liquid](#liquid-package-only-cutover-2026-12-11), [Paper](#paper-package-only-cutover-2026-12-11), [Construction](#construction-package-only-cutover-2026-12-11) [Smoke](#smoke-package-only-cutover-2026-12-12) and [Planet Hop](#planet-hop-package-only-cutover-2026-12-13) are package-only**; their production native renderers and backend switches are gone. Swarm was already package-backed. Lava remains under retirement review against its remaining non-disruptive gates; deliberate real-GPU-reset testing is explicitly waived, not reported as passed.
 
 **Evidence links:** This qualification log references temporary `/tmp` and `/var/tmp` artifacts from the original local runs. Those files are not included in the repository, so the absolute links will not resolve for other readers; this document records the qualification narrative, not checked-in copies of that evidence.
 
@@ -24,6 +24,18 @@ backdrop, blur and final composition. This does not add stock recentered source
 proof, normalized Close, blurred worker-predecessor handoff, capture re-render
 qualification or an exact scene receipt. Historical measurements below retain
 their original build scope.
+
+## Planet Hop package-only cutover (2026-12-13)
+
+Keep `workspace.style = "planet_hop"` and existing Planet tuning; remove `workspace.options.planet_hop.backend`. The normally installed Planet bundles handle the supported focused, monitor, all-output and solar-system layouts, with the corresponding surface, floating and fade modes and HUD variants. Focused floating windows remain unsupported. Explicit workspace effects still work. Missing or faulted packages leave ordinary compositor presentation, never a native Planet renderer. The native GL material remains a test oracle only.
+
+On the isolated RTX 2070 SUPER, the normal build used no effect or backend override. [Fifteen default-route witnesses](/var/tmp/planet-default-b091.ApB75D/) passed: all eleven supported layout/window-mode combinations with fade overlays, focused/surface and monitor/floating HUD variants, a missing package, and a delayed fault after positive package draws. They verified the selected installed manifest, exclusive shader ownership, visible motion and exact ordinary endpoints. The normal plugin SHA starts `842c361f`; the folder's older name is not its artifact identity. NVIDIA GLES and software GLES 3.0 material, nondefault focused geometry, depth-image fallback and context-recreation checks also passed.
+
+The [alternating native/package memory diagnostic](/var/tmp/planet2070-memory-842.61Vluj/evidence/observations.json) used matched 1280×960 monitor/floating/HUD transitions, 600 ms linear motion and four private sessions. Across both pairs and directions, the largest package increases were **0.71% process-tree PSS** and **6.94% Hyprland per-PID graphics memory**, within the 10% scoped gate. Private KWin was measured separately, and all four plugin unloads had matching receipts. These are dispatch-to-observed-landing sampled maxima at a target 10 ms cadence; the longest sample took 37.89 ms. Unsampled transients, instantaneous peaks and physical VRAM totals are not certified.
+
+The [Mesa GLES 3.0/vkms automatic-route comparison](/var/tmp/hyprimate-hypr-vkms-vm-w6v2topg/evidence/observations.json) passed against independent blurred and no-blur native controls: **565 matched frames**, both HUD states, all three phase bands and no sparse cases. Each route used the same approved **16-second** diagnostic transition; the package rendered in every attempt. The normal effect settings remained empty effect, empty parameter object and 600 ms custom-effect duration. Staged bundle hashes, shader ownership and phase/HUD decoded from the actual PNGs bound the comparison. Its frozen plugin `b091b966` differs from the later normal build only by the presentation-timestamp receipt; rendering inputs are unchanged.
+
+The earlier [8-second automatic Mesa acquisition](/var/tmp/hyprimate-hypr-vkms-vm-ze5c2_pe/) failed the unchanged 30-raw-frame recording guard and is not a pass. The approved longer comparison also widened the duration-derived stall allowance to 16 seconds. It establishes normalized-phase functional coverage, **not normal-speed software cadence, the stricter 8-second health bound, physical presentation or a complete multi-output comparison**. The accepted [timing waiver](#planet-hop-timing-waiver-2026-12-13) is recorded separately; the strict timing margin was not passed.
 
 ## Cube package-only cutover
 
@@ -2588,8 +2600,8 @@ excludes earlier and later compositor work. This is neither a GPU-only
 measurement nor a general or physical performance sign-off.
 
 Functional, visual, capture, privacy, lifecycle, Mesa, minimum-hardware and
-memory requirements remain in force. Native Planet Hop remains the default
-until the remaining checks and default cutover. The waiver does not apply to Lava.
+memory requirements were not waived. The [package-only cutover](#planet-hop-package-only-cutover-2026-12-13)
+records the subsequent scoped qualification. This timing waiver does not apply to Lava.
 
 The separate `effect-wide.json` and `effect-wide-live-layers.json` candidates
 request an experimental Planet scene/item extension to `scene_stack`: it
