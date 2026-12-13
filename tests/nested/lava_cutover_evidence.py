@@ -544,7 +544,7 @@ def run_bounded_extra(session, settings, result, case, route):
 
     def capture_output(name, label):
         path = session.out / (label + '.png')
-        subprocess.run(['grim', '-l', '1', '-o', name, str(path)], env=session.env, check=True, timeout=10)
+        session.run_capture(['grim', '-l', '1', '-o', name, str(path)], check=True, timeout=10)
         with Image.open(path) as image:
             return image.convert('RGB')
 

@@ -528,7 +528,7 @@ class Session(construction.Session):
 
     def snap(self, name):
         path = self.out / (name + '.png')
-        sp.run(['grim', '-l', '1', '-o', self.output, path], env=self.env, check=True, timeout=10)
+        self.run_capture(['grim', '-l', '1', '-o', self.output, path], check=True, timeout=10)
         with Image.open(path) as image:
             return image.convert('RGB')
 
@@ -815,8 +815,8 @@ def correctness(session, fixture):
                      if m['name'] == 'COMPUTE-SECONDARY'), None)
     session.hc('eval', 'hl.monitor({output="COMPUTE-SECONDARY",mode="640x480@60",position="1280x0",scale=1})')
     until(lambda: (m := secondary()) and m['width'] == 640, session.hypr)
-    sp.run(['grim', '-l', '1', '-o', 'COMPUTE-SECONDARY',
-            session.out / 'secondary-resized-output.png'], env=session.env, check=True, timeout=10)
+    session.run_capture(['grim', '-l', '1', '-o', 'COMPUTE-SECONDARY',
+                         session.out / 'secondary-resized-output.png'], check=True, timeout=10)
     if session.hc('output', 'remove', 'COMPUTE-SECONDARY') != 'ok':
         raise RuntimeError('private compute lifecycle output did not remove')
     until(lambda: not secondary(), session.hypr)

@@ -60,6 +60,30 @@ def inventory(private_lib, pci=DEFAULT_PCI):
             'private_library_path': str(private_lib), 'egl_vendor': VENDOR}
 
 
+def process_identity(pid):
+    # comm may contain spaces and parentheses; the fields after its final
+    # parenthesis begin at Linux proc stat column 3 (state).
+    fields = (Path('/proc') / str(pid) / 'stat').read_text().rsplit(')', 1)[1].split()
+    return int(fields[1]), int(fields[19])  # Parent PID and process start ticks.
+
+
+def is_owned_fixture(pid, launcher_pid, receipt):
+    if pid != receipt['pid']:
+        return False
+    try:
+        parent, start = process_identity(pid)
+        if start != receipt['pid_start_ticks']:
+            return False
+        while pid > 1:
+            if pid == launcher_pid:
+                return True
+            pid = parent
+            parent, _ = process_identity(pid)
+    except FileNotFoundError:
+        pass
+    return False
+
+
 def sandbox_exec(inventory_file, command, *, software=False):
     # This runs inside the same mount namespace immediately before exec.
     dri = sorted(p.name for p in Path('/dev/dri').iterdir())
@@ -100,7 +124,8 @@ def sandbox_exec(inventory_file, command, *, software=False):
               'network_namespace': network_namespace,
               'host_network_namespace': os.environ['SMOKE_HOST_NET_NS'],
               'hyprland_no_sd_vars': os.environ['HYPRLAND_NO_SD_VARS'],
-              'session_bus': expected_session_bus, 'system_bus': expected_system_bus}
+              'session_bus': expected_session_bus, 'system_bus': expected_system_bus,
+              'pid': os.getpid(), 'pid_start_ticks': process_identity('self')[1]}
     if software:
         sysfs_entries = sorted(p.name for p in Path('/sys').iterdir())
         if sysfs_entries:
@@ -111,7 +136,8 @@ def sandbox_exec(inventory_file, command, *, software=False):
     construction.save(Path(inventory_file), result)
     os.execv(command[0], command)
 
-def sandbox_argv(argv, *, out, host_runtime, devices, bundle_root=None, software=False):
+def sandbox_argv(argv, *, out, host_runtime, devices, bundle_root=None, software=False,
+                 inventory_name='namespace-inventory.json'):
     """Wrap an absolute executable in the private device and desktop namespace."""
     if not argv or not Path(argv[0]).is_absolute():
         raise ValueError('sandbox executable must be an absolute path')
@@ -135,7 +161,7 @@ def sandbox_argv(argv, *, out, host_runtime, devices, bundle_root=None, software
                     '--ro-bind', str(bundle_root), '/usr/local/share/hyprimate/shaders']
     mode = '--sandbox-exec-software' if software else '--sandbox-exec'
     return wrapped + [sys.executable, str(Path(__file__).resolve()), mode,
-                      str(out / 'namespace-inventory.json'), '--', *map(str, argv)]
+                      str(out / inventory_name), '--', *map(str, argv)]
 
 
 
@@ -146,7 +172,9 @@ class PreflightComplete(Exception):
 class GpuHeadlessSession(evidence.DrmSession):
     OUTPUT_PREFIX = OUTPUT
 
-    def __init__(self, *args, private_lib, bundle_root=None, preflight=False, pci=DEFAULT_PCI, **kwargs):
+    def __init__(self, *args, private_lib, bundle_root=None, preflight=False, pci=DEFAULT_PCI,
+                 hyprland_env=None, **kwargs):
+        self.hyprland_env = dict(hyprland_env or {})
         self.private_lib = private_lib
         self.gpu = inventory(private_lib, pci)
         self.bundle_root = bundle_root
@@ -173,18 +201,43 @@ class GpuHeadlessSession(evidence.DrmSession):
                               SMOKE_HOST_NET_NS=os.readlink('/proc/self/ns/net'))
 
     def wrap_argv(self, argv):
-        if Path(str(argv[0])).name != 'Hyprland':
-            return argv
-        return self.sandbox_argv(['/usr/bin/Hyprland', *map(str, argv[1:])])
+        if Path(str(argv[0])).name == 'Hyprland':
+            command = ['/usr/bin/Hyprland', *argv[1:]]
+            if self.hyprland_env:
+                # Apply compositor-only settings after sandbox verification.
+                # In particular, don't preload audit code into bwrap or Python.
+                command = ['/usr/bin/env', '--', *(f'{key}={value}' for key, value in self.hyprland_env.items()),
+                           *command]
+            return self.sandbox_argv(command)
+        return self.client_argv(argv)
 
-    def sandbox_argv(self, argv):
-        """Wrap an explicit absolute executable in the same private GPU namespace."""
+    def client_argv(self, argv):
+        executable = shutil.which(str(argv[0]))
+        if executable is None:
+            raise FileNotFoundError(f'private client executable not found: {argv[0]}')
+        name = Path(str(argv[0])).name
+        if len(argv) > 1 and Path(str(argv[1])).name in ('paper_scene.py', 'burn_evidence.py'):
+            name = Path(str(argv[1])).stem
+        return self.sandbox_argv([str(Path(executable).absolute()), *argv[1:]],
+                                 inventory_name=f'namespace-client-{name}.json')
+
+    def owns_scene_client(self, pid):
+        if self.scene.poll() is not None:
+            return False
+        receipt = json.loads((self.out / 'namespace-client-paper_scene.json').read_text())
+        return is_owned_fixture(pid, self.scene.pid, receipt)
+
+    def run_capture(self, argv, *, extra=None, **kwargs):
+        return subprocess.run(self.client_argv(argv), env=self.env | self.child_env | (extra or {}), **kwargs)
+
+    def sandbox_argv(self, argv, *, inventory_name='namespace-inventory.json'):
+        """Wrap an absolute executable in a fresh sandbox with the same private policy."""
         # Never expose a primary DRM card: the private compositor cannot acquire KMS master.
         devices = [Path(self.gpu['render_node']), Path(self.gpu['nvidia_device']),
                    Path('/dev/nvidiactl'), Path('/dev/nvidia-modeset')]
         devices += [p for p in (Path('/dev/nvidia-uvm'),) if p.is_char_device()]
         return sandbox_argv(argv, out=self.out, host_runtime=self.host_runtime,
-                            devices=devices, bundle_root=self.bundle_root)
+                            devices=devices, bundle_root=self.bundle_root, inventory_name=inventory_name)
 
     def start_parent(self):
         # A private headless Wayland parent supplies the allocator without a DRM primary node.
@@ -192,14 +245,15 @@ class GpuHeadlessSession(evidence.DrmSession):
                 '--socket', 'gpu-parent', '--width', '1280', '--height', '960',
                 '--no-lockscreen', '--no-global-shortcuts', '--no-kactivities']
         with (self.out / 'parent.log').open('w') as log:
-            parent = subprocess.Popen(self.sandbox_argv(argv), env=self.env | self.child_env,
+            parent = subprocess.Popen(self.sandbox_argv(argv, inventory_name='namespace-parent.json'),
+                                      env=self.env | self.child_env,
                                       stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
         self.processes.append(parent)
         evidence.until(lambda: (self.runtime / 'gpu-parent').is_socket(), parent)
         self.env['WAYLAND_DISPLAY'] = 'gpu-parent'
         with (self.out / 'parent-wayland-info.txt').open('w') as log:
-            subprocess.run(['wayland-info'], env=self.env, stdout=log, stderr=subprocess.STDOUT,
-                           check=True, timeout=5)
+            self.run_capture(['wayland-info'], stdout=log, stderr=subprocess.STDOUT,
+                             check=True, timeout=5)
         self.child_env['AQ_BACKENDS'] = 'wayland'
 
     def start_hyprland(self, config):
@@ -330,7 +384,8 @@ class GpuHeadlessSession(evidence.DrmSession):
         return result
 
 
-def session_run(out, plugin, callback, *, private_lib, child_env, preflight=False, bundle_root=None, pci=DEFAULT_PCI):
+def session_run(out, plugin, callback, *, private_lib, child_env, preflight=False, bundle_root=None,
+                pci=DEFAULT_PCI, hyprland_env=None):
     private_lib = Path(private_lib).resolve(strict=True)
     if bundle_root is not None:
         bundle_root = Path(bundle_root).resolve(strict=True)
@@ -342,7 +397,7 @@ def session_run(out, plugin, callback, *, private_lib, child_env, preflight=Fals
     with tempfile.TemporaryDirectory(prefix='sg-', dir='/tmp') as temp:
         session = GpuHeadlessSession(Path(temp), out, plugin, selected['render_node'], 'native',
                                      private_lib=private_lib, child_env=child_env, preflight=preflight,
-                                     bundle_root=bundle_root, pci=pci)
+                                     bundle_root=bundle_root, pci=pci, hyprland_env=hyprland_env)
         try:
             try:
                 session.boot()

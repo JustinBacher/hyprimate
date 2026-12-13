@@ -6,6 +6,7 @@ from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 import compute_evidence as evidence
+import smoke_gpu_session as gpu
 
 
 class GpuRoutingTests(unittest.TestCase):
@@ -32,6 +33,35 @@ class GpuRoutingTests(unittest.TestCase):
         device.parent.mkdir(parents=True, exist_ok=True)
         device.symlink_to(pci)
         return node
+
+    def test_compositor_preload_stays_inside_verified_hyprland_exec(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            session = object.__new__(gpu.GpuHeadlessSession)
+            session.out = root
+            session.env = {'WAYLAND_DISPLAY': 'private', 'HOME': str(root)}
+            session.child_env = {'GDK_BACKEND': 'wayland'}
+            session.hyprland_env = {'LD_PRELOAD': '/private/manifest-audit.so'}
+            session.fixture_env = {}
+            session.route = 'native'
+            session.cpu = session.es30 = False
+            session.cpu_affinity = None
+            session.processes = []
+            session.sandbox_argv = Mock(side_effect=lambda argv, **kwargs: ['bwrap', '--', *argv])
+            config = root / 'hyprland.lua'
+            config.touch()
+            with patch.object(gpu.subprocess, 'Popen') as spawn:
+                session.start_hyprland(config)
+            command = spawn.call_args.args[0]
+            self.assertEqual(command, ['bwrap', '--', '/usr/bin/env', '--',
+                                       'LD_PRELOAD=/private/manifest-audit.so', '/usr/bin/Hyprland', '-c', config])
+            self.assertNotIn('LD_PRELOAD', spawn.call_args.kwargs['env'])
+            with patch.object(gpu.shutil, 'which', return_value='/usr/bin/grim'), \
+                    patch.object(gpu.subprocess, 'run') as run:
+                session.run_capture(['grim', '-o', 'private'], extra={'WAYLAND_DEBUG': 'client'}, check=True)
+            self.assertEqual(run.call_args.args[0], ['bwrap', '--', '/usr/bin/grim', '-o', 'private'])
+            self.assertEqual(run.call_args.kwargs['env'], session.env | session.child_env | {'WAYLAND_DEBUG': 'client'})
+            self.assertNotIn('LD_PRELOAD', session.child_env)
 
     def test_explicit_node_accepts_other_vendor_attribution(self):
         with tempfile.TemporaryDirectory() as tmp:

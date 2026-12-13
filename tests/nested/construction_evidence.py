@@ -152,6 +152,9 @@ class Session:
         self.processes.append(process)
         return process
 
+    def run_capture(self, argv, *, extra=None, **kwargs):
+        return sp.run(argv, env=self.env | extra if extra else self.env, **kwargs)
+
     def start_private_bus(self, *, extra=None):
         bus_log = self.out / "kwin-bus.log"
         bus = self.start(bus_log, ["dbus-daemon", "--session", "--nofork", "--print-address=1"], extra=extra)
@@ -274,9 +277,8 @@ hl.animation({leaf="fade",enabled=false})
         )
         self.output = monitor["name"]
         if self.capture_boot:
-            sp.run(
+            self.run_capture(
                 ["grim", "-o", self.output, self.out / "first-native-frame.png"],
-                env=self.env,
                 check=True,
                 timeout=10,
             )
@@ -316,6 +318,9 @@ hl.animation({leaf="fade",enabled=false})
         until(lambda: abs(self.monitor()["scale"] - scale) < 0.001, self.hypr)
         time.sleep(0.35)
 
+    def owns_scene_client(self, pid):
+        return pid == self.scene.pid
+
     def lookup(self, ident):
         return next(
             (
@@ -323,14 +328,14 @@ hl.animation({leaf="fade",enabled=false})
                 for c in json.loads(self.hc("-j", "clients"))
                 if c["mapped"]
                 and c["title"] == f"PaperEvidence-{ident}"
-                and c["pid"] == self.scene.pid
+                and self.owns_scene_client(c["pid"])
             ),
             None,
         )
 
     def snap(self, name):
         path = self.out / (name + '.png')
-        sp.run(['grim', '-l', '1', '-o', self.output, path], env=self.env, check=True, timeout=10)
+        self.run_capture(['grim', '-l', '1', '-o', self.output, path], check=True, timeout=10)
         with Image.open(path) as image:
             return image.convert('RGB')
 

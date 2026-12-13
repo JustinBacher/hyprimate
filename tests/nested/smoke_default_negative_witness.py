@@ -105,7 +105,7 @@ def main():
             else:
                 shutil.copyfile(fault, bundle / 'simulation.wasm')
             audit_env, count_opens = manifest_open_audit(work / (kind + '-audit'), [INSTALLED_MANIFEST])
-            child_env = audit_env | {'HYPRIMATE_SMOKE_SYNCHRONOUS_EVIDENCE': '1'}
+            hyprland_env = audit_env | {'HYPRIMATE_SMOKE_SYNCHRONOUS_EVIDENCE': '1'}
 
             def callback(session):
                 failure = exercise_failure(session, kind, count_opens)
@@ -124,7 +124,7 @@ def main():
 
             results[kind] = smoke_gpu_session.session_run(
                 args.out / kind, plugin, callback, private_lib=args.gpu_private_libs,
-                child_env=child_env, bundle_root=root)
+                child_env={}, hyprland_env=hyprland_env, bundle_root=root)
     results['plugin_sha256'] = digest(plugin)
     results['normal_guest_sha256'] = digest(normal)
     results['fault_guest_sha256'] = digest(fault)

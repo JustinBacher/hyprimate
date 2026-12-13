@@ -75,11 +75,11 @@ def main():
     with tempfile.TemporaryDirectory(prefix='smoke-manifest-audit-') as audit_dir:
         audit_env, count_opens = manifest_open_audit(
             audit_dir, ['/usr/local/share/hyprimate/shaders/wasm-smoke/effect.json'])
-        child_env = audit_env | {'HYPRIMATE_SMOKE_SYNCHRONOUS_EVIDENCE': '1'}
+        hyprland_env = audit_env | {'HYPRIMATE_SMOKE_SYNCHRONOUS_EVIDENCE': '1'}
         result = smoke_gpu_session.session_run(
             args.out, plugin, lambda session: (run(session, None, recorder, True, 'default') |
                                               {'protected_source': protected_source(session)}),
-            private_lib=args.gpu_private_libs, child_env=child_env, bundle_root=root)
+            private_lib=args.gpu_private_libs, child_env={}, hyprland_env=hyprland_env, bundle_root=root)
         opens = count_opens()
         if not opens:
             raise RuntimeError('installed Smoke manifest was never opened')

@@ -7,7 +7,6 @@ headless output is not a physical display or an HDR/presentation measurement.
 import argparse
 import json
 import shutil
-import subprocess
 import tempfile
 import time
 from pathlib import Path
@@ -56,9 +55,9 @@ def assert_no_native(report):
 
 def fenced_capture(session, label, newer_than):
     path = session.out / f'{label}.png'
-    result = subprocess.run(['grim', '-l', '1', '-o', session.output, str(path)],
-                            env=session.env | {'WAYLAND_DEBUG': 'client'},
-                            capture_output=True, text=True, check=True, timeout=10)
+    result = session.run_capture(['grim', '-l', '1', '-o', session.output, str(path)],
+                                 extra={'WAYLAND_DEBUG': 'client'},
+                                 capture_output=True, text=True, check=True, timeout=10)
     matches = FRAME_TIMESTAMP.findall(result.stderr)
     require(matches, 'capture has no compositor presentation timestamp')
     hi, lo, ns = map(int, matches[-1])
@@ -477,7 +476,7 @@ def main():
             return cases[args.case]()
 
         result = smoke_gpu_session.session_run(args.out / 'session', plugin, run,
-                    private_lib=args.gpu_private_libs, child_env=audit_env, bundle_root=private_root)
+                    private_lib=args.gpu_private_libs, child_env={}, hyprland_env=audit_env, bundle_root=private_root)
         if args.case not in ('missing', 'protected'):
             require(count_opens() > 0, 'installed Cube manifest was not opened')
         result['manifest_open_attempts'] = count_opens()
