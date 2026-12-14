@@ -5,6 +5,7 @@
 #include <string>
 #include <string_view>
 #include <thread>
+#include <vector>
 
 #include "perf/LiveProfiler.hpp"
 
@@ -25,6 +26,8 @@ namespace {
     }
 }  // namespace
 int main() {
+    reset();
+    emit("idle_storage");
     {
         CpuScope disabled(PAPER, Phase::Update);
     }
@@ -32,6 +35,7 @@ int main() {
     emit("disabled");
     start();
     const auto first = generation();
+    emit("idle_running");
     {
         CpuScope update(PAPER, Phase::Update);
         for (unsigned i = 0; i < 10000; ++i) std::atomic_signal_fence(std::memory_order_seq_cst);
@@ -138,6 +142,15 @@ int main() {
     reset();
     frame_gpu_finish(first_frame, generation() - 2, true, 99'000'000);
     emit("frame_stale");
+    reset();
+    start();
+    for (unsigned i = 0; i < 600; ++i) {
+        frame_begin(11, 100);
+        FrameScope scope(SMOKE, 11);
+        if (scope.token()) frame_gpu_begin(scope.token(), scope.session());
+        frame_end(11);
+    }
+    emit("frame_aggregate_bound");
 
     // Outside-output intervals; harness sets HYPRIMATE_OUTPUT_TIMING=1. No sleeps.
     reset();
@@ -218,6 +231,12 @@ int main() {
         }
     }
     emit("outside_dynamic_operation");
+    reset();
+    start();
+    for (unsigned i = 0; i < 600; ++i) {
+        OutsideOutputScope scope(11, "bounded-outside");
+    }
+    emit("outside_bounded");
     reset();
     start();
     worker_overload(PAPER, 0.125, 2, 1, 2);

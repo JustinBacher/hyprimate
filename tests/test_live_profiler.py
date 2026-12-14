@@ -27,6 +27,37 @@ class LiveProfilerTests(unittest.TestCase):
         self.assertEqual(paper["worker_stretch_timeouts"], 1)
         self.assertEqual(paper["worker_clipped_poses"], 3)
 
+    def test_idle_collector_storage_is_compact(self):
+        idle = CASES["idle_storage"]
+        self.assertFalse(idle["enabled"])
+        self.assertEqual(idle["styles"], [])
+        self.assertLess(idle["memory"]["collector_storage_bytes"], 4096)
+        running = CASES["idle_running"]
+        self.assertTrue(running["enabled"])
+        self.assertEqual(running["styles"], [])
+        self.assertLess(running["memory"]["collector_storage_bytes"], 4096)
+        self.assertGreater(CASES["measured"]["memory"]["collector_storage_bytes"], 131072)
+        self.assertGreater(CASES["outside_bounded"]["memory"]["collector_storage_bytes"], 0)
+
+    def test_stop_releases_dead_collector_buffers(self):
+        self.assertLess(
+            CASES["stopped"]["memory"]["collector_storage_bytes"],
+            CASES["measured"]["memory"]["collector_storage_bytes"],
+        )
+        self.assertEqual(CASES["stopped"], CASES["stopped_again"])
+
+    def test_bounded_aggregate_and_outside_capacities(self):
+        bounded = CASES["frame_aggregate_bound"]
+        self.assertEqual(bounded["dropped_frame_aggregates"], 88)
+        self.assertLess(bounded["memory"]["collector_storage_bytes"], 262144)
+        smoke = row(bounded, "smoke")
+        self.assertEqual(smoke["frame_submission_cpu"]["samples"], 512)
+        self.assertEqual(smoke["frame_gpu_query_sum"]["samples"], 0)
+        timing = CASES["outside_bounded"]["output_timing"]
+        self.assertEqual(len(timing["outside_intervals"]), 512)
+        self.assertEqual(timing["outside_dropped"], 88)
+        self.assertLess(CASES["outside_bounded"]["memory"]["collector_storage_bytes"], 65536)
+
     def test_disabled_and_reset_do_not_capture(self):
         self.assertFalse(CASES["disabled"]["enabled"])
         self.assertEqual(CASES["disabled"]["styles"], [])

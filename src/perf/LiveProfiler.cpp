@@ -11,6 +11,7 @@
 #include <mutex>
 #include <sstream>
 #include <utility>
+#include <vector>
 
 #include <time.h>
 #include <unistd.h>
@@ -132,10 +133,13 @@ namespace hyprimate::perf {
         struct State {
             std::array<std::unique_ptr<Row>, ROWS> rows{};
             std::array<std::unique_ptr<Monitor>, MONITORS> monitors{};
-            std::array<FrameAggregate, SAMPLES> frame_aggregates{};
+            // Bounded on demand: grows only to the concurrent high-water mark;
+            // token-0 holes are reused before growing, capped at SAMPLES.
+            std::vector<FrameAggregate> frame_aggregates;
             std::array<std::unique_ptr<OutputTiming>, MONITORS> output_timing{};
             std::array<std::uint64_t, 6> output_drops{};
-            std::array<OutsideInterval, SAMPLES> outside_intervals{};
+            // Append-only retained intervals, lazily allocated and capped at SAMPLES.
+            std::vector<OutsideInterval> outside_intervals;
             std::size_t outside_count = 0;
             std::uint64_t outside_dropped = 0;
             std::uint64_t next_frame_token = 0, dropped_frame_aggregates = 0;
@@ -290,8 +294,7 @@ namespace hyprimate::perf {
                         std::make_unique<OutputTiming>(*source.output_timing[i]);
             copy->output_drops = source.output_drops;
             copy->outside_count = source.outside_count;
-            for (std::size_t i = 0; i < source.outside_count; ++i)
-                copy->outside_intervals[i] = source.outside_intervals[i];
+            copy->outside_intervals = source.outside_intervals;
             copy->outside_dropped = source.outside_dropped;
             copy->next_frame_token = source.next_frame_token;
             copy->dropped_frame_aggregates = source.dropped_frame_aggregates;
@@ -313,6 +316,8 @@ namespace hyprimate::perf {
         }
         std::uint64_t collector_storage_bytes(const State &data) noexcept {
             std::uint64_t bytes = sizeof(State);
+            bytes += data.frame_aggregates.capacity() * sizeof(FrameAggregate);
+            bytes += data.outside_intervals.capacity() * sizeof(OutsideInterval);
             for (std::size_t i = 0; i < data.row_count; ++i) bytes += sizeof(Row);
             for (const auto &monitor : data.monitors)
                 if (monitor) bytes += sizeof(Monitor);
@@ -562,11 +567,27 @@ namespace hyprimate::perf {
         if (state->current.valid) state->rss_peak = std::max(state->rss_peak, state->current.rss);
         state->session_token = stopped_token;
         state->running = false;
+        // Frame aggregates and monitors are dead once stopped (report reads only
+        // rows, output timings, outside intervals and counters; pending GPU
+        // completions are generation-gated). Releasing them here is bounded
+        // O(SAMPLES + MONITORS), with no sorting or I/O under the lock.
+        std::vector<FrameAggregate>{}.swap(state->frame_aggregates);
+        for (auto &monitor : state->monitors) monitor.reset();
+        try {
+            if (state->outside_intervals.capacity() > state->outside_intervals.size())
+                state->outside_intervals.shrink_to_fit();
+        } catch (...) {
+        }
         stopped_report.clear();
         stopped_generation = 0;
         // O(1) ownership transfer, no allocation or copy under the lock: the same
         // State becomes the immutable retained generation. Recording paths are
         // gated on an odd token/`state`, so they cannot mutate it after transfer.
+        // Tradeoff: stop stays near-O(1) and never serializes; the retained generation holds
+        // exactly the rows/output/outside data the first snapshot must emit and is released
+        // when the first report() publishes its cached string (or at the next start()/reset()).
+        // Eager serialization here would move percentile sorting and string building onto stop
+        // callers, including ones that never poll report().
         retained_state = state;
         state.reset();
         token.store(stopped_token, std::memory_order_release);
@@ -660,6 +681,8 @@ namespace hyprimate::perf {
             return;
         }
         try {
+            if (state->outside_intervals.size() == state->outside_count)
+                state->outside_intervals.emplace_back();
             state->outside_intervals[state->outside_count] = {
                 m_operation, m_monitor, m_wall, wall, cpu - m_cpu};
             ++state->outside_count;
@@ -699,10 +722,12 @@ namespace hyprimate::perf {
         if (!monitor || !monitor->open) return;
         const auto row = row_for(*state, key);
         if (row == ROWS) return;
-        FrameAggregate *empty = nullptr, *found = nullptr;
-        for (auto &aggregate : state->frame_aggregates) {
+        std::size_t empty_index = state->frame_aggregates.size();
+        FrameAggregate *found = nullptr;
+        for (std::size_t i = 0; i < state->frame_aggregates.size(); ++i) {
+            auto &aggregate = state->frame_aggregates[i];
             if (!aggregate.token) {
-                if (!empty) empty = &aggregate;
+                if (empty_index == state->frame_aggregates.size()) empty_index = i;
                 continue;
             }
             if (!aggregate.closed && aggregate.monitor == id && aggregate.frame == monitor->frame &&
@@ -712,16 +737,27 @@ namespace hyprimate::perf {
             }
         }
         if (!found) {
-            if (!empty) {
+            FrameAggregate *slot = nullptr;
+            if (empty_index < state->frame_aggregates.size()) {
+                slot = &state->frame_aggregates[empty_index];
+            } else if (state->frame_aggregates.size() < SAMPLES) {
+                try {
+                    state->frame_aggregates.emplace_back();
+                } catch (...) {
+                    ++state->dropped_frame_aggregates;
+                    return;
+                }
+                slot = &state->frame_aggregates.back();
+            } else {
                 ++state->dropped_frame_aggregates;
                 return;
             }
-            found = empty;
-            found->token = ++state->next_frame_token;
-            if (!found->token) found->token = ++state->next_frame_token;
-            found->monitor = id;
-            found->frame = monitor->frame;
-            found->row = row;
+            slot->token = ++state->next_frame_token;
+            if (!slot->token) slot->token = ++state->next_frame_token;
+            slot->monitor = id;
+            slot->frame = monitor->frame;
+            slot->row = row;
+            found = slot;
         }
         ++found->active;
         m_token = found->token;
