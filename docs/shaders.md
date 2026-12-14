@@ -55,9 +55,8 @@ renderer to substitute.
 Configuration requires a WASI SDK and the Wasmtime 51 C API. Usable
 installed copies are used unchanged; otherwise CMake downloads pinned,
 hash-checked releases into the build tree on first configure (network
-required, `-DHYPRIMATE_FETCH_WASM_SDKS=OFF` to opt out), instead of falling
-back to a native production renderer. The `HYPRIMATE_ENABLE_WASM` option is
-therefore required.
+required, `-DHYPRIMATE_FETCH_WASM_SDKS=OFF` to opt out). There is no native
+production fallback.
 
 Use `bundled:` selectors after installation, or explicit manifest paths under
 `build/generated-shaders` without installing. A staged copy of a generated
@@ -71,7 +70,7 @@ common directory using their documented build scripts, for example:
 mkdir -p /tmp/hyprimate-shader-stage
 WASI_SDK_PATH=/opt/wasi-sdk bash examples/shaders/wasm-cloth/build.sh \
   /tmp/hyprimate-shader-stage/wasm-cloth
-cmake -S . -B build -DHYPRIMATE_ENABLE_WASM=ON \
+cmake -S . -B build \
   -DHYPRIMATE_STAGED_SHADER_DIR=/tmp/hyprimate-shader-stage
 cmake --build build
 cmake --install build

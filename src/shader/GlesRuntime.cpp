@@ -413,12 +413,8 @@ namespace hyprimate::shader {
         for (std::size_t i = 0; i < pass.inputs.size(); ++i) inputs[i] = &field(pass.inputs[i].resource);
         std::array<compute::ParameterValue, MAX_PARAMETERS + 6> parameters{};
         std::size_t count = 0;
-#ifdef HYPRIMATE_ENABLE_WASM
         const auto &values = time.raster_values ? *time.raster_values :
             cpu ? cpu->values : owner->values;
-#else
-        const auto &values = owner->values;
-#endif
         for (std::size_t i = 0; i < owner->package.parameters.size(); ++i)
             parameters[count++] = parameter_value(owner->package.parameters[i], values[i]);
         const auto push_float = [&](float value) {
@@ -491,18 +487,12 @@ namespace hyprimate::shader {
             unsigned draw_count = mesh ? (mesh->index_stream ?
                 vaos[static_cast<unsigned>(pass.mesh)].index_count : static_cast<unsigned>(
                     mesh->indices.empty() ? mesh->count : mesh->indices.size())) : 3U;
-#ifdef HYPRIMATE_ENABLE_WASM
             if (mesh && mesh->index_stream && time.staged_index_counts)
                 draw_count = (*time.staged_index_counts)[static_cast<unsigned>(pass.mesh)];
-#endif
             unsigned draw_instances = mesh ? mesh->instances : 1U;
             bool instanced = mesh && mesh->instances != 1;
-#ifdef HYPRIMATE_ENABLE_WASM
             const auto &draw_values = time.raster_values ? *time.raster_values :
                 cpu ? cpu->values : owner->values;
-#else
-            const auto &draw_values = owner->values;
-#endif
             if (mesh && (mesh->drawCountParameter >= 0 || mesh->drawInstancesParameter >= 0)) {
                 if (mesh->drawCountParameter >= 0)
                     draw_count = static_cast<unsigned>(std::clamp(
@@ -686,10 +676,8 @@ namespace hyprimate::shader {
                 !pass.transform_feedback && !repeated;
             if (!repeated && !skip_empty_setup) {
                 glUseProgram(gpu.program);
-#ifdef HYPRIMATE_ENABLE_WASM
                 for (const auto &[location, parameter] : gpu.cpu_parameters)
                     set_value(location, draw_values[parameter]);
-#endif
                 if (pass.mesh >= 0) {
                     configure_mesh(static_cast<unsigned>(pass.mesh), false);
                 } else {
@@ -882,7 +870,6 @@ namespace hyprimate::shader {
             }
             return true;
         }
-#ifdef HYPRIMATE_ENABLE_WASM
     bool Instance::Impl::cpu_phase_pass(std::size_t index, Phase phase,
         const Timing &frame, std::string &error) {
         const auto &pass = owner->package.passes[index];
@@ -896,7 +883,6 @@ namespace hyprimate::shader {
         }
         return true;
     }
-#endif
 
     std::optional<std::pair<std::size_t, std::size_t>> Instance::Impl::phase_range(Phase phase) const {
         const auto &package = owner->package;
@@ -930,7 +916,6 @@ namespace hyprimate::shader {
             const auto [begin, end_index] = *range;
             for (std::size_t i = std::max<std::size_t>(start_index, begin); i < end_index;) {
                 if (passes[i].phase != phase) { ++i; continue; }
-#ifdef HYPRIMATE_ENABLE_WASM
                 if (!passes[i].cpu.empty()) {
                     if (capture_lane_role) { ++i; continue; }
                     if (guard) guard->invalidate_samplers();
@@ -938,7 +923,6 @@ namespace hyprimate::shader {
                     ++i;
                     continue;
                 }
-#endif
                 if (!passes[i].kernel.empty()) {
                     if (guard) guard->invalidate_samplers();
                     std::size_t end = i + 1;
@@ -1052,15 +1036,10 @@ namespace hyprimate::shader {
         return m_impl ? m_impl->diagnostic_replay_result : DiagnosticTiming{};
     }
     bool Instance::diagnostic_committed_values(Values &out) const {
-#ifdef HYPRIMATE_ENABLE_WASM
         if (!m_impl || m_impl->faulted || !m_impl->cpu || !m_impl->cpu->window ||
             !m_impl->cpu->window->has_commit) return false;
         out = m_impl->cpu->window->committed_values;
         return true;
-#else
-        (void)out;
-        return false;
-#endif
     }
 #ifdef HYPRIMATE_SMOKE_DIAGNOSTICS
     bool Instance::diagnostic_replay(const Program &alternative, const Source &source,
@@ -1135,7 +1114,6 @@ namespace hyprimate::shader {
             m_impl->solver_ready = false;
             m_impl->solver_sample = {};
         }
-#ifdef HYPRIMATE_ENABLE_WASM
         if (!m_impl || !canonical.m_impl || m_impl == canonical.m_impl ||
             !m_impl->owner->armed || !canonical.m_impl->owner->armed ||
             canonical.m_impl->faulted || !m_impl->cpu || !canonical.m_impl->cpu ||
@@ -1215,10 +1193,6 @@ namespace hyprimate::shader {
         dst.faulted = false;
         dst.solver_ready = true;
         return true;
-#else
-        (void)canonical; (void)tick;
-        return fail(error, "diagnostic solver requires WASM");
-#endif
     }
     bool Instance::diagnostic_solver_sample(const Source &source, const Target &target,
         DiagnosticSolverSample &sample, std::string &error, bool measure_timings) {
@@ -1238,13 +1212,11 @@ namespace hyprimate::shader {
             self.solver_sample = {};
             return fail(error, "unsupported or aliased diagnostic solver input");
         }
-#ifdef HYPRIMATE_ENABLE_WASM
         if (!canonical->cpu || !canonical->cpu->window || !canonical->cpu->window->has_stage ||
             canonical->cpu->window->staged.tick != self.solver_sample.tick) {
             self.solver_sample = {};
             return fail(error, "diagnostic canonical stage changed");
         }
-#endif
         if (target.framebuffer && glIsFramebuffer(target.framebuffer)) {
             const GLint previous = integer(GL_DRAW_FRAMEBUFFER_BINDING);
             glBindFramebuffer(GL_DRAW_FRAMEBUFFER, target.framebuffer);
@@ -1325,7 +1297,6 @@ namespace hyprimate::shader {
         if (has_depth && !validate_depth_state(prepared.limits, error)) return false;
         auto asset_budget_bytes = prepared.immutable_asset_bytes;
         if (continuation) asset_budget_bytes += sizeof(Impl::ContinuationState);
-#ifdef HYPRIMATE_ENABLE_WASM
         if (prepared.cpu_module) {
             asset_budget_bytes += prepared.package.window_lifecycle &&
                 prepared.package.window_lifecycle->capture_projection ?
@@ -1348,7 +1319,6 @@ namespace hyprimate::shader {
             // reusable 1 MiB staging buffer. Reserve that capacity, not bytes/frame.
             if (prepared.compute_device) asset_budget_bytes += 1024 * 1024;
         }
-#endif
         const Extent capture{width, height};
         if (m_impl && m_impl->owner == program.m_impl && m_impl->continuation == continuation &&
             m_impl->capture == capture && !m_impl->faulted) {
@@ -1414,9 +1384,7 @@ namespace hyprimate::shader {
         if (!instance->budget_fits(0, asset_budget_bytes, ancillary_bytes))
             return fail(error, "shader instance exceeds its 128 MiB storage budget");
         instance->capture = capture;
-#ifdef HYPRIMATE_ENABLE_WASM
         if (prepared.cpu_module && !instance->initialize_cpu(error)) return false;
-#endif
         if (!instance->allocate(error)) {
             discard_errors();
             return false;
@@ -1494,7 +1462,6 @@ namespace hyprimate::shader {
         return render_impl({}, target, advance_simulation, error, false, WindowDrawMode::Replay, 0, true);
     }
     bool Instance::can_update_continuation_buffers() const noexcept {
-#ifdef HYPRIMATE_ENABLE_WASM
         if (!m_impl || !m_impl->armed || !m_impl->owner->armed || m_impl->faulted ||
             !m_impl->continuation || !m_impl->continuation_state || !m_impl->primed || !m_impl->cpu ||
             m_impl->continuation_state->candidate || m_impl->continuation_state->updating)
@@ -1512,9 +1479,6 @@ namespace hyprimate::shader {
             update |= pass.phase == Phase::Update;
         }
         return update;
-#else
-        return false;
-#endif
     }
 
     bool Instance::update_continuation_buffers(const HyprimateContinuationScreenV1 &screen,
@@ -1636,7 +1600,6 @@ namespace hyprimate::shader {
         if (scratch) {
             updated = render_impl({}, *scratch, true, error, false, WindowDrawMode::Replay, 0, true, true);
         } else {
-#ifdef HYPRIMATE_ENABLE_WASM
             const auto fuel = self.owner->package.window_lifecycle->fuel_per_quantum.value_or(wasm::FuelPerTick);
             if (auto started = self.cpu->instance.begin_tick(fuel); !started) {
                 error = "WASM tick: " + started.error();
@@ -1657,7 +1620,6 @@ namespace hyprimate::shader {
                     self.primed = true;
                 }
             }
-#endif
         }
         if (!updated || !state.result_written) {
             self.faulted = true;
@@ -1747,18 +1709,13 @@ namespace hyprimate::shader {
     }
 
     const WindowPose *Instance::retired_window_pose(std::uint64_t serial) const noexcept {
-#ifdef HYPRIMATE_ENABLE_WASM
         if (m_impl && m_impl->armed && m_impl->owner->armed && !m_impl->faulted &&
             m_impl->retired_window && serial && m_impl->retired_window->serial == serial)
             return &m_impl->retired_window->pose;
-#else
-        (void)serial;
-#endif
         return nullptr;
     }
 
     const WindowPose *Instance::window_pose(WindowPoseSelection selection) const noexcept {
-#ifdef HYPRIMATE_ENABLE_WASM
         if (!m_impl || !m_impl->owner->armed || m_impl->faulted || !m_impl->cpu || !m_impl->cpu->window)
             return nullptr;
         const auto &w = *m_impl->cpu->window;
@@ -1767,25 +1724,17 @@ namespace hyprimate::shader {
             return nullptr;
         if (selection == WindowPoseSelection::Staged) return w.has_stage ? &w.staged : nullptr;
         if (selection == WindowPoseSelection::Committed) return w.has_commit ? &w.committed : nullptr;
-#else
-        (void)selection;
-#endif
         return nullptr;
     }
 
     std::uint64_t Instance::window_worker_serial(bool staged) const noexcept {
-#ifdef HYPRIMATE_ENABLE_WASM
         if (m_impl && m_impl->cpu && m_impl->cpu->window && m_impl->cpu->window->worker) {
             const auto &worker = *m_impl->cpu->window->worker;
             return staged && worker.pin ? worker.pin.serial() : worker.committed_serial;
         }
-#else
-        (void)staged;
-#endif
         return 0;
     }
     bool Instance::set_window_handoff(std::span<const std::byte> bytes, std::uint64_t producer_serial) {
-#ifdef HYPRIMATE_ENABLE_WASM
         if (!m_impl || !m_impl->cpu || !m_impl->cpu->window || m_impl->faulted ||
             !m_impl->owner->package.window_lifecycle->handoff_bytes ||
             m_impl->owner->package.window_lifecycle->worker_version != 3 ||
@@ -1800,14 +1749,9 @@ namespace hyprimate::shader {
         incoming.bytes.assign(bytes.begin(), bytes.end());
         incoming.serial = producer_serial;
         return true;
-#else
-        (void)bytes; (void)producer_serial;
-        return false;
-#endif
     }
 
     WindowHandoff Instance::take_window_handoff() noexcept {
-#ifdef HYPRIMATE_ENABLE_WASM
         if (m_impl && !m_impl->faulted && m_impl->cpu && m_impl->cpu->window) {
             auto &w = *m_impl->cpu->window;
             if (w.worker && (!w.worker->lease.live() || w.worker->lease.failed())) {
@@ -1825,7 +1769,6 @@ namespace hyprimate::shader {
             if (!w.has_commit) { w.committed_handoff = {}; return {}; }
             return std::exchange(w.committed_handoff, {});
         }
-#endif
         return {};
     }
 
@@ -1833,7 +1776,6 @@ namespace hyprimate::shader {
     bool Instance::render_window(const Source &source, const Target &target, WindowDrawMode mode,
         std::uint64_t expected_tick, std::string &error) {
 #ifdef HYPRIMATE_SMOKE_DIAGNOSTICS
-#ifdef HYPRIMATE_ENABLE_WASM
         if (m_impl && mode == WindowDrawMode::Owner && !m_impl->diagnostic_enabled &&
             !m_impl->capture_lane_role && m_impl->cpu && m_impl->cpu->window &&
             m_impl->cpu->window->observation.event == HYPRIMATE_CLOSE &&
@@ -1859,7 +1801,6 @@ namespace hyprimate::shader {
             std::fprintf(stderr, "smoke-live-frame-result success=%u\n", result ? 1U : 0U);
             return result;
         }
-#endif
         if (m_impl && m_impl->diagnostic_enabled && mode == WindowDrawMode::Owner) {
             auto &instance = *m_impl;
             instance.diagnostic_result = {};
@@ -1877,7 +1818,6 @@ namespace hyprimate::shader {
     }
 
     bool Instance::render_capture(const Source &source, const Target &target, std::string &error) {
-#ifdef HYPRIMATE_ENABLE_WASM
         error.clear();
         if (!m_impl || !m_impl->capture_lane || !m_impl->capture_lane->cpu ||
             !m_impl->capture_lane->cpu->window || !m_impl->capture_lane->cpu->window->has_stage) {
@@ -1915,10 +1855,6 @@ namespace hyprimate::shader {
         draw.m_impl.reset();
         capture_guard.committed = result;
         return result;
-#else
-        (void)source; (void)target;
-        return fail(error, "this build does not enable the WASM effect runtime");
-#endif
     }
 
     bool Instance::render_window_pair(const Source &source, const Target &color, WindowDrawMode mode,
@@ -1987,9 +1923,7 @@ namespace hyprimate::shader {
             if (mode == WindowDrawMode::Owner && (m_impl->pair_stateful_update ||
                     m_impl->stats.upload_bytes != uploaded_before)) {
                 m_impl->faulted = true;
-#ifdef HYPRIMATE_ENABLE_WASM
                 m_impl->cancel_window_worker();
-#endif
             }
             return false;
         }
@@ -2013,15 +1947,12 @@ namespace hyprimate::shader {
 
 
     void Instance::revoke_window_worker() noexcept {
-#ifdef HYPRIMATE_ENABLE_WASM
         if (m_impl && m_impl->cpu && m_impl->cpu->window && m_impl->cpu->window->worker) {
             m_impl->faulted = true;
             m_impl->cancel_window_worker();
         }
-#endif
     }
     void Instance::note_owner_frame(std::uint64_t monitor, std::uint64_t frame) noexcept {
-#ifdef HYPRIMATE_ENABLE_WASM
         if (!m_impl || !m_impl->cpu || !m_impl->cpu->window ||
             !m_impl->owner->package.window_lifecycle ||
             !m_impl->owner->package.window_lifecycle->presentation_checkpoints) return;
@@ -2031,12 +1962,8 @@ namespace hyprimate::shader {
         const auto floor = worker->presentation.retain_from_serial();
         worker->lease.set_presentation_serials(confirmed ? confirmed->serial : 0, 0,
             floor ? floor : worker->committed_serial);
-#else
-        (void)monitor; (void)frame;
-#endif
     }
     bool Instance::note_owner_draw(std::uint64_t serial, std::uint64_t monitor, std::uint64_t frame) noexcept {
-#ifdef HYPRIMATE_ENABLE_WASM
         if (!m_impl || !m_impl->cpu || !m_impl->cpu->window ||
             !m_impl->owner->package.window_lifecycle) return false;
         auto &window = *m_impl->cpu->window;
@@ -2070,14 +1997,9 @@ namespace hyprimate::shader {
                 worker.presentation.retain_from_serial());
             return noted;
         } catch (...) { return false; }
-#else
-        (void)serial; (void)monitor; (void)frame;
-        return false;
-#endif
     }
     bool Instance::confirm_presented(std::uint64_t serial, std::uint64_t monitor, std::uint64_t frame,
         PresentationProvenance provenance) noexcept {
-#ifdef HYPRIMATE_ENABLE_WASM
         if (!m_impl || !m_impl->cpu || !m_impl->cpu->window ||
             !m_impl->owner->package.window_lifecycle ||
             !m_impl->owner->package.window_lifecycle->presentation_checkpoints) return false;
@@ -2096,22 +2018,13 @@ namespace hyprimate::shader {
         worker->lease.set_presentation_serials(selected ? selected->serial : 0, 0,
             worker->presentation.retain_from_serial());
         return true;
-#else
-        (void)serial; (void)monitor; (void)frame; (void)provenance;
-        return false;
-#endif
     }
     void Instance::discard_pending_presentation(std::uint64_t serial, std::uint64_t monitor,
         std::uint64_t frame) noexcept {
-#ifdef HYPRIMATE_ENABLE_WASM
         if (m_impl && m_impl->cpu && m_impl->cpu->window && m_impl->cpu->window->worker)
             m_impl->cpu->window->worker->presentation.discard_pending(serial, monitor, frame);
-#else
-        (void)serial; (void)monitor; (void)frame;
-#endif
     }
     std::uint64_t Instance::select_continuation() const noexcept {
-#ifdef HYPRIMATE_ENABLE_WASM
         if (!m_impl || !m_impl->cpu || !m_impl->cpu->window ||
             !m_impl->owner->package.window_lifecycle ||
             !m_impl->owner->package.window_lifecycle->presentation_checkpoints) return 0;
@@ -2127,26 +2040,18 @@ namespace hyprimate::shader {
                 static_cast<unsigned long long>(selected->frame));
 #endif
         return selected->serial;
-#else
-        return 0;
-#endif
     }
     std::uint64_t Instance::pending_drawn_serial() const noexcept {
-#ifdef HYPRIMATE_ENABLE_WASM
         if (!m_impl || !m_impl->cpu || !m_impl->cpu->window ||
             !m_impl->owner->package.window_lifecycle ||
             !m_impl->owner->package.window_lifecycle->presentation_checkpoints) return 0;
         const auto *worker = m_impl->cpu->window->worker.get();
         const auto *pending = worker ? worker->presentation.newest_pending() : nullptr;
         return pending ? pending->serial : 0;
-#else
-        return 0;
-#endif
     }
 
 
     bool Instance::accept_window_worker_raster(std::uint64_t serial) noexcept {
-#ifdef HYPRIMATE_ENABLE_WASM
         if (!serial || !m_impl || m_impl->faulted || !m_impl->owner->armed ||
             !m_impl->cpu || !m_impl->cpu->window) return false;
         auto &window = *m_impl->cpu->window;
@@ -2174,13 +2079,8 @@ namespace hyprimate::shader {
         worker->accepted_serial = serial;
         if (checkpoint) window.scene_handoff = std::move(accepted);
         return true;
-#else
-        (void)serial;
-        return false;
-#endif
     }
 
-#ifdef HYPRIMATE_ENABLE_WASM
     static void suspend_open_worker_for_close(WindowState &window) noexcept {
         auto &worker = *window.worker;
         worker.pending_authorization = false;
@@ -2190,10 +2090,8 @@ namespace hyprimate::shader {
         worker.lease.suspend_for_close();
         window.has_stage = false;
     }
-#endif
 
     bool Instance::suspend_window_worker_for_close() noexcept {
-#ifdef HYPRIMATE_ENABLE_WASM
         if (!m_impl || m_impl->faulted || !m_impl->cpu || !m_impl->cpu->window ||
             !m_impl->owner->package.window_lifecycle->continue_open_to_close)
             return false;
@@ -2204,13 +2102,9 @@ namespace hyprimate::shader {
             return false;
         suspend_open_worker_for_close(w);
         return true;
-#else
-        return false;
-#endif
     }
 
     bool Instance::suspend_window_worker_for_drawn_close(std::uint64_t serial) noexcept {
-#ifdef HYPRIMATE_ENABLE_WASM
         if (!serial || !m_impl || !m_impl->armed || m_impl->faulted || !m_impl->owner->armed ||
             !m_impl->cpu || !m_impl->cpu->window) return false;
         const auto &profile = m_impl->owner->package.window_lifecycle;
@@ -2237,41 +2131,14 @@ namespace hyprimate::shader {
         } else if (worker->committed_serial != serial) return false;
         suspend_open_worker_for_close(window);
         return true;
-#else
-        (void)serial;
-        return false;
-#endif
     }
 
     std::shared_ptr<wasm::WindowWorkerPool> make_window_worker_pool() {
-#ifdef HYPRIMATE_ENABLE_WASM
         return std::make_shared<wasm::WindowWorkerPool>();
-#else
-        return {};
-#endif
     }
 
-#ifndef HYPRIMATE_ENABLE_WASM
-    bool Instance::observe_window(const HyprimateWindowObservationV1 &, const Values &,
-        HyprimateWindowStepResultV1 &, std::string &error, std::uint32_t) {
-        return fail(error, "this build does not enable the WASM effect runtime");
-    }
-    bool Instance::project_window(const HyprimateWindowObservationV1 &, const Frame &, std::string &error) {
-        return fail(error, "this build does not enable the WASM effect runtime");
-    }
-    WindowProjectStatus Instance::project_worker_window(const HyprimateWindowObservationV1 &, const Frame &,
-        std::string &error) {
-        error = "this build does not enable the WASM effect runtime";
-        return WindowProjectStatus::Error;
-    }
-    bool Instance::authorize_worker_window(std::uint64_t, wasm::WindowWorkerPool &, std::string &error,
-        std::uint64_t, std::uint8_t, bool *) {
-        return fail(error, "this build does not enable the WASM effect runtime");
-    }
-#endif
 
     void Instance::Impl::promote_window_owner() {
-#ifdef HYPRIMATE_ENABLE_WASM
         if (!cpu || !cpu->window || !cpu->window->has_stage) return;
         auto &w = *cpu->window;
         if (w.worker) {
@@ -2296,7 +2163,6 @@ namespace hyprimate::shader {
             std::swap(w.committed_handoff, w.staged_handoff);
         }
         commit_window_worker();
-#endif
     }
 
     bool Instance::render_impl(const Source &source, const Target &target, bool advance_simulation,
@@ -2348,7 +2214,6 @@ namespace hyprimate::shader {
                     ((program.package.window_lifecycle->normalized_worker() || source.snapshot_sampling) &&
                         !instance.pair_replay_active)))
             return fail(error, "window blur mask requires a declared, read-only private replay");
-#ifdef HYPRIMATE_ENABLE_WASM
         WindowState *window_state = window && instance.cpu ? instance.cpu->window.get() : nullptr;
         bool promote = false;
         bool step_window_update = false;
@@ -2440,10 +2305,6 @@ namespace hyprimate::shader {
             }
         }
         const bool step_window_compute = step_window_update && !program.compute_kernels.empty();
-#else
-        (void)mode;
-        (void)expected_tick;
-#endif
         const auto profile = program.package.workspace_capture.profile;
         const bool workspace = profile != WorkspaceCaptureProfile::Legacy;
         const bool needs_scene = program.package.workspace_capture.scene == WorkspaceScene::PlanetHop;
@@ -2635,12 +2496,9 @@ namespace hyprimate::shader {
         }
         const bool use_feedback = program.has_feedback &&
             ((advance_simulation && (!instance.primed || instance.pending))
-#ifdef HYPRIMATE_ENABLE_WASM
                 || (capture_intent && (!instance.primed || step_window_update))
-#endif
             );
         bool check_feedback_query = use_feedback;
-#ifdef HYPRIMATE_ENABLE_WASM
         if (step_window_compute || (capture_intent && !instance.primed && !program.compute_kernels.empty())) {
             // Device::begin also checks these, but must not discover a disallowed
             // caller state after the owner has allocated or uploaded storage.
@@ -2650,7 +2508,6 @@ namespace hyprimate::shader {
                 return fail(error, "compute cannot borrow a context with a bound program pipeline");
             check_feedback_query = true;
         }
-#endif
         for (const GLenum type : {GL_ANY_SAMPLES_PASSED, GL_ANY_SAMPLES_PASSED_CONSERVATIVE,
                  GL_TRANSFORM_FEEDBACK_PRIMITIVES_WRITTEN}) {
             if (type == GL_TRANSFORM_FEEDBACK_PRIMITIVES_WRITTEN && !check_feedback_query) {
@@ -2741,7 +2598,6 @@ namespace hyprimate::shader {
             }
             depth_target.emplace(target).framebuffer = instance.private_output_framebuffer;
         }
-#ifdef HYPRIMATE_ENABLE_WASM
         if ((promote || capture_intent) && !program.package.window_lifecycle->worker_version) {
             const double width = std::ceil(window_state->staged_capture_pixels[0]);
             const double height = std::ceil(window_state->staged_capture_pixels[1]);
@@ -2783,7 +2639,6 @@ namespace hyprimate::shader {
                 return false;
             }
         }
-#endif
         std::optional<DrawState> guard;
         std::optional<TargetScope> scoped_target;
         if (!separate_simulation) {
@@ -2802,11 +2657,8 @@ namespace hyprimate::shader {
             instance.pending = false;
             instance.primed = true;
         };
-#ifdef HYPRIMATE_ENABLE_WASM
         const bool live_cpu_update = instance.cpu && advance_pending;
-#endif
         if (advance_simulation) {
-#ifdef HYPRIMATE_ENABLE_WASM
             if (live_cpu_update) {
                 const auto fuel = instance.continuation ?
                     program.package.window_lifecycle->fuel_per_quantum.value_or(wasm::FuelPerTick) : wasm::FuelPerTick;
@@ -2816,7 +2668,6 @@ namespace hyprimate::shader {
                 }
                 if (guard) guard->invalidate_samplers();
             }
-#endif
             if (!instance.primed &&
                 !instance.phase(Phase::Initialize, instance.pending_frame, source, target,
                     guard ? &*guard : nullptr, active_blocks, clear_final, error)) {
@@ -2861,7 +2712,6 @@ namespace hyprimate::shader {
             scoped_target.emplace(target, instance.saved_draw_buffers);
             scoped_target->select();
         }
-#ifdef HYPRIMATE_ENABLE_WASM
         if (window && retired) {
             const auto &saved = *instance.retired_window;
             Timing timing{saved.pose.frame, seed_values(saved.pose.frame.seed)};
@@ -3043,7 +2893,6 @@ namespace hyprimate::shader {
             }
             return true;
         }
-#endif
         const auto &timing = pending_source_free ? instance.pending_frame : instance.committed_frame;
         const bool drawn = instance.phase(Phase::Render, timing, source, depth_target ? *depth_target : target,
             &*guard, active_blocks, clear_final, error);
@@ -3058,11 +2907,9 @@ namespace hyprimate::shader {
             if (pending_source_free) commit_frame();
             return true;
         }
-#ifdef HYPRIMATE_ENABLE_WASM
         // There is no second copy of guest or GPU state; never replay a tick
         // whose simulation advanced but whose render failed.
         if (!drawn && live_cpu_update) instance.faulted = true;
-#endif
         return drawn;
     }
 
@@ -3092,18 +2939,10 @@ namespace hyprimate::shader {
 
     const Statistics &Instance::statistics() const noexcept { return m_impl ? m_impl->stats : EMPTY_STATS; }
     void Instance::profile_wasm(bool enabled) noexcept {
-#ifdef HYPRIMATE_ENABLE_WASM
         if (m_impl && m_impl->cpu) m_impl->wasm_profile = enabled;
-#else
-        (void)enabled;
-#endif
     }
     wasm::ExecutionStatistics Instance::wasm_statistics() const noexcept {
-#ifdef HYPRIMATE_ENABLE_WASM
         return m_impl && m_impl->cpu ? m_impl->wasm_stats : wasm::ExecutionStatistics{};
-#else
-        return {};
-#endif
     }
     compute::Statistics Instance::compute_statistics() const noexcept {
         return m_impl ? m_impl->compute_stats : compute::Statistics{};

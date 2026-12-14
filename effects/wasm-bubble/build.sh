@@ -4,8 +4,8 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 PACKAGE="$ROOT/effects/wasm-bubble"
 OUT="${1:-$PACKAGE/dist}"
-DIAGNOSTICS="${2:-$OUT}"
-mkdir -p "$OUT" "$DIAGNOSTICS"
+DIAGNOSTICS="${2:-}"
+mkdir -p "$OUT"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 CXX="$WASI_SDK_PATH/bin/clang++"
@@ -21,7 +21,6 @@ for i in "${!SOURCES[@]}"; do
     "$CXX" "${COMMON[@]}" -c "${SOURCES[$i]}" -o "$WORK/$i.o"
     OBJECTS+=("$WORK/$i.o")
 done
-MODEL_OBJECTS=("${OBJECTS[@]:1}")
 "$CXX" "${COMMON[@]}" -DBUBBLE_DRAWABLE -c "$PACKAGE/screen.cpp" -o "$WORK/screen-package.o"
 OBJECTS+=("$WORK/screen-package.o")
 for name in BubbleWake BubbleScreen; do
@@ -29,20 +28,25 @@ for name in BubbleWake BubbleScreen; do
     OBJECTS+=("$WORK/$name.o")
 done
 "$CXX" "${COMMON[@]}" -nostartfiles "${OBJECTS[@]}" -Wl,--no-entry -Wl,--export-memory -Wl,--strip-all -o "$OUT/simulation.wasm"
-"$CXX" "${COMMON[@]}" -c "$PACKAGE/fuel-probe.cpp" -o "$WORK/fuel-probe.o"
-"$CXX" "${COMMON[@]}" -nostartfiles "$WORK/fuel-probe.o" "${MODEL_OBJECTS[@]}" \
-    -Wl,--no-entry -Wl,--export-memory -o "$DIAGNOSTICS/fuel-probe.wasm"
 "${CXX_FOR_BUILD:-c++}" -std=c++23 -O2 -I"$ROOT/src" "$ROOT/effects/wasm-bubble-formation/film-table.cpp" "$ROOT/src/window/bubble/BubbleOptics.cpp" -o "$WORK/film-table"
 FILM_MAX_THICKNESS="$("$WORK/film-table" "$OUT/film.rgba16f")"
 python3 "$PACKAGE/shaders.py" "$OUT" "$FILM_MAX_THICKNESS"
-# Build the separate numerical replay guest as well as the drawable package guest.
-SCREEN_SOURCES=("$PACKAGE/screen.cpp" "$ROOT/sdk/runtime/wasm-cxx-no-io.cpp"
-    "$ROOT/src/window/bubble/BubbleFoam.cpp" "$ROOT/src/window/bubble/BubbleWake.cpp"
-    "$ROOT/src/window/bubble/BubbleScreen.cpp")
-SCREEN_OBJECTS=()
-for i in "${!SCREEN_SOURCES[@]}"; do
-    "$CXX" "${COMMON[@]}" -c "${SCREEN_SOURCES[$i]}" -o "$WORK/screen-$i.o"
-    SCREEN_OBJECTS+=("$WORK/screen-$i.o")
-done
-"$CXX" "${COMMON[@]}" -nostartfiles "${SCREEN_OBJECTS[@]}" -Wl,--no-entry -Wl,--export-memory -Wl,--strip-all -o "$DIAGNOSTICS/screen-oracle.wasm"
 cp "$PACKAGE/effect.json" "$PACKAGE/screen.vert" "$OUT/"
+
+if [[ -n "$DIAGNOSTICS" ]]; then
+    mkdir -p "$DIAGNOSTICS"
+    "$CXX" "${COMMON[@]}" -c "$PACKAGE/fuel-probe.cpp" -o "$WORK/fuel-probe.o"
+    "$CXX" "${COMMON[@]}" -nostartfiles "$WORK/fuel-probe.o" "${OBJECTS[@]:1:${#SOURCES[@]}-1}" \
+        -Wl,--no-entry -Wl,--export-memory -o "$DIAGNOSTICS/fuel-probe.wasm"
+
+    # Build the separate numerical replay guest as well as the drawable package guest.
+    SCREEN_SOURCES=("$PACKAGE/screen.cpp" "$ROOT/sdk/runtime/wasm-cxx-no-io.cpp"
+        "$ROOT/src/window/bubble/BubbleFoam.cpp" "$ROOT/src/window/bubble/BubbleWake.cpp"
+        "$ROOT/src/window/bubble/BubbleScreen.cpp")
+    SCREEN_OBJECTS=()
+    for i in "${!SCREEN_SOURCES[@]}"; do
+        "$CXX" "${COMMON[@]}" -c "${SCREEN_SOURCES[$i]}" -o "$WORK/screen-$i.o"
+        SCREEN_OBJECTS+=("$WORK/screen-$i.o")
+    done
+    "$CXX" "${COMMON[@]}" -nostartfiles "${SCREEN_OBJECTS[@]}" -Wl,--no-entry -Wl,--export-memory -Wl,--strip-all -o "$DIAGNOSTICS/screen-oracle.wasm"
+fi

@@ -14,11 +14,11 @@ set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 set(CMAKE_INTERPROCEDURAL_OPTIMIZATION OFF)
 
 option(BUILD_TESTING "Build Hyprimate's development tests" OFF)
+option(HYPRIMATE_BUILD_BENCH "Build native models for development benchmarks" OFF)
 option(HYPRIMATE_DIAGNOSTICS "Enable experimental GPU instrumentation" OFF)
 option(HYPRIMATE_CAPTURE_HOLD_CLIENT "Enable the private nested capture witness target" OFF)
 option(HYPRIMATE_CONTINUATION_WITNESS "Enable private continuation presentation evidence" OFF)
 set(HYPRIMATE_COMPOSITORS "auto" CACHE STRING "Compositors to build (auto or a semicolon-separated list)")
-option(HYPRIMATE_ENABLE_WASM "Build the required ABI v1 WASM CPU runtime with Wasmtime 51" ON)
 set(HYPRIMATE_SUPPORTED_COMPOSITORS hyprland)
 include(${CMAKE_CURRENT_SOURCE_DIR}/tools/compositors/select.cmake)
 foreach(compositor IN LISTS HYPRIMATE_SUPPORTED_COMPOSITORS)
@@ -113,90 +113,26 @@ if(BUILD_TESTING)
     )
 endif()
 
-# Hyprland-independent core: liquid mesh, edge transition, paper, cloth and swarm models. The plugin and the tests
-# link it.
+# Compositor-independent host runtime shared by the plugin and development targets.
 add_library(hyprimate-core STATIC
     src/window/ContinuationBroker.cpp
     src/window/WindowAnimationClock.cpp
     src/window/WindowAnimationGeometry.cpp
     src/window/shared/EdgeFrame.cpp
-    src/window/shared/SheetFrame.cpp
-    src/window/paper/PaperBounds.cpp
     src/workspace/WorkspaceTransition.cpp
     src/window/WindowTracker.cpp
     src/perf/LiveProfiler.cpp
-    src/window/liquid/EdgeTransition.cpp
-    src/window/liquid/LiquidLifecycle.cpp
-    src/window/liquid/LiquidPose.cpp
-    src/window/liquid/LiquidMesh.cpp
-    src/window/paper/PaperCrumple.cpp
-    src/window/paper/PaperInteraction.cpp
-    src/window/paper/PaperTopology.cpp
-    src/window/paper/PaperContact.cpp
-    src/window/paper/PaperWorkers.cpp
-    src/window/cloth/ClothFlutter.cpp
-    src/window/cloth/ClothWorkers.cpp
-    src/window/cloth/ClothMovementStep.cpp
-    src/window/cloth/ClothTransitionStep.cpp
-    src/window/cloth/ClothRecording.cpp
-    src/window/cloth/ClothPlayback.cpp
-    src/window/cloth/ClothSimulation.cpp
-    src/window/cloth/ClothSolver.cpp
-    src/window/swarm/Swarm.cpp
-    src/window/swarm/SwarmStep.cpp
-    src/window/swarm/SwarmSprite.cpp
-    src/window/swarm/SwarmSpriteProjection.cpp
-    src/window/bubble/Bubble.cpp
-    src/window/bubble/BubbleFrame.cpp
-    src/window/bubble/BubbleFoam.cpp
-    src/window/bubble/BubbleFoamAccess.cpp
-    src/window/bubble/BubbleFormation.cpp
-    src/window/bubble/BubbleRupture.cpp
-    src/window/bubble/BubbleRuptureEvents.cpp
-    src/window/bubble/BubbleSheets.cpp
-    src/window/bubble/BubbleDebris.cpp
-    src/window/bubble/BubbleOptics.cpp
-    src/window/bubble/BubbleMotion.cpp
-    src/window/bubble/BubbleDeformation.cpp
-    src/window/bubble/BubbleMicrobubbles.cpp
-    src/window/bubble/BubbleMotionTrail.cpp
-    src/window/bubble/BubbleWake.cpp
-    src/window/construction/ConstructionSite.cpp
-    src/window/construction/ConstructionCrew.cpp
-    src/window/construction/ConstructionCloseSite.cpp
-    src/window/construction/ConstructionCloseSource.cpp
-    src/window/construction/ConstructionCloseArt.cpp
-    src/window/construction/ConstructionMotionArt.cpp
-    src/window/construction/ConstructionCraneArt.cpp
-    src/window/construction/ConstructionPieceArt.cpp
-    src/window/construction/ConstructionMotionSite.cpp
-    src/window/construction/studies/IntactTransport.cpp
-    src/window/construction/studies/IntactTransportCarry.cpp
-    src/window/construction/studies/IntactTransportCrane.cpp
-    src/window/construction/studies/EdgeStretch.cpp
-    src/window/construction/studies/PieceRelocation.cpp
-    src/window/construction/studies/RegionalClose.cpp
-    src/window/construction/studies/RegionalCloseMesh.cpp
-    src/workspace/rotation/RotationGeometry.cpp
     src/workspace/planet_hop/PlanetScene.cpp
 )
 target_include_directories(hyprimate-core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src ${CMAKE_CURRENT_SOURCE_DIR}/sdk/include)
 target_compile_options(hyprimate-core PRIVATE -frtti $<$<CXX_COMPILER_ID:GNU>:-fno-gnu-unique>)
 find_package(Threads REQUIRED)
 target_link_libraries(hyprimate-core PRIVATE Threads::Threads)
-set_source_files_properties(
-    src/window/cloth/ClothFlutter.cpp
-    src/window/cloth/ClothWorkers.cpp
-    src/window/cloth/ClothMovementStep.cpp
-    src/window/cloth/ClothTransitionStep.cpp
-    src/window/cloth/ClothRecording.cpp
-    src/window/cloth/ClothPlayback.cpp
-    src/window/cloth/ClothSimulation.cpp
-    src/window/cloth/ClothSolver.cpp
-    PROPERTIES COMPILE_OPTIONS "-fvisibility=hidden;-fvisibility-inlines-hidden;-ffp-contract=off")
-# The solver consumes IEEE square-root results, not libm errno. Keep contraction disabled.
-set_property(SOURCE src/window/cloth/ClothSolver.cpp APPEND PROPERTY COMPILE_OPTIONS -fno-math-errno)
 
+if(BUILD_TESTING OR HYPRIMATE_BUILD_BENCH)
+    add_library(sheet-oracle STATIC src/window/shared/SheetFrame.cpp)
+    target_link_libraries(sheet-oracle PUBLIC hyprimate-core)
+endif()
 
 if(BUILD_TESTING)
     add_custom_target(clang-tidy-check
@@ -330,7 +266,7 @@ if(BUILD_TESTING)
     add_test(NAME config-inheritance-tests COMMAND config-inheritance-tests)
 
     add_executable(edge-transition-tests tests/EdgeTransitionTests.cpp)
-    target_link_libraries(edge-transition-tests PRIVATE hyprimate-core)
+    target_link_libraries(edge-transition-tests PRIVATE liquid-oracle)
     target_include_directories(edge-transition-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
     add_test(NAME edge-transition-tests COMMAND edge-transition-tests)
 
@@ -374,7 +310,7 @@ if(BUILD_TESTING)
 
 
     add_executable(sheet-mesh-tests tests/SheetMeshTests.cpp)
-    target_link_libraries(sheet-mesh-tests PRIVATE hyprimate-core)
+    target_link_libraries(sheet-mesh-tests PRIVATE sheet-oracle liquid-oracle)
     target_include_directories(sheet-mesh-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
     add_test(NAME sheet-mesh-tests COMMAND sheet-mesh-tests)
 

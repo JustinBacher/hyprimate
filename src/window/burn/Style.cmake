@@ -29,21 +29,19 @@ if(BUILD_TESTING)
     add_test(NAME burn-material-tests COMMAND burn-material-tests)
     set_tests_properties(burn-material-tests PROPERTIES ENVIRONMENT "EGL_PLATFORM=surfaceless")
 
-    if(HYPRIMATE_ENABLE_WASM)
-        add_executable(shader-burn-package-replay EXCLUDE_FROM_ALL
-            src/window/burn/tests/BurnPackageReplay.cpp
-            src/window/burn/BurnMaterial.cpp
-            src/gl/GlProgram.cpp)
-        target_link_libraries(shader-burn-package-replay PRIVATE
-            shader-gles burn-oracle PkgConfig::TEST_EGL)
-        target_include_directories(shader-burn-package-replay PRIVATE
-            "${CMAKE_CURRENT_SOURCE_DIR}/tests")
-        add_executable(shader-burn-ground-package-replay EXCLUDE_FROM_ALL
-            src/window/burn/tests/BurnGroundPackageReplay.cpp)
-        target_link_libraries(shader-burn-ground-package-replay PRIVATE
-            shader-gles burn-oracle PkgConfig::TEST_EGL)
-        target_include_directories(shader-burn-ground-package-replay PRIVATE
-            "${CMAKE_CURRENT_SOURCE_DIR}/tests"
-            "${CMAKE_CURRENT_SOURCE_DIR}/sdk/include")
-    endif()
+    add_executable(shader-burn-package-replay EXCLUDE_FROM_ALL
+        src/window/burn/tests/BurnPackageReplay.cpp
+        src/window/burn/BurnMaterial.cpp
+        src/gl/GlProgram.cpp)
+    target_link_libraries(shader-burn-package-replay PRIVATE
+        shader-gles burn-oracle PkgConfig::TEST_EGL)
+    target_include_directories(shader-burn-package-replay PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests")
+    add_executable(shader-burn-ground-package-replay EXCLUDE_FROM_ALL
+        src/window/burn/tests/BurnGroundPackageReplay.cpp)
+    target_link_libraries(shader-burn-ground-package-replay PRIVATE
+        shader-gles burn-oracle PkgConfig::TEST_EGL)
+    target_include_directories(shader-burn-ground-package-replay PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests"
+        "${CMAKE_CURRENT_SOURCE_DIR}/sdk/include")
 endif()

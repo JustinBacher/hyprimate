@@ -26,7 +26,7 @@ before the closing mesh, as with native Liquid.
 
 ## Manual package replay
 
-With `BUILD_TESTING=ON` and `HYPRIMATE_ENABLE_WASM=ON`, build the manual EGL replay executable:
+With `BUILD_TESTING=ON`, build the manual EGL replay executable:
 
 ```sh
 cmake --build build --target shader-liquid-package-replay

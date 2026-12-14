@@ -407,14 +407,12 @@ namespace hyprimate::shader {
                 if (parameter != package.parameters.end() && elements == 1 &&
                     type == VALUE_TYPES[static_cast<unsigned>(parameter->initial.type)]) {
                     const auto index = static_cast<unsigned>(parameter - package.parameters.begin());
-#ifdef HYPRIMATE_ENABLE_WASM
                     if (!package.wasm.empty() && (package.window_lifecycle ||
                         std::ranges::any_of(package.passes, [&](const Pass &p) {
                             return std::ranges::find(p.cpu_parameters, index) != p.cpu_parameters.end();
                         }))) {
                         gpu.cpu_parameters.emplace_back(location, index);
                     } else
-#endif
                         set_value(location, values[index]);
                     continue;
                 }
@@ -841,7 +839,6 @@ namespace hyprimate::shader {
             }
         }
         if (!spec.wasm.empty()) {
-#ifdef HYPRIMATE_ENABLE_WASM
             cpu_module = std::make_shared<wasm::Module>();
             std::array<std::string_view, MAX_PASSES + 1> exports{};
             unsigned count = 0;
@@ -873,9 +870,6 @@ namespace hyprimate::shader {
                 if (!maximum || *maximum > 16ULL * 1024 * 1024)
                     return fail(error, "capture WASM memory must declare a maximum of at most 16 MiB");
             }
-#else
-            return fail(error, "this build does not enable the WASM effect runtime");
-#endif
         }
         GLint max_volume_size = 0;
         if (std::ranges::any_of(spec.textures, [](const Texture &texture) {

@@ -22,9 +22,6 @@ foreach(package IN LISTS bundled_shader_packages)
         PATTERN "*.glsl" PATTERN "*.u32le" PATTERN "*.png")
 endforeach()
 if(HYPRIMATE_STAGED_SHADER_DIR)
-    if(NOT HYPRIMATE_ENABLE_WASM)
-        message(FATAL_ERROR "HYPRIMATE_STAGED_SHADER_DIR requires HYPRIMATE_ENABLE_WASM=ON")
-    endif()
     set(staged_shader_count 0)
     if(EXISTS "${HYPRIMATE_STAGED_SHADER_DIR}/wasm-swarm")
         message(FATAL_ERROR "wasm-swarm is built from the checked-in source and cannot be externally staged")
@@ -70,11 +67,8 @@ if(BUILD_TESTING AND HYPRIMATE_CONTINUATION_WITNESS)
     target_compile_definitions(shader-gles PRIVATE HYPRIMATE_WORKER_TIMING_TRACE=1)
 endif()
 
-if(HYPRIMATE_ENABLE_WASM)
-    target_sources(shader-gles PRIVATE src/shader/GlesWasm.cpp src/shader/ContinuationConsumer.cpp)
-    target_compile_definitions(shader-gles PRIVATE HYPRIMATE_ENABLE_WASM)
-    target_link_libraries(shader-gles PRIVATE shader-wasm)
-endif()
+target_sources(shader-gles PRIVATE src/shader/GlesWasm.cpp src/shader/ContinuationConsumer.cpp)
+target_link_libraries(shader-gles PRIVATE shader-wasm)
 
 # Umbrella target collecting all generated first-party WASM packages so any
 # compositor plugin target can depend on it cleanly.
@@ -149,9 +143,11 @@ foreach(package IN LISTS generated_shader_packages)
         set(package_assets effect.json simulation.wasm film.rgba16f membrane.frag curl.vert curl.frag
             microbubble.vert microbubble.frag particle.vert particle.frag
             screen.vert screen-film.frag screen-micro.frag screen-bead.frag)
-        set(package_probe_dir "${generated_shader_dir}/bubble-probes")
-        set(package_extra_args "${package_probe_dir}")
-        set(package_probe_outputs "${package_probe_dir}/fuel-probe.wasm" "${package_probe_dir}/screen-oracle.wasm")
+        if(BUILD_TESTING)
+            set(package_probe_dir "${generated_shader_dir}/bubble-probes")
+            set(package_extra_args "${package_probe_dir}")
+            set(package_probe_outputs "${package_probe_dir}/fuel-probe.wasm" "${package_probe_dir}/screen-oracle.wasm")
+        endif()
     elseif(family STREQUAL "wasm-liquid")
         set(model_sources src/window/liquid/*.cpp src/window/shared/*.cpp)
         set(package_assets effect.json simulation.wasm surface-indices.u32le liquid.vert meniscus.frag surface.frag)
@@ -167,7 +163,9 @@ foreach(package IN LISTS generated_shader_packages)
         set(model_sources src/window/smoke/*.cpp src/window/smoke/shaders/*)
         set(package_assets effect.json simulation.wasm noise.r8 velocity.frag divergence.frag
             pressure.frag project.frag advect.frag dye.frag smoke.frag)
-        set(package_extra_args --capture-state)
+        if(BUILD_TESTING)
+            set(package_extra_args --capture-state)
+        endif()
     else()
         set(model_sources src/window/paper/*.cpp src/window/shared/*.cpp)
         set(package_assets effect.json simulation.wasm paper-common.glsl paper.vert paper.frag present.frag
@@ -182,6 +180,12 @@ foreach(package IN LISTS generated_shader_packages)
         list(APPEND package_globs "${CMAKE_CURRENT_SOURCE_DIR}/effects/${family}*/*.${extension}")
     endforeach()
     file(GLOB package_inputs CONFIGURE_DEPENDS ${package_globs} ${model_sources})
+    if(family STREQUAL "wasm-bubble" OR family STREQUAL "wasm-smoke")
+        # Rebuild the shared outputs on mode changes even with timestamp-only generators.
+        set(package_mode "${generated_shader_dir}/${package}-build-mode")
+        file(CONFIGURE OUTPUT "${package_mode}" CONTENT "${package_extra_args}\n")
+        list(APPEND package_inputs "${package_mode}")
+    endif()
     set(package_output "${generated_shader_dir}/${package}")
     set(package_outputs)
     foreach(asset IN LISTS package_assets)
@@ -204,8 +208,8 @@ string(REPLACE ";" "," generated_shader_checks "${generated_shader_checks}")
 
 option(HYPRIMATE_SMOKE_DIAGNOSTICS "Enable intrusive Smoke qualification diagnostics" OFF)
 if(HYPRIMATE_SMOKE_DIAGNOSTICS)
-    if(NOT BUILD_TESTING OR NOT HYPRIMATE_ENABLE_WASM)
-        message(FATAL_ERROR "HYPRIMATE_SMOKE_DIAGNOSTICS requires BUILD_TESTING and HYPRIMATE_ENABLE_WASM")
+    if(NOT BUILD_TESTING)
+        message(FATAL_ERROR "HYPRIMATE_SMOKE_DIAGNOSTICS requires BUILD_TESTING")
     endif()
     target_compile_definitions(shader-gles PUBLIC HYPRIMATE_SMOKE_DIAGNOSTICS=1)
 endif()
@@ -299,192 +303,190 @@ if(BUILD_TESTING)
             "__EGL_VENDOR_LIBRARY_FILENAMES=${SHADER_MESA_EGL_VENDOR_JSON}")
     endif()
 
-    if(HYPRIMATE_ENABLE_WASM)
-        function(stage_wasm_example name)
-            set(source "${CMAKE_CURRENT_SOURCE_DIR}/examples/shaders/${name}")
-            set(staged "${CMAKE_CURRENT_BINARY_DIR}/${name}")
-            file(MAKE_DIRECTORY "${staged}")
-            foreach(asset effect.json ${ARGN})
-                configure_file("${source}/${asset}" "${staged}/${asset}" COPYONLY)
-            endforeach()
-            compile_wasm_guest("${staged}/simulation.wasm" "${source}/simulation.c")
-            add_custom_target("shader-${name}-example" DEPENDS "${staged}/simulation.wasm")
-        endfunction()
-        stage_wasm_example(wasm-compute signal.glsl compose.vert compose.frag)
-        stage_wasm_example(wasm-mesh cards.vert cards.frag source.frag)
-        stage_wasm_example(wasm-indexed geometry.vert material.frag)
-        add_executable(shader-wasm-package-tests src/shader/tests/WasmPackageTests.cpp)
-        add_dependencies(shader-wasm-package-tests
-            shader-wasm-compute-example shader-wasm-mesh-example shader-wasm-indexed-example
-            shader-wasm-test-guest)
-        target_compile_definitions(shader-wasm-package-tests PRIVATE
-            HYPRIMATE_WASM_TEST_GUEST="${wasm_test_guest}")
-        target_link_libraries(shader-wasm-package-tests PRIVATE shader-gles PkgConfig::TEST_EGL)
-        target_link_options(shader-wasm-package-tests PRIVATE "LINKER:--wrap=glTexSubImage2D")
-        target_include_directories(shader-wasm-package-tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/tests")
-        set(wasm_compute_example "${CMAKE_CURRENT_BINARY_DIR}/wasm-compute")
-        set(wasm_mesh_example "${CMAKE_CURRENT_BINARY_DIR}/wasm-mesh")
-        set(wasm_index_example "${CMAKE_CURRENT_BINARY_DIR}/wasm-indexed")
-        add_test(NAME shader-wasm-package-tests COMMAND shader-wasm-package-tests "${wasm_compute_example}")
-        add_test(NAME shader-wasm-package-es30-tests COMMAND shader-wasm-package-tests
-            "${wasm_compute_example}" --require-es30)
-        add_test(NAME shader-wasm-mesh-tests COMMAND shader-wasm-package-tests --mesh "${wasm_mesh_example}")
-        add_test(NAME shader-wasm-mesh-es30-tests COMMAND shader-wasm-package-tests
-            --mesh "${wasm_mesh_example}" --require-es30)
-        add_test(NAME shader-wasm-index-tests COMMAND shader-wasm-package-tests
-            --index "${wasm_index_example}")
-        add_test(NAME shader-wasm-index-es30-tests COMMAND shader-wasm-package-tests
-            --index "${wasm_index_example}" --require-es30)
-
-        set(window_lifecycle_guest "${CMAKE_CURRENT_BINARY_DIR}/shader-window-lifecycle.wasm")
-        compile_wasm_guest("${window_lifecycle_guest}"
-            "${CMAKE_CURRENT_SOURCE_DIR}/src/shader/tests/WindowLifecycleGuest.c")
-        set(capture_lifecycle_guest "${CMAKE_CURRENT_BINARY_DIR}/shader-capture-lifecycle.wasm")
-        set(capture_large_guest "${CMAKE_CURRENT_BINARY_DIR}/shader-capture-large.wasm")
-        set(capture_unbounded_guest "${CMAKE_CURRENT_BINARY_DIR}/shader-capture-unbounded.wasm")
-        compile_wasm_guest("${capture_unbounded_guest}"
-            "${CMAKE_CURRENT_SOURCE_DIR}/src/shader/tests/CaptureLifecycleGuest.c")
-        foreach(pair IN ITEMS "capture_lifecycle_guest;16777216" "capture_large_guest;16842752")
-            list(GET pair 0 guest_variable)
-            list(GET pair 1 memory_limit)
-            set(output "${${guest_variable}}")
-            add_custom_command(OUTPUT "${output}"
-                COMMAND "${WASM_CLANG}" --target=wasm32 -O2 -ffreestanding
-                    -I "${CMAKE_CURRENT_SOURCE_DIR}/sdk/include"
-                    -MMD -MF "${output}.d" -MT "${output}" -c
-                    "${CMAKE_CURRENT_SOURCE_DIR}/src/shader/tests/CaptureLifecycleGuest.c" -o "${output}.o"
-                COMMAND "${WASM_LD}" --no-entry --export-memory --max-memory=${memory_limit}
-                    "${output}.o" -o "${output}"
-                DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/shader/tests/CaptureLifecycleGuest.c"
-                DEPFILE "${output}.d"
-                BYPRODUCTS "${output}.o"
-                VERBATIM)
+    function(stage_wasm_example name)
+        set(source "${CMAKE_CURRENT_SOURCE_DIR}/examples/shaders/${name}")
+        set(staged "${CMAKE_CURRENT_BINARY_DIR}/${name}")
+        file(MAKE_DIRECTORY "${staged}")
+        foreach(asset effect.json ${ARGN})
+            configure_file("${source}/${asset}" "${staged}/${asset}" COPYONLY)
         endforeach()
-        set(window_worker_guest "${CMAKE_CURRENT_BINARY_DIR}/shader-window-worker.wasm")
-        compile_wasm_guest("${window_worker_guest}"
-            "${CMAKE_CURRENT_SOURCE_DIR}/src/shader/tests/WorkerLifecycleGuest.c")
-        set(window_handoff_guest "${CMAKE_CURRENT_BINARY_DIR}/shader-window-handoff.wasm")
-        compile_wasm_guest("${window_handoff_guest}"
-            "${CMAKE_CURRENT_SOURCE_DIR}/src/shader/tests/WindowHandoffGuest.c")
-        set(window_close_guest "${CMAKE_CURRENT_BINARY_DIR}/shader-window-close.wasm")
-        compile_wasm_guest("${window_close_guest}"
-            "${CMAKE_CURRENT_SOURCE_DIR}/src/shader/tests/WindowCloseGuest.c")
-        add_custom_target(shader-window-lifecycle-test-guest DEPENDS
-            "${window_lifecycle_guest}" "${window_worker_guest}" "${window_handoff_guest}" "${window_close_guest}"
-            "${capture_lifecycle_guest}" "${capture_large_guest}" "${capture_unbounded_guest}")
-        add_executable(shader-window-lifecycle-tests src/shader/tests/WindowLifecycleTests.cpp)
-        target_compile_definitions(shader-window-lifecycle-tests PRIVATE
-            HYPRIMATE_CAPTURE_GUEST="${capture_lifecycle_guest}"
-            HYPRIMATE_CAPTURE_LARGE_GUEST="${capture_large_guest}"
-            HYPRIMATE_CAPTURE_UNBOUNDED_GUEST="${capture_unbounded_guest}")
-        add_dependencies(shader-window-lifecycle-tests shader-window-lifecycle-test-guest)
-        target_link_libraries(shader-window-lifecycle-tests PRIVATE shader-gles PkgConfig::TEST_EGL)
-        target_link_options(shader-window-lifecycle-tests PRIVATE
-            "LINKER:--wrap=glBufferSubData" "LINKER:--wrap=glDrawArrays"
-            "LINKER:--wrap=glDrawElements" "LINKER:--wrap=glTexStorage2D" "LINKER:--wrap=glRenderbufferStorage"
-            "LINKER:--wrap=glFinish" "LINKER:--wrap=glCheckFramebufferStatus"
-            "LINKER:--wrap=glBindRenderbuffer")
-        target_include_directories(shader-window-lifecycle-tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/tests")
-        add_test(NAME shader-window-lifecycle-tests COMMAND shader-window-lifecycle-tests
-            "${window_lifecycle_guest}" "${window_worker_guest}" "${window_handoff_guest}" "${window_close_guest}")
-        add_test(NAME shader-window-lifecycle-es30-tests COMMAND shader-window-lifecycle-tests
-            "${window_lifecycle_guest}" "${window_worker_guest}" "${window_handoff_guest}" "${window_close_guest}" --require-es30)
+        compile_wasm_guest("${staged}/simulation.wasm" "${source}/simulation.c")
+        add_custom_target("shader-${name}-example" DEPENDS "${staged}/simulation.wasm")
+    endfunction()
+    stage_wasm_example(wasm-compute signal.glsl compose.vert compose.frag)
+    stage_wasm_example(wasm-mesh cards.vert cards.frag source.frag)
+    stage_wasm_example(wasm-indexed geometry.vert material.frag)
+    add_executable(shader-wasm-package-tests src/shader/tests/WasmPackageTests.cpp)
+    add_dependencies(shader-wasm-package-tests
+        shader-wasm-compute-example shader-wasm-mesh-example shader-wasm-indexed-example
+        shader-wasm-test-guest)
+    target_compile_definitions(shader-wasm-package-tests PRIVATE
+        HYPRIMATE_WASM_TEST_GUEST="${wasm_test_guest}")
+    target_link_libraries(shader-wasm-package-tests PRIVATE shader-gles PkgConfig::TEST_EGL)
+    target_link_options(shader-wasm-package-tests PRIVATE "LINKER:--wrap=glTexSubImage2D")
+    target_include_directories(shader-wasm-package-tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/tests")
+    set(wasm_compute_example "${CMAKE_CURRENT_BINARY_DIR}/wasm-compute")
+    set(wasm_mesh_example "${CMAKE_CURRENT_BINARY_DIR}/wasm-mesh")
+    set(wasm_index_example "${CMAKE_CURRENT_BINARY_DIR}/wasm-indexed")
+    add_test(NAME shader-wasm-package-tests COMMAND shader-wasm-package-tests "${wasm_compute_example}")
+    add_test(NAME shader-wasm-package-es30-tests COMMAND shader-wasm-package-tests
+        "${wasm_compute_example}" --require-es30)
+    add_test(NAME shader-wasm-mesh-tests COMMAND shader-wasm-package-tests --mesh "${wasm_mesh_example}")
+    add_test(NAME shader-wasm-mesh-es30-tests COMMAND shader-wasm-package-tests
+        --mesh "${wasm_mesh_example}" --require-es30)
+    add_test(NAME shader-wasm-index-tests COMMAND shader-wasm-package-tests
+        --index "${wasm_index_example}")
+    add_test(NAME shader-wasm-index-es30-tests COMMAND shader-wasm-package-tests
+        --index "${wasm_index_example}" --require-es30)
 
-        set(continuation_guest "${CMAKE_CURRENT_BINARY_DIR}/shader-continuation.wasm")
-        compile_wasm_guest("${continuation_guest}"
-            "${CMAKE_CURRENT_SOURCE_DIR}/src/shader/tests/ContinuationGuest.c")
-        add_custom_target(shader-continuation-test-guest DEPENDS "${continuation_guest}")
-        add_executable(shader-continuation-tests src/shader/tests/ContinuationRuntimeTests.cpp)
-        add_dependencies(shader-continuation-tests shader-continuation-test-guest)
-        target_link_libraries(shader-continuation-tests PRIVATE shader-gles PkgConfig::TEST_EGL)
-        target_include_directories(shader-continuation-tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/tests")
-        add_test(NAME shader-continuation-tests COMMAND shader-continuation-tests "${continuation_guest}")
-        add_test(NAME shader-continuation-es30-tests COMMAND shader-continuation-tests
-            "${continuation_guest}" --require-es30)
-        add_executable(shader-continuation-consumer-tests src/shader/tests/ContinuationConsumerTests.cpp)
-        add_dependencies(shader-continuation-consumer-tests shader-continuation-test-guest)
-        target_link_libraries(shader-continuation-consumer-tests PRIVATE shader-gles hyprimate-core PkgConfig::TEST_EGL)
-        target_include_directories(shader-continuation-consumer-tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/tests")
-        add_test(NAME shader-continuation-consumer-tests COMMAND shader-continuation-consumer-tests "${continuation_guest}")
-        add_test(NAME shader-continuation-consumer-es30-tests COMMAND shader-continuation-consumer-tests
-            "${continuation_guest}" --require-es30)
-        set_tests_properties(shader-continuation-tests shader-continuation-es30-tests
-            shader-continuation-consumer-tests shader-continuation-consumer-es30-tests PROPERTIES
-            ENVIRONMENT "EGL_PLATFORM=surfaceless" SKIP_RETURN_CODE 77)
+    set(window_lifecycle_guest "${CMAKE_CURRENT_BINARY_DIR}/shader-window-lifecycle.wasm")
+    compile_wasm_guest("${window_lifecycle_guest}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/shader/tests/WindowLifecycleGuest.c")
+    set(capture_lifecycle_guest "${CMAKE_CURRENT_BINARY_DIR}/shader-capture-lifecycle.wasm")
+    set(capture_large_guest "${CMAKE_CURRENT_BINARY_DIR}/shader-capture-large.wasm")
+    set(capture_unbounded_guest "${CMAKE_CURRENT_BINARY_DIR}/shader-capture-unbounded.wasm")
+    compile_wasm_guest("${capture_unbounded_guest}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/shader/tests/CaptureLifecycleGuest.c")
+    foreach(pair IN ITEMS "capture_lifecycle_guest;16777216" "capture_large_guest;16842752")
+        list(GET pair 0 guest_variable)
+        list(GET pair 1 memory_limit)
+        set(output "${${guest_variable}}")
+        add_custom_command(OUTPUT "${output}"
+            COMMAND "${WASM_CLANG}" --target=wasm32 -O2 -ffreestanding
+                -I "${CMAKE_CURRENT_SOURCE_DIR}/sdk/include"
+                -MMD -MF "${output}.d" -MT "${output}" -c
+                "${CMAKE_CURRENT_SOURCE_DIR}/src/shader/tests/CaptureLifecycleGuest.c" -o "${output}.o"
+            COMMAND "${WASM_LD}" --no-entry --export-memory --max-memory=${memory_limit}
+                "${output}.o" -o "${output}"
+            DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/shader/tests/CaptureLifecycleGuest.c"
+            DEPFILE "${output}.d"
+            BYPRODUCTS "${output}.o"
+            VERBATIM)
+    endforeach()
+    set(window_worker_guest "${CMAKE_CURRENT_BINARY_DIR}/shader-window-worker.wasm")
+    compile_wasm_guest("${window_worker_guest}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/shader/tests/WorkerLifecycleGuest.c")
+    set(window_handoff_guest "${CMAKE_CURRENT_BINARY_DIR}/shader-window-handoff.wasm")
+    compile_wasm_guest("${window_handoff_guest}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/shader/tests/WindowHandoffGuest.c")
+    set(window_close_guest "${CMAKE_CURRENT_BINARY_DIR}/shader-window-close.wasm")
+    compile_wasm_guest("${window_close_guest}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/shader/tests/WindowCloseGuest.c")
+    add_custom_target(shader-window-lifecycle-test-guest DEPENDS
+        "${window_lifecycle_guest}" "${window_worker_guest}" "${window_handoff_guest}" "${window_close_guest}"
+        "${capture_lifecycle_guest}" "${capture_large_guest}" "${capture_unbounded_guest}")
+    add_executable(shader-window-lifecycle-tests src/shader/tests/WindowLifecycleTests.cpp)
+    target_compile_definitions(shader-window-lifecycle-tests PRIVATE
+        HYPRIMATE_CAPTURE_GUEST="${capture_lifecycle_guest}"
+        HYPRIMATE_CAPTURE_LARGE_GUEST="${capture_large_guest}"
+        HYPRIMATE_CAPTURE_UNBOUNDED_GUEST="${capture_unbounded_guest}")
+    add_dependencies(shader-window-lifecycle-tests shader-window-lifecycle-test-guest)
+    target_link_libraries(shader-window-lifecycle-tests PRIVATE shader-gles PkgConfig::TEST_EGL)
+    target_link_options(shader-window-lifecycle-tests PRIVATE
+        "LINKER:--wrap=glBufferSubData" "LINKER:--wrap=glDrawArrays"
+        "LINKER:--wrap=glDrawElements" "LINKER:--wrap=glTexStorage2D" "LINKER:--wrap=glRenderbufferStorage"
+        "LINKER:--wrap=glFinish" "LINKER:--wrap=glCheckFramebufferStatus"
+        "LINKER:--wrap=glBindRenderbuffer")
+    target_include_directories(shader-window-lifecycle-tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/tests")
+    add_test(NAME shader-window-lifecycle-tests COMMAND shader-window-lifecycle-tests
+        "${window_lifecycle_guest}" "${window_worker_guest}" "${window_handoff_guest}" "${window_close_guest}")
+    add_test(NAME shader-window-lifecycle-es30-tests COMMAND shader-window-lifecycle-tests
+        "${window_lifecycle_guest}" "${window_worker_guest}" "${window_handoff_guest}" "${window_close_guest}" --require-es30)
+
+    set(continuation_guest "${CMAKE_CURRENT_BINARY_DIR}/shader-continuation.wasm")
+    compile_wasm_guest("${continuation_guest}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/shader/tests/ContinuationGuest.c")
+    add_custom_target(shader-continuation-test-guest DEPENDS "${continuation_guest}")
+    add_executable(shader-continuation-tests src/shader/tests/ContinuationRuntimeTests.cpp)
+    add_dependencies(shader-continuation-tests shader-continuation-test-guest)
+    target_link_libraries(shader-continuation-tests PRIVATE shader-gles PkgConfig::TEST_EGL)
+    target_include_directories(shader-continuation-tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/tests")
+    add_test(NAME shader-continuation-tests COMMAND shader-continuation-tests "${continuation_guest}")
+    add_test(NAME shader-continuation-es30-tests COMMAND shader-continuation-tests
+        "${continuation_guest}" --require-es30)
+    add_executable(shader-continuation-consumer-tests src/shader/tests/ContinuationConsumerTests.cpp)
+    add_dependencies(shader-continuation-consumer-tests shader-continuation-test-guest)
+    target_link_libraries(shader-continuation-consumer-tests PRIVATE shader-gles hyprimate-core PkgConfig::TEST_EGL)
+    target_include_directories(shader-continuation-consumer-tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/tests")
+    add_test(NAME shader-continuation-consumer-tests COMMAND shader-continuation-consumer-tests "${continuation_guest}")
+    add_test(NAME shader-continuation-consumer-es30-tests COMMAND shader-continuation-consumer-tests
+        "${continuation_guest}" --require-es30)
+    set_tests_properties(shader-continuation-tests shader-continuation-es30-tests
+        shader-continuation-consumer-tests shader-continuation-consumer-es30-tests PROPERTIES
+        ENVIRONMENT "EGL_PLATFORM=surfaceless" SKIP_RETURN_CODE 77)
+    set_property(TEST shader-continuation-es30-tests shader-continuation-consumer-es30-tests APPEND PROPERTY ENVIRONMENT
+        "MESA_GLES_VERSION_OVERRIDE=3.0" "LIBGL_ALWAYS_SOFTWARE=true")
+    if(SHADER_MESA_EGL_VENDOR_JSON)
         set_property(TEST shader-continuation-es30-tests shader-continuation-consumer-es30-tests APPEND PROPERTY ENVIRONMENT
-            "MESA_GLES_VERSION_OVERRIDE=3.0" "LIBGL_ALWAYS_SOFTWARE=true")
-        if(SHADER_MESA_EGL_VENDOR_JSON)
-            set_property(TEST shader-continuation-es30-tests shader-continuation-consumer-es30-tests APPEND PROPERTY ENVIRONMENT
-                "__EGL_VENDOR_LIBRARY_FILENAMES=${SHADER_MESA_EGL_VENDOR_JSON}")
-        endif()
+            "__EGL_VENDOR_LIBRARY_FILENAMES=${SHADER_MESA_EGL_VENDOR_JSON}")
+    endif()
 
-        set(window_edge_sides_guest "${CMAKE_CURRENT_BINARY_DIR}/shader-window-edge-sides.wasm")
-        compile_wasm_guest("${window_edge_sides_guest}"
-            "${CMAKE_CURRENT_SOURCE_DIR}/src/shader/tests/WindowEdgeSidesGuest.c")
-        add_custom_target(shader-window-edge-sides-guest DEPENDS "${window_edge_sides_guest}")
-        add_executable(shader-window-edge-sides-tests src/shader/tests/WindowEdgeSidesTests.cpp)
-        add_dependencies(shader-window-edge-sides-tests shader-window-edge-sides-guest)
-        target_link_libraries(shader-window-edge-sides-tests PRIVATE shader-gles PkgConfig::TEST_EGL)
-        target_include_directories(shader-window-edge-sides-tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/tests")
-        add_test(NAME shader-window-edge-sides-tests COMMAND shader-window-edge-sides-tests "${window_edge_sides_guest}")
-        set_tests_properties(shader-window-edge-sides-tests PROPERTIES
-            ENVIRONMENT "EGL_PLATFORM=surfaceless" SKIP_RETURN_CODE 77)
-        set_tests_properties(shader-wasm-package-tests shader-wasm-package-es30-tests
-            shader-wasm-mesh-tests shader-wasm-mesh-es30-tests
-            shader-wasm-index-tests shader-wasm-index-es30-tests
-            shader-window-lifecycle-tests shader-window-lifecycle-es30-tests PROPERTIES
-            ENVIRONMENT "EGL_PLATFORM=surfaceless" SKIP_RETURN_CODE 77)
+    set(window_edge_sides_guest "${CMAKE_CURRENT_BINARY_DIR}/shader-window-edge-sides.wasm")
+    compile_wasm_guest("${window_edge_sides_guest}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/shader/tests/WindowEdgeSidesGuest.c")
+    add_custom_target(shader-window-edge-sides-guest DEPENDS "${window_edge_sides_guest}")
+    add_executable(shader-window-edge-sides-tests src/shader/tests/WindowEdgeSidesTests.cpp)
+    add_dependencies(shader-window-edge-sides-tests shader-window-edge-sides-guest)
+    target_link_libraries(shader-window-edge-sides-tests PRIVATE shader-gles PkgConfig::TEST_EGL)
+    target_include_directories(shader-window-edge-sides-tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/tests")
+    add_test(NAME shader-window-edge-sides-tests COMMAND shader-window-edge-sides-tests "${window_edge_sides_guest}")
+    set_tests_properties(shader-window-edge-sides-tests PROPERTIES
+        ENVIRONMENT "EGL_PLATFORM=surfaceless" SKIP_RETURN_CODE 77)
+    set_tests_properties(shader-wasm-package-tests shader-wasm-package-es30-tests
+        shader-wasm-mesh-tests shader-wasm-mesh-es30-tests
+        shader-wasm-index-tests shader-wasm-index-es30-tests
+        shader-window-lifecycle-tests shader-window-lifecycle-es30-tests PROPERTIES
+        ENVIRONMENT "EGL_PLATFORM=surfaceless" SKIP_RETURN_CODE 77)
+    set_property(TEST shader-wasm-package-es30-tests shader-wasm-mesh-es30-tests
+        shader-wasm-index-es30-tests shader-window-lifecycle-es30-tests APPEND PROPERTY ENVIRONMENT
+        "MESA_GLES_VERSION_OVERRIDE=3.0" "LIBGL_ALWAYS_SOFTWARE=true")
+    if(SHADER_MESA_EGL_VENDOR_JSON)
         set_property(TEST shader-wasm-package-es30-tests shader-wasm-mesh-es30-tests
             shader-wasm-index-es30-tests shader-window-lifecycle-es30-tests APPEND PROPERTY ENVIRONMENT
+            "__EGL_VENDOR_LIBRARY_FILENAMES=${SHADER_MESA_EGL_VENDOR_JSON}")
+    endif()
+
+    add_executable(shader-paper-package-material-replay EXCLUDE_FROM_ALL
+        src/window/paper/tests/PaperPackageMaterialReplay.cpp
+        src/window/paper/PaperMaterial.cpp
+        src/window/paper/PaperRenderMesh.cpp)
+    target_link_libraries(shader-paper-package-material-replay PRIVATE
+        shader-gles paper-oracle PkgConfig::TEST_EGL PNG::PNG)
+    target_include_directories(shader-paper-package-material-replay PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/tests")
+    target_include_directories(shader-paper-package-material-replay SYSTEM PRIVATE "${WASMTIME_INCLUDE_DIR}")
+    add_executable(shader-liquid-package-replay src/shader/tests/LiquidPackageReplay.cpp)
+    target_link_libraries(shader-liquid-package-replay PRIVATE shader-gles liquid-oracle PkgConfig::TEST_EGL)
+    target_include_directories(shader-liquid-package-replay PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/tests")
+
+    if(EXISTS "${WASI_SDK_PATH}/bin/clang++" AND EXISTS "${WASI_SDK_PATH}/share/wasi-sysroot")
+        set(claw_package "${CMAKE_CURRENT_BINARY_DIR}/wasm-claw")
+        set(claw_assets effect.json claw.glsl rest.frag shreds.vert shreds.frag)
+        list(TRANSFORM claw_assets PREPEND "${claw_package}/")
+        add_custom_command(OUTPUT "${claw_package}/simulation.wasm" ${claw_assets}
+            COMMAND "${CMAKE_COMMAND}" -E env "WASI_SDK_PATH=${WASI_SDK_PATH}"
+                bash "${CMAKE_CURRENT_SOURCE_DIR}/examples/shaders/wasm-claw/build.sh" "${claw_package}"
+            DEPENDS examples/shaders/wasm-claw/build.sh examples/shaders/wasm-claw/simulation.cpp
+                examples/shaders/wasm-claw/ClawModel.cpp examples/shaders/wasm-claw/ClawModel.hpp
+                examples/shaders/wasm-claw/effect.json examples/shaders/wasm-claw/claw.glsl
+                examples/shaders/wasm-claw/rest.frag examples/shaders/wasm-claw/shreds.vert
+                examples/shaders/wasm-claw/shreds.frag sdk/include/hyprimate_window_v1.h
+                sdk/include/hyprimate_wasm_v1.h sdk/runtime/wasm-cxx-no-io.cpp
+            VERBATIM)
+        add_custom_target(shader-claw-package DEPENDS "${claw_package}/simulation.wasm" ${claw_assets})
+        add_executable(shader-claw-package-replay src/shader/tests/ClawPackageReplay.cpp)
+        add_dependencies(shader-claw-package-replay shader-claw-package)
+        target_link_libraries(shader-claw-package-replay PRIVATE shader-gles PkgConfig::TEST_EGL)
+        target_include_directories(shader-claw-package-replay PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/tests")
+        add_test(NAME shader-claw-package-replay COMMAND shader-claw-package-replay "${claw_package}/effect.json")
+        add_test(NAME shader-claw-package-es30-replay COMMAND shader-claw-package-replay
+            "${claw_package}/effect.json" --require-es30)
+        set_tests_properties(shader-claw-package-replay shader-claw-package-es30-replay PROPERTIES
+            SKIP_RETURN_CODE 77 ENVIRONMENT "EGL_PLATFORM=surfaceless")
+        set_property(TEST shader-claw-package-es30-replay APPEND PROPERTY ENVIRONMENT
             "MESA_GLES_VERSION_OVERRIDE=3.0" "LIBGL_ALWAYS_SOFTWARE=true")
         if(SHADER_MESA_EGL_VENDOR_JSON)
-            set_property(TEST shader-wasm-package-es30-tests shader-wasm-mesh-es30-tests
-                shader-wasm-index-es30-tests shader-window-lifecycle-es30-tests APPEND PROPERTY ENVIRONMENT
-                "__EGL_VENDOR_LIBRARY_FILENAMES=${SHADER_MESA_EGL_VENDOR_JSON}")
-        endif()
-
-        add_executable(shader-paper-package-material-replay EXCLUDE_FROM_ALL
-            src/window/paper/tests/PaperPackageMaterialReplay.cpp
-            src/window/paper/PaperMaterial.cpp
-            src/window/paper/PaperRenderMesh.cpp)
-        target_link_libraries(shader-paper-package-material-replay PRIVATE
-            shader-gles hyprimate-core PkgConfig::TEST_EGL PNG::PNG)
-        target_include_directories(shader-paper-package-material-replay PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/tests")
-        target_include_directories(shader-paper-package-material-replay SYSTEM PRIVATE "${WASMTIME_INCLUDE_DIR}")
-        add_executable(shader-liquid-package-replay src/shader/tests/LiquidPackageReplay.cpp)
-        target_link_libraries(shader-liquid-package-replay PRIVATE shader-gles hyprimate-core PkgConfig::TEST_EGL)
-        target_include_directories(shader-liquid-package-replay PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/tests")
-
-        if(EXISTS "${WASI_SDK_PATH}/bin/clang++" AND EXISTS "${WASI_SDK_PATH}/share/wasi-sysroot")
-            set(claw_package "${CMAKE_CURRENT_BINARY_DIR}/wasm-claw")
-            set(claw_assets effect.json claw.glsl rest.frag shreds.vert shreds.frag)
-            list(TRANSFORM claw_assets PREPEND "${claw_package}/")
-            add_custom_command(OUTPUT "${claw_package}/simulation.wasm" ${claw_assets}
-                COMMAND "${CMAKE_COMMAND}" -E env "WASI_SDK_PATH=${WASI_SDK_PATH}"
-                    bash "${CMAKE_CURRENT_SOURCE_DIR}/examples/shaders/wasm-claw/build.sh" "${claw_package}"
-                DEPENDS examples/shaders/wasm-claw/build.sh examples/shaders/wasm-claw/simulation.cpp
-                    examples/shaders/wasm-claw/ClawModel.cpp examples/shaders/wasm-claw/ClawModel.hpp
-                    examples/shaders/wasm-claw/effect.json examples/shaders/wasm-claw/claw.glsl
-                    examples/shaders/wasm-claw/rest.frag examples/shaders/wasm-claw/shreds.vert
-                    examples/shaders/wasm-claw/shreds.frag sdk/include/hyprimate_window_v1.h
-                    sdk/include/hyprimate_wasm_v1.h sdk/runtime/wasm-cxx-no-io.cpp
-                VERBATIM)
-            add_custom_target(shader-claw-package DEPENDS "${claw_package}/simulation.wasm" ${claw_assets})
-            add_executable(shader-claw-package-replay src/shader/tests/ClawPackageReplay.cpp)
-            add_dependencies(shader-claw-package-replay shader-claw-package)
-            target_link_libraries(shader-claw-package-replay PRIVATE shader-gles PkgConfig::TEST_EGL)
-            target_include_directories(shader-claw-package-replay PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/tests")
-            add_test(NAME shader-claw-package-replay COMMAND shader-claw-package-replay "${claw_package}/effect.json")
-            add_test(NAME shader-claw-package-es30-replay COMMAND shader-claw-package-replay
-                "${claw_package}/effect.json" --require-es30)
-            set_tests_properties(shader-claw-package-replay shader-claw-package-es30-replay PROPERTIES
-                SKIP_RETURN_CODE 77 ENVIRONMENT "EGL_PLATFORM=surfaceless")
             set_property(TEST shader-claw-package-es30-replay APPEND PROPERTY ENVIRONMENT
-                "MESA_GLES_VERSION_OVERRIDE=3.0" "LIBGL_ALWAYS_SOFTWARE=true")
-            if(SHADER_MESA_EGL_VENDOR_JSON)
-                set_property(TEST shader-claw-package-es30-replay APPEND PROPERTY ENVIRONMENT
-                    "__EGL_VENDOR_LIBRARY_FILENAMES=${SHADER_MESA_EGL_VENDOR_JSON}")
-            endif()
+                "__EGL_VENDOR_LIBRARY_FILENAMES=${SHADER_MESA_EGL_VENDOR_JSON}")
         endif()
     endif()
 

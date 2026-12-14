@@ -21,13 +21,14 @@ granting permission to draw it on stock.
 ## Build and verify
 
 Normal builds generate and install the runtime bundle. For a locally staged
-copy, run `WASI_SDK_PATH=/path/to/wasi-sdk bash examples/shaders/wasm-bubble/build.sh STAGE/wasm-bubble`
+copy, run `WASI_SDK_PATH=/path/to/wasi-sdk bash effects/wasm-bubble/build.sh STAGE/wasm-bubble`
 and configure `HYPRIMATE_STAGED_SHADER_DIR=STAGE`. The generated shaders use
 the shared Bubble material and the build produces its RGBA16F film table.
 
 `shader-bubble-lifecycle-replay` checks the window lifecycle against the
 reference renderer. `bubble-wake-parity-tests` checks the screen renderer
 offscreen; `shader-bubble-screen-replay` also checks its numerical oracle.
-The `fuel-probe.wasm` and `screen-oracle.wasm` diagnostics are not needed by
-the installed effect. See the [cutover record](../../../docs/unified-runtime.md#bubble-package-only-cutover)
+CMake builds `fuel-probe.wasm` and `screen-oracle.wasm` only with
+`BUILD_TESTING=ON`. To build them by hand, pass a diagnostics output directory
+as the second argument to `build.sh`. Neither probe is installed. See the [cutover record](../../../docs/unified-runtime.md#bubble-package-only-cutover)
 for stock witnesses and their scope.

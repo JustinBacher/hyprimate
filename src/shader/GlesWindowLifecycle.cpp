@@ -1,6 +1,5 @@
 #include "GlesRuntimePrivate.hpp"
 #include "window/ContinuationBroker.hpp"
-#ifdef HYPRIMATE_ENABLE_WASM
 
 #include <atomic>
 #include <cfloat>
@@ -1941,57 +1940,3 @@ namespace hyprimate::shader {
         return true;
     }
 }  // namespace hyprimate::shader
-#else
-namespace hyprimate::shader {
-    const HyprimateWindowObservationV1 *Instance::capture_model_observation() const noexcept {
-        return nullptr;
-    }
-    const WindowPose *Instance::capture_pose() const noexcept {
-        return nullptr;
-    }
-    void Instance::discard_capture() noexcept {
-        if (m_impl) m_impl->capture_lane.reset();
-    }
-    bool Instance::project_capture(
-        const HyprimateWindowObservationV1 &, const Frame &, std::string &error) {
-        error = "this build does not enable the WASM effect runtime";
-        return false;
-    }
-    WindowHandoff Instance::retire_window_worker_for_close(std::uint64_t) noexcept {
-        return {};
-    }
-    bool Instance::set_window_obstacles(const HyprimateWindowWorkerObstaclesV3 &) {
-        return false;
-    }
-    bool Instance::observe_window_with_output_layout(const HyprimateWindowObservationV1 &,
-        const Values &,
-        HyprimateWindowStepResultV1 &,
-        std::string &error,
-        const HyprimateWindowOutputLayoutV1 &,
-        std::uint32_t) {
-        error = "this build does not enable the WASM effect runtime";
-        return false;
-    }
-    bool Instance::observe_window_with_continuations(const HyprimateWindowObservationV1 &,
-        const Values &,
-        HyprimateWindowStepResultV1 &,
-        ContinuationIngress &,
-        std::string &error,
-        std::uint32_t,
-        const HyprimateWindowOutputLayoutV1 *) {
-        error = "this build does not enable the WASM effect runtime";
-        return false;
-    }
-    bool Instance::project_window_with_continuations(const HyprimateWindowObservationV1 &,
-        const Frame &,
-        ContinuationIngress &,
-        std::string &error) {
-        error = "this build does not enable the WASM effect runtime";
-        return false;
-    }
-    bool Instance::stage_worker_continuations(ContinuationIngress &, std::string &error) {
-        error = "this build does not enable the WASM effect runtime";
-        return false;
-    }
-}  // namespace hyprimate::shader
-#endif

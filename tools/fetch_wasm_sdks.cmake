@@ -2,7 +2,7 @@
 #
 # Production builds require a WASI SDK (in WASI_SDK_PATH) to compile the guest
 # packages and the Wasmtime 51 C API SDK (in WASMTIME_ROOT, or a system install)
-# to link the runtime; src/window/shader/Style.cmake enforces both. Neither is
+# to link the runtime; src/wasm/Wasm.cmake enforces both. Neither is
 # packaged by most distros in a usable form, which made `hyprpm add` fail on a
 # clean machine. When a usable SDK is already present it is used unchanged;
 # otherwise the pinned upstream releases below are downloaded (hash-checked)
@@ -21,9 +21,6 @@ option(HYPRIMATE_FETCH_WASM_SDKS
     ON)
 
 if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux")
-    return()
-endif()
-if(DEFINED HYPRIMATE_ENABLE_WASM AND NOT HYPRIMATE_ENABLE_WASM)
     return()
 endif()
 

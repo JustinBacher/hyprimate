@@ -62,7 +62,7 @@ The [experimental patch](hyprland-0.57.2-abi2.patch) applies to Hyprland
 default build or installation. Use a private Hyprland source tree and enable
 `HYPRLAND_EXPERIMENTAL_CONTINUATION_FENCE` and
 `HYPRLAND_PRIVATE_CONTINUATION_TEST` for the instrumented host. Configure the
-test plugin with `BUILD_TESTING=ON`, `HYPRIMATE_ENABLE_WASM=ON`,
+test plugin with `BUILD_TESTING=ON`,
 `HYPRIMATE_CONTINUATION_WITNESS=ON`, and the **complete development
 headers from that patched host**, including the generated protocols and
 version header. The patch changes native C++ layouts and uses a distinct

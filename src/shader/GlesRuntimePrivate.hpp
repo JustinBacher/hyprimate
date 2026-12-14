@@ -21,9 +21,7 @@
 #include "GlesState.hpp"
 #include "PresentationTracker.hpp"
 #include "../wasm/WasmRuntime.hpp"
-#ifdef HYPRIMATE_ENABLE_WASM
 #include "../wasm/WindowWorker.hpp"
-#endif
 
 
 #ifdef HYPRIMATE_COMPUTE_BENCH_ADAPTER
@@ -286,10 +284,8 @@ namespace hyprimate::shader::gles_detail {
         std::array<Ref, MAX_SHADER_SAMPLERS> samplers{};
         std::unique_ptr<std::array<GLint, MAX_SHADER_SAMPLERS>> field_sizes;
         std::unique_ptr<CompiledKernel> kernel;
-#ifdef HYPRIMATE_ENABLE_WASM
         std::vector<std::pair<GLint, unsigned>> cpu_parameters;
         unsigned cpu_function = 0;
-#endif
         GLint interactions = -1;
         GLint interaction_vectors = 0;
         bool uses_environment = false;
@@ -356,10 +352,8 @@ namespace hyprimate::shader::gles_detail {
     struct Timing {
         Frame frame;
         std::array<float, 4> seed = seed_values(0);
-#ifdef HYPRIMATE_ENABLE_WASM
         const Values *raster_values = nullptr;
         const std::array<unsigned, MAX_MESHES> *staged_index_counts = nullptr;
-#endif
     };
     struct FieldPairStorage {
         compute::FieldDesc descriptor;
@@ -385,10 +379,8 @@ namespace hyprimate::shader {
         std::shared_ptr<void> compute_owner;
         std::vector<std::reference_wrapper<const compute::Kernel>> compute_kernels;
         bool compute_only_simulation = false;
-#ifdef HYPRIMATE_ENABLE_WASM
         std::shared_ptr<wasm::Module> cpu_module;
         std::optional<unsigned> capture_export_index;
-#endif
 #ifdef HYPRIMATE_COMPUTE_BENCH_ADAPTER
         std::optional<compute::fixture::Workload> benchmark_workload;
 #endif
@@ -415,7 +407,6 @@ namespace hyprimate::shader {
         bool upload(std::string &error);
     };
 
-#ifdef HYPRIMATE_ENABLE_WASM
     HyprimateParameterV1 encode_window_parameter(const Value &value);
     bool decode_window_parameter(const HyprimateParameterV1 &wire, const Parameter &parameter, Value &value);
     struct WorkerWindowState {
@@ -514,7 +505,6 @@ namespace hyprimate::shader {
         Values values;
         std::unique_ptr<WindowState> window;
     };
-#endif
 
     struct Instance::Impl {
         std::unique_ptr<Impl> capture_lane;
@@ -585,7 +575,6 @@ namespace hyprimate::shader {
         } smoke_live;
 #endif
         bool wasm_profile = false;
-#ifdef HYPRIMATE_ENABLE_WASM
         std::unique_ptr<CpuState> cpu;
         struct RetiredWindowRaster {
             std::uint64_t serial;
@@ -607,7 +596,6 @@ namespace hyprimate::shader {
         bool window_worker_owner_authorized(std::uint64_t expected_tick) const noexcept;
         void commit_window_worker() noexcept;
         void cancel_window_worker() noexcept;
-#endif
 #ifdef HYPRIMATE_COMPUTE_BENCH_ADAPTER
         std::unique_ptr<compute::fixture::NestedCpuAdapter> benchmark_cpu;
 #endif
@@ -633,11 +621,7 @@ namespace hyprimate::shader {
         bool index_stream_needs_tick = false;
 
         bool is_retired_window() const noexcept {
-#ifdef HYPRIMATE_ENABLE_WASM
             return retired_window.has_value();
-#else
-            return false;
-#endif
         }
 
         ~Impl();

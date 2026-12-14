@@ -37,32 +37,28 @@ endif()
     endforeach()
     add_test(NAME smoke-material-tests COMMAND smoke-material-tests)
     set_tests_properties(smoke-material-tests PROPERTIES ENVIRONMENT "EGL_PLATFORM=surfaceless")
-    if(HYPRIMATE_ENABLE_WASM)
-        add_executable(smoke-visual-qualification EXCLUDE_FROM_ALL
-            src/window/smoke/tests/SmokeVisualQualification.cpp
-            src/window/smoke/SmokeMaterial.cpp)
-        add_dependencies(smoke-visual-qualification generate-config generate-smoke-shaders)
-        target_include_directories(smoke-visual-qualification PRIVATE
-            ${CONFIG_GENERATED_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/src ${CMAKE_CURRENT_SOURCE_DIR}/tests)
-        target_link_libraries(smoke-visual-qualification PRIVATE
-            smoke-test-model PkgConfig::TEST_EGL gl-allocation-fault shader-gles shader-wasm)
-        foreach(call glGenTextures glDeleteTextures glGenFramebuffers glDeleteFramebuffers
-                glFramebufferTexture2D glDrawArrays)
-            target_link_options(smoke-visual-qualification PRIVATE "LINKER:--wrap=${call}")
-        endforeach()
-    endif()
 
+    add_executable(smoke-visual-qualification EXCLUDE_FROM_ALL
+        src/window/smoke/tests/SmokeVisualQualification.cpp
+        src/window/smoke/SmokeMaterial.cpp)
+    add_dependencies(smoke-visual-qualification generate-config generate-smoke-shaders)
+    target_include_directories(smoke-visual-qualification PRIVATE
+        ${CONFIG_GENERATED_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/src ${CMAKE_CURRENT_SOURCE_DIR}/tests)
+    target_link_libraries(smoke-visual-qualification PRIVATE
+        smoke-test-model PkgConfig::TEST_EGL gl-allocation-fault shader-gles shader-wasm)
+    foreach(call glGenTextures glDeleteTextures glGenFramebuffers glDeleteFramebuffers
+            glFramebufferTexture2D glDrawArrays)
+        target_link_options(smoke-visual-qualification PRIVATE "LINKER:--wrap=${call}")
+    endforeach()
 
-    if(HYPRIMATE_ENABLE_WASM)
-        add_executable(smoke-package-replay
-            src/window/smoke/tests/SmokeMaterialTests.cpp
-            src/window/smoke/SmokeMaterial.cpp)
-        add_dependencies(smoke-package-replay generate-smoke-shaders)
-        target_include_directories(smoke-package-replay PRIVATE ${CONFIG_GENERATED_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/tests)
-        target_compile_definitions(smoke-package-replay PRIVATE HYPRIMATE_SMOKE_PACKAGE_REPLAY=1)
-        target_link_libraries(smoke-package-replay PRIVATE smoke-test-model PkgConfig::TEST_EGL gl-allocation-fault shader-gles)
-        foreach(call glGenTextures glDeleteTextures glGenFramebuffers glDeleteFramebuffers glFramebufferTexture2D glDrawArrays)
-            target_link_options(smoke-package-replay PRIVATE "LINKER:--wrap=${call}")
-        endforeach()
-    endif()
+    add_executable(smoke-package-replay
+        src/window/smoke/tests/SmokeMaterialTests.cpp
+        src/window/smoke/SmokeMaterial.cpp)
+    add_dependencies(smoke-package-replay generate-smoke-shaders)
+    target_include_directories(smoke-package-replay PRIVATE ${CONFIG_GENERATED_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/tests)
+    target_compile_definitions(smoke-package-replay PRIVATE HYPRIMATE_SMOKE_PACKAGE_REPLAY=1)
+    target_link_libraries(smoke-package-replay PRIVATE smoke-test-model PkgConfig::TEST_EGL gl-allocation-fault shader-gles)
+    foreach(call glGenTextures glDeleteTextures glGenFramebuffers glDeleteFramebuffers glFramebufferTexture2D glDrawArrays)
+        target_link_options(smoke-package-replay PRIVATE "LINKER:--wrap=${call}")
+    endforeach()
 endif()

@@ -4,11 +4,11 @@ Use [GLSL](shaders.md) for ordinary rendering and [portable compute](compute.md)
 
 ## Build the required runtime and example
 
-Provide the Wasmtime **51** C API SDK (headers and shared library) with Cranelift, for example from the [official v51.0.0 releases](https://github.com/bytecodealliance/wasmtime/releases/tag/v51.0.0), and a WASI SDK in `WASI_SDK_PATH` to generate the built-in `wasm-swarm` package. When usable copies are not found, CMake instead downloads pinned, hash-checked Wasmtime v51.0.0 and WASI SDK 25.0 releases (Linux x86_64/aarch64, network required on first configure) into `build/_hyprimate-sdks/` and uses them through the same variables; installed copies always win. Opt out with `-DHYPRIMATE_FETCH_WASM_SDKS=OFF`, which restores the hard failure when either is missing. Disabling `HYPRIMATE_ENABLE_WASM` is not supported, and there is no native production fallback. Make the Wasmtime shared library available to the dynamic loader when loading the plugin (a fetched copy is found via the plugin's RUNPATH while the build tree survives).
+Provide the Wasmtime **51** C API SDK (headers and shared library) with Cranelift, for example from the [official v51.0.0 releases](https://github.com/bytecodealliance/wasmtime/releases/tag/v51.0.0), and a WASI SDK in `WASI_SDK_PATH` to generate the built-in `wasm-swarm` package. When usable copies are not found, CMake instead downloads pinned, hash-checked Wasmtime v51.0.0 and WASI SDK 25.0 releases (Linux x86_64/aarch64, network required on first configure) into `build/_hyprimate-sdks/` and uses them through the same variables; installed copies always win. Opt out with `-DHYPRIMATE_FETCH_WASM_SDKS=OFF`, which restores the hard failure when either is missing. The WASM runtime is required; there is no native production fallback. Make the Wasmtime shared library available to the dynamic loader when loading the plugin (a fetched copy is found via the plugin's RUNPATH while the build tree survives).
 
 ```sh
 WASI_SDK_PATH=/opt/wasi-sdk cmake -S . -B build-wasm -G Ninja \
-  -DHYPRIMATE_ENABLE_WASM=ON -DWASMTIME_ROOT=/path/to/wasmtime-c-api \
+  -DWASMTIME_ROOT=/path/to/wasmtime-c-api \
   -DBUILD_TESTING=ON
 cmake --build build-wasm --target hyprimate wasm-swarm-package shader-wasm-package-tests shader-wasm-runtime-tests -j2
 ctest --test-dir build-wasm -R "^shader-wasm-" --output-on-failure

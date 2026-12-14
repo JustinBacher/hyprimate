@@ -210,7 +210,7 @@ if(BUILD_TESTING)
     target_include_directories(bubble-vestige-tests PRIVATE ${CONFIG_GENERATED_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/tests)
     target_compile_options(bubble-vestige-tests PRIVATE -ffunction-sections -fdata-sections)
     target_link_options(bubble-vestige-tests PRIVATE -Wl,--gc-sections)
-    target_link_libraries(bubble-vestige-tests PRIVATE hyprimate-core PkgConfig::HYPRLAND PkgConfig::BUBBLE_TEST_PIXMAN)
+    target_link_libraries(bubble-vestige-tests PRIVATE bubble-oracle PkgConfig::HYPRLAND PkgConfig::BUBBLE_TEST_PIXMAN)
     add_test(NAME bubble-vestige-tests COMMAND bubble-vestige-tests)
 
     # Private compositor pass using the retired native renderer and package runtime.
@@ -226,7 +226,7 @@ if(BUILD_TESTING)
     target_include_directories(swarm-native-pass-probe PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/src ${CONFIG_GENERATED_DIR})
     target_link_libraries(swarm-native-pass-probe PRIVATE
-        hyprimate hyprimate-core shader-gles swarm-sprite-assets
+        hyprimate swarm-oracle shader-gles swarm-sprite-assets
         PkgConfig::HYPRLAND PkgConfig::HYPRLAND_LUA PkgConfig::TEST_EGL nlohmann_json::nlohmann_json)
     target_compile_definitions(swarm-native-pass-probe PRIVATE
         HYPRIMATE_SPRITE_DIR="${HYPRIMATE_SPRITE_DIR}"

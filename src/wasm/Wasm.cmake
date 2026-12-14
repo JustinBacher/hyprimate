@@ -3,10 +3,6 @@ include(GNUInstallDirs)
 
 option(HYPRIMATE_WORKER_RECEIPT_MARKER "Enable private worker receipt pixels for compositor evidence" OFF)
 
-if(NOT HYPRIMATE_ENABLE_WASM)
-    message(FATAL_ERROR "Production Swarm requires HYPRIMATE_ENABLE_WASM=ON; native production fallback is not available")
-endif()
-
 set(WASMTIME_ROOT "" CACHE PATH "Path to the Wasmtime 51 C API SDK")
 if("$ENV{WASI_SDK_PATH}" STREQUAL "" OR
     NOT EXISTS "$ENV{WASI_SDK_PATH}/bin/clang++" OR
@@ -88,5 +84,5 @@ if(BUILD_TESTING)
     add_executable(shader-paper-worker-comparison EXCLUDE_FROM_ALL
         src/wasm/tests/PaperWorkerComparison.cpp
         src/window/paper/PaperRenderMesh.cpp)
-    target_link_libraries(shader-paper-worker-comparison PRIVATE shader-wasm hyprimate-core)
+    target_link_libraries(shader-paper-worker-comparison PRIVATE shader-wasm paper-oracle)
 endif()
