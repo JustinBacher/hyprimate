@@ -10,6 +10,7 @@
 
 #include "GlesRuntimePrivate.hpp"
 #include "PackageValidationPrivate.hpp"
+#include "gl/GlslTokens.hpp"
 #include "gl/ShaderCompile.hpp"
 
 namespace hyprimate::shader {
@@ -572,58 +573,6 @@ namespace hyprimate::shader {
 
         // ES 3.0 can query a named output's location but cannot enumerate or
         // query its type. Accept a deliberately small output declaration grammar.
-        bool token_word(char c) {
-            return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ||
-                   c == '_';
-        }
-
-        bool identifier(std::string_view token) {
-            return !token.empty() && token_word(token.front()) &&
-                   (token.front() < '0' || token.front() > '9');
-        }
-
-        struct ShaderTokens {
-            std::string_view source;
-            bool valid = true;
-
-            std::string_view next() {
-                while (!source.empty()) {
-                    if (source.front() == ' ' || source.front() == '\t' || source.front() == '\r' ||
-                        source.front() == '\n' || source.front() == '\v' ||
-                        source.front() == '\f') {
-                        source.remove_prefix(1);
-                    } else if (source.starts_with("//")) {
-                        line();
-                    } else if (source.starts_with("/*")) {
-                        const auto end = source.find("*/", 2);
-                        if (end == source.npos) {
-                            valid = false;
-                            return {};
-                        }
-                        source.remove_prefix(end + 2);
-                    } else {
-                        std::size_t length = 1;
-                        if (token_word(source.front())) {
-                            while (length < source.size() && token_word(source[length])) {
-                                ++length;
-                            }
-                        }
-                        const auto token = source.substr(0, length);
-                        source.remove_prefix(length);
-                        return token;
-                    }
-                }
-                return {};
-            }
-
-            std::string_view line() {
-                const auto end = source.find_first_of("\r\n");
-                const auto value = source.substr(0, end);
-                source.remove_prefix(end == source.npos ? source.size() : end + 1);
-                return value;
-            }
-        };
-
         // Projected buffers are a host ABI, so implementation-defined block
         // layouts and preprocessor-dependent declarations are not portable.
         bool portable_window_blocks(std::string_view source, std::string &error) {
@@ -631,19 +580,20 @@ namespace hyprimate::shader {
                 "window lifecycle blocks require unconditional layout(std140) uniform declarations "
                 "without preprocessor directives or packed/shared qualifiers";
             if (source.find('\\') != source.npos) return fail(error, BAD_LAYOUT);
-            ShaderTokens lex{source};
+            gl::Lexer lex{source};
             std::array<std::string_view, 6> previous{};
-            for (auto token = lex.next(); !token.empty(); token = lex.next()) {
+            for (auto tok = lex.next(); !tok.text.empty(); tok = lex.next()) {
+                auto token = tok.text;
                 if (token == "#" || token == "packed" || token == "shared")
                     return fail(error, BAD_LAYOUT);
                 if (token == "{" && previous[4] == "uniform" &&
                     (previous[0] != "layout" || previous[1] != "(" || previous[2] != "std140" ||
-                        previous[3] != ")" || !identifier(previous[5])))
+                        previous[3] != ")" || !gl::is_identifier(previous[5])))
                     return fail(error, BAD_LAYOUT);
                 std::shift_left(previous.begin(), previous.end(), 1);
                 previous.back() = token;
             }
-            return lex.valid || fail(error, BAD_LAYOUT);
+            return lex.valid() || fail(error, BAD_LAYOUT);
         }
 
         bool reflect_outputs(const Pass &pass,
@@ -664,35 +614,37 @@ namespace hyprimate::shader {
             if (pass.fragment.find('\\') != std::string::npos) {
                 return fail(error, "fragment source does not support line splicing");
             }
-            ShaderTokens lex{pass.fragment};
+            gl::Lexer lex{pass.fragment};
             std::unordered_set<std::string_view> macros;
             std::array<std::string_view, MAX_TEXTURES> names{};
             std::array<std::string_view, 6> previous{};
             std::string_view paren_owner;
             unsigned braces = 0, parens = 0, conditional = 0;
-            for (auto token = lex.next(); !token.empty(); token = lex.next()) {
+            for (auto tok = lex.next(); !tok.text.empty(); tok = lex.next()) {
+                auto token = tok.text;
                 if (token == "#") {
-                    ShaderTokens directive{lex.line()};
-                    const auto kind = directive.next();
+                    gl::Lexer directive{lex.consume_line()};
+                    const auto kind = directive.next().text;
                     if (kind == "if" || kind == "ifdef" || kind == "ifndef") {
                         ++conditional;
                     } else if (kind == "endif" && conditional != 0) {
                         --conditional;
                     } else if (kind == "define" || kind == "undef") {
-                        const auto macro = directive.next();
-                        if (!identifier(macro) || macro == "out" || macro == "layout" ||
+                        const auto macro = directive.next().text;
+                        if (!gl::is_identifier(macro) || macro == "out" || macro == "layout" ||
                             macro == "location" || is_type(macro) ||
                             std::ranges::find(PRECISION, macro) != PRECISION.end()) {
                             return fail(error, "fragment macros cannot redefine output grammar");
                         }
                         macros.insert(macro);
-                        for (auto t = directive.next(); !t.empty(); t = directive.next()) {
+                        for (auto t = directive.next().text; !t.empty();
+                            t = directive.next().text) {
                             if (t == "out" || t == "#") {
                                 return fail(
                                     error, "fragment macros cannot introduce output declarations");
                             }
                         }
-                        if (!directive.valid) {
+                        if (!directive.valid()) {
                             return fail(error, "fragment macros must fit on one logical line");
                         }
                     } else if (kind != "elif" && kind != "else" && kind != "line" &&
@@ -705,7 +657,7 @@ namespace hyprimate::shader {
                 if (token == "out") {
                     if (parens != 0) {
                         // Ordinary function out parameters are not framebuffer declarations.
-                        if (braces != 0 || parens != 1 || !identifier(paren_owner) ||
+                        if (braces != 0 || parens != 1 || !gl::is_identifier(paren_owner) ||
                             macros.contains(paren_owner)) {
                             return fail(error, BAD_OUTPUT);
                         }
@@ -719,15 +671,15 @@ namespace hyprimate::shader {
                         const auto number = previous[4];
                         const auto result =
                             std::from_chars(number.data(), number.data() + number.size(), slot);
-                        auto type = lex.next();
+                        auto type = lex.next().text;
                         if (std::ranges::find(PRECISION, type) != PRECISION.end()) {
-                            type = lex.next();
+                            type = lex.next().text;
                         }
-                        const auto name = lex.next();
+                        const auto name = lex.next().text;
                         if (result.ec != std::errc{} ||
                             result.ptr != number.data() + number.size() ||
                             slot >= pass.outputs.size() || !names[slot].empty() || !is_type(type) ||
-                            !identifier(name) || lex.next() != ";") {
+                            !gl::is_identifier(name) || lex.next().text != ";") {
                             return fail(error, BAD_OUTPUT);
                         }
                         const auto output = pass.outputs[slot];
@@ -758,7 +710,7 @@ namespace hyprimate::shader {
             }
             for (std::size_t i = 0; i < pass.outputs.size(); ++i) {
                 const auto name = names[i];
-                if (!lex.valid || name.empty() || macros.contains(name) ||
+                if (!lex.valid() || name.empty() || macros.contains(name) ||
                     glGetFragDataLocation(program, std::string(name).c_str()) !=
                         static_cast<GLint>(i)) {
                     return fail(error,

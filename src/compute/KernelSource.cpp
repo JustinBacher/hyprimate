@@ -2,6 +2,7 @@
 #include <unordered_set>
 
 #include "KernelSource.hpp"
+#include "gl/GlslTokens.hpp"
 
 namespace hyprimate::compute {
     namespace {
@@ -17,15 +18,8 @@ namespace hyprimate::compute {
             "uvec2",
             "uvec3",
             "uvec4"};
-        constexpr bool letter(char c) {
-            return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_';
-        }
-        constexpr bool digit(char c) {
-            return c >= '0' && c <= '9';
-        }
         bool identifier(std::string_view s) {
-            return !s.empty() && letter(s.front()) &&
-                   std::ranges::all_of(s, [](char c) { return letter(c) || digit(c); });
+            return gl::is_identifier(s);
         }
         bool blocked(std::string_view s) {
             constexpr std::array words{"main",
@@ -86,69 +80,6 @@ namespace hyprimate::compute {
         bool binding(std::string_view s) {
             return identifier(s) && !s.starts_with("hc_") && !s.contains("__") &&
                    (!blocked(s) || frame_parameter(s)) && s != "kernel";
-        }
-        struct Token {
-            std::string_view text;
-            unsigned line;
-        };
-        constexpr bool newline(char c) {
-            return c == '\r' || c == '\n';
-        }
-        std::size_t next_line(std::string_view source, std::size_t position) {
-            const auto next = position + 1;
-            return next < source.size() && newline(source[next]) && source[next] != source[position]
-                       ? next + 1
-                       : next;
-        }
-        Result<std::vector<Token>> tokenize(std::string_view source) {
-            auto fail = [](unsigned line, std::string_view token) -> Result<std::vector<Token>> {
-                return std::unexpected(
-                    "line " + std::to_string(line) + ": unsupported token " + std::string(token));
-            };
-            std::vector<Token> tokens;
-            unsigned line = 1;
-            for (std::size_t i = 0; i < source.size();) {
-                const auto c = source[i];
-                if (c == '\0' || c == '#' || c == '\\')
-                    return fail(line, c == '\0' ? "NUL" : source.substr(i, 1));
-                if (newline(c)) {
-                    ++line;
-                    i = next_line(source, i);
-                    continue;
-                }
-                if (c == ' ' || c == '\t' || c == '\f' || c == '\v') {
-                    ++i;
-                    continue;
-                }
-                if (source.substr(i).starts_with("//")) {
-                    const auto end = source.find_first_of("\r\n", i + 2);
-                    const auto comment =
-                        source.substr(i, end == source.npos ? source.npos : end - i);
-                    if (comment.ends_with('\\')) return fail(line, "line continuation");
-                    i = end == source.npos ? source.size() : end;
-                    continue;
-                }
-                if (source.substr(i).starts_with("/*")) {
-                    const auto end = source.find("*/", i + 2);
-                    if (end == source.npos) return fail(line, "unterminated comment");
-                    for (; i < end + 2;) {
-                        if (source.substr(i).starts_with("\\\n") ||
-                            source.substr(i).starts_with("\\\r"))
-                            return fail(line, "line continuation");
-                        if (newline(source[i])) {
-                            ++line;
-                            i = next_line(source, i);
-                        } else
-                            ++i;
-                    }
-                    continue;
-                }
-                const auto start = i++;
-                if (letter(c))
-                    while (i < source.size() && (letter(source[i]) || digit(source[i]))) ++i;
-                tokens.push_back({source.substr(start, i - start), line});
-            }
-            return tokens;
         }
         std::string raw_prefix(Type type) {
             return type.scalar == Element::Int ? "i" : "u";
@@ -244,14 +175,34 @@ namespace hyprimate::compute {
                 }
             }
         }
-        auto tokens = tokenize(desc.source);
-        if (!tokens) return fail(std::move(tokens.error()));
-        auto at = [&](std::size_t i) -> std::string_view {
-            return i < tokens->size() ? (*tokens)[i].text : "";
-        };
+        // Phase 1: lexical scan, preserving the original tokenize()
+        // diagnostics and their precedence over semantic validation.
+        {
+            gl::Lexer lex(desc.source);
+            for (auto tok = lex.next();; tok = lex.next()) {
+                if (lex.has_comment_splice())
+                    return fail("line " + std::to_string(lex.comment_splice_line()) +
+                                ": unsupported token line continuation");
+                if (lex.error() == gl::Lexer::Error::UnterminatedComment)
+                    return fail("line " + std::to_string(lex.error_line()) +
+                                ": unsupported token unterminated comment");
+                if (tok.empty()) break;
+                const char bad_char = tok.text.front();
+                if (tok.text.size() == 1 &&
+                    (bad_char == '#' || bad_char == '\\' || bad_char == '\0')) {
+                    const std::string bad = bad_char == '\0' ? "NUL" : std::string(tok.text);
+                    return fail("line " + std::to_string(tok.line) + ": unsupported token " + bad);
+                }
+            }
+        }
+        // Phase 2: streaming semantic validation over the same scanner.
+        gl::Lexer lex(desc.source);
         unsigned depth = 0, parentheses = 0, definitions = 0;
-        for (std::size_t i = 0; i < tokens->size(); ++i) {
-            const auto [s, line] = (*tokens)[i];
+        std::string_view previous{};
+        bool have_previous = false;
+        for (auto tok = lex.next(); !tok.empty(); tok = lex.next()) {
+            const auto s = tok.text;
+            const auto line = tok.line;
             auto bad = [&](std::string_view reason) {
                 return fail("line " + std::to_string(line) + ": " + std::string(reason) + " '" +
                             std::string(s) + "'");
@@ -263,18 +214,52 @@ namespace hyprimate::compute {
             if (!depth && !parentheses && (s == "in" || s == "out" || s == "inout"))
                 return bad("stage qualifier outside function signature");
             if (s == "kernel") {
-                if (depth || parentheses || definitions++ || !i || at(i - 1) != "void" ||
-                    at(i + 1) != "(" || at(i + 2) != "ivec3" || !binding(at(i + 3)))
-                    return bad("expected one void kernel(ivec3 id, inout …) definition at");
-                auto k = i + 4;
-                for (const auto &output : desc.outputs) {
-                    if (at(k) != "," || at(k + 1) != "inout" ||
-                        at(k + 2) != type_name(output.type) || !binding(at(k + 3)))
-                        return bad("output signature does not match descriptor at");
-                    k += 4;
+                enum class Phase { Entry, Output, Closing };
+                auto phase = Phase::Entry;
+                bool valid_signature = true;
+                if (depth || parentheses) {
+                    valid_signature = false;
+                } else if (definitions++) {
+                    valid_signature = false;
+                } else if (!have_previous || previous != "void") {
+                    valid_signature = false;
+                } else {
+                    auto text = lex.next().text;
+                    if (text != "(") {
+                        valid_signature = false;
+                    } else if ((text = lex.next().text) != "ivec3") {
+                        valid_signature = false;
+                    } else if (!binding(text = lex.next().text)) {
+                        valid_signature = false;
+                    } else {
+                        phase = Phase::Output;
+                        for (const auto &output : desc.outputs) {
+                            if ((text = lex.next().text) != "," ||
+                                (text = lex.next().text) != "inout" ||
+                                (text = lex.next().text) != type_name(output.type) ||
+                                !binding(text = lex.next().text)) {
+                                valid_signature = false;
+                                break;
+                            }
+                        }
+                        if (valid_signature) {
+                            phase = Phase::Closing;
+                            if ((text = lex.next().text) != ")" || (text = lex.next().text) != "{")
+                                valid_signature = false;
+                        }
+                    }
                 }
-                if (at(k) != ")" || at(k + 1) != "{") return bad("invalid entry signature at");
-                i = k;
+                if (!valid_signature) {
+                    return bad(phase == Phase::Entry
+                                   ? "expected one void kernel(ivec3 id, inout …) definition at"
+                               : phase == Phase::Output
+                                   ? "output signature does not match descriptor at"
+                                   : "invalid entry signature at");
+                }
+                ++depth;
+                previous = "{";
+                have_previous = true;
+                continue;
             } else if (s == "(") {
                 ++parentheses;
             } else if (s == ")" && parentheses) {
@@ -282,6 +267,8 @@ namespace hyprimate::compute {
             }
             if (s == "{") ++depth;
             if (s == "}" && depth) --depth;
+            previous = s;
+            have_previous = true;
         }
         if (definitions != 1) return fail("missing void kernel entry");
         return {};

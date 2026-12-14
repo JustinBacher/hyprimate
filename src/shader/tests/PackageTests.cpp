@@ -25,6 +25,14 @@ namespace {
     void check(bool condition, const char *message) {
         if (!condition) throw std::runtime_error(message);
     }
+    // Single boolean contract for a fully declared GPU update descriptor backed
+    // by a first-owner texture; replaces the open-coded optional chain.
+    bool gpu_update_descriptor(const Package &package) noexcept {
+        return package.window_lifecycle && package.window_lifecycle->gpu_update &&
+               package.window_lifecycle->gpu_update->extent_parameters &&
+               package.window_lifecycle->gpu_update->run_parameter && !package.textures.empty() &&
+               package.textures[0].first_owner_extent;
+    }
     struct Fixture {
         std::filesystem::path directory;
         Fixture() {
@@ -2633,10 +2641,7 @@ namespace {
             "layout(location=0) out vec4 color; void main() { color=hypr_sample_source(hypr_uv); "
             "}\n");
         auto loaded = f.load(manifest);
-        check(loaded && loaded->window_lifecycle && loaded->window_lifecycle->gpu_update &&
-                  loaded->window_lifecycle->gpu_update->extent_parameters &&
-                  loaded->window_lifecycle->gpu_update->run_parameter &&
-                  loaded->textures[0].first_owner_extent,
+        check(loaded && gpu_update_descriptor(*loaded),
             "first_owner extent and GPU update descriptors are exposed to package consumers");
         const auto &gpu = *loaded->window_lifecycle->gpu_update;
         const auto [width, height] = *gpu.extent_parameters;
@@ -2877,6 +2882,51 @@ namespace {
                   legacy_loaded->passes[0].inputs[0].resource.kind == ResourceKind::Texture,
             "legacy package still resolves a dotted resource name");
     }
+    void error_paths() {
+        Fixture f;
+        const auto contains = [](const std::string &text, const char *needle) {
+            return text.find(needle) != std::string::npos;
+        };
+        // Primitive parse error carries the full key path of the default value.
+        auto j = minimal();
+        j["parameters"] = {{"gain", {{"type", "float"}, {"default", "bad"}}}};
+        auto bad = f.load(j);
+        check(!bad && contains(bad.error(), "parameters.gain.default") &&
+                  contains(bad.error(), "expected a number"),
+            "parameter default error carries JSON path");
+        // Top-level texture record carries its key and the failing field.
+        j = minimal();
+        j["textures"] = {{"scene", {{"width", "wide"}, {"height", 4}}}};
+        bad = f.load(j);
+        check(!bad && contains(bad.error(), "textures.scene.width"),
+            "texture width error carries JSON path");
+        // Array index paths for events and mesh indices.
+        j = minimal();
+        j["events"] = {"bogus"};
+        bad = f.load(j);
+        check(!bad && contains(bad.error(), "events[0]") &&
+                  contains(bad.error(), "unsupported value: bogus"),
+            "event error carries index path");
+        j = {{"version", 1},
+            {"meshes",
+                {{"tri", {{"primitive", "triangles"}, {"count", 3}, {"indices", {0, "x"}}}}}}};
+        j["fragment"] = "simple.frag";
+        bad = f.load(j);
+        check(!bad && contains(bad.error(), "meshes.tri.indices[1]"),
+            "mesh index error carries index path");
+        // Pass index and input binding key for an unknown resource.
+        j = {{"version", 1},
+            {"passes",
+                Json::array({{{"name", "draw"},
+                    {"phase", "render"},
+                    {"fragment", "simple.frag"},
+                    {"inputs", {{"color", "missing"}}},
+                    {"outputs", {"output"}}}})}};
+        bad = f.load(j);
+        check(!bad && contains(bad.error(), "passes[0].inputs.color") &&
+                  contains(bad.error(), "unknown resource: missing"),
+            "pass input error carries index and key path");
+    }
 }  // namespace
 int main() {
     try {
@@ -2906,6 +2956,7 @@ int main() {
         window_lifecycle_material_contract();
         window_lifecycle_programmatic_validation();
         window_gpu_update_contract();
+        error_paths();
         std::cout << "PackageTests passed\n";
         return 0;
     } catch (const std::exception &error) {

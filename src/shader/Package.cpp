@@ -27,49 +27,102 @@ namespace hyprimate::shader {
     using namespace package_detail;
     namespace {
         using Json = nlohmann::json;
+        // Stack nodes borrow the parser's keys; successful reads do not build a path string.
+        struct JsonPath;
+        thread_local const JsonPath *current_path = nullptr;
+        struct JsonPath {
+            const JsonPath *parent = current_path;
+            std::string_view key, child;
+            std::optional<std::size_t> index;
+
+            explicit JsonPath(std::string_view name, std::string_view nested = {})
+                : key(name), child(nested) {
+                current_path = this;
+            }
+            explicit JsonPath(std::size_t n) : index(n) {
+                current_path = this;
+            }
+            ~JsonPath() {
+                current_path = parent;
+            }
+            JsonPath(const JsonPath &) = delete;
+            JsonPath &operator=(const JsonPath &) = delete;
+
+            void append(std::string &path) const {
+                if (parent) parent->append(path);
+                if (index) {
+                    path += '[';
+                    path += std::to_string(*index);
+                    path += ']';
+                } else {
+                    if (!path.empty()) path += '.';
+                    path += key;
+                    if (!child.empty()) {
+                        path += '.';
+                        path += child;
+                    }
+                }
+            }
+        };
+        using PathGuard = JsonPath;
+        using IndexGuard = JsonPath;
+
+        [[noreturn]] void parse_fail(std::string message) {
+            if (current_path) {
+                std::string path;
+                current_path->append(path);
+                message += " at ";
+                message += path;
+            }
+            fail(message);
+        }
+        void require_json(bool condition, std::string_view message) {
+            if (!condition) parse_fail(std::string(message));
+        }
         void fields(const Json &value, std::initializer_list<std::string_view> allowed) {
-            require(value.is_object(), "expected an object");
+            require_json(value.is_object(), "expected an object");
             for (const auto &[key, unused] : value.items()) {
                 (void)unused;
-                require(std::find(allowed.begin(), allowed.end(), key) != allowed.end(),
-                    "unsupported field: " + key);
+                if (std::find(allowed.begin(), allowed.end(), key) == allowed.end())
+                    parse_fail("unsupported field: " + key);
             }
         }
         void array(const Json &value, std::size_t maximum) {
-            require(value.is_array() && value.size() <= maximum,
+            require_json(value.is_array() && value.size() <= maximum,
                 "invalid array or array limit exceeded");
         }
         std::string text(const Json &value) {
-            require(value.is_string(), "expected a string");
+            require_json(value.is_string(), "expected a string");
             auto result = value.get<std::string>();
-            require(!result.empty() && result.find('\0') == std::string::npos,
+            require_json(!result.empty() && result.find('\0') == std::string::npos,
                 "empty or invalid string");
             return result;
         }
         std::uint64_t natural(const Json &value, std::uint64_t minimum, std::uint64_t maximum) {
-            require(value.is_number_integer(), "expected an integer");
-            require(!value.is_number_unsigned() ? value.get<std::int64_t>() >= 0 : true,
-                "negative integer");
+            require_json(value.is_number_integer(), "expected an integer");
+            require_json(
+                value.is_number_unsigned() || value.get<std::int64_t>() >= 0, "negative integer");
             const auto result = value.get<std::uint64_t>();
-            require(result >= minimum && result <= maximum, "integer outside allowed range");
+            require_json(result >= minimum && result <= maximum, "integer outside allowed range");
             return result;
         }
         float number(const Json &value) {
-            require(value.is_number(), "expected a number");
+            require_json(value.is_number(), "expected a number");
             const auto result = value.get<double>();
-            require(std::isfinite(result) && std::abs(result) <= std::numeric_limits<float>::max(),
+            require_json(
+                std::isfinite(result) && std::abs(result) <= std::numeric_limits<float>::max(),
                 "nonfinite or overflowing number");
             return static_cast<float>(result);
         }
         double parameter_bound(const Json &value, ValueType type) {
             if (type != ValueType::Int) return number(value);
-            require(value.is_number(), "expected a numeric parameter bound");
+            require_json(value.is_number(), "expected a numeric parameter bound");
             const auto result = value.get<double>();
-            require(std::isfinite(result), "nonfinite parameter bound");
+            require_json(std::isfinite(result), "nonfinite parameter bound");
             return result;
         }
         bool boolean(const Json &value) {
-            require(value.is_boolean(), "expected a boolean");
+            require_json(value.is_boolean(), "expected a boolean");
             return value.get<bool>();
         }
         template <class T>
@@ -77,7 +130,7 @@ namespace hyprimate::shader {
             const auto name = text(value);
             for (const auto &[key, result] : choices)
                 if (key == name) return result;
-            fail("unsupported value: " + name);
+            parse_fail("unsupported value: " + name);
         }
         Json parse(std::string_view bytes) {
             require(bytes.size() <= 65536, "JSON exceeds 64 KiB");
@@ -199,7 +252,10 @@ namespace hyprimate::shader {
             else {
                 array(json, components(type));
                 require(json.size() == components(type), "parameter vector length mismatch");
-                for (unsigned i = 0; i < json.size(); ++i) result.numbers[i] = number(json[i]);
+                for (unsigned i = 0; i < json.size(); ++i) {
+                    IndexGuard value_guard(i);
+                    result.numbers[i] = number(json[i]);
+                }
             }
             return result;
         }
@@ -270,7 +326,7 @@ namespace hyprimate::shader {
             for (std::size_t i = 0; i < package.buffers.size(); ++i)
                 if (package.buffers[i].name == name)
                     return {ResourceKind::Buffer, static_cast<std::uint16_t>(i), side};
-            fail("unknown resource: " + name);
+            parse_fail("unknown resource: " + name);
         }
         Lifetime lifetime(const Json &json) {
             return choice<Lifetime>(
@@ -374,6 +430,7 @@ namespace hyprimate::shader {
                     textures.is_object() && textures.size() <= MAX_TEXTURES, "invalid textures");
                 std::size_t decoded = 0;
                 for (const auto &[name, json] : textures.items()) {
+                    PathGuard texture_guard("textures", name);
                     fields(json,
                         {"path",
                             "volume",
@@ -467,8 +524,14 @@ namespace hyprimate::shader {
                     require(json.contains("width") == json.contains("height"),
                         "width and height required together");
                     if (json.contains("width")) {
-                        t.size.width = natural(json.at("width"), 1, 4096);
-                        t.size.height = natural(json.at("height"), 1, 4096);
+                        {
+                            PathGuard width_guard("width");
+                            t.size.width = natural(json.at("width"), 1, 4096);
+                        }
+                        {
+                            PathGuard height_guard("height");
+                            t.size.height = natural(json.at("height"), 1, 4096);
+                        }
                     }
                     if (json.contains("ping_pong")) t.ping_pong = boolean(json.at("ping_pong"));
                     if (json.contains("lifetime")) t.lifetime = lifetime(json.at("lifetime"));
@@ -524,6 +587,7 @@ namespace hyprimate::shader {
                 const auto &items = root.at("fields");
                 require(items.is_object() && items.size() <= MAX_TEXTURES, "invalid fields");
                 for (const auto &[name, json] : items.items()) {
+                    PathGuard field_guard("fields", name);
                     fields(json, {"type", "domain", "scale", "ping_pong", "lifetime"});
                     Field field;
                     field.name = name;
@@ -562,6 +626,7 @@ namespace hyprimate::shader {
                 const auto &buffers = root.at("buffers");
                 require(buffers.is_object() && buffers.size() <= MAX_BUFFERS, "invalid buffers");
                 for (const auto &[name, json] : buffers.items()) {
+                    PathGuard buffer_guard("buffers", name);
                     fields(json, {"bytes", "ping_pong", "lifetime", "data", "path"});
                     Buffer b;
                     b.name = name;
@@ -596,6 +661,7 @@ namespace hyprimate::shader {
             require(meshes.is_object() && meshes.size() <= MAX_MESHES, "invalid meshes");
             auto remaining_indices = MaxInvocations;
             for (const auto &[name, json] : meshes.items()) {
+                PathGuard mesh_guard("meshes", name);
                 fields(json,
                     {"primitive",
                         "count",
@@ -641,8 +707,12 @@ namespace hyprimate::shader {
                         array(indices, limit);
                         require(!indices.empty(), "empty mesh indices");
                         mesh.indices.reserve(indices.size());
-                        for (const auto &index : indices)
+                        PathGuard indices_guard("indices");
+                        std::size_t indices_idx = 0;
+                        for (const auto &index : indices) {
+                            IndexGuard indices_index_guard(indices_idx++);
                             mesh.indices.push_back(natural(index, 0, mesh.count - 1));
+                        }
                     }
                     remaining_indices -= mesh.indices.size();
                 }
@@ -657,8 +727,11 @@ namespace hyprimate::shader {
                         static_cast<unsigned>(natural(stream.at("capacity"), 1, MaxInvocations))};
                 }
                 if (json.contains("attributes")) {
+                    PathGuard attr_guard("attributes");
                     array(json.at("attributes"), 16);
+                    std::size_t attr_idx = 0;
                     for (const auto &a : json.at("attributes")) {
+                        IndexGuard attr_index_guard(attr_idx++);
                         fields(
                             a, {"location", "buffer", "components", "stride", "offset", "divisor"});
                         Attribute attribute;
@@ -712,7 +785,10 @@ namespace hyprimate::shader {
                 return;
             }
             array(root.at("passes"), MAX_PASSES);
+            std::size_t pass_idx = 0;
             for (const auto &json : root.at("passes")) {
+                PathGuard pass_guard("passes");
+                IndexGuard pass_index_guard(pass_idx++);
                 fields(json,
                     {"name",
                         "phase",
@@ -808,17 +884,24 @@ namespace hyprimate::shader {
                 }
                 auto bindings = [&](const char *key, std::vector<Binding> &bindings) {
                     if (!json.contains(key)) return;
+                    PathGuard binding_guard(key);
                     require(
                         json.at(key).is_object() && json.at(key).size() <= 32, "invalid bindings");
-                    for (const auto &[name, resource] : json.at(key).items())
+                    for (const auto &[name, resource] : json.at(key).items()) {
+                        PathGuard name_guard(name);
                         bindings.push_back({name, reference(package, resource)});
+                    }
                 };
                 bindings("inputs", pass.inputs);
                 bindings("blocks", pass.blocks);
                 if (json.contains("outputs")) {
+                    PathGuard outputs_guard("outputs");
                     array(json.at("outputs"), MAX_TEXTURES);
-                    for (const auto &ref : json.at("outputs"))
+                    std::size_t out_idx = 0;
+                    for (const auto &ref : json.at("outputs")) {
+                        IndexGuard out_guard(out_idx++);
                         pass.outputs.push_back(reference(package, ref));
+                    }
                 }
                 if (json.contains("parameters")) {
                     array(json.at("parameters"), MAX_PARAMETERS);
@@ -1354,7 +1437,10 @@ namespace hyprimate::shader {
             if (root.contains("events")) {
                 array(root.at("events"), 6);
                 package.events.clear();
-                for (const auto &e : root.at("events"))
+                std::size_t event_idx = 0;
+                for (const auto &e : root.at("events")) {
+                    PathGuard events_guard("events");
+                    IndexGuard event_guard(event_idx++);
                     package.events.push_back(choice<Event>(e,
                         {{"open", Event::Open},
                             {"close", Event::Close},
@@ -1362,15 +1448,15 @@ namespace hyprimate::shader {
                             {"resize", Event::Resize},
                             {"workspace", Event::Workspace},
                             {"wallpaper", Event::Wallpaper}}));
+                }
             }
             if (root.contains("event_capabilities"))
                 event_capabilities(package, root.at("event_capabilities"));
             if (root.contains("window_lifecycle")) {
-                const bool original_environment =
-                    root.contains("environment") && root.at("environment").is_object() &&
-                    root.at("environment").contains("original") &&
-                    root.at("environment").at("original").is_boolean() &&
-                    root.at("environment").at("original").get<bool>();
+                const bool original_environment = root.contains("environment") &&
+                                                  root.at("environment").is_object() &&
+                                                  root.at("environment").contains("original") &&
+                                                  boolean(root.at("environment").at("original"));
                 require(!root.contains("bounds") &&
                             (!root.contains("environment") || original_environment),
                     "window_lifecycle cannot declare bounds or environment without original "
@@ -1413,7 +1499,11 @@ namespace hyprimate::shader {
             if (root.contains("bounds")) {
                 array(root.at("bounds"), 4);
                 require(root.at("bounds").size() == 4, "bounds requires four fractions");
-                for (unsigned i = 0; i < 4; ++i) package.bounds[i] = number(root.at("bounds")[i]);
+                for (unsigned i = 0; i < 4; ++i) {
+                    PathGuard bounds_guard("bounds");
+                    IndexGuard bounds_index_guard(i);
+                    package.bounds[i] = number(root.at("bounds")[i]);
+                }
             }
             if (root.contains("blur_mask")) package.blur_mask = root.at("blur_mask").get<bool>();
             if (root.contains("parameters")) {
@@ -1421,6 +1511,7 @@ namespace hyprimate::shader {
                 require(parameters.is_object() && parameters.size() <= MAX_PARAMETERS,
                     "invalid parameters");
                 for (const auto &[name, json] : parameters.items()) {
+                    PathGuard param_guard("parameters", name);
                     fields(json, {"type", "default", "min", "max"});
                     Parameter parameter;
                     parameter.name = name;
@@ -1431,7 +1522,10 @@ namespace hyprimate::shader {
                             {"vec2", ValueType::Vec2},
                             {"vec3", ValueType::Vec3},
                             {"vec4", ValueType::Vec4}});
-                    parameter.initial = value(json.at("default"), type);
+                    {
+                        PathGuard default_guard("default");
+                        parameter.initial = value(json.at("default"), type);
+                    }
                     require(
                         type != ValueType::Bool || (!json.contains("min") && !json.contains("max")),
                         "boolean parameters do not accept ranges");
@@ -1467,7 +1561,10 @@ namespace hyprimate::shader {
                          {"interactions", &Environment::interactions},
                          {"publish", &Environment::publish},
                          {"sample_state", &Environment::sample_state}}) {
-                    if (e.contains(key)) env.*member = boolean(e.at(key));
+                    if (e.contains(key)) {
+                        PathGuard env_guard("environment", key);
+                        env.*member = boolean(e.at(key));
+                    }
                 }
                 if (e.contains("settle_ms")) env.settle_ms = natural(e.at("settle_ms"), 1, 60000);
                 if (e.contains("channel")) env.channel = text(e.at("channel"));
@@ -1499,6 +1596,7 @@ namespace hyprimate::shader {
                     if (explicit_keys) explicit_keys->push_back(key);
                 }
                 for (const auto &p : package.parameters) {
+                    PathGuard param_guard(p.name);
                     auto v =
                         json.contains(p.name) ? value(json.at(p.name), p.initial.type) : p.initial;
                     range(p, v);
