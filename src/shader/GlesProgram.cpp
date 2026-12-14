@@ -1209,11 +1209,13 @@ namespace hyprimate::shader {
                 continue;
             }
             glGenBuffers(1, &elements[i]);
+            if (!elements[i]) return fail(error, "cannot create mesh index buffer");
             // Upload through the generic array binding; attaching the EBO is VAO state.
             glBindBuffer(GL_ARRAY_BUFFER, elements[i]);
             const auto bytes = indices.size() * sizeof(indices.front());
             glBufferData(
                 GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(bytes), indices.data(), GL_STATIC_DRAW);
+            if (!gl_ok(error, "uploading mesh index buffer")) return false;
             count_storage(stats, bytes);
             stats.upload_bytes += bytes;
             immutable_asset_bytes += bytes;
@@ -1227,6 +1229,7 @@ namespace hyprimate::shader {
             const Extent size{desc.image_width, desc.image_height};
             if (desc.image_depth) {
                 glGenTextures(1, &assets[i]);
+                if (assets[i] == 0) return fail(error, "cannot create volume texture");
                 glBindTexture(GL_TEXTURE_3D, assets[i]);
                 glTexStorage3D(GL_TEXTURE_3D, 1, GL_R8, size.width, size.height, desc.image_depth);
                 const GLint filter = desc.linear ? GL_LINEAR : GL_NEAREST;
@@ -1236,6 +1239,7 @@ namespace hyprimate::shader {
                 glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_S, wrap);
                 glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_T, wrap);
                 glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_R, wrap);
+                if (!gl_ok(error, "allocating volume texture")) return false;
                 glTexSubImage3D(GL_TEXTURE_3D,
                     0,
                     0,
@@ -1247,8 +1251,11 @@ namespace hyprimate::shader {
                     GL_RED,
                     GL_UNSIGNED_BYTE,
                     desc.image.data());
+                if (!gl_ok(error, "uploading volume texture")) return false;
             } else {
                 texture_storage(assets[i], desc, size);
+                if (!gl_ok(error, "allocating texture")) return false;
+                if (assets[i] == 0) return fail(error, "cannot create texture");
                 const auto pixel = pixel_format(desc.format);
                 glTexSubImage2D(GL_TEXTURE_2D,
                     0,
@@ -1259,6 +1266,7 @@ namespace hyprimate::shader {
                     pixel.layout,
                     pixel.type,
                     desc.image.data());
+                if (!gl_ok(error, "uploading texture")) return false;
             }
             count_storage(stats, desc.image.size());
             stats.upload_bytes += desc.image.size();
@@ -1271,6 +1279,7 @@ namespace hyprimate::shader {
         });
         if (source_used) {
             glGenSamplers(1, &source_sampler);
+            if (source_sampler == 0) return fail(error, "cannot create source sampler");
             glSamplerParameteri(source_sampler, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
             glSamplerParameteri(source_sampler, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
             glSamplerParameteri(source_sampler, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
@@ -1278,6 +1287,8 @@ namespace hyprimate::shader {
         }
         if (package.workspace_capture.scene == WorkspaceScene::ItemCards) {
             glGenSamplers(1, &workspace_mip_sampler);
+            if (workspace_mip_sampler == 0)
+                return fail(error, "cannot create workspace mip sampler");
             glSamplerParameteri(
                 workspace_mip_sampler, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
             glSamplerParameteri(workspace_mip_sampler, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
@@ -1360,7 +1371,7 @@ namespace hyprimate::shader {
         const bool ok = prepared->prepare(values, resolver, compute_resolver, backend, error);
         glUseProgram(previous);
         if (!ok) {
-            discard_errors();
+            (void)gl::clear_preexisting_gl_errors();
             return false;
         }
         if (!gl_ok(error, "restoring caller state after program preparation")) {

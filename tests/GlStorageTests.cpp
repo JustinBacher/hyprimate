@@ -177,6 +177,23 @@ int main() {
     glGetIntegerv(GL_PIXEL_UNPACK_BUFFER_BINDING, &restored);
     CHECK(restored == 0);
     CHECK(glGetError() == GL_NO_ERROR);
+    GLuint renderbuffers[2]{};
+    glGenRenderbuffers(2, renderbuffers);
+    glBindRenderbuffer(GL_RENDERBUFFER, renderbuffers[0]);
+    {
+        const hyprimate::gl::FramebufferAllocationState allocation;
+        glBindRenderbuffer(GL_RENDERBUFFER, renderbuffers[1]);
+    }
+    glGetIntegerv(GL_RENDERBUFFER_BINDING, &restored);
+    CHECK(static_cast<GLuint>(restored) == renderbuffers[0]);
+    glBindRenderbuffer(GL_RENDERBUFFER, renderbuffers[0]);
+    {
+        const hyprimate::gl::FramebufferAllocationState allocation;
+        glDeleteRenderbuffers(1, &renderbuffers[0]);
+        glBindRenderbuffer(GL_RENDERBUFFER, renderbuffers[1]);
+    }
+    glGetIntegerv(GL_RENDERBUFFER_BINDING, &restored);
+    CHECK(restored == 0);
     // A hostile sampler overrides a texture's clamp mode. Native mesh draws must
     // sample using the texture parameters while preserving both source and ICC samplers.
     constexpr auto VERTEX = R"(#version 300 es
@@ -252,6 +269,7 @@ int main() {
     glBindBuffer(GL_PIXEL_UNPACK_BUFFER, 0);
     glDeleteBuffers(1, &pbo);
     glDeleteTextures(1, &uploaded);
+    glDeleteRenderbuffers(1, &renderbuffers[1]);
     glDeleteFramebuffers(2, fbos.data());
     glDeleteTextures(1, &texture);
     return g_failures == 0 ? 0 : 1;

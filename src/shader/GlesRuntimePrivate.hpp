@@ -574,6 +574,7 @@ namespace hyprimate::shader {
             const Target &target,
             bool window,
             bool retired,
+            bool diagnostic_solver,
             const gles_detail::RenderExecutionContext &execution,
             WindowRoute &route,
             std::string &error);
@@ -684,8 +685,11 @@ namespace hyprimate::shader {
                 std::string &error,
                 std::uint64_t scratch_bytes,
                 gles_detail::Extent depth_size);
-            bool prepare_window_depth(
-                gles_detail::Extent size, Statistics &stats, std::string &error);
+            bool prepare_window_depth(gles_detail::Extent size,
+                std::optional<std::uint64_t> limit,
+                std::uint64_t ancillary,
+                Statistics &stats,
+                std::string &error);
             bool prepare_output_depth(gles_detail::Extent size,
                 std::uint64_t ancillary,
                 std::uint32_t groups,
@@ -701,8 +705,16 @@ namespace hyprimate::shader {
                 std::string &error) const;
 #endif
             std::uint64_t owned_budget_bytes(std::uint64_t allocated_bytes) const noexcept {
-                return allocated_bytes - retired_raster_bytes - retired_depth_bytes +
-                       first_owner.reserved_bytes;
+                auto remaining = allocated_bytes;
+                if (remaining > retired_raster_bytes)
+                    remaining -= retired_raster_bytes;
+                else
+                    remaining = 0;
+                if (remaining > retired_depth_bytes)
+                    remaining -= retired_depth_bytes;
+                else
+                    remaining = 0;
+                return remaining + first_owner.reserved_bytes;
             }
 
           private:

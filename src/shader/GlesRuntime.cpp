@@ -21,6 +21,15 @@ namespace hyprimate::shader {
 
     namespace {
 
+        // Local generic-overload helper for std::visit dispatch, rather than
+        // relying on a header-provided helper from an included header.
+        template <class... Ts>
+        struct Overload : Ts... {
+            using Ts::operator()...;
+        };
+        template <class... Ts>
+        Overload(Ts...) -> Overload<Ts...>;
+
         GLint attachment(GLenum point, GLenum parameter) {
             GLint value = 0;
             glGetFramebufferAttachmentParameteriv(GL_DRAW_FRAMEBUFFER, point, parameter, &value);
@@ -287,7 +296,12 @@ namespace hyprimate::shader {
             std::optional<WindowDepthLease> &depth_lease,
             std::string &error) {
             const Extent size{target.private_output->width, target.private_output->height};
-            if (!instance.gpu.prepare_window_depth(size, instance.stats, error)) return false;
+            if (!instance.gpu.prepare_window_depth(size,
+                    instance.storage_limit(),
+                    target.private_output->ancillary_bytes,
+                    instance.stats,
+                    error))
+                return false;
             depth_lease.emplace(instance.gpu.window_depth.framebuffer,
                 target.texture,
                 instance.gpu.window_depth.renderbuffer);
@@ -1455,15 +1469,8 @@ namespace hyprimate::shader {
         self.solver_measure = measure_timings;
         self.solver_sample.timing_measured = measure_timings;
         self.solver_running = true;
-        auto execution = gles_detail::RenderExecutionContext::normal();
-        const bool result = render_impl(source,
-            target,
-            false,
-            error,
-            true,
-            WindowDrawMode::Replay,
-            self.solver_sample.tick,
-            execution);
+        const bool result = render_impl(
+            source, target, gles_detail::DiagnosticSolverRequest{self.solver_sample.tick}, error);
         self.solver_running = false;
         if (!result) {
             self.solver_sample = {};
@@ -1712,25 +1719,14 @@ namespace hyprimate::shader {
 
     bool Instance::render(
         const Source &source, const Target &target, bool advance_simulation, std::string &error) {
-        auto execution = gles_detail::RenderExecutionContext::normal();
-        return render_impl(
-            source, target, advance_simulation, error, false, WindowDrawMode::Replay, 0, execution);
+        return render_impl(source, target, gles_detail::OrdinaryRequest{advance_simulation}, error);
     }
 
     bool Instance::render_source_free(
         const Target &target, bool advance_simulation, std::string &error) {
         if (m_impl && m_impl->continuation)
             return fail(error, "continuation replay requires committed host layers");
-        auto execution = gles_detail::RenderExecutionContext::normal();
-        return render_impl({},
-            target,
-            advance_simulation,
-            error,
-            false,
-            WindowDrawMode::Replay,
-            0,
-            execution,
-            true);
+        return render_impl({}, target, gles_detail::SourceFreeRequest{advance_simulation}, error);
     }
     bool Instance::can_update_continuation_buffers() const noexcept {
         if (!m_impl || !m_impl->gpu.armed || !m_impl->owner->armed || m_impl->faulted ||
@@ -1890,9 +1886,7 @@ namespace hyprimate::shader {
         self.have_tick = self.pending = true;
         bool updated = false;
         if (scratch) {
-            auto execution = gles_detail::RenderExecutionContext::normal();
-            updated = render_impl(
-                {}, *scratch, true, error, false, WindowDrawMode::Replay, 0, execution, true, true);
+            updated = render_impl({}, *scratch, gles_detail::ContinuationUpdateRequest{}, error);
         } else {
             const auto fuel =
                 self.owner->package.window_lifecycle->fuel_per_quantum.value_or(wasm::FuelPerTick);
@@ -1978,9 +1972,7 @@ namespace hyprimate::shader {
                 return fail(error, "invalid or aliased borrowed wallpaper input");
             source.environment = env;
         }
-        auto execution = gles_detail::RenderExecutionContext::normal();
-        if (!render_impl(
-                source, target, false, error, false, WindowDrawMode::Replay, 0, execution, true)) {
+        if (!render_impl(source, target, gles_detail::ContinuationDrawRequest{}, error)) {
             m_impl->faulted = true;
             state.clear_prefixes();
             return false;
@@ -2097,16 +2089,15 @@ namespace hyprimate::shader {
         std::uint64_t expected_tick,
         std::string &error) {
         auto execution = gles_detail::RenderExecutionContext::normal();
-        return render_window_with_context(source, target, mode, expected_tick, error, execution);
+        return render_window_with_context(
+            source, target, gles_detail::LifecycleRequest{mode, expected_tick, execution}, error);
     }
     bool Instance::render_window_with_context(const Source &source,
         const Target &target,
-        WindowDrawMode mode,
-        std::uint64_t expected_tick,
-        std::string &error,
-        gles_detail::RenderExecutionContext &execution) {
+        const gles_detail::LifecycleRequest &request,
+        std::string &error) {
 #ifdef HYPRIMATE_SMOKE_DIAGNOSTICS
-        if (m_impl && mode == WindowDrawMode::Owner && !m_impl->diagnostic_enabled &&
+        if (m_impl && request.mode == WindowDrawMode::Owner && !m_impl->diagnostic_enabled &&
             !m_impl->capture_lane_role && m_impl->guest.window() &&
             m_impl->guest.window()->observation.event == HYPRIMATE_CLOSE &&
             m_impl->smoke_live.frames < 4 && smoke_live_timing_enabled()) {
@@ -2120,8 +2111,7 @@ namespace hyprimate::shader {
                 live.observe_cpu,
                 live.project_wall,
                 live.project_cpu);
-            const bool result =
-                render_impl(source, target, false, error, true, mode, expected_tick, execution);
+            const bool result = render_impl(source, target, request, error);
             live.active = false;
             for (unsigned i = 0; i < instance.owner->package.textures.size(); ++i) {
                 if (!(live.first_owner_textures & (std::uint32_t{1} << i))) continue;
@@ -2135,21 +2125,20 @@ namespace hyprimate::shader {
             HYPRIMATE_SMOKE_LIVE_FRAME_RESULT(result);
             return result;
         }
-        if (m_impl && m_impl->diagnostic_enabled && mode == WindowDrawMode::Owner) {
+        if (m_impl && m_impl->diagnostic_enabled && request.mode == WindowDrawMode::Owner) {
             auto &instance = *m_impl;
             instance.diagnostic_result = {};
             instance.diagnostic_phase_cpu_ms = 0;
             instance.diagnostic_active = true;
             const double start = HYPRIMATE_SMOKE_THREAD_CPU_MS();
-            const bool result =
-                render_impl(source, target, false, error, true, mode, expected_tick, execution);
+            const bool result = render_impl(source, target, request, error);
             instance.diagnostic_result.bookkeeping_cpu_ms = std::max(
                 0.0, HYPRIMATE_SMOKE_THREAD_CPU_MS() - start - instance.diagnostic_phase_cpu_ms);
             instance.diagnostic_active = false;
             return result;
         }
 #endif
-        return render_impl(source, target, false, error, true, mode, expected_tick, execution);
+        return render_impl(source, target, request, error);
     }
 
     bool Instance::render_capture(const Source &source, const Target &target, std::string &error) {
@@ -2189,9 +2178,7 @@ namespace hyprimate::shader {
         }
         Instance draw;
         draw.m_impl = std::shared_ptr<Impl>(m_impl, &lane);
-        auto execution = gles_detail::RenderExecutionContext::capture();
-        const bool result = draw.render_impl(
-            source, target, false, error, true, WindowDrawMode::Replay, 0, execution);
+        const bool result = draw.render_impl(source, target, gles_detail::CaptureRequest{}, error);
         draw.m_impl.reset();
         capture_guard.committed = result;
         return result;
@@ -2240,7 +2227,10 @@ namespace hyprimate::shader {
         auto execution =
             gles_detail::RenderExecutionContext::pair_first(mode == WindowDrawMode::Owner);
         const auto uploaded_before = m_impl->stats.upload_bytes;
-        if (!render_window_with_context(source, color, mode, expected_tick, error, execution))
+        if (!render_window_with_context(source,
+                color,
+                gles_detail::LifecycleRequest{mode, expected_tick, execution},
+                error))
             return false;
         auto mask_source = source;
         mask_source.lower_scene = 0;
@@ -2252,8 +2242,10 @@ namespace hyprimate::shader {
         }
         auto matte_execution = gles_detail::RenderExecutionContext::pair_matte(
             staged != nullptr, mode == WindowDrawMode::Owner);
-        const bool matte_rendered = render_window_with_context(
-            mask_source, mask, WindowDrawMode::Replay, expected_tick, error, matte_execution);
+        const bool matte_rendered = render_window_with_context(mask_source,
+            mask,
+            gles_detail::LifecycleRequest{WindowDrawMode::Replay, expected_tick, matte_execution},
+            error);
         if (!matte_rendered) {
             // Staged uploads reuse the committed buffers; they cannot be exposed
             // as the old pose after a failed matte. Fault rather than copy them.
@@ -2283,19 +2275,8 @@ namespace hyprimate::shader {
         std::string &error) {
         if (!retired_window_pose(serial)) return fail(error, "invalid retired window serial");
         if (!width || !height) return fail(error, "invalid retired presentation extent");
-        auto execution = gles_detail::RenderExecutionContext::normal();
-        return render_impl(source,
-            target,
-            false,
-            error,
-            true,
-            WindowDrawMode::Replay,
-            serial,
-            execution,
-            false,
-            false,
-            width,
-            height);
+        return render_impl(
+            source, target, gles_detail::RetiredRequest{serial, width, height}, error);
     }
 
     void Instance::revoke_window_worker() noexcept {
@@ -2553,13 +2534,14 @@ namespace hyprimate::shader {
         const Target &target,
         bool window,
         bool retired,
+        bool diagnostic_solver,
         const gles_detail::RenderExecutionContext &execution,
         WindowRoute &route,
         std::string &error) {
         const bool capture_intent = execution.capture_lane();
         route.uses_staged_pose = capture_intent || execution.pair_replay_staged();
 #ifdef HYPRIMATE_SMOKE_DIAGNOSTICS
-        const bool solver_execution = window && solver_running;
+        const bool solver_execution = window && diagnostic_solver;
         route.uses_staged_pose |= solver_execution;
         if (solver_execution) {
             if (!window_state || !window_state->has_stage ||
@@ -2700,23 +2682,63 @@ namespace hyprimate::shader {
 
     bool Instance::render_impl(const Source &source,
         const Target &target,
-        bool advance_simulation,
-        std::string &error,
-        bool window,
-        WindowDrawMode mode,
-        std::uint64_t expected_tick,
-        gles_detail::RenderExecutionContext &execution,
-        bool source_free,
-        bool update_only,
-        unsigned retired_width,
-        unsigned retired_height) {
+        const gles_detail::RenderRequest &request,
+        std::string &error) {
         error.clear();
+        auto default_execution = gles_detail::RenderExecutionContext::normal();
+        auto *execution_ptr = &default_execution;
+        bool advance_simulation = false;
+        bool window = false;
+        bool source_free = false;
+        bool update_only = false;
+        bool retired = false;
+        bool diagnostic_solver = false;
+        unsigned retired_width = 0;
+        unsigned retired_height = 0;
+        WindowDrawMode mode = WindowDrawMode::Replay;
+        std::uint64_t expected_tick = 0;
+        std::visit(Overload{[&](const gles_detail::OrdinaryRequest &typed) {
+                                advance_simulation = typed.advance_simulation;
+                            },
+                       [&](const gles_detail::SourceFreeRequest &typed) {
+                           advance_simulation = typed.advance_simulation;
+                           source_free = true;
+                       },
+                       [&](const gles_detail::ContinuationUpdateRequest &) {
+                           advance_simulation = true;
+                           source_free = true;
+                           update_only = true;
+                       },
+                       [&](const gles_detail::ContinuationDrawRequest &) { source_free = true; },
+                       [&](const gles_detail::LifecycleRequest &typed) {
+                           window = true;
+                           mode = typed.mode;
+                           expected_tick = typed.expected_tick;
+                           execution_ptr = &typed.execution;
+                       },
+                       [&](const gles_detail::CaptureRequest &typed) {
+                           window = true;
+                           default_execution = typed.execution;
+                       },
+                       [&](const gles_detail::RetiredRequest &typed) {
+                           window = true;
+                           retired = true;
+                           retired_width = typed.presentation_width;
+                           retired_height = typed.presentation_height;
+                           expected_tick = typed.serial;
+                       },
+                       [&](const gles_detail::DiagnosticSolverRequest &typed) {
+                           window = true;
+                           diagnostic_solver = true;
+                           expected_tick = typed.expected_tick;
+                       }},
+            request);
+        auto &execution = *execution_ptr;
         if (!m_impl || !m_impl->owner->armed || m_impl->faulted) {
             return fail(error, "no usable shader instance");
         }
         auto &instance = *m_impl;
         const auto &program = *instance.owner;
-        const bool retired = retired_width != 0 && retired_height != 0;
         if (window && program.package.environment.original &&
             std::ranges::any_of(program.package.continuations,
                 [](const ContinuationDeclaration &decl) {
@@ -2799,7 +2821,7 @@ namespace hyprimate::shader {
         }
         const bool capture_intent = execution.capture_lane();
 #ifdef HYPRIMATE_SMOKE_DIAGNOSTICS
-        const bool solver_execution = window && instance.solver_running;
+        const bool solver_execution = window && diagnostic_solver;
 #endif
         Impl::WindowRoute window_route;
         if (!instance.resolve_window_route(window_state,
@@ -2808,6 +2830,7 @@ namespace hyprimate::shader {
                 target,
                 window,
                 retired,
+                diagnostic_solver,
                 execution,
                 window_route,
                 error))

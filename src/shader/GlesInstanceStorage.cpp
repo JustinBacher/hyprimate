@@ -21,18 +21,28 @@ namespace hyprimate::shader {
                 glBindRenderbuffer(GL_RENDERBUFFER, name);
                 allocated =
                     gl::allocate_renderbuffer(GL_DEPTH_COMPONENT24, size.width, size.height);
-                glBindRenderbuffer(GL_RENDERBUFFER, previous);
+                const auto restored =
+                    previous != 0 && glIsRenderbuffer(static_cast<GLuint>(previous)) != GL_TRUE
+                        ? 0
+                        : previous;
+                glBindRenderbuffer(GL_RENDERBUFFER, restored);
             }
             if (!gl_ok(error, "allocating private depth renderbuffer")) return false;
             return allocated || fail(error, "cannot allocate private depth renderbuffer");
         }
 
         bool detach_depth(GLuint framebuffer, std::string &error) {
+            if (!framebuffer || glIsFramebuffer(framebuffer) != GL_TRUE)
+                return fail(error, "stale private depth framebuffer");
             // Deletion alone does not release attachments on unbound FBOs.
             const auto previous = integer(GL_DRAW_FRAMEBUFFER_BINDING);
             glBindFramebuffer(GL_DRAW_FRAMEBUFFER, framebuffer);
             glFramebufferRenderbuffer(GL_DRAW_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, 0);
-            glBindFramebuffer(GL_DRAW_FRAMEBUFFER, previous);
+            const auto restored =
+                previous != 0 && glIsFramebuffer(static_cast<GLuint>(previous)) != GL_TRUE
+                    ? 0
+                    : previous;
+            glBindFramebuffer(GL_DRAW_FRAMEBUFFER, restored);
             return gl_ok(error, "detaching replaced private depth");
         }
     }  // namespace
@@ -817,15 +827,28 @@ namespace hyprimate::shader {
         }
         return true;
     }
-    bool Instance::Impl::GpuResourceStore::prepare_window_depth(
-        Extent size, Statistics &stats, std::string &error) {
+    bool Instance::Impl::GpuResourceStore::prepare_window_depth(Extent size,
+        std::optional<std::uint64_t> limit,
+        std::uint64_t ancillary,
+        Statistics &stats,
+        std::string &error) {
+        if (!size.bounded())
+            return fail(error, "window output depth exceeds the GLES renderbuffer limit");
+        const auto owned = owned_budget_bytes(stats.allocated_bytes);
+        const auto current_depth = WindowOutputDepth::bytes(window_depth.size);
+        const auto retained = owned > current_depth ? owned - current_depth : std::uint64_t{0};
+        const auto next_depth = WindowOutputDepth::bytes(size);
+        if (next_depth > MAX_INSTANCE_BYTES || retained > MAX_INSTANCE_BYTES - next_depth ||
+            !budget_fits(limit,
+                retained + next_depth,
+                asset_budget_bytes,
+                std::max<std::uint64_t>(ancillary_bytes, ancillary)))
+            return fail(error, "window output depth exceeds the shader storage budget");
         if (window_depth.renderbuffer && window_depth.size == size) return true;
         const auto max_renderbuffer = integer(GL_MAX_RENDERBUFFER_SIZE);
-        if (!size.bounded() || max_renderbuffer <= 0 ||
-            size.width > static_cast<unsigned>(max_renderbuffer) ||
+        if (max_renderbuffer <= 0 || size.width > static_cast<unsigned>(max_renderbuffer) ||
             size.height > static_cast<unsigned>(max_renderbuffer))
             return fail(error, "window output depth exceeds the GLES renderbuffer limit");
-
         if (window_depth.renderbuffer &&
             window_depth.renderbuffer == static_cast<GLuint>(integer(GL_RENDERBUFFER_BINDING)))
             return fail(error, "cannot resize bound shader depth renderbuffer");

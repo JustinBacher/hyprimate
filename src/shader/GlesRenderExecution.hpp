@@ -1,5 +1,10 @@
 #pragma once
 
+#include <cstdint>
+#include <variant>
+
+#include "WindowLifecycle.hpp"
+
 namespace hyprimate::shader::gles_detail {
     // Per-draw execution routing, passed explicitly to Instance::render_impl
     // instead of mutable Impl side channels. capture_lane_role remains the
@@ -67,4 +72,58 @@ namespace hyprimate::shader::gles_detail {
             return context;
         }
     };
+
+    // Typed per-draw requests replacing the legacy mutable flag combinations
+    // passed to render_impl. Each alternative carries only the fields valid
+    // for that draw, so invalid combinations are impossible by construction.
+    // OrdinaryRequest replaces the legacy normal-draw flags (no source-free,
+    // continuation, lifecycle, capture, retired or diagnostic flag set);
+    // only simulation advancement remains variable.
+    struct OrdinaryRequest {
+        bool advance_simulation = false;
+    };
+    // SourceFreeRequest replaces the legacy source-free draw (source-free
+    // flag only); only simulation advancement remains variable.
+    struct SourceFreeRequest {
+        bool advance_simulation = false;
+    };
+    // ContinuationUpdateRequest replaces the legacy continuation-update flag
+    // alone (no continuation-draw or other mode flag set).
+    struct ContinuationUpdateRequest {};
+    // ContinuationDrawRequest replaces the legacy continuation-draw flag
+    // alone (no continuation-update or other mode flag set).
+    struct ContinuationDrawRequest {};
+    // LifecycleRequest replaces the legacy lifecycle mode, expected-tick and
+    // execution-context flag combination. execution is a reference because a
+    // PairFirst draw reports pair_stateful_update back to the caller.
+    struct LifecycleRequest {
+        WindowDrawMode mode;
+        std::uint64_t expected_tick;
+        RenderExecutionContext &execution;
+    };
+    // CaptureRequest replaces the legacy capture-lane flag alone (no
+    // simulation advancement, promotion or other mode flag set).
+    struct CaptureRequest {
+        RenderExecutionContext execution = RenderExecutionContext::capture();
+    };
+    // RetiredRequest replaces the legacy retired flag plus its serial and
+    // presentation-size fields, which are meaningless for any other draw.
+    struct RetiredRequest {
+        std::uint64_t serial;
+        unsigned presentation_width;
+        unsigned presentation_height;
+    };
+    // DiagnosticSolverRequest replaces the legacy diagnostic-solver flag
+    // plus its expected tick, which is meaningless for any other draw.
+    struct DiagnosticSolverRequest {
+        std::uint64_t expected_tick;
+    };
+    using RenderRequest = std::variant<OrdinaryRequest,
+        SourceFreeRequest,
+        ContinuationUpdateRequest,
+        ContinuationDrawRequest,
+        LifecycleRequest,
+        CaptureRequest,
+        RetiredRequest,
+        DiagnosticSolverRequest>;
 }  // namespace hyprimate::shader::gles_detail

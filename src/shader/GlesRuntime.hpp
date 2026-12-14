@@ -503,21 +503,11 @@ namespace hyprimate::shader {
             std::span<const HyprimateContinuationNoticeV1> notices);
         bool render_window_with_context(const Source &source,
             const Target &target,
-            WindowDrawMode mode,
-            std::uint64_t expected_tick,
-            std::string &error,
-            gles_detail::RenderExecutionContext &execution);
+            const gles_detail::LifecycleRequest &request,
+            std::string &error);
         bool render_impl(const Source &source,
             const Target &target,
-            bool advance_simulation,
-            std::string &error,
-            bool window,
-            WindowDrawMode mode,
-            std::uint64_t expected_tick,
-            gles_detail::RenderExecutionContext &execution,
-            bool source_free = false,
-            bool update_only = false,
-            unsigned retired_width = 0,
-            unsigned retired_height = 0);
+            const gles_detail::RenderRequest &request,
+            std::string &error);
     };
 }  // namespace hyprimate::shader
