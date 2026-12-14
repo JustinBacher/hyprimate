@@ -212,6 +212,65 @@ namespace {
         glDisable(GL_SCISSOR_TEST);
     }
 
+    // A clear_first plan must still produce transparent texels outside the
+    // intersection and copy the source inside it when the caller has
+    // rasterizer discard enabled and every color-mask component disabled:
+    // neither must suppress the clear, and the caller's rasterizer-discard
+    // and color-mask state must be restored afterwards, along with the
+    // framebuffer bindings, viewport, and scissor state.
+    void clear_first_case() {
+        const auto plan = hyprimate::gl::plan_close_crop({-2.2, -1.7, 5.0, 4.0}, BACKING);
+        CHECK(plan.has_value());
+        if (!plan) return;
+        CHECK(plan->clear_first);
+        Target backing = make_target(6, 5, source_pixels(6, 5));
+        Target destination =
+            make_target(plan->width, plan->height, filled(plan->width, plan->height, DIRTY));
+        CHECK(glCheckFramebufferStatus(GL_DRAW_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE);
+        std::array<GLuint, 2> sentinels{};
+        glGenFramebuffers(2, sentinels.data());
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, sentinels[0]);
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, sentinels[1]);
+        glViewport(1, 2, 3, 4);
+        glEnable(GL_SCISSOR_TEST);
+        glScissor(0, 0, 1, 1);
+        glEnable(GL_RASTERIZER_DISCARD);
+        glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
+        CHECK(glGetError() == GL_NO_ERROR);
+        CHECK(hyprimate::gl::blit_close_crop(backing.framebuffer, destination.framebuffer, *plan));
+        CHECK(static_cast<GLuint>(integer(GL_READ_FRAMEBUFFER_BINDING)) == sentinels[0]);
+        CHECK(static_cast<GLuint>(integer(GL_DRAW_FRAMEBUFFER_BINDING)) == sentinels[1]);
+        std::array<GLint, 4> viewport{};
+        glGetIntegerv(GL_VIEWPORT, viewport.data());
+        CHECK((viewport == std::array<GLint, 4>{1, 2, 3, 4}));
+        CHECK(glIsEnabled(GL_SCISSOR_TEST) == GL_TRUE);
+        std::array<GLint, 4> scissor{};
+        glGetIntegerv(GL_SCISSOR_BOX, scissor.data());
+        CHECK((scissor == std::array<GLint, 4>{0, 0, 1, 1}));
+        CHECK(glIsEnabled(GL_RASTERIZER_DISCARD) == GL_TRUE);
+        std::array<GLboolean, 4> color_mask{};
+        glGetBooleanv(GL_COLOR_WRITEMASK, color_mask.data());
+        CHECK((color_mask == std::array<GLboolean, 4>{GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE}));
+        CHECK(glGetError() == GL_NO_ERROR);
+        const std::vector<Pixel> actual = read_target(destination);
+        CHECK(actual.size() == static_cast<std::size_t>(plan->width * plan->height));
+        for (GLint y = 0; y < plan->height; ++y) {
+            for (GLint x = 0; x < plan->width; ++x) {
+                const bool inside = x >= plan->destination_left && x < plan->destination_right &&
+                                    y >= plan->destination_top && y < plan->destination_bottom;
+                const Pixel expected =
+                    inside ? source_pixel(plan->source_left + (x - plan->destination_left),
+                                 plan->source_top + (y - plan->destination_top))
+                           : TRANSPARENT;
+                CHECK(actual[static_cast<std::size_t>(y * plan->width + x)] == expected);
+            }
+        }
+        glDeleteFramebuffers(2, sentinels.data());
+        glDisable(GL_RASTERIZER_DISCARD);
+        glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+        glDisable(GL_SCISSOR_TEST);
+    }
+
     void fail_closed_cases() {
         const auto plan = hyprimate::gl::plan_close_crop({1.2, 0.8, 3.0, 2.0}, BACKING);
         CHECK(plan.has_value());
@@ -336,6 +395,7 @@ int main() {
     blit_case({1.2, 0.8, 3.0, 2.0});
     blit_case({2, 1, 2, 2});
     blit_case({0, 0, 6, 5});
+    clear_first_case();
     fail_closed_cases();
     return g_failures == 0 ? 0 : 1;
 }

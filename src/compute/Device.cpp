@@ -4,6 +4,7 @@
 #include "DevicePrivate.hpp"
 #include "KernelSource.hpp"
 #include "gl/ShaderCompile.hpp"
+#include "gl/Storage.hpp"
 
 namespace hyprimate::compute {
     using namespace detail;
@@ -136,6 +137,12 @@ namespace hyprimate::compute {
         if (draw_fb) glDeleteFramebuffers(1, &draw_fb);
         if (read_fb) glDeleteFramebuffers(1, &read_fb);
         for (const auto &name : names) glDeleteTextures(1, &name);
+    }
+    void State::account_held(const Storage &storage) noexcept {
+        held_bytes.fetch_add(storage.bytes, std::memory_order_relaxed);
+    }
+    void State::release_held(const Storage &storage) noexcept {
+        held_bytes.fetch_sub(storage.bytes, std::memory_order_relaxed);
     }
     GLbitfield State::image_hazard(const Storage &storage) const {
         return storage.access > image ? IMAGE_BARRIER : 0;
@@ -278,6 +285,11 @@ namespace hyprimate::compute {
             for (auto *field : outputs) field->storage_->faulted = true;
             return fail(submitted.error());
         }
+        if (const GLenum error = glGetError(); error != GL_NO_ERROR) {
+            scope.faulted = true;
+            for (auto *field : outputs) field->storage_->faulted = true;
+            return fail("GLES error " + std::to_string(error) + " during dispatch");
+        }
         const auto serial = ++state->serial;
         for (std::size_t i = 0; i < inputs.size(); ++i)
             if (program.inputs[i].sampler >= 0) inputs[i]->storage_->access = serial;
@@ -397,7 +409,12 @@ namespace hyprimate::compute {
         return state_ ? state_->caps : empty;
     }
     Statistics Device::statistics() const noexcept {
-        return state_ ? state_->stats : Statistics{};
+        if (!state_) return {};
+        auto stats = state_->stats;
+        // Logical held bytes update atomically when Field ownership ends off-thread; physical pool
+        // accounting settles on owner-thread drain.
+        stats.live_bytes = state_->held_bytes.load(std::memory_order_relaxed);
+        return stats;
     }
     bool Device::owns_texture(unsigned name) const noexcept {
         return state_ && state_->names.contains(name);
@@ -526,6 +543,10 @@ namespace hyprimate::compute {
         if (scope.raster_outputs && state.rectangles_active())
             return std::unexpected(
                 "compute raster pass cannot borrow active EXT_window_rectangles state");
+        // Drain the bounded GL error baseline once per exclusive batch.
+        if (!gl::clear_preexisting_gl_errors())
+            return std::unexpected(
+                "driver GL error baseline could not be established before batch");
         state.drain_retirements();
         scope.program = integer(GL_CURRENT_PROGRAM);
         if (scope.uses_samplers) {

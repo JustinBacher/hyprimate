@@ -307,19 +307,16 @@ void main() {
                 outputs[i].texture,
                 0);
         glDrawBuffers(static_cast<GLsizei>(outputs.size()), backend.draw_buffers.data());
-        const GLenum status = glCheckFramebufferStatus(GL_DRAW_FRAMEBUFFER);
-        if (status == GL_FRAMEBUFFER_COMPLETE) {
-            glBindVertexArray(backend.vao);
-            if (backend.viewport_api.get_float_indexed) {
-                const std::array<GLfloat, 4> viewport{
-                    0, 0, static_cast<GLfloat>(layout.width), static_cast<GLfloat>(layout.height)};
-                backend.viewport_api.viewport_indexed(0, viewport.data());
-            } else {
-                glViewport(
-                    0, 0, static_cast<GLsizei>(layout.width), static_cast<GLsizei>(layout.height));
-            }
-            glDrawArrays(GL_TRIANGLES, 0, 3);
+        glBindVertexArray(backend.vao);
+        if (backend.viewport_api.get_float_indexed) {
+            const std::array<GLfloat, 4> viewport{
+                0, 0, static_cast<GLfloat>(layout.width), static_cast<GLfloat>(layout.height)};
+            backend.viewport_api.viewport_indexed(0, viewport.data());
+        } else {
+            glViewport(
+                0, 0, static_cast<GLsizei>(layout.width), static_cast<GLsizei>(layout.height));
         }
+        glDrawArrays(GL_TRIANGLES, 0, 3);
         // Do not let the private FBO retain names after a field is returned to the pool.
         for (std::size_t i = 0; i < outputs.size(); ++i)
             glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER,
@@ -327,9 +324,6 @@ void main() {
                 GL_TEXTURE_2D,
                 0,
                 0);
-        if (status != GL_FRAMEBUFFER_COMPLETE)
-            return std::unexpected("SLIBS raster output framebuffer incomplete (status " +
-                                   std::to_string(status) + ")");
         return {};
     }
 }  // namespace hyprimate::compute::detail

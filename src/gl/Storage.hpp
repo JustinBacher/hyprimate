@@ -5,6 +5,8 @@
 
 #include <GLES3/gl3.h>
 
+#include "PixelTransferState.hpp"
+
 namespace hyprimate::gl {
     // Establishes the error baseline for one scoped operation: discards errors
     // queued before the operation begins (by definition not errors of this
@@ -17,42 +19,18 @@ namespace hyprimate::gl {
         return remaining > 0;
     }
 
-    // Initialization uploads provide tightly packed CPU data, not offsets into the
-    // compositor's pixel-unpack buffer. Preserve its state even on a failed allocation.
+    // Initialization uploads provide tightly packed CPU data, not offsets into
+    // the compositor PBO, and the pre-existing pixel-unpack state is preserved.
     class ClientPixelUnpack {
       public:
-        ClientPixelUnpack() {
-            glGetIntegerv(GL_PIXEL_UNPACK_BUFFER_BINDING, &m_buffer);
-            glBindBuffer(GL_PIXEL_UNPACK_BUFFER, 0);
-            for (std::size_t i = 0; i < FIELDS.size(); ++i) {
-                glGetIntegerv(FIELDS[i], &m_saved[i]);
-                glPixelStorei(FIELDS[i], FIELDS[i] == GL_UNPACK_ALIGNMENT ? 1 : 0);
-            }
+        explicit ClientPixelUnpack(bool volume = false) : m_state(volume) {
         }
-        ~ClientPixelUnpack() {
-            for (std::size_t i = 0; i < FIELDS.size(); ++i) {
-                glPixelStorei(FIELDS[i], m_saved[i]);
-            }
-            // The saved buffer may be deleted while the scope is alive; never
-            // rebind a stale name, fall back to 0.
-            const auto SAVED = static_cast<GLuint>(m_buffer);
-            glBindBuffer(
-                GL_PIXEL_UNPACK_BUFFER, SAVED != 0 && glIsBuffer(SAVED) == GL_TRUE ? SAVED : 0);
-        }
+        ~ClientPixelUnpack() = default;
         ClientPixelUnpack(const ClientPixelUnpack &) = delete;
         ClientPixelUnpack &operator=(const ClientPixelUnpack &) = delete;
-        ClientPixelUnpack(ClientPixelUnpack &&) = delete;
-        ClientPixelUnpack &operator=(ClientPixelUnpack &&) = delete;
 
       private:
-        static constexpr std::array<GLenum, 6> FIELDS{GL_UNPACK_ALIGNMENT,
-            GL_UNPACK_ROW_LENGTH,
-            GL_UNPACK_IMAGE_HEIGHT,
-            GL_UNPACK_SKIP_PIXELS,
-            GL_UNPACK_SKIP_ROWS,
-            GL_UNPACK_SKIP_IMAGES};
-        std::array<GLint, FIELDS.size()> m_saved{};
-        GLint m_buffer = 0;
+        const ClientPixelUnpackState m_state;
     };
 
     // Hyprland's CPU texture constructor binds and unbinds on the current unit.

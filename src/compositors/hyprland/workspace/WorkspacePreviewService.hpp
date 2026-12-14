@@ -147,9 +147,7 @@ namespace hyprimate::workspace {
             // Only plugin-owned thumbnails receive mip levels; never modify a native
             // client texture.
             const Render::GL::CFramebufferBindingGuard BINDINGS{g_pHyprRenderer->glBackend()};
-            hyprimate::gl::detail::SHyprlandRawGlShadow shadow;
-            const hyprimate::gl::Texture2DBindingScope<hyprimate::gl::detail::SHyprlandRawGlShadow>
-                STATE{shadow, thumbnail->getTexture()->m_texID};
+            const hyprimate::gl::Texture2DBindingScope STATE{thumbnail->getTexture()->m_texID};
             const ProfileGpuScope GPU;
             glGenerateMipmap(GL_TEXTURE_2D);
             return allowed();

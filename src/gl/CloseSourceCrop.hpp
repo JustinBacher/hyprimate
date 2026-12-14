@@ -79,29 +79,6 @@ namespace hyprimate::gl {
         return plan;
     }
 
-    namespace detail {
-        struct CloseCropBindings {
-            GLint read = 0, draw = 0;
-            bool scissor = false;
-            CloseCropBindings() {
-                glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &read);
-                glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &draw);
-                scissor = glIsEnabled(GL_SCISSOR_TEST) != GL_FALSE;
-                glDisable(GL_SCISSOR_TEST);
-            }
-            ~CloseCropBindings() {
-                glBindFramebuffer(GL_READ_FRAMEBUFFER, static_cast<GLuint>(read));
-                glBindFramebuffer(GL_DRAW_FRAMEBUFFER, static_cast<GLuint>(draw));
-                if (scissor)
-                    glEnable(GL_SCISSOR_TEST);
-                else
-                    glDisable(GL_SCISSOR_TEST);
-            }
-            CloseCropBindings(const CloseCropBindings &) = delete;
-            CloseCropBindings &operator=(const CloseCropBindings &) = delete;
-        };
-    }  // namespace detail
-
     // The production clear+blit: clear the whole destination to transparent
     // when the crop reaches outside the backing snapshot, then blit exactly
     // the planned visible intersection from source_fbo into draw_fbo.
@@ -110,9 +87,10 @@ namespace hyprimate::gl {
     // by any copy and returns false. Errors queued before entry are drained
     // as the baseline (see clear_preexisting_gl_errors) so an unrelated
     // earlier error cannot reject a valid crop, while framebuffer
-    // completeness is still checked explicitly for both targets. Read/draw
-    // bindings, the read buffer selection on the source, and scissor state
-    // are restored on every path.
+    // completeness is still checked explicitly for both targets. The
+    // deletion-registered/sanitized binding restore covers read/draw
+    // bindings. Rasterizer-discard state, the source read buffer selection,
+    // and scissor state are restored on every path.
     [[nodiscard]] inline bool blit_close_crop(
         GLuint source_fbo, GLuint draw_fbo, const CloseCropPlan &plan) {
         if (!clear_preexisting_gl_errors()) return false;
@@ -126,16 +104,16 @@ namespace hyprimate::gl {
             plan.destination_bottom - plan.destination_top != source_height) {
             return false;
         }
-        const detail::CloseCropBindings bindings;
-        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, draw_fbo);
+        detail::SNoShadow shadow;
+        FramebufferScissorScope<detail::SNoShadow> framebuffer_scope{shadow, source_fbo, draw_fbo};
         if (glCheckFramebufferStatus(GL_DRAW_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) return false;
-        glBindFramebuffer(GL_READ_FRAMEBUFFER, source_fbo);
         if (glCheckFramebufferStatus(GL_READ_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) return false;
         GLint read_buffer = 0;
         glGetIntegerv(GL_READ_BUFFER, &read_buffer);
         bool success = true;
         if (plan.clear_first) {
             {
+                const RasterizerDiscardDisabledScope rasterizer_discard_scope;
                 const ColorMaskScope mask_scope;
                 if (!mask_scope) return false;
                 constexpr GLfloat transparent[4]{};

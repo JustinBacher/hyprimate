@@ -46,6 +46,7 @@ namespace hyprimate::compute::detail {
     [[nodiscard]] Result<GLuint> prepare_raster(const KernelDesc &);
     void begin_raster(RasterBackend &, unsigned outputs);
     void end_raster(RasterBackend &) noexcept;
+    // Submission does no per-dispatch completeness query; Device performs shared GL error capture.
     [[nodiscard]] Result<void> submit_raster(
         RasterBackend &, Layout, std::span<const OutputBinding>);
 

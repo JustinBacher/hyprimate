@@ -139,6 +139,11 @@ namespace hyprimate::compute {
         [[nodiscard]] Statistics statistics() const noexcept;
         [[nodiscard]] Result<Kernel> prepare(const KernelDesc &);
         [[nodiscard]] Result<Field> allocate(FieldDesc);
+        // A live Batch exclusively borrows GL state (program, texture/sampler/image
+        // bindings, framebuffers, VAO and raster state); callers must not issue GL
+        // calls or mutate GL state until the Batch is destroyed or reset. Pre-begin
+        // GL errors are drained once as the batch baseline, and per-dispatch driver
+        // errors still fail closed.
         [[nodiscard]] Result<Batch> begin(KernelSet);
         [[nodiscard]] Result<void> upload(Field &, std::span<const std::byte>);
         // Explicit blocking diagnostic/offline transfer.

@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "../gl/GlExtensionTable.hpp"
+#include "../gl/Storage.hpp"
 #include "GlesRuntime.hpp"
 
 namespace hyprimate::shader::gles_detail {
@@ -59,26 +60,28 @@ namespace hyprimate::shader::gles_detail {
             indexed_core = major > 3 || (major == 3 && minor >= 2);
             primitives_generated_query = indexed_core;
             sample_mask = major > 3 || (major == 3 && minor >= 1);
-            const auto count = integer(GL_NUM_EXTENSIONS);
-            for (GLint i = 0; i < count; ++i) {
-                const auto *name = glGetStringi(GL_EXTENSIONS, static_cast<GLuint>(i));
-                if (!name) {
-                    continue;
+            const auto *extensions = glGetString(GL_EXTENSIONS);
+            if (extensions) {
+                std::string_view remaining(reinterpret_cast<const char *>(extensions));
+                while (!remaining.empty()) {
+                    const auto end = remaining.find(' ');
+                    const auto ext = remaining.substr(0, end);
+                    float_linear |= ext == "GL_OES_texture_float_linear";
+                    float_blend |= ext == "GL_EXT_float_blend";
+                    indexed_ext |= ext == "GL_EXT_draw_buffers_indexed";
+                    indexed_oes |= ext == "GL_OES_draw_buffers_indexed";
+                    viewport_oes |= ext == "GL_OES_viewport_array";
+                    viewport_nv |= ext == "GL_NV_viewport_array";
+                    window_rectangles |= ext == "GL_EXT_window_rectangles";
+                    clip_control |= ext == "GL_EXT_clip_control";
+                    depth_clamp |= ext == "GL_EXT_depth_clamp" || ext == "GL_NV_depth_clamp";
+                    clip_distances |=
+                        ext == "GL_EXT_clip_cull_distance" || ext == "GL_APPLE_clip_distance";
+                    primitives_generated_query |=
+                        ext == "GL_EXT_geometry_shader" || ext == "GL_OES_geometry_shader";
+                    if (end == std::string_view::npos) break;
+                    remaining.remove_prefix(end + 1);
                 }
-                const std::string_view ext(reinterpret_cast<const char *>(name));
-                float_linear |= ext == "GL_OES_texture_float_linear";
-                float_blend |= ext == "GL_EXT_float_blend";
-                indexed_ext |= ext == "GL_EXT_draw_buffers_indexed";
-                indexed_oes |= ext == "GL_OES_draw_buffers_indexed";
-                viewport_oes |= ext == "GL_OES_viewport_array";
-                viewport_nv |= ext == "GL_NV_viewport_array";
-                window_rectangles |= ext == "GL_EXT_window_rectangles";
-                clip_control |= ext == "GL_EXT_clip_control";
-                depth_clamp |= ext == "GL_EXT_depth_clamp" || ext == "GL_NV_depth_clamp";
-                clip_distances |=
-                    ext == "GL_EXT_clip_cull_distance" || ext == "GL_APPLE_clip_distance";
-                primitives_generated_query |=
-                    ext == "GL_EXT_geometry_shader" || ext == "GL_OES_geometry_shader";
             }
         }
 
@@ -295,32 +298,16 @@ namespace hyprimate::shader::gles_detail {
     };
     constexpr IndexedColor::ColorMask FULL_MASK{GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE};
     struct UploadState {
-        static constexpr std::array<GLenum, 6> STORE{GL_UNPACK_ALIGNMENT,
-            GL_UNPACK_ROW_LENGTH,
-            GL_UNPACK_IMAGE_HEIGHT,
-            GL_UNPACK_SKIP_PIXELS,
-            GL_UNPACK_SKIP_ROWS,
-            GL_UNPACK_SKIP_IMAGES};
+        const gl::ClientPixelUnpack unpack;
         GLint texture = integer(GL_TEXTURE_BINDING_2D);
         GLint texture3d = 0;
         bool uses_volume;
-        GLint pbo = integer(GL_PIXEL_UNPACK_BUFFER_BINDING);
-        std::array<GLint, STORE.size()> unpack{};
 
-        explicit UploadState(bool volume = false) : uses_volume(volume) {
+        explicit UploadState(bool volume = false) : unpack(volume), uses_volume(volume) {
             if (uses_volume) texture3d = integer(GL_TEXTURE_BINDING_3D);
-            glBindBuffer(GL_PIXEL_UNPACK_BUFFER, 0);
-            for (std::size_t i = 0; i < STORE.size(); ++i) {
-                unpack[i] = integer(STORE[i]);
-                glPixelStorei(STORE[i], i == 0 ? 1 : 0);
-            }
         }
 
         ~UploadState() {
-            for (std::size_t i = 0; i < STORE.size(); ++i) {
-                glPixelStorei(STORE[i], unpack[i]);
-            }
-            glBindBuffer(GL_PIXEL_UNPACK_BUFFER, pbo);
             glBindTexture(GL_TEXTURE_2D, texture);
             if (uses_volume) glBindTexture(GL_TEXTURE_3D, texture3d);
         }

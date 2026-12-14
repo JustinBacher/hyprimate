@@ -1,6 +1,7 @@
 #pragma once
 
 #include <array>
+#include <type_traits>
 #include <utility>
 
 #include <GLES3/gl3.h>
@@ -33,6 +34,23 @@ namespace hyprimate::gl {
             return state;
         }
 
+        // Framebuffer+scissor operations with the no-op shadow need only the
+        // fields they touch; host-shadowed scopes publish the full snapshot.
+        template <class Shadow>
+        [[nodiscard]] SRawGlShadowState snapshot_state_for(bool framebuffer_scissor_only) {
+            if constexpr (std::is_same_v<Shadow, SNoShadow>) {
+                if (!framebuffer_scissor_only) return snapshot_shadow_state();
+                SRawGlShadowState state;
+                glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &state.draw_framebuffer);
+                glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &state.read_framebuffer);
+                state.scissor = glIsEnabled(GL_SCISSOR_TEST) != GL_FALSE;
+                return state;
+            } else {
+                (void)framebuffer_scissor_only;
+                return snapshot_shadow_state();
+            }
+        }
+
         inline GLuint live_object(GLint name, GLboolean (*is_object)(GLuint)) {
             return name != 0 && is_object(static_cast<GLuint>(name)) != GL_FALSE
                        ? static_cast<GLuint>(name)
@@ -60,9 +78,10 @@ namespace hyprimate::gl {
         template <class Shadow>
         class CShadowSnapshotScope {
           protected:
-            explicit CShadowSnapshotScope(Shadow &shadow)
+            enum class ESnapshot { Full, FramebufferScissor };
+            explicit CShadowSnapshotScope(Shadow &shadow, ESnapshot snapshot = ESnapshot::Full)
                 : m_shadow(shadow),
-                  m_prior(snapshot_shadow_state()),
+                  m_prior(snapshot_state_for<Shadow>(snapshot == ESnapshot::FramebufferScissor)),
                   m_framebuffer_registration(this, &CShadowSnapshotScope::invalidate_saved) {
             }
             ~CShadowSnapshotScope() {
@@ -150,43 +169,53 @@ namespace hyprimate::gl {
         }
     };
 
-    // Disables the scissor test (blits and buffer clears must not clip),
-    // restoring the prior enable on exit, host-synced in both directions.
+    // One snapshot and registration for operations touching both framebuffer
+    // bindings and scissor; unlike nested scopes, this avoids duplicate snapshots.
+    // The base destructor then syncs the sanitized prior state, matching nested
+    // scopes where the inner scissor scope restores before the outer framebuffer
+    // scope.
     template <class Shadow>
-    class ScissorDisabledScope : public detail::CShadowSnapshotScope<Shadow> {
+    class FramebufferScissorScope : public detail::CShadowSnapshotScope<Shadow> {
       public:
-        explicit ScissorDisabledScope(Shadow &shadow)
-            : detail::CShadowSnapshotScope<Shadow>(shadow) {
-            detail::set_enabled(GL_SCISSOR_TEST, false);
+        FramebufferScissorScope(Shadow &shadow, GLuint read_framebuffer, GLuint draw_framebuffer)
+            : detail::CShadowSnapshotScope<Shadow>(
+                  shadow, detail::CShadowSnapshotScope<Shadow>::ESnapshot::FramebufferScissor) {
             auto installed = this->m_prior;
+            installed.read_framebuffer = static_cast<GLint>(read_framebuffer);
+            glBindFramebuffer(GL_READ_FRAMEBUFFER, read_framebuffer);
+            installed.draw_framebuffer = static_cast<GLint>(draw_framebuffer);
+            glBindFramebuffer(GL_DRAW_FRAMEBUFFER, draw_framebuffer);
+            detail::set_enabled(GL_SCISSOR_TEST, false);
             installed.scissor = false;
             this->publish(installed);
         }
-        ~ScissorDisabledScope() {
+        ~FramebufferScissorScope() {
+            this->sanitize_prior();
+            glBindFramebuffer(
+                GL_READ_FRAMEBUFFER, static_cast<GLuint>(this->m_prior.read_framebuffer));
+            glBindFramebuffer(
+                GL_DRAW_FRAMEBUFFER, static_cast<GLuint>(this->m_prior.draw_framebuffer));
             detail::set_enabled(GL_SCISSOR_TEST, this->m_prior.scissor);
         }
-        ScissorDisabledScope(const ScissorDisabledScope &) = delete;
-        ScissorDisabledScope &operator=(const ScissorDisabledScope &) = delete;
-        ScissorDisabledScope(ScissorDisabledScope &&) = delete;
-        ScissorDisabledScope &operator=(ScissorDisabledScope &&) = delete;
+        FramebufferScissorScope(const FramebufferScissorScope &) = delete;
+        FramebufferScissorScope &operator=(const FramebufferScissorScope &) = delete;
+        FramebufferScissorScope(FramebufferScissorScope &&) = delete;
+        FramebufferScissorScope &operator=(FramebufferScissorScope &&) = delete;
     };
 
     // Binds one 2D texture on the currently active unit (e.g. for
     // glGenerateMipmap) without switching units. The prior binding is restored
-    // on the entry unit on exit, dropped to 0 if its object is gone. Texture
-    // bindings are not host-shadowed, so the entry/exit sync only re-asserts
-    // the unchanged shadow snapshot, mirroring CRawGlState.
-    template <class Shadow>
-    class Texture2DBindingScope : public detail::CShadowSnapshotScope<Shadow> {
+    // on the current active unit on exit, dropped to 0 if its object is gone.
+    // This is texture-only: it neither retains nor syncs the host shadow,
+    // assumes the active unit is unchanged during the scope, and relies on the
+    // wrapper caller's framebuffer guard to handle the host shadow.
+    class Texture2DBindingScope {
       public:
-        Texture2DBindingScope(Shadow &shadow, GLuint texture)
-            : detail::CShadowSnapshotScope<Shadow>(shadow) {
+        explicit Texture2DBindingScope(GLuint texture) {
             glGetIntegerv(GL_TEXTURE_BINDING_2D, &m_texture_2d);
             glBindTexture(GL_TEXTURE_2D, texture);
-            this->publish(this->m_prior);
         }
         ~Texture2DBindingScope() {
-            glActiveTexture(static_cast<GLenum>(this->m_prior.active_texture));
             glBindTexture(GL_TEXTURE_2D, detail::live_object(m_texture_2d, glIsTexture));
         }
         Texture2DBindingScope(const Texture2DBindingScope &) = delete;
@@ -224,12 +253,34 @@ namespace hyprimate::gl {
         GLint m_buffer = 0;
     };
 
-    // Enables all color writes (buffer clears must not be masked), restoring
-    // the prior writemask on exit. Raw-only like CRawGlState's color-mask
+    // Disables rasterizer discard (buffer clears honor it; the broad bracket
+    // disabled it), restoring the prior enable on exit. Raw-only.
+    class RasterizerDiscardDisabledScope {
+      public:
+        RasterizerDiscardDisabledScope()
+            : m_enabled(glIsEnabled(GL_RASTERIZER_DISCARD) != GL_FALSE) {
+            detail::set_enabled(GL_RASTERIZER_DISCARD, false);
+        }
+        ~RasterizerDiscardDisabledScope() {
+            detail::set_enabled(GL_RASTERIZER_DISCARD, m_enabled);
+        }
+        RasterizerDiscardDisabledScope(const RasterizerDiscardDisabledScope &) = delete;
+        RasterizerDiscardDisabledScope &operator=(const RasterizerDiscardDisabledScope &) = delete;
+        RasterizerDiscardDisabledScope(RasterizerDiscardDisabledScope &&) = delete;
+        RasterizerDiscardDisabledScope &operator=(RasterizerDiscardDisabledScope &&) = delete;
+
+      private:
+        bool m_enabled = false;
+    };
+
+    // Sets exactly the requested color writes on slot 0 (buffer clears must honor the mask),
+    // restoring the prior slot-0 writemask on exit.
+    // Raw-only like CRawGlState's color-mask
     // restore; indexed masks beyond draw buffer 0 are not touched.
     class ColorMaskScope {
       public:
-        ColorMaskScope() {
+        explicit ColorMaskScope(std::array<GLboolean, 4> mask = std::array<GLboolean, 4>{
+                                    GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE}) {
             const auto &caps = current_raw_gl_capabilities();
             if (caps.indexed.any()) {
                 m_indexed = caps.entry_points.mask_slot;
@@ -240,7 +291,7 @@ namespace hyprimate::gl {
             } else {
                 glGetBooleanv(GL_COLOR_WRITEMASK, m_mask.data());
             }
-            set(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+            set(mask[0], mask[1], mask[2], mask[3]);
             m_active = true;
         }
         ~ColorMaskScope() {

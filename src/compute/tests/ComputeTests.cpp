@@ -1449,13 +1449,15 @@ namespace {
         auto sampled = device.sample(retired);
         REQUIRE_RESULT(sampled, "sample off-owner retirement fixture");
         const auto name = static_cast<GLuint>(sampled->texture);
+        const auto retired_bytes = retired.layout().storage_bytes;
         const auto before = device.statistics();
         std::thread worker([field = std::move(retired)]() mutable { field = Field{}; });
         worker.join();
         const auto queued = device.statistics();
-        REQUIRE(queued.live_bytes == before.live_bytes && queued.idle_bytes == before.idle_bytes,
-            "off-owner field destruction changed GL pool accounting before owner-thread "
-            "retirement");
+        REQUIRE(queued.live_bytes + retired_bytes == before.live_bytes &&
+                    queued.idle_bytes == before.idle_bytes,
+            "off-owner field destruction did not release logical live bytes while preserving "
+            "idle accounting");
         REQUIRE(
             glIsTexture(name) == GL_TRUE, "off-owner field destruction deleted a live GL texture");
         Field drain_trigger;
@@ -2034,6 +2036,62 @@ namespace {
         return true;
     }
 
+    bool raster_hot_path_test(GlResolver resolver, const Capabilities &available) {
+        if (!available.slibs.available || !available.formats[2]) {
+            std::printf("UNVERIFIED SLIBS hot-path dispatch: slibs=%s R32UI=%s\n",
+                available.slibs.available ? "available" : available.slibs.reason.c_str(),
+                available.formats[2] ? "available" : "unavailable");
+            return true;
+        }
+        Device device;
+        REQUIRE_RESULT(
+            device.initialize(resolver, Backend::Slibs), "initialize strict-SLIBS hot-path device");
+        const Type type{Element::Uint, 1};
+        const Domain domain{11, 2, 1};
+        Field input, output;
+        REQUIRE(allocate<std::uint32_t>(device, {type, domain}, input),
+            "allocate SLIBS hot-path input");
+        REQUIRE(allocate<std::uint32_t>(device, {type, domain}, output),
+            "allocate SLIBS hot-path output");
+        auto prepared = device.prepare(copy_kernel(type, "slibs_hot_path_copy"));
+        REQUIRE_RESULT(prepared, "prepare SLIBS hot-path copy kernel");
+        REQUIRE(prepared->backend() == Backend::Slibs,
+            "strict-SLIBS hot-path kernel did not use SLIBS");
+        const std::array<const Field *, 1> inputs{&input};
+        const std::array<Field *, 1> outputs{&output};
+        const std::array<ParameterValue, 0> parameters{};
+        const std::array<std::reference_wrapper<const Kernel>, 1> kernels{std::cref(*prepared)};
+        const auto before = device.statistics();
+        for (unsigned iteration = 0; iteration < 8; ++iteration) {
+            std::vector<std::uint32_t> expected(domain.x * domain.y);
+            for (std::size_t i = 0; i < expected.size(); ++i)
+                expected[i] = 1000U * iteration + static_cast<std::uint32_t>(i) + 17U;
+            REQUIRE(upload(device, input, expected), "upload SLIBS hot-path values");
+            // Queued before begin because GL calls are not allowed in the exclusive batch scope.
+            if (iteration == 4) {
+                GLint ignored = 0;
+                glGetIntegerv(0xFFFF, &ignored);
+                REQUIRE(
+                    glGetError() == GL_INVALID_ENUM, "bogus pname did not queue GL_INVALID_ENUM");
+                glGetIntegerv(0xFFFF, &ignored);
+            }
+            auto batch = device.begin(kernels);
+            REQUIRE_RESULT(batch, "begin SLIBS hot-path batch");
+            REQUIRE_RESULT(batch->dispatch(*prepared, inputs, outputs, parameters),
+                "SLIBS hot-path dispatch failed");
+            batch = Batch{};
+            std::vector<std::uint32_t> actual(expected.size());
+            REQUIRE(readback(device, output, actual), "read SLIBS hot-path output");
+            REQUIRE(actual == expected, "SLIBS hot-path output differs");
+            REQUIRE(glGetError() == GL_NO_ERROR, "SLIBS hot-path dispatch left a GL error");
+        }
+        const auto after = device.statistics();
+        REQUIRE(after.slibs_dispatches == before.slibs_dispatches + 8 &&
+                    after.native_dispatches == before.native_dispatches,
+            "SLIBS hot-path dispatch counters differ from eight SLIBS submissions");
+        return true;
+    }
+
     bool run_backend_suite(Device &device,
         const Capabilities &caps,
         Backend preference,
@@ -2045,6 +2103,7 @@ namespace {
                 "mixed Native→SLIBS→Native ordering test failed");
             REQUIRE(
                 texture_storage_fault_test(resolver), "texture-storage fault recovery test failed");
+            REQUIRE(raster_hot_path_test(resolver, caps), "SLIBS hot-path dispatch test failed");
         }
         REQUIRE(arithmetic_cases(device, caps, preference), "arithmetic test suite failed");
         REQUIRE(indexed_read_case(device, caps, preference), "indexed read test failed");

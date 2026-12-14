@@ -182,12 +182,8 @@ namespace {
             hyprimate::gl::detail::SHyprlandRawGlShadow shadow;
             bool blit_ok = false;
             {
-                const hyprimate::gl::FramebufferBindingScope<
-                    hyprimate::gl::detail::SHyprlandRawGlShadow>
-                    fb_scope{shadow, SOURCE_ID, DESTINATION_ID};
-                const hyprimate::gl::ScissorDisabledScope<
-                    hyprimate::gl::detail::SHyprlandRawGlShadow>
-                    scissor_scope{shadow};
+                const hyprimate::gl::FramebufferScissorScope fb_scope{
+                    shadow, SOURCE_ID, DESTINATION_ID};
                 const hyprimate::gl::ReadBufferScope read_scope;
                 glBlitFramebuffer(static_cast<GLint>(LEFT),
                     static_cast<GLint>(CLIP_TOP),

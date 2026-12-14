@@ -61,6 +61,7 @@ namespace hyprimate::compute::detail {
         bool primitives_query{}, window_rectangles{}, reverse_pack_rows{}, alive = true;
         std::atomic_bool stranded_batch{};
         std::atomic<Storage *> deferred{};
+        std::atomic<std::size_t> held_bytes{};
         std::list<std::unique_ptr<Storage>> idle;
         std::unordered_set<GLuint> names;
         std::vector<std::shared_ptr<const Program>> kernels;
@@ -79,6 +80,8 @@ namespace hyprimate::compute::detail {
         void end_batch() noexcept;
         void release_gl() noexcept;
         void recycle(std::unique_ptr<Storage>) noexcept;
+        void account_held(const Storage &) noexcept;
+        void release_held(const Storage &) noexcept;
         void defer_retirement(std::unique_ptr<Storage>) noexcept;
         void drain_retirements() noexcept;
         [[nodiscard]] GLbitfield image_hazard(const Storage &) const;

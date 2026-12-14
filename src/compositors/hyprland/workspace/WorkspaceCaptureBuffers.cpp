@@ -3,6 +3,7 @@
 #include "compositors/hyprland/workspace/WorkspaceAnimationImpl.hpp"
 #include "compositors/hyprland/workspace/WorkspaceCaptureBank.hpp"
 #include "compositors/hyprland/workspace/WorkspaceCaptureViews.hpp"
+#include "gl/GlScopes.hpp"
 
 using workspace_animation_detail::capture_format;
 using workspace_animation_detail::copy_opaque;
@@ -176,19 +177,20 @@ namespace workspace_animation_detail {
         }
         const auto SOURCE_ID = src->getFBID();
         const auto TARGET_ID = dst->getFBID();
-        const Render::GL::CFramebufferBindingGuard BINDINGS{g_pHyprRenderer->glBackend()};
-        const hyprimate::gl::CRawGlBracket<0> STATE{{.framebuffer = TARGET_ID}};
-        glBindFramebuffer(GL_READ_FRAMEBUFFER, SOURCE_ID);
-        if (glCheckFramebufferStatus(GL_READ_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE ||
-            glCheckFramebufferStatus(GL_DRAW_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) {
-            return false;
-        }
         const auto LEFT = crop ? static_cast<GLint>(crop->x) : 0;
         const auto BOTTOM = crop ? static_cast<GLint>(crop->y) : 0;
         const auto WIDTH = static_cast<GLint>(target->m_size.x);
         const auto HEIGHT = static_cast<GLint>(target->m_size.y);
         const auto SOURCE_WIDTH = crop ? WIDTH : static_cast<GLint>(source->m_size.x);
         const auto SOURCE_HEIGHT = crop ? HEIGHT : static_cast<GLint>(source->m_size.y);
+        hyprimate::gl::detail::SHyprlandRawGlShadow shadow;
+        const hyprimate::gl::FramebufferScissorScope FRAMEBUFFER_SCISSOR{
+            shadow, SOURCE_ID, TARGET_ID};
+        const hyprimate::gl::RasterizerDiscardDisabledScope RASTERIZER_DISCARD{};
+        if (glCheckFramebufferStatus(GL_READ_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE ||
+            glCheckFramebufferStatus(GL_DRAW_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) {
+            return false;
+        }
         const hyprimate::workspace::ProfileGpuScope GPU;
         glBlitFramebuffer(LEFT,
             BOTTOM,
@@ -205,11 +207,19 @@ namespace workspace_animation_detail {
         }
         if (coverage != Coverage::Preserve) {
             if (coverage == Coverage::ResetSource) {
+                // FramebufferScissorScope exit restores the original bindings
+                // and syncs the sanitized prior shadow to the host, so this
+                // intermediate raw switch never leaks.
                 glBindFramebuffer(GL_DRAW_FRAMEBUFFER, SOURCE_ID);
             }
             const std::array<GLfloat, 4> CLEAR{
                 0.F, 0.F, 0.F, coverage == Coverage::OpaqueTarget ? 1.F : 0.F};
-            glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_TRUE);
+            // Indexed slot 0 only; the prior mask is restored on scope exit.
+            const hyprimate::gl::ColorMaskScope COLOR_MASK{
+                std::array<GLboolean, 4>{GL_FALSE, GL_FALSE, GL_FALSE, GL_TRUE}};
+            if (!COLOR_MASK) {
+                return false;
+            }
             glClearBufferfv(GL_COLOR, 0, CLEAR.data());
         }
         return !CHECK_COPY || glGetError() == GL_NO_ERROR;

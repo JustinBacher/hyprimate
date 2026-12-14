@@ -298,6 +298,7 @@ namespace hyprimate::compute {
             return std::unexpected(std::move(cleared.error()));
         }
         stats.live_bytes += storage->bytes;
+        account_held(*storage);
         return storage;
     }
     void State::recycle(std::unique_ptr<Storage> storage) noexcept {
@@ -451,6 +452,7 @@ namespace hyprimate::compute {
     void Field::reset() noexcept {
         if (!storage_) return;
         if (const auto state = state_.lock()) {
+            state->release_held(*storage_);
             if (state->current() && !state->scope.active)
                 state->recycle(std::move(storage_));
             else
@@ -461,7 +463,10 @@ namespace hyprimate::compute {
     }
     void Field::abandon() noexcept {
         if (!storage_) return;
-        if (const auto state = state_.lock()) state->defer_retirement(std::move(storage_));
+        if (const auto state = state_.lock()) {
+            state->release_held(*storage_);
+            state->defer_retirement(std::move(storage_));
+        }
         storage_.reset();
         state_.reset();
     }
