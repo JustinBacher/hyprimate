@@ -2263,13 +2263,14 @@ std::optional<hyprimate::workspace::TurnTicket> CWorkspaceAnimation::Impl::queue
             if (m_capture_profile == hyprimate::shader::WorkspaceCaptureProfile::SceneStack) {
                 const auto stamp =
                     [&](TurnKind kind, const auto &current, const auto &blend, auto &view_stamp) {
+                        // Resolving the mix may retire the previous capture.
+                        view_stamp.mix = blend.stale && !blend.published
+                                             ? 0.F
+                                             : static_cast<float>(active_turn->blend_mix(kind));
                         view_stamp.current = view_generation(current);
                         view_stamp.previous = blend.stale
                                                   ? view_generation(*blend.stale)
                                                   : hyprimate::workspace::WorkspaceViewGeneration{};
-                        view_stamp.mix = blend.stale && !blend.published
-                                             ? 0.F
-                                             : static_cast<float>(active_turn->blend_mix(kind));
                     };
                 stamp(TurnKind::SourceIsolated,
                     entry->source_frame,
