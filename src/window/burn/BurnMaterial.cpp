@@ -10,13 +10,6 @@
 #include "window/burn/BurnParticleGeometry.hpp"
 
 namespace {
-    using hyprimate::Vec3;
-    Vec3 rotate(Vec3 point, Vec3 sine, Vec3 cosine) {
-        const Vec3 X{
-            point.x, point.y * cosine.x - point.z * sine.x, point.y * sine.x + point.z * cosine.x};
-        const Vec3 Y{X.x * cosine.y + X.z * sine.y, X.y, -X.x * sine.y + X.z * cosine.y};
-        return {Y.x * cosine.z - Y.y * sine.z, Y.x * sine.z + Y.y * cosine.z, Y.z};
-    }
     bool finite(hyprimate::Vec2 p) {
         return std::isfinite(p.x) && std::isfinite(p.y);
     }
@@ -218,54 +211,12 @@ void CBurnMaterial::release() {
 std::size_t CBurnMaterial::debris(
     const hyprimate::BurnSimulation &simulation, const SBurnTarget &target) {
     const auto &capture = simulation.front().capture;
-    const double SX = target.source.w / capture.w, SY = target.source.h / capture.h;
-    const double SZ = std::sqrt(SX * SY);
-    std::size_t count = 0;
-    for (const auto &flake : simulation.fragments()) {
-        const double BEND =
-            std::min(flake.size.x, flake.size.y) *
-            (.18 + simulation.params().curl * (.6 + .8 * flake.age / flake.lifetime));
-        const Vec3 SINE{
-            std::sin(flake.rotation.x), std::sin(flake.rotation.y), std::sin(flake.rotation.z)};
-        const Vec3 COSINE{
-            std::cos(flake.rotation.x), std::cos(flake.rotation.y), std::cos(flake.rotation.z)};
-        for (unsigned row = 0; row < 2; ++row) {
-            for (unsigned column = 0; column < 2; ++column) {
-                for (const auto &corner : CORNERS) {
-                    const double LOCAL_U = (column + corner[0]) * .5;
-                    const double LOCAL_V = (row + corner[1]) * .5;
-                    const double LOCAL_X = LOCAL_U - .5;
-                    const double LOCAL_Y = LOCAL_V - .5;
-                    const Vec3 POINT = rotate({LOCAL_X * flake.size.x,
-                                                  LOCAL_Y * flake.size.y,
-                                                  (LOCAL_X * LOCAL_X + LOCAL_Y * LOCAL_Y) * BEND},
-                        SINE,
-                        COSINE);
-                    const Vec3 NORMAL = rotate(
-                        {-2 * LOCAL_X * BEND / flake.size.x, -2 * LOCAL_Y * BEND / flake.size.y, 1},
-                        SINE,
-                        COSINE);
-                    m_debris[count++] = {
-                        static_cast<float>(target.source.x - target.origin.x +
-                                           (flake.position.x - capture.x + POINT.x) * SX),
-                        static_cast<float>(target.source.y - target.origin.y +
-                                           (flake.position.y - capture.y + POINT.y) * SY),
-                        static_cast<float>((POINT.z + flake.depth) * SZ),
-                        static_cast<float>(flake.uv.x + LOCAL_U * flake.uv.w),
-                        static_cast<float>(flake.uv.y + LOCAL_V * flake.uv.h),
-                        static_cast<float>(LOCAL_U),
-                        static_cast<float>(LOCAL_V),
-                        static_cast<float>(NORMAL.x),
-                        static_cast<float>(NORMAL.y),
-                        static_cast<float>(NORMAL.z),
-                        1,
-                        static_cast<float>(flake.heat),
-                        static_cast<float>(flake.opacity),
-                        static_cast<float>(std::clamp(flake.age / flake.lifetime, 0.0, 1.0))};
-                }
-            }
-        }
-    }
+    std::size_t count = hyprimate::burn_fragment_vertices<Vertex>(std::span{m_debris},
+        simulation.fragments(),
+        capture,
+        target.source,
+        target.origin,
+        simulation.params().curl);
     count += hyprimate::burn_particle_vertices<Vertex>(std::span{m_debris}.subspan(count),
         simulation.particles(),
         capture,

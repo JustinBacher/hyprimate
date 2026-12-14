@@ -22,8 +22,6 @@ constexpr std::size_t SHEET_INDICES = GRID * GRID * 6;
 constexpr std::size_t MAX_DEBRIS = BurnSimulation::MAX_FRAGMENTS * 24 + BurnSimulation::MAX_PARTICLES * 6;
 constexpr std::size_t MAX_VERTICES = MAX_DEBRIS;
 static_assert(MAX_DEBRIS == 9216 && sizeof(Vertex) * MAX_VERTICES == 516096);
-constexpr std::array<std::array<float, 2>, 6> corners{{
-    {0,0}, {1,0}, {1,1}, {0,0}, {1,1}, {0,1}}};
 BurnSimulation simulation;
 BurnParams params;
 std::array<Vertex, MAX_VERTICES> vertices;
@@ -72,11 +70,6 @@ int set_vec4(std::uint32_t slot, const std::array<float, 4> &value) {
         std::bit_cast<std::uint32_t>(value[0]), std::bit_cast<std::uint32_t>(value[1]),
         std::bit_cast<std::uint32_t>(value[2]), std::bit_cast<std::uint32_t>(value[3])}};
     return hyprimate_set_parameter(slot, &wire);
-}
-Vec3 rotate(Vec3 point, Vec3 sine, Vec3 cosine) {
-    const Vec3 x{point.x, point.y * cosine.x - point.z * sine.x, point.y * sine.x + point.z * cosine.x};
-    const Vec3 y{x.x * cosine.y + x.z * sine.y, x.y, -x.x * sine.y + x.z * cosine.y};
-    return {y.x * cosine.z - y.y * sine.z, y.x * sine.z + y.y * cosine.z, y.z};
 }
 bool read_params(double duration) {
     std::uint32_t consume, direction;
@@ -262,7 +255,6 @@ extern "C" HYPRIMATE_ENTRY("project") std::int32_t project() {
             set_int(PASS_PROJECT_PARTICLE_COUNT, 0) || set_float(PASS_PROJECT_SEED_PHASE, burn_phase(movement_seed)) || set_float(PASS_PROJECT_THRESHOLD, 1) ||
             hyprimate_window_pose_result(&pose);
     }
-    std::size_t count = 0;
     std::size_t flat_count = 0, grid_count = 0;
     if (simulation.front().progress > 0) {
         const bool grid = simulation.front().closing && !params.consume && params.curl > 0 &&
@@ -270,31 +262,9 @@ extern "C" HYPRIMATE_ENTRY("project") std::int32_t project() {
         if (grid) grid_count = SHEET_INDICES;
         else flat_count = 6;
     }
-    for (const auto &flake : simulation.fragments()) {
-        const double bend = std::min(flake.size.x, flake.size.y) *
-            (.18 + simulation.params().curl * (.6 + .8 * flake.age / flake.lifetime));
-        const Vec3 sine{std::sin(flake.rotation.x), std::sin(flake.rotation.y), std::sin(flake.rotation.z)};
-        const Vec3 cosine{std::cos(flake.rotation.x), std::cos(flake.rotation.y), std::cos(flake.rotation.z)};
-        for (unsigned row = 0; row < 2; ++row)
-            for (unsigned column = 0; column < 2; ++column)
-                for (const auto &c : corners) {
-                    const double u = (column + c[0]) * .5, v = (row + c[1]) * .5;
-                    const double x = u - .5, y = v - .5;
-                    const Vec3 point = rotate({x * flake.size.x, y * flake.size.y,
-                        (x * x + y * y) * bend}, sine, cosine);
-                    const Vec3 normal = rotate({-2 * x * bend / flake.size.x,
-                        -2 * y * bend / flake.size.y, 1}, sine, cosine);
-                    vertices[count++] = {static_cast<float>(flake.position.x - pose_origin.x + point.x),
-                        static_cast<float>(flake.position.y - pose_origin.y + point.y),
-                        static_cast<float>(point.z + flake.depth),
-                        static_cast<float>(flake.uv.x + u * flake.uv.w),
-                        static_cast<float>(flake.uv.y + v * flake.uv.h),
-                        static_cast<float>(u), static_cast<float>(v),
-                        static_cast<float>(normal.x), static_cast<float>(normal.y), static_cast<float>(normal.z),
-                        1, static_cast<float>(flake.heat), static_cast<float>(flake.opacity),
-                        static_cast<float>(std::clamp(flake.age / flake.lifetime, 0.0, 1.0))};
-                }
-    }
+    std::size_t count = burn_fragment_vertices<Vertex>(std::span{vertices},
+        simulation.fragments(), pose_origin, {0, 0, pose_origin.w, pose_origin.h}, {0, 0},
+        simulation.params().curl);
     count += burn_particle_vertices<Vertex>(std::span{vertices}.subspan(count),
         simulation.particles(), pose_origin, {0, 0, pose_origin.w, pose_origin.h}, {0, 0});
     auto bounds = simulation.bounds();
