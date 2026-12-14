@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# Fast pre-push gate: formatting check + generated config drift check.
+# Enable locally with: git config core.hooksPath .githooks
+# Bypass in an emergency with: git push --no-verify
+set -euo pipefail
+
+repo_root="$(git rev-parse --show-toplevel)"
+cd "$repo_root"
+
+if ! python3 tools/dev.py check --format-only; then
+    echo >&2 ""
+    echo >&2 "pre-push: clang-format check failed. Run 'clang-format -i' on your changed files (or build the 'format' target) and retry."
+    exit 1
+fi
+
+if ! python3 tools/generate_config.py \
+    --schema config/settings.json \
+    --header config/generated/hyprland_config_generated.hpp \
+    --parse-header config/generated/config_parse_generated.hpp \
+    --settings-header config/generated/config_settings_generated.hpp \
+    --lua tests/nested/hyprland.lua \
+    --check; then
+    echo >&2 ""
+    echo >&2 "pre-push: generated config files are out of date. Run the 'update-config' target and commit the refreshed files."
+    exit 1
+fi
