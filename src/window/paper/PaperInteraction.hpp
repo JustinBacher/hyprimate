@@ -42,6 +42,7 @@ namespace hyprimate {
             bool initialized = false;
         };
         [[nodiscard]] Snapshot snapshot() const;
+        static bool valid_snapshot(const Snapshot &);
         [[nodiscard]] bool restore(const Snapshot &);
         bool advance(PaperSurface &, const PaperInteractionParams &, const animation::Step &);
         // Samples the same piecewise-linear triangles uploaded by the renderer.

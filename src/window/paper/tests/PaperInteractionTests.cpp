@@ -473,6 +473,14 @@ namespace {
             std::optional<PaperInteraction::Snapshot> restored_state;
             CHECK(decode(wire, 72, restored_surface, restored_state));
             CHECK(restored_state.has_value());
+            wire[Bytes + 4] ^= std::byte{1};
+            CHECK(!decode(wire, 72, restored_surface, restored_state));
+            wire[Bytes + 4] ^= std::byte{1};
+            CHECK(restored_state.has_value());
+            if (!restored_state) continue;
+            V3Buffer reencoded{};
+            CHECK(encode(restored_surface, 72, *restored_state, reencoded));
+            CHECK(reencoded == wire);
             PaperInteraction resumed;
             CHECK(resumed.restore(*restored_state));
             auto original_surface = source.surface;

@@ -138,7 +138,7 @@ namespace hyprimate {
         return state;
     }
 
-    bool PaperInteraction::restore(const Snapshot &state) {
+    bool PaperInteraction::valid_snapshot(const Snapshot &state) {
         constexpr double LIMIT = 6.0;
         const auto valid = [=](const auto &values) {
             for (const auto &value : values)
@@ -147,14 +147,17 @@ namespace hyprimate {
                     return false;
             return true;
         };
-        if (state.version != 1 || !valid(state.grow) || !valid(state.shrink) ||
-            !valid(state.velocity) || !valid(state.acceleration) ||
-            !std::isfinite(state.previous_velocity.x) ||
-            std::abs(state.previous_velocity.x) > LIMIT ||
-            !std::isfinite(state.previous_velocity.y) ||
-            std::abs(state.previous_velocity.y) > LIMIT || !std::isfinite(state.phase) ||
-            state.phase < 0 || state.phase >= 2 * PI)
-            return false;
+        return state.version == 1 && valid(state.grow) && valid(state.shrink) &&
+               valid(state.velocity) && valid(state.acceleration) &&
+               std::isfinite(state.previous_velocity.x) &&
+               std::abs(state.previous_velocity.x) <= LIMIT &&
+               std::isfinite(state.previous_velocity.y) &&
+               std::abs(state.previous_velocity.y) <= LIMIT && std::isfinite(state.phase) &&
+               state.phase >= 0 && state.phase < 2 * PI;
+    }
+
+    bool PaperInteraction::restore(const Snapshot &state) {
+        if (!valid_snapshot(state)) return false;
         const auto copy = [](const auto &source, auto &destination) {
             for (std::size_t i = 0; i < source.size(); ++i) {
                 destination[i].drive = source[i].drive;
