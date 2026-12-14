@@ -1,6 +1,7 @@
 #include <numbers>
 
 #include "ConstructionCrew.hpp"
+#include "ConstructionKinematics.hpp"
 
 namespace hyprimate::construction {
     namespace {
@@ -107,20 +108,17 @@ namespace hyprimate::construction {
         };
 
         // Keep authored lengths. Stance and contact planning put targets inside this reach
-        // envelope.
+        // envelope. Unlike the planar solvers: the bend hint is orthogonalized, the inset
+        // is the authored .001*upper/ARM_UPPER, and the end is always reconstructed along
+        // the direction (never the raw target).
         Limb solve(Vec3 root, Vec3 target, Vec3 bend_hint, double upper, double lower) noexcept {
             const Vec3 delta = target - root;
             const Vec3 direction = unit(delta, {1, 0, 0});
             const double epsilon = .001 * upper / ARM_UPPER;
-            const double distance = std::clamp(
-                length(delta), std::abs(upper - lower) + epsilon, upper + lower - epsilon);
-            const double along =
-                (upper * upper + distance * distance - lower * lower) / (2 * distance);
+            const TwoLinkTriangle tri = two_link_triangle(length(delta), upper, lower, epsilon);
             const Vec3 bend = unit(bend_hint - direction * dot(bend_hint, direction), {0, 0, 1});
-            return {root,
-                root + direction * along +
-                    bend * std::sqrt(std::max(0.0, upper * upper - along * along)),
-                root + direction * distance};
+            return {
+                root, root + direction * tri.along + bend * tri.rise, root + direction * tri.reach};
         }
 
         void draw_leg(ConstructionBatch &batch,

@@ -5,6 +5,8 @@
 
 namespace hyprimate::construction {
     namespace studies {
+        class CrewCarryTransport;
+        class CraneTransport;
         class EdgeStretch;
         class IntactTransport;
         class PieceRelocation;
@@ -18,10 +20,18 @@ namespace hyprimate::construction {
         Box capture,
         const studies::IntactTransport *carry,
         const studies::EdgeStretch *stretch) noexcept;
+    [[nodiscard]] Box emit_carry_batch(ConstructionBatch &batch,
+        Box body,
+        Box capture,
+        const studies::CrewCarryTransport &carry) noexcept;
     [[nodiscard]] Box emit_crane_batch(ConstructionBatch &batch,
         Box body,
         Box capture,
         const studies::IntactTransport &crane) noexcept;
+    [[nodiscard]] Box emit_crane_batch(ConstructionBatch &batch,
+        Box body,
+        Box capture,
+        const studies::CraneTransport &crane) noexcept;
     [[nodiscard]] Box emit_piece_batch(ConstructionBatch &batch,
         Box body,
         Box capture,

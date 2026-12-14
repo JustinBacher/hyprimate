@@ -39,8 +39,8 @@ namespace hyprimate::construction {
             arm(0);
         }
 
-        void paint_carry(
-            Paint &paint, const studies::IntactTransport &carry, Box body, Box capture) noexcept {
+        template <typename Carry>
+        void paint_carry(Paint &paint, const Carry &carry, Box body, Box capture) noexcept {
             const auto &face = carry.face();
             if (!std::isfinite(face.lift) || face.lift < 0) {
                 paint.reject();
@@ -174,6 +174,26 @@ namespace hyprimate::construction {
             paint_carry(paint, *carry, local, capture);
         else
             paint_stretch(paint, *stretch, capture);
+        return paint.finish();
+    }
+
+    Box emit_carry_batch(ConstructionBatch &batch,
+        Box body,
+        Box capture,
+        const studies::CrewCarryTransport &carry) noexcept {
+        batch.count = 0;
+        batch.overflow = false;
+        if (!valid_box(body) || !valid_box(capture) || !carry.active() ||
+            !same_box(carry.face().source, body))
+            return {};
+        const Box local{body.x - capture.x, body.y - capture.y, body.w, body.h};
+        // Compare shared edges in world space: translating to capture-local coordinates
+        // can round a coincident far edge just outside the capture.
+        if (body.x < capture.x || body.y < capture.y || right(body) > right(capture) ||
+            bottom(body) > bottom(capture))
+            return {};
+        Paint paint(batch, local, capture);
+        paint_carry(paint, carry, local, capture);
         return paint.finish();
     }
 

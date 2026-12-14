@@ -46,7 +46,8 @@ namespace hyprimate::construction {
         const TransportVariant m_variant;
         const double m_worker_size;
         std::variant<std::monostate,
-            studies::IntactTransport,
+            studies::CrewCarryTransport,
+            studies::CraneTransport,
             studies::EdgeStretch,
             studies::PieceRelocation>
             m_model;

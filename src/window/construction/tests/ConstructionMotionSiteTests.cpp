@@ -422,6 +422,105 @@ namespace {
         CHECK(stopped.interrupted && !stopped.running && changed.batch().count == 0);
     }
 
+    void crane_resize_crane_and_incidental_configure_keep_their_source() {
+        // The left neighbour blocks the shorter exit; the mapped crane leaves to the right.
+        constexpr std::array outputs{Box{-520, 0, 400, 900}, SCREEN};
+        const auto mapped = [&](Step step) {
+            step.visible_output_owner = SCREEN;
+            step.visible_outputs = outputs;
+            return step;
+        };
+        const auto displaced_client = [&](const MotionSite &candidate) {
+            return std::any_of(candidate.batch().quads.begin(),
+                candidate.batch().quads.begin() + candidate.batch().count,
+                [](const ConstructionQuad &quad) {
+                    return quad.surface == ConstructionSurface::Client && !identity(quad);
+                });
+        };
+        const Box moved{HOME.x + 35, HOME.y, HOME.w, HOME.h};
+        const Box larger{moved.x, moved.y, moved.w + 96, moved.h + 48};
+        const Box enlarged{larger.x - 24, larger.y - 18, larger.w + 48, larger.h + 36};
+        const Box crane_target{enlarged.x + 28, enlarged.y - 14, enlarged.w, enlarged.h};
+        const Box final_size{
+            crane_target.x, crane_target.y, crane_target.w + 56, crane_target.h + 32};
+
+        MotionSite site(42, TransportVariant::Crane);
+        const auto press = mapped(first(HOME, moved));
+        intact_publication(site, site.advance(press), press, false);
+        CHECK(site.kind() == MotionSite::Kind::Crane && same(site.body(), moved));
+
+        // An incidental configure during the held move must not enlist the edge crew.
+        for (int i = 0; i < 12; ++i) {
+            const auto held = mapped(tick(moved));
+            intact_publication(site, site.advance(held), held, false);
+            CHECK(site.kind() == MotionSite::Kind::Crane);
+        }
+        const auto incidental = mapped(first(moved, larger));
+        intact_publication(site, site.advance(incidental), incidental, true);
+        CHECK(site.kind() == MotionSite::Kind::Crane && same(site.body(), larger));
+
+        bool drawn = false;
+        bool posed = false;
+        for (int i = 0; i < 480; ++i) {
+            const auto held = mapped(tick(larger));
+            const auto frame = site.advance(held);
+            intact_publication(site, frame, held, false);
+            CHECK(site.kind() == MotionSite::Kind::Crane && same(site.body(), larger));
+            drawn |= !frame.native_presentation && site.batch().count > 1;
+            posed |= displaced_client(site);
+        }
+        CHECK(drawn && posed);
+
+        const auto resize = mapped(resizing(first(larger, enlarged)));
+        const auto resize_frame = site.advance(resize);
+        intact_publication(site, resize_frame, resize, true);
+        CHECK(site.kind() == MotionSite::Kind::Resize && resize_frame.native_presentation &&
+              same(site.body(), enlarged));
+        for (int i = 0; i < 48; ++i) {
+            const auto held = mapped(resizing(tick(enlarged)));
+            intact_publication(site, site.advance(held), held, true);
+            CHECK(site.kind() == MotionSite::Kind::Resize && same(site.body(), enlarged));
+        }
+        const auto released = mapped(tick(enlarged, false));
+        intact_publication(site, site.advance(released), released, true);
+        CHECK(site.kind() == MotionSite::Kind::Resize);
+
+        // The next held move re-acquires the crane from the resized body, not the old source.
+        const auto regrab = mapped(first(enlarged, crane_target));
+        intact_publication(site, site.advance(regrab), regrab, false);
+        CHECK(site.kind() == MotionSite::Kind::Crane && same(site.body(), crane_target));
+
+        drawn = false;
+        posed = false;
+        for (int i = 0; i < 360; ++i) {
+            const auto held = mapped(tick(crane_target));
+            const auto frame = site.advance(held);
+            intact_publication(site, frame, held, false);
+            CHECK(site.kind() == MotionSite::Kind::Crane && same(site.body(), crane_target));
+            drawn |= !frame.native_presentation && site.batch().count > 1;
+            posed |= displaced_client(site);
+        }
+        CHECK(drawn && posed);
+
+        const auto final_incidental = mapped(first(crane_target, final_size));
+        intact_publication(site, site.advance(final_incidental), final_incidental, true);
+        CHECK(site.kind() == MotionSite::Kind::Crane && same(site.body(), final_size));
+        posed = false;
+        for (int i = 0; i < 60; ++i) {
+            const auto held = mapped(tick(final_size));
+            intact_publication(site, site.advance(held), held, false);
+            CHECK(site.kind() == MotionSite::Kind::Crane && same(site.body(), final_size));
+            posed |= displaced_client(site);
+        }
+        CHECK(posed);
+
+        for (int i = 0; i < 12; ++i) {
+            const auto released_crane = mapped(tick(final_size, false));
+            intact_publication(site, site.advance(released_crane), released_crane, false);
+            CHECK(site.kind() == MotionSite::Kind::Crane && same(site.body(), final_size));
+        }
+    }
+
     void piece_relocation_declines_cross_output_coverage_before_painting() {
         constexpr std::array outputs{Box{-800, 0, 800, 900}, SCREEN};
         const Box outside{-700, HOME.y, HOME.w, HOME.h};
@@ -618,6 +717,7 @@ int main() {
     alternate_transport_yields_to_an_intact_resize();
     crane_uses_the_exposed_owner_edge_before_handoff();
     crane_declines_a_blocked_route_and_does_not_switch_after_acquisition();
+    crane_resize_crane_and_incidental_configure_keep_their_source();
     piece_relocation_declines_cross_output_coverage_before_painting();
     piece_relocation_retargets_and_seats_the_current_image();
     return g_failures == 0 ? 0 : 1;

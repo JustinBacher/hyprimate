@@ -6,8 +6,6 @@
 namespace hyprimate::construction::studies {
     using namespace intact_transport_detail;
     namespace {
-        using intact_transport_detail::approach;
-
         constexpr double WIRE_WIDTH = 1.55;
         constexpr Vec2 STOWED_PIN{63, -83};
         constexpr double BOOM_FRINGE = 12, RASTER_FRINGE = 2;
@@ -15,7 +13,7 @@ namespace hyprimate::construction::studies {
         constexpr Box CHASSIS{-53, -96, 110, 104};
         constexpr Box CAB{-15, -80, 60, 60};
         constexpr Box BALLAST{-46, -83, 60, 60};
-        Vec2 approach(Vec2 from, Vec2 to, double amount) noexcept {
+        Vec2 approach_point(Vec2 from, Vec2 to, double amount) noexcept {
             const double distance = length(to - from);
             return distance <= amount ? to : from + (to - from) * (amount / distance);
         }
@@ -148,7 +146,7 @@ namespace hyprimate::construction::studies {
             speed = (speed - rate * c * dt) * decay;
         }
     }  // namespace
-    bool IntactTransport::advance_crane(CraneState &state,
+    bool intact_transport_detail::Episode::advance_crane(CraneState &state,
         double dt,
         Box apron,
         std::span<const Box> outputs,
@@ -211,7 +209,7 @@ namespace hyprimate::construction::studies {
                 const std::array<Vec2, 2> targets{{{body.x, body.y}, {right(body), body.y}}};
                 bool aligned = true;
                 for (int i = 0; i < 2; ++i) {
-                    crane.anchor[i] = approach(crane.anchor[i], targets[i], 1450 * dt);
+                    crane.anchor[i] = approach_point(crane.anchor[i], targets[i], 1450 * dt);
                     aligned &= length(crane.anchor[i] - targets[i]) < 1e-8;
                 }
                 if (crane.payout > 0 ||

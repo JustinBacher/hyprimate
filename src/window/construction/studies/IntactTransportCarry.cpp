@@ -1,23 +1,11 @@
 #include <numbers>
 
 #include "IntactTransportPrivate.hpp"
+#include "window/construction/ConstructionKinematics.hpp"
 
 namespace hyprimate::construction::studies {
     using namespace intact_transport_detail;
     namespace {
-        using intact_transport_detail::operator+;
-        using intact_transport_detail::operator-;
-        using intact_transport_detail::operator*;
-
-        constexpr Vec3 operator+(Vec3 a, Vec3 b) noexcept {
-            return vec_add(a, b);
-        }
-        constexpr Vec3 operator-(Vec3 a, Vec3 b) noexcept {
-            return vec_subtract(a, b);
-        }
-        constexpr Vec3 operator*(Vec3 a, double s) noexcept {
-            return vec_scale(a, s);
-        }
         constexpr Vec2 xy(Vec3 v) noexcept {
             return {v.x, v.y};
         }
@@ -34,15 +22,9 @@ namespace hyprimate::construction::studies {
         Chain two_link(Vec3 root, Vec3 wanted, double upper, double lower, int bend) noexcept {
             const Vec3 d = wanted - root;
             const double full = std::sqrt(sum_sq(d)), planar = length(xy(d));
-            const Vec3 axis = full > 0 ? d * (1 / full) : Vec3{0, 1, 0};
-            const Vec3 side = planar > 0 ? Vec3{bend * d.y / planar, -bend * d.x / planar, 0}
-                                         : Vec3{double(bend), 0, 0};
-            const double reach = std::clamp(
-                full, std::abs(upper - lower) + .00001 * upper, upper + lower - .00001 * upper);
-            const double along = (reach * reach + upper * upper - lower * lower) / (2 * reach);
-            const double rise = std::sqrt(std::max(0.0, upper * upper - along * along));
-            return {
-                root + axis * along + side * rise, reach == full ? wanted : root + axis * reach};
+            const PlanarTwoLink solved = planar_two_link(
+                root, wanted, full, planar, upper, lower, double(bend), .00001 * upper);
+            return {solved.joint, solved.end};
         }
 
         struct ReachDisk {
@@ -96,17 +78,18 @@ namespace hyprimate::construction::studies {
             return best;
         }
     }  // namespace
-    Vec2 IntactTransport::CarryState::Bearer::station(Box body) const noexcept {
+    Vec2 intact_transport_detail::Episode::CarryState::Bearer::station(Box body) const noexcept {
         return Vec2{body.x + sockets[0].x * body.w, body.y + sockets[0].y * body.h} + stance_offset;
     }
 
-    Vec3 IntactTransport::CarryState::Bearer::neutral(int i) const noexcept {
+    Vec3 intact_transport_detail::Episode::CarryState::Bearer::neutral(int i) const noexcept {
         return {root.x + facing * height * (i == 0 ? .102 : -.115),
             root.y + height * (i == 0 ? .025 : -.035),
             height * (i == 0 ? .046 : -.055)};
     }
 
-    void IntactTransport::CarryState::Bearer::enter(Vec2 target, bool fresh) noexcept {
+    void intact_transport_detail::Episode::CarryState::Bearer::enter(
+        Vec2 target, bool fresh) noexcept {
         if (fresh) {
             root = target + staging;
             feet[0].sole = neutral(0);
@@ -121,7 +104,7 @@ namespace hyprimate::construction::studies {
         route = Route::Approach;
     }
 
-    void IntactTransport::CarryState::Bearer::walk(double dt, Vec2 v) noexcept {
+    void intact_transport_detail::Episode::CarryState::Bearer::walk(double dt, Vec2 v) noexcept {
         const double speed = length(v);
         const Vec2 dir = speed > 1e-6 ? v * (1 / speed) : Vec2{};
         const std::array homes{neutral(0), neutral(1)};
@@ -170,7 +153,7 @@ namespace hyprimate::construction::studies {
         }
     }
 
-    void IntactTransport::CarryState::Bearer::advance(double dt,
+    void intact_transport_detail::Episode::CarryState::Bearer::advance(double dt,
         Box body,
         bool working,
         double episode_age,
@@ -234,7 +217,7 @@ namespace hyprimate::construction::studies {
         walk(dt, v);
     }
 
-    void IntactTransport::CarryState::Bearer::publish(
+    void intact_transport_detail::Episode::CarryState::Bearer::publish(
         CarryBearerPose &pose, const IntactTransportFace &face, double pressure) noexcept {
         const double s = height, f = facing, push = std::tanh(velocity.x / 190);
         Vec3 hips{root.x + s * (.025 * f + .034 * push),
@@ -325,7 +308,7 @@ namespace hyprimate::construction::studies {
         }
     }
 
-    void IntactTransport::CarryState::resize(double ratio) noexcept {
+    void intact_transport_detail::Episode::CarryState::resize(double ratio) noexcept {
         for (std::size_t i = 0; i < crew_count; ++i) {
             auto &a = crew[i];
             a.height *= ratio;
@@ -336,14 +319,14 @@ namespace hyprimate::construction::studies {
         }
     }
 
-    void IntactTransport::CarryState::begin_release(double work_age) noexcept {
+    void intact_transport_detail::Episode::CarryState::begin_release(double work_age) noexcept {
         const double long_hold = ease((work_age - .66) / 2);
         settle = std::lerp(.108, .184, long_hold);
         exit = std::lerp(.378, .612, long_hold);
         release_pressure = pressure;
     }
 
-    void IntactTransport::place_crew(CarryState &carry, Box apron) noexcept {
+    void intact_transport_detail::Episode::place_crew(CarryState &carry, Box apron) noexcept {
         if (carry.crew_count == CarryState::MAX_BEARERS) return;
         const Box body = m_face.source;
         const double w = body.w, h = body.h, room_b = bottom(apron) - bottom(body);
@@ -433,7 +416,7 @@ namespace hyprimate::construction::studies {
         }
     }
 
-    void IntactTransport::advance_crew(CarryState &carry,
+    void intact_transport_detail::Episode::advance_crew(CarryState &carry,
         double dt,
         Vec2 velocity,
         bool work,

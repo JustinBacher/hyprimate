@@ -16,6 +16,15 @@ namespace hyprimate::construction::studies::intact_transport_detail {
     constexpr Vec2 operator*(Vec2 a, double s) noexcept {
         return vec_scale(a, s);
     }
+    constexpr Vec3 operator+(Vec3 a, Vec3 b) noexcept {
+        return vec_add(a, b);
+    }
+    constexpr Vec3 operator-(Vec3 a, Vec3 b) noexcept {
+        return vec_subtract(a, b);
+    }
+    constexpr Vec3 operator*(Vec3 a, double s) noexcept {
+        return vec_scale(a, s);
+    }
     constexpr double right(Box b) noexcept {
         return b.x + b.w;
     }

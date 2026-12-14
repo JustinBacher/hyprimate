@@ -60,8 +60,8 @@ namespace hyprimate::construction {
             stroke(paint, ram_rod, ram_tip, 2, STEEL);
         }
 
-        void paint_crane(
-            Paint &paint, const studies::IntactTransport &crane, Box body, Box capture) noexcept {
+        template <typename Crane>
+        void paint_crane(Paint &paint, const Crane &crane, Box body, Box capture) noexcept {
             const auto &face = crane.face();
             const auto &rig = *crane.crane();
             const Box cap{0, 0, capture.w, capture.h};
@@ -133,6 +133,19 @@ namespace hyprimate::construction {
         Box body,
         Box capture,
         const studies::IntactTransport &crane) noexcept {
+        const Box local = begin_transport(batch, body, capture);
+        if (!is_usable(local) || !crane.active() || !crane.crane() ||
+            !same_box(crane.face().source, body))
+            return {};
+        Paint paint(batch, local, capture);
+        paint_crane(paint, crane, local, capture);
+        return paint.finish();
+    }
+
+    Box emit_crane_batch(ConstructionBatch &batch,
+        Box body,
+        Box capture,
+        const studies::CraneTransport &crane) noexcept {
         const Box local = begin_transport(batch, body, capture);
         if (!is_usable(local) || !crane.active() || !crane.crane() ||
             !same_box(crane.face().source, body))

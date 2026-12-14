@@ -3,6 +3,7 @@
 #include <numbers>
 
 #include "EdgeStretch.hpp"
+#include "window/construction/ConstructionKinematics.hpp"
 
 namespace hyprimate::construction::studies {
     namespace {
@@ -138,17 +139,9 @@ namespace hyprimate::construction::studies {
             const Vec3 delta = wanted - root;
             const double actual = length(delta);
             const double planar = std::hypot(delta.x, delta.y);
-            const Vec3 axis = actual > 0 ? delta * (1 / actual) : Vec3{0, 1, 0};
-            const Vec3 side = planar > 0
-                                  ? Vec3{bend * delta.y / planar, -bend * delta.x / planar, 0}
-                                  : Vec3{bend, 0, 0};
-            const double reach = std::clamp(
-                actual, std::abs(upper - lower) + .00001 * upper, upper + lower - .00001 * upper);
-            const double along = (reach * reach + upper * upper - lower * lower) / (2 * reach);
-            const double rise = std::sqrt(std::max(0., upper * upper - along * along));
-            return {root + axis * along + side * rise,
-                reach == actual ? wanted : root + axis * reach,
-                reach == actual};
+            const PlanarTwoLink solved =
+                planar_two_link(root, wanted, actual, planar, upper, lower, bend, .00001 * upper);
+            return {solved.joint, solved.end, solved.exact};
         }
 
         std::array<double, 3> work_shape(

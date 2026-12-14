@@ -3,6 +3,7 @@
 #include <numbers>
 
 #include "PieceRelocation.hpp"
+#include "window/construction/ConstructionKinematics.hpp"
 
 namespace hyprimate::construction::studies {
     namespace {
@@ -81,17 +82,16 @@ namespace hyprimate::construction::studies {
             const double planar = std::hypot(delta.x, delta.y);
             const double requested = std::hypot(planar, delta.z);
             if (!free_tip && requested == 0) return {root, root + Vec3{a * bend, 0, 0}, tip};
-            const double distance =
-                free_tip ? std::clamp(requested, std::abs(a - b), a + b) : requested;
+            // Fixed tips keep the requested distance (along saturates below); free tips
+            // clamp with no inset, unlike the planar solvers' .00001*upper inset.
+            const double distance = free_tip ? two_link_reach(requested, a, b, 0.0) : requested;
             if (distance != requested) {
                 tip =
                     root + (requested > 0 ? delta * (distance / requested) : Vec3{0, distance, 0});
             }
-            const double along =
-                std::clamp((a * a - b * b + distance * distance) / (2 * distance), -a, a);
-            const double side = bend * std::sqrt(std::max(0.0, a * a - along * along));
-            const Vec3 normal =
-                planar > 0 ? Vec3{delta.y / planar, -delta.x / planar, 0} : Vec3{1, 0, 0};
+            const double along = two_link_along_saturated(distance, a, b);
+            const double side = bend * two_link_rise(a, along);
+            const Vec3 normal = planar_side_unit(delta, planar);
             const Vec3 axis = requested > 0 ? delta * (along / requested) : Vec3{0, along, 0};
             return {root, root + axis + normal * side, tip};
         }

@@ -61,37 +61,27 @@ namespace hyprimate::construction::studies {
         bool departing = false;
     };
 
-    class IntactTransport {
-      public:
-        explicit IntactTransport(
-            IntactTransportKind kind, std::uint64_t seed, double worker_size = 1) noexcept;
+}  // namespace hyprimate::construction::studies
 
-        // An owner constrains a mapped crane to one drawable apron and an exposed exit.
-        // Returns false only when that mapped route cannot be used; no owner preserves the study.
-        bool step(const animation::Step &step,
-            std::span<const Box> outputs = {},
-            std::optional<Box> owner = {}) noexcept;
+namespace hyprimate::construction::studies::intact_transport_detail {
+
+    // Shared grab/release episode; the owning model supplies one concrete mode state.
+    class Episode {
+      public:
         [[nodiscard]] bool active() const noexcept {
             return m_active;
         }
         [[nodiscard]] const IntactTransportFace &face() const noexcept {
             return m_face;
         }
-        [[nodiscard]] std::span<const CarryBearerPose> bearers() const noexcept {
-            const auto *carry = std::get_if<CarryState>(&m_mode);
-            if (!carry) return {};
-            return {carry->bearers.data(), carry->worker_size == 0 ? 0 : carry->bearer_count};
-        }
-        [[nodiscard]] const std::optional<CarryCranePose> &crane() const noexcept {
-            static constexpr std::optional<CarryCranePose> EMPTY{};
-            const auto *crane = std::get_if<CraneState>(&m_mode);
-            return crane ? crane->pose : EMPTY;
-        }
         [[nodiscard]] Box load_shadow() const noexcept {
             return m_shadow;
         }
 
-      private:
+      protected:
+        explicit Episode(std::uint64_t seed) noexcept : m_seed(seed) {
+        }
+
         struct CarryState {
             enum class Route { Waiting, Approach, Grip, Leave, Gone };
             struct Foot {
@@ -165,7 +155,11 @@ namespace hyprimate::construction::studies {
             }
         };
 
-        using Mode = std::variant<CarryState, CraneState>;
+        template <class State>
+        bool step_mode(State &mode,
+            const animation::Step &step,
+            std::span<const Box> outputs,
+            std::optional<Box> owner) noexcept;
 
         void reset() noexcept;
         void pose_face(double lift, double radians) noexcept;
@@ -187,7 +181,6 @@ namespace hyprimate::construction::studies {
             bool pickup_started,
             bool resizing) noexcept;
 
-        Mode m_mode;
         const std::uint64_t m_seed;
         IntactTransportFace m_face;
         Box m_shadow;
@@ -197,6 +190,87 @@ namespace hyprimate::construction::studies {
         animation::WorkspaceId m_workspace = 0;
         bool m_active = false, m_working = false, m_was_held = false, m_observed = false;
         bool m_drag_translated = false;
+    };
+
+}  // namespace hyprimate::construction::studies::intact_transport_detail
+
+namespace hyprimate::construction::studies {
+
+    class CrewCarryTransport : private intact_transport_detail::Episode {
+      public:
+        explicit CrewCarryTransport(std::uint64_t seed, double worker_size = 1) noexcept
+            : Episode(seed), m_state(worker_size) {
+        }
+        using Episode::active;
+        using Episode::face;
+        using Episode::load_shadow;
+        bool step(const animation::Step &step) noexcept;
+        [[nodiscard]] std::span<const CarryBearerPose> bearers() const noexcept {
+            return {m_state.bearers.data(), m_state.worker_size == 0 ? 0 : m_state.bearer_count};
+        }
+
+      private:
+        friend class IntactTransport;
+        bool step_with_apron(const animation::Step &step,
+            std::span<const Box> outputs,
+            std::optional<Box> owner) noexcept;
+
+        CarryState m_state;
+    };
+
+    class CraneTransport : private intact_transport_detail::Episode {
+      public:
+        explicit CraneTransport(std::uint64_t seed, double = 1) noexcept : Episode(seed) {
+        }
+        using Episode::active;
+        using Episode::face;
+        using Episode::load_shadow;
+
+        // An owner constrains a mapped crane to one drawable apron and an exposed exit.
+        // Returns false only when that mapped route cannot be used; no owner preserves the study.
+        bool step(const animation::Step &step,
+            std::span<const Box> outputs = {},
+            std::optional<Box> owner = {}) noexcept;
+        [[nodiscard]] const std::optional<CarryCranePose> &crane() const noexcept {
+            return m_state.pose;
+        }
+
+      private:
+        CraneState m_state{};
+    };
+
+    // Studies that select the transport at runtime retain the original interface.
+    class IntactTransport {
+      public:
+        explicit IntactTransport(
+            IntactTransportKind kind, std::uint64_t seed, double worker_size = 1) noexcept;
+        bool step(const animation::Step &step,
+            std::span<const Box> outputs = {},
+            std::optional<Box> owner = {}) noexcept;
+        [[nodiscard]] bool active() const noexcept {
+            return std::visit([](const auto &mode) { return mode.active(); }, m_mode);
+        }
+        [[nodiscard]] const IntactTransportFace &face() const noexcept {
+            return std::visit(
+                [](const auto &mode) -> const IntactTransportFace & { return mode.face(); },
+                m_mode);
+        }
+        [[nodiscard]] std::span<const CarryBearerPose> bearers() const noexcept {
+            const auto *carry = std::get_if<CrewCarryTransport>(&m_mode);
+            return carry ? carry->bearers() : std::span<const CarryBearerPose>{};
+        }
+        [[nodiscard]] const std::optional<CarryCranePose> &crane() const noexcept {
+            static constexpr std::optional<CarryCranePose> EMPTY{};
+            const auto *crane = std::get_if<CraneTransport>(&m_mode);
+            return crane ? crane->crane() : EMPTY;
+        }
+        [[nodiscard]] Box load_shadow() const noexcept {
+            return std::visit([](const auto &mode) { return mode.load_shadow(); }, m_mode);
+        }
+
+      private:
+        using Mode = std::variant<CrewCarryTransport, CraneTransport>;
+        Mode m_mode;
     };
 
 }  // namespace hyprimate::construction::studies

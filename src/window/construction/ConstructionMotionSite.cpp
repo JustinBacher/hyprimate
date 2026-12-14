@@ -74,8 +74,8 @@ namespace hyprimate::construction {
     }
 
     MotionSite::Kind MotionSite::kind() const noexcept {
-        if (std::holds_alternative<studies::IntactTransport>(m_model))
-            return m_variant == TransportVariant::Crane ? Kind::Crane : Kind::Carry;
+        if (std::holds_alternative<studies::CrewCarryTransport>(m_model)) return Kind::Carry;
+        if (std::holds_alternative<studies::CraneTransport>(m_model)) return Kind::Crane;
         if (std::holds_alternative<studies::EdgeStretch>(m_model)) return Kind::Resize;
         if (std::holds_alternative<studies::PieceRelocation>(m_model)) return Kind::Pieces;
         return Kind::None;
@@ -190,24 +190,33 @@ namespace hyprimate::construction {
             }
             model->step(step.body, step.elapsed, moving_grab);
             active = model->active();
-        } else {
-            auto *model = std::get_if<studies::IntactTransport>(&m_model);
-            const auto crane_owner = next == Kind::Crane ? std::optional{owner} : std::nullopt;
-            const auto crane_outputs = crane_owner ? outputs : std::span<const Box>{};
+        } else if (next == Kind::Crane) {
+            auto *model = std::get_if<studies::CraneTransport>(&m_model);
             if (!model) {
-                const auto transport = next == Kind::Crane
-                                           ? studies::IntactTransportKind::Crane
-                                           : studies::IntactTransportKind::CrewCarry;
-                model =
-                    &m_model.emplace<studies::IntactTransport>(transport, m_seed, m_worker_size);
+                model = &m_model.emplace<studies::CraneTransport>(m_seed, m_worker_size);
                 auto acquisition = step;
                 acquisition.motion->from_body = from;
                 acquisition.motion->body = step.body;
                 acquisition.motion->workspace_shifted = false;
                 acquisition.motion->resized = resize;
                 acquisition.motion->sample_seconds = measured;
-                if (!model->step(acquisition, crane_outputs, crane_owner)) return finish(true);
-            } else if (!model->step(step, crane_outputs, crane_owner)) {
+                if (!model->step(acquisition, outputs, std::optional{owner})) return finish(true);
+            } else if (!model->step(step, outputs, std::optional{owner})) {
+                return finish(true);
+            }
+            active = model->active();
+        } else {
+            auto *model = std::get_if<studies::CrewCarryTransport>(&m_model);
+            if (!model) {
+                model = &m_model.emplace<studies::CrewCarryTransport>(m_seed, m_worker_size);
+                auto acquisition = step;
+                acquisition.motion->from_body = from;
+                acquisition.motion->body = step.body;
+                acquisition.motion->workspace_shifted = false;
+                acquisition.motion->resized = resize;
+                acquisition.motion->sample_seconds = measured;
+                if (!model->step(acquisition)) return finish(true);
+            } else if (!model->step(step)) {
                 return finish(true);
             }
             active = model->active();
@@ -224,13 +233,13 @@ namespace hyprimate::construction {
                 m_batch, m_body, m_capture, std::get<studies::PieceRelocation>(m_model));
         } else if (next == Kind::Crane) {
             bounds = emit_crane_batch(
-                m_batch, m_body, m_capture, std::get<studies::IntactTransport>(m_model));
+                m_batch, m_body, m_capture, std::get<studies::CraneTransport>(m_model));
+        } else if (next == Kind::Carry) {
+            bounds = emit_carry_batch(
+                m_batch, m_body, m_capture, std::get<studies::CrewCarryTransport>(m_model));
         } else {
-            bounds = emit_motion_batch(m_batch,
-                m_body,
-                m_capture,
-                std::get_if<studies::IntactTransport>(&m_model),
-                std::get_if<studies::EdgeStretch>(&m_model));
+            bounds = emit_motion_batch(
+                m_batch, m_body, m_capture, nullptr, std::get_if<studies::EdgeStretch>(&m_model));
         }
         if (!is_usable(bounds) || !m_batch.count || m_batch.overflow) return finish(true);
         if (alternate && touches_other_output(
