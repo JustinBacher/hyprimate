@@ -9,6 +9,10 @@ if ! command -v bwrap >/dev/null; then
     echo 'Skipping standalone SDK proof: bubblewrap is not installed' >&2
     exit 77
 fi
+if ! bwrap --unshare-all --ro-bind /usr /usr /usr/bin/true 2>/dev/null; then
+    echo 'Skipping standalone SDK proof: cannot create a bubblewrap namespace in this environment' >&2
+    exit 77
+fi
 if [[ $# -eq 0 ]]; then
     temporary=$(mktemp -d)
     trap 'rm -rf "$temporary"' EXIT
