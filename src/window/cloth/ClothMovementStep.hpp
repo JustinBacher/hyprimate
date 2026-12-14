@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdint>
 #include <limits>
 #include <numbers>
 #include <optional>
@@ -22,6 +23,100 @@ namespace hyprimate::cloth_detail {
         Box box{};
         ClothMovementParams movement{};
     };
+
+    // Fixed component of the movement phase; the acquired external seed supplies the varied
+    // component.
+    inline constexpr std::uint64_t MOVEMENT_BASE_SEED = 0xC1074F1A77E2ULL;
+    // Live movement displays this far behind the latest target. The worker answers a target only
+    // after the compositor posts it, so the snapshot pair around the displayed time must already
+    // exist one 60 Hz frame plus one step later; displaying later alternates interpolation with
+    // extrapolation from whichever snapshots happen to be ready.
+    inline constexpr double MOVEMENT_LATENCY = 4 * STEP_SECONDS;
+
+    [[nodiscard]] double movement_phase(std::uint64_t seed, double variation) noexcept;
+    [[nodiscard]] inline double wanted_movement_time(double time) noexcept {
+        return std::max(0.0, time - MOVEMENT_LATENCY);
+    }
+    [[nodiscard]] inline double held_movement_time(double wanted, double newest_time) noexcept {
+        return std::min(wanted, newest_time);
+    }
+    [[nodiscard]] inline Vec3 movement_rigid_velocity(
+        const Box &previous, const Box &now, double elapsed) noexcept {
+        return {.x = (now.x - previous.x) / elapsed / now.w,
+            .y = -(now.y - previous.y) / elapsed / now.h,
+            .z = 0};
+    }
+    [[nodiscard]] inline double fallback_progress(double fallback_time) noexcept {
+        return std::clamp(fallback_time / FALLBACK_LENGTH, 0.0, 1.0);
+    }
+    [[nodiscard]] inline double movement_blend(
+        double playback_time, double previous_time, double next_time) noexcept {
+        const double INTERVAL = std::max(STEP_SECONDS, next_time - previous_time);
+        return std::clamp((playback_time - previous_time) / INTERVAL, 0.0, 1.0);
+    }
+
+    struct MovementVertexSample {
+        Vec3 position{};
+        Vec3 velocity{};
+    };
+    // Snapshot velocities carry the rigid motion of their own steps; the displayed sheet moves
+    // with the latest capture, which can already have started or stopped.
+    [[nodiscard]] inline MovementVertexSample interpolate_movement_vertex(Vec3 previous_position,
+        Vec3 next_position,
+        Vec3 previous_velocity,
+        Vec3 next_velocity,
+        double blend,
+        Vec3 snapshot_rigid_velocity,
+        Vec3 rigid_velocity) noexcept {
+        return {.position = lerp(previous_position, next_position, blend),
+            .velocity =
+                add(sub(lerp(previous_velocity, next_velocity, blend), snapshot_rigid_velocity),
+                    rigid_velocity)};
+    }
+    // Exact-flat fallback vertex (movement/opening form). Callers add their display rigid velocity.
+    [[nodiscard]] inline MovementVertexSample fallback_movement_vertex(
+        Vec3 start, Vec3 speed, Vec3 rest, double progress, bool pinned) noexcept {
+        const double SQUARED = progress * progress;
+        const double CUBED = SQUARED * progress;
+        if (pinned) {
+            return {.position = lerp(start, rest, SQUARED * (3 - (2 * progress))),
+                .velocity = mul(sub(rest, start), 6 * progress * (1 - progress) / FALLBACK_LENGTH)};
+        }
+        return {
+            .position = add(add(mul(start, (2 * CUBED) - (3 * SQUARED) + 1),
+                                mul(speed, (CUBED - (2 * SQUARED) + progress) * FALLBACK_LENGTH)),
+                mul(rest, (-2 * CUBED) + (3 * SQUARED))),
+            .velocity = add(add(mul(start, ((6 * SQUARED) - (6 * progress)) / FALLBACK_LENGTH),
+                                mul(speed, (3 * SQUARED) - (4 * progress) + 1)),
+                mul(rest, ((-6 * SQUARED) + (6 * progress)) / FALLBACK_LENGTH))};
+    }
+    // How many queued snapshots (oldest first, via time_at(relative)) to consume until the pair
+    // brackets wanted. Zero when the current newest snapshot is already at or past wanted.
+    template <class TimeAt>
+    [[nodiscard]] inline unsigned consumable_movement_snapshots(
+        double newest_time, double wanted, unsigned available, TimeAt &&time_at) noexcept {
+        unsigned consumed = 0;
+        double time = newest_time;
+        while (consumed < available && time < wanted) {
+            time = time_at(consumed);
+            ++consumed;
+        }
+        return consumed;
+    }
+    // Rotate/assign the two-snapshot pair from consumed snapshots addressed by at(relative).
+    // Indexing pair directly makes an accidental copy impossible (previous is pair[1-newest],
+    // newest is pair[newest]).
+    template <class Snapshot, class At>
+    inline void rotate_movement_pair(
+        std::array<Snapshot, 2> &pair, unsigned &newest, unsigned consumed, At &&at) noexcept {
+        if (consumed == 1) {
+            newest = 1 - newest;
+            pair[newest] = at(0);
+        } else if (consumed > 1) {
+            pair[1 - newest] = at(consumed - 2);
+            pair[newest] = at(consumed - 1);
+        }
+    }
 
     // The resumable Move integration: no threads, no queue, no clock. It owns the solver state
     // and steps it to each target at the fixed 1/120 s cadence, reporting every solved step.

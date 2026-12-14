@@ -1,7 +1,6 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
-#include <chrono>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -10,7 +9,7 @@
 #include <numbers>
 #include <optional>
 #include <span>
-#include <thread>
+#include <stop_token>
 
 #include "perf/LiveProfiler.hpp"
 #include "shared/Core.hpp"
@@ -71,6 +70,10 @@ namespace hyprimate::cloth_detail {
     TerminalReason simulate_movement(Run &run, double phase) {
         std::optional<perf::CpuScope> setup_profile{
             std::in_place, perf::Key{perf::Domain::Window, "cloth", "move"}, perf::Phase::Worker};
+        // Any stop_source request wakes epoch waiters: a direct request bypasses
+        // Run::request_stop, so the worker's own stop_callback owns that wake.
+        [[maybe_unused]] const std::stop_callback WAKE_ON_STOP{
+            run.stop.get_token(), [] { wake_simulation_workers(); }};
         const auto STOPPED = [&] { return run.stop.stop_requested(); };
         if (STOPPED()) {
             return TerminalReason::Cancelled;
@@ -87,15 +90,19 @@ namespace hyprimate::cloth_detail {
         }
         setup_profile.reset();
         while (!STOPPED()) {
+            // Obtain the epoch before checking pause or the input queue: a publication after
+            // this load changes the epoch, so the wait below returns at once rather than
+            // sleeping through a wake that arrived just before it.
+            const unsigned EPOCH = simulation_epoch();
             if (s_pause.load(std::memory_order_acquire) &&
                 run.recorded.load(std::memory_order_relaxed) >=
                     s_pause_after.load(std::memory_order_relaxed)) {
-                std::this_thread::sleep_for(std::chrono::milliseconds(1));
+                wait_for_simulation_epoch(EPOCH);
                 continue;
             }
             const unsigned TAIL = run.input_tail.load(std::memory_order_relaxed);
             if (TAIL == run.input_head.load(std::memory_order_acquire)) {
-                std::this_thread::sleep_for(std::chrono::milliseconds(1));
+                wait_for_simulation_epoch(EPOCH);
                 continue;
             }
             const Run::Target TARGET = run.targets.at(TAIL % Run::INPUT_CAPACITY);
@@ -128,12 +135,20 @@ namespace hyprimate::cloth_detail {
             perf::Domain::Window, "cloth", run.kind == Transition::Close ? "close" : "open"};
         std::optional<perf::CpuScope> setup_profile{std::in_place, key, perf::Phase::Worker};
         const auto stopped = [&] { return run.stop.stop_requested(); };
+        // See simulate_movement: the stop_callback owns the wake for any stop_source request.
+        [[maybe_unused]] const std::stop_callback wake_on_stop{
+            run.stop.get_token(), [] { wake_simulation_workers(); }};
         const auto wait_publication = [&] {
-            while (s_pause.load(std::memory_order_acquire) &&
-                   run.recorded.load(std::memory_order_acquire) >=
-                       s_pause_after.load(std::memory_order_relaxed) &&
-                   !stopped())
-                std::this_thread::sleep_for(std::chrono::milliseconds(1));
+            while (!stopped()) {
+                // Epoch before the pause predicate, as in simulate_movement.
+                const unsigned epoch = simulation_epoch();
+                if (!s_pause.load(std::memory_order_acquire) ||
+                    run.recorded.load(std::memory_order_acquire) <
+                        s_pause_after.load(std::memory_order_relaxed)) {
+                    break;
+                }
+                wait_for_simulation_epoch(epoch);
+            }
             return !stopped();
         };
         if (!wait_publication()) return TerminalReason::Cancelled;

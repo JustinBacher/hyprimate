@@ -8,10 +8,6 @@
 #include <tuple>
 #include <utility>
 
-#if defined(__SSE2__)
-#include <xmmintrin.h>
-#endif
-
 #include "window/cloth/ClothHingeSimd.hpp"
 #include "window/cloth/ClothSolver.hpp"
 
@@ -26,17 +22,9 @@ namespace hyprimate::cloth {
         constexpr std::size_t GRID = SHEET_CELLS + 1;
 
         // Divide all three coordinates at once, without replacing division with a
-        // rounded reciprocal. The unused lane carries no simulation state.
+        // rounded reciprocal.
         Point divide(Point point, float divisor) noexcept {
-#if defined(__SSE2__)
-            const auto QUOTIENT =
-                _mm_div_ps(_mm_setr_ps(point.x, point.y, point.z, 0), _mm_set1_ps(divisor));
-            alignas(16) std::array<float, 4> lanes;
-            _mm_store_ps(lanes.data(), QUOTIENT);
-            return {lanes[0], lanes[1], lanes[2]};
-#else
             return point / divisor;
-#endif
         }
 
         // Evaluate acos(c) as 2 asin(sqrt((1 - c) / 2)) for absolute cosine c.
@@ -238,6 +226,27 @@ namespace hyprimate::cloth {
         std::ranges::copy(initialPositions, m_positions.begin());
         std::ranges::copy(initialVelocities, m_velocities.begin());
         std::ranges::copy(inverseMasses, m_inverseMasses.begin());
+        build_constraints(rest);
+    }
+
+    Solver::Solver(const SheetGrid &rest,
+        const SheetGrid &initialPositions,
+        const SheetGrid &initialVelocities,
+        const RowInverseMass &rowInverseMass) {
+        static_assert(SHEET_GRID_VERTICES < std::numeric_limits<Index>::max());
+        for (std::size_t vertex = 0; vertex < SHEET_GRID_VERTICES; ++vertex) {
+            m_inverseMasses[vertex] = rowInverseMass[vertex / GRID];
+            m_positions[vertex] = {static_cast<float>(initialPositions[vertex].x),
+                static_cast<float>(initialPositions[vertex].y),
+                static_cast<float>(initialPositions[vertex].z)};
+            m_velocities[vertex] = {static_cast<float>(initialVelocities[vertex].x),
+                static_cast<float>(initialVelocities[vertex].y),
+                static_cast<float>(initialVelocities[vertex].z)};
+        }
+        build_constraints(rest);
+    }
+
+    void Solver::build_constraints(const SheetGrid &rest) {
         m_broad_bounds = empty_bounds();
         // Seed contact admission from the material bounds. Inherited folds first advance
         // into contact at the same point in the tick sequence as the reference solver.
@@ -312,7 +321,65 @@ namespace hyprimate::cloth {
                     PRODUCT > 0 ? angle(EDGE, LEFT_NORMAL, RIGHT_NORMAL, PRODUCT) : 0});
             }
         }
-        make_attachments(edges);
+        // Multi-source shortest paths over the fabric rather than through the volumes
+        // folded by it. The constraint only limits extension from the nearest pin.
+        m_attachments.reserve(SHEET_GRID_VERTICES);
+        // Bounded setup scratch: the fabric adjacency, its pin data and the Dijkstra
+        // frontier live in heap sessions here, not on the setup stack.
+        struct Neighbors {
+            std::array<Index, 8> items;
+            std::array<float, 8> lengths;
+            std::size_t count{};
+        };
+        std::vector<Neighbors> graph(SHEET_GRID_VERTICES);
+        for (const auto &edge : edges) {
+            const auto [A, B] = edge.vertices;
+            // A grid vertex has at most eight fabric neighbors; keep the bound explicit.
+            assert(graph[A].count < graph[A].items.size());
+            graph[A].items[graph[A].count] = B;
+            graph[A].lengths[graph[A].count] = edge.restLength;
+            graph[A].count++;
+            assert(graph[B].count < graph[B].items.size());
+            graph[B].items[graph[B].count] = A;
+            graph[B].lengths[graph[B].count] = edge.restLength;
+            graph[B].count++;
+        }
+        std::vector<Index> pin(SHEET_GRID_VERTICES);
+        std::vector<float> distance(SHEET_GRID_VERTICES, std::numeric_limits<float>::infinity());
+        using Item = std::pair<float, Index>;
+        std::priority_queue<Item, std::vector<Item>, std::greater<>> todo;
+        for (std::size_t i = 0; i < SHEET_GRID_VERTICES; ++i) {
+            if (m_inverseMasses[i] == 0) {
+                pin[i] = static_cast<Index>(i);
+                distance[i] = 0;
+                todo.emplace(0, static_cast<Index>(i));
+            }
+        }
+        if (!todo.empty()) {
+            while (!todo.empty()) {
+                const auto [DISTANCE, VERTEX] = todo.top();
+                todo.pop();
+                if (DISTANCE != distance[VERTEX]) {
+                    continue;
+                }
+                const auto &neighbors = graph[VERTEX];
+                for (std::size_t slot = 0; slot < neighbors.count; ++slot) {
+                    const Index NEIGHBOR = neighbors.items[slot];
+                    const float LENGTH = neighbors.lengths[slot];
+                    const float THROUGH = DISTANCE + LENGTH;
+                    if (THROUGH < distance[NEIGHBOR]) {
+                        distance[NEIGHBOR] = THROUGH;
+                        pin[NEIGHBOR] = pin[VERTEX];
+                        todo.emplace(THROUGH, NEIGHBOR);
+                    }
+                }
+            }
+            for (std::size_t i = 0; i < SHEET_GRID_VERTICES; ++i) {
+                if (m_inverseMasses[i] != 0 && std::isfinite(distance[i])) {
+                    m_attachments.push_back({pin[i], static_cast<Index>(i), distance[i]});
+                }
+            }
+        }
         // Define the serial order before leveling: the second diagonal follows its cell.
         std::ranges::sort(edges, {}, [](const Edge &edge) {
             const auto [LOW, HIGH] = edge.vertices;
@@ -340,7 +407,8 @@ namespace hyprimate::cloth {
         levels.reserve(constraints.size());
 
         // An ordered level must follow every earlier constraint sharing any of its vertices.
-        std::array<std::size_t, SHEET_GRID_VERTICES> next_level{};
+        // Heap session, so the setup stack never carries a per-vertex array.
+        std::vector<std::size_t> next_level(SHEET_GRID_VERTICES, 0);
         for (const auto &constraint : constraints) {
             std::size_t level = 0;
             for (auto vertex : constraint.vertices) {
@@ -369,63 +437,16 @@ namespace hyprimate::cloth {
         return result;
     }
 
-    void Solver::make_attachments(const std::vector<Edge> &edges) {
-        // Multi-source shortest paths over the fabric rather than through the volumes
-        // folded by it. The constraint only limits extension from the nearest pin.
-        using Neighbor = std::pair<Index, float>;
-        struct Neighbors {
-            std::array<Neighbor, 8> items;
-            std::size_t count{};
-        };
-        std::array<Neighbors, SHEET_GRID_VERTICES> graph;
-        for (const auto &edge : edges) {
-            const auto [A, B] = edge.vertices;
-            graph[A].items[graph[A].count++] = {B, edge.restLength};
-            graph[B].items[graph[B].count++] = {A, edge.restLength};
-        }
-        using Item = std::pair<float, Index>;
-        std::priority_queue<Item, std::vector<Item>, std::greater<>> todo;
-        std::array<Index, SHEET_GRID_VERTICES> pin;
-        std::array<float, SHEET_GRID_VERTICES> distance;
-        distance.fill(std::numeric_limits<float>::infinity());
-        for (std::size_t i = 0; i < SHEET_GRID_VERTICES; ++i) {
-            if (m_inverseMasses[i] == 0) {
-                pin[i] = static_cast<Index>(i);
-                distance[i] = 0;
-                todo.emplace(0, static_cast<Index>(i));
-            }
-        }
-        if (todo.empty()) {
-            return;
-        }
-        while (!todo.empty()) {
-            const auto [DISTANCE, VERTEX] = todo.top();
-            todo.pop();
-            if (DISTANCE != distance[VERTEX]) {
-                continue;
-            }
-            const auto &neighbors = graph[VERTEX];
-            for (const auto &[NEIGHBOR, LENGTH] :
-                std::span(neighbors.items).first(neighbors.count)) {
-                const float THROUGH = DISTANCE + LENGTH;
-                if (THROUGH < distance[NEIGHBOR]) {
-                    distance[NEIGHBOR] = THROUGH;
-                    pin[NEIGHBOR] = pin[VERTEX];
-                    todo.emplace(THROUGH, NEIGHBOR);
-                }
-            }
-        }
-        m_attachments.reserve(SHEET_GRID_VERTICES);
-        for (std::size_t i = 0; i < SHEET_GRID_VERTICES; ++i) {
-            if (m_inverseMasses[i] != 0 && std::isfinite(distance[i])) {
-                m_attachments.push_back({pin[i], static_cast<Index>(i), distance[i]});
-            }
-        }
-    }
-
     void Solver::solve_edges() noexcept {
         std::size_t index = 0;
         for (const auto END : m_edges.ends) {
+            // Edges in one level share no vertices. Never pack across levels.
+            for (; END - index >= 4; index += 4) {
+                simd::solve_edges4(m_positions,
+                    m_inverseMasses,
+                    std::span<const Edge, 4>{m_edges.constraints.data() + index, 4},
+                    EDGE_ALPHA);
+            }
             for (; index < END; ++index) {
                 const auto &edge = m_edges.constraints[index];
                 const auto [LOW, HIGH] = edge.vertices;
@@ -446,7 +467,6 @@ namespace hyprimate::cloth {
     void Solver::solve_hinges() noexcept {
         std::size_t index = 0;
         for (const auto END : m_hinges.ends) {
-#if defined(__SSE2__)
             // Hinges in one level share no vertices. Never pack across levels.
             for (; END - index >= 4; index += 4) {
                 simd::solve_hinges4(m_positions,
@@ -455,7 +475,6 @@ namespace hyprimate::cloth {
                     BEND_ALPHA,
                     PI);
             }
-#endif
             for (; index < END; ++index) {
                 const auto &hinge = m_hinges.constraints[index];
                 const auto [LOW, HIGH, LEFT, RIGHT] = hinge.vertices;
@@ -524,18 +543,16 @@ namespace hyprimate::cloth {
         const Point PADDING{settings.radius, settings.radius, settings.radius};
         const Point MIN = m_broad_bounds.min - PADDING;
         const Point MAX = m_broad_bounds.max + PADDING;
-        std::array<Obstacle, kMaxBoxes> active;
-        std::array<Box, kMaxBoxes> expanded;
         std::size_t count = 0;
         const auto OBSTACLES = settings.boxes.first(std::min(settings.boxes.size(), kMaxBoxes));
         for (std::size_t i = 0; i < OBSTACLES.size(); ++i) {
             const auto &box = OBSTACLES[i];
             const auto LOW = box.center - box.half_extent;
             const auto HIGH = box.center + box.half_extent;
-            expanded[i] = {LOW - PADDING, HIGH + PADDING};
+            m_expanded[i] = {LOW - PADDING, HIGH + PADDING};
             if (MIN.x <= HIGH.x && MIN.y <= HIGH.y && MIN.z <= HIGH.z && MAX.x >= LOW.x &&
                 MAX.y >= LOW.y && MAX.z >= LOW.z) {
-                active[count++] = box;
+                m_active[count++] = box;
             }
         }
         const auto NORMAL = settings.backing.normal;
@@ -546,11 +563,10 @@ namespace hyprimate::cloth {
         const bool BACKING = HAS_BACKING && dot(NORMAL, BACK_CORNER) <= settings.backing.offset;
         const Plane SELECTED_BACKING = BACKING ? settings.backing : Plane{};
         const bool CONTACTS = BACKING || count != 0;
-        std::array<Plane, SHEET_GRID_VERTICES> planes;
         if (CONTACTS) {
-            const auto ACTIVE = std::span(active).first(count);
+            const auto ACTIVE = std::span(m_active).first(count);
             for (std::size_t i = 0; i < m_positions.size(); ++i) {
-                planes[i] = contact_plane(m_positions[i], ACTIVE, SELECTED_BACKING);
+                m_planes[i] = contact_plane(m_positions[i], ACTIVE, SELECTED_BACKING);
             }
         }
         for (int iteration = 0; iteration < SUBSTEPS; ++iteration) {
@@ -574,7 +590,7 @@ namespace hyprimate::cloth {
                 auto &velocity = m_velocities[i];
                 velocity = divide(position - m_previous[i], DT);
                 if (CONTACTS) {
-                    const auto plane = planes[i];
+                    const auto plane = m_planes[i];
                     const float DEPTH =
                         settings.radius - (dot(plane.normal, position) - plane.offset);
                     project({plane.normal, DEPTH}, position, velocity, settings.friction);
@@ -587,14 +603,14 @@ namespace hyprimate::cloth {
                     resolve_boxes(m_previous[i],
                         position,
                         velocity,
-                        std::span(expanded).first(OBSTACLES.size()),
+                        std::span(m_expanded).first(OBSTACLES.size()),
                         EXPANDED_BACKING,
                         settings.friction);
                 } else if (!OBSTACLES.empty()) {
                     // Catch a complete crossing even if it spans adjacent substeps. Ordinary
                     // shallow entries retain the contact plane selected for this tick.
                     Contact first;
-                    for (const auto &box : std::span(expanded).first(OBSTACLES.size())) {
+                    for (const auto &box : std::span(m_expanded).first(OBSTACLES.size())) {
                         const auto HIT = box_entry(m_previous[i], position, box);
                         if (!(HIT.time < first.time)) {
                             continue;

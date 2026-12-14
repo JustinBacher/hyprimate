@@ -9,22 +9,6 @@ namespace hyprimate::cloth_detail {
     namespace {
         constexpr double RADIUS = 0.002, OPEN_AIR_DRAG = 4.0;
         constexpr std::uint64_t BASE_SEED = 0xC1074F1A77E2ULL;
-
-        cloth::Solver make_solver(
-            const SheetGrid &rest, const SheetGrid &start, const SheetGrid &velocity) {
-            std::array<cloth::Point, SHEET_GRID_VERTICES> positions, velocities;
-            std::array<float, SHEET_GRID_VERTICES> inverse_masses;
-            for (int j = 0; j < GRID; ++j) {
-                const float inv_mass = pinned_row(j) ? 0 : cloth_inverse_mass(j);
-                for (int i = 0; i < GRID; ++i) {
-                    const auto vertex = index(i, j);
-                    positions[vertex] = to_point(start[vertex]);
-                    velocities[vertex] = to_point(velocity[vertex]);
-                    inverse_masses[vertex] = inv_mass;
-                }
-            }
-            return cloth::Solver(rest, positions, velocities, inverse_masses);
-        }
     }  // namespace
 
     SheetGrid curtain_grid() noexcept {
@@ -103,7 +87,7 @@ namespace hyprimate::cloth_detail {
         std::span<const Box> obstacles)
         : m_start(start),
           m_rest(rest_grid()),
-          m_solver(make_solver(m_rest, start, velocity)),
+          m_solver(m_rest, start, velocity, row_inverse_mass()),
           m_drive(drive),
           m_kind(kind),
           m_travel(travel),
@@ -355,7 +339,7 @@ namespace hyprimate::cloth_detail {
         const double blend = smoothstep(from, 1, time / length);
         const double progress = std::clamp((time / length - from) / (1 - from), 0.0, 1.0);
         const double rate = 6 * progress * (1 - progress) / (1 - from) / length;
-        const auto rest = rest_grid();
+        const auto &rest = rest_grid();
         for (std::size_t i = 0; i < positions.size(); ++i) {
             velocities[i] =
                 add(mul(velocities[i], 1 - blend), mul(sub(rest[i], positions[i]), rate));

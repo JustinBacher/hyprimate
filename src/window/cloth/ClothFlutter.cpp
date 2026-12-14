@@ -26,8 +26,10 @@
 namespace hyprimate {
     namespace {
         using cloth_detail::FALLBACK_LENGTH;
+        using cloth_detail::fallback_progress;
         using cloth_detail::GRID;
         using cloth_detail::MAX_OBSTACLES;
+        using cloth_detail::movement_rigid_velocity;
         using cloth_detail::mul;
         using cloth_detail::rest_grid;
         using cloth_detail::SimInput;
@@ -35,15 +37,8 @@ namespace hyprimate {
         using cloth_detail::sub;
         using cloth_detail::TerminalReason;
         using cloth_detail::valid_box;
+        using cloth_detail::wanted_movement_time;
         using cloth_detail::WorkerAdmission;
-
-        constexpr std::uint64_t BASE_SEED = 0xC1074F1A77E2ULL;
-
-        // Live movement displays this far behind the latest target. The worker answers a target
-        // only after the compositor posts it, so the snapshot pair around the displayed time must
-        // already exist one 60 Hz frame plus one step later. Displaying any later alternates
-        // interpolation with extrapolation from whichever snapshots happen to be ready.
-        constexpr double MOVEMENT_LATENCY = 4 * STEP_SECONDS;
 
         const char *failure_message(TerminalReason reason) noexcept {
             switch (reason) {
@@ -144,6 +139,7 @@ namespace hyprimate {
           m_initial_opacity(other.m_initial_opacity),
           m_startup_recorded(other.m_startup_recorded),
           m_transition_held(other.m_transition_held),
+          m_seed(other.m_seed),
           m_run(other.m_movement ? nullptr : other.m_run),
           m_fallback(other.m_fallback) {
         if (other.m_movement) {
@@ -225,13 +221,10 @@ namespace hyprimate {
             *second_sample = VALUE;
             ++second_sample;
         }
-        std::uint64_t fixed = BASE_SEED;
-        std::uint64_t random = seed;
-        const double PHASE = 2 * std::numbers::pi *
-                             ((unit_draw(fixed) * (1 - RUN->movement.variation)) +
-                                 (unit_draw(random) * RUN->movement.variation));
+        const double PHASE = cloth_detail::movement_phase(seed, RUN->movement.variation);
         const auto LEASE = admission.launch_movement(RUN, PHASE);
         m_run = std::shared_ptr<Run>(LEASE, RUN.get());
+        m_seed = seed;
         m_movement = std::move(playback);
         m_params = {
             .duration = 1,
@@ -271,9 +264,12 @@ namespace hyprimate {
         const Box OLD = m_movement->target;
         if (capture.x != OLD.x || capture.y != OLD.y || capture.w != OLD.w || capture.h != OLD.h) {
             if (m_fallback && m_movement->settling) {
-                // Motion during the exact-flat transition starts from its displayed pose.
+                // Motion during the exact-flat transition restarts from its displayed pose.
+                // Replay the seed retained at acquisition (m_seed outlives the released run
+                // lease) instead of collapsing every restart onto the fixed base seed.
                 const auto PARAMS = m_movement->params;
-                begin_movement(PARAMS, BASE_SEED, OLD);
+                const std::uint64_t SEED = m_seed;
+                begin_movement(PARAMS, SEED, OLD);
             }
             if (!m_movement) {
                 return;
@@ -364,6 +360,7 @@ namespace hyprimate {
         RUN->outside_frame.store(RUN->frames, std::memory_order_relaxed);
         const auto LEASE = admission.launch_transition(RUN, std::move(input));
         m_run = std::shared_ptr<Run>(LEASE, RUN.get());
+        m_seed = seed;
         m_params = cloth_params;
         m_movement.reset();
         m_rate = RATE;
@@ -425,11 +422,7 @@ namespace hyprimate {
         if (moving() && m_movement && elapsed_seconds > 0) {
             const Box OLD = m_movement->previous;
             const Box NOW = m_movement->target;
-            m_movement->rigid_velocity = {
-                .x = (NOW.x - OLD.x) / elapsed_seconds / NOW.w,
-                .y = -(NOW.y - OLD.y) / elapsed_seconds / NOW.h,
-                .z = 0,
-            };
+            m_movement->rigid_velocity = movement_rigid_velocity(OLD, NOW, elapsed_seconds);
             m_movement->previous = NOW;
         }
         if (m_fallback) {
@@ -464,11 +457,14 @@ namespace hyprimate {
                         .movement = playback.params,
                     };
                     m_run->input_head.store(HEAD + 1, std::memory_order_release);
+                    // The target slot and input head are published above; wake the worker
+                    // only now. notify never blocks this producer thread.
+                    cloth_detail::wake_simulation_workers();
                 }
             }
             // Consume snapshots only until the pair brackets the displayed time; later ones stay
             // queued for later frames.
-            const double WANTED = std::max(0.0, m_t - MOVEMENT_LATENCY);
+            const double WANTED = wanted_movement_time(m_t);
             const bool PROGRESSED = cloth_detail::consume_movement(*m_run, playback, WANTED);
             if (m_run->recorded.load(std::memory_order_acquire) < 2) {
                 m_startup_wait += elapsed_seconds;
@@ -559,6 +555,7 @@ namespace hyprimate {
         m_t = 0;
         m_startup_recorded = 0;
         m_transition_held = false;
+        m_seed = 0;
         m_run.reset();
         m_fallback.reset();
         m_movement.reset();
@@ -583,10 +580,10 @@ namespace hyprimate {
             return 0;
         }
         if (m_fallback) {
-            return m_phase != Phase::Closing
-                       ? m_fallback->alpha + ((1 - m_fallback->alpha) *
-                                                 smoothstep(0, FALLBACK_LENGTH, m_fallback_time))
-                       : m_fallback->alpha * (1 - smoothstep(0, FALLBACK_LENGTH, m_fallback_time));
+            const double PROGRESS = fallback_progress(m_fallback_time);
+            const double RAMP = PROGRESS * PROGRESS * (3 - (2 * PROGRESS));
+            return m_phase != Phase::Closing ? m_fallback->alpha + ((1 - m_fallback->alpha) * RAMP)
+                                             : m_fallback->alpha * (1 - RAMP);
         }
         if (m_phase == Phase::Opening) {
             return cloth_detail::transition_opacity(Transition::Open, m_t, m_run->length, 1, 0);

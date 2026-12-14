@@ -1,5 +1,4 @@
 #include <algorithm>
-#include <chrono>
 #include <condition_variable>
 #include <stop_token>
 #include <thread>
@@ -12,12 +11,19 @@
 #include "window/cloth/ClothWorkers.hpp"
 
 namespace hyprimate {
+    namespace {
+        class Registry;
+    }  // namespace
+
     namespace cloth_detail {
         // Workers share this test pause flag and threshold.
         // NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables)
         std::atomic<bool> s_pause{false};
         // NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables)
         std::atomic<int> s_pause_after{0};
+        // NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): Shared wake epoch
+        // for the at most four simulation workers; see ClothPrivate.hpp for the protocol.
+        std::atomic<unsigned> s_simulation_epoch{0};
 
         struct Lease {
             Lease() = default;
@@ -27,12 +33,8 @@ namespace hyprimate {
             Lease &operator=(Lease &&) = delete;
 
             std::shared_ptr<Run> run;
-            ~Lease() {
-                if (run) {
-                    run->request_stop();
-                    run->released.store(true, std::memory_order_release);
-                }
-            }
+            std::weak_ptr<Registry> registry;
+            ~Lease();
         };
     }  // namespace cloth_detail
 
@@ -43,7 +45,7 @@ namespace hyprimate {
         class Registry {
           public:
             // NOLINTNEXTLINE(performance-unnecessary-value-param): A reference adds a dependent
-            // load per reaper poll in GCC -O2.
+            // load per reaper scan in GCC -O2.
             Registry() : reaper([this](std::stop_token stop) { reap(stop); }) {
             }
             Registry(const Registry &) = delete;
@@ -52,7 +54,7 @@ namespace hyprimate {
             Registry &operator=(Registry &&) = delete;
             ~Registry() {
                 reaper.request_stop();
-                changed.notify_all();
+                wake();
                 reaper.join();
                 for (const auto &run : runs) {
                     run->request_stop();
@@ -63,6 +65,12 @@ namespace hyprimate {
                     }
                 }
                 runs.clear();
+            }
+            // Publish-then-wake: callers store their flag before wake(), whose lock
+            // synchronizes with the reaper predicate, so no retirement wakeup is lost.
+            void wake() {
+                const std::scoped_lock LOCK(mutex);
+                changed.notify_all();
             }
             // Each run owns a thread, so cap the runs that are still simulating for a live
             // playback. A released run has been asked to stop and is winding down, so it does not
@@ -89,37 +97,51 @@ namespace hyprimate {
                 try {
                     // A terminal reason can be published before the thread constructor returns.
                     // Serialize member publication with the reaper's inspection.
-                    run->worker = std::thread([run, work = std::forward<Work>(work)] {
-                        auto reason = TerminalReason::SolverFailure;
-                        try {
-                            reason = work(*run);
-                        } catch (...) {
-                            // Any unexpected exception terminates this attempt, not the runtime.
-                        }
-                        if (reason != TerminalReason::Completed && run->stop.stop_requested()) {
-                            reason = TerminalReason::Cancelled;
-                        }
-                        run->terminal.store(reason, std::memory_order_release);
-                    });
+                    run->worker =
+                        std::thread([this, run = run, work = std::forward<Work>(work)] mutable {
+                            auto reason = TerminalReason::SolverFailure;
+                            try {
+                                reason = work(*run);
+                            } catch (...) {
+                                // Any unexpected exception terminates this attempt, not the
+                                // runtime.
+                            }
+                            if (reason != TerminalReason::Completed && run->stop.stop_requested()) {
+                                reason = TerminalReason::Cancelled;
+                            }
+                            // Drop emitting ownership before publishing: finished() then implies
+                            // this capture is gone. The runs entry retains Run (this thread is
+                            // joined before that entry is erased), keeping raw valid here.
+                            Run *const raw = run.get();
+                            run.reset();
+                            raw->terminal.store(reason, std::memory_order_release);
+                            wake();
+                        });
                 } catch (...) {
                     runs.pop_back();
                     throw;
                 }
-                changed.notify_one();
+                changed.notify_all();
             }
 
           private:
             void reap(const std::stop_token &stop) {
                 std::unique_lock lock(mutex);
                 while (!stop.stop_requested()) {
-                    changed.wait_for(lock, std::chrono::milliseconds(2));
+                    changed.wait(lock, [&] {
+                        return stop.stop_requested() ||
+                               std::ranges::any_of(runs, [](const std::shared_ptr<Run> &run) {
+                                   return run->finished() &&
+                                          run->released.load(std::memory_order_acquire);
+                               });
+                    });
                     for (auto iterator = runs.begin(); iterator != runs.end();) {
-                        // Both the worker closure and the releasing Lease may still own Run after
-                        // publishing their flags. The registry must be the sole owner before it
-                        // can move the last reference to the reaper thread.
+                        // finished implies the worker capture was dropped before terminal
+                        // publication, and released implies the Lease dropped its run before
+                        // publication. This entry is therefore the last production owner and
+                        // can move to the reaper thread for join/free.
                         if (!(*iterator)->finished() ||
-                            !(*iterator)->released.load(std::memory_order_acquire) ||
-                            iterator->use_count() != 1) {
+                            !(*iterator)->released.load(std::memory_order_acquire)) {
                             ++iterator;
                             continue;
                         }
@@ -152,7 +174,7 @@ namespace hyprimate {
         };
         // NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): Physics lifetime owns
         // the shared worker reaper.
-        std::unique_ptr<Registry> s_registry;
+        std::shared_ptr<Registry> s_registry;
         // NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): Serializes worker
         // runtime ownership and admission.
         std::mutex s_lifecycle_mutex;
@@ -162,6 +184,24 @@ namespace hyprimate {
     }  // namespace
 
     namespace cloth_detail {
+        // Holding live keeps the registry (and its runs retention of Run) alive across
+        // publication after dropping emitting ownership, so released then implies the Lease
+        // member is gone. An expired registry already owned retirement in its shutdown joins.
+        Lease::~Lease() {
+            if (!run) {
+                return;
+            }
+            run->request_stop();
+            if (auto live = registry.lock()) {
+                Run *const raw = run.get();
+                run.reset();
+                raw->released.store(true, std::memory_order_release);
+                live->wake();
+            } else {
+                run.reset();
+            }
+        }
+
         WorkerAdmission::WorkerAdmission() : m_lock(s_lifecycle_mutex) {
         }
 
@@ -177,6 +217,7 @@ namespace hyprimate {
             const std::shared_ptr<Run> &run, SimInput &&input) const {
             auto lease = std::make_shared<Lease>();
             lease->run = run;
+            lease->registry = s_registry;
             s_registry->launch(
                 run, [input = std::move(input)](Run &run) { return simulate(run, input); });
             return lease;
@@ -186,6 +227,7 @@ namespace hyprimate {
             const std::shared_ptr<Run> &run, double phase) const {
             auto lease = std::make_shared<Lease>();
             lease->run = run;
+            lease->registry = s_registry;
             s_registry->launch(run, [phase](Run &run) { return simulate_movement(run, phase); });
             return lease;
         }
@@ -197,7 +239,7 @@ namespace hyprimate {
             ++s_physics_owners;
             return;
         }
-        s_registry = std::make_unique<Registry>();
+        s_registry = std::make_shared<Registry>();
         s_physics_owners = 1;
     }
     ClothPhysics::~ClothPhysics() {
@@ -207,10 +249,14 @@ namespace hyprimate {
         }
         s_registry.reset();
         cloth_detail::s_pause.store(false, std::memory_order_release);
+        cloth_detail::wake_simulation_workers();
     }
     void ClothPhysics::pause_workers_for_testing(bool pause, int after_snapshots_count) noexcept {
         cloth_detail::s_pause_after.store(
             std::max(0, after_snapshots_count), std::memory_order_relaxed);
         cloth_detail::s_pause.store(pause, std::memory_order_release);
+        // Both pause words are published above; bump only now so a worker that obtained the
+        // epoch before checking them rechecks instead of sleeping through the change.
+        cloth_detail::wake_simulation_workers();
     }
 }  // namespace hyprimate

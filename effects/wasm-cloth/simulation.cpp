@@ -34,9 +34,12 @@ using namespace hyprimate::cloth_detail;
 
 constexpr std::size_t VERTICES = SHEET_TRIANGLES * 3;
 constexpr std::size_t OUTPUT_BYTES = VERTICES * 3 * sizeof(float);
-constexpr std::uint64_t BASE_SEED = 0xC1074F1A77E2ULL;      // ClothFlutter.cpp
-constexpr double MOVEMENT_LATENCY = 4 * STEP_SECONDS;       // ClothFlutter.cpp
-constexpr std::size_t OUTPUT_CAPACITY = 40;                 // ClothFlutter::Run::OUTPUT_CAPACITY
+// Guest-only ring; the native worker keeps its deeper ring. Eight slots are the exact bound:
+// a job publishes at most MAX_STEPS_PER_JOB steps and consume runs every job, while the display
+// lags 4 steps. The worst case is startup, where wanted clamps at 0 until t passes the latency,
+// so queued snapshots reach -1..6 steps. Overflow is never a silent drop: publish failure ends
+// the step as QueueOverflow, which switches to the visible exact-flat fallback trajectory.
+constexpr std::size_t OUTPUT_CAPACITY = 8;
 constexpr std::size_t GRID_VERTICES = SHEET_GRID_VERTICES;
 constexpr float SHADE_STEPS = 1023.5F;                      // shade quantization, see project()
 constexpr double MAX_STEPS_PER_JOB = 2;                     // fuel bound, see advance()
@@ -62,6 +65,7 @@ struct Model {
     std::array<Snapshot, 2> pair{};
     unsigned newest = 1;
     double playback_time = 0;
+    std::uint64_t seed = 0;  // the acquisition seed, retained across fallback restarts
     Box target{}, previous{};
     ClothMovementParams params{};
     Vec3 rigid_velocity{};
@@ -152,40 +156,22 @@ void sample_vertices(SheetGrid &positions, SheetGrid &velocities) {
     }
     Model &m = *model;
     if (m.fallback) {
-        const double progress = std::clamp(m.fallback_time / FALLBACK_LENGTH, 0.0, 1.0);
-        const double progress_squared = progress * progress;
-        const double progress_cubed = progress_squared * progress;
-        const SheetGrid rest = rest_grid();
+        const double progress = fallback_progress(m.fallback_time);
+        const SheetGrid &rest = rest_grid();
         std::size_t vertex_index = 0;
         for (std::size_t i = 0; i < positions.size(); ++i) {
-            const Vec3 start_pos = m.fallback_positions[i];
-            const Vec3 speed = m.fallback_velocities[i];
-            const Vec3 &rest_position = rest[i];
-            Vec3 &current_velocity = velocities[i];
-            if (vertex_index < static_cast<std::size_t>(GRID)) {
-                positions[i] = lerp(start_pos, rest_position, progress_squared * (3 - (2 * progress)));
-                current_velocity = mul(sub(rest_position, start_pos),
-                    6 * progress * (1 - progress) / FALLBACK_LENGTH);
-            } else {
-                positions[i] = add(
-                    add(mul(start_pos, (2 * progress_cubed) - (3 * progress_squared) + 1),
-                        mul(speed, (progress_cubed - (2 * progress_squared) + progress) *
-                                       FALLBACK_LENGTH)),
-                    mul(rest_position, (-2 * progress_cubed) + (3 * progress_squared)));
-                current_velocity = add(
-                    add(mul(start_pos, ((6 * progress_squared) - (6 * progress)) / FALLBACK_LENGTH),
-                        mul(speed, (3 * progress_squared) - (4 * progress) + 1)),
-                    mul(rest_position, ((-6 * progress_squared) + (6 * progress)) / FALLBACK_LENGTH));
-            }
-            current_velocity = add(current_velocity, m.rigid_velocity);
+            const auto sample = fallback_movement_vertex(
+                m.fallback_positions[i], m.fallback_velocities[i], rest[i], progress,
+                vertex_index < static_cast<std::size_t>(GRID));
+            positions[i] = sample.position;
+            velocities[i] = add(sample.velocity, m.rigid_velocity);
             ++vertex_index;
         }
         return;
     }
     const Snapshot &previous = m.a();
     const Snapshot &next = m.b();
-    const double interval = std::max(STEP_SECONDS, next.time - previous.time);
-    const double blend = std::clamp((m.playback_time - previous.time) / interval, 0.0, 1.0);
+    const double blend = movement_blend(m.playback_time, previous.time, next.time);
     const Vec3 snapshot_rigid = lerp(previous.rigid_velocity, next.rigid_velocity, blend);
     for (std::size_t i = 0; i < positions.size(); ++i) {
         const Sample &ps = previous.values[i];
@@ -194,8 +180,10 @@ void sample_vertices(SheetGrid &positions, SheetGrid &velocities) {
         const Vec3 next_pos{ns.position[0], ns.position[1], ns.position[2]};
         const Vec3 previous_vel{ps.velocity[0], ps.velocity[1], ps.velocity[2]};
         const Vec3 next_vel{ns.velocity[0], ns.velocity[1], ns.velocity[2]};
-        velocities[i] = add(sub(lerp(previous_vel, next_vel, blend), snapshot_rigid), m.rigid_velocity);
-        positions[i] = lerp(previous_pos, next_pos, blend);
+        const auto sample = interpolate_movement_vertex(
+            previous_pos, next_pos, previous_vel, next_vel, blend, snapshot_rigid, m.rigid_velocity);
+        positions[i] = sample.position;
+        velocities[i] = sample.velocity;
     }
 }
 
@@ -235,24 +223,21 @@ bool publish(double time, std::span<const cloth::Point> positions,
 void consume_movement(double wanted) {
     Model &m = *model;
     const unsigned start = m.tail;
-    unsigned tail = start;
-    const unsigned head = m.head;
-    double newest_time = m.b().time;
-    for (; tail != head && newest_time < wanted; ++tail) newest_time = m.ring[tail % OUTPUT_CAPACITY].time;
-    const unsigned consumed = tail - start;
-    if (consumed == 1) {
-        m.newest = 1 - m.newest;
-        m.b() = m.ring[start % OUTPUT_CAPACITY];
-    } else if (consumed > 1) {
-        m.a() = m.ring[(tail - 2) % OUTPUT_CAPACITY];
-        m.b() = m.ring[(tail - 1) % OUTPUT_CAPACITY];
-    }
-    m.tail = tail;
-    m.playback_time = std::min(wanted, m.b().time);
+    const unsigned consumed = consumable_movement_snapshots(m.b().time, wanted, m.head - start,
+        [&](unsigned relative) { return m.ring[(start + relative) % OUTPUT_CAPACITY].time; });
+    rotate_movement_pair(
+        m.pair,
+        m.newest,
+        consumed,
+        [&](unsigned relative) -> const Snapshot & {
+            return m.ring[(start + relative) % OUTPUT_CAPACITY];
+        });
+    m.tail = start + consumed;
+    m.playback_time = held_movement_time(wanted, m.b().time);
 }
 
 // ClothFlutter::begin_movement for a model that was inactive or is restarting from its
-// displayed fallback pose. `seed` is the acquisition seed, or BASE_SEED for a restart.
+// displayed fallback pose. `seed` is the acquisition seed; restarts replay the retained seed.
 bool begin_movement(const ClothMovementParams &requested, std::uint64_t seed, const Box &capture) {
     auto movement = requested;
     if (!valid_movement(movement, capture)) return false;
@@ -278,10 +263,8 @@ bool begin_movement(const ClothMovementParams &requested, std::uint64_t seed, co
     m.rigid_velocity = {};
     m.last_motion = 0;
     m.settling = false;
-    std::uint64_t fixed = BASE_SEED;
-    std::uint64_t random = seed;
-    const double phase = 2 * std::numbers::pi *
-        ((unit_draw(fixed) * (1 - m.params.variation)) + (unit_draw(random) * m.params.variation));
+    m.seed = seed;  // retained for fallback restarts
+    const double phase = movement_phase(seed, m.params.variation);
     m.head = m.tail = 0;
 #ifdef HYPRIMATE_CLOTH_RESIZE
     m.debt_head = m.debt_tail = 0;
@@ -311,8 +294,9 @@ void update_movement(const Box &capture, double elapsed) {
     const Box old = m.target;
     if (capture.x != old.x || capture.y != old.y || capture.w != old.w || capture.h != old.h) {
         if (m.fallback && m.settling) {
-            // Motion during the exact-flat transition starts from its displayed pose.
-            if (!begin_movement(m.params, BASE_SEED, old)) {
+            // Motion during the exact-flat transition restarts from its displayed pose,
+            // replaying the retained acquisition seed instead of collapsing onto BASE_SEED.
+            if (!begin_movement(m.params, m.seed, old)) {
                 reset();
                 return;
             }
@@ -346,7 +330,7 @@ bool advance(double elapsed) {
     if (elapsed > 0) {
         const Box old = m.previous;
         const Box now = m.target;
-        m.rigid_velocity = {(now.x - old.x) / elapsed / now.w, -(now.y - old.y) / elapsed / now.h, 0};
+        m.rigid_velocity = movement_rigid_velocity(old, now, elapsed);
         m.previous = now;
     }
     if (m.fallback) {
@@ -411,7 +395,7 @@ bool advance(double elapsed) {
         if (result != TerminalReason::Running) m.run_finished = true;
 #endif
     }
-    const double wanted = std::max(0.0, m.t - MOVEMENT_LATENCY);
+    const double wanted = wanted_movement_time(m.t);
     consume_movement(wanted);
 #ifdef HYPRIMATE_CLOTH_RESIZE
     // A two-step job can stay behind the display by a constant amount after

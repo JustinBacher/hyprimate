@@ -16,11 +16,18 @@
 namespace hyprimate {
     namespace {
         using cloth_detail::add;
+        using cloth_detail::consumable_movement_snapshots;
         using cloth_detail::FALLBACK_LENGTH;
+        using cloth_detail::fallback_movement_vertex;
+        using cloth_detail::fallback_progress;
         using cloth_detail::GRID;
+        using cloth_detail::held_movement_time;
+        using cloth_detail::interpolate_movement_vertex;
         using cloth_detail::lerp;
+        using cloth_detail::movement_blend;
         using cloth_detail::mul;
         using cloth_detail::rest_grid;
+        using cloth_detail::rotate_movement_pair;
         using cloth_detail::STEP_SECONDS;
         using cloth_detail::sub;
 
@@ -29,30 +36,23 @@ namespace hyprimate {
     bool cloth_detail::consume_movement(
         Run &run, ClothFlutter::MovementPlayback &playback, double wanted) noexcept {
         const unsigned START = run.output_tail.load(std::memory_order_relaxed);
-        unsigned tail = START;
         const unsigned START_INDEX = run.output_read_index;
-        unsigned index = START_INDEX;
         const unsigned HEAD = run.output_head.load(std::memory_order_acquire);
-        const bool PROGRESSED = tail != HEAD && playback.b().time < wanted;
-        double newest_time = playback.b().time;
-        for (; tail != HEAD && newest_time < wanted; ++tail) {
-            newest_time = run.snapshots.at(index).time;
-            index = (index + 1) % Run::OUTPUT_CAPACITY;
-        }
-        const unsigned CONSUMED = tail - START;
-        if (CONSUMED == 1) {
-            playback.newest = 1 - playback.newest;
-            playback.b() = run.snapshots.at(START_INDEX);
-        } else if (CONSUMED > 1) {
-            playback.a() =
-                run.snapshots.at((index + Run::OUTPUT_CAPACITY - 2) % Run::OUTPUT_CAPACITY);
-            playback.b() =
-                run.snapshots.at((index + Run::OUTPUT_CAPACITY - 1) % Run::OUTPUT_CAPACITY);
-        }
-        run.output_read_index = index;
-        run.output_tail.store(tail, std::memory_order_release);
-        playback.time =
-            std::min(wanted, playback.b().time);  // a starved worker holds the newest pose
+        const bool PROGRESSED = START != HEAD && playback.b().time < wanted;
+        const unsigned CONSUMED = consumable_movement_snapshots(
+            playback.b().time, wanted, HEAD - START, [&](unsigned relative) {
+                return run.snapshots.at((START_INDEX + relative) % Run::OUTPUT_CAPACITY).time;
+            });
+        // A starved worker holds the newest pose.
+        rotate_movement_pair(playback.snapshots,
+            playback.newest,
+            CONSUMED,
+            [&](unsigned relative) -> const Run::Snapshot & {
+                return run.snapshots.at((START_INDEX + relative) % Run::OUTPUT_CAPACITY);
+            });
+        run.output_read_index = (START_INDEX + CONSUMED) % Run::OUTPUT_CAPACITY;
+        run.output_tail.store(START + CONSUMED, std::memory_order_release);
+        playback.time = held_movement_time(wanted, playback.b().time);
         return PROGRESSED;
     }
 
@@ -75,10 +75,9 @@ namespace hyprimate {
             return;
         }
         if (m_fallback) {
-            const double PROGRESS = std::clamp(m_fallback_time / FALLBACK_LENGTH, 0.0, 1.0);
+            const double PROGRESS = fallback_progress(m_fallback_time);
             const double PROGRESS_SQUARED = PROGRESS * PROGRESS;
-            const double PROGRESS_CUBED = PROGRESS_SQUARED * PROGRESS;
-            const SheetGrid REST = rest_grid();
+            const SheetGrid &REST = rest_grid();
             const auto *start = m_fallback->positions.begin();
             const auto *speed = m_fallback->velocities.begin();
             const auto *rest = REST.begin();
@@ -91,27 +90,12 @@ namespace hyprimate {
                 Vec3 &current_velocity = *velocity;
                 ++velocity;
                 if (m_phase != Phase::Closing) {
-                    if (vertex_index < GRID) {
-                        // A common convex return keeps the sleeve ordered and inside the rod even
-                        // without a worker.
-                        position =
-                            lerp(START_POS, rest_position, PROGRESS_SQUARED * (3 - (2 * PROGRESS)));
-                        current_velocity = mul(sub(rest_position, START_POS),
-                            6 * PROGRESS * (1 - PROGRESS) / FALLBACK_LENGTH);
-                    } else {
-                        position = add(
-                            add(mul(START_POS, (2 * PROGRESS_CUBED) - (3 * PROGRESS_SQUARED) + 1),
-                                mul(SPEED,
-                                    (PROGRESS_CUBED - (2 * PROGRESS_SQUARED) + PROGRESS) *
-                                        FALLBACK_LENGTH)),
-                            mul(rest_position, (-2 * PROGRESS_CUBED) + (3 * PROGRESS_SQUARED)));
-                        current_velocity = add(
-                            add(mul(START_POS,
-                                    ((6 * PROGRESS_SQUARED) - (6 * PROGRESS)) / FALLBACK_LENGTH),
-                                mul(SPEED, (3 * PROGRESS_SQUARED) - (4 * PROGRESS) + 1)),
-                            mul(rest_position,
-                                ((-6 * PROGRESS_SQUARED) + (6 * PROGRESS)) / FALLBACK_LENGTH));
-                    }
+                    // A common convex return keeps the sleeve ordered and inside the rod even
+                    // without a worker.
+                    const auto SAMPLE = fallback_movement_vertex(
+                        START_POS, SPEED, rest_position, PROGRESS, vertex_index < GRID);
+                    position = SAMPLE.position;
+                    current_velocity = SAMPLE.velocity;
                     if (m_phase == Phase::Movement && m_movement) {
                         current_velocity = add(current_velocity, m_movement->rigid_velocity);
                     }
@@ -127,9 +111,7 @@ namespace hyprimate {
         if (m_phase == Phase::Movement && m_movement) {
             const auto &previous = m_movement->a();
             const auto &next = m_movement->b();
-            const double INTERVAL = std::max(STEP_SECONDS, next.time - previous.time);
-            const double BLEND =
-                std::clamp((m_movement->time - previous.time) / INTERVAL, 0.0, 1.0);
+            const double BLEND = movement_blend(m_movement->time, previous.time, next.time);
             const Vec3 SNAPSHOT_RIGID = lerp(previous.rigid_velocity, next.rigid_velocity, BLEND);
             const auto *previous_sample_it = previous.values.begin();
             const auto *next_sample_it = next.values.begin();
@@ -157,12 +139,16 @@ namespace hyprimate {
                     .y = next_sample.velocity.y,
                     .z = next_sample.velocity.z,
                 };
-                // Snapshot velocities carry the rigid motion of their own steps; the displayed
-                // sheet moves with the latest capture, which can already have started or stopped.
-                *velocity = add(sub(lerp(PREVIOUS_VEL, NEXT_VEL, BLEND), SNAPSHOT_RIGID),
+                const auto SAMPLE = interpolate_movement_vertex(PREVIOUS_POS,
+                    NEXT_POS,
+                    PREVIOUS_VEL,
+                    NEXT_VEL,
+                    BLEND,
+                    SNAPSHOT_RIGID,
                     m_movement->rigid_velocity);
+                *velocity = SAMPLE.velocity;
                 ++velocity;
-                position = lerp(PREVIOUS_POS, NEXT_POS, BLEND);
+                position = SAMPLE.position;
             }
             return;
         }

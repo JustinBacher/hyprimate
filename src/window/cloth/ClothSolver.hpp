@@ -90,13 +90,25 @@ namespace hyprimate::cloth {
         static constexpr float kTick = 1.0F / 120.0F;
         static constexpr std::size_t kMaxBoxes = 32;
 
-        // All inputs have SHEET_GRID_VERTICES entries in SheetGrid order. Inverse masses are
-        // immutable after construction; zero-mass pins advance with their assigned velocity,
-        // unaffected by damping, constraints, collisions and the speed cap.
+        // Inverse masses by sheet row, in SheetGrid order; row 0 is pinned at zero mass.
+        using RowInverseMass = std::array<float, SHEET_CELLS + 1>;
+
+        // Builds the solver from per-vertex spans in SheetGrid order. Each span must
+        // contain SHEET_GRID_VERTICES entries, with inverse masses in the same order.
         Solver(const SheetGrid &rest,
             std::span<const Point> initialPositions,
             std::span<const Point> initialVelocities,
             std::span<const float> inverseMasses);
+
+        // Builds the solver directly from the source grids in SheetGrid order, without
+        // duplicating inputs on the call stack. Row-0 pins always carry zero inverse mass;
+        // the remaining rows receive their entry from `rowInverseMass`. Zero-mass pins
+        // advance with their assigned velocity, unaffected by damping, constraints,
+        // collisions and the speed cap.
+        Solver(const SheetGrid &rest,
+            const SheetGrid &initialPositions,
+            const SheetGrid &initialVelocities,
+            const RowInverseMass &rowInverseMass);
 
         [[nodiscard]] std::span<Point> positions() noexcept {
             return m_positions;
@@ -137,7 +149,7 @@ namespace hyprimate::cloth {
         template <typename Constraint>
         static Batches<Constraint> make_batches(
             std::vector<Constraint> constraints, std::vector<std::size_t> &levels);
-        void make_attachments(const std::vector<Edge> &edges);
+        void build_constraints(const SheetGrid &rest);
         void solve_hinges() noexcept;
         void solve_edges() noexcept;
         void solve_attachments() noexcept;
@@ -149,6 +161,11 @@ namespace hyprimate::cloth {
         // One conflict-free batch: every attachment writes a distinct dynamic vertex and
         // reads only that vertex and a pin that stays immutable throughout the batch.
         std::vector<Attachment> m_attachments;
+        // Fixed contact scratch: the per-vertex contact planes and the broad-phase boxes
+        // live in the solver instead of on the step's stack, so a tick allocates nothing.
+        std::array<Plane, SHEET_GRID_VERTICES> m_planes;
+        std::array<Obstacle, kMaxBoxes> m_active;
+        std::array<Box, kMaxBoxes> m_expanded;
         Box m_broad_bounds;
     };
 }  // namespace hyprimate::cloth

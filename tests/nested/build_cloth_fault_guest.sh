@@ -11,9 +11,9 @@ python3 "$ROOT/tools/generate_parameter_indices.py" "$ROOT/effects/wasm-cloth-tr
     --output "$WORK/parameter_indices.hpp"
 CXX="$WASI_SDK_PATH/bin/clang++"
 COMMON=(--target=wasm32-wasi --sysroot="$WASI_SDK_PATH/share/wasi-sysroot" -std=c++23 -O2 -DNDEBUG
-  -msimd128 -D__SSE2__=1 -ffp-contract=off -fno-math-errno -fno-exceptions -fno-rtti
+  -msimd128 -ffp-contract=off -fno-math-errno -fno-exceptions -fno-rtti
   -fno-threadsafe-statics -fno-use-cxa-atexit -ffreestanding -D'_LIBCPP_VERBOSE_ABORT(...)=(__builtin_trap())'
-  -ffunction-sections -fdata-sections -I"$ROOT/src" -I"$ROOT/sdk/include" -I"$WORK" -I"$ROOT/effects/wasm-cloth")
+  -ffunction-sections -fdata-sections -I"$ROOT/src" -I"$ROOT/sdk/include" -I"$WORK")
 SOURCES=("$ROOT/tests/nested/cloth_fault_guest.cpp" "$ROOT/sdk/runtime/wasm-cxx-no-io.cpp"
   "$ROOT/src/window/cloth/ClothTransitionStep.cpp" "$ROOT/src/window/cloth/ClothSolver.cpp"
   "$ROOT/src/window/shared/SheetFrame.cpp")
@@ -24,8 +24,8 @@ for i in "${!SOURCES[@]}"; do
   OBJECTS+=("$object")
 done
 "$CXX" "${COMMON[@]}" -nostartfiles "${OBJECTS[@]}" -Wl,--no-entry -Wl,--export-memory \
-  -Wl,--strip-all -Wl,--gc-sections -Wl,--fatal-warnings -Wl,-z,stack-size=8388608 \
-  -Wl,--initial-memory=33554432 -o "$OUT/simulation.wasm"
+  -Wl,--strip-all -Wl,--gc-sections -Wl,--fatal-warnings -Wl,-z,stack-size=524288 \
+  -Wl,--initial-memory=8388608 -o "$OUT/simulation.wasm"
 cp "$ROOT/effects/wasm-cloth-transition/effect.json" \
   "$ROOT/effects/wasm-cloth-resize/cloth.vert" \
   "$ROOT/effects/wasm-cloth-resize/cloth.frag" "$OUT/"

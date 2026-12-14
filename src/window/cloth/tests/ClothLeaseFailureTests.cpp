@@ -66,18 +66,24 @@ namespace {
         }
     }
 
-    bool wait_for_reaper_scans(ReaperGate &gate) {
+    unsigned reaper_wait_count(ReaperGate &gate) {
+        pthread_mutex_lock(&gate.mutex);
+        const unsigned WAITS = gate.waits;
+        pthread_mutex_unlock(&gate.mutex);
+        return WAITS;
+    }
+
+    bool wait_for_reaper_wait(ReaperGate &gate) {
         const auto LIMIT = deadline();
         pthread_mutex_lock(&gate.mutex);
-        // Two wait entries guarantee a complete registry scan after the gate was armed.
-        while (gate.waits < 2) {
+        while (gate.waits < 1) {
             if (pthread_cond_timedwait(&gate.changed, &gate.mutex, &LIMIT) != 0) {
                 break;
             }
         }
-        const bool SCANNED = gate.waits >= 2;
+        const bool WAITING = gate.waits >= 1;
         pthread_mutex_unlock(&gate.mutex);
-        return SCANNED;
+        return WAITING;
     }
 
     enum class WorkerFault : std::uint8_t { None, Recording, Solver };
@@ -281,6 +287,14 @@ namespace {
         pthread_mutex_unlock(&state.mutex);
         return FREED;
     }
+
+    [[nodiscard]] bool first_allocation_freed(const Attempt &attempt) {
+        auto &state = tracker();
+        pthread_mutex_lock(&state.mutex);
+        const bool FREED = attempt.first_allocation != nullptr && attempt.first_freed;
+        pthread_mutex_unlock(&state.mutex);
+        return FREED;
+    }
 }  // namespace
 
 // Interpose rather than --wrap: std::thread calls pthread_create from libstdc++.so.
@@ -345,6 +359,13 @@ extern "C" int pthread_cond_clockwait(
     static const auto WAIT = std::bit_cast<Wait>(dlsym(RTLD_NEXT, "pthread_cond_clockwait"));
     note_reaper_wait();
     return WAIT != nullptr ? WAIT(condition, mutex, clock, limit) : EINVAL;
+}
+
+extern "C" int pthread_cond_wait(pthread_cond_t *condition, pthread_mutex_t *mutex) {
+    using Wait = int (*)(pthread_cond_t *, pthread_mutex_t *);
+    static const auto WAIT = std::bit_cast<Wait>(dlsym(RTLD_NEXT, "pthread_cond_wait"));
+    note_reaper_wait();
+    return WAIT != nullptr ? WAIT(condition, mutex) : EINVAL;
 }
 
 extern "C" int __real_pthread_mutex_lock(pthread_mutex_t *mutex) noexcept;
@@ -759,12 +780,14 @@ namespace {
     }
 
     bool recording_is_destroyed_on_reaper() {
-        // Keep an actual Run owner across the exact post-release reaper scans. This models the
-        // releasing Lease before its shared_ptr member has finished destruction.
+        // Strong owners are exactly the registry entry, the worker capture and the Lease.
+        // Holding only a weak handle lets both emitters drop before publication, which is
+        // what makes finished() && released() a last-owner proof for the reaper.
         ReaperGate gate;
         s_capture_reaper = &gate.thread;
         const ClothPhysics PHYSICS;
         s_capture_reaper = nullptr;
+        s_reaper_gate.store(&gate, std::memory_order_release);
         ClothPhysics::pause_workers_for_testing(true, 1);
         static Attempt recording;  // Outlives a timeout and any asynchronous reclamation.
         auto run = std::make_shared<ClothFlutter::Run>();
@@ -773,6 +796,7 @@ namespace {
         run->frames = 169;
         run->outside_frame.store(run->frames, std::memory_order_relaxed);
         run->start = cloth_detail::rest_grid();
+        const std::weak_ptr<ClothFlutter::Run> OBSERVED = run;
         std::shared_ptr<cloth_detail::Lease> lease;
         s_recording_tracker.store(&recording, std::memory_order_release);
         {
@@ -781,25 +805,35 @@ namespace {
                 lease = admission.launch_transition(run, cloth_detail::SimInput{});
             }
         }
-        const auto LIMIT = std::chrono::steady_clock::now() + std::chrono::seconds(10);
-        while (lease && run->recorded.load(std::memory_order_acquire) < 1 && !run->finished() &&
-               std::chrono::steady_clock::now() < LIMIT) {
-            std::this_thread::sleep_for(std::chrono::milliseconds(1));
-        }
-        lease.reset();
-        while (!run->finished() && std::chrono::steady_clock::now() < LIMIT) {
-            std::this_thread::sleep_for(std::chrono::milliseconds(1));
-        }
-        const bool CANCELLED = run->terminal.load(std::memory_order_acquire) ==
-                               cloth_detail::TerminalReason::Cancelled;
-        s_recording_tracker.store(nullptr, std::memory_order_release);
-        s_reaper_gate.store(&gate, std::memory_order_release);
-        const bool SCANNED = CANCELLED && wait_for_reaper_scans(gate);
-        s_reaper_gate.store(nullptr, std::memory_order_release);
-        const bool REGISTRY_OWNS_RUN = run.use_count() >= 2;
         run.reset();
+        const auto LIMIT = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+        bool recorded = false;
+        while (std::chrono::steady_clock::now() < LIMIT) {
+            if (const auto OBSERVED_RUN = OBSERVED.lock()) {
+                recorded = OBSERVED_RUN->recorded.load(std::memory_order_acquire) >= 1;
+                if (recorded || OBSERVED_RUN->finished()) {
+                    break;
+                }
+            }
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+        const bool RECORDED = lease && recorded && !first_allocation_freed(recording);
+        const bool REAPER_WAITING = RECORDED && wait_for_reaper_wait(gate);
+        const unsigned WAITS_AT_IDLE = reaper_wait_count(gate);
+        std::this_thread::sleep_for(std::chrono::milliseconds(50));
+        // No timed wait drives retirement: an idle reaper stays in its predicate wait.
+        const bool IDLE_NO_POLL = REAPER_WAITING && reaper_wait_count(gate) == WAITS_AT_IDLE &&
+                                  !first_allocation_freed(recording) && !OBSERVED.expired();
+        lease.reset();
         const bool FREED = wait_for_first_free(recording);
-        return SCANNED && REGISTRY_OWNS_RUN && FREED &&
+        s_reaper_gate.store(nullptr, std::memory_order_release);
+        s_recording_tracker.store(nullptr, std::memory_order_release);
+        bool expired = OBSERVED.expired();
+        while (!expired && std::chrono::steady_clock::now() < LIMIT) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+            expired = OBSERVED.expired();
+        }
+        return RECORDED && IDLE_NO_POLL && FREED && expired &&
                pthread_equal(recording.first_freed_on, gate.thread);
     }
 

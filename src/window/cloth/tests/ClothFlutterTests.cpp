@@ -1379,6 +1379,57 @@ namespace {
         CHECK(delta(pose(cloth).v, SETTLING.v) < 1e-6);
     }
 
+    void movement_restart_replays_seed() {
+        // A settling-fallback restart must replay the acquisition seed. Replay the identical
+        // prefix on a reference cloth, restart it with an explicit fresh begin_movement(seed),
+        // and require the update_movement restart (which can only reuse the retained seed) to
+        // match. Under the old fixed-base-seed restart the phases, hence pleated poses, diverge.
+        const auto PREFIX = [](ClothFlutter &cloth) {
+            Box box = WINDOW;
+            box.x += 300;
+            cloth.begin_movement({}, 4242, WINDOW);
+            CHECK(cloth.wait_for_snapshots(2));
+            double time = 0;
+            movement_step(cloth, box, 1.0 / 120, time);
+            for (int i = 0; i != 49; ++i) {
+                movement_step(cloth, box, 1.0 / 120, time);
+            }
+            cloth.advance(.12);  // settling fallback, as in movement_bounds_and_restart
+            return box;
+        };
+        ClothFlutter restarted;
+        Box box = PREFIX(restarted);
+        CHECK(restarted.moving());
+        CHECK(!restarted.wait_for_snapshots(2, 0));  // fallback released the run lease
+        const auto SETTLING = pose(restarted);
+        box.y += 10;
+        restarted.update_movement(box, .01);
+        CHECK(restarted.moving());
+        CHECK(!(delta(pose(restarted).p, SETTLING.p) > 1e-6));
+        double time = 0;
+        for (int i = 0; i != 24; ++i) {
+            box.x += 10;
+            movement_step(restarted, box, 1.0 / 120, time);
+        }
+        const auto RESTARTED = pose(restarted);
+        restarted.reset();  // free the worker slot before the reference replay
+
+        ClothFlutter reference;
+        Box reference_box = PREFIX(reference);
+        CHECK(reference.moving());
+        reference.begin_movement({}, 4242, reference_box);
+        CHECK(reference.moving());
+        reference_box.y += 10;
+        double reference_time = 0;
+        for (int i = 0; i != 24; ++i) {
+            reference_box.x += 10;
+            movement_step(reference, reference_box, 1.0 / 120, reference_time);
+        }
+        const auto REFERENCE = pose(reference);
+        CHECK(!(delta(RESTARTED.p, REFERENCE.p) > 1e-3));
+        CHECK(!(delta(RESTARTED.v, REFERENCE.v) > 1e-3));
+    }
+
     void movement_rod_before_publication() {
         ClothFlutter cloth;
         cloth.begin_movement({}, 1, WINDOW);
@@ -1509,6 +1560,7 @@ int main(int argc, char **argv) {
         movement_cadence_and_invalid();
         movement_independent_of_worker_timing();
         movement_bounds_and_restart();
+        movement_restart_replays_seed();
         movement_rod_before_publication();
         downward_drag_lifts_hem();
         movement_gravity_control();

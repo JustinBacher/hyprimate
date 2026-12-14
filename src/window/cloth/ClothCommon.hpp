@@ -37,20 +37,25 @@ namespace hyprimate::cloth_detail {
     inline Vec3 lerp(Vec3 start, Vec3 end, double fraction) noexcept {
         return add(mul(start, 1 - fraction), mul(end, fraction));
     }
-    inline SheetGrid rest_grid() noexcept {
-        SheetGrid out{};
-        auto *vertex = out.data();
-        for (int j = 0; j < GRID; ++j) {
-            for (int i = 0; i < GRID; ++i) {
-                *vertex = {
-                    .x = (static_cast<double>(i) / SHEET_CELLS) - 0.5,
-                    .y = -static_cast<double>(j) / SHEET_CELLS,
-                    .z = 0,
-                };
-                ++vertex;
+    // Built once with the exact original expressions. Callers needing ownership copy from the
+    // returned reference; read-only callers should not.
+    inline const SheetGrid &rest_grid() noexcept {
+        static const SheetGrid CACHED = [] {
+            SheetGrid out{};
+            auto *vertex = out.data();
+            for (int j = 0; j < GRID; ++j) {
+                for (int i = 0; i < GRID; ++i) {
+                    *vertex = {
+                        .x = (static_cast<double>(i) / SHEET_CELLS) - 0.5,
+                        .y = -static_cast<double>(j) / SHEET_CELLS,
+                        .z = 0,
+                    };
+                    ++vertex;
+                }
             }
-        }
-        return out;
+            return out;
+        }();
+        return CACHED;
     }
 
     inline cloth::Point to_point(Vec3 point) noexcept {
@@ -69,5 +74,14 @@ namespace hyprimate::cloth_detail {
         return CLOTH_INV_MASS /
                static_cast<float>(
                    1 + (2 * smoothstep(.92, 1, static_cast<double>(row) / SHEET_CELLS)));
+    }
+    inline const cloth::Solver::RowInverseMass &row_inverse_mass() noexcept {
+        static const auto masses = [] {
+            cloth::Solver::RowInverseMass out;
+            for (int row = 0; row < GRID; ++row)
+                out[static_cast<std::size_t>(row)] = pinned_row(row) ? 0 : cloth_inverse_mass(row);
+            return out;
+        }();
+        return masses;
     }
 }  // namespace hyprimate::cloth_detail

@@ -114,6 +114,9 @@ namespace hyprimate {
         double m_startup_wait = 0, m_fallback_time = 0, m_initial_opacity = 1;
         int m_startup_recorded = 0;
         bool m_transition_held = false;
+        // Acquisition seed of the last successful begin. Movement fallback restarts replay
+        // it instead of collapsing onto the fixed base seed; independent of m_run lifetime.
+        std::uint64_t m_seed = 0;
         std::shared_ptr<Run> m_run;
         std::shared_ptr<Fallback> m_fallback;
         std::unique_ptr<MovementPlayback> m_movement;

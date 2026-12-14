@@ -1,26 +1,17 @@
 #include <cmath>
+#include <cstdint>
 #include <numbers>
 
+#include "shared/Core.hpp"
 #include "window/cloth/ClothMovementStep.hpp"
 
 namespace hyprimate::cloth_detail {
-    namespace {
-        cloth::Solver make_solver(
-            const SheetGrid &start, const SheetGrid &velocity, const SheetGrid &rest) {
-            std::array<cloth::Point, SHEET_GRID_VERTICES> positions, velocities;
-            std::array<float, SHEET_GRID_VERTICES> inverse_masses;
-            for (int j = 0; j < GRID; ++j) {
-                const float INV_MASS = pinned_row(j) ? 0 : cloth_inverse_mass(j);
-                for (int i = 0; i < GRID; ++i) {
-                    const auto VERTEX = index(i, j);
-                    positions[VERTEX] = to_point(start[VERTEX]);
-                    velocities[VERTEX] = to_point(velocity[VERTEX]);
-                    inverse_masses[VERTEX] = INV_MASS;
-                }
-            }
-            return cloth::Solver(rest, positions, velocities, inverse_masses);
-        }
-    }  // namespace
+    double movement_phase(std::uint64_t seed, double variation) noexcept {
+        std::uint64_t fixed = MOVEMENT_BASE_SEED;
+        std::uint64_t random = seed;
+        return 2 * std::numbers::pi *
+               ((unit_draw(fixed) * (1 - variation)) + (unit_draw(random) * variation));
+    }
 
     MovementStepper::MovementStepper(const SheetGrid &start,
         const SheetGrid &velocity,
@@ -29,7 +20,7 @@ namespace hyprimate::cloth_detail {
         double phase)
         : m_start(start),
           m_rest(rest_grid()),
-          m_solver(make_solver(start, velocity, m_rest)),
+          m_solver(m_rest, start, velocity, row_inverse_mass()),
           m_previous{.time = 0, .box = window},
           m_box(window),
           m_phase(phase) {

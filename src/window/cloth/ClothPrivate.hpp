@@ -16,6 +16,28 @@
 
 namespace hyprimate {
 
+    namespace cloth_detail {
+        // Shared wake epoch for the at most four simulation workers. A worker obtains the
+        // epoch before checking its pause/input/stop predicate and waits on that value, so a
+        // publication arriving just before the wait changes the epoch and the wait returns
+        // at once. Publishers store their state (input head, stop, pause) before bumping it.
+        // NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables)
+        extern std::atomic<unsigned> s_simulation_epoch;
+
+        inline unsigned simulation_epoch() noexcept {
+            return s_simulation_epoch.load(std::memory_order_seq_cst);
+        }
+
+        inline void wait_for_simulation_epoch(unsigned epoch) noexcept {
+            s_simulation_epoch.wait(epoch, std::memory_order_seq_cst);
+        }
+
+        inline void wake_simulation_workers() noexcept {
+            s_simulation_epoch.fetch_add(1, std::memory_order_seq_cst);
+            s_simulation_epoch.notify_all();
+        }
+    }  // namespace cloth_detail
+
     struct ClothFlutter::Run {
         using Float3 = cloth::Point;
         using VertexSample = cloth_detail::TransitionSample;
@@ -74,7 +96,11 @@ namespace hyprimate {
         std::unique_ptr<Frame[]> samples;
         std::atomic<int> recorded{0}, outside_frame{0};
         // The worker publishes the terminal reason once; retained playbacks share the report.
+        // The worker drops its capture before publishing terminal.
+        // Registry retention keeps Run alive for each publication store so the reaper can
+        // treat finished()+released as the last-production-owner.
         std::atomic<cloth_detail::TerminalReason> terminal{cloth_detail::TerminalReason::Running};
+        // The releasing Lease drops its run before publishing released.
         std::atomic<bool> report_closed{false}, released{false};
         std::stop_source stop;
         std::thread worker;  // only the registry reaper joins it
@@ -89,6 +115,11 @@ namespace hyprimate {
             // A claim that already won may still be reported after this stop request.
             report_closed.store(true, std::memory_order_relaxed);
             stop.request_stop();
+            // The stop is published above, before this bump. Workers also register a
+            // stop_callback that performs the same wake for a direct stop_source request,
+            // which bypasses this wrapper; this bump covers every Run::request_stop caller
+            // (lease release and registry shutdown) regardless of callback registration.
+            cloth_detail::wake_simulation_workers();
         }
 
         [[nodiscard]] static bool pinned(int row) noexcept {

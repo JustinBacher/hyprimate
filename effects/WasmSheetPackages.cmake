@@ -26,10 +26,8 @@ foreach(cloth_package IN ITEMS wasm-cloth wasm-cloth-resize wasm-cloth-transitio
         SOURCES ${cloth_entry} ${cloth_step} ${cloth_shared_sources}
         ASSETS "${CMAKE_CURRENT_SOURCE_DIR}/effects/${cloth_package}/effect.json"
             "${cloth_shader_dir}/cloth.vert" "${cloth_shader_dir}/cloth.frag"
-        # The WASM SSE shim is needed by the shared solver, not just the variant entry.
-        COMPILE_OPTIONS -O2 -msimd128 -D__SSE2__=1 -ffp-contract=off -fno-math-errno
-            "-I${CMAKE_CURRENT_SOURCE_DIR}/effects/wasm-cloth"
-        LINK_OPTIONS -Wl,--strip-all -Wl,-z,stack-size=8388608 -Wl,--initial-memory=33554432
+        COMPILE_OPTIONS -O2 -msimd128 -ffp-contract=off -fno-math-errno
+        LINK_OPTIONS -Wl,--strip-all -Wl,-z,stack-size=524288 -Wl,--initial-memory=8388608
         ${cloth_variant})
 endforeach()
 
