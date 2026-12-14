@@ -249,9 +249,12 @@ class NoCaptureSession(evidence.Session):
 
     def start_hyprland(self, config):
         with config.open('a') as stream:
+            # Mapped Open only admits tiled owners; asymmetric outer gaps keep
+            # the sole tiled owner at the required fixed 240x160 box on the 1280x960 output.
             stream.write('\nhl.window_rule({name="first-export-owner",'
                          'match={title="^PaperEvidence-first-export-owner$"},'
-                         'float=true,move="160 160"})\n')
+                         'float=false})\n')
+            stream.write('\nhl.config({general={gaps_out={top=160,right=880,bottom=640,left=160}}})\n')
             if self.unload_at_composed:
                 stream.write('hl.monitor({output="",mode="1280x960@60",position="0x0",scale=1})\n')
             if self.body:
@@ -327,7 +330,8 @@ def stock_control(out, plugin, node, manifest):
             session.hc('eval', 'hl.config({plugin={hyprimate={window={close={enabled=false}}}}})')
             session.send('open', OWNER, width=240, height=160, construction='light')
             owner = evidence.until(lambda: session.lookup(OWNER), session.scene)
-            require(owner['at'] == [160, 160] and owner['size'] == [240, 160],
+            require(owner['at'] == [160, 160] and owner['size'] == [240, 160] and
+                    owner['floating'] is False,
                     ('fixture owner geometry changed', owner))
             protection = session.hc('getprop', 'address:' + owner['address'], 'no_screen_share')
             require(protection == 'false', ('owner is not an ordinary public window', protection))
@@ -448,10 +452,11 @@ def sampled_commit(events, output, *, after=-1):
             return dict(acquired=a, pixels=pixel, composed=c, result=r)
     return None
 
-def body_sample(events, output, *, after=-1, owner=True, accept=None):
+def body_sample(events, output, *, after=-1, owner=True, accept=None, submission=None):
     for pixel in reversed(events[after + 1:]):
         if (pixel['kind'] != 'test body' or pixel.get('phase') != 'pixels' or
-                pixel.get('output') != output or pixel.get('owner_present') != str(owner).lower()):
+                pixel.get('output') != output or pixel.get('owner_present') != str(owner).lower() or
+                (submission is not None and not same_submission(pixel, submission))):
             continue
         paired = [e for e in events if e['kind'] == 'test body' and same_submission(pixel, e)]
         acquired = [e for e in paired if e.get('phase') == 'acquired']
@@ -490,7 +495,7 @@ def require_body_baseline(sample, *, owner):
     return sample
 
 
-def body_positive(events, output, baseline):
+def body_positive(events, output, baseline, *, held_token=None):
     for placed in (e for e in events if e['kind'] == 'body placed'):
         producer, token = int(placed['producer']), int(placed['token'])
         if not producer or not token or producer == token:
@@ -525,8 +530,8 @@ def body_positive(events, output, baseline):
         if (wrong[0]['owner'] != right[0]['owner'] or wrong[0]['attempted'] == right[0]['owner'] or
                 checkpoint[0]['owner'] != right[0]['owner'] or events.index(checkpoint[0]) >= events.index(wrong[0])):
             continue
-        sample = body_sample(events, output, after=events.index(reserved[0]) - 1)
-        if not sample or not same_submission(sample['pixels'], pixels[0]):
+        sample = body_sample(events, output, after=events.index(reserved[0]) - 1, submission=pixels[0])
+        if not sample:
             continue
         actual = bytes.fromhex(pixels[0]['rgba'])
         clean = bytes.fromhex(baseline['pixels']['rgba'])
@@ -545,9 +550,15 @@ def body_positive(events, output, baseline):
         require(not any(e.get('phase') == 'draw' for e in native), 'BODY candidate fell back to DRAW')
         require(producer != 0 and token != 0 and producer != token,
                 'BODY producer and placement identities must be nonzero and distinct')
-        return dict(publication=publications[-1], planned=planned[0], reserved=reserved[0],
-                    checkpoint=checkpoint[0], wrong_owner=wrong[0], accepted_native=right[0], accepted=accepted[0],
-                    placed=placed, sample=sample, committed=committed[0])
+        proof = dict(publication=publications[-1], planned=planned[0], reserved=reserved[0],
+                     checkpoint=checkpoint[0], wrong_owner=wrong[0], accepted_native=right[0], accepted=accepted[0],
+                     placed=placed, sample=sample, committed=committed[0])
+        if held_token is None:
+            return (proof, None)
+        worker = worker_positive(events, proof, held_token)
+        if worker is not None:
+            return (proof, worker)
+        continue
     return None
 
 def worker_positive(events, body, held_token):
@@ -759,6 +770,7 @@ def body_control(out, plugin, node, manifest, *, control, owner_loss=False, work
             watcher.start()
         session.send('open', OWNER, width=240, height=160)
         owner = positioned(OWNER, [160, 160], [240, 160])
+        require(owner['floating'] is False, ('BODY Open requires a tiled owner', owner))
         def raise_sibling():
             selector = 'address:' + sibling['address']
             session.hc('eval', 'assert(hl.dispatch(hl.dsp.window.alter_zorder({mode="top",'
@@ -825,10 +837,9 @@ def body_control(out, plugin, node, manifest, *, control, owner_loss=False, work
                     {name: evidence.construction.digest(manifest.parent / name) for name in FIXTURE} and
                     control_data.get('no_capture_after_cleanup', {}).get('capture_requests') == 0,
                     'BODY control is not independently matched')
-            proof = evidence.until(lambda: body_positive(rows(out), session.output, control_data['baseline']), session.hypr)
-            worker_proof = None
-            if worker_witness:
-                worker_proof = evidence.until(lambda: worker_positive(rows(out), proof, held['token']), session.hypr)
+            proof, worker_proof = evidence.until(
+                lambda: body_positive(rows(out), session.output, control_data['baseline'],
+                                      held_token=held['token'] if held is not None else None), session.hypr)
             dirty_index = rows(out).index(proof['sample']['result'])
             if owner_loss:
                 session.send('close', OWNER)
@@ -1263,6 +1274,7 @@ def patched_control(out, plugin, node, manifest, client, stock_file, mirror_afte
             session.send('open', OWNER, width=240, height=160, construction='light')
             owner = evidence.until(lambda: session.lookup(OWNER), session.scene)
             require(owner['at'] == [160, 160] and owner['size'] == [240, 160] and
+                    owner['floating'] is False and
                     (not reconfigure_after_marker or owner['monitor'] == monitor['id']) and
                     session.hc('getprop', 'address:' + owner['address'], 'no_screen_share') == 'false',
                     ('ordinary fixed owner unavailable', owner))

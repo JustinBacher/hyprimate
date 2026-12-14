@@ -463,7 +463,7 @@ void CHyprContinuationPresentation::on_draw(
             unsigned(s->id.key.declaration),
             monotonic_ns());
 #endif
-#ifdef HYPRIMATE_DIAGNOSTICS
+#if defined(HYPRIMATE_DIAGNOSTICS) || defined(HYPRIMATE_CONTINUATION_WITNESS)
         if (!s->reported_draw) {
             std::fprintf(stderr,
                 "hyprimate continuation candidate painted output=%llu incarnation=%llu "
