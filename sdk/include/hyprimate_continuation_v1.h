@@ -170,6 +170,8 @@ HYPRIMATE_CONTINUATION_ASSERT(offsetof(HyprimateContinuationPublicationV2, id) =
 HYPRIMATE_CONTINUATION_ASSERT(offsetof(HyprimateContinuationPublicationV2, result) == 8, "publication result offset");
 HYPRIMATE_CONTINUATION_ASSERT(offsetof(HyprimateContinuationPublicationV2, reserved) == 12, "publication reserved offset");
 HYPRIMATE_CONTINUATION_ASSERT(sizeof(HyprimateContinuationBatchV2) == 8, "correlation batch wire size");
+HYPRIMATE_CONTINUATION_ASSERT(offsetof(HyprimateContinuationBatchV2, id) == 0, "correlation batch id offset");
+HYPRIMATE_CONTINUATION_ASSERT(HYPRIMATE_CONTINUATION_ALIGNOF(HyprimateContinuationBatchV2) == 8, "correlation batch wire alignment");
 HYPRIMATE_CONTINUATION_ASSERT(sizeof(HyprimateContinuationBatchV3) == 16, "reserved batch wire size");
 HYPRIMATE_CONTINUATION_ASSERT(HYPRIMATE_CONTINUATION_ALIGNOF(HyprimateContinuationBatchV3) == 8, "reserved batch wire alignment");
 HYPRIMATE_CONTINUATION_ASSERT(offsetof(HyprimateContinuationBatchV3, id) == 0, "reserved batch id offset");

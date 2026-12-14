@@ -372,6 +372,7 @@ class Layer {
     // Explicit placement construction at begin starts the record array lifetime without storing
     // nonzero defaults in the guest's static data segment.
     struct RecordArray {
+        static_assert(MaxRecords > 0);
         alignas(Record) std::byte storage[sizeof(Record) * MaxRecords]{};
         Record *records = nullptr;
         void start() { records = ::new (static_cast<void *>(storage)) Record[MaxRecords]; }

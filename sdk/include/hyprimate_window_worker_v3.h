@@ -52,6 +52,11 @@ typedef struct {
 
 #ifdef __cplusplus
 static_assert(sizeof(HyprimateWindowWorkerPublicationV3Prefix) == 24, "worker publication prefix size");
+static_assert(alignof(HyprimateWindowWorkerPublicationV3Prefix) == 8, "worker publication prefix alignment");
+static_assert(offsetof(HyprimateWindowWorkerPublicationV3Prefix, publish_eligible) == 0, "worker publication prefix eligibility offset");
+static_assert(offsetof(HyprimateWindowWorkerPublicationV3Prefix, open_to_close) == 4, "worker publication prefix transition offset");
+static_assert(offsetof(HyprimateWindowWorkerPublicationV3Prefix, last_drawn_serial) == 8, "worker publication prefix serial offset");
+static_assert(offsetof(HyprimateWindowWorkerPublicationV3Prefix, reserved) == 16, "worker publication prefix reserved offset");
 static_assert(sizeof(HyprimateWindowWorkerPublicationV3) == 48, "worker publication size");
 static_assert(offsetof(HyprimateWindowWorkerPublicationV3, publish_eligible) == 0, "worker publication eligibility offset");
 static_assert(offsetof(HyprimateWindowWorkerPublicationV3, open_to_close) == 4, "worker publication transition offset");
@@ -63,9 +68,16 @@ static_assert(offsetof(HyprimateWindowWorkerPublicationV3, rollback_serial) == 3
 static_assert(offsetof(HyprimateWindowWorkerPublicationV3, retain_from_serial) == 40, "worker publication retain offset");
 static_assert(sizeof(HyprimateWindowWorkerObstaclesV3) == 1032, "worker obstacle size");
 static_assert(alignof(HyprimateWindowWorkerObstaclesV3) == 8, "worker obstacle alignment");
+static_assert(offsetof(HyprimateWindowWorkerObstaclesV3, count) == 0, "worker obstacle count offset");
+static_assert(offsetof(HyprimateWindowWorkerObstaclesV3, reserved) == 4, "worker obstacle reserved offset");
 static_assert(offsetof(HyprimateWindowWorkerObstaclesV3, boxes) == 8, "worker obstacle boxes offset");
 #else
 _Static_assert(sizeof(HyprimateWindowWorkerPublicationV3Prefix) == 24, "worker publication prefix size");
+_Static_assert(_Alignof(HyprimateWindowWorkerPublicationV3Prefix) == 8, "worker publication prefix alignment");
+_Static_assert(offsetof(HyprimateWindowWorkerPublicationV3Prefix, publish_eligible) == 0, "worker publication prefix eligibility offset");
+_Static_assert(offsetof(HyprimateWindowWorkerPublicationV3Prefix, open_to_close) == 4, "worker publication prefix transition offset");
+_Static_assert(offsetof(HyprimateWindowWorkerPublicationV3Prefix, last_drawn_serial) == 8, "worker publication prefix serial offset");
+_Static_assert(offsetof(HyprimateWindowWorkerPublicationV3Prefix, reserved) == 16, "worker publication prefix reserved offset");
 _Static_assert(sizeof(HyprimateWindowWorkerPublicationV3) == 48, "worker publication size");
 _Static_assert(offsetof(HyprimateWindowWorkerPublicationV3, publish_eligible) == 0, "worker publication eligibility offset");
 _Static_assert(offsetof(HyprimateWindowWorkerPublicationV3, open_to_close) == 4, "worker publication transition offset");
