@@ -115,16 +115,7 @@ The independent GLSL
 observed ordinary Hyprland motion and zero Hyprimate draws for malformed and
 missing replacements. Each subsequent valid selection ran only the package.
 
-**Workspace late-fault boundary:** The stock adapter can decline before
-admission, but completes Hyprland's motion before admitting its own captured
-turn. Its render hook can suppress the native pass before the queued package
-pass executes. Once that has happened, a late failure does not run a built-in
-effect or replay a stale capture. The existing guard may clear the owned
-frame and damage for settled compositor presentation; it cannot resume the
-original motion. Closing this gate needs an accepted compositor submission
-before suppression, or a host-managed way to retain or requeue ordinary motion
-when a queued replacement is rejected. This is not qualified by the
-prepare-time denial witness.
+**Workspace late-fault boundary:** For authored workspace packages, the stock adapter renders each replacement into a private target before suppressing the ordinary workspace draw. A package render failure now declines that frame before suppression, so Hyprland can draw the settled destination directly. This does not resume the original motion, which already ended before admission. The adapter still fails closed if the queued presentation becomes invalid after suppression; legacy packages do not use the authored staging path.
 
 ### Independent late-fault and protected-copy qualification
 
@@ -134,8 +125,7 @@ virtual-output session, the independent
 drew 59 package frames before a real WASM unreachable trap. No native style
 was substituted; the ordinary destination settled with zero image error.
 A subsequent healthy turn drew 238 package frames and also settled exactly.
-This qualifies safe terminal settlement and recovery, not resumption of the
-original compositor motion or atomic suppression.
+This earlier run qualified terminal settlement and recovery, not the later staging change or resumption of ordinary workspace motion.
 
 The independent
 [`worker_capture_mirror_witness.py`](../../tests/nested/worker_capture_mirror_witness.py)
