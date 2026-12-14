@@ -23,6 +23,7 @@
 #include "AnimationTransformer.hpp"
 #include "HyprContinuationOutput.hpp"
 #include "HyprWindowPort.hpp"
+#include "compositors/hyprland/diagnostics/ContinuationWitness.hpp"
 #include "compositors/hyprland/gl/NativeFramebuffer.hpp"
 #include "compositors/hyprland/gl/NativeResource.hpp"
 #include "compositors/hyprland/gl/RawGlBracket.hpp"
@@ -107,17 +108,11 @@ struct CHyprContinuationOutput::Impl {
     };
     std::array<WorkerSample, ContinuationBroker::MAX_PRODUCERS> worker_samples{};
     void cancel_sample(WorkerSample &sample) noexcept {
-#ifdef HYPRIMATE_CONTINUATION_WITNESS
-        if (sample.token && !body_package.empty() &&
-            std::getenv("HYPRIMATE_CONTINUATION_WORKER_WITNESS"))
-            std::fprintf(stderr,
-                "hyprimate continuation worker cancel token=%llu owner=%llu source_frame=%llu "
-                "revision=%llu\n",
-                static_cast<unsigned long long>(sample.token),
-                static_cast<unsigned long long>(sample.window),
-                static_cast<unsigned long long>(sample.sample.model_frame),
-                static_cast<unsigned long long>(sample.reservation.revision.value));
-#endif
+        if (sample.token)
+            continuation_witness.worker_cancel(sample.token,
+                sample.window,
+                sample.sample.model_frame,
+                sample.reservation.revision.value);
         if (sample.token) broker.cancel_sample(sample.reservation.producer, sample.token);
         sample = {};
     }
@@ -488,16 +483,14 @@ struct CHyprContinuationOutput::Impl {
     bool reserve_scope(const ScopedContinuation &scope) noexcept {
         const auto *decl = declaration(scope.key.prepared_generation, scope.key.declaration);
         if (!installed || !decl || !callbacks || !callbacks->supports(*decl)) return false;
-#ifdef HYPRIMATE_CONTINUATION_WITNESS
-        if (!body_package.empty()) {
+        if (continuation_witness.body_witness()) {
             const auto *g = generation(scope.key.prepared_generation);
-            if (!g || g->program->program.package().path != body_package ||
+            if (!g || g->program->program.package().path != continuation_witness.body_package() ||
                 g->program->program.package().continuations.size() != 1)
                 return false;
             for (const auto &entry : scopes)
                 if (entry && *entry != scope) return false;
         }
-#endif
         for (const auto &entry : scopes)
             if (entry && *entry == scope) return true;
         auto slot = std::ranges::find_if(scopes, [](const auto &entry) { return !entry; });
@@ -511,9 +504,8 @@ struct CHyprContinuationOutput::Impl {
         }
     }
     std::uint64_t next_token = 0, next_identity = 0;
+    hyprimate::diagnostics::ContinuationWitness continuation_witness;
 #ifdef HYPRIMATE_CONTINUATION_WITNESS
-    // Exact package selection is private test authority, not a manifest capability.
-    std::string body_package;
     std::array<bool, ContinuationBroker::MAX_AGGREGATES> body_started{};
     const LayerSlot *body_scratch = nullptr;
 #endif
@@ -600,7 +592,7 @@ struct CHyprContinuationOutput::Impl {
     }
 #ifdef HYPRIMATE_CONTINUATION_WITNESS
     void prune_body_reservations() noexcept {
-        if (body_package.empty()) return;
+        if (!continuation_witness.body_witness()) return;
         for (std::size_t i = 0; i < scopes.size(); ++i) {
             // Once a consumer has begun, it owns retirement. Before that, no
             // presentation object exists to remove a revoked or expired scope.
@@ -1000,10 +992,6 @@ struct CHyprContinuationOutput::Impl {
 
     Impl(void *handle, CHyprWindowPort &p, ContinuationBroker &b)
         : plugin(handle), port(p), broker(b) {
-#ifdef HYPRIMATE_CONTINUATION_WITNESS
-        if (const char *path = std::getenv("HYPRIMATE_CONTINUATION_BODY_WITNESS"); path && *path)
-            body_package = path;
-#endif
 #if defined(HYPRIMATE_HAS_CONTINUATION_FENCE)
         using Query = const API *(*)(std::uint32_t, std::size_t) noexcept;
         auto symbol = dlsym(RTLD_DEFAULT, "hyprland_continuation_fence");

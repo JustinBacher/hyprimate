@@ -436,7 +436,7 @@ void CHyprContinuationOutput::Impl::event(const Event &event) {
                     return true;
             return false;
         });
-        if (body_package.empty() || !known || !event.cleanupSerial ||
+        if (!continuation_witness.body_witness() || !known || !event.cleanupSerial ||
             event.oldSubmission != event.submission || !port.session_unlocked() ||
             !broker.begin_owner_detach(output->witness, event.cleanupSerial)) {
             revoke_admission(*output);
@@ -466,20 +466,17 @@ void CHyprContinuationOutput::Impl::event(const Event &event) {
         const auto witness = output->witness;
         const auto window = port.identity(event.owner);
 #ifdef HYPRIMATE_CONTINUATION_WITNESS
-        if (!body_package.empty()) {
+        if (continuation_witness.body_witness()) {
             if (body.witness != witness || !body.placement_token || body.accepted || body.event ||
                 !window || !event.admitted || event.token || !event.damage ||
                 event.damage->empty() || !event.context || !body_route(witness, *event.context))
                 return;
             if (window != body.window) {
-                std::fprintf(stderr,
-                    "hyprimate continuation body denied output=%llu incarnation=%llu "
-                    "submission=%llu exclusion=%llu owner=%llu reason=wrong_owner\n",
-                    static_cast<unsigned long long>(witness.output.monitor),
-                    static_cast<unsigned long long>(witness.output.incarnation),
-                    static_cast<unsigned long long>(witness.serial),
-                    static_cast<unsigned long long>(witness.exclusion_epoch),
-                    static_cast<unsigned long long>(window));
+                continuation_witness.body_denied(witness.output.monitor,
+                    witness.output.incarnation,
+                    witness.serial,
+                    witness.exclusion_epoch,
+                    window);
                 return;
             }
             if (active(witness) != output || body.witness != witness || !body_owner(*output, event))
@@ -549,21 +546,14 @@ void CHyprContinuationOutput::Impl::event(const Event &event) {
                     sample.reservation.producer, sample.token, output->witness, scope)) {
                 sample.owner_proof = output->witness;
                 sample.owner_scope = scope;
-#ifdef HYPRIMATE_CONTINUATION_WITNESS
-                if (!body_package.empty() && std::getenv("HYPRIMATE_CONTINUATION_WORKER_WITNESS"))
-                    std::fprintf(stderr,
-                        "hyprimate continuation worker proof token=%llu owner=%llu "
-                        "source_frame=%llu revision=%llu output=%llu incarnation=%llu "
-                        "submission=%llu exclusion=%llu\n",
-                        static_cast<unsigned long long>(sample.token),
-                        static_cast<unsigned long long>(sample.window),
-                        static_cast<unsigned long long>(sample.sample.model_frame),
-                        static_cast<unsigned long long>(sample.reservation.revision.value),
-                        static_cast<unsigned long long>(output->witness.output.monitor),
-                        static_cast<unsigned long long>(output->witness.output.incarnation),
-                        static_cast<unsigned long long>(output->witness.serial),
-                        static_cast<unsigned long long>(output->witness.exclusion_epoch));
-#endif
+                continuation_witness.worker_proof(sample.token,
+                    sample.window,
+                    sample.sample.model_frame,
+                    sample.reservation.revision.value,
+                    output->witness.output.monitor,
+                    output->witness.output.incarnation,
+                    output->witness.serial,
+                    output->witness.exclusion_epoch);
             }
         }
         for (auto &item : pending) {
@@ -616,7 +606,7 @@ void CHyprContinuationOutput::Impl::event(const Event &event) {
                     scope.workspace == (scope.kind == ScopeKind::Special ? w.special_workspace
                                                                          : w.regular_workspace));
 #ifdef HYPRIMATE_CONTINUATION_WITNESS
-            if (!body_package.empty()) {
+            if (continuation_witness.body_witness()) {
                 prune_body_reservations();
                 // The private BODY partition may contain several event epochs
                 // only when all of them belong to the same native owner.
@@ -669,26 +659,18 @@ void CHyprContinuationOutput::Impl::event(const Event &event) {
                                 item.staged.producer.prepared_generation),
                             unsigned(item.staged.declaration));
 #endif
-#ifdef HYPRIMATE_CONTINUATION_WITNESS
-                    if (notified && !body_package.empty())
-                        std::fprintf(stderr,
-                            "hyprimate continuation body publication output=%llu incarnation=%llu "
-                            "submission=%llu exclusion=%llu owner=%llu producer=%llu "
-                            "owner_revision=%llu generation=%llu declaration=%u workspace=%llu "
-                            "scope=%u\n",
-                            static_cast<unsigned long long>(w.output.monitor),
-                            static_cast<unsigned long long>(w.output.incarnation),
-                            static_cast<unsigned long long>(w.serial),
-                            static_cast<unsigned long long>(w.exclusion_epoch),
-                            static_cast<unsigned long long>(item.window),
-                            static_cast<unsigned long long>(item.native_token),
-                            static_cast<unsigned long long>(item.staged.revision.value),
-                            static_cast<unsigned long long>(
-                                item.staged.producer.prepared_generation),
+                    if (notified)
+                        continuation_witness.body_publication(w.output.monitor,
+                            w.output.incarnation,
+                            w.serial,
+                            w.exclusion_epoch,
+                            item.window,
+                            item.native_token,
+                            item.staged.revision.value,
+                            item.staged.producer.prepared_generation,
                             unsigned(item.staged.declaration),
-                            static_cast<unsigned long long>(scope.workspace),
+                            scope.workspace,
                             unsigned(scope.kind));
-#endif
                 } else
                     broker.revoke_producer(item.staged.producer);
             } else {
@@ -915,11 +897,7 @@ std::optional<CHyprContinuationOutput::LowerSceneCrop> CHyprContinuationOutput::
 #endif
 }
 bool CHyprContinuationOutput::body_witness() const noexcept {
-#ifdef HYPRIMATE_CONTINUATION_WITNESS
-    return !m->body_package.empty();
-#else
-    return false;
-#endif
+    return m->continuation_witness.body_witness();
 }
 bool CHyprContinuationOutput::detached_scope(const ScopedContinuation &scope) const noexcept {
     for (std::size_t i = 0; i < m->scopes.size(); ++i)
@@ -938,8 +916,8 @@ bool CHyprContinuationOutput::plan_body(
     const SubmissionWitness &w, const ScopedContinuation &scope, std::uint64_t placement) noexcept {
 #if defined(HYPRIMATE_CONTINUATION_WITNESS) && defined(HYPRIMATE_HAS_CONTINUATION_FENCE)
     auto *out = m->active(w);
-    if (m->body_package.empty() || !out || !out->full_damage || !placement || !m->planning ||
-        m->body_plan_context(*out) != m->plan_context || !m->plan_context ||
+    if (!m->continuation_witness.body_witness() || !out || !out->full_damage || !placement ||
+        !m->planning || m->body_plan_context(*out) != m->plan_context || !m->plan_context ||
         !m->real_route(*out, *m->plan_context) || m->body.event || scope.key.output != w.output)
         return false;
     std::size_t index = 0;
@@ -983,21 +961,17 @@ bool CHyprContinuationOutput::plan_body(
         .window = selected->window,
         .producer_token = selected->native_token,
         .placement_token = placement};
-    std::fprintf(stderr,
-        "hyprimate continuation body planned output=%llu incarnation=%llu submission=%llu "
-        "exclusion=%llu owner=%llu producer=%llu token=%llu revision=%llu generation=%llu "
-        "declaration=%u workspace=%llu scope=%u\n",
-        static_cast<unsigned long long>(w.output.monitor),
-        static_cast<unsigned long long>(w.output.incarnation),
-        static_cast<unsigned long long>(w.serial),
-        static_cast<unsigned long long>(w.exclusion_epoch),
-        static_cast<unsigned long long>(selected->window),
-        static_cast<unsigned long long>(selected->native_token),
-        static_cast<unsigned long long>(placement),
-        static_cast<unsigned long long>(tick.revision.value),
-        static_cast<unsigned long long>(scope.key.prepared_generation),
+    m->continuation_witness.body_planned(w.output.monitor,
+        w.output.incarnation,
+        w.serial,
+        w.exclusion_epoch,
+        selected->window,
+        selected->native_token,
+        placement,
+        tick.revision.value,
+        scope.key.prepared_generation,
         unsigned(scope.key.declaration),
-        static_cast<unsigned long long>(scope.scope.workspace),
+        scope.scope.workspace,
         unsigned(scope.scope.kind));
     return true;
 #else
@@ -1404,13 +1378,9 @@ std::optional<hyprimate::shader::ContinuationReservation> CHyprContinuationOutpu
     PublicationKind kind,
     std::uint64_t event_epoch) noexcept {
 #ifdef HYPRIMATE_CONTINUATION_WITNESS
-    const bool trace =
-        !m->body_package.empty() && std::getenv("HYPRIMATE_CONTINUATION_WORKER_WITNESS");
     const auto denied =
         [&](const char *reason) -> std::optional<hyprimate::shader::ContinuationReservation> {
-        if (trace)
-            std::fprintf(
-                stderr, "hyprimate continuation worker prepare-denied reason=%s\n", reason);
+        m->continuation_witness.worker_prepare_denied(reason);
         return std::nullopt;
     };
 #else
@@ -1429,14 +1399,11 @@ std::optional<hyprimate::shader::ContinuationReservation> CHyprContinuationOutpu
     if (!m->installed || !program || !handle.generation || !event_epoch)
         return denied("invalid-input");
 #ifdef HYPRIMATE_CONTINUATION_WITNESS
-    if (!m->body_package.empty()) {
+    if (m->continuation_witness.body_witness()) {
         const auto &package = program->program.package();
-        if (package.path != m->body_package) {
-            if (trace)
-                std::fprintf(stderr,
-                    "hyprimate continuation worker package-mismatch actual=%s expected=%s\n",
-                    package.path.c_str(),
-                    m->body_package.c_str());
+        if (package.path != m->continuation_witness.body_package()) {
+            m->continuation_witness.worker_package_mismatch(
+                package.path.c_str(), m->continuation_witness.body_package().c_str());
             return denied("package-path");
         }
         if (package.continuations.size() != 1 || package.continuations.front().diagnostic_only ||
@@ -1516,33 +1483,18 @@ hyprimate::shader::WorkerSampleReservation CHyprContinuationOutput::reserve_work
     std::uint64_t seed,
     std::uint64_t event_epoch) noexcept {
 #ifdef HYPRIMATE_CONTINUATION_WITNESS
-    const bool trace =
-        !m->body_package.empty() && std::getenv("HYPRIMATE_CONTINUATION_WORKER_WITNESS");
     const auto denied = [&](const char *reason) {
-        if (trace)
-            std::fprintf(stderr,
-                "hyprimate continuation worker reserve-denied owner=%llu source_frame=%llu "
-                "reason=%s\n",
-                static_cast<unsigned long long>(window),
-                static_cast<unsigned long long>(sample.model_frame),
-                reason);
+        m->continuation_witness.worker_reserve_denied(window, sample.model_frame, reason);
         return hyprimate::shader::WorkerSampleReservation{};
     };
 #else
     const auto denied = [](const char *) { return hyprimate::shader::WorkerSampleReservation{}; };
 #endif
-#ifdef HYPRIMATE_CONTINUATION_WITNESS
     // The private harness opens this gate only after its synthetic scene is
     // positioned and stacked. It never fabricates a reservation or a proof.
-    if (trace && program && program->program.package().path == m->body_package) {
-        if (const char *ready = std::getenv("HYPRIMATE_CONTINUATION_WORKER_READY");
-            ready && *ready) {
-            auto *file = std::fopen(ready, "r");
-            if (!file) return {};
-            std::fclose(file);
-        }
-    }
-#endif
+    if (!m->continuation_witness.worker_gate_open(
+            program ? std::string_view{program->program.package().path} : std::string_view{}))
+        return {};
     if (!m->installed || !sample.model_frame || sample.first_close_fadeout || !window ||
         !std::isfinite(progress) || progress < 0 || progress > 1)
         return denied("invalid-input");
@@ -1578,17 +1530,8 @@ hyprimate::shader::WorkerSampleReservation CHyprContinuationOutput::reserve_work
     slot->stamp = *source_frame;
     slot->expires = now + std::chrono::seconds(2);
     slot->remaining = reservation->declarations;
-#ifdef HYPRIMATE_CONTINUATION_WITNESS
-    if (!m->body_package.empty() && std::getenv("HYPRIMATE_CONTINUATION_WORKER_WITNESS"))
-        std::fprintf(stderr,
-            "hyprimate continuation worker reserve token=%llu owner=%llu source_frame=%llu "
-            "revision=%llu output=%llu\n",
-            static_cast<unsigned long long>(token),
-            static_cast<unsigned long long>(window),
-            static_cast<unsigned long long>(sample.model_frame),
-            static_cast<unsigned long long>(reservation->revision.value),
-            static_cast<unsigned long long>(source_frame->monitor));
-#endif
+    m->continuation_witness.worker_reserve(
+        token, window, sample.model_frame, reservation->revision.value, source_frame->monitor);
     return {token, reservation->declarations};
 }
 std::optional<hyprimate::shader::WorkerSampleClaim> CHyprContinuationOutput::take_worker_sample(
@@ -1611,17 +1554,11 @@ std::optional<hyprimate::shader::WorkerSampleClaim> CHyprContinuationOutput::tak
             return std::nullopt;
         }
         entry.claimed = true;
-#ifdef HYPRIMATE_CONTINUATION_WITNESS
-        if (!m->body_package.empty() && std::getenv("HYPRIMATE_CONTINUATION_WORKER_WITNESS"))
-            std::fprintf(stderr,
-                "hyprimate continuation worker claim token=%llu owner=%llu source_frame=%llu "
-                "frame=%llu revision=%llu\n",
-                static_cast<unsigned long long>(token),
-                static_cast<unsigned long long>(entry.window),
-                static_cast<unsigned long long>(entry.sample.model_frame),
-                static_cast<unsigned long long>(current.model_frame),
-                static_cast<unsigned long long>(entry.reservation.revision.value));
-#endif
+        m->continuation_witness.worker_claim(token,
+            entry.window,
+            entry.sample.model_frame,
+            current.model_frame,
+            entry.reservation.revision.value);
         return hyprimate::shader::WorkerSampleClaim{
             entry.reservation, entry.sample, entry.window, entry.progress, entry.event_seed};
     }
@@ -2172,7 +2109,7 @@ std::optional<std::size_t> CHyprContinuationOutput::resolve_body_tokens(
     const SubmissionWitness &w, WindowId window, std::span<std::uint64_t> tokens) const noexcept {
 #if defined(HYPRIMATE_HAS_CONTINUATION_FENCE)
 #ifdef HYPRIMATE_CONTINUATION_WITNESS
-    if (!m->body_package.empty()) {
+    if (m->continuation_witness.body_witness()) {
         const auto *out = m->active(w);
         const auto &body = m->body;
         if (!out || !m->body_dispatch(*out) || body.window != window || !body.producer_token ||
@@ -2314,7 +2251,7 @@ std::optional<ProducerNotice> CHyprContinuationOutput::notice(
 bool CHyprContinuationOutput::stage_screen(const ScreenTick &t, const ScreenMaterial &s) noexcept {
 #if defined(HYPRIMATE_HAS_CONTINUATION_FENCE)
 #ifdef HYPRIMATE_CONTINUATION_WITNESS
-    if (!m->body_package.empty()) {
+    if (m->continuation_witness.body_witness()) {
         const auto under = std::uint64_t{1} << static_cast<unsigned>(
                                hyprimate::shader::ContinuationPlacement::UnderOwner);
         const auto post = std::uint64_t{1} << static_cast<unsigned>(
@@ -2336,7 +2273,7 @@ bool CHyprContinuationOutput::account_placement(const ScreenTick &t,
     std::uint64_t placement,
     PlacementResult result) noexcept {
 #if defined(HYPRIMATE_CONTINUATION_WITNESS) && defined(HYPRIMATE_HAS_CONTINUATION_FENCE)
-    if (!m->body_package.empty()) {
+    if (m->continuation_witness.body_witness()) {
         const auto *out = m->active(w);
         const auto &body = m->body;
         const auto under = std::uint64_t{1} << static_cast<unsigned>(
@@ -2358,19 +2295,15 @@ bool CHyprContinuationOutput::account_placement(const ScreenTick &t,
             !m->broker.account_placement(t, w, placement, result))
             return false;
         if (placement != under || skipped_detached) return true;
-        std::fprintf(stderr,
-            "hyprimate continuation body placed output=%llu incarnation=%llu submission=%llu "
-            "exclusion=%llu owner=%llu producer=%llu token=%llu revision=%llu generation=%llu "
-            "declaration=%u\n",
-            static_cast<unsigned long long>(w.output.monitor),
-            static_cast<unsigned long long>(w.output.incarnation),
-            static_cast<unsigned long long>(w.serial),
-            static_cast<unsigned long long>(w.exclusion_epoch),
-            static_cast<unsigned long long>(body.window),
-            static_cast<unsigned long long>(body.producer_token),
-            static_cast<unsigned long long>(body.placement_token),
-            static_cast<unsigned long long>(body.revision.value),
-            static_cast<unsigned long long>(body.scope.key.prepared_generation),
+        m->continuation_witness.body_placed(w.output.monitor,
+            w.output.incarnation,
+            w.serial,
+            w.exclusion_epoch,
+            body.window,
+            body.producer_token,
+            body.placement_token,
+            body.revision.value,
+            body.scope.key.prepared_generation,
             unsigned(body.scope.key.declaration));
         return true;
     }
@@ -2424,7 +2357,7 @@ bool CHyprContinuationOutput::queue(const SubmissionWitness &w,
 bool CHyprContinuationOutput::accept_body(const SubmissionWitness &w, WindowId window) noexcept {
 #if defined(HYPRIMATE_HAS_CONTINUATION_FENCE)
 #ifdef HYPRIMATE_CONTINUATION_WITNESS
-    if (!m->body_package.empty()) {
+    if (m->continuation_witness.body_witness()) {
         auto *out = m->active(w);
         auto &body = m->body;
         if (!out || !m->body_dispatch(*out) || !body.paint_reserved || body.accepted ||
@@ -2435,19 +2368,15 @@ bool CHyprContinuationOutput::accept_body(const SubmissionWitness &w, WindowId w
             m->active(w) != out || !m->body_dispatch(*out))
             return false;
         body.accepted = true;
-        std::fprintf(stderr,
-            "hyprimate continuation body accepted output=%llu incarnation=%llu submission=%llu "
-            "exclusion=%llu owner=%llu producer=%llu token=%llu revision=%llu generation=%llu "
-            "declaration=%u\n",
-            static_cast<unsigned long long>(w.output.monitor),
-            static_cast<unsigned long long>(w.output.incarnation),
-            static_cast<unsigned long long>(w.serial),
-            static_cast<unsigned long long>(w.exclusion_epoch),
-            static_cast<unsigned long long>(window),
-            static_cast<unsigned long long>(body.producer_token),
-            static_cast<unsigned long long>(body.placement_token),
-            static_cast<unsigned long long>(body.revision.value),
-            static_cast<unsigned long long>(body.scope.key.prepared_generation),
+        m->continuation_witness.body_accepted(w.output.monitor,
+            w.output.incarnation,
+            w.serial,
+            w.exclusion_epoch,
+            window,
+            body.producer_token,
+            body.placement_token,
+            body.revision.value,
+            body.scope.key.prepared_generation,
             unsigned(body.scope.key.declaration));
         return true;
     }
@@ -2735,7 +2664,8 @@ bool CHyprContinuationOutput::begin_paint(const SubmissionWitness &w,
     if (!m->validate_observations(w)) return false;
     const auto *event = m->callback_event;
 #ifdef HYPRIMATE_CONTINUATION_WITNESS
-    if (!m->body_package.empty() && event && event->kind == Render::Continuation::eEvent::BODY) {
+    if (m->continuation_witness.body_witness() && event &&
+        event->kind == Render::Continuation::eEvent::BODY) {
         auto &body = m->body;
         if (!out || !ctx || !event ||
             m->body_target_context(w, body.scope, layer.revision, token) != ctx || !token ||
@@ -2790,19 +2720,15 @@ bool CHyprContinuationOutput::begin_paint(const SubmissionWitness &w,
                 return false;
             }
             body.paint_reserved = true;
-            std::fprintf(stderr,
-                "hyprimate continuation body reserved output=%llu incarnation=%llu submission=%llu "
-                "exclusion=%llu owner=%llu producer=%llu token=%llu revision=%llu generation=%llu "
-                "declaration=%u\n",
-                static_cast<unsigned long long>(w.output.monitor),
-                static_cast<unsigned long long>(w.output.incarnation),
-                static_cast<unsigned long long>(w.serial),
-                static_cast<unsigned long long>(w.exclusion_epoch),
-                static_cast<unsigned long long>(body.window),
-                static_cast<unsigned long long>(body.producer_token),
-                static_cast<unsigned long long>(token),
-                static_cast<unsigned long long>(layer.revision.value),
-                static_cast<unsigned long long>(body.scope.key.prepared_generation),
+            m->continuation_witness.body_reserved(w.output.monitor,
+                w.output.incarnation,
+                w.serial,
+                w.exclusion_epoch,
+                body.window,
+                body.producer_token,
+                token,
+                layer.revision.value,
+                body.scope.key.prepared_generation,
                 unsigned(body.scope.key.declaration));
             bool drawn = false;
             try {

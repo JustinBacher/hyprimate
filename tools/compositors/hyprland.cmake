@@ -95,6 +95,7 @@ add_library(hyprimate SHARED
     src/compositors/hyprland/workspace/planet_hop/PlanetCurves.cpp
 )
 if(BUILD_TESTING AND HYPRIMATE_CONTINUATION_WITNESS)
+    target_sources(hyprimate PRIVATE src/compositors/hyprland/diagnostics/ContinuationWitness.cpp)
     target_compile_definitions(hyprimate PRIVATE HYPRIMATE_CONTINUATION_WITNESS=1)
 endif()
 if(HYPRIMATE_HAS_SNAPSHOT_PAINT)
