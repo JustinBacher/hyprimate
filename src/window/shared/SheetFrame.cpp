@@ -81,10 +81,10 @@ namespace hyprimate {
         // Back-to-front by mean world z, with non-finite depths last and the triangle index as
         // tie-breaker. This yields a total order regardless of the input permutation or invalid
         // sampled vertices.
-        void sort_back_to_front(
-            const SheetGrid &world, std::array<std::uint16_t, SHEET_TRIANGLES> &order) noexcept {
+        void sort_back_to_front(const SheetGrid &world,
+            std::array<std::uint16_t, SHEET_TRIANGLES> &order,
+            std::array<double, SHEET_TRIANGLES> &depths) noexcept {
             const Topology &mesh = topology();
-            std::array<double, SHEET_TRIANGLES> depths;
             for (std::size_t triangle = 0; triangle < SHEET_TRIANGLES; ++triangle) {
                 const auto &corners = mesh.triangles[triangle];
                 depths[triangle] = (world[std::get<0>(corners)].z + world[std::get<1>(corners)].z +
@@ -175,7 +175,7 @@ namespace hyprimate {
         out.min_position = minimum;
         out.max_position = maximum;
 
-        sort_back_to_front(world, out.order);
+        sort_back_to_front(world, out.order, out.scratch.depths);
 
         out.lit = shading > 0.0;
         if (!out.lit) {
@@ -197,7 +197,8 @@ namespace hyprimate {
             .z = LIGHT_DIR_Z / L_LEN,
         };
 
-        SheetGrid vertex_normal{};
+        SheetGrid &vertex_normal = out.scratch.normals;
+        vertex_normal = {};
         accumulate_normals(world, vertex_normal);
         // Shade for a normal seen from the side `facing` (+1 front, -1 back) of the sheet.
         const auto SHADE_OF = [&](Vec3 n, double facing) {
@@ -213,8 +214,10 @@ namespace hyprimate {
             return SHADE > 0 ? SHADE * std::clamp(shine, 0.0, 1.0) : SHADE;
         };
 
-        std::array<double, SHEET_GRID_VERTICES> vertex_shade_front{};
-        std::array<double, SHEET_GRID_VERTICES> vertex_shade_back{};
+        // Stored as float because the only use is the float cast into out.shade, so narrowing
+        // is exact (single rounding, no arithmetic on stored values).
+        auto &vertex_shade_front = out.scratch.shade_front;
+        auto &vertex_shade_back = out.scratch.shade_back;
         for (auto &&[normal, front, back] :
             std::views::zip(vertex_normal, vertex_shade_front, vertex_shade_back)) {
             front = SHADE_OF(normal, 1.0);
@@ -238,9 +241,10 @@ namespace hyprimate {
         constexpr double INF = std::numeric_limits<double>::infinity();
         out.min_position = {INF, INF};
         out.max_position = {-INF, -INF};
-        SheetGrid normals{};
+        SheetGrid &normals = out.scratch.normals;
+        normals = {};
         accumulate_normals(world, normals);
-        std::array<Vec2, SHEET_GRID_VERTICES> projected;
+        auto &projected = out.scratch.projected;
         for (std::size_t i = 0; i < world.size(); ++i) {
             const auto &p = world[i];
             const double denom = std::max(0.75, 3.0 - p.z);
@@ -256,10 +260,10 @@ namespace hyprimate {
             out.max_position.x = std::max(out.max_position.x, double(x));
             out.max_position.y = std::max(out.max_position.y, double(y));
         }
-        std::array<std::uint16_t, SHEET_TRIANGLES> order;
+        auto &order = out.scratch.order;
         std::uint16_t triangle = 0;
         std::ranges::generate(order, [&] { return triangle++; });
-        sort_back_to_front(world, order);
+        sort_back_to_front(world, order, out.scratch.depths);
         std::size_t index = 0;
         for (const auto id : order) {
             const auto &corners = sheet_triangle(id);

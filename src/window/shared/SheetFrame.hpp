@@ -20,6 +20,16 @@ namespace hyprimate {
     // towards the viewer.
     using SheetGrid = std::array<Vec3, SHEET_GRID_VERTICES>;
 
+    // Per-output projection scratch reused across calls so large temporaries live in
+    // the output object instead of on the call stack. Contents are dead on return and
+    // never uploaded, and distinct outputs never share scratch.
+    struct SheetScratch {
+        SheetGrid normals{};
+        std::array<double, SHEET_TRIANGLES> depths{};
+        std::array<float, SHEET_GRID_VERTICES> shade_front{};
+        std::array<float, SHEET_GRID_VERTICES> shade_back{};
+    };
+
     // The projected sheet, reused across frames. Triangle t has grid corners sheet_triangle(t), uv
     // sheet_uv(corner).
     struct SheetFrame {
@@ -36,6 +46,8 @@ namespace hyprimate {
         // Triangle ids sorted back to front.
         std::array<std::uint16_t, SHEET_TRIANGLES> order{};
         bool lit = false;
+        // Projection scratch (see SheetScratch); not part of projected output.
+        SheetScratch scratch{};
     };
 
     // Grid corners of triangle t, in the order matching shade[t] and the uv of each corner.
@@ -56,12 +68,25 @@ namespace hyprimate {
         SheetFrame &out,
         double shine = 1.0) noexcept;
 
+    // Per-output projection scratch reused across calls so large temporaries live in
+    // the output object instead of on the call stack. Contents are dead on return and
+    // never uploaded, and distinct outputs never share scratch.
+    struct NormalizedScratch {
+        SheetGrid normals{};
+        std::array<Vec2, SHEET_GRID_VERTICES> projected{};
+        std::array<double, SHEET_TRIANGLES> depths{};
+        std::array<std::uint16_t, SHEET_TRIANGLES> order{};
+    };
+
     // Extent-independent projection and signed area-weighted normals for current-capture
     // rasterization. The input is canonical world space, not a pixel-scaled SheetGrid.
     struct NormalizedSheet {
         std::array<std::array<float, 5>, 2 * SHEET_GRID_VERTICES> vertices;
         std::array<std::uint16_t, 3 * SHEET_TRIANGLES> indices;
         Vec2 min_position{}, max_position{};
+        // Projection scratch (see NormalizedScratch); not part of projected output.
+        // Contents are dead on return and never uploaded.
+        NormalizedScratch scratch{};
     };
     void project_normalized_sheet(const SheetGrid &world, NormalizedSheet &out) noexcept;
 
