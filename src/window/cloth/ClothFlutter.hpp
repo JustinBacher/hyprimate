@@ -5,21 +5,11 @@
 #include <optional>
 #include <span>
 
+#include "window/cloth/ClothCommon.hpp"
 #include "window/shared/EdgeFrame.hpp"
 #include "window/shared/SheetFrame.hpp"
 
 namespace hyprimate {
-
-    struct ClothParams {
-        double duration = 1.0, flutter = 0.5, shading = 0.7, variation = 0.5, shine = 0.0;
-        bool operator==(const ClothParams &) const = default;
-    };
-
-    struct ClothMovementParams {
-        double strength = 0.65, flutter = 0.5, shading = 0.7, variation = 0.5, shine = 0.0,
-               springiness = 0.0, gravity = 1.0;
-        bool operator==(const ClothMovementParams &) const = default;
-    };
 
     struct ClothCloseGeometry {
         Edge edge = Edge::Bottom;

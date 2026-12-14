@@ -1,5 +1,7 @@
 #pragma once
 
+#include <algorithm>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 
@@ -7,6 +9,18 @@
 #include "window/shared/SheetFrame.hpp"
 
 // Thread-free definitions shared by the native recorder/worker and the guest-side movement step.
+namespace hyprimate {
+    struct ClothParams {
+        double duration = 1.0, flutter = 0.5, shading = 0.7, variation = 0.5, shine = 0.0;
+        bool operator==(const ClothParams &) const = default;
+    };
+    struct ClothMovementParams {
+        double strength = 0.65, flutter = 0.5, shading = 0.7, variation = 0.5, shine = 0.0,
+               springiness = 0.0, gravity = 1.0;
+        bool operator==(const ClothMovementParams &) const = default;
+    };
+}  // namespace hyprimate
+
 namespace hyprimate::cloth_detail {
     inline constexpr int GRID = SHEET_CELLS + 1;
     inline constexpr double STEP_SECONDS = 1.0 / 120.0;
@@ -83,5 +97,29 @@ namespace hyprimate::cloth_detail {
             return out;
         }();
         return masses;
+    }
+    inline bool sanitize_movement(ClothMovementParams &params) noexcept {
+        if (!std::isfinite(params.strength) || !std::isfinite(params.flutter) ||
+            !std::isfinite(params.shading) || !std::isfinite(params.variation) ||
+            !std::isfinite(params.shine) || !std::isfinite(params.springiness) ||
+            !std::isfinite(params.gravity)) {
+            return false;
+        }
+        params.strength = std::clamp(params.strength, 0.0, 1.5);
+        params.flutter = std::clamp(params.flutter, 0.0, 1.0);
+        params.shading = std::clamp(params.shading, 0.0, 1.0);
+        params.variation = std::clamp(params.variation, 0.0, 1.0);
+        params.shine = std::clamp(params.shine, 0.0, 1.0);
+        params.springiness = std::clamp(params.springiness, 0.0, 1.0);
+        params.gravity = std::clamp(params.gravity, 0.0, 3.0);
+        return true;
+    }
+    inline bool valid_box(const Box &box) noexcept {
+        // Logical desktop geometry is far smaller than these bounds. Reject values that cannot
+        // safely pass through float collision geometry and pixel-space projection, even
+        // when the original doubles are finite.
+        return std::isfinite(box.x) && std::isfinite(box.y) && std::isfinite(box.w) &&
+               std::isfinite(box.h) && std::abs(box.x) <= 1e9 && std::abs(box.y) <= 1e9 &&
+               box.w >= 1 && box.h >= 1 && box.w <= 1e7 && box.h <= 1e7;
     }
 }  // namespace hyprimate::cloth_detail

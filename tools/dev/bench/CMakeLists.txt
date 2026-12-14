@@ -13,7 +13,7 @@ endfunction()
 add_executable(hyprimate-bench BenchMain.cpp BenchGeometry.cpp BenchBubble.cpp BenchSmoke.cpp BenchSheets.cpp BenchConstruction.cpp
     ${HYPRIMATE_SOURCE_DIR}/src/window/smoke/Smoke.cpp ${HYPRIMATE_SOURCE_DIR}/src/window/smoke/SmokeTransit.cpp)
 link_benchmark_oracles(hyprimate-bench liquid-oracle paper-oracle bubble-oracle construction-oracle
-    cloth-oracle sheet-oracle swarm-oracle)
+    cloth-oracle cloth-threaded sheet-oracle swarm-oracle)
 target_compile_options(hyprimate-bench PRIVATE -Wall -Wextra)
 target_compile_features(hyprimate-bench PRIVATE cxx_std_26)
 
@@ -21,4 +21,4 @@ target_compile_features(hyprimate-bench PRIVATE cxx_std_26)
 # are part of the measurement. Keep it out of deterministic checksum/allocation comparisons.
 add_executable(paper-cadence PaperCadence.cpp)
 target_compile_features(paper-cadence PRIVATE cxx_std_23)
-link_benchmark_oracles(paper-cadence paper-oracle)
+link_benchmark_oracles(paper-cadence paper-workers-oracle)

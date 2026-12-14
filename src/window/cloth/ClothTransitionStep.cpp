@@ -237,14 +237,6 @@ namespace hyprimate::cloth_detail {
         }
         return true;
     }
-    bool valid_box(const Box &box) noexcept {
-        // Logical desktop geometry is far smaller than these bounds. Reject values that cannot
-        // safely pass through float collision geometry and pixel-space projection, even
-        // when the original doubles are finite.
-        return std::isfinite(box.x) && std::isfinite(box.y) && std::isfinite(box.w) &&
-               std::isfinite(box.h) && std::abs(box.x) <= 1e9 && std::abs(box.y) <= 1e9 &&
-               box.w >= 1 && box.h >= 1 && box.w <= 1e7 && box.h <= 1e7;
-    }
     void collect_obstacles(std::vector<Box> &out,
         std::span<const Box> obstacles,
         const Box &window,

@@ -99,30 +99,8 @@ Model *model = nullptr;
 
 Box box(const double (&v)[4]) { return {v[0], v[1], v[2], v[3]}; }
 
-// ClothFlutter.cpp valid_box: reject geometry that cannot pass through float collision and
-// pixel-space projection.
-bool finite_box(const Box &b) {
-    return std::isfinite(b.x) && std::isfinite(b.y) && std::isfinite(b.w) && std::isfinite(b.h) &&
-           std::abs(b.x) <= 1e9 && std::abs(b.y) <= 1e9 && b.w >= 1 && b.h >= 1 && b.w <= 1e7 &&
-           b.h <= 1e7;
-}
-
-// ClothFlutter.cpp: sanitize(ClothMovementParams&) and valid_movement.
-bool sanitize(ClothMovementParams &p) {
-    if (!std::isfinite(p.strength) || !std::isfinite(p.flutter) || !std::isfinite(p.shading) ||
-        !std::isfinite(p.variation) || !std::isfinite(p.shine) || !std::isfinite(p.springiness) ||
-        !std::isfinite(p.gravity)) return false;
-    p.strength = std::clamp(p.strength, 0.0, 1.5);
-    p.flutter = std::clamp(p.flutter, 0.0, 1.0);
-    p.shading = std::clamp(p.shading, 0.0, 1.0);
-    p.variation = std::clamp(p.variation, 0.0, 1.0);
-    p.shine = std::clamp(p.shine, 0.0, 1.0);
-    p.springiness = std::clamp(p.springiness, 0.0, 1.0);
-    p.gravity = std::clamp(p.gravity, 0.0, 3.0);
-    return true;
-}
 bool valid_movement(ClothMovementParams &p, const Box &capture) {
-    return finite_box(capture) && sanitize(p) && p.strength > 0;
+    return valid_box(capture) && sanitize_movement(p) && p.strength > 0;
 }
 
 bool parameter(std::uint32_t index, double &out) {
@@ -136,11 +114,6 @@ bool read_params(ClothMovementParams &p) {
     return parameter(PARAM_FLUTTER, p.flutter) && parameter(PARAM_GRAVITY, p.gravity) && parameter(PARAM_SHADING, p.shading) &&
            parameter(PARAM_SHINE, p.shine) && parameter(PARAM_SPRINGINESS, p.springiness) && parameter(PARAM_STRENGTH, p.strength) &&
            parameter(PARAM_VARIATION, p.variation);
-}
-bool same(const ClothMovementParams &l, const ClothMovementParams &r) {
-    return l.strength == r.strength && l.flutter == r.flutter && l.shading == r.shading &&
-           l.variation == r.variation && l.shine == r.shine && l.springiness == r.springiness &&
-           l.gravity == r.gravity;
 }
 
 bool active() { return model && model->moving; }
@@ -287,7 +260,7 @@ bool begin_movement(const ClothMovementParams &requested, std::uint64_t seed, co
 void update_movement(const Box &capture, double elapsed) {
     Model &m = *model;
     if (!m.moving) return;
-    if (!finite_box(capture) || !std::isfinite(elapsed) || elapsed < 0 || elapsed > STALL_SECONDS) {
+    if (!valid_box(capture) || !std::isfinite(elapsed) || elapsed < 0 || elapsed > STALL_SECONDS) {
         reset();
         return;
     }
@@ -413,7 +386,7 @@ bool advance(double elapsed) {
 bool project(const HyprimateWindowObservationV1 &observation) {
     Model &m = *model;
     const Box capture = box(observation.capture);
-    if (!finite_box(capture)) return false;
+    if (!valid_box(capture)) return false;
     SheetGrid world{}, velocity{};
     sample_vertices(world, velocity);
     const float alpha = static_cast<float>(opacity());
@@ -448,13 +421,13 @@ extern "C" HYPRIMATE_ENTRY("simulate") std::int32_t simulate() {
         publication.open_to_close || publication.rollback_serial || publication.publish_eligible > 1) return -1;
     const Box capture = box(observation.capture);
     ClothMovementParams params{};
-    if (!read_params(params) || !sanitize(params)) return -1;
+    if (!read_params(params) || !sanitize_movement(params)) return -1;
     if (job.op == HYPRIMATE_WINDOW_WORKER_BEGIN) {
         if (model || job.advance_s != 0 || (observation.motion_flags & TRANSLATED) != TRANSLATED ||
 #ifndef HYPRIMATE_CLOTH_RESIZE
             (observation.motion_flags & HYPRIMATE_WINDOW_RESIZED) ||
 #endif
-            !finite_box(capture)) return -1;
+            !valid_box(capture)) return -1;
         model = new (storage) Model{};
         model->serial = job.serial;
         model->width = capture.w;
@@ -469,9 +442,9 @@ extern "C" HYPRIMATE_ENTRY("simulate") std::int32_t simulate() {
             capture.w != model->width || capture.h != model->height ||
             (observation.motion_flags & HYPRIMATE_WINDOW_RESIZED) ||
 #endif
-            !finite_box(capture)) return -1;
+            !valid_box(capture)) return -1;
         model->serial = job.serial;
-        if (!same(params, model->params)) {
+        if (params != model->params) {
             model->params = params;
         }
         if (observation.motion_flags & HYPRIMATE_WINDOW_MOTION_SAMPLE) {

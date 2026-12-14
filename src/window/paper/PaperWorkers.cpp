@@ -19,9 +19,7 @@
 namespace hyprimate {
     namespace {
         struct Load {
-            Transition kind;
             PaperParams params;
-            std::uint64_t seed;
             Vec2 size, cursor;
             std::shared_ptr<const PaperSurface> initial;
         };
@@ -35,6 +33,10 @@ namespace hyprimate {
         std::optional<PaperCrumple> model;  // exclusive to the worker holding busy
         PaperSurface writing, pending;
         Load load{};
+        // Later advances use these independent fields rather than the load moved on the
+        // begin quantum.
+        Transition kind = Transition::Close;
+        std::uint64_t seed = 0;
         std::stop_source cancellation;
         std::uint64_t revision = 0;
         double remaining = 0;
@@ -116,7 +118,9 @@ namespace hyprimate {
         if (m_replay_seed) {
             seed = (*m_replay_seed)++;
         }
-        run->load = {kind, params, seed, size, cursor, std::move(initial)};
+        run->load = {params, size, cursor, std::move(initial)};
+        run->kind = kind;
+        run->seed = seed;
         ++run->revision;
         run->remaining = 0;
         run->published = run->done = run->failed = false;
@@ -188,8 +192,8 @@ namespace hyprimate {
             m_next = (m_next + 1) % m_runs.size();
             run->busy = true;
             const auto REVISION = run->revision;
-            const auto KIND = run->load.kind;
-            const auto SEED = run->load.seed;
+            const auto KIND = run->kind;
+            const auto SEED = run->seed;
             const auto BEGIN = std::exchange(run->begin, false);
             const auto LOAD = BEGIN ? std::optional{std::move(run->load)} : std::nullopt;
             const double DELTA = BEGIN ? 0.0 : std::min(run->remaining, PUBLICATION_SLICE);
@@ -241,9 +245,9 @@ namespace hyprimate {
                 if (LOAD) {
                     // Only a begin can run after failure; healthy reversals keep the model.
                     if (!run->model) run->model.emplace();
-                    run->model->begin(LOAD->kind,
+                    run->model->begin(KIND,
                         LOAD->params,
-                        LOAD->seed,
+                        SEED,
                         LOAD->size,
                         LOAD->cursor,
                         {&run->cancellation,

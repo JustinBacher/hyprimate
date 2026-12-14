@@ -89,22 +89,6 @@ namespace hyprimate {
             params.variation = std::clamp(params.variation, 0.0, 1.0);
             return true;
         }
-        bool sanitize(ClothMovementParams &params) noexcept {
-            if (!std::isfinite(params.strength) || !std::isfinite(params.flutter) ||
-                !std::isfinite(params.shading) || !std::isfinite(params.variation) ||
-                !std::isfinite(params.shine) || !std::isfinite(params.springiness) ||
-                !std::isfinite(params.gravity)) {
-                return false;
-            }
-            params.strength = std::clamp(params.strength, 0.0, 1.5);
-            params.flutter = std::clamp(params.flutter, 0.0, 1.0);
-            params.shading = std::clamp(params.shading, 0.0, 1.0);
-            params.variation = std::clamp(params.variation, 0.0, 1.0);
-            params.shine = std::clamp(params.shine, 0.0, 1.0);
-            params.springiness = std::clamp(params.springiness, 0.0, 1.0);
-            params.gravity = std::clamp(params.gravity, 0.0, 3.0);
-            return true;
-        }
         bool finite_playback_rate(const ClothParams &params) noexcept {
             const int FRAMES =
                 static_cast<int>(std::ceil(cloth_detail::OPEN_LENGTH / STEP_SECONDS)) + 1;
@@ -121,7 +105,8 @@ namespace hyprimate {
                    valid_close_geometry(geometry);
         }
         bool valid_movement(ClothMovementParams &params, const Box &capture) noexcept {
-            return valid_box(capture) && sanitize(params) && params.strength > 0;
+            return valid_box(capture) && cloth_detail::sanitize_movement(params) &&
+                   params.strength > 0;
         }
     }  // namespace
 
@@ -245,7 +230,8 @@ namespace hyprimate {
 
     void ClothFlutter::set_movement_params(const ClothMovementParams &params) noexcept {
         auto movement = params;
-        if (!moving() || !m_movement || !m_movement->producer || !sanitize(movement)) {
+        if (!moving() || !m_movement || !m_movement->producer ||
+            !cloth_detail::sanitize_movement(movement)) {
             return;
         }
         m_movement->params = movement;

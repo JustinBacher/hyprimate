@@ -1,6 +1,7 @@
 #pragma once
 
 #include <condition_variable>
+#include <cstdint>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -15,6 +16,8 @@ namespace hyprimate {
     enum class PaperPlayback { Running, Completed, Interrupted };
     // Only the render/event thread calls start, present and cancel. The workers never access GL,
     // a window, or style-owned state; their only product is a completed material-space surface.
+    // This legacy native worker is retained only as the tests/benchmark paper-workers-oracle;
+    // production paper animations use the WASM worker pool.
     class PaperWorkers {
       public:
         PaperWorkers();

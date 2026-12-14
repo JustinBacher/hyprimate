@@ -5,9 +5,13 @@ if(BUILD_TESTING OR HYPRIMATE_BUILD_BENCH)
         src/window/paper/PaperInteraction.cpp
         src/window/paper/PaperTopology.cpp
         src/window/paper/PaperContact.cpp
-        src/window/paper/PaperWorkers.cpp
     )
     target_link_libraries(paper-oracle PUBLIC hyprimate-core PRIVATE Threads::Threads)
+    # Legacy native worker for tests/benchmarks only; production uses the WASM worker pool.
+    add_library(paper-workers-oracle STATIC
+        src/window/paper/PaperWorkers.cpp
+    )
+    target_link_libraries(paper-workers-oracle PUBLIC paper-oracle PRIVATE Threads::Threads)
 endif()
 
 if(BUILD_TESTING)
@@ -22,7 +26,7 @@ if(BUILD_TESTING)
     add_test(NAME paper-packing-tests COMMAND paper-packing-tests)
 
     add_executable(paper-workers-tests src/window/paper/tests/PaperWorkersTests.cpp)
-    target_link_libraries(paper-workers-tests PRIVATE paper-oracle Threads::Threads ${CMAKE_DL_LIBS})
+    target_link_libraries(paper-workers-tests PRIVATE paper-workers-oracle Threads::Threads ${CMAKE_DL_LIBS})
     target_include_directories(paper-workers-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
     add_test(NAME paper-workers-tests COMMAND paper-workers-tests)
     set_tests_properties(paper-workers-tests PROPERTIES TIMEOUT 45)

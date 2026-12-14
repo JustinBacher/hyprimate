@@ -11,7 +11,6 @@
 #include <utility>
 
 #include "window/cloth/ClothCommon.hpp"
-#include "window/cloth/ClothFlutter.hpp"
 #include "window/cloth/ClothPocket.hpp"
 #include "window/cloth/ClothSolver.hpp"
 
