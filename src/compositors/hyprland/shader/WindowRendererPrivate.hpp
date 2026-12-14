@@ -16,6 +16,7 @@
 #include "compositors/hyprland/shader/HyprEnvironment.hpp"
 #include "compositors/hyprland/shader/HyprShaderTarget.hpp"
 #include "compositors/hyprland/shader/WindowRenderer.hpp"
+#include "shader/GlesInstances.hpp"
 
 namespace hyprimate::shader {
     class ShaderWallpaper;
@@ -27,7 +28,7 @@ namespace hyprimate::shader {
     // the framebuffer bindings and finally discards a still-staged capture.
     struct WindowDrawRequest {
         struct CaptureGuard {
-            Instance &instance;
+            WindowLifecycleInstance &instance;
             bool staged = false;
             ~CaptureGuard() {
                 if (staged) instance.discard_capture();
@@ -101,7 +102,7 @@ namespace hyprimate::shader {
 
         std::shared_ptr<WindowProgram> program;
         ShaderWallpaper *const wallpaper;
-        Instance instance;
+        WindowLifecycleInstance instance;
         const std::uint64_t receipt_id;
         std::uint64_t diagnostic_seed = 0, diagnostic_owner = 0;
         bool diagnostic_tracked = false;

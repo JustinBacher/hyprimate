@@ -11,13 +11,13 @@
 #include <hyprland/src/render/pass/PassElement.hpp>
 
 #include "compositors/hyprland/gl/CompositorContext.hpp"
-#include "compositors/hyprland/window/bubble/BubbleWallpaper.hpp"
+#include "compositors/hyprland/window/shared/StockLowerScene.hpp"
 #include "window/bubble/Bubble.hpp"
 #include "window/bubble/BubbleMaterial.hpp"
 
 struct SBubbleDraw {
     SP<Render::ITexture> window;
-    SP<SBubbleWallpaper> wallpaper;
+    SP<SStockLowerScene> wallpaper;
     Vector2D canvas;
     CBox source;
     hyprimate::Vec2 texture_origin;

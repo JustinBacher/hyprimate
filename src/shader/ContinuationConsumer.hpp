@@ -3,6 +3,7 @@
 #include <array>
 #include <optional>
 
+#include "GlesInstances.hpp"
 #include "GlesRuntime.hpp"
 #include "window/ContinuationBroker.hpp"
 
@@ -124,7 +125,7 @@ namespace hyprimate::shader {
 
         ContinuationHost &m_host;
         const animation::ScopedContinuation m_scope;
-        Instance m_instance;
+        ContinuationInstance m_instance;
         std::array<Layers, 2> m_layers;
         std::optional<animation::ScreenTick> m_tick;
         animation::SubmissionWitness m_witness{}, m_replay_witness{};

@@ -26,7 +26,7 @@
 #include "compositors/hyprland/shader/WindowRenderer.hpp"
 #include "compositors/hyprland/shader/WindowRendererPrivate.hpp"
 #include "compositors/hyprland/window/HyprContinuationOutput.hpp"
-#include "compositors/hyprland/window/bubble/BubbleWallpaper.hpp"
+#include "compositors/hyprland/window/shared/StockLowerScene.hpp"
 #include "diagnostics/ClothResizeTrace.hpp"
 #include "diagnostics/SmokeEvidence.hpp"
 #include "gl/AlphaMatte.hpp"
@@ -329,10 +329,8 @@ namespace hyprimate::shader {
         std::uint32_t edge_sides,
         const HyprimateWindowOutputLayoutV1 *layout) {
         return m_impl->size &&
-               (layout ? m_impl->instance.observe_window_with_output_layout(
-                             observation, values, result, error, *layout, edge_sides)
-                       : m_impl->instance.observe_window(
-                             observation, values, result, error, edge_sides));
+               m_impl->instance.observe(WindowObserveRequest{
+                   observation, values, result, error, layout, nullptr, edge_sides});
     }
     bool WindowRenderer::observe_window_with_continuations(
         const HyprimateWindowObservationV1 &observation,
@@ -342,27 +340,30 @@ namespace hyprimate::shader {
         std::string &error,
         std::uint32_t edge_sides,
         const HyprimateWindowOutputLayoutV1 *layout) {
-        return m_impl->size && m_impl->instance.observe_window_with_continuations(
-                                   observation, values, result, ingress, error, edge_sides, layout);
+        return m_impl->size &&
+               m_impl->instance.observe(WindowObserveRequest{
+                   observation, values, result, error, layout, &ingress, edge_sides});
     }
 
     bool WindowRenderer::project_window(
         const HyprimateWindowObservationV1 &observation, const Frame &frame, std::string &error) {
-        return m_impl->size && m_impl->instance.project_window(observation, frame, error);
+        return m_impl->size &&
+               m_impl->instance.project(WindowProjectRequest{observation, frame, error, nullptr});
     }
     bool WindowRenderer::project_window_with_continuations(
         const HyprimateWindowObservationV1 &observation,
         const Frame &frame,
         ContinuationIngress &ingress,
         std::string &error) {
-        return m_impl->size && m_impl->instance.project_window_with_continuations(
-                                   observation, frame, ingress, error);
+        return m_impl->size &&
+               m_impl->instance.project(WindowProjectRequest{observation, frame, error, &ingress});
     }
 
     WindowProjectStatus WindowRenderer::project_worker_window(
         const HyprimateWindowObservationV1 &observation, const Frame &frame, std::string &error) {
         const auto before = m_impl->instance.statistics();
-        const auto status = m_impl->instance.project_worker_window(observation, frame, error);
+        const auto status = m_impl->instance.project_worker(
+            WindowProjectRequest{observation, frame, error, nullptr});
         m_impl->worker_event = frame.event;
         m_impl->worker_capture_x = observation.capture[0];
         m_impl->worker_capture_y = observation.capture[1];
@@ -993,7 +994,8 @@ namespace hyprimate::shader {
                 "environment-aware window presentation is not available in a workspace capture");
         if (capture) {
             request.capture_guard->staged = true;
-            if (!instance.project_capture(*request.capture_input, *request.capture_frame, error))
+            if (!instance.project_capture(WindowProjectRequest{
+                    *request.capture_input, *request.capture_frame, error, nullptr}))
                 return false;
             pose = instance.capture_pose();
             if (!pose) return fail(error, "no isolated capture pose");
@@ -1192,7 +1194,7 @@ namespace hyprimate::shader {
         }
         if (profile) {
             std::uint64_t scene_bytes = 0;
-            const SBubbleWallpaper *stock_scene = nullptr;
+            const SStockLowerScene *stock_scene = nullptr;
             if (!bridge && !closing && physical_owner && draw.scale == 1 &&
                 draw.output_transform == 0) {
                 if (auto *provider = draw.canvas->lower_scene_provider()) {
@@ -1205,7 +1207,7 @@ namespace hyprimate::shader {
                 }
                 if (!source.lower_scene && package.requests_live_lower_scene(pose->frame.event) &&
                     draw.backdrop && *draw.backdrop && !CHyprAnimationCanvas::exports_output(ctx) &&
-                    stock_bubble_wallpaper_valid(**draw.backdrop, ctx, draw.frame)) {
+                    stock_lower_scene_valid(**draw.backdrop, ctx, draw.frame)) {
                     const auto &crop = **draw.backdrop;
                     const auto texture = crop.framebuffer->getTexture();
                     if (texture && texture->m_texID && texture->m_texID != source.texture &&

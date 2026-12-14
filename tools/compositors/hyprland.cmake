@@ -74,7 +74,7 @@ add_library(hyprimate SHARED
     src/compositors/hyprland/gl/NativeFramebuffer.cpp
     src/compositors/hyprland/gl/NativeResource.cpp
     src/compositors/hyprland/window/shared/PackageWindowStyle.cpp
-    src/compositors/hyprland/window/bubble/BubbleWallpaper.cpp
+    src/compositors/hyprland/window/shared/StockLowerScene.cpp
     src/compositors/hyprland/window/swarm/SwarmLiveStyle.cpp
     src/compositors/hyprland/window/shader/ShaderLiveStyle.cpp
     src/compositors/hyprland/shader/WindowRenderer.cpp

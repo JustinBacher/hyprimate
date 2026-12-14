@@ -35,7 +35,7 @@
 #include "StyleTypes.hpp"
 #include "WindowAnimationPass.hpp"
 #include "compositors/hyprland/gl/NativeResource.hpp"
-#include "compositors/hyprland/window/bubble/BubbleWallpaper.hpp"
+#include "compositors/hyprland/window/shared/StockLowerScene.hpp"
 #include "window/WindowAnimations.hpp"
 #include "workspace/WorkspaceCapturePolicy.hpp"
 
@@ -78,7 +78,7 @@ void CHyprWindowPort::disconnect() noexcept {
     m_module = nullptr;
     m_privacy_owners.clear();
     CWindowAnimationPass::remove_queued();
-    remove_queued_bubble_wallpaper();
+    remove_queued_stock_lower_scene();
 }
 void CHyprWindowPort::bind_continuation(IHyprContinuationBinding *output) noexcept {
     m_continuation = output;
@@ -574,7 +574,7 @@ void CHyprWindowPort::capture_backdrop(Handle handle,
     }
     auto &wallpaper = visual_cache(handle).backdrop;
     if (!wallpaper) {
-        wallpaper = makeShared<SBubbleWallpaper>();
+        wallpaper = makeShared<SStockLowerScene>();
     }
     const Vector2D offset{
         OBSERVATION->workspace_offset.x + OBSERVATION->floating_offset.x - OBSERVATION->screen.x,
@@ -591,7 +591,7 @@ void CHyprWindowPort::capture_backdrop(Handle handle,
     const double right = std::max(bounds.x + bounds.w, source.x + source.w);
     const double bottom = std::max(bounds.y + bounds.h, source.y + source.h);
     bounds = {left, top, right - left, bottom - top};
-    queue_bubble_wallpaper(canvas.context(), wallpaper, source, bounds, pass, stock_frame);
+    queue_stock_lower_scene(canvas.context(), wallpaper, source, bounds, pass, stock_frame);
 }
 bool CHyprWindowPort::bind_fadeout(Handle handle, std::uint64_t fadeout, RetainedImage image) {
     auto &cache = visual_cache(handle);

@@ -259,6 +259,25 @@ namespace hyprimate::shader {
             std::shared_ptr<void> compute_owner,
             bool window);
     };
+    // Typed window-lifecycle requests at the facade boundary (see GlesInstances.hpp).
+    // Layout, continuation ingress and edge sides stay distinct inputs: layout/ingress
+    // are null when that route was not supplied, and edge_sides is forwarded verbatim
+    // so its AVAILABLE/ALONE qualification of the directional bits is not lost.
+    struct WindowObserveRequest {
+        const HyprimateWindowObservationV1 &input;
+        const Values &event_values;
+        HyprimateWindowStepResultV1 &result;
+        std::string &error;
+        const HyprimateWindowOutputLayoutV1 *layout = nullptr;
+        ContinuationIngress *ingress = nullptr;
+        std::uint32_t edge_sides = 0;
+    };
+    struct WindowProjectRequest {
+        const HyprimateWindowObservationV1 &input;
+        const Frame &frame;
+        std::string &error;
+        ContinuationIngress *ingress = nullptr;
+    };
     class Instance {
       public:
         Instance();

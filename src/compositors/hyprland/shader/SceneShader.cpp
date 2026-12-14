@@ -23,6 +23,7 @@
 #include "compositors/hyprland/shader/HyprShaderProgram.hpp"
 #include "compositors/hyprland/shader/HyprShaderTarget.hpp"
 #include "compositors/hyprland/shader/SceneShader.hpp"
+#include "shader/GlesInstances.hpp"
 
 namespace hyprimate::shader {
     namespace {
@@ -117,7 +118,7 @@ namespace hyprimate::shader {
             : program(std::move(shader)), receipt_id(next_compute_instance_id()) {
         }
         std::shared_ptr<SceneProgram> program;
-        Instance instance;
+        EffectInstance instance;
         const std::uint64_t receipt_id;
         Frame frame{};
         Image black;

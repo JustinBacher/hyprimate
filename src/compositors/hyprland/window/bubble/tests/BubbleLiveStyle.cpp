@@ -214,7 +214,7 @@ bool SBubbleModule::draw(State &state,
         FRAME,
         SBubbleDraw{
             .window = (*draw.image)->getTexture(),
-            .wallpaper = draw.backdrop != nullptr ? *draw.backdrop : SP<SBubbleWallpaper>{},
+            .wallpaper = draw.backdrop != nullptr ? *draw.backdrop : SP<SStockLowerScene>{},
             .canvas = {draw.canvas_box.w, draw.canvas_box.h},
             .source = {draw.source.x, draw.source.y, draw.source.w, draw.source.h},
             .texture_origin = draw.image_origin,

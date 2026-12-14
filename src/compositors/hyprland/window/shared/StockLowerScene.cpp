@@ -26,7 +26,7 @@
 #include <hyprutils/math/Box.hpp>
 #include <hyprutils/memory/UniquePtr.hpp>
 
-#include "BubbleWallpaper.hpp"
+#include "StockLowerScene.hpp"
 #include "compositors/hyprland/CaptureScope.hpp"
 #include "compositors/hyprland/RenderPassCleanup.hpp"
 #include "compositors/hyprland/gl/NativeFramebuffer.hpp"
@@ -36,7 +36,7 @@
 #include "perf/GpuTimer.hpp"
 
 namespace {
-    const std::string BUBBLE_WALLPAPER_PASS = "hyprimate-bubble-wallpaper";
+    const std::string STOCK_LOWER_SCENE_PASS = "hyprimate-bubble-wallpaper";
 
     bool trace_stock_scene() {
         static const bool enabled = std::getenv("HYPRIMATE_STOCK_BACKDROP_TRACE") != nullptr;
@@ -75,23 +75,23 @@ namespace {
         return true;
     }
 
-    class CBubbleWallpaperPass final : public IPassElement {
+    class CStockLowerScenePass final : public IPassElement {
       public:
-        CBubbleWallpaperPass(SP<SBubbleWallpaper> wallpaper, CBox source, CBox bounds)
-            : m_wallpaper(std::move(wallpaper)),
+        CStockLowerScenePass(SP<SStockLowerScene> lower_scene, CBox source, CBox bounds)
+            : m_lower_scene(std::move(lower_scene)),
               m_source(source),
               m_bounds(bounds),
-              m_target(m_wallpaper->stock_target),
-              m_monitor(m_wallpaper->stock_monitor),
-              m_generation(m_wallpaper->stock_generation) {
+              m_target(m_lower_scene->stock_target),
+              m_monitor(m_lower_scene->stock_monitor),
+              m_generation(m_lower_scene->stock_generation) {
         }
 
-        CBubbleWallpaperPass(const CBubbleWallpaperPass &) = delete;
-        CBubbleWallpaperPass &operator=(const CBubbleWallpaperPass &) = delete;
-        CBubbleWallpaperPass(CBubbleWallpaperPass &&) = delete;
-        CBubbleWallpaperPass &operator=(CBubbleWallpaperPass &&) = delete;
+        CStockLowerScenePass(const CStockLowerScenePass &) = delete;
+        CStockLowerScenePass &operator=(const CStockLowerScenePass &) = delete;
+        CStockLowerScenePass(CStockLowerScenePass &&) = delete;
+        CStockLowerScenePass &operator=(CStockLowerScenePass &&) = delete;
 
-        ~CBubbleWallpaperPass() override {
+        ~CStockLowerScenePass() override {
             if (!m_completed && trace_stock_scene())
                 std::fprintf(stderr, "[hyprimate] stock lower scene pass not captured\n");
         }
@@ -104,9 +104,9 @@ namespace {
                 g_pHyprRenderer->type() != Render::IHyprRenderer::RT_GL) {
                 return {};
             }
-            if (!m_wallpaper->owner.ensure_current()) return {};
-            if (m_generation != m_wallpaper->stock_generation || !stock_scene_allowed(ctx, true) ||
-                m_target.lock() != ctx.m_data.currentFB ||
+            if (!m_lower_scene->owner.ensure_current()) return {};
+            if (m_generation != m_lower_scene->stock_generation ||
+                !stock_scene_allowed(ctx, true) || m_target.lock() != ctx.m_data.currentFB ||
                 m_monitor.lock() != ctx.m_data.pMonitor.lock())
                 return {};
             const auto SOURCE = ctx.m_data.currentFB;
@@ -147,7 +147,7 @@ namespace {
             const auto SOURCE_ID =
                 static_cast<Render::GL::CGLFramebuffer *>(SOURCE.get())->getFBID();
             SP<Render::IFramebuffer> destination;
-            const auto &existing = m_wallpaper->framebuffer;
+            const auto &existing = m_lower_scene->framebuffer;
             const bool reuse = existing && existing->isAllocated() && existing->m_size == EXTENT &&
                                existing->m_drmFormat == SOURCE->m_drmFormat;
             if (reuse) {
@@ -203,11 +203,11 @@ namespace {
             }
             if (!blit_ok) return {};
             if (!reuse) {
-                hyprimate::gl::release_native(m_wallpaper->framebuffer, m_wallpaper->owner);
-                m_wallpaper->framebuffer = std::move(destination);
+                hyprimate::gl::release_native(m_lower_scene->framebuffer, m_lower_scene->owner);
+                m_lower_scene->framebuffer = std::move(destination);
             }
-            m_wallpaper->stock_crop = {LEFT, CLIP_TOP, EXTENT.x, EXTENT.y};
-            m_wallpaper->stock_ready = true;
+            m_lower_scene->stock_crop = {LEFT, CLIP_TOP, EXTENT.x, EXTENT.y};
+            m_lower_scene->stock_ready = true;
             m_completed = true;
             if (trace_stock_scene())
                 std::fprintf(stderr, "[hyprimate] stock lower scene captured\n");
@@ -221,7 +221,7 @@ namespace {
             return false;
         }
         const char *passName() override {
-            return BUBBLE_WALLPAPER_PASS.c_str();
+            return STOCK_LOWER_SCENE_PASS.c_str();
         }
         ePassElementType type() override {
             return EK_CUSTOM;
@@ -243,7 +243,7 @@ namespace {
         }
 
       private:
-        SP<SBubbleWallpaper> m_wallpaper;
+        SP<SStockLowerScene> m_lower_scene;
         CBox m_source;
         CBox m_bounds;
         WP<Render::IFramebuffer> m_target;
@@ -253,30 +253,30 @@ namespace {
     };
 }  // namespace
 
-void remove_queued_bubble_wallpaper() {
-    hyprimate::hyprland::remove_queued_pass(BUBBLE_WALLPAPER_PASS);
+void remove_queued_stock_lower_scene() {
+    hyprimate::hyprland::remove_queued_pass(STOCK_LOWER_SCENE_PASS);
 }
 
-void queue_bubble_wallpaper(Render::CRenderContext &ctx,
-    const SP<SBubbleWallpaper> &wallpaper,
+void queue_stock_lower_scene(Render::CRenderContext &ctx,
+    const SP<SStockLowerScene> &lower_scene,
     const CBox &source,
     const CBox &bounds,
     hyprimate::animation::PassKind pass,
     hyprimate::animation::FrameId stock_frame) {
-    if (!wallpaper || !g_pHyprRenderer || pass == hyprimate::animation::PassKind::Inert ||
+    if (!lower_scene || !g_pHyprRenderer || pass == hyprimate::animation::PassKind::Inert ||
         ctx.m_renderingCapture || ctx.m_renderingSnapshot) {
         return;
     }
-    if (!wallpaper->owner.ensure_current()) return;
+    if (!lower_scene->owner.ensure_current()) return;
     // A popup can emit another pre-window event after the body has drawn.
     // Only the first eligible owner checkpoint may capture this frame.
-    if (stock_frame != 0 && wallpaper->stock_frame == stock_frame) return;
-    ++wallpaper->stock_generation;
-    wallpaper->stock_ready = false;
-    wallpaper->stock_frame = stock_frame;
+    if (stock_frame != 0 && lower_scene->stock_frame == stock_frame) return;
+    ++lower_scene->stock_generation;
+    lower_scene->stock_ready = false;
+    lower_scene->stock_frame = stock_frame;
     if (!stock_frame || pass != hyprimate::animation::PassKind::Live ||
         !stock_scene_allowed(ctx, true)) {
-        hyprimate::gl::release_native(wallpaper->framebuffer, wallpaper->owner);
+        hyprimate::gl::release_native(lower_scene->framebuffer, lower_scene->owner);
         if (trace_stock_scene())
             std::fprintf(stderr,
                 "[hyprimate] stock lower scene denied initial admission (frame=%llu, main=%d, "
@@ -287,29 +287,29 @@ void queue_bubble_wallpaper(Render::CRenderContext &ctx,
         return;
     }
     const auto monitor = ctx.m_data.pMonitor.lock();
-    wallpaper->stock_monitor = monitor;
-    wallpaper->stock_target = ctx.m_data.currentFB;
-    wallpaper->stock_extent = monitor->m_transformedSize;
-    wallpaper->stock_screen = monitor->logicalBox();
-    wallpaper->stock_scale = monitor->m_scale;
+    lower_scene->stock_monitor = monitor;
+    lower_scene->stock_target = ctx.m_data.currentFB;
+    lower_scene->stock_extent = monitor->m_transformedSize;
+    lower_scene->stock_screen = monitor->logicalBox();
+    lower_scene->stock_scale = monitor->m_scale;
     if (!ctx.m_data.pMonitor ||
         bounds.copy().intersection(CBox{{}, ctx.m_data.pMonitor->m_transformedSize}).empty()) {
         return;
     }
     Render::IHyprRenderer::addPassElement(
-        ctx, makeUnique<CBubbleWallpaperPass>(wallpaper, source, bounds));
+        ctx, makeUnique<CStockLowerScenePass>(lower_scene, source, bounds));
 }
 
-bool stock_bubble_wallpaper_valid(const SBubbleWallpaper &wallpaper,
+bool stock_lower_scene_valid(const SStockLowerScene &lower_scene,
     const Render::CRenderContext &ctx,
     hyprimate::animation::FrameId frame) {
     const auto monitor = ctx.m_data.pMonitor.lock();
-    return frame && wallpaper.stock_frame == frame && wallpaper.stock_ready &&
-           wallpaper.framebuffer && wallpaper.owner.ensure_current() &&
+    return frame && lower_scene.stock_frame == frame && lower_scene.stock_ready &&
+           lower_scene.framebuffer && lower_scene.owner.ensure_current() &&
            stock_scene_allowed(ctx, false) && monitor &&
-           wallpaper.stock_monitor.lock() == monitor &&
-           wallpaper.stock_target.lock() == ctx.m_data.mainFB &&
-           wallpaper.stock_extent == monitor->m_transformedSize &&
-           wallpaper.stock_scale == monitor->m_scale &&
-           wallpaper.stock_screen == monitor->logicalBox();
+           lower_scene.stock_monitor.lock() == monitor &&
+           lower_scene.stock_target.lock() == ctx.m_data.mainFB &&
+           lower_scene.stock_extent == monitor->m_transformedSize &&
+           lower_scene.stock_scale == monitor->m_scale &&
+           lower_scene.stock_screen == monitor->logicalBox();
 }

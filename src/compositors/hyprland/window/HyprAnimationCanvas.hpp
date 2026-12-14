@@ -9,14 +9,14 @@
 #include <hyprland/src/render/Context.hpp>
 #include <hyprland/src/render/Framebuffer.hpp>
 
-#include "compositors/hyprland/window/bubble/BubbleWallpaper.hpp"
+#include "compositors/hyprland/window/shared/StockLowerScene.hpp"
 #include "window/WindowAnimationFacts.hpp"
 class IHyprContinuationBinding;
 
 class CHyprAnimationCanvas {
   public:
     using Image = SP<Render::IFramebuffer>;
-    using Backdrop = SP<SBubbleWallpaper>;
+    using Backdrop = SP<SStockLowerScene>;
     using Vertex = SMeshRenderVertex;
 
     struct Resources {
