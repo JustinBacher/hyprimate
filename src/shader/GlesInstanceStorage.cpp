@@ -11,7 +11,7 @@ namespace hyprimate::shader {
     using namespace gles_detail;
 
     namespace {
-        constexpr std::array<std::uint8_t, MAX_EXTENT * 16> ZEROS{};
+        std::array<std::uint8_t, 16384> ZEROS{};
 
         bool allocate_depth(GLuint &name, Extent size, std::string &error) {
             const auto previous = integer(GL_RENDERBUFFER_BINDING);
@@ -366,20 +366,39 @@ namespace hyprimate::shader {
         } else {
             // A legal sampled floating-point format need not be color-renderable.
             const auto row = std::size_t{size.width} * format.bytes;
-            const auto batch = static_cast<unsigned>(ZEROS.size() / row);
-            for (unsigned y = 0; y < size.height;) {
-                const auto rows = std::min(batch, size.height - y);
-                glTexSubImage2D(GL_TEXTURE_2D,
-                    0,
-                    0,
-                    y,
-                    size.width,
-                    rows,
-                    format.layout,
-                    format.type,
-                    ZEROS.data());
-                stats.upload_bytes += row * rows;
-                y += rows;
+            if (row > ZEROS.size()) {
+                for (unsigned y = 0; y < size.height; ++y) {
+                    for (std::size_t x = 0; x < row;) {
+                        const auto bytes = std::min(ZEROS.size(), row - x);
+                        glTexSubImage2D(GL_TEXTURE_2D,
+                            0,
+                            GLint(x / format.bytes),
+                            GLint(y),
+                            GLsizei(bytes / format.bytes),
+                            1,
+                            format.layout,
+                            format.type,
+                            ZEROS.data());
+                        stats.upload_bytes += bytes;
+                        x += bytes;
+                    }
+                }
+            } else if (row) {
+                const auto batch = static_cast<unsigned>(ZEROS.size() / row);
+                for (unsigned y = 0; y < size.height;) {
+                    const auto rows = std::min(batch, size.height - y);
+                    glTexSubImage2D(GL_TEXTURE_2D,
+                        0,
+                        0,
+                        y,
+                        size.width,
+                        rows,
+                        format.layout,
+                        format.type,
+                        ZEROS.data());
+                    stats.upload_bytes += row * rows;
+                    y += rows;
+                }
             }
         }
         return gl_ok(error, "zeroing persistent texture");

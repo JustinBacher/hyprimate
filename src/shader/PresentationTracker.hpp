@@ -75,7 +75,7 @@ namespace hyprimate::shader {
                 .monitor = monitor,
                 .frame = frame,
                 .pending = true,
-                .handoff = {}};
+                .handoff = std::move(slot->handoff)};
             replacement.handoff.assign(handoff.begin(), handoff.end());
             *slot = std::move(replacement);
             return true;

@@ -42,6 +42,7 @@ namespace hyprimate::shader::gles_detail {
         bool viewport_oes = false, viewport_nv = false, clip_distances = false;
         bool sample_mask = false, window_rectangles = false;
         bool clip_control = false, depth_clamp = false;
+        bool primitives_generated_query = false;
         void query() {
             texture = integer(GL_MAX_TEXTURE_SIZE);
             glGetIntegerv(GL_MAX_VIEWPORT_DIMS, viewport.data());
@@ -56,6 +57,7 @@ namespace hyprimate::shader::gles_detail {
             const auto major = integer(GL_MAJOR_VERSION);
             const auto minor = integer(GL_MINOR_VERSION);
             indexed_core = major > 3 || (major == 3 && minor >= 2);
+            primitives_generated_query = indexed_core;
             sample_mask = major > 3 || (major == 3 && minor >= 1);
             const auto count = integer(GL_NUM_EXTENSIONS);
             for (GLint i = 0; i < count; ++i) {
@@ -75,6 +77,8 @@ namespace hyprimate::shader::gles_detail {
                 depth_clamp |= ext == "GL_EXT_depth_clamp" || ext == "GL_NV_depth_clamp";
                 clip_distances |=
                     ext == "GL_EXT_clip_cull_distance" || ext == "GL_APPLE_clip_distance";
+                primitives_generated_query |=
+                    ext == "GL_EXT_geometry_shader" || ext == "GL_OES_geometry_shader";
             }
         }
 

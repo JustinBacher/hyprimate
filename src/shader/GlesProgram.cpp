@@ -214,28 +214,61 @@ namespace hyprimate::shader {
             return std::nullopt;
         }
 
-        bool link(const Package &package, const Pass &pass, CompiledPass &gpu, std::string &error) {
+        // Deduplicates identical stage compilations within one prepare()
+        // (screen-layer placements duplicate pass sources verbatim). The
+        // cache owns every compiled shader until prepare() returns; link()
+        // detaches before any outcome, so deleting cache-owned shaders can
+        // never invalidate a linked program.
+        struct ShaderCache {
+            struct Entry {
+                GLenum type;
+                std::string source;
+                GLuint shader;
+            };
+            std::vector<Entry> entries;
+
+            ~ShaderCache() {
+                for (const auto &entry : entries) {
+                    glDeleteShader(entry.shader);
+                }
+            }
+            GLuint get(GLenum type, const std::string &source, std::string &error) {
+                for (const auto &entry : entries) {
+                    if (entry.type == type && entry.source == source) {
+                        return entry.shader;
+                    }
+                }
+                entries.emplace_back(Entry{type, source, 0});
+                auto &entry = entries.back();
+                const auto shader = gl::compile_shader(type, source, error);
+                if (shader == 0) {
+                    entries.pop_back();
+                    return 0;
+                }
+                entry.shader = shader;
+                return shader;
+            }
+        };
+
+        bool link(const Package &package,
+            const Pass &pass,
+            CompiledPass &gpu,
+            ShaderCache &cache,
+            std::string &error) {
             const auto helpers = binding_declarations(package, pass);
-            const auto vertex = gl::compile_shader(
+            const auto vertex = cache.get(
                 GL_VERTEX_SHADER, shader_source(package, pass.vertex, true, helpers), error);
             if (vertex == 0) {
                 return false;
             }
             // Do not inject raster ABI inputs into the inert feedback fragment.
-            const auto fragment = gl::compile_shader(GL_FRAGMENT_SHADER,
-                pass.transform_feedback ? "#version 300 es\nvoid main() {}\n"
+            const auto fragment = cache.get(GL_FRAGMENT_SHADER,
+                pass.transform_feedback ? std::string{"#version 300 es\nvoid main() {}\n"}
                                         : shader_source(package, pass.fragment, false, helpers),
                 error);
-            if (fragment == 0) {
-                glDeleteShader(vertex);
-                return false;
-            }
+            if (fragment == 0) return false;
             gpu.program = glCreateProgram();
-            if (gpu.program == 0) {
-                glDeleteShader(vertex);
-                glDeleteShader(fragment);
-                return fail(error, "cannot create shader program");
-            }
+            if (gpu.program == 0) return fail(error, "cannot create shader program");
             glAttachShader(gpu.program, vertex);
             glAttachShader(gpu.program, fragment);
             if (pass.transform_feedback) {
@@ -252,8 +285,6 @@ namespace hyprimate::shader {
             glLinkProgram(gpu.program);
             glDetachShader(gpu.program, vertex);
             glDetachShader(gpu.program, fragment);
-            glDeleteShader(vertex);
-            glDeleteShader(fragment);
             GLint status = GL_FALSE;
             glGetProgramiv(gpu.program, GL_LINK_STATUS, &status);
             return status == GL_TRUE || fail(error, "link: " + gl::shader_log(gpu.program, true));
@@ -948,6 +979,7 @@ namespace hyprimate::shader {
                 return fail(error, "compute device: " + initialized.error());
             }
         }
+        ShaderCache shader_cache;
         for (std::size_t i = 0; i < spec.passes.size(); ++i) {
             const auto &pass = spec.passes[i];
             auto &gpu = passes[i];
@@ -989,7 +1021,7 @@ namespace hyprimate::shader {
                 error = pass.name + ": " + error;
                 return false;
             }
-            if (!link(spec, pass, gpu, error) ||
+            if (!link(spec, pass, gpu, shader_cache, error) ||
                 !reflect_outputs(pass, gpu.program, requires_alpha, requires_final_alpha, error) ||
                 !reflect_attributes(mesh, gpu.program, gpu, error) ||
                 !reflect_feedback(spec, pass, mesh, gpu.program, limits, error) ||

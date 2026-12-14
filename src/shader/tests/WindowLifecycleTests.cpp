@@ -2821,19 +2821,21 @@ namespace {
 
     void snapshot_affine(const std::string &wasm, SourceImage &image, TargetImage &target) {
         const Pixel original{255, 255, 255, 255};
-        const auto run_variant = [&](bool named_source) {
+        const auto run_variant = [&](bool named_source, bool lowp_sampler = true) {
             auto package = make_package(wasm);
             if (named_source) {
                 package.passes.back().inputs.push_back(
                     {"u_window", {ResourceKind::Source, 0, Side::Single}});
-                package.passes.back().fragment = R"(
-                    uniform lowp sampler2D u_window;
+                package.passes.back().fragment =
+                    (lowp_sampler ? "uniform lowp sampler2D u_window;\n"
+                                  : "uniform sampler2D u_window;\n") +
+                    std::string{R"(
                     in highp vec4 vertex_tint;
                     layout(location = 0) out highp vec4 color;
                     void main() {
                         color = vertex_tint * hypr_sample_source(u_window, vec2(hypr_uv.x, 0.5));
                     }
-                )";
+                )"};
             } else {
                 package.passes.back().fragment = R"(
                     in highp vec4 vertex_tint;
@@ -2900,6 +2902,7 @@ namespace {
         };
         run_variant(false);
         run_variant(true);
+        run_variant(true, false);
     }
 
     bool open_worker_host_drive(const std::string &wasm) {

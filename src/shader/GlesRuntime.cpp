@@ -34,20 +34,6 @@ namespace hyprimate::shader {
                    r[1] >= 0 && r[2] > 0 && r[3] > 0 && r[0] + r[2] <= ONE && r[1] + r[3] <= ONE;
         }
         constexpr GLenum PRIMITIVES_GENERATED_QUERY = 0x8C87;
-        bool supports_primitives_generated_query() {
-            const auto major = integer(GL_MAJOR_VERSION);
-            const auto minor = integer(GL_MINOR_VERSION);
-            if (major > 3 || (major == 3 && minor >= 2)) return true;
-            const auto count = integer(GL_NUM_EXTENSIONS);
-            for (GLint i = 0; i < count; ++i) {
-                const auto *name = glGetStringi(GL_EXTENSIONS, static_cast<GLuint>(i));
-                if (!name) continue;
-                const std::string_view extension(reinterpret_cast<const char *>(name));
-                if (extension == "GL_EXT_geometry_shader" || extension == "GL_OES_geometry_shader")
-                    return true;
-            }
-            return false;
-        }
         bool window_rectangles_allow_compute(const Limits &limits) {
             constexpr GLenum mode = 0x8F13, count = 0x8F15;  // EXT_window_rectangles
             constexpr GLint exclusive = 0x8F11;
@@ -3079,7 +3065,7 @@ namespace hyprimate::shader {
                     error, "native draw would contaminate a caller visibility/feedback query");
             }
         }
-        if (supports_primitives_generated_query()) {
+        if (program.limits.primitives_generated_query) {
             GLint query = 0;
             glGetQueryiv(PRIMITIVES_GENERATED_QUERY, GL_CURRENT_QUERY, &query);
             if (query != 0) {

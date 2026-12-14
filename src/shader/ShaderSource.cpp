@@ -99,14 +99,14 @@ vec2 hypr_source_coordinate(vec2 uv, ivec2 size) {
                 if (package.window_lifecycle) {
                     source += "vec4 hypr_snapshot_texel";
                     source += suffix;
-                    source += named ? "(lowp sampler2D src, ivec2 pixel) {\n" : "(ivec2 pixel) {\n";
+                    source += named ? "(sampler2D src, ivec2 pixel) {\n" : "(ivec2 pixel) {\n";
                     source += "    ivec2 local;\n    if (!hypr_snapshot_local(pixel, textureSize(";
                     source += sampler;
                     source += ", 0), local)) return vec4(0.0);\n    return texelFetch(";
                     source += sampler;
                     source += ", local, 0);\n}\n";
                 }
-                source += named ? "vec4 hypr_sample_source(lowp sampler2D src, vec2 uv) {\n"
+                source += named ? "vec4 hypr_sample_source(sampler2D src, vec2 uv) {\n"
                                 : "vec4 hypr_sample_source(vec2 uv) {\n";
                 source += "    if (!hypr_source_contains(uv)) return vec4(0.0);\n";
                 if (package.window_lifecycle) {
