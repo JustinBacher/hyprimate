@@ -28,6 +28,7 @@ namespace driver_probe {
     unsigned texture_calls = 0, large_textures = 0, buffer_calls = 0, binding_violations = 0;
     bool observe_3d = false;
     unsigned touches_3d = 0;
+    unsigned program_deletes = 0, vao_deletes = 0;
 
     template <typename Proc>
     Proc resolve(const char *name) {
@@ -58,6 +59,20 @@ namespace driver_probe {
         return eglGetProcAddress(name);
     }
 }  // namespace driver_probe
+
+extern "C" void GL_APIENTRY glDeleteProgram(GLuint program) {
+    static const auto destroy =
+        driver_probe::resolve<decltype(&glDeleteProgram)>("glDeleteProgram");
+    ++driver_probe::program_deletes;
+    destroy(program);
+}
+
+extern "C" void GL_APIENTRY glDeleteVertexArrays(GLsizei count, const GLuint *arrays) {
+    static const auto destroy =
+        driver_probe::resolve<decltype(&glDeleteVertexArrays)>("glDeleteVertexArrays");
+    ++driver_probe::vao_deletes;
+    destroy(count, arrays);
+}
 
 extern "C" void GL_APIENTRY glGetIntegerv(GLenum pname, GLint *data) {
     static const auto get = driver_probe::resolve<decltype(&glGetIntegerv)>("glGetIntegerv");
@@ -2389,6 +2404,95 @@ void main() { shade(color); }
         CHECK(glGetError() == GL_NO_ERROR);
     }
 
+    // H-04: tearing down one instance while no GLES context is bound here proves
+    // nothing about the shared owner's context; the sibling Program and its owned
+    // objects must survive intact.
+    void compute_instance_teardown_preserves_sibling_on_unavailable_context() {
+        const auto source =
+            std::filesystem::path(__FILE__).parent_path().parent_path().parent_path().parent_path();
+        const auto fixture = source / "effects/compute-stencil/effect.json";
+        auto loaded = load_package(fixture.string());
+        CHECK(loaded.has_value());
+        if (!loaded) return;
+        Layers layers(8, 8);
+        const EGLDisplay display = eglGetCurrentDisplay();
+        EGLContext context = eglGetCurrentContext();
+        const EGLSurface draw_surface = eglGetCurrentSurface(EGL_DRAW);
+        const EGLSurface read_surface = eglGetCurrentSurface(EGL_READ);
+        const hyprimate::compute::GlResolver compute_resolver{
+            driver_probe::resolve_compute, driver_probe::compute_context_current, &context};
+        Program program;
+        Instance first, second;
+        std::string error;
+        auto values = parameter_values(*loaded);
+        CHECK(values.has_value());
+        if (!values) return;
+        if (!checked(program.initialize(
+                         std::move(*loaded), *values, error, eglGetProcAddress, compute_resolver),
+                error) ||
+            !checked(first.initialize(program, 8, 8, error), error) ||
+            !checked(second.initialize(program, 8, 8, error), error))
+            return;
+        CHECK(checked(first.render(layers.source, layers.target, true, error), error));
+        CHECK(eglMakeCurrent(display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT) == EGL_TRUE);
+        // No GLES context is current on this thread: instance teardown proves
+        // nothing about the owner context and must not retire shared resources.
+        first.abandon();
+        CHECK(!first.render(layers.source, layers.target, false, error));
+        CHECK(eglMakeCurrent(display, draw_surface, read_surface, context) == EGL_TRUE);
+        // The shared Program stays armed; the sibling still renders its owned objects.
+        CHECK(checked(second.render(layers.source, layers.target, true, error), error));
+        CHECK(second.compute_statistics().native_dispatches +
+                  second.compute_statistics().slibs_dispatches >
+              0);
+        CHECK(glGetError() == GL_NO_ERROR);
+    }
+
+    void owner_proof_controls_program_and_instance_deletion() {
+        const auto display = eglGetCurrentDisplay();
+        const auto context = eglGetCurrentContext();
+        const auto draw_surface = eglGetCurrentSurface(EGL_DRAW);
+        const auto read_surface = eglGetCurrentSurface(EGL_READ);
+        enum class Cleanup { Owner, Unbound, Vetoed, Revoked };
+        for (const auto cleanup :
+            {Cleanup::Owner, Cleanup::Unbound, Cleanup::Vetoed, Cleanup::Revoked}) {
+            auto resolver_context = context;
+            hyprimate::compute::GlResolver resolver{};
+            if (cleanup == Cleanup::Vetoed) {
+                resolver = {driver_probe::resolve_compute,
+                    driver_probe::compute_context_current,
+                    &resolver_context};
+            }
+            Program program;
+            Instance instance;
+            std::string error;
+            if (!checked(
+                    program.initialize(simple(), {}, error, eglGetProcAddress, resolver), error) ||
+                !checked(instance.initialize(program, 8, 8, error), error))
+                return;
+            if (cleanup == Cleanup::Unbound &&
+                !checked(eglMakeCurrent(display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT) ==
+                             EGL_TRUE,
+                    "unbind the owner context"))
+                return;
+            if (cleanup == Cleanup::Vetoed) resolver_context = EGL_NO_CONTEXT;
+            const auto programs = driver_probe::program_deletes;
+            const auto vaos = driver_probe::vao_deletes;
+            if (cleanup == Cleanup::Revoked)
+                program.abandon();
+            else
+                program.release();
+            instance.release();  // This also drops the last reference to the prepared program.
+            const unsigned expected = cleanup == Cleanup::Owner ? 1 : 0;
+            CHECK(driver_probe::program_deletes - programs == expected);
+            CHECK(driver_probe::vao_deletes - vaos == expected);
+            if (cleanup == Cleanup::Unbound &&
+                !checked(eglMakeCurrent(display, draw_surface, read_surface, context) == EGL_TRUE,
+                    "restore the owner context"))
+                return;
+        }
+    }
+
     void compute_instances_keep_authorized_state_and_generation() {
         const auto source =
             std::filesystem::path(__FILE__).parent_path().parent_path().parent_path().parent_path();
@@ -3329,6 +3433,8 @@ int main(int argc, char **argv) {
     source_free_transient_render_and_committed_replay();
     render_only_failure_preserves_committed_and_pending_simulation();
     compute_instances_keep_authorized_state_and_generation();
+    compute_instance_teardown_preserves_sibling_on_unavailable_context();
+    owner_proof_controls_program_and_instance_deletion();
     feedback_instancing_uniform_blocks_and_host_state();
     transient_feedback_requires_exact_complete_capture();
     feedback_storage_is_rebound_sequentially_for_uniform_and_vertex_inputs();

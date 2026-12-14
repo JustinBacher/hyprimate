@@ -827,7 +827,17 @@ namespace hyprimate::shader {
     Program::Impl::Impl(Package spec, const Values &resolved_values, std::shared_ptr<void> owner)
         : package(std::move(spec)), values(resolved_values), compute_owner(std::move(owner)) {
     }
+    bool Program::Impl::owner_context_is_current() const noexcept {
+        // A resolver can veto EGL identity, but it cannot substitute a different EGL context.
+        return (owner_context.valid() ? owner_context.current() : non_egl_owner_proved) &&
+               (!owner_resolver.is_current || owner_resolver.is_current(owner_resolver.owner));
+    }
+    void Program::Impl::abandon_owner_resources() noexcept {
+        armed = false;
+        if (compute_device) compute_device->abandon();
+    }
     Program::Impl::~Impl() {
+        if (!armed || !owner_context_is_current()) abandon_owner_resources();
         compute_device.reset();
         if (!armed) {
             return;
@@ -845,6 +855,10 @@ namespace hyprimate::shader {
         compute::GlResolver compute_resolver,
         compute::Backend backend,
         std::string &error) {
+        owner_context = {eglGetCurrentDisplay(), eglGetCurrentContext()};
+        owner_resolver = compute_resolver;
+        non_egl_owner_proved = !owner_context.valid() && owner_resolver.is_current &&
+                               owner_resolver.is_current(owner_resolver.owner);
         limits.query();
         if (!color.configure(limits, resolver)) {
             return fail(error, "indexed GLES draw buffer state requires a GL procedure resolver");
@@ -1305,8 +1319,7 @@ namespace hyprimate::shader {
 
     void Program::abandon() noexcept {
         if (m_impl) {
-            m_impl->armed = false;
-            if (m_impl->compute_device) m_impl->compute_device->abandon();
+            m_impl->abandon_owner_resources();
             m_impl.reset();
         }
     }

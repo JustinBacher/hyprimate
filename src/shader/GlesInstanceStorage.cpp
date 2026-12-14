@@ -39,7 +39,11 @@ namespace hyprimate::shader {
     Instance::Impl::~Impl() {
         // Drop GL names before CPU/worker teardown, but keep compute fields
         // alive until after it and before releasing the prepared program.
-        gpu.release_names();
+        if (!gpu.armed) return;
+        if (owner && owner->armed && owner->owner_context_is_current())
+            gpu.release_names();
+        else
+            gpu.abandon();
     }
 
     Instance::Impl::GpuResourceStore::~GpuResourceStore() {

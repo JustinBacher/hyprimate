@@ -24,6 +24,7 @@
 #include "GlesRenderExecution.hpp"
 #include "GlesState.hpp"
 #include "PresentationTracker.hpp"
+#include "gl/EglContext.hpp"
 
 #ifdef HYPRIMATE_COMPUTE_BENCH_ADAPTER
 #include "compute/tests/NestedCpuAdapter.hpp"
@@ -407,8 +408,11 @@ namespace hyprimate::shader {
         std::array<GLuint, MAX_MESHES> elements{};
         std::array<std::uint32_t, MAX_MESHES> max_indices{};
         std::array<std::vector<std::uint32_t>, MAX_MESHES> prefix_max_indices;
-        std::unique_ptr<compute::Device> compute_device;
         std::shared_ptr<void> compute_owner;
+        std::unique_ptr<compute::Device> compute_device;
+        gl::EglContextId owner_context;
+        bool non_egl_owner_proved = false;
+        compute::GlResolver owner_resolver;
         std::vector<std::reference_wrapper<const compute::Kernel>> compute_kernels;
         bool compute_only_simulation = false;
         std::shared_ptr<wasm::Module> cpu_module;
@@ -431,6 +435,8 @@ namespace hyprimate::shader {
         bool source_free = false;
 
         bool direct() const noexcept;
+        bool owner_context_is_current() const noexcept;
+        void abandon_owner_resources() noexcept;
         explicit Impl(Package spec, const Values &resolved_values, std::shared_ptr<void> owner);
         ~Impl();
         bool prepare(const Values &values,

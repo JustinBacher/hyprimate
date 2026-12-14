@@ -3503,9 +3503,8 @@ namespace hyprimate::shader {
             instance.capture_lane->gpu.abandon();
             instance.capture_lane.reset();
         }
-        auto owner = instance.owner;
+        // Per-instance teardown only: shared owner resources are retired by the owner itself.
         instance.gpu.abandon();
-        if (owner && owner.use_count() == 2) owner->armed = false;
         m_impl.reset();
     }
 
