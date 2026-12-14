@@ -1101,6 +1101,18 @@ namespace hyprimate::shader::package_detail {
                         "invalid R8 volume asset");
                     size = t.image.size();
                     decoded += size;
+                } else if (!t.image.empty() && t.format == Format::R8) {
+                    require(p.version == 2 && t.image_width && t.image_height &&
+                                t.image_width <= 4096 && t.image_height <= 4096 &&
+                                t.image.size() ==
+                                    static_cast<std::size_t>(t.image_width) * t.image_height,
+                        "invalid R8 texture asset");
+                    require(!t.ping_pong && t.lifetime == Lifetime::Persistent && !t.size.width &&
+                                !t.size.height && t.size.scale == std::array<float, 2>{1, 1} &&
+                                t.size.padding == std::array<unsigned, 2>{0, 0},
+                        "invalid R8 texture asset storage properties");
+                    size = t.image.size();
+                    decoded += size;
                 } else if (!t.image.empty() && t.format == Format::RGBA16F) {
                     require(p.version == 2 && t.image_width && t.image_height &&
                                 t.image_width <= 4096 && t.image_height <= 4096 &&

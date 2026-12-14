@@ -1,5 +1,6 @@
 #include <algorithm>
 #include <new>
+#include <string>
 #include <utility>
 
 #include "shader/WorkspaceBackendParameters.hpp"
@@ -8,20 +9,20 @@
 
 namespace hyprimate::workspace::planet_hop {
     namespace {
-        bool replace_depth(shader::Texture &texture, const std::string &path) {
+        std::expected<void, std::string> replace_depth(
+            shader::Texture &texture, const std::string &path) {
             try {
                 auto image = read_depth_image(path);
-                if (!image) return false;
-                std::vector<std::uint8_t> rgba(image->pixels.size() * 4, 255);
-                for (std::size_t i = 0; i < image->pixels.size(); ++i) {
-                    rgba[i * 4] = rgba[i * 4 + 1] = rgba[i * 4 + 2] = image->pixels[i];
-                }
-                texture.image = std::move(rgba);
+                if (!image) return std::unexpected(std::move(image.error()));
+                texture.image.assign(image->pixels.begin(), image->pixels.end());
                 texture.image_width = image->width;
                 texture.image_height = image->height;
-                return true;
-            } catch (const std::bad_alloc &) {
-                return false;
+                texture.image_depth = 0;
+                texture.format = shader::Format::R8;
+                return {};
+            } catch (const std::bad_alloc &error) {
+                return std::unexpected(
+                    std::string("cannot allocate depthSource image data: ") + error.what());
             }
         }
     }  // namespace
@@ -41,13 +42,15 @@ namespace hyprimate::workspace::planet_hop {
             const auto asset = std::ranges::find_if(package.textures,
                 [](const shader::Texture &texture) { return texture.name == "depth_image"; });
             if (asset == package.textures.end() || asset->image.empty() || asset->image_depth ||
-                asset->format != shader::Format::RGBA8 ||
+                (asset->format != shader::Format::RGBA8 && asset->format != shader::Format::R8) ||
                 !backend::apply_named_parameter(
                     package, *values, "depth_png", backend::bool_value(false)))
                 return std::unexpected("bundled Planet Hop lacks a depth image input");
-            if (replace_depth(*asset, settings.planetHop.depthSource))
-                backend::apply_named_parameter(
-                    package, *values, "depth_png", backend::bool_value(true));
+            if (auto replaced = replace_depth(*asset, settings.planetHop.depthSource); !replaced)
+                return std::unexpected(std::move(replaced.error()));
+            if (!backend::apply_named_parameter(
+                    package, *values, "depth_png", backend::bool_value(true)))
+                return std::unexpected("bundled Planet Hop lacks a depth image input");
         }
         return PreparedPackage{std::move(package), std::move(*values)};
     }

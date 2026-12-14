@@ -1087,41 +1087,38 @@ static bool configured_package_settings(const std::filesystem::path &manifest) {
     };
     if (setting("planet_size") != 1.35F || setting("planet_separation") != 6.5F) return false;
     const auto &configured = prepared->package.textures[asset_index];
-    const std::vector<std::uint8_t> expected{3,
-        3,
-        3,
-        255,
-        57,
-        57,
-        57,
-        255,
-        76,
-        76,
-        76,
-        255,
-        133,
-        133,
-        133,
-        255,
-        175,
-        175,
-        175,
-        255,
-        244,
-        244,
-        244,
-        255};
-    if (configured.image_width != 3 || configured.image_height != 2 || configured.image != expected)
+    const std::vector<std::uint8_t> expected{3, 57, 76, 133, 175, 244};
+    if (configured.format != shader::Format::R8 || configured.image_depth != 0 ||
+        configured.image_width != 3 || configured.image_height != 2 || configured.image != expected)
+        return false;
+
+    const auto red_png = root / "red.png";
+    const std::array<unsigned char, 8> red_pixels{10, 200, 30, 255, 99, 0, 128, 40};
+    png_image red_image{};
+    red_image.version = PNG_IMAGE_VERSION;
+    red_image.width = 2;
+    red_image.height = 1;
+    red_image.format = PNG_FORMAT_RGBA;
+    if (!png_image_write_to_file(&red_image, red_png.c_str(), 0, red_pixels.data(), 0, nullptr))
+        return false;
+    planet_options.depthSource = red_png.string();
+    auto red_prepared = planet::prepare_bundled_package(*bundle, settings, "{}");
+    if (!red_prepared || !shader::validate_package(red_prepared->package) ||
+        red_prepared->values[depth_index].integer != 1)
+        return false;
+    const auto &red_configured = red_prepared->package.textures[asset_index];
+    const std::vector<std::uint8_t> red_expected{10, 99};
+    if (red_configured.format != shader::Format::R8 || red_configured.image_width != 2 ||
+        red_configured.image_height != 1 || red_configured.image_depth != 0 ||
+        red_configured.image != red_expected)
         return false;
 
     planet_options.liveBoundary = .35;
     for (const auto &bad : {root / "missing.png", malformed, oversized, fifo, root}) {
         planet_options.depthSource = bad.string();
-        auto fallback = planet::prepare_bundled_package(*bundle, settings, "{}");
-        if (!fallback || !shader::validate_package(fallback->package) ||
-            fallback->package.workspace_capture.live_boundary != planet_options.liveBoundary ||
-            fallback->values[depth_index].integer != 0 ||
-            fallback->package.textures[asset_index] != *asset)
+        auto rejected = planet::prepare_bundled_package(*bundle, settings, "{}");
+        if (rejected || rejected.error().empty()) return false;
+        if (bad == malformed && rejected.error().find("depthSource") == std::string::npos)
             return false;
     }
     return true;
