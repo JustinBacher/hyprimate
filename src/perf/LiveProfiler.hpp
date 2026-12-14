@@ -46,7 +46,7 @@ namespace hyprimate::perf {
         OutsideOutputScope &operator=(const OutsideOutputScope &) = delete;
 
       private:
-        std::string_view m_operation;
+        std::string m_operation;
         std::uint64_t m_monitor = 0, m_session = 0, m_wall = 0, m_cpu = 0, m_epoch = 0;
         bool m_counted = false;
     };

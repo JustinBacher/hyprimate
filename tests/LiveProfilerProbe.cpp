@@ -1,5 +1,9 @@
 #include <atomic>
+#include <cmath>
 #include <iostream>
+#include <limits>
+#include <string>
+#include <string_view>
 #include <thread>
 
 #include "perf/LiveProfiler.hpp"
@@ -201,5 +205,79 @@ int main() {
             200'000'000);
     }
     emit("outside_stale_sample");
+    reset();
+    start();
+    {
+        std::string operation = "dynamic-before-record";
+        {
+            OutsideOutputScope dynamic_op(11, operation);
+        }
+        operation.assign("mutated-after-record");
+        {
+            OutsideOutputScope temporary_op(11, std::string{"temporary-operation"});
+        }
+    }
+    emit("outside_dynamic_operation");
+    reset();
+    start();
+    worker_overload(PAPER, 0.125, 2, 1, 2);
+    worker_overload(PAPER, std::numeric_limits<double>::quiet_NaN(), 5, 5, 5);
+    worker_overload(PAPER, std::numeric_limits<double>::infinity(), 7, 7, 7);
+    emit("overload_nonfinite");
+    // Bounded concurrency regression: report() racing start/stop/reset and
+    // recording must complete (no recursive-lock deadlock on a generation race)
+    // and every report must be a well-formed, generation-coherent snapshot.
+    {
+        std::atomic<unsigned> failures{0};
+        const auto coherent = [](const std::string &text) {
+            constexpr std::string_view generation_prefix = "\"generation\":";
+            constexpr std::string_view enabled_prefix = "\"enabled\":";
+            if (text.size() < 2 || text.front() != '{' || text.back() != '}' ||
+                text.find("\"styles\":[") == std::string::npos)
+                return false;
+            const auto enabled_at = text.find(enabled_prefix);
+            if (enabled_at == std::string::npos) return false;
+            const bool is_enabled =
+                text.compare(enabled_at + enabled_prefix.size(), 4, "true") == 0;
+            const auto generation_at = text.find(generation_prefix);
+            if (generation_at == std::string::npos) {
+                return text == "{\"schema_version\":1,\"enabled\":true,\"styles\":[]}" ||
+                       text == "{\"schema_version\":1,\"enabled\":false,\"styles\":[]}";
+            }
+            try {
+                const auto generation =
+                    std::stoull(text.substr(generation_at + generation_prefix.size()));
+                return ((generation & 1U) != 0) == is_enabled;
+            } catch (...) {
+                return false;
+            }
+        };
+        std::thread lifecycle([] {
+            for (unsigned i = 0; i < 250; ++i) {
+                start();
+                stop();
+                reset();
+            }
+        });
+        std::thread recorder([] {
+            for (unsigned i = 0; i < 250; ++i) gpu_sample(PAPER, generation(), 1'000);
+        });
+        std::thread reporter([&] {
+            for (unsigned i = 0; i < 150; ++i)
+                if (!coherent(report())) ++failures;
+        });
+        recorder.join();
+        lifecycle.join();
+        reporter.join();
+        if (failures) return 1;
+        // Quiesce into a deterministic stopped generation for the Python case.
+        reset();
+        start();
+        gpu_sample(PAPER, generation(), 2'000'000);
+        stop();
+        const auto stopped = report();
+        if (!coherent(stopped) || report() != stopped) return 1;
+        emit("concurrent_lifecycle");
+    }
     stop();
 }

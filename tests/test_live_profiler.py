@@ -34,6 +34,9 @@ class LiveProfilerTests(unittest.TestCase):
         self.assertEqual(CASES["stale_scope"]["styles"], [])
         self.assertEqual(CASES["reset_stopped"]["styles"], [])
         self.assertFalse(CASES["reset_stopped"]["enabled"])
+        self.assertEqual(CASES["reset_stopped"]["generation"] % 2, 0)
+        self.assertNotEqual(
+            CASES["reset_stopped"]["generation"], CASES["stopped"]["generation"])
 
     def test_styles_domains_phases_and_workers_remain_separate(self):
         report = CASES["measured"]
@@ -177,6 +180,38 @@ class LiveProfilerTests(unittest.TestCase):
     def test_output_sample_from_stale_generation_is_discarded(self):
         timing = CASES["outside_stale_sample"]["output_timing"]
         self.assertEqual(timing["monitors"], [])
+
+    def test_dynamic_outside_operation_names_are_owned(self):
+        # The caller mutated the backing string after the first scope
+        # closed; temporaries must not dangle.
+        timing = CASES["outside_dynamic_operation"]["output_timing"]
+        self.assertEqual(timing["outside_dropped"], 0)
+        intervals = timing["outside_intervals"]
+        self.assertEqual(len(intervals), 2)
+        self.assertEqual(
+            [interval["operation"] for interval in intervals],
+            ["dynamic-before-record", "temporary-operation"],
+        )
+
+    def test_nonfinite_worker_overload_values_are_rejected(self):
+        paper = row(CASES["overload_nonfinite"], "paper")
+        self.assertEqual(paper["worker_dropped_seconds"], 0.125)
+        self.assertEqual(paper["worker_overload_events"], 2)
+        self.assertEqual(paper["worker_stretch_timeouts"], 1)
+        self.assertEqual(paper["worker_clipped_poses"], 2)
+
+    def test_concurrent_lifecycle_reports_are_coherent(self):
+        # The probe itself exits nonzero (failing collection) if any racing
+        # report was malformed or generation-incoherent, or stopped reports
+        # diverged; reaching this case already proves completion. Pin the
+        # deterministic quiesced generation it leaves behind.
+        report = CASES["concurrent_lifecycle"]
+        self.assertFalse(report["enabled"])
+        self.assertEqual(report["generation"] % 2, 0)
+        self.assertEqual(len(report["styles"]), 1)
+        paper = row(report, "paper")
+        self.assertEqual(paper["gpu"]["samples"], 1)
+        self.assertEqual(paper["gpu"]["p50_ms"], 2)
 
 
 if __name__ == "__main__":
