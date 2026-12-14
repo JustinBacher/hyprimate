@@ -323,35 +323,55 @@ namespace hyprimate::paper {
                     "Paper topology has duplicate node identities");
 
         face_offsets_.assign(nodes.size() + 1, 0);
-        edge_scratch_.clear();
+        // Reuse the unpublished hinge offsets as half-edge bucket counts and cursors.
+        hinge_offsets_.assign(nodes.size() + 1, 0);
         const auto edge_count = faces.size() * 3;
-        if (edge_scratch_.capacity() < edge_count)
+        if (edge_scratch_.capacity() < edge_count) {
+            edge_scratch_.clear();
             edge_scratch_.reserve(std::max(edge_count, edge_scratch_.capacity() * 2));
-        for (std::size_t i = 0; i < faces.size(); ++i) {
-            const auto &f = faces[i];
+        }
+        for (const auto &f : faces) {
             const auto &a = nodes[f.v[0]].uv, &b = nodes[f.v[1]].uv, &c = nodes[f.v[2]].uv;
             const double area = std::abs((b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x)) / 6;
             for (const auto vertex : f.v) {
                 areas[vertex] += area;
                 ++face_offsets_[vertex + 1];
             }
+            for (unsigned side = 0; side < 3; ++side)
+                ++hinge_offsets_[std::min(f.v[side], f.v[(side + 1) % 3]) + 1];
+        }
+        std::partial_sum(hinge_offsets_.begin(), hinge_offsets_.end(), hinge_offsets_.begin());
+        std::partial_sum(face_offsets_.begin(), face_offsets_.end(), face_offsets_.begin());
+        edge_scratch_.resize(edge_count);
+        vertex_faces_.resize(edge_count);
+        incidence_cursor_.assign(face_offsets_.begin(), face_offsets_.end() - 1);
+        for (std::size_t i = 0; i < faces.size(); ++i) {
+            const auto &f = faces[i];
+            for (const auto vertex : f.v) vertex_faces_[incidence_cursor_[vertex]++] = i;
             for (unsigned side = 0; side < 3; ++side) {
                 const auto aidx = f.v[side], bidx = f.v[(side + 1) % 3];
                 const auto endpoints = std::minmax(aidx, bidx);
-                edge_scratch_.push_back(
-                    {endpoints.first, endpoints.second, f.v[(side + 2) % 3], i, side, aidx < bidx});
+                edge_scratch_[hinge_offsets_[endpoints.first]++] = {
+                    endpoints.first, endpoints.second, f.v[(side + 2) % 3], i, side, aidx < bidx};
             }
         }
-        std::sort(edge_scratch_.begin(),
-            edge_scratch_.end(),
-            [](const EdgeRecord &left, const EdgeRecord &right) {
-                if (left.a != right.a) return left.a < right.a;
-                if (left.b != right.b) return left.b < right.b;
-                return left.face < right.face;
-            });
+        // The scatter advanced each bucket start to its end. Sort within each
+        // lower-endpoint bucket to recover the exact (a, b, face) order.
+        std::size_t bucket_begin = 0;
+        for (std::size_t i = 0; i < nodes.size(); ++i) {
+            const auto bucket_end = hinge_offsets_[i];
+            if (bucket_end - bucket_begin > 1)
+                std::sort(edge_scratch_.begin() + bucket_begin,
+                    edge_scratch_.begin() + bucket_end,
+                    [](const EdgeRecord &left, const EdgeRecord &right) {
+                        if (left.b != right.b) return left.b < right.b;
+                        return left.face < right.face;
+                    });
+            bucket_begin = bucket_end;
+        }
 
-        // Check all groups before publishing any adjacency, not just the group
-        // currently being filled: a later invalid edge must not leave a prefix.
+        // Check all groups before replacing hinges or exposing adjacency:
+        // later invalid edge must not leave a prefix.
         std::size_t hinge_count = 0, hinge_incidence = 0;
         for (std::size_t first = 0; first < edge_scratch_.size();) {
             const auto &edge = edge_scratch_[first];
@@ -371,11 +391,6 @@ namespace hyprimate::paper {
             hinge_incidence += incidence;
             first = last;
         }
-        std::partial_sum(face_offsets_.begin(), face_offsets_.end(), face_offsets_.begin());
-        vertex_faces_.resize(edge_count);
-        incidence_cursor_.assign(face_offsets_.begin(), face_offsets_.end() - 1);
-        for (std::size_t i = 0; i < faces.size(); ++i)
-            for (const auto vertex : faces[i].v) vertex_faces_[incidence_cursor_[vertex]++] = i;
         hinges.clear();
         edge_faces_.clear();
         face_edges_.assign(faces.size(), {SIZE_MAX, SIZE_MAX, SIZE_MAX});
