@@ -18,6 +18,7 @@ import time
 from PIL import Image
 
 from burn_evidence import ROOT, until
+from hyprland_session import find_owned_instance, run_hyprctl
 
 
 def layers():
@@ -116,23 +117,16 @@ hl.config({animations={enabled=false},cursor={invisible=true},decoration={blur={
     compositor = start('hyprland', ['Hyprland', '-c', config])
 
     def identify():
-        reply = sp.run(['hyprctl', 'instances', '-j'], env=env, text=True,
-                       capture_output=True, timeout=5).stdout.strip()
-        if not reply.startswith('['):
-            return None
-        return next((entry for entry in json.loads(reply) if entry['pid'] == compositor.pid and
-                     (runtime / 'hypr' / entry['instance'] / '.socket.sock').is_socket()), None)
+        return find_owned_instance(
+            runtime, env, lambda pid: pid == compositor.pid, parent_socket='wallpaper-parent')
 
     instance = until(identify, compositor)
     env.update(HYPRLAND_INSTANCE_SIGNATURE=instance['instance'], WAYLAND_DISPLAY=instance['wl_socket'])
 
     def hc(*command):
-        result = sp.run(['hyprctl', '-i', instance['instance'], *command], env=env,
-                        text=True, capture_output=True, check=True, timeout=8)
-        reply = result.stdout.strip()
-        if command[0] in ('eval', 'plugin') and reply != 'ok':
-            raise RuntimeError((command, reply, result.stderr))
-        return reply
+        return run_hyprctl(
+            env, instance['instance'], *command, timeout=8, process=compositor, check=True,
+            ok_commands=('eval', 'plugin'))
 
     def output_ready():
         return next((monitor['name'] for monitor in json.loads(hc('-j', 'monitors'))

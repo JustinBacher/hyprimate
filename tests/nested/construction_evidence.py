@@ -36,7 +36,7 @@ import numpy as np
 from PIL import Image, ImageChops, ImageDraw
 
 from burn_evidence import ROOT, until
-from hyprland_session import find_owned_instance
+from hyprland_session import find_owned_instance, run_hyprctl
 
 HERE = Path(__file__).resolve().parent
 CLOCK = time.monotonic_ns
@@ -211,14 +211,10 @@ class Session:
         return pid == self.hypr.pid
 
     def hc(self, *args):
-        if self.hypr.poll() is not None:
-            raise RuntimeError("private compositor exited")
-        reply = sp.check_output(
-            ["hyprctl", "-i", self.signature, *args], env=self.env, timeout=8, text=True
-        ).strip()
-        if args[0] in ("eval", "plugin") and reply != "ok":
-            raise RuntimeError((args, reply))
-        return reply
+        return run_hyprctl(
+            self.env, self.signature, *args, timeout=8, process=self.hypr,
+            check=True, ok_commands=("eval", "plugin"),
+        )
 
     def boot(self):
         self.start_parent()

@@ -21,6 +21,7 @@ import time
 
 from PIL import Image, ImageChops, ImageStat
 import burn_evidence as evidence
+from hyprland_session import find_owned_instance, run_hyprctl
 
 ROOT = Path(__file__).resolve().parents[2]
 WIDTH, HEIGHT = 440, 300
@@ -168,24 +169,16 @@ def run(out, plugin, runtime, processes, profile_only=False, size=(1280, 960), p
     compositor = start('hyprland', ['Hyprland', '-c', config])
 
     def identify():
-        result = sp.run(['hyprctl', 'instances', '-j'], env=env, text=True,
-                        capture_output=True, timeout=5).stdout.strip()
-        if not result.startswith('['):
-            return None
-        return next((entry for entry in json.loads(result)
-                     if entry['pid'] == compositor.pid and
-                     (runtime / 'hypr' / entry['instance'] / '.socket.sock').is_socket()), None)
+        return find_owned_instance(
+            runtime, env, lambda pid: pid == compositor.pid, parent_socket='shader-parent')
 
     instance = evidence.until(identify, compositor)
     env.update(HYPRLAND_INSTANCE_SIGNATURE=instance['instance'], WAYLAND_DISPLAY=instance['wl_socket'])
 
     def hc(*command):
-        result = sp.run(['hyprctl', '-i', instance['instance'], *command], env=env,
-                        text=True, capture_output=True, timeout=10)
-        reply = result.stdout.strip()
-        if result.returncode or (command[0] in ('eval', 'dispatch', 'plugin') and reply != 'ok'):
-            raise RuntimeError((command, reply, result.stderr))
-        return reply
+        return run_hyprctl(
+            env, instance['instance'], *command, timeout=10, process=compositor,
+            require_success=True, ok_commands=('eval', 'dispatch', 'plugin'))
 
     def output_ready():
         return next((monitor for monitor in json.loads(hc('-j', 'monitors'))

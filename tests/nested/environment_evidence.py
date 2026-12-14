@@ -20,6 +20,7 @@ from PIL import Image, ImageChops, ImageStat
 
 from burn_evidence import ROOT, until
 from construction_motion_evidence import HeldPointer, peer
+from hyprland_session import find_owned_instance, run_hyprctl
 
 NAMESPACE = 'environment-evidence-pattern'
 PRIMARY_SIZE = (1280, 960)
@@ -250,23 +251,16 @@ def run(out, plugin, runtime, processes, profile=False, size=PRIMARY_SIZE):
     compositor = launch('hyprland', ['Hyprland', '-c', config])
 
     def identify():
-        result = sp.run(['hyprctl', 'instances', '-j'], env=env, text=True,
-                        capture_output=True, timeout=5).stdout.strip()
-        if not result.startswith('['):
-            return None
-        return next((entry for entry in json.loads(result) if entry['pid'] == compositor.pid and
-                     (runtime / 'hypr' / entry['instance'] / '.socket.sock').is_socket()), None)
+        return find_owned_instance(
+            runtime, env, lambda pid: pid == compositor.pid, parent_socket='environment-parent')
 
     instance = until(identify, compositor)
     env.update(HYPRLAND_INSTANCE_SIGNATURE=instance['instance'], WAYLAND_DISPLAY=instance['wl_socket'])
 
     def hc(*command):
-        result = sp.run(['hyprctl', '-i', instance['instance'], *command], env=env,
-                        text=True, capture_output=True, check=True, timeout=10)
-        reply = result.stdout.strip()
-        if command[0] in ('eval', 'dispatch', 'plugin', 'output') and reply != 'ok':
-            raise RuntimeError((command, reply, result.stderr))
-        return reply
+        return run_hyprctl(
+            env, instance['instance'], *command, timeout=10, process=compositor, check=True,
+            ok_commands=('eval', 'dispatch', 'plugin', 'output'))
 
     def monitor_list():
         return json.loads(hc('-j', 'monitors'))
