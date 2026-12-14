@@ -79,7 +79,7 @@ namespace hyprimate::diagnostics {
         // isolated evidence run. Restore before any lifecycle callback can reenter.
         static const char *const probe = std::getenv("HYPRIMATE_CLOSE_GUARD_PROBE");
         if (probe && hyprimate::smoke_evidence::enabled() && close_guard &&
-            close_guard->public_close_only && close_guard->native && close_guard->snapshot &&
+            close_guard->is_public_close_only() && close_guard->native && close_guard->snapshot &&
             close_guard->snapshot->getTexture()) {
             auto &guard = *close_guard;
             const std::string_view kind{probe};
