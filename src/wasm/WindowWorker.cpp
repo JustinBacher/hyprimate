@@ -14,10 +14,7 @@
 
 #include "diagnostics/WorkerReceiptMarker.hpp"
 #include "wasm/WindowWorker.hpp"
-
-#ifdef HYPRIMATE_WORKER_TIMING_TRACE
-#include <ctime>
-#endif
+#include "wasm/WindowWorkerTiming.hpp"
 
 #ifdef HYPRIMATE_WORKER_WITNESS_HOLD
 #include <string>
@@ -321,353 +318,409 @@ namespace hyprimate::wasm {
             std::size_t cursor{};
             std::chrono::steady_clock::time_point last_start{};
 
+            using Clock = std::chrono::steady_clock;
+
+            // One candidate picked for this scan: the run, the input it will
+            // consume on this poll, and the output slot reserved for it.
+            struct Candidate {
+                Run *item{};
+                std::size_t index{};
+                bool closing{};
+                std::uint64_t read{};
+                const Run::Input *input{};
+                Run::Slot *output{};
+            };
+            enum class PickAction { None, Execute, AbortScan };
+            struct Pick {
+                PickAction action{PickAction::None};
+                Candidate candidate{};
+                bool did_work{};
+            };
+            struct Step {
+                bool ran{};
+                bool yielded{};
+                bool publish{};
+            };
+
+            // Revoked (or stopping) runs lose their instance and reservation
+            // on the lane that owns them, and leave the registration empty.
+            void retire(Registration &registration, Run *item, bool stop) noexcept {
+                if (stop) item->revoked.store(true, std::memory_order_release);
+                item->instance.reset();
+                item->revoke_publications();
+                item->reservation = {};
+                registration.owner.reset();
+                registration.ready.store(nullptr, std::memory_order_release);
+            }
+
+            // Loads the run status, promotes a paused run when Close has
+            // arrived, and reports whether the run may execute this scan.
+            // Returns false when the run must be skipped for this scan.
+            bool load_status(Candidate &candidate, const TestHooks &hooks) noexcept {
+                auto *item = candidate.item;
+                auto status = item->status.load(std::memory_order_acquire);
+                if (hooks.after_status_load) hooks.after_status_load(hooks.context);
+                candidate.closing = item->close_pending.load(std::memory_order_acquire);
+                // Acquiring close_pending also observes the preceding suspension.
+                if (candidate.closing) status = item->status.load(std::memory_order_acquire);
+                if (status == Run::Status::Paused && candidate.closing) {
+                    item->status.store(Run::Status::Active, std::memory_order_release);
+                    return true;
+                }
+                if (status != Run::Status::Active) {
+                    // Keep paused and speculative Open COMPLETE stores
+                    // until the compositor chooses Close or revokes.
+                    if (!(item->continuation &&
+                            (status == Run::Status::Paused || status == Run::Status::Complete))) {
+                        item->instance.reset();
+                        item->reservation = {};
+                    }
+                    return false;
+                }
+                return true;
+            }
+
+            // Close preempts a suspended ordinary invocation still occupying
+            // its output slot. Returns false when cancellation failed and
+            // the run has been faulted instead.
+            bool interrupt_pending_for_close(Candidate &candidate) noexcept {
+                auto *item = candidate.item;
+                if (!candidate.closing || !item->pending || item->pending_close) return true;
+                const auto active = item->active_slot;
+                if (!item->instance->cancel_worker()) {
+                    item->status.store(Run::Status::Fault, std::memory_order_release);
+                    return false;
+                }
+                item->pending = false;
+                item->active_slot = OutputCount;
+                if (active < OutputCount)
+                    item->slots[active].state.store(
+                        Run::SlotState::Free, std::memory_order_release);
+                return true;
+            }
+
+            // Scans from the cursor for the next runnable run: retires
+            // revoked runs, applies the status/suspension/fence/empty and
+            // spacing gates, interrupts a pending invocation for Close,
+            // and reserves the output slot. AbortScan means a revocation
+            // landed after the slot was reserved; the scan stops there.
+            Pick pick_candidate(bool stop,
+                Clock::time_point deadline,
+                const TestHooks &hooks,
+                bool &paced_work) noexcept {
+                Pick pick{};
+                for (std::size_t n = 0; n < MaxRuns; ++n) {
+                    const auto index = (cursor + n) % MaxRuns;
+                    auto &registration = runs[index];
+                    auto *item = registration.ready.load(std::memory_order_acquire);
+                    if (!item) continue;
+                    if (stop || item->revoked.load(std::memory_order_acquire)) {
+                        retire(registration, item, stop);
+                        pick.did_work = true;
+                        continue;
+                    }
+                    Candidate candidate{.item = item, .index = index};
+                    if (!load_status(candidate, hooks)) continue;
+                    if (!candidate.closing && item->suspended.load(std::memory_order_acquire))
+                        continue;
+                    if (!candidate.closing && item->fence_serial &&
+                        item->fence_ack.load(std::memory_order_acquire) < item->fence_serial)
+                        continue;
+                    candidate.read = item->input_read.load(std::memory_order_relaxed);
+                    if (!candidate.closing &&
+                        candidate.read == item->input_write.load(std::memory_order_acquire))
+                        continue;
+                    // Only new ordinary invocations are paced. Scan on for
+                    // Close handoffs and resumptions without moving the cursor.
+                    if (!candidate.closing && !item->pending && last_start != Clock::time_point{} &&
+                        Clock::now() < deadline) {
+                        if (!paced_work) {
+                            paced_work = std::ranges::any_of(item->slots, [](const auto &slot) {
+                                return slot.state.load(std::memory_order_acquire) ==
+                                       Run::SlotState::Free;
+                            });
+                        }
+                        continue;
+                    }
+                    if (!interrupt_pending_for_close(candidate)) continue;
+                    Run::Slot *output = nullptr;
+                    if (item->pending && item->active_slot < OutputCount) {
+                        output = &item->slots[item->active_slot];
+                    } else {
+                        for (auto &slot : item->slots) {
+                            auto free = Run::SlotState::Free;
+                            if (slot.state.compare_exchange_strong(free,
+                                    Run::SlotState::Writing,
+                                    std::memory_order_acquire,
+                                    std::memory_order_relaxed)) {
+                                output = &slot;
+                                break;
+                            }
+                        }
+                    }
+                    if (!output) continue;
+                    candidate.output = output;
+                    candidate.input = candidate.closing
+                                          ? &item->close_input
+                                          : &item->inputs[candidate.read % InputCount];
+                    cursor = (index + 1) % MaxRuns;
+                    if (stopping.load(std::memory_order_acquire) ||
+                        item->revoked.load(std::memory_order_acquire)) {
+                        output->state.store(Run::SlotState::Free, std::memory_order_release);
+                        pick.action = PickAction::AbortScan;
+                        pick.candidate = candidate;
+                        pick.did_work = true;
+                        return pick;
+                    }
+                    pick.action = PickAction::Execute;
+                    pick.candidate = candidate;
+                    return pick;
+                }
+                return pick;
+            }
+
+            void ensure_instance(Run *item) {
+                if (item->instance) return;
+                item->instance = std::make_unique<Instance>();
+                const auto init =
+                    item->instance->initialize_worker(*item->module, std::move(item->reservation));
+                if (init)
+                    item->storage = std::make_unique_for_overwrite<OutputStorage>();
+                else
+                    item->status.store(Run::Status::Fault, std::memory_order_release);
+            }
+
+            void apply_close_inputs(Run *item, bool closing) noexcept {
+                if (!closing) return;
+                std::copy_n(item->close_parameters.begin(),
+                    item->close_parameter_count,
+                    item->parameters.begin());
+                item->parameter_count = item->close_parameter_count;
+                item->obstacles = item->close_obstacles;
+            }
+
+            // The exchange is built once per invocation and stays stable
+            // through every poll of a suspended (Pending) invocation.
+            void build_exchange(
+                Run *item, const Run::Input &input, Run::Slot *output, bool closing) noexcept {
+                if (item->pending) return;
+                for (std::size_t i = 0; i < item->continuation_count; ++i)
+                    item->continuation_buffers[i] =
+                        item->sidebands->buffers[output - item->slots.data()][i];
+                item->exchange = {.handoff = item->handoff,
+                    .handoff_bytes = item->handoff_bytes,
+                    .last_drawn_serial = item->drawn_serial.load(std::memory_order_acquire),
+                    .scene_serial = item->scene_serial.load(std::memory_order_acquire),
+                    .confirmed_serial = item->confirmed_serial.load(std::memory_order_acquire),
+                    .rollback_serial =
+                        closing ? item->rollback_serial.exchange(0, std::memory_order_acq_rel) : 0,
+                    .retain_from_serial = item->retain_from_serial.load(std::memory_order_acquire),
+                    .presentation_checkpoints =
+                        item->presentation_checkpoints.load(std::memory_order_acquire),
+                    .source = input.publish ? input.source : WorkerSourceReservation{},
+                    .publish_eligible = input.publish,
+                    .open_to_close = closing,
+                    .obstacles = &item->obstacles,
+                    .continuation_specs = {item->continuation_specs.data(),
+                        item->continuation_count},
+                    .continuation_buffers = {item->continuation_buffers.data(),
+                        item->continuation_count},
+                    .publication_receipts = {
+                        item->publication_receipts.data(), item->continuation_count}};
+            }
+
+            // Validates a finished poll and, when it may publish, seals the
+            // output slot's serial/sequence/status and the fence/witness
+            // side effects. Returns whether the slot may go Ready.
+            bool prepare_publication(Run *item,
+                const Run::Input &input,
+                bool closing,
+                const std::expected<WorkerStatus, std::string> &result,
+                Run::Slot *output) {
+                const auto &job = input.job;
+                const bool open_pose = result && *result == WorkerStatus::Pose &&
+                                       job.observation.event == HYPRIMATE_OPEN;
+                const float progress = output->packet.pose.progress;
+                if (!result || (open_pose && ((progress != 0 && progress != 1) ||
+                                                 (item->open_ready && progress != 1)))) {
+#ifdef HYPRIMATE_WORKER_RECEIPT_MARKER
+                    if (!result && diagnostics::worker_receipt::enabled()) {
+                        const auto &o = job.observation;
+                        std::fprintf(stderr,
+                            "[hyprimate] window worker fault event=%s seed=%llu "
+                            "serial=%llu "
+                            "source=%.0fx%.0f duration_s=%.9g prior=%llu "
+                            "reason=%s\n",
+                            diagnostics::worker_receipt::event_name(o.event),
+                            static_cast<unsigned long long>(o.event_seed),
+                            static_cast<unsigned long long>(job.serial),
+                            o.capture[2],
+                            o.capture[3],
+                            o.requested_duration_s,
+                            static_cast<unsigned long long>(item->exchange.last_drawn_serial),
+                            result.error().c_str());
+                    }
+#endif
+                    item->status.store(Run::Status::Fault, std::memory_order_release);
+                    return false;
+                }
+                if (item->revoked.load(std::memory_order_acquire) ||
+                    stopping.load(std::memory_order_acquire) ||
+                    !(closing || (!item->close_pending.load(std::memory_order_acquire) &&
+                                     !item->suspended.load(std::memory_order_acquire))))
+                    return false;
+                if (open_pose) item->open_ready = progress == 1;
+                if (!input.publish && *result != WorkerStatus::Complete) return false;
+                output->serial = job.serial;
+                output->sequence = ++item->next_sequence;
+                output->status = *result;
+                bool publish = true;
+#ifdef HYPRIMATE_WORKER_WITNESS_HOLD
+                bool witness_held = false;
+                std::uint64_t first_correlation = 0;
+                for (std::size_t i = 0; i < item->continuation_count; ++i) {
+                    const auto correlation = output->packet.continuations[i].correlation;
+                    if (!first_correlation) first_correlation = correlation;
+                    if (output->packet.source_token && correlation) {
+                        publish = hold_witness(output->packet.source_token,
+                            job.serial,
+                            correlation,
+                            item->revoked,
+                            stopping);
+                        const char *witness = std::getenv("HYPRIMATE_WORKER_WITNESS_HOLD");
+                        witness_held = witness && *witness;
+                        break;
+                    }
+                }
+                if (!witness_held && *result == WorkerStatus::Pose &&
+                    job.observation.event == HYPRIMATE_CLOSE &&
+                    !hold_close_witness(output->packet.source_token,
+                        job.serial,
+                        first_correlation,
+                        item->revoked,
+                        stopping))
+                    publish = false;
+#endif
+                if (item->continuation && open_pose && progress == 1) {
+                    bool indexed = false, nonempty = false;
+                    for (std::size_t i = 0; i < item->output_count; ++i) {
+                        if (item->specs[i].format != WorkerOutputFormat::F32) {
+                            indexed = true;
+                            const auto start = i ? output->packet.outputs[i - 1].end : 0;
+                            nonempty |= output->packet.outputs[i].end > start;
+                        }
+                    }
+                    if (!indexed || nonempty) item->fence_serial = job.serial;
+                }
+                if (*result == WorkerStatus::Pose && job.observation.event == HYPRIMATE_CLOSE &&
+                    (closing || job.op == HYPRIMATE_WINDOW_WORKER_BEGIN))
+                    item->fence_serial = job.serial;
+                return publish;
+            }
+
+            // Runs one poll of the picked candidate. A Pending result keeps
+            // the invocation (and its slot) suspended; the caller must not
+            // finalize the step in that case.
+            Step execute_poll(Candidate &candidate, const TestHooks &hooks) noexcept {
+                Step step{};
+                auto *item = candidate.item;
+                auto *output = candidate.output;
+                const auto &input = *candidate.input;
+                try {
+                    ensure_instance(item);
+                    if (item->status.load(std::memory_order_relaxed) != Run::Status::Active ||
+                        item->revoked.load(std::memory_order_acquire) ||
+                        stopping.load(std::memory_order_acquire))
+                        return step;
+                    apply_close_inputs(item, candidate.closing);
+                    build_exchange(item, input, output, candidate.closing);
+                    step.ran = true;
+                    // Initialization cannot bank credits, and resuming
+                    // an invocation does not consume another start slot.
+                    if (!item->pending) {
+                        if (hooks.before_invocation) hooks.before_invocation(hooks.context);
+                        last_start = Clock::now();
+                    }
+                    WorkerPollTiming timing{item->pending};
+                    const auto result = item->instance->run_worker(input.job,
+                        std::span(item->parameters.data(), item->parameter_count),
+                        std::span(item->specs.data(), item->output_count),
+                        output->packet,
+                        item->storage->payloads[output - item->slots.data()],
+                        nullptr,
+                        item->fuel_per_quantum,
+                        &item->exchange);
+                    timing.finish(
+                        input.job.serial, bool(result && *result == WorkerStatus::Pending));
+                    if (result && *result == WorkerStatus::Pending) {
+                        item->pending_close = candidate.closing;
+                        item->pending = true;
+                        item->active_slot = static_cast<std::size_t>(output - item->slots.data());
+                        step.yielded = true;
+                        return step;
+                    }
+                    item->pending = false;
+                    item->pending_close = false;
+                    item->active_slot = OutputCount;
+                    step.publish =
+                        prepare_publication(item, input, candidate.closing, result, output);
+                } catch (...) {
+                    item->status.store(Run::Status::Fault, std::memory_order_release);
+                }
+                return step;
+            }
+
+            // Retires the consumed input and publishes or discards the
+            // output slot. Ready/frontier must expose the reclaimed queue
+            // slot and integration credit via the one SPSC retirement index.
+            // Must not be called for a yielded (still pending) step.
+            void finalize_step(Candidate &candidate, Step step) noexcept {
+                auto *item = candidate.item;
+                auto *output = candidate.output;
+                bool publish = step.publish;
+                if (candidate.closing && step.ran) {
+                    item->input_read.store(item->input_write.load(std::memory_order_acquire),
+                        std::memory_order_release);
+                    item->close_pending.store(false, std::memory_order_release);
+                } else if (!candidate.closing)
+                    item->input_read.store(candidate.read + 1, std::memory_order_release);
+                if (publish && output->status == WorkerStatus::Complete) {
+                    auto active = Run::Status::Active;
+                    publish = item->status.compare_exchange_strong(active,
+                        Run::Status::Complete,
+                        std::memory_order_acq_rel,
+                        std::memory_order_acquire);
+                }
+                if (publish) {
+                    output->state.store(Run::SlotState::Ready, std::memory_order_release);
+                    item->frontier.store(output->sequence, std::memory_order_release);
+                } else {
+                    item->discard(*output,
+                        (item->revoked.load(std::memory_order_acquire) ||
+                            item->close_pending.load(std::memory_order_acquire) ||
+                            item->suspended.load(std::memory_order_acquire))
+                            ? animation::PublicationResult::Revoked
+                            : animation::PublicationResult::Rejected);
+                    output->state.store(Run::SlotState::Free, std::memory_order_release);
+                }
+            }
+
             void run(const TestHooks &hooks) noexcept {
-                using Clock = std::chrono::steady_clock;
                 const auto spacing = std::chrono::duration_cast<Clock::duration>(
                     hooks.start_spacing.count() ? hooks.start_spacing : StartSpacing);
                 for (;;) {
                     const auto observed = wake->generation.load(std::memory_order_acquire);
                     const bool stop = stopping.load(std::memory_order_acquire);
                     const auto deadline = last_start + spacing;
-                    bool did_work = false;
                     bool paced_work = false;
-                    for (std::size_t n = 0; n < MaxRuns; ++n) {
-                        const auto index = (cursor + n) % MaxRuns;
-                        auto &registration = runs[index];
-                        auto *item = registration.ready.load(std::memory_order_acquire);
-                        if (!item) continue;
-                        if (stop || item->revoked.load(std::memory_order_acquire)) {
-                            if (stop) item->revoked.store(true, std::memory_order_release);
-                            item->instance.reset();
-                            item->revoke_publications();
-                            item->reservation = {};
-                            registration.owner.reset();
-                            registration.ready.store(nullptr, std::memory_order_release);
-                            did_work = true;
-                            continue;
-                        }
-                        auto status = item->status.load(std::memory_order_acquire);
-                        if (hooks.after_status_load) hooks.after_status_load(hooks.context);
-                        const bool closing = item->close_pending.load(std::memory_order_acquire);
-                        // Acquiring close_pending also observes the preceding suspension.
-                        if (closing) status = item->status.load(std::memory_order_acquire);
-                        if (status == Run::Status::Paused && closing) {
-                            item->status.store(Run::Status::Active, std::memory_order_release);
-                        } else if (status != Run::Status::Active) {
-                            // Keep paused and speculative Open COMPLETE stores
-                            // until the compositor chooses Close or revokes.
-                            if (!(item->continuation && (status == Run::Status::Paused ||
-                                                            status == Run::Status::Complete))) {
-                                item->instance.reset();
-                                item->reservation = {};
-                            }
-                            continue;
-                        }
-                        if (!closing && item->suspended.load(std::memory_order_acquire)) continue;
-                        if (!closing && item->fence_serial &&
-                            item->fence_ack.load(std::memory_order_acquire) < item->fence_serial)
-                            continue;
-                        const auto read = item->input_read.load(std::memory_order_relaxed);
-                        if (!closing && read == item->input_write.load(std::memory_order_acquire))
-                            continue;
-                        // Only new ordinary invocations are paced. Scan on for
-                        // Close handoffs and resumptions without moving the cursor.
-                        if (!closing && !item->pending && last_start != Clock::time_point{} &&
-                            Clock::now() < deadline) {
-                            if (!paced_work) {
-                                paced_work = std::ranges::any_of(item->slots, [](const auto &slot) {
-                                    return slot.state.load(std::memory_order_acquire) ==
-                                           Run::SlotState::Free;
-                                });
-                            }
-                            continue;
-                        }
-                        if (closing && item->pending && !item->pending_close) {
-                            const auto active = item->active_slot;
-                            const auto cancelled = item->instance->cancel_worker();
-                            if (!cancelled) {
-                                item->status.store(Run::Status::Fault, std::memory_order_release);
-                                continue;
-                            }
-                            item->pending = false;
-                            item->active_slot = OutputCount;
-                            if (active < OutputCount)
-                                item->slots[active].state.store(
-                                    Run::SlotState::Free, std::memory_order_release);
-                        }
-                        Run::Slot *output = nullptr;
-                        if (item->pending && item->active_slot < OutputCount) {
-                            output = &item->slots[item->active_slot];
-                        } else {
-                            for (auto &slot : item->slots) {
-                                auto free = Run::SlotState::Free;
-                                if (slot.state.compare_exchange_strong(free,
-                                        Run::SlotState::Writing,
-                                        std::memory_order_acquire,
-                                        std::memory_order_relaxed)) {
-                                    output = &slot;
-                                    break;
-                                }
-                            }
-                        }
-                        if (!output) continue;
-                        const auto &input =
-                            closing ? item->close_input : item->inputs[read % InputCount];
-                        const auto &job = input.job;
-                        cursor = (index + 1) % MaxRuns;
-                        if (stopping.load(std::memory_order_acquire) ||
-                            item->revoked.load(std::memory_order_acquire)) {
-                            output->state.store(Run::SlotState::Free, std::memory_order_release);
-                            did_work = true;
-                            break;
-                        }
-                        bool publish = false;
-                        bool ran = false;
-                        bool yielded = false;
-                        try {
-                            if (!item->instance) {
-                                item->instance = std::make_unique<Instance>();
-                                const auto init = item->instance->initialize_worker(
-                                    *item->module, std::move(item->reservation));
-                                if (init)
-                                    item->storage = std::make_unique_for_overwrite<OutputStorage>();
-                                else
-                                    item->status.store(
-                                        Run::Status::Fault, std::memory_order_release);
-                            }
-                            if (item->status.load(std::memory_order_relaxed) ==
-                                    Run::Status::Active &&
-                                !item->revoked.load(std::memory_order_acquire) &&
-                                !stopping.load(std::memory_order_acquire)) {
-                                if (closing) {
-                                    std::copy_n(item->close_parameters.begin(),
-                                        item->close_parameter_count,
-                                        item->parameters.begin());
-                                    item->parameter_count = item->close_parameter_count;
-                                    item->obstacles = item->close_obstacles;
-                                }
-                                if (!item->pending) {
-                                    for (std::size_t i = 0; i < item->continuation_count; ++i)
-                                        item->continuation_buffers[i] =
-                                            item->sidebands
-                                                ->buffers[output - item->slots.data()][i];
-                                    item->exchange = {.handoff = item->handoff,
-                                        .handoff_bytes = item->handoff_bytes,
-                                        .last_drawn_serial =
-                                            item->drawn_serial.load(std::memory_order_acquire),
-                                        .scene_serial =
-                                            item->scene_serial.load(std::memory_order_acquire),
-                                        .confirmed_serial =
-                                            item->confirmed_serial.load(std::memory_order_acquire),
-                                        .rollback_serial = closing
-                                                               ? item->rollback_serial.exchange(
-                                                                     0, std::memory_order_acq_rel)
-                                                               : 0,
-                                        .retain_from_serial = item->retain_from_serial.load(
-                                            std::memory_order_acquire),
-                                        .presentation_checkpoints =
-                                            item->presentation_checkpoints.load(
-                                                std::memory_order_acquire),
-                                        .source = input.publish ? input.source
-                                                                : WorkerSourceReservation{},
-                                        .publish_eligible = input.publish,
-                                        .open_to_close = closing,
-                                        .obstacles = &item->obstacles,
-                                        .continuation_specs = {item->continuation_specs.data(),
-                                            item->continuation_count},
-                                        .continuation_buffers = {item->continuation_buffers.data(),
-                                            item->continuation_count},
-                                        .publication_receipts = {item->publication_receipts.data(),
-                                            item->continuation_count}};
-                                }
-                                ran = true;
-                                // Initialization cannot bank credits, and resuming
-                                // an invocation does not consume another start slot.
-                                if (!item->pending) {
-                                    if (hooks.before_invocation)
-                                        hooks.before_invocation(hooks.context);
-                                    last_start = Clock::now();
-                                }
-#ifdef HYPRIMATE_WORKER_TIMING_TRACE
-                                static const bool trace_timing =
-                                    std::getenv("HYPRIMATE_WORKER_TIMING_TRACE") != nullptr;
-                                const auto poll_start =
-                                    trace_timing ? Clock::now() : Clock::time_point{};
-                                const bool resumed = item->pending;
-                                timespec cpu_start{};
-                                if (trace_timing)
-                                    clock_gettime(CLOCK_THREAD_CPUTIME_ID, &cpu_start);
-#endif
-                                const auto result = item->instance->run_worker(job,
-                                    std::span(item->parameters.data(), item->parameter_count),
-                                    std::span(item->specs.data(), item->output_count),
-                                    output->packet,
-                                    item->storage->payloads[output - item->slots.data()],
-                                    nullptr,
-                                    item->fuel_per_quantum,
-                                    &item->exchange);
-#ifdef HYPRIMATE_WORKER_TIMING_TRACE
-                                if (trace_timing) {
-                                    const auto poll_end = Clock::now();
-                                    timespec cpu_end{};
-                                    clock_gettime(CLOCK_THREAD_CPUTIME_ID, &cpu_end);
-                                    const auto cpu_ns =
-                                        (cpu_end.tv_sec - cpu_start.tv_sec) * 1'000'000'000LL +
-                                        cpu_end.tv_nsec - cpu_start.tv_nsec;
-                                    std::fprintf(stderr,
-                                        "[hyprimate] worker-poll serial=%llu resume=%d "
-                                        "start_ns=%lld elapsed_ns=%lld cpu_ns=%lld pending=%d\n",
-                                        static_cast<unsigned long long>(job.serial),
-                                        int(resumed),
-                                        static_cast<long long>(
-                                            std::chrono::duration_cast<std::chrono::nanoseconds>(
-                                                poll_start.time_since_epoch())
-                                                .count()),
-                                        static_cast<long long>(
-                                            std::chrono::duration_cast<std::chrono::nanoseconds>(
-                                                poll_end - poll_start)
-                                                .count()),
-                                        static_cast<long long>(cpu_ns),
-                                        int(result && *result == WorkerStatus::Pending));
-                                }
-#endif
-                                yielded = result && *result == WorkerStatus::Pending;
-                                if (yielded) {
-                                    item->pending_close = closing;
-                                    item->pending = true;
-                                    item->active_slot =
-                                        static_cast<std::size_t>(output - item->slots.data());
-                                    did_work = true;
-                                    break;
-                                }
-                                item->pending = false;
-                                item->pending_close = false;
-                                item->active_slot = OutputCount;
-                                const bool open_pose = result && *result == WorkerStatus::Pose &&
-                                                       job.observation.event == HYPRIMATE_OPEN;
-                                const float progress = output->packet.pose.progress;
-                                if (!result ||
-                                    (open_pose && ((progress != 0 && progress != 1) ||
-                                                      (item->open_ready && progress != 1)))) {
-#ifdef HYPRIMATE_WORKER_RECEIPT_MARKER
-                                    if (!result && diagnostics::worker_receipt::enabled()) {
-                                        const auto &o = job.observation;
-                                        std::fprintf(stderr,
-                                            "[hyprimate] window worker fault event=%s seed=%llu "
-                                            "serial=%llu "
-                                            "source=%.0fx%.0f duration_s=%.9g prior=%llu "
-                                            "reason=%s\n",
-                                            diagnostics::worker_receipt::event_name(o.event),
-                                            static_cast<unsigned long long>(o.event_seed),
-                                            static_cast<unsigned long long>(job.serial),
-                                            o.capture[2],
-                                            o.capture[3],
-                                            o.requested_duration_s,
-                                            static_cast<unsigned long long>(
-                                                item->exchange.last_drawn_serial),
-                                            result.error().c_str());
-                                    }
-#endif
-                                    item->status.store(
-                                        Run::Status::Fault, std::memory_order_release);
-                                } else if (!item->revoked.load(std::memory_order_acquire) &&
-                                           !stopping.load(std::memory_order_acquire) &&
-                                           (closing || (!item->close_pending.load(
-                                                            std::memory_order_acquire) &&
-                                                           !item->suspended.load(
-                                                               std::memory_order_acquire)))) {
-                                    if (open_pose) item->open_ready = progress == 1;
-                                    if (input.publish || *result == WorkerStatus::Complete) {
-                                        output->serial = job.serial;
-                                        output->sequence = ++item->next_sequence;
-                                        output->status = *result;
-                                        publish = true;
-#ifdef HYPRIMATE_WORKER_WITNESS_HOLD
-                                        bool witness_held = false;
-                                        std::uint64_t first_correlation = 0;
-                                        for (std::size_t i = 0; i < item->continuation_count; ++i) {
-                                            const auto correlation =
-                                                output->packet.continuations[i].correlation;
-                                            if (!first_correlation) first_correlation = correlation;
-                                            if (output->packet.source_token && correlation) {
-                                                publish = hold_witness(output->packet.source_token,
-                                                    job.serial,
-                                                    correlation,
-                                                    item->revoked,
-                                                    stopping);
-                                                const char *witness =
-                                                    std::getenv("HYPRIMATE_WORKER_WITNESS_HOLD");
-                                                witness_held = witness && *witness;
-                                                break;
-                                            }
-                                        }
-                                        if (!witness_held && *result == WorkerStatus::Pose &&
-                                            job.observation.event == HYPRIMATE_CLOSE &&
-                                            !hold_close_witness(output->packet.source_token,
-                                                job.serial,
-                                                first_correlation,
-                                                item->revoked,
-                                                stopping))
-                                            publish = false;
-#endif
-                                        if (item->continuation && open_pose && progress == 1) {
-                                            bool indexed = false, nonempty = false;
-                                            for (std::size_t i = 0; i < item->output_count; ++i) {
-                                                if (item->specs[i].format !=
-                                                    WorkerOutputFormat::F32) {
-                                                    indexed = true;
-                                                    const auto start =
-                                                        i ? output->packet.outputs[i - 1].end : 0;
-                                                    nonempty |=
-                                                        output->packet.outputs[i].end > start;
-                                                }
-                                            }
-                                            if (!indexed || nonempty)
-                                                item->fence_serial = job.serial;
-                                        }
-                                        if (*result == WorkerStatus::Pose &&
-                                            job.observation.event == HYPRIMATE_CLOSE &&
-                                            (closing || job.op == HYPRIMATE_WINDOW_WORKER_BEGIN))
-                                            item->fence_serial = job.serial;
-                                    }
-                                }
-                            }
-                        } catch (...) {
-                            item->status.store(Run::Status::Fault, std::memory_order_release);
-                        }
-                        // Ready/frontier must expose the reclaimed queue slot and
-                        // integration credit via the one SPSC retirement index.
-                        if (!yielded && closing && ran) {
-                            item->input_read.store(
-                                item->input_write.load(std::memory_order_acquire),
-                                std::memory_order_release);
-                            item->close_pending.store(false, std::memory_order_release);
-                        } else if (!yielded && !closing)
-                            item->input_read.store(read + 1, std::memory_order_release);
-                        if (publish && output->status == WorkerStatus::Complete) {
-                            auto active = Run::Status::Active;
-                            publish = item->status.compare_exchange_strong(active,
-                                Run::Status::Complete,
-                                std::memory_order_acq_rel,
-                                std::memory_order_acquire);
-                        }
-                        if (publish) {
-                            output->state.store(Run::SlotState::Ready, std::memory_order_release);
-                            item->frontier.store(output->sequence, std::memory_order_release);
-                        } else {
-                            item->discard(*output,
-                                (item->revoked.load(std::memory_order_acquire) ||
-                                    item->close_pending.load(std::memory_order_acquire) ||
-                                    item->suspended.load(std::memory_order_acquire))
-                                    ? animation::PublicationResult::Revoked
-                                    : animation::PublicationResult::Rejected);
-                            output->state.store(Run::SlotState::Free, std::memory_order_release);
-                        }
-                        did_work = true;
-                        break;  // One quantum per runnable run before moving the cursor.
+                    auto pick = pick_candidate(stop, deadline, hooks, paced_work);
+                    if (pick.action == PickAction::Execute) {
+                        const auto step = execute_poll(pick.candidate, hooks);
+                        if (!step.yielded) finalize_step(pick.candidate, step);
+                        pick.did_work = true;
                     }
                     if (stop) return;
-                    if (!did_work) {
+                    if (!pick.did_work) {
                         if (paced_work && hooks.before_spacing_wait)
                             hooks.before_spacing_wait(hooks.context, deadline);
                         wake->wait(observed, paced_work ? deadline : Clock::time_point{});
