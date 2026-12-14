@@ -16,6 +16,7 @@ from PIL import Image, ImageChops, ImageStat
 
 import compute_evidence as evidence
 from cube_package_evidence import configure
+from lava_cutover_evidence import start_follow
 
 ROOT = Path(__file__).resolve().parents[2]
 PACKAGE = ROOT / 'effects/workspace-stack/effect.json'
@@ -33,12 +34,12 @@ def separation(a, b):
     return sum(abs(x-y) for x, y in zip(a, b)) / 3
 
 
-def presented(session):
+def presented(log):
     return [dict(generation=int(m[1]), progress=float(m[2]), direction=int(m[3]),
                  source=int(m[4]), destination=int(m[5]), source_receipt=int(m[6]),
                  destination_receipt=int(m[7]), source_previous=int(m[8]),
                  destination_previous=int(m[9]), source_mix=float(m[10]), destination_mix=float(m[11]))
-            for m in PRESENTED.finditer(session.instance_log.read_text(errors='replace'))]
+            for m in PRESENTED.finditer(log.read_text(errors='replace'))]
 
 def paint_layers():
     import gi
@@ -94,9 +95,6 @@ def configure_stack(session, manifest, enabled):
     configure(session, 'window={enabled=false,movement={enabled=false}},workspace={enabled=' +
               str(enabled).lower() + ',style="rotation",effect=' + json.dumps(str(manifest)) +
               ',effect_duration=2100}')
-    session.hc('eval', 'hl.animation({leaf="windowsIn",enabled=false}); '
-               'hl.animation({leaf="windowsMove",enabled=false}); '
-               'hl.animation({leaf="workspacesIn",enabled=true,speed=14,bezier="default"})')
 
 
 def set_layers(session, **colors):
@@ -170,6 +168,9 @@ def shader_frames(report):
 
 
 def verify(session, manifest):
+    live_log = session.out / 'scene-stack-live.log'
+    follower = start_follow(session, live_log)
+    evidence.until(live_log.exists, follower)
     session.layers = session.start(session.out / 'stack-layers.log',
                                    [sys.executable, __file__, '--layers'], stdin=sp.PIPE)
     deadline = time.monotonic() + 15
@@ -180,6 +181,9 @@ def verify(session, manifest):
     if '"ready": true' not in (session.out / 'stack-layers.log').read_text():
         raise RuntimeError('SceneStack GTK layer fixture did not become ready')
 
+    session.hc('eval', 'hl.animation({leaf="windowsIn",enabled=false}); '
+               'hl.animation({leaf="windowsMove",enabled=false}); '
+               'hl.animation({leaf="workspacesIn",enabled=true,speed=14,bezier="default"})')
     configure_stack(session, manifest, False)
     def switch(number, verify_active=False):
         session.hc('dispatch', f'hl.dsp.focus({{workspace="{number}"}})')
@@ -213,25 +217,56 @@ def verify(session, manifest):
     set_layers(session, wallpaper=(.12, .68, .26), bottom=(.12, .30, .98, .58),
                top=(.96, .72, .08, .48))
     configure_stack(session, manifest, True)
+    def wait_frame(label, since, matches, *, observed=False):
+        deadline = time.monotonic() + 8
+        while time.monotonic() < deadline and follower.poll() is None:
+            frames = presented(live_log)[since:]
+            samples = reversed(frames) if observed else frames[-1:]
+            if match := next(filter(matches, samples), None):
+                return match
+            time.sleep(.01)
+        raise RuntimeError(f'no presented SceneStack frame for {label}')
+
+    def pair(frame):
+        return frame['source'], frame['destination']
+
+    # Observe the actual output phase, not the wall time since an IPC dispatch.
     session.hc('hyprimate:profile', 'start')
     switch(2)
-    time.sleep(.20)
+    outward = wait_frame('outward turn', 0, lambda frame: frame['progress'] < .75)
     session.snap('scene-stack-outward')
     session.move(src, 190, 196)
     set_layers(session, wallpaper=(.74, .16, .28), bottom=(.92, .25, .64, .52),
                top=(.12, .84, .86, .42))
-    time.sleep(.64)
+    history = wait_frame('retained destination history', 0,
+                         lambda frame: pair(frame) == pair(outward) and frame['destination_previous'],
+                         observed=True)
+    moving = wait_frame('live destination refresh', 0,
+                        lambda frame: pair(frame) == pair(outward)
+                        and history['progress'] <= frame['progress'] < .98
+                        and frame['destination_mix'] >= .6)
     session.snap('scene-stack-moving-live-boundary')
+    reversal_start = len(presented(live_log))
     switch(1)
-    time.sleep(.23)
+    wait_frame('interior reversal', reversal_start,
+               lambda frame: pair(frame) == pair(outward)
+               and frame['generation'] == moving['generation']
+               and .001 < frame['progress'] < moving['progress'] - .025)
     session.snap('scene-stack-reversal')
-    time.sleep(2.2)
+    wait_frame('reversal endpoint', reversal_start,
+               lambda frame: pair(frame) == pair(outward) and frame['progress'] == 0)
+
+    second_start = len(presented(live_log))
     switch(2)
-    time.sleep(.19)
+    wait_frame('second outward turn', second_start,
+               lambda frame: pair(frame) == pair(outward) and .1 <= frame['progress'] < .7)
     switch(3)
-    time.sleep(2.30)
+    third = wait_frame('queued third workspace', second_start,
+                       lambda frame: frame['source'] == outward['destination']
+                       and frame['destination'] != outward['source'] and frame['progress'] < .9)
     session.snap('scene-stack-third-leg')
-    time.sleep(2.05)
+    wait_frame('third workspace endpoint', second_start,
+               lambda frame: pair(frame) == pair(third) and frame['progress'] == 1)
     report = json.loads(session.hc('hyprimate:profile', 'stop'))
     evidence.save(session.out / 'profile.json', report)
 
@@ -241,7 +276,7 @@ def verify(session, manifest):
                     require_distinct_wallpapers=(name == 'scene-stack-moving-live-boundary.png'),
                     queued=(name == 'scene-stack-third-leg.png'))
                    for name in screenshot_names]
-    frames = presented(session)
+    frames = presented(live_log)
     if shader_frames(report) < 8 or len(frames) < 8:
         raise RuntimeError(('insufficient actual SceneStack package presentation evidence',
                             shader_frames(report), len(frames)))

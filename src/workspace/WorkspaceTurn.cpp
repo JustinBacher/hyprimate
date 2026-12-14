@@ -167,7 +167,8 @@ namespace hyprimate::workspace {
         return m_revision == revision ? std::optional{revision} : std::nullopt;
     }
 
-    WorkspaceTurn::FrameOutcome WorkspaceTurn::frame(const Composition &current, double elapsed) {
+    WorkspaceTurn::FrameOutcome WorkspaceTurn::frame(
+        const Composition &current, double elapsed, double completed_render) {
         invalidate_frame();
         const auto REVISION = m_revision;
         const auto FINISH = [&](std::string_view reason = {}) {
@@ -194,11 +195,15 @@ namespace hyprimate::workspace {
             if (!std::isfinite(elapsed) || elapsed < 0.0) {
                 return FINISH("clock-stall");
             }
+            const double GAP = m_port->max_frame_gap();
+            // Keep normal cadence; if a render ran long, only the idle portion
+            // may trip the stall guard.
+            if (elapsed > GAP) elapsed -= std::clamp(completed_render, 0.0, elapsed);
             const double STEP = m_retarget_time
                                     ? std::clamp(m_port->now() - *m_retarget_time, 0.0, elapsed)
                                     : elapsed;
             m_retarget_time.reset();
-            if (STEP > m_port->max_frame_gap()) {
+            if (STEP > GAP) {
                 return FINISH("clock-stall");
             }
             if (!sample_transition(REVISION, [&](Transition &next) { next.advance(STEP); })) {
@@ -430,6 +435,12 @@ namespace hyprimate::workspace {
                 return;
             }
         }
+    }
+
+    void WorkspaceTurn::start_presented_blend(CaptureKind kind) {
+        auto &blend = blend_state(kind);
+        blend.started = m_port->now();
+        blend.start_distance = std::max(1e-6, std::min(progress(), 1.0 - progress()));
     }
 
     double WorkspaceTurn::blend_mix(CaptureKind kind) {

@@ -136,6 +136,10 @@ namespace {
         "std::chrono::time_point<std::chrono::_V2::steady_clock, std::chrono::duration<long, "
         "std::ratio<1l, 1000000000l> > > const&, Render::eSceneMode, Hyprutils::Math::Vector2D "
         "const&, float const&)";
+    constexpr const char *OUTPUT_RENDER_SIGNATURE =
+        "Render::IHyprRenderer::renderMonitor(Hyprutils::Memory::CSharedPointer<Monitor::CMonitor>,"
+        " "
+        "bool)";
     constexpr const char *DRAG_NAME = "renderDragIcon";
     constexpr const char *DRAG_SIGNATURE =
         "Render::IHyprRenderer::renderDragIcon(Render::CRenderContext&, "
@@ -823,6 +827,31 @@ namespace {
         function(renderer, ctx, monitor, workspace, now, mode, translate, scale);
     }
 
+    void hook_render_output(Render::IHyprRenderer *renderer, PHLMONITOR monitor, bool commit) {
+        auto *manager = active();
+        const hyprimate::workspace::WorkspaceHookLifetime::Scope scope{manager};
+        using Fn = void (*)(Render::IHyprRenderer *, PHLMONITOR, bool);
+        const auto original_render =
+            original<Fn>(manager ? manager->m_render_output_hook : nullptr);
+        if (!original_render) return;
+        const auto *slot =
+            manager->m_capture_profile == hyprimate::shader::WorkspaceCaptureProfile::SceneStack
+                ? manager->state_slot(monitor)
+                : nullptr;
+        const auto entry = slot ? *slot : nullptr;
+        if (!entry) return original_render(renderer, monitor, commit);
+        const hyprimate::workspace::ScopedRestore render_start{entry->render_start};
+        entry->render_start = Clock::now();
+        original_render(renderer, monitor, commit);
+        if (active() == manager && manager->state(monitor) == entry.get() &&
+            entry->last >= *entry->render_start && entry->completed_render_time > 0.0) {
+            // RENDER_POST is before output submission, which can synchronously copy
+            // the rendered output for screencast clients. That work is not idle time.
+            entry->completed_render_time =
+                std::chrono::duration<double>(Clock::now() - entry->last).count();
+        }
+    }
+
     void hook_drag(Render::IHyprRenderer *renderer,
         Render::CRenderContext &ctx,
         PHLMONITOR monitor,
@@ -1288,7 +1317,7 @@ namespace {
                     if (owner_pin->m_leasing_workspace_views) return false;
                     owner_pin->m_leasing_workspace_views = true;
                 }
-                const auto *turn = CURRENT();
+                auto *turn = CURRENT();
                 if (!turn || owner_pin->state(m_monitor) != entry.get() ||
                     owner_pin->m_capture_profile != profile)
                     return false;
@@ -1506,9 +1535,14 @@ namespace {
                     }
                     authored_drawn = drawn;
                     if (drawn && profile == WorkspaceCaptureProfile::SceneStack && authorized()) {
-                        if (entry->source_blend.stale) entry->source_blend.published = true;
-                        if (entry->destination_blend.stale)
-                            entry->destination_blend.published = true;
+                        const auto publish_history = [&](TurnKind kind, auto &blend) {
+                            if (blend.stale && !blend.published) {
+                                blend.published = true;
+                                turn->start_presented_blend(kind);
+                            }
+                        };
+                        publish_history(TurnKind::SourceIsolated, entry->source_blend);
+                        publish_history(TurnKind::DestinationLive, entry->destination_blend);
                         if (hyprimate::perf::enabled()) {
                             const auto monotonic_ns =
                                 std::chrono::duration_cast<std::chrono::nanoseconds>(
@@ -1589,7 +1623,9 @@ namespace {
                     m_frame.source.identity,
                     m_frame.destination.identity);
                 if (auto *owner = active(); owner && owner->state(m_monitor)) {
-                    owner->state(m_monitor)->last = Clock::now();
+                    auto *state = owner->state(m_monitor);
+                    state->last = Clock::now();
+                    state->completed_render_time = 0.0;
                 }
             } else if (result == Turn::Presentation::Cancelled ||
                        result == Turn::Presentation::Skipped) {
@@ -1846,6 +1882,12 @@ bool CWorkspaceAnimation::Impl::install(std::string &error) {
             // accepts trampoline addresses as void pointers.
             .replacement = reinterpret_cast<const void *>(&hook_render),
             .slot = &m_render_hook},
+        Spec{.name = "renderMonitor",
+            .signature = OUTPUT_RENDER_SIGNATURE,
+            // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): native hook trampoline.
+            .replacement = reinterpret_cast<const void *>(&hook_render_output),
+            .slot = &m_render_output_hook,
+            .optional = true},
         Spec{.name = DRAG_NAME,
             .signature = DRAG_SIGNATURE,
             // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): Hyprland's hook API
@@ -1954,6 +1996,13 @@ void CWorkspaceAnimation::Impl::on_render_stage(const Event::SRenderStageEvent &
     }
     if (m_capture_depth == 0 && event.stage == RENDER_POST &&
         m_output_submission.monitor.lock() == event.monitor) {
+        if (m_capture_profile == hyprimate::shader::WorkspaceCaptureProfile::SceneStack &&
+            m_output_submission.replacement.ticket) {
+            if (auto *entry = state(event.monitor)) {
+                entry->completed_render_time =
+                    std::chrono::duration<double>(Clock::now() - entry->last).count();
+            }
+        }
         m_output_submission = {};
     }
     if (m_capture_depth == 0 && event.stage == RENDER_POST && event.monitor &&
@@ -2056,6 +2105,7 @@ void CWorkspaceAnimation::Impl::finish_shutdown() {
         m_window_hook,
         m_layer_hook,
         m_render_hook,
+        m_render_output_hook,
         m_animate_hook,
         m_swap_hook,
         m_move_hook,
@@ -2069,7 +2119,7 @@ void CWorkspaceAnimation::Impl::finish_shutdown() {
     m_change_hook = m_special_hook = m_move_hook = m_swap_hook = m_animate_hook = nullptr;
     m_render_hook = m_drag_hook = m_gesture_begin_hook = m_gesture_end_hook =
         m_gesture_cancel_hook = nullptr;
-    m_blur_hook = m_window_hook = m_layer_hook = nullptr;
+    m_blur_hook = m_window_hook = m_layer_hook = m_render_output_hook = nullptr;
     hyprimate::hyprland::remove_queued_pass(WORKSPACE_WALLPAPER_PASS);
     hyprimate::hyprland::remove_queued_pass(WORKSPACE_NATIVE_HUD_BLUR_PASS);
     hyprimate::hyprland::remove_queued_pass(WORKSPACE_PRESENTATION_PASS);
@@ -2973,14 +3023,16 @@ void CWorkspaceAnimation::Impl::pre_render(const PHLMONITOR &monitor) {
     const auto KEY = profile_key();
     const hyprimate::workspace::ProfileCpuScope CPU{KEY, hyprimate::perf::Phase::Update};
     const hyprimate::workspace::ProfileAttribution ATTRIBUTION{KEY};
-    const auto NOW = Clock::now();
+    // Deferred GL retirement can run before the workspace pre-render callback.
+    const auto NOW = entry->render_start ? *entry->render_start : Clock::now();
     const auto ELAPSED = std::chrono::duration<double>(NOW - entry->last).count();
     entry->last = NOW;
     const auto current = composition(monitor, true);
     entry->frame_feedback = {};
     const hyprimate::workspace::ScopedRestore feedback{entry->allow_feedback_capture};
     entry->allow_feedback_capture = true;
-    const auto OUTCOME = active_turn->frame(current, ELAPSED);
+    const auto OUTCOME =
+        active_turn->frame(current, ELAPSED, std::exchange(entry->completed_render_time, 0.0));
     if (turn(monitor) != active_turn.get() ||
         OUTCOME == hyprimate::workspace::WorkspaceTurn::FrameOutcome::Superseded) {
         return;

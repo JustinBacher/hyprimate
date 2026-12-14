@@ -238,7 +238,9 @@ namespace hyprimate::workspace {
             std::optional<Direction> native_direction = std::nullopt);
 
         enum class FrameOutcome { Continued, Finished, Superseded };
-        FrameOutcome frame(const Composition &current, double elapsed);
+        // A slow completed render is not an idle frame gap.
+        FrameOutcome frame(
+            const Composition &current, double elapsed, double completed_render = 0.0);
 
         enum class Presentation { Skipped, Cancelled, Displayed, FirstDisplay };
         struct PresentationSample {
@@ -278,6 +280,8 @@ namespace hyprimate::workspace {
         std::optional<TurnTicket> queue(bool resources_ready, std::function_ref<bool()> prepare);
         void replay_hud(std::function_ref<void(HudReplay)> replay) const;
         [[nodiscard]] double blend_mix(CaptureKind kind);
+        // SceneStack starts fading history only after the first mix-zero draw succeeds.
+        void start_presented_blend(CaptureKind kind);
 
         bool present_floating(CaptureKind kind, IFloatingPresentationPort &port, double mix);
         [[nodiscard]] bool active() const {

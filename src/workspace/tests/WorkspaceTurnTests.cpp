@@ -522,6 +522,23 @@ namespace {
         CHECK(!fixture.turn.active());
     }
 
+    void completed_render_is_not_a_clock_stall() {
+        using Outcome = WorkspaceTurn::FrameOutcome;
+        Fixture fixture;
+        fixture.start();
+        fixture.present();
+        fixture.port.advance(.2);
+        CHECK(fixture.turn.frame(fixture.b, .2, .1) == Outcome::Continued);
+        CHECK(std::abs(fixture.turn.progress() - .2) < 1e-6);  // Normal cadence is unchanged.
+        fixture.port.advance(.6);
+        CHECK(fixture.turn.frame(fixture.b, .6, .5) == Outcome::Continued);
+        CHECK(std::abs(fixture.turn.progress() - .3) < 1e-6);
+        fixture.port.advance(.8);
+        CHECK(fixture.turn.frame(fixture.b, .8, .5) == Outcome::Finished);
+        CHECK(!fixture.turn.active());
+        CHECK(fixture.port.diagnostics.back() == "clock-stall");
+    }
+
     void planet_slow_frame_preserves_only_the_builtin_journey() {
         for (bool automatic : {false, true}) {
             Fixture fixture;
@@ -1449,6 +1466,7 @@ int main() {
     reversal_rebases_the_clock_before_the_first_return_frame();
     endpoint_sample_can_be_reversed_before_or_after_display();
     destination_swap_and_stall();
+    completed_render_is_not_a_clock_stall();
     planet_slow_frame_preserves_only_the_builtin_journey();
     adaptive_capture_and_queued_distance();
     cancellation_and_monitors();

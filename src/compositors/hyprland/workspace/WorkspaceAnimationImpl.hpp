@@ -326,6 +326,8 @@ class CWorkspaceAnimation::Impl : public std::enable_shared_from_this<Impl> {
         std::vector<WP<Render::IFramebuffer>> profile_previews;
         std::vector<GLuint> profile_attachments;
         Clock::time_point last = Clock::now();
+        std::optional<Clock::time_point> render_start;
+        double completed_render_time = 0.0;
         TurnPort port;
     };
     [[nodiscard]] static std::shared_ptr<void> image_handle(const SP<Render::IFramebuffer> &image) {
@@ -714,6 +716,7 @@ class CWorkspaceAnimation::Impl : public std::enable_shared_from_this<Impl> {
     CFunctionHook *m_swap_hook = nullptr;
     CFunctionHook *m_animate_hook = nullptr;
     CFunctionHook *m_render_hook = nullptr;
+    CFunctionHook *m_render_output_hook = nullptr;
     CFunctionHook *m_drag_hook = nullptr;
     CFunctionHook *m_blur_hook = nullptr;
     CFunctionHook *m_window_hook = nullptr;
