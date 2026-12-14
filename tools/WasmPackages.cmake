@@ -1,5 +1,11 @@
 include_guard(GLOBAL)
 
+# Dev wrapper in tools/dev sets HYPRIMATE_SOURCE_DIR to the real checkout and
+# CMAKE_SOURCE_DIR to tools/dev; production configures the root directly.
+if(NOT HYPRIMATE_SOURCE_DIR)
+    set(HYPRIMATE_SOURCE_DIR "${CMAKE_SOURCE_DIR}")
+endif()
+
 # These recipes share the root build graph; the WASI tools are independent of
 # the host compiler and the objects never live in an installable package.
 function(hyprimate_add_wasm_module output)
@@ -8,17 +14,17 @@ function(hyprimate_add_wasm_module output)
     if(NOT module_SDK)
         set(module_SDK "${WASI_SDK_PATH}")
     endif()
-    get_filename_component(sdk "${module_SDK}" ABSOLUTE BASE_DIR "${CMAKE_SOURCE_DIR}")
+    get_filename_component(sdk "${module_SDK}" ABSOLUTE BASE_DIR "${HYPRIMATE_SOURCE_DIR}")
     set(cxx "${sdk}/bin/clang++")
     set(target_flags --target=wasm32-wasi "--sysroot=${sdk}/share/wasi-sysroot")
     set(common_flags ${target_flags} -std=c++2c -O2 -DNDEBUG
         -fno-exceptions -fno-rtti -fno-threadsafe-statics -fno-use-cxa-atexit -ffreestanding
         "-D_LIBCPP_VERBOSE_ABORT(...)=(__builtin_trap())" -ffunction-sections -fdata-sections
-        "-I${CMAKE_SOURCE_DIR}/src" "-I${CMAKE_SOURCE_DIR}/sdk/include"
+        "-I${HYPRIMATE_SOURCE_DIR}/src" "-I${HYPRIMATE_SOURCE_DIR}/sdk/include"
         ${module_COMPILE_OPTIONS})
     set(extra_includes)
     foreach(dir IN LISTS module_INCLUDE_DIRS)
-        get_filename_component(dir "${dir}" ABSOLUTE BASE_DIR "${CMAKE_SOURCE_DIR}")
+        get_filename_component(dir "${dir}" ABSOLUTE BASE_DIR "${HYPRIMATE_SOURCE_DIR}")
         list(APPEND extra_includes "-I${dir}")
     endforeach()
 
@@ -38,7 +44,7 @@ function(hyprimate_add_wasm_module output)
             list(APPEND flags "-I${parameter_dir}")
             list(APPEND dependencies "${module_PARAMETER_HEADER}")
         endif()
-        get_filename_component(source "${source}" ABSOLUTE BASE_DIR "${CMAKE_SOURCE_DIR}")
+        get_filename_component(source "${source}" ABSOLUTE BASE_DIR "${HYPRIMATE_SOURCE_DIR}")
         string(SHA256 key "${source};${cxx};${flags}")
         get_filename_component(stem "${source}" NAME_WE)
         set(object_dir "${cache_dir}/objects/${key}")
@@ -107,14 +113,14 @@ function(hyprimate_generate_parameter_indices output manifest)
     if(NOT indices_PREFIX)
         set(indices_PREFIX "PARAM_")
     endif()
-    get_filename_component(manifest "${manifest}" ABSOLUTE BASE_DIR "${CMAKE_SOURCE_DIR}")
+    get_filename_component(manifest "${manifest}" ABSOLUTE BASE_DIR "${HYPRIMATE_SOURCE_DIR}")
     string(SHA256 dep_key "${output}")
     string(SUBSTRING "${dep_key}" 0 16 dep_stem)
     set(depfile "${CMAKE_CURRENT_BINARY_DIR}/parameter-indices/${dep_stem}.d")
     add_custom_command(OUTPUT "${output}"
-        COMMAND "${Python3_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/tools/generate_parameter_indices.py"
+        COMMAND "${Python3_EXECUTABLE}" "${HYPRIMATE_SOURCE_DIR}/tools/generate_parameter_indices.py"
             "${manifest}" --output "${output}" --prefix "${indices_PREFIX}" --depfile "${depfile}"
-        DEPENDS "${manifest}" "${CMAKE_SOURCE_DIR}/tools/generate_parameter_indices.py" ${indices_EXTRA_DEPENDS}
+        DEPENDS "${manifest}" "${HYPRIMATE_SOURCE_DIR}/tools/generate_parameter_indices.py" ${indices_EXTRA_DEPENDS}
         DEPFILE "${depfile}"
         VERBATIM)
     set(hyprimate_parameter_indices "${output}" PARENT_SCOPE)
@@ -155,7 +161,7 @@ function(hyprimate_add_wasm_package name)
 
     set(outputs "${module}")
     foreach(asset IN LISTS package_ASSETS)
-        get_filename_component(source "${asset}" ABSOLUTE BASE_DIR "${CMAKE_SOURCE_DIR}")
+        get_filename_component(source "${asset}" ABSOLUTE BASE_DIR "${HYPRIMATE_SOURCE_DIR}")
         get_filename_component(basename "${source}" NAME)
         set(destination "${package_OUTPUT_DIR}/${basename}")
         add_custom_command(OUTPUT "${destination}"
