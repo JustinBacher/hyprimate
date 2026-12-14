@@ -1,18 +1,20 @@
 #pragma once
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
-#include <memory>
 #include <optional>
 #include <span>
 
 #include "window/WindowAnimationFacts.hpp"
+#include "window/construction/ConstructionArt.hpp"
 #include "window/construction/ConstructionBatch.hpp"
 #include "window/construction/studies/RegionalClose.hpp"
 
 namespace hyprimate::construction {
 
-    // Geometry only. Allocate per accepted close, with draw scratch owned by the renderer.
+    // Geometry only. Departing worker cutouts are retained in a fixed bounded
+    // buffer, with draw scratch owned by the renderer.
     class CloseSite {
       public:
         // Nullopt is a known native identity. An engaged span is the last presented, source-clipped
@@ -31,7 +33,8 @@ namespace hyprimate::construction {
         [[nodiscard]] bool can_capture(Box local_snapshot_crop, double scale) const noexcept;
 
         // Once at close handoff, supply the actual last presented batch. Copies only
-        // supported worker cutouts; no geometry is retained for a known blank site.
+        // supported worker cutouts; no geometry is retained for a known blank site. More than
+        // MAX_DEPARTING_WORKER_QUADS cutouts rejects the handoff; never truncated.
         [[nodiscard]] bool depart(const ConstructionBatch &last_presented) noexcept;
 
         // Bounds are conservative projected geometry + a small raster fringe, relative to capture
@@ -55,8 +58,9 @@ namespace hyprimate::construction {
       private:
         studies::RegionalClose m_close;
         Box m_body{}, m_capture{}, m_envelope{}, m_required_snapshot{};
-        std::unique_ptr<ConstructionQuad[]> m_departing;
+        std::array<ConstructionQuad, MAX_DEPARTING_WORKER_QUADS> m_departing{};
         std::size_t m_departing_count = 0;
+        bool m_departing_active = false;
         double m_departure_seconds = 0, m_departure_elapsed = 0, m_departure_distance = 0;
         bool m_blank = false, m_hide_workers = false;
     };

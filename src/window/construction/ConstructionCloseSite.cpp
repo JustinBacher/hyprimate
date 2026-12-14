@@ -2,7 +2,6 @@
 #include <array>
 #include <cmath>
 #include <limits>
-#include <new>
 
 #include "ConstructionClosePrivate.hpp"
 #include "ConstructionCloseSite.hpp"
@@ -114,7 +113,7 @@ namespace hyprimate::construction {
         m_blank = false;
         m_hide_workers = worker_size == 0;
         m_body = m_capture = m_envelope = m_required_snapshot = {};
-        m_departing.reset();
+        m_departing_active = false;
         m_departing_count = 0;
         m_departure_seconds = m_departure_elapsed = m_departure_distance = 0;
         const Box local = at_capture(body, capture), cap{0, 0, capture.w, capture.h};
@@ -189,7 +188,7 @@ namespace hyprimate::construction {
 
     bool CloseSite::depart(const ConstructionBatch &last_presented) noexcept {
         if (m_hide_workers) return m_blank || m_close.active();
-        if ((!m_blank && !m_close.active()) || m_departing || last_presented.overflow ||
+        if ((!m_blank && !m_close.active()) || m_departing_active || last_presented.overflow ||
             last_presented.count > last_presented.quads.size())
             return false;
 
@@ -216,17 +215,19 @@ namespace hyprimate::construction {
         }
         if (count == 0) return true;
         // Leave room for the bounded flash/dust art even if their cue timing changes.
-        if (count > last_presented.quads.size() - 12 || m_departure_seconds <= 0) return false;
+        if (count > MAX_DEPARTING_WORKER_QUADS || count > last_presented.quads.size() - 12 ||
+            m_departure_seconds <= 0)
+            return false;
         const Box retreat{projected.lo.x - AA,
             projected.lo.y - AA,
             projected.hi.x - projected.lo.x + 2 * AA,
             projected.hi.y - projected.lo.y + 2 * AA};
-        std::unique_ptr<ConstructionQuad[]> saved{new (std::nothrow) ConstructionQuad[count]};
-        if (!saved) return false;
+        std::size_t copied = 0;
         for (const auto &q : quads) {
-            if (worker_cutout(q)) saved[m_departing_count++] = q;
+            if (worker_cutout(q)) m_departing[copied++] = q;
         }
-        m_departing.swap(saved);
+        m_departing_count = copied;
+        m_departing_active = true;
         m_departure_distance = distance;
         m_envelope = m_blank ? retreat : united(m_envelope, retreat);
         return true;
@@ -241,9 +242,9 @@ namespace hyprimate::construction {
             m_blank = false;
             return {.interrupted = true};
         }
-        if (m_departing && m_departure_elapsed < m_departure_seconds)
+        if (m_departing_active && m_departure_elapsed < m_departure_seconds)
             m_departure_elapsed = std::min(m_departure_elapsed + step.elapsed, m_departure_seconds);
-        if (m_blank && (!m_departing || m_departure_elapsed >= m_departure_seconds)) {
+        if (m_blank && (!m_departing_active || m_departure_elapsed >= m_departure_seconds)) {
             m_blank = false;
             return {};  // Normal completion keeps native suppressed for the already-blank site.
         }
@@ -273,8 +274,8 @@ namespace hyprimate::construction {
 
         emit_close_effects(frame,
             effects,
-            bool(m_departing),
-            {m_departing.get(), m_departing_count},
+            m_departing_active,
+            std::span<const ConstructionQuad>{m_departing}.first(m_departing_count),
             m_departure_elapsed,
             m_departure_seconds,
             m_departure_distance,

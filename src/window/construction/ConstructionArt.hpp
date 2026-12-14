@@ -115,4 +115,14 @@ namespace hyprimate::construction {
             opacity);
     }
 
+    // Bound on worker cutouts retained on departure: at most eight concurrently
+    // visible workers in any authored batch — the opening crew_limit and the
+    // piece-relocation MAX_WORKERS cap at eight, while carry/stretch cap at six
+    // and close caps at two. One worker stamps at most 15 worker parts: the 14
+    // shared body parts plus the opening fitter hammer. CloseSite::depart
+    // therefore retains only worker cutouts within this bound and rejects
+    // larger batches instead of truncating.
+    inline constexpr std::size_t MAX_WORKER_QUADS_PER_WORKER = 15;
+    inline constexpr std::size_t MAX_DEPARTING_WORKER_QUADS = 8 * MAX_WORKER_QUADS_PER_WORKER;
+
 }  // namespace hyprimate::construction

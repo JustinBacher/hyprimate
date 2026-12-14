@@ -2,8 +2,11 @@
 #include <array>
 #include <cmath>
 #include <limits>
+#include <memory>
 
 #include "Check.hpp"
+#include "window/construction/ConstructionArt.hpp"
+#include "window/construction/ConstructionCloseSite.hpp"
 #include "window/construction/ConstructionMotionSite.hpp"
 
 using namespace hyprimate;
@@ -554,9 +557,57 @@ namespace {
         CHECK(different_pose);
     }
 
+    void close_departure_retains_exact_worker_bound_and_rejects_overflow() {
+        constexpr Box body{324.25, 184.5, 712, 430};
+        constexpr Box capture{318.25, 174.5, 724, 451};
+        const auto step = [&] {
+            return Step{
+                .elapsed = 0, .body = body, .capture = capture, .screen = SCREEN, .dying = true};
+        };
+        const auto worker_batch = [](std::size_t count) {
+            ConstructionBatch batch;
+            for (std::size_t i = 0; i < count; ++i)
+                stamp(batch, HEAD, {50 + static_cast<double>(i % 8) * 10, 80, 0}, .17, .92);
+            return batch;
+        };
+        const auto frame = std::make_unique_for_overwrite<studies::RegionalClose::Frame>();
+        const Box crop{0, 0, capture.w, capture.h};
+
+        const auto site = std::make_unique<CloseSite>();
+        ConstructionBatch effects;
+        CHECK(site->start(body, capture, std::nullopt, 19, 1.0));
+        const ConstructionBatch at_bound = worker_batch(MAX_DEPARTING_WORKER_QUADS);
+        CHECK(at_bound.count == MAX_DEPARTING_WORKER_QUADS && !at_bound.overflow);
+        CHECK(site->depart(at_bound));
+        CHECK(site->advance(step()).running);
+        CHECK(site->emit(crop, *frame, effects));
+        CHECK(effects.count == MAX_DEPARTING_WORKER_QUADS && !effects.overflow);
+        CHECK(effects.quads[0].origin == at_bound.quads[0].origin &&
+              effects.quads[0].uv == at_bound.quads[0].uv &&
+              effects.quads[MAX_DEPARTING_WORKER_QUADS - 1].origin ==
+                  at_bound.quads[MAX_DEPARTING_WORKER_QUADS - 1].origin);
+
+        const auto rejected = std::make_unique<CloseSite>();
+        CHECK(rejected->start(body, capture, std::nullopt, 19, 1.0));
+        ConstructionBatch overflowed;
+        overflowed.overflow = true;
+        CHECK(!rejected->depart(overflowed));
+        CHECK(!rejected->depart(worker_batch(MAX_DEPARTING_WORKER_QUADS + 1)));
+        CHECK(rejected->advance(step()).running);
+        CHECK(rejected->emit(crop, *frame, effects));
+        CHECK(
+            effects.count > 0 && effects.count <= MAX_DEPARTING_WORKER_QUADS && !effects.overflow);
+        // Rejection retained nothing: a valid handoff still fits exactly.
+        const ConstructionBatch one = worker_batch(1);
+        CHECK(rejected->depart(one));
+        CHECK(rejected->emit(crop, *frame, effects));
+        CHECK(effects.count == 1 && effects.quads[0].origin == one.quads[0].origin);
+    }
+
 }  // namespace
 
 int main() {
+    close_departure_retains_exact_worker_bound_and_rejects_overflow();
     zero_measurement_does_not_become_a_velocity_sample();
     worker_multiplier_keeps_every_motion_variant_running();
     carry_holds_settles_and_can_restart_on_new_geometry();
