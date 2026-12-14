@@ -71,6 +71,7 @@
 #include "compositors/hyprland/workspace/WorkspaceAnimation.hpp"
 #include "compositors/hyprland/workspace/WorkspaceCapture.hpp"
 #include "compositors/hyprland/workspace/WorkspaceFrame.hpp"
+#include "compositors/hyprland/workspace/WorkspaceHookBridge.hpp"
 #include "compositors/hyprland/workspace/WorkspaceNativeTiming.hpp"
 #include "compositors/hyprland/workspace/WorkspaceStyleList.hpp"
 #include "gl/FramebufferAllocationState.hpp"
@@ -144,6 +145,7 @@ class CWorkspaceAnimation::Impl : public std::enable_shared_from_this<Impl> {
     using Direction = workspace_animation_detail::Direction;
     using RenderFn = workspace_animation_detail::RenderFn;
     using DragFn = workspace_animation_detail::DragFn;
+    using HookBridge = hyprimate::workspace::WorkspaceHookBridge;
 
     // An input method only collides with a captured-and-replayed scene while it shows
     // on-screen UI: a live preedit or a mapped popup. A connected idle IME (e.g. a
@@ -545,21 +547,20 @@ class CWorkspaceAnimation::Impl : public std::enable_shared_from_this<Impl> {
     void restore_scanout(const PHLMONITOR &monitor = {});
     bool needs_native_prime(const PHLMONITOR &monitor, bool enabled) const;
     void prime_outputs() const;
-    static void *original(CFunctionHook *hook) {
-        return hook != nullptr ? hook->m_original : nullptr;
-    }
     RenderFn render_original() const {
         // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): Hyprland exposes original
         // hook functions as void pointers.
-        return reinterpret_cast<RenderFn>(original(m_render_hook));
+        return reinterpret_cast<RenderFn>(m_hook_bridge.original(HookBridge::Hook::Render));
     }
     DragFn drag_original() const {
         // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): Hyprland exposes original
         // hook functions as void pointers.
-        return reinterpret_cast<DragFn>(original(m_drag_hook));
+        return reinterpret_cast<DragFn>(m_hook_bridge.original(HookBridge::Hook::Drag));
     }
 
-    static Impl *s_active;
+    // s_active storage is owned by WorkspaceHookBridge (see WorkspaceHookBridge.cpp)
+    // and retained for capture/preview/style TUs of the later wave.
+    static Impl *&s_active;
 
     static std::uintptr_t monitor_key(const PHLMONITOR &monitor) {
         return std::bit_cast<std::uintptr_t>(monitor.get());
@@ -629,6 +630,7 @@ class CWorkspaceAnimation::Impl : public std::enable_shared_from_this<Impl> {
 
     HANDLE m_handle = nullptr;
     CHyprWindowPort &m_window_port;
+    HookBridge m_hook_bridge;
     hyprimate::workspace::WorkspaceHookLifetime m_hook_lifetime;
     std::uint64_t m_lifecycle = 0;
     std::uint64_t m_gesture_revision = 0;
@@ -708,22 +710,10 @@ class CWorkspaceAnimation::Impl : public std::enable_shared_from_this<Impl> {
     OutputSubmission m_output_submission;
     std::uint64_t m_output_serial = 0;
 
-    CFunctionHook *m_change_hook = nullptr;
-    // Native optimized callers may lend their shared-pointer argument storage.
-    // Hook trampolines must copy incoming owners, never move from ABI arguments.
-    CFunctionHook *m_special_hook = nullptr;
-    CFunctionHook *m_move_hook = nullptr;
-    CFunctionHook *m_swap_hook = nullptr;
-    CFunctionHook *m_animate_hook = nullptr;
-    CFunctionHook *m_render_hook = nullptr;
-    CFunctionHook *m_render_output_hook = nullptr;
-    CFunctionHook *m_drag_hook = nullptr;
-    CFunctionHook *m_blur_hook = nullptr;
-    CFunctionHook *m_window_hook = nullptr;
-    CFunctionHook *m_layer_hook = nullptr;
-    CFunctionHook *m_gesture_begin_hook = nullptr;
-    CFunctionHook *m_gesture_end_hook = nullptr;
-    CFunctionHook *m_gesture_cancel_hook = nullptr;
+    // These two aliases are retained for the capture/style TUs of the later wave;
+    // new code must use m_hook_bridge.
+    CFunctionHook *&m_window_hook = m_hook_bridge.slot(HookBridge::Hook::Window);
+    CFunctionHook *&m_layer_hook = m_hook_bridge.slot(HookBridge::Hook::Layer);
 };
 
 namespace workspace_animation_detail {

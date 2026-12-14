@@ -98,6 +98,7 @@ using workspace_animation_detail::safe_scene;
 using workspace_animation_detail::sample_resources;
 using workspace_animation_detail::ScopedCapture;
 using workspace_animation_detail::TurnKind;
+using WorkspaceHookBridge = hyprimate::workspace::WorkspaceHookBridge;
 
 namespace {
     const std::string WORKSPACE_WALLPAPER_PASS = "hyprimate-workspace-wallpaper";
@@ -244,7 +245,7 @@ namespace {
         facts.input_available = g_pInputManager != nullptr;
         facts.exclusive_input =
             g_pInputManager != nullptr && !g_pInputManager->m_exclusiveKeyboardLSes.empty();
-        auto *const OWNER = CWorkspaceAnimation::Impl::s_active;
+        auto *const OWNER = WorkspaceHookBridge::active<CWorkspaceAnimation::Impl>();
         facts.input_method = OWNER != nullptr && OWNER->m_input_method_watcher.composing();
         const auto FOCUS = Desktop::focusState();
         facts.non_window_focus =
@@ -275,18 +276,6 @@ namespace {
                                     !std::isfinite(fadeout->alpha());
         }
         return facts;
-    }
-
-    void *exact_symbol(const std::vector<SFunctionMatch> &matches, const char *signature) {
-        void *result = nullptr;
-        int count = 0;
-        for (const auto &match : matches) {
-            if (match.demangled == signature) {
-                result = match.address;
-                ++count;
-            }
-        }
-        return count == 1 ? result : nullptr;
     }
 
 }  // namespace
@@ -374,14 +363,7 @@ bool workspace_animation_detail::safe_scene() {
 
 namespace {
     CWorkspaceAnimation::Impl *active() {
-        return CWorkspaceAnimation::Impl::s_active;
-    }
-
-    template <typename Fn>
-    Fn original(CFunctionHook *hook) {
-        // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): Hyprland exposes original
-        // hook functions as void pointers.
-        return reinterpret_cast<Fn>(hook != nullptr ? hook->m_original : nullptr);
+        return WorkspaceHookBridge::active<CWorkspaceAnimation::Impl>();
     }
 
     // Capture boundaries reset only alpha to record foreground coverage for
@@ -508,7 +490,9 @@ namespace {
         const Render::SBlurContext &context) {
         auto *manager = active();
         const hyprimate::workspace::WorkspaceHookLifetime::Scope scope{manager};
-        auto function = original<BlurFn>(manager != nullptr ? manager->m_blur_hook : nullptr);
+        auto function = manager != nullptr ? manager->m_hook_bridge.original<BlurFn>(
+                                                 WorkspaceHookBridge::Hook::Blur)
+                                           : nullptr;
         if (function == nullptr) {
             return nullptr;
         }
@@ -545,8 +529,9 @@ namespace {
         bool workspace_scene) {
         auto *manager = active();
         const hyprimate::workspace::WorkspaceHookLifetime::Scope scope{manager};
-        const auto ORIGINAL =
-            original<LayerFn>(manager != nullptr ? manager->m_layer_hook : nullptr);
+        const auto ORIGINAL = manager != nullptr ? manager->m_hook_bridge.original<LayerFn>(
+                                                       WorkspaceHookBridge::Hook::Layer)
+                                                 : nullptr;
         if (ORIGINAL == nullptr) {
             return;
         }
@@ -570,7 +555,9 @@ namespace {
         bool no_focus) {
         auto *manager = active();
         const hyprimate::workspace::WorkspaceHookLifetime::Scope scope{manager};
-        auto function = original<ChangeFn>(manager != nullptr ? manager->m_change_hook : nullptr);
+        auto function = manager != nullptr ? manager->m_hook_bridge.original<ChangeFn>(
+                                                 WorkspaceHookBridge::Hook::Change)
+                                           : nullptr;
         if (function == nullptr) {
             return;
         }
@@ -612,7 +599,9 @@ namespace {
     void hook_special(Monitor::CMonitor *self, const PHLWORKSPACE &workspace, bool no_focus) {
         auto *manager = active();
         const hyprimate::workspace::WorkspaceHookLifetime::Scope scope{manager};
-        auto function = original<SpecialFn>(manager != nullptr ? manager->m_special_hook : nullptr);
+        auto function = manager != nullptr ? manager->m_hook_bridge.original<SpecialFn>(
+                                                 WorkspaceHookBridge::Hook::Special)
+                                           : nullptr;
         if (function == nullptr) {
             return;
         }
@@ -652,7 +641,9 @@ namespace {
         bool replace) {
         auto *manager = active();
         const hyprimate::workspace::WorkspaceHookLifetime::Scope scope{manager};
-        auto function = original<MoveFn>(manager != nullptr ? manager->m_move_hook : nullptr);
+        auto function = manager != nullptr ? manager->m_hook_bridge.original<MoveFn>(
+                                                 WorkspaceHookBridge::Hook::Move)
+                                           : nullptr;
         if (function == nullptr) {
             return;
         }
@@ -691,7 +682,9 @@ namespace {
         const State::Workspace::CPlacementController *self, PHLMONITOR first, PHLMONITOR second) {
         auto *manager = active();
         const hyprimate::workspace::WorkspaceHookLifetime::Scope scope{manager};
-        auto function = original<SwapFn>(manager != nullptr ? manager->m_swap_hook : nullptr);
+        auto function = manager != nullptr ? manager->m_hook_bridge.original<SwapFn>(
+                                                 WorkspaceHookBridge::Hook::Swap)
+                                           : nullptr;
         if (function == nullptr) {
             return;
         }
@@ -729,7 +722,9 @@ namespace {
         std::optional<std::string> style) {
         auto *manager = active();
         const hyprimate::workspace::WorkspaceHookLifetime::Scope scope{manager};
-        auto function = original<AnimateFn>(manager != nullptr ? manager->m_animate_hook : nullptr);
+        auto function = manager != nullptr ? manager->m_hook_bridge.original<AnimateFn>(
+                                                 WorkspaceHookBridge::Hook::Animate)
+                                           : nullptr;
         if (function == nullptr) {
             return;
         }
@@ -832,7 +827,8 @@ namespace {
         const hyprimate::workspace::WorkspaceHookLifetime::Scope scope{manager};
         using Fn = void (*)(Render::IHyprRenderer *, PHLMONITOR, bool);
         const auto original_render =
-            original<Fn>(manager ? manager->m_render_output_hook : nullptr);
+            manager ? manager->m_hook_bridge.original<Fn>(WorkspaceHookBridge::Hook::RenderOutput)
+                    : nullptr;
         if (!original_render) return;
         const auto *slot =
             manager->m_capture_profile == hyprimate::shader::WorkspaceCaptureProfile::SceneStack
@@ -868,8 +864,9 @@ namespace {
     bool hook_gesture_begin(CUnifiedWorkspaceSwipeGesture *gesture, PHLMONITOR monitor) {
         auto *manager = active();
         const hyprimate::workspace::WorkspaceHookLifetime::Scope scope{manager};
-        auto function =
-            original<GestureBeginFn>(manager != nullptr ? manager->m_gesture_begin_hook : nullptr);
+        auto function = manager != nullptr ? manager->m_hook_bridge.original<GestureBeginFn>(
+                                                 WorkspaceHookBridge::Hook::GestureBegin)
+                                           : nullptr;
         if (function == nullptr) {
             return false;
         }
@@ -888,8 +885,9 @@ namespace {
     bool hook_gesture_end(CUnifiedWorkspaceSwipeGesture *gesture) {
         auto *manager = active();
         const hyprimate::workspace::WorkspaceHookLifetime::Scope scope{manager};
-        auto function =
-            original<GestureEndFn>(manager != nullptr ? manager->m_gesture_end_hook : nullptr);
+        auto function = manager != nullptr ? manager->m_hook_bridge.original<GestureEndFn>(
+                                                 WorkspaceHookBridge::Hook::GestureEnd)
+                                           : nullptr;
         // Detach the outgoing gesture before native code can begin another one.
         if (manager != nullptr) {
             manager->clear_gesture();
@@ -900,8 +898,9 @@ namespace {
     void hook_gesture_cancel(CUnifiedWorkspaceSwipeGesture *gesture) {
         auto *manager = active();
         const hyprimate::workspace::WorkspaceHookLifetime::Scope scope{manager};
-        auto function =
-            original<GestureVoidFn>(manager != nullptr ? manager->m_gesture_cancel_hook : nullptr);
+        auto function = manager != nullptr ? manager->m_hook_bridge.original<GestureVoidFn>(
+                                                 WorkspaceHookBridge::Hook::GestureCancel)
+                                           : nullptr;
         if (manager != nullptr) {
             manager->clear_gesture();
         }
@@ -1051,8 +1050,9 @@ namespace {
         bool standalone) {
         auto *manager = active();
         const hyprimate::workspace::WorkspaceHookLifetime::Scope scope{manager};
-        const auto ORIGINAL =
-            original<WindowFn>(manager != nullptr ? manager->m_window_hook : nullptr);
+        const auto ORIGINAL = manager != nullptr ? manager->m_hook_bridge.original<WindowFn>(
+                                                       WorkspaceHookBridge::Hook::Window)
+                                                 : nullptr;
         if (ORIGINAL == nullptr) {
             return;
         }
@@ -1801,8 +1801,6 @@ namespace {
     };
 }  // namespace
 
-CWorkspaceAnimation::Impl *CWorkspaceAnimation::Impl::s_active = nullptr;
-
 hyprimate::workspace::WorkspaceAssociation CWorkspaceAnimation::Impl::association_for(
     const PHLWORKSPACE &workspace) {
     if (!workspace) {
@@ -1838,126 +1836,101 @@ bool CWorkspaceAnimation::Impl::install(std::string &error) {
     }
     shutdown();
     m_hook_lifetime.reset();
-    struct Spec {
-        const char *name = nullptr;
-        const char *signature = nullptr;
-        const void *replacement = nullptr;
-        CFunctionHook **slot = nullptr;
-        bool optional = false;
-    };
     const std::array SPECS{
-        Spec{.name = CHANGE_NAME,
+        WorkspaceHookBridge::InstallSpec{.name = CHANGE_NAME,
             .signature = CHANGE_SIGNATURE,
             // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): Hyprland's hook API
             // accepts trampoline addresses as void pointers.
             .replacement = reinterpret_cast<const void *>(&hook_change),
-            .slot = &m_change_hook},
-        Spec{.name = SPECIAL_NAME,
+            .hook = WorkspaceHookBridge::Hook::Change},
+        WorkspaceHookBridge::InstallSpec{.name = SPECIAL_NAME,
             .signature = SPECIAL_SIGNATURE,
             // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): Hyprland's hook API
             // accepts trampoline addresses as void pointers.
             .replacement = reinterpret_cast<const void *>(&hook_special),
-            .slot = &m_special_hook},
-        Spec{.name = MOVE_NAME,
+            .hook = WorkspaceHookBridge::Hook::Special},
+        WorkspaceHookBridge::InstallSpec{.name = MOVE_NAME,
             .signature = MOVE_SIGNATURE,
             // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): Hyprland's hook API
             // accepts trampoline addresses as void pointers.
             .replacement = reinterpret_cast<const void *>(&hook_move),
-            .slot = &m_move_hook},
-        Spec{.name = SWAP_NAME,
+            .hook = WorkspaceHookBridge::Hook::Move},
+        WorkspaceHookBridge::InstallSpec{.name = SWAP_NAME,
             .signature = SWAP_SIGNATURE,
             // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): Hyprland's hook API
             // accepts trampoline addresses as void pointers.
             .replacement = reinterpret_cast<const void *>(&hook_swap),
-            .slot = &m_swap_hook},
-        Spec{.name = ANIMATE_NAME,
+            .hook = WorkspaceHookBridge::Hook::Swap},
+        WorkspaceHookBridge::InstallSpec{.name = ANIMATE_NAME,
             .signature = ANIMATE_SIGNATURE,
             // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): Hyprland's hook API
             // accepts trampoline addresses as void pointers.
             .replacement = reinterpret_cast<const void *>(&hook_animate),
-            .slot = &m_animate_hook},
-        Spec{.name = RENDER_NAME,
+            .hook = WorkspaceHookBridge::Hook::Animate},
+        WorkspaceHookBridge::InstallSpec{.name = RENDER_NAME,
             .signature = RENDER_SIGNATURE,
             // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): Hyprland's hook API
             // accepts trampoline addresses as void pointers.
             .replacement = reinterpret_cast<const void *>(&hook_render),
-            .slot = &m_render_hook},
-        Spec{.name = "renderMonitor",
+            .hook = WorkspaceHookBridge::Hook::Render},
+        WorkspaceHookBridge::InstallSpec{.name = "renderMonitor",
             .signature = OUTPUT_RENDER_SIGNATURE,
             // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): native hook trampoline.
             .replacement = reinterpret_cast<const void *>(&hook_render_output),
-            .slot = &m_render_output_hook,
+            .hook = WorkspaceHookBridge::Hook::RenderOutput,
             .optional = true},
-        Spec{.name = DRAG_NAME,
+        WorkspaceHookBridge::InstallSpec{.name = DRAG_NAME,
             .signature = DRAG_SIGNATURE,
             // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): Hyprland's hook API
             // accepts trampoline addresses as void pointers.
             .replacement = reinterpret_cast<const void *>(&hook_drag),
-            .slot = &m_drag_hook},
-        Spec{.name = "blurFramebuffer",
+            .hook = WorkspaceHookBridge::Hook::Drag},
+        WorkspaceHookBridge::InstallSpec{.name = "blurFramebuffer",
             .signature = BLUR_SIGNATURE,
             // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): Hyprland's hook API
             // accepts trampoline addresses as void pointers.
             .replacement = reinterpret_cast<const void *>(&hook_blur),
-            .slot = &m_blur_hook},
-        Spec{.name = "renderWindow",
+            .hook = WorkspaceHookBridge::Hook::Blur},
+        WorkspaceHookBridge::InstallSpec{.name = "renderWindow",
             .signature = WINDOW_SIGNATURE,
             // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): native hook trampoline.
             .replacement = reinterpret_cast<const void *>(&hook_window),
-            .slot = &m_window_hook,
+            .hook = WorkspaceHookBridge::Hook::Window,
             .optional = true},
-        Spec{.name = "renderLayer",
+        WorkspaceHookBridge::InstallSpec{.name = "renderLayer",
             .signature = LAYER_SIGNATURE,
             // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): native hook trampoline.
             .replacement = reinterpret_cast<const void *>(&hook_layer),
-            .slot = &m_layer_hook,
+            .hook = WorkspaceHookBridge::Hook::Layer,
             .optional = true},
-        Spec{.name = GESTURE_BEGIN_NAME,
+        WorkspaceHookBridge::InstallSpec{.name = GESTURE_BEGIN_NAME,
             .signature = GESTURE_BEGIN_SIGNATURE,
             // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): Hyprland's hook API
             // accepts trampoline addresses as void pointers.
             .replacement = reinterpret_cast<const void *>(&hook_gesture_begin),
-            .slot = &m_gesture_begin_hook},
-        Spec{.name = GESTURE_END_NAME,
+            .hook = WorkspaceHookBridge::Hook::GestureBegin},
+        WorkspaceHookBridge::InstallSpec{.name = GESTURE_END_NAME,
             .signature = GESTURE_END_SIGNATURE,
             // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): Hyprland's hook API
             // accepts trampoline addresses as void pointers.
             .replacement = reinterpret_cast<const void *>(&hook_gesture_end),
-            .slot = &m_gesture_end_hook},
-        Spec{.name = GESTURE_CANCEL_NAME,
+            .hook = WorkspaceHookBridge::Hook::GestureEnd},
+        WorkspaceHookBridge::InstallSpec{.name = GESTURE_CANCEL_NAME,
             .signature = GESTURE_CANCEL_SIGNATURE,
             // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): Hyprland's hook API
             // accepts trampoline addresses as void pointers.
             .replacement = reinterpret_cast<const void *>(&hook_gesture_cancel),
-            .slot = &m_gesture_cancel_hook},
+            .hook = WorkspaceHookBridge::Hook::GestureCancel},
     };
     // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): Hyprland exposes symbol
     // addresses as void pointers.
-    m_begin_render = reinterpret_cast<hyprimate::workspace::BeginRender>(exact_symbol(
-        HyprlandAPI::findFunctionsByName(m_handle, BEGIN_RENDER_NAME), BEGIN_RENDER_SIGNATURE));
+    m_begin_render = reinterpret_cast<hyprimate::workspace::BeginRender>(
+        m_hook_bridge.resolve_exact(m_handle, BEGIN_RENDER_NAME, BEGIN_RENDER_SIGNATURE));
     if (m_begin_render == nullptr) {
         error = "workspace beginRender symbol not found by exact signature";
         return false;
     }
-    s_active = this;
-    for (const auto &spec : SPECS) {
-        const auto *const ADDRESS =
-            exact_symbol(HyprlandAPI::findFunctionsByName(m_handle, spec.name), spec.signature);
-        if (ADDRESS != nullptr) {
-            *spec.slot = HyprlandAPI::createFunctionHook(m_handle, ADDRESS, spec.replacement);
-            if (*spec.slot != nullptr && (*spec.slot)->hook()) {
-                continue;
-            }
-            if (*spec.slot != nullptr) {
-                HyprlandAPI::removeFunctionHook(m_handle, *spec.slot);
-                *spec.slot = nullptr;
-            }
-        }
-        if (spec.optional) {
-            LOG(Log::WARN, "[hyprimate] workspace capture capability unavailable: {}", spec.name);
-            continue;
-        }
-        error = std::string("workspace hook unavailable: ") + spec.name;
+    if (!m_hook_bridge.install(m_handle, SPECS, this, error)) {
         shutdown();
         return false;
     }
@@ -2084,9 +2057,7 @@ void CWorkspaceAnimation::Impl::shutdown() {
 }
 
 void CWorkspaceAnimation::Impl::finish_shutdown() {
-    if (s_active == this) {
-        s_active = nullptr;
-    }
+    m_hook_bridge.deactivate(this);
     ++m_lifecycle;
     m_turns.clear();
     m_effect_program.reset();
@@ -2097,29 +2068,7 @@ void CWorkspaceAnimation::Impl::finish_shutdown() {
     m_output_submission = {};
     m_observed.clear();
     m_ready_monitors.clear();
-    const std::array HOOKS{m_gesture_cancel_hook,
-        m_gesture_end_hook,
-        m_gesture_begin_hook,
-        m_drag_hook,
-        m_blur_hook,
-        m_window_hook,
-        m_layer_hook,
-        m_render_hook,
-        m_render_output_hook,
-        m_animate_hook,
-        m_swap_hook,
-        m_move_hook,
-        m_special_hook,
-        m_change_hook};
-    for (auto *hook : HOOKS) {
-        if (hook != nullptr) {
-            HyprlandAPI::removeFunctionHook(m_handle, hook);
-        }
-    }
-    m_change_hook = m_special_hook = m_move_hook = m_swap_hook = m_animate_hook = nullptr;
-    m_render_hook = m_drag_hook = m_gesture_begin_hook = m_gesture_end_hook =
-        m_gesture_cancel_hook = nullptr;
-    m_blur_hook = m_window_hook = m_layer_hook = m_render_output_hook = nullptr;
+    m_hook_bridge.release(m_handle);
     hyprimate::hyprland::remove_queued_pass(WORKSPACE_WALLPAPER_PASS);
     hyprimate::hyprland::remove_queued_pass(WORKSPACE_NATIVE_HUD_BLUR_PASS);
     hyprimate::hyprland::remove_queued_pass(WORKSPACE_PRESENTATION_PASS);
@@ -2735,7 +2684,8 @@ void CWorkspaceAnimation::Impl::finish(std::vector<Snapshot> &snapshots) {
             // Internal switches and placement swaps bypass startAnimation entirely.
             // A previously hidden incoming workspace can still have zero alpha or
             // a native slide offset. Establish its native endpoint before capture.
-            if (auto animate = ::original<AnimateFn>(m_animate_hook)) {
+            if (auto animate =
+                    m_hook_bridge.original<AnimateFn>(WorkspaceHookBridge::Hook::Animate)) {
                 const auto NORMALIZE = [&](const PHLWORKSPACE &workspace) {
                     if (!workspace ||
                         (workspace->m_alpha->value() == 1.F && workspace->m_alpha->goal() == 1.F &&
