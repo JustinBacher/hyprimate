@@ -192,10 +192,9 @@ namespace hyprimate::shader {
             m_initialized = true;
         }
         const auto &tick = *m_tick;
-        std::array<ContinuationInput, animation::ContinuationBroker::MAX_PRODUCERS> inputs{};
-        std::array<HyprimateContinuationNoticeV1, 3 * animation::ContinuationBroker::MAX_PRODUCERS>
-            notices{};
-        if (tick.packets > inputs.size() || tick.notices > notices.size()) return false;
+        if (tick.packets > animation::ContinuationBroker::MAX_PRODUCERS ||
+            tick.notices > 3 * animation::ContinuationBroker::MAX_PRODUCERS)
+            return false;
         std::uint32_t scope_tag = 0;
         switch (m_scope.scope.kind) {
             case animation::ScopeKind::Regular:
@@ -213,7 +212,25 @@ namespace hyprimate::shader {
                 return false;
         }
         const auto &decl = program.package().continuations[m_scope.key.declaration];
-        std::array<std::size_t, animation::ContinuationBroker::MAX_PRODUCERS> packet_sizes{};
+        struct ScratchGuard {
+            ContinuationConsumer &self;
+            ~ScratchGuard() {
+                self.m_inputs.clear();
+                self.m_packet_sizes.clear();
+                self.m_notices.clear();
+            }
+        };
+        [[maybe_unused]] ScratchGuard scratch_guard{*this};
+        try {
+            m_inputs.clear();
+            m_inputs.reserve(tick.packets);
+            m_packet_sizes.clear();
+            m_packet_sizes.reserve(tick.packets);
+            m_notices.clear();
+            m_notices.reserve(tick.notices);
+        } catch (...) {
+            return false;
+        }
         for (std::size_t i = 0; i < tick.packets; ++i) {
             const auto packet = m_host.packet(tick, i);
             if (m_revoke || !packet ||
@@ -223,8 +240,8 @@ namespace hyprimate::shader {
             if (m_revoke || !token || !*token ||
                 packet->bytes != std::size_t{packet->records} * decl.limits.stride)
                 return false;
-            packet_sizes[i] = packet->bytes;
-            inputs[i] = {*token, packet->progress, scope_tag, {}};
+            m_packet_sizes.push_back(packet->bytes);
+            m_inputs.push_back({*token, packet->progress, scope_tag, {}});
         }
         for (std::size_t i = 0; i < tick.notices; ++i) {
             const auto notice = m_host.notice(tick, i);
@@ -234,13 +251,13 @@ namespace hyprimate::shader {
                 return false;
             const auto token = m_host.resolve_producer_token(m_scope, notice->producer);
             if (m_revoke || !token || !*token) return false;
-            notices[i] = {*token,
+            m_notices.push_back({*token,
                 notice->revision.value,
                 notice->event_seed,
                 scope_tag,
                 static_cast<std::uint32_t>(notice->kind),
                 notice->progress,
-                0};
+                0});
         }
         // The broker tolerates isolated stalls (and counts repeated ones); the guest only accepts
         // steps up to this bound. A stalled tick advances the simulation by the bound, never
@@ -306,9 +323,9 @@ namespace hyprimate::shader {
                 return b.ok && !b.self.m_revoke;
             }
         } borrow{*this,
-            {inputs.data(), tick.packets},
-            {packet_sizes.data(), tick.packets},
-            {notices.data(), tick.notices},
+            {m_inputs.data(), m_inputs.size()},
+            {m_packet_sizes.data(), m_packet_sizes.size()},
+            {m_notices.data(), m_notices.size()},
             screen,
             output,
             scratch,

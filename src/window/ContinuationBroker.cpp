@@ -130,8 +130,8 @@ namespace hyprimate::animation {
                     return !sample.references;
                 });
             }
-            std::size_t storage_capacity() const noexcept {
-                std::size_t total = storage.capacity();
+            std::size_t allocated_bytes() const noexcept {
+                std::size_t total = sizeof(Producer) + storage.capacity();
                 for (const auto &sample : samples) total += sample.storage.capacity();
                 return total;
             }
@@ -142,18 +142,37 @@ namespace hyprimate::animation {
             std::uint64_t exclusion_epoch = 0;
             Clock::time_point expires{};
         };
+        struct NoticeRef {
+            std::uint64_t revision, event_seed;
+            float progress;
+            std::uint16_t producer;
+            ProducerNoticeKind kind;
+        };
         struct Bank {
             std::array<PacketRef, N> producers{};
             std::size_t count = 0, records = 0, bytes = 0;
-            // Independent fixed reservations for progress, terminal and detachment.
-            std::array<ProducerNotice, 3 * N> notices{};
             std::size_t notice_count = 0;
             std::bitset<N> progress_notices{}, terminal_notices{}, detached_notices{};
         };
         struct Aggregate {
             ScopedContinuation id{};
             ContinuationLimits limits{};
-            std::array<Bank, 3> banks{};
+            static constexpr std::size_t BANK_COUNT = 3, NOTICES_PER_MEMBER = 3;
+            std::array<Bank, BANK_COUNT> banks{};
+            std::unique_ptr<NoticeRef[]> notices;
+            // Entries per physical bank. In a debugger, allocated aggregate bytes are
+            // sizeof(*a) + a->banks.size() * a->notice_capacity * sizeof(Impl::NoticeRef).
+            std::size_t notice_capacity = 0;
+            static constexpr std::size_t notice_storage_bytes(std::size_t capacity) {
+                return BANK_COUNT * capacity * sizeof(NoticeRef);
+            }
+            NoticeRef *notice_slots(std::size_t bank) const {
+                return notices.get() + bank * notice_capacity;
+            }
+            bool needs_notice_growth(std::size_t producer) const {
+                return !members.test(producer) &&
+                       members.count() == notice_capacity / NOTICES_PER_MEMBER;
+            }
             std::uint8_t collecting_index = 0, sealed_index = 1, inflight_index = 2;
             Bank &collecting() {
                 return banks[collecting_index];
@@ -215,7 +234,10 @@ namespace hyprimate::animation {
         std::array<std::uint16_t, N> active_producers{};
         std::size_t active_producer_count = 0;
         std::array<std::unique_ptr<Aggregate>, A> aggregates{};
-        std::array<Output, A> outputs{};
+        // Repair receipts name stable table indices. Allocate the table only
+        // once there is an output to admit; idle brokers need none of it.
+        using OutputTable = std::array<Output, A>;
+        std::unique_ptr<OutputTable> output_table;
         std::size_t reserved = 0;
         std::uint64_t last_producer_incarnation = 0;
         bool stopped = false;
@@ -259,7 +281,7 @@ namespace hyprimate::animation {
         void free_producer(std::uint16_t slot) {
             auto &held = producer_slots[slot];
             if (!held) return;
-            reserved -= held->storage_capacity();
+            reserved -= held->allocated_bytes();
             deactivate_producer(slot);
             held.reset();
         }
@@ -321,13 +343,36 @@ namespace hyprimate::animation {
                 if (a && a->id == id) return a.get();
             return nullptr;
         }
+        std::span<Output> outputs() noexcept {
+            return output_table ? std::span<Output>{*output_table} : std::span<Output>{};
+        }
+        std::span<const Output> outputs() const noexcept {
+            return output_table ? std::span<const Output>{*output_table}
+                                : std::span<const Output>{};
+        }
+        bool reserve_outputs() {
+            if (output_table) return true;
+            if (sizeof(OutputTable) > ADAPTER_BYTES - reserved) return false;
+            try {
+                output_table = std::make_unique<OutputTable>();
+            } catch (...) {
+                return false;
+            }
+            reserved += sizeof(OutputTable);
+            return true;
+        }
+        void release_outputs() {
+            if (!output_table) return;
+            output_table.reset();
+            reserved -= sizeof(OutputTable);
+        }
         Output *output(OutputEpoch id) {
-            for (auto &o : outputs)
+            for (auto &o : outputs())
                 if (o.used && o.witness.output == id) return &o;
             return nullptr;
         }
         const Output *output(OutputEpoch id) const {
-            for (auto &o : outputs)
+            for (auto &o : outputs())
                 if (o.used && o.witness.output == id) return &o;
             return nullptr;
         }
@@ -357,6 +402,7 @@ namespace hyprimate::animation {
                 if (sample.references) --sample.references;
                 if (held->references) --held->references;
             }
+            // Keep the charged capacity for reuse when this bank rotates back to collection.
             b.count = b.records = b.bytes = b.notice_count = 0;
             b.progress_notices.reset();
             b.terminal_notices.reset();
@@ -366,6 +412,9 @@ namespace hyprimate::animation {
             release(a.collecting());
             release(a.sealed());
             release(a.inflight());
+            reserved -= Aggregate::notice_storage_bytes(a.notice_capacity);
+            a.notices.reset();
+            a.notice_capacity = 0;
             a.sealed_ready = a.in_flight = a.staged = a.accepted = false;
             a.committed.reset();
             a.retired = true;
@@ -404,13 +453,63 @@ namespace hyprimate::animation {
                    b.records + p.records <= a.limits.tick_records &&
                    b.bytes + p.bytes <= a.limits.tick_bytes;
         }
+        // Reserve all three notice classes in every bank before a producer joins.
+        // Publishing notices and rotating banks then never need to allocate.
+        bool reserve_notice_membership(
+            std::span<Aggregate *const> destinations, std::size_t producer) {
+            if (std::none_of(destinations.begin(), destinations.end(), [producer](const auto *a) {
+                    return a->needs_notice_growth(producer);
+                }))
+                return true;
+            struct Growth {
+                std::unique_ptr<NoticeRef[]> notices;
+                std::size_t capacity = 0;
+            };
+            std::array<Growth, A> growth;
+            // Account for all replacement arrays while the old ones are still live.
+            std::size_t available = ADAPTER_BYTES - reserved;
+            for (std::size_t i = 0; i < destinations.size(); ++i) {
+                const auto &a = *destinations[i];
+                if (!a.needs_notice_growth(producer)) continue;
+                const auto capacity =
+                    a.notice_capacity ? std::min(2 * a.notice_capacity, MAX_CONTINUATION_NOTICES)
+                                      : Aggregate::NOTICES_PER_MEMBER;
+                const auto bytes = Aggregate::notice_storage_bytes(capacity);
+                if (bytes > available) return false;
+                available -= bytes;
+                growth[i].capacity = capacity;
+            }
+            try {
+                for (std::size_t i = 0; i < destinations.size(); ++i)
+                    if (growth[i].capacity)
+                        growth[i].notices = std::make_unique_for_overwrite<NoticeRef[]>(
+                            Aggregate::BANK_COUNT * growth[i].capacity);
+            } catch (...) {
+                return false;
+            }
+            for (std::size_t i = 0; i < destinations.size(); ++i) {
+                auto &next = growth[i];
+                if (!next.capacity) continue;
+                auto &a = *destinations[i];
+                for (std::size_t j = 0; j < a.banks.size(); ++j)
+                    if (a.banks[j].notice_count)
+                        std::copy_n(a.notice_slots(j),
+                            a.banks[j].notice_count,
+                            next.notices.get() + j * next.capacity);
+                a.notices = std::move(next.notices);
+                reserved = reserved - Aggregate::notice_storage_bytes(a.notice_capacity) +
+                           Aggregate::notice_storage_bytes(next.capacity);
+                a.notice_capacity = next.capacity;
+            }
+            return true;
+        }
         void enqueue(Aggregate &a,
-            Producer &p,
+            std::size_t i,
             Producer::Sample &sample,
             std::uint64_t epoch,
             Clock::time_point expires) {
             auto &b = a.collecting();
-            const auto i = producer_index(p);
+            auto &p = *producer_slots[i];
             const auto slot = static_cast<std::size_t>(&sample - p.samples.data());
             b.producers[b.count++] = {
                 static_cast<std::uint16_t>(i), static_cast<std::uint8_t>(slot), epoch, expires};
@@ -444,8 +543,9 @@ namespace hyprimate::animation {
                     : (!admission.stock_available || admission.fence_available ||
                           admission.full_repair)))
             return false;
+        if (!m->reserve_outputs()) return false;
         auto *o = m->output(w.output);
-        for (auto &old : m->outputs) {
+        for (auto &old : m->outputs()) {
             if (!old.used || old.witness.output.monitor != w.output.monitor || &old == o) continue;
             if (old.witness.output.incarnation >= w.output.incarnation ||
                 w.serial <= old.last_serial)
@@ -455,7 +555,7 @@ namespace hyprimate::animation {
             if (old.revoked && !old.admitted && !old.composed && !is_usable(old.debt)) old = {};
         }
         if (!o) {
-            for (auto &free : m->outputs)
+            for (auto &free : m->outputs())
                 if (!free.used) {
                     o = &free;
                     break;
@@ -493,8 +593,8 @@ namespace hyprimate::animation {
         if (admission.collect) o->revoked_exclusion_epoch = 0;
         o->repair_versions = {};
         if (admission.full_repair)
-            for (std::size_t i = 0; i < m->outputs.size(); ++i) {
-                const auto &old = m->outputs[i];
+            for (std::size_t i = 0; i < m->outputs().size(); ++i) {
+                const auto &old = m->outputs()[i];
                 if (old.used && old.witness.output.monitor == w.output.monitor &&
                     is_usable(old.debt))
                     o->repair_versions[i] = old.debt_version;
@@ -520,7 +620,9 @@ namespace hyprimate::animation {
             !key.prepared_generation || !key.handle_generation || declaration >= MAX_DECLARATIONS ||
             !valid_limits(limits) || lanes.empty() || lanes.size() > MAX_LANES ||
             limits.stride / 4 != lanes.size() || m->producer(key, declaration) ||
-            m->reserved + (MAX_SAMPLES_PER_PRODUCER + 1) * limits.packet_bytes > ADAPTER_BYTES ||
+            m->reserved + sizeof(Impl::Producer) +
+                    (MAX_SAMPLES_PER_PRODUCER + 1) * limits.packet_bytes >
+                ADAPTER_BYTES ||
             (kind != PublicationKind::AcceptedOwnerDraw &&
                 kind != PublicationKind::ApprovedPrepaintObservation))
             return false;
@@ -549,7 +651,7 @@ namespace hyprimate::animation {
                     return sample.storage.capacity() != p.storage.capacity();
                 }))
                 return false;
-            if (p.storage_capacity() > ADAPTER_BYTES - m->reserved) return false;
+            if (p.allocated_bytes() > ADAPTER_BYTES - m->reserved) return false;
             p.used = true;
             p.key = key;
             p.declaration = declaration;
@@ -557,7 +659,7 @@ namespace hyprimate::animation {
             p.limits = limits;
             p.lane_count = lanes.size();
             std::copy(lanes.begin(), lanes.end(), p.lanes.begin());
-            m->reserved += p.storage_capacity();
+            m->reserved += p.allocated_bytes();
             m->last_producer_incarnation = std::max(m->last_producer_incarnation, key.incarnation);
             m->producer_slots[slot] = std::move(allocated);
             m->activate_producer(static_cast<std::uint16_t>(slot));
@@ -800,6 +902,8 @@ namespace hyprimate::animation {
         if (!a || a->limits != p->limits || !p->has_free_sample() || !m->room(*a, *p) ||
             (p->owner_proof && r.witness.time >= p->owner_proof->time + std::chrono::seconds(2)))
             return false;
+        const auto index = m->producer_index(*p);
+        if (!m->reserve_notice_membership({&a, 1}, index)) return false;
         p->progress = r.progress;
         p->accepted_revision = r.staged.revision.value;
         p->accepted_seed = r.event_seed;
@@ -807,7 +911,7 @@ namespace hyprimate::animation {
         auto &sample = m->capture(*p);
         const auto source_time = p->owner_proof ? p->owner_proof->time : r.witness.time;
         m->enqueue(
-            *a, *p, sample, r.witness.exclusion_epoch, source_time + std::chrono::seconds(2));
+            *a, index, sample, r.witness.exclusion_epoch, source_time + std::chrono::seconds(2));
         p->finish_publication(PublicationResult::Accepted);
         p->owner_proof.reset();
         p->owner_proof_token = 0;
@@ -863,6 +967,9 @@ namespace hyprimate::animation {
                 return false;
             destinations[i] = a;
         }
+        const auto index = m->producer_index(*p);
+        if (!m->reserve_notice_membership({destinations.data(), r.routes.size()}, index))
+            return false;
         p->progress = r.progress;
         p->accepted_revision = r.staged.revision.value;
         p->accepted_seed = r.event_seed;
@@ -870,7 +977,7 @@ namespace hyprimate::animation {
         auto &sample = m->capture(*p);
         for (std::size_t i = 0; i < r.routes.size(); ++i)
             m->enqueue(
-                *destinations[i], *p, sample, r.routes[i].exclusion_epoch, r.routes[i].expires);
+                *destinations[i], index, sample, r.routes[i].exclusion_epoch, r.routes[i].expires);
         p->finish_publication(PublicationResult::Accepted);
         p->accepted = true;
         p->staged = false;
@@ -902,8 +1009,11 @@ namespace hyprimate::animation {
         for (auto &a : m->aggregates)
             if (a && !a->retired && a->members.test(index)) {
                 auto &bank = a->collecting();
-                n.scope = a->id.scope;
-                bank.notices[bank.notice_count++] = n;
+                a->notice_slots(a->collecting_index)[bank.notice_count++] = {n.revision.value,
+                    n.event_seed,
+                    n.progress,
+                    static_cast<std::uint16_t>(index),
+                    n.kind};
                 (DETACHED      ? bank.detached_notices
                     : TERMINAL ? bank.terminal_notices
                                : bank.progress_notices)
@@ -1084,7 +1194,16 @@ namespace hyprimate::animation {
         const ScreenTick &t, std::size_t i) const {
         auto *a = m->aggregate(t.continuation);
         if (!a || !m->tick_matches(*a, t) || i >= a->inflight().notice_count) return std::nullopt;
-        return a->inflight().notices[i];
+        const auto &ref = a->notice_slots(a->inflight_index)[i];
+        // Revocation invalidates every containing aggregate before recycling a slot.
+        const auto &p = *m->producer_slots[ref.producer];
+        return ProducerNotice{p.key,
+            p.declaration,
+            {ref.revision},
+            ref.kind,
+            ref.progress,
+            ref.event_seed,
+            a->id.scope};
     }
     bool ContinuationBroker::stage_screen(const ScreenTick &t, const ScreenMaterial &material) {
         auto *a = m->aggregate(t.continuation);
@@ -1243,7 +1362,7 @@ namespace hyprimate::animation {
             r.repair_witness.output.incarnation < r.old_output.incarnation ||
             (r.kind != NativeCleanupKind::Completed && r.kind != NativeCleanupKind::Transferred))
             return false;
-        const auto index = static_cast<std::size_t>(old - m->outputs.data());
+        const auto index = static_cast<std::size_t>(old - m->outputs().data());
         const bool completed = repair->last_repair && *repair->last_repair == r.repair_witness &&
                                repair->last_repair_versions[index] == r.erase.value;
         const bool transferred = r.kind == NativeCleanupKind::Transferred && repair->full_repair &&
@@ -1376,14 +1495,17 @@ namespace hyprimate::animation {
     bool ContinuationBroker::forget_monitor(std::uint64_t monitor) {
         if (m->stopped) return false;
         bool found = false;
-        for (const auto &o : m->outputs)
+        for (const auto &o : m->outputs())
             if (o.used && o.witness.output.monitor == monitor) {
                 found = true;
                 if (!o.revoked || o.admitted || o.composed || is_usable(o.debt)) return false;
             }
         if (!found) return false;
-        for (auto &o : m->outputs)
+        for (auto &o : m->outputs())
             if (o.used && o.witness.output.monitor == monitor) o = {};
+        const auto outputs = m->outputs();
+        if (std::none_of(outputs.begin(), outputs.end(), [](const auto &o) { return o.used; }))
+            m->release_outputs();
         return true;
     }
     void ContinuationBroker::retire_generation(std::uint64_t generation) {
@@ -1419,7 +1541,8 @@ namespace hyprimate::animation {
             held->finish_publication(PublicationResult::Revoked);
             m->free_producer(slot);
         }
-        for (auto &o : m->outputs) o.admitted = false;
+        // Keep erase-debt queries meaningful after mutators have stopped.
+        for (auto &o : m->outputs()) o.admitted = false;
         m->stopped = true;
     }
 }  // namespace hyprimate::animation

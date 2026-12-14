@@ -103,6 +103,9 @@ namespace hyprimate::animation {
         // data; Interrupted is not Completed. The broker stamps each delivered
         // scope, and blocks later packets for that partition until the notice
         // batch commits. Callers must handle backpressure without dropping it.
+        // Accepting a producer into a scope can fail before publication if its
+        // notice capacity cannot be reserved, and publishing an admitted
+        // producer's notices does not allocate.
         // Revocation never depends on publishing a notice.
         bool publish_notice(ProducerNotice);
         // Expires unbound packets and deferred routes at the explicit host time.

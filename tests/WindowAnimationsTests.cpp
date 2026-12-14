@@ -8870,6 +8870,73 @@ namespace {
         CHECK(f.complete(w));
     }
 
+    void continuation_notice_growth_preserves_rotating_banks() {
+        ContinuationFixture f;
+        const ProducerKey second{2, 10, 1, 1}, third{3, 10, 2, 1};
+        auto w = f.submission(1, 1);
+        CHECK(f.broker.acquire_submission(w, f.PAINT));
+        CHECK(f.broker.reserve_scope(f.aggregate, f.limits));
+        for (const auto key : {f.producer, second, third})
+            CHECK(f.broker.reserve_producer(
+                key, 0, PublicationKind::AcceptedOwnerDraw, f.limits, f.lanes));
+        const auto accept = [&](ProducerKey key, std::uint64_t revision, std::uint64_t seed) {
+            const auto staged = f.stage(key, w, revision);
+            return staged &&
+                   f.broker.accept_owner(
+                       {*staged, w, f.scope, OwnerDrawProof::FinalMappedBody, .5F, seed, true});
+        };
+        CHECK(accept(f.producer, 1, 41));
+        CHECK(f.broker.publish_notice(
+            {f.producer, 0, {1}, ProducerNoticeKind::OwnerDetached, .25F, 41}));
+        CHECK(f.broker.seal_collection(w));
+        CHECK(f.complete(w));
+
+        w = f.submission(1, 2);
+        CHECK(f.broker.acquire_submission(w, f.PAINT));
+        const auto first = f.broker.begin_output_tick(f.aggregate, w, f.port.now, true);
+        CHECK(first && first->packets == 1 && first->notices == 1);
+        if (!first) return;
+        CHECK(accept(f.producer, 2, 42));  // Detachment must not block later accepted data.
+        CHECK(accept(second, 1, 51));
+        CHECK(
+            f.broker.publish_notice({second, 0, {1}, ProducerNoticeKind::OwnerDetached, .5F, 51}));
+        CHECK(f.broker.seal_collection(w));
+        CHECK(accept(third, 1, 61));  // Grow while both sealed and in-flight banks have notices.
+        CHECK(f.broker.publish_notice({third, 0, {1}, ProducerNoticeKind::Interrupted, .75F, 61}));
+        const auto detached = f.broker.notice(*first, 0);
+        CHECK(detached && detached->producer == f.producer && detached->revision.value == 1 &&
+              detached->kind == ProducerNoticeKind::OwnerDetached && detached->event_seed == 41 &&
+              detached->progress == .25F);
+        CHECK(f.paint(*first, w));
+        CHECK(f.complete(w));
+        CHECK(!f.broker.notice(*first, 0));
+
+        w = f.submission(1, 3);
+        CHECK(f.broker.acquire_submission(w, f.PAINT));
+        const auto sealed = f.broker.begin_output_tick(f.aggregate, w, f.port.now, true);
+        CHECK(sealed && sealed->packets == 2 && sealed->notices == 1);
+        if (!sealed) return;
+        const auto still_sealed = f.broker.notice(*sealed, 0);
+        CHECK(still_sealed && still_sealed->producer == second &&
+              still_sealed->kind == ProducerNoticeKind::OwnerDetached &&
+              still_sealed->event_seed == 51);
+        CHECK(f.paint(*sealed, w));
+        CHECK(f.broker.seal_collection(w));
+        CHECK(f.complete(w));
+
+        w = f.submission(1, 4);
+        CHECK(f.broker.acquire_submission(w, f.PAINT));
+        const auto collecting = f.broker.begin_output_tick(f.aggregate, w, f.port.now, true);
+        CHECK(collecting && collecting->packets == 1 && collecting->notices == 1);
+        if (!collecting) return;
+        const auto interrupted = f.broker.notice(*collecting, 0);
+        CHECK(interrupted && interrupted->producer == third &&
+              interrupted->kind == ProducerNoticeKind::Interrupted &&
+              interrupted->event_seed == 61);
+        CHECK(f.paint(*collecting, w));
+        CHECK(f.complete(w));
+    }
+
     void continuation_output_slots_recycle_only_after_settled_removal() {
         ContinuationFixture f;
         for (std::uint64_t monitor = 1; monitor <= ContinuationBroker::MAX_AGGREGATES + 1;
@@ -10068,6 +10135,7 @@ int main() try {
     continuation_interruption_notices_are_scoped_and_ordered();
     continuation_interrupt_discards_unaccepted_newer_stage();
     continuation_terminal_capacity_survives_full_data_and_progress();
+    continuation_notice_growth_preserves_rotating_banks();
     continuation_stage_rejects_bad_data_and_discarded_revisions();
     continuation_failed_candidate_retires_mutated_state();
     continuation_unpainted_candidate_does_not_create_erase_debt();

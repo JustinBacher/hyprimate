@@ -2,6 +2,7 @@
 
 #include <array>
 #include <optional>
+#include <vector>
 
 #include "GlesInstances.hpp"
 #include "GlesRuntime.hpp"
@@ -127,6 +128,11 @@ namespace hyprimate::shader {
         const animation::ScopedContinuation m_scope;
         ContinuationInstance m_instance;
         std::array<Layers, 2> m_layers;
+        // Grow-only reusable update scratch; spans into it are lent only
+        // during the synchronous packet-byte callback and cleared before return.
+        std::vector<ContinuationInput> m_inputs;
+        std::vector<std::size_t> m_packet_sizes;
+        std::vector<HyprimateContinuationNoticeV1> m_notices;
         std::optional<animation::ScreenTick> m_tick;
         animation::SubmissionWitness m_witness{}, m_replay_witness{};
         std::size_t m_committed = 0;
