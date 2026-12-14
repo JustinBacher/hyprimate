@@ -36,6 +36,7 @@ import numpy as np
 from PIL import Image, ImageChops, ImageDraw
 
 from burn_evidence import ROOT, until
+from hyprland_session import find_owned_instance
 
 HERE = Path(__file__).resolve().parent
 CLOCK = time.monotonic_ns
@@ -235,25 +236,9 @@ hl.animation({leaf="fade",enabled=false})
         self.hypr = self.start_hyprland(config)
 
         def identify():
-            text = sp.run(
-                ["hyprctl", "instances", "-j"],
-                env=self.env,
-                text=True,
-                capture_output=True,
-                timeout=5,
-            ).stdout.strip()
-            for entry in json.loads(text) if text.startswith("[") else []:
-                sig, sock = entry["instance"], entry["wl_socket"]
-                if (
-                    self.owns_instance(entry["pid"])
-                    and Path(sig).name == sig
-                    and Path(sock).name == sock
-                    and sock != "construction-parent"
-                    and (self.runtime / sock).is_socket()
-                    and (self.runtime / "hypr" / sig / ".socket.sock").is_socket()
-                ):
-                    return entry
-            return None
+            return find_owned_instance(
+                self.runtime, self.env, self.owns_instance, parent_socket="construction-parent"
+            )
 
         instance = until(identify, self.hypr)
         self.signature = instance["instance"]

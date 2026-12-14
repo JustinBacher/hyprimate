@@ -1,15 +1,13 @@
 #!/usr/bin/env python3
 """Start a private, headless NVIDIA Hyprland display without a DRM primary node."""
 import argparse
-import json
-import os
 from pathlib import Path
 import shlex
-import subprocess
 import tempfile
 import time
 
 import smoke_gpu_session as gpu
+from hyprland_session import find_owned_instance
 
 
 def main():
@@ -40,16 +38,8 @@ def main():
             deadline = time.monotonic() + 15
             instance = None
             while time.monotonic() < deadline and session.hypr.poll() is None:
-                query = subprocess.run(['/usr/bin/hyprctl', 'instances', '-j'], env=session.env,
-                                       capture_output=True, text=True, timeout=5)
-                if query.returncode == 0 and query.stdout.lstrip().startswith('['):
-                    for item in json.loads(query.stdout):
-                        sig, sock = item['instance'], item['wl_socket']
-                        if (session.owns_instance(item['pid']) and Path(sig).name == sig
-                                and Path(sock).name == sock and (runtime / sock).is_socket()
-                                and (runtime / 'hypr' / sig / '.socket.sock').is_socket()):
-                            instance = item
-                            break
+                instance = find_owned_instance(runtime, session.env, session.owns_instance,
+                                               hyprctl='/usr/bin/hyprctl', require_success=True)
                 if instance:
                     break
                 time.sleep(0.05)
