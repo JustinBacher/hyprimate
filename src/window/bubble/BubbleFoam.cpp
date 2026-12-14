@@ -78,14 +78,17 @@ namespace hyprimate {
         return result;
     }
 
-    void BubbleFoam::reset(std::uint64_t seed, const BubbleFoamParams &params, std::size_t budget) {
-        *this = BubbleFoam{};
+    template <std::size_t Slots>
+    void BubbleFoamImpl<Slots>::reset(
+        std::uint64_t seed, const BubbleFoamParams &params, std::size_t budget) {
+        *this = BubbleFoamImpl{};
         this->params = params;
         this->budget = std::min(budget, films.size());
         random = seed ^ 0xA0761D6478BD642FULL;
     }
 
-    int BubbleFoam::spawn(Vec2 position,
+    template <std::size_t Slots>
+    int BubbleFoamImpl<Slots>::spawn(Vec2 position,
         Vec2 velocity,
         double radius,
         double thickness,
@@ -118,7 +121,8 @@ namespace hyprimate {
         return -1;
     }
 
-    void BubbleFoam::inflate(int slot, double volume) {
+    template <std::size_t Slots>
+    void BubbleFoamImpl<Slots>::inflate(int slot, double volume) {
         if (slot < 0 || static_cast<std::size_t>(slot) >= budget || !(volume > 0)) {
             return;
         }
@@ -130,14 +134,16 @@ namespace hyprimate {
         film.target = std::max(film.target, film.radius);
     }
 
-    void BubbleFoam::set_fed(int slot, bool fed) {
+    template <std::size_t Slots>
+    void BubbleFoamImpl<Slots>::set_fed(int slot, bool fed) {
         if (slot < 0 || static_cast<std::size_t>(slot) >= budget) {
             return;
         }
         films[static_cast<std::size_t>(slot)].fed = fed;
     }
 
-    void BubbleFoam::expire(double within) {
+    template <std::size_t Slots>
+    void BubbleFoamImpl<Slots>::expire(double within) {
         for (auto &film : films) {
             if (!film.live || film.fed || film.burst > 0) {
                 continue;
@@ -147,17 +153,19 @@ namespace hyprimate {
         }
     }
 
-    BubbleFoam::Film BubbleFoam::take(int slot) {
+    template <std::size_t Slots>
+    BubbleFoamImpl<Slots>::Film BubbleFoamImpl<Slots>::take(int slot) {
         if (slot < 0 || static_cast<std::size_t>(slot) >= budget) {
             return {};
         }
         const auto index = static_cast<std::size_t>(slot);
-        const Film TAKEN = films[index];
+        const FoamFilm TAKEN = films[index];
         retire(index);
         return TAKEN;
     }
 
-    void BubbleFoam::retire(std::size_t slot) noexcept {
+    template <std::size_t Slots>
+    void BubbleFoamImpl<Slots>::retire(std::size_t slot) noexcept {
         films[slot] = {};
         // No surviving donor may address this slot after it is reused.
         for (std::size_t index = 0; index < budget; ++index) {
@@ -167,14 +175,16 @@ namespace hyprimate {
         }
     }
 
-    void BubbleFoam::scale(Vec2 axis) {
+    template <std::size_t Slots>
+    void BubbleFoamImpl<Slots>::scale(Vec2 axis) {
         for (auto &film : films) {
             film.position = {.x = film.position.x * axis.x, .y = film.position.y * axis.y};
             film.velocity = {.x = film.velocity.x * axis.x, .y = film.velocity.y * axis.y};
         }
     }
 
-    int BubbleFoam::nearest(Vec2 point, double reach) const {
+    template <std::size_t Slots>
+    int BubbleFoamImpl<Slots>::nearest(Vec2 point, double reach) const {
         int best = -1;
         double best_gap = reach;
         for (std::size_t i = 0; i < budget; ++i) {
@@ -191,12 +201,14 @@ namespace hyprimate {
         return best;
     }
 
-    std::size_t BubbleFoam::live_count() const {
-        return static_cast<std::size_t>(
-            std::count_if(films.begin(), films.end(), [](const Film &film) { return film.live; }));
+    template <std::size_t Slots>
+    std::size_t BubbleFoamImpl<Slots>::live_count() const {
+        return static_cast<std::size_t>(std::count_if(
+            films.begin(), films.end(), [](const FoamFilm &film) { return film.live; }));
     }
 
-    void BubbleFoam::interact(double elapsed) {
+    template <std::size_t Slots>
+    void BubbleFoamImpl<Slots>::interact(double elapsed) {
         const double INTERACTION = params.interaction;
         for (std::size_t i = 0; i < budget; ++i) {
             auto &first = films[i];
@@ -278,16 +290,18 @@ namespace hyprimate {
                                       (first.fed || second.fed ? 4 : 1);
                 if (unit_draw(random) < HAZARD) {
                     // Air flows into a fed film; otherwise the smaller film empties.
-                    Film &donor = first.fed    ? second
-                                  : second.fed ? first
-                                               : (first.radius < second.radius ? first : second);
+                    FoamFilm &donor = first.fed ? second
+                                      : second.fed
+                                          ? first
+                                          : (first.radius < second.radius ? first : second);
                     donor.into = static_cast<int>(&donor == &first ? j : i);
                 }
             }
         }
     }
 
-    void BubbleFoam::meet(double elapsed, BubbleFoamBody &body) {
+    template <std::size_t Slots>
+    void BubbleFoamImpl<Slots>::meet(double elapsed, BubbleFoamBody &body) {
         const double INTERACTION = params.interaction;
         const double BODY_MASS = std::max(body.mass, 1e-6);
         for (std::size_t i = 0; i < budget; ++i) {
@@ -350,7 +364,8 @@ namespace hyprimate {
         }
     }
 
-    void BubbleFoam::coalesce(double elapsed, BubbleFoamBody *body) {
+    template <std::size_t Slots>
+    void BubbleFoamImpl<Slots>::coalesce(double elapsed, BubbleFoamBody *body) {
         const double FLOW_RATE = 1 - std::exp(-K_NECK_RATE * elapsed);
         for (std::size_t i = 0; i < budget; ++i) {
             auto &film = films[i];
@@ -428,7 +443,9 @@ namespace hyprimate {
         }
     }
 
-    void BubbleFoam::step(double elapsed, const BubbleFoamFlow &flow, BubbleFoamBody *body) {
+    template <std::size_t Slots>
+    void BubbleFoamImpl<Slots>::step(
+        double elapsed, const BubbleFoamFlow &flow, BubbleFoamBody *body) {
         if (!(elapsed > 0)) {
             return;
         }
@@ -494,7 +511,8 @@ namespace hyprimate {
         }
     }
 
-    std::size_t BubbleFoam::write(
+    template <std::size_t Slots>
+    std::size_t BubbleFoamImpl<Slots>::write(
         std::span<BubbleMicro> out, double unit, Vec2 axis, double flow_phase) const {
         std::size_t count = 0;
         for (std::size_t i = 0; i < budget && i < out.size(); ++i) {
@@ -522,4 +540,6 @@ namespace hyprimate {
         }
         return count;
     }
+    template class BubbleFoamImpl<BUBBLE_FOAM_CAPACITY>;
+    template class BubbleFoamImpl<BUBBLE_WAKE_FOAM_CAPACITY>;
 }  // namespace hyprimate

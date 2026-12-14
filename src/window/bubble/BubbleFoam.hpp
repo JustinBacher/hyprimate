@@ -29,6 +29,7 @@ namespace hyprimate {
     };
 
     inline constexpr std::size_t BUBBLE_FOAM_CAPACITY = 160;
+    inline constexpr std::size_t BUBBLE_WAKE_FOAM_CAPACITY = 24;
 
     // Distance from the centre of a rounded box (half extents `half`, corner radius `corner`) to
     // its outline along unit direction n.
@@ -70,31 +71,37 @@ namespace hyprimate {
         [[nodiscard]] Vec2 velocity(Vec2 point) const;
     };
 
+    // One film value, shared by every foam capacity: the default foam and a wake foam hold the
+    // same type in different numbers of slots, so callers never convert between them.
+    struct FoamFilm {
+        Vec2 position{}, velocity{};
+        double radius = 0;  // volume goes as radius cubed; coalescence conserves it
+        double target = 0;  // radius it surfaces to
+        double surfacing = 1;  // 0..1: a cap rising out of the liquid .. a free bubble
+        double surface_rate = 0;  // per unit time
+        double thickness = 0;  // nm at birth
+        double seed = 0, phase = 0, flow = 0;
+        double age = 0, life = 1;  // drained to rupture once age reaches life
+        double burst = 0;  // 0 intact; rises to 1 as its film retracts
+        double drainage = 1;  // time the film shared with a touching neighbour takes to drain
+                              // before it ruptures and they coalesce
+        double adhesion = 1;
+        Vec2 squash{}, squash_rate{};
+        int into = -1;  // while coalescing: slot receiving its air, or INTO_BODY
+        bool drained = false;  // air passed through a neck: surfacing must not recreate it
+        bool fed = false;  // air enters it: it neither drains nor ruptures
+        bool live = false;
+    };
+
     // A raft of small soap bubbles on a liquid. Lengths and times are the owner's units: the
     // tuning assumes a length unit of the window's short side and a time unit of one transition,
     // so movement can reuse it with a reference time. Slots are never compacted: a disappearing
     // film cannot change another film's identity.
-    class BubbleFoam {
+    template <std::size_t Slots>
+    class BubbleFoamImpl {
       public:
-        struct Film {
-            Vec2 position{}, velocity{};
-            double radius = 0;  // volume goes as radius cubed; coalescence conserves it
-            double target = 0;  // radius it surfaces to
-            double surfacing = 1;  // 0..1: a cap rising out of the liquid .. a free bubble
-            double surface_rate = 0;  // per unit time
-            double thickness = 0;  // nm at birth
-            double seed = 0, phase = 0, flow = 0;
-            double age = 0, life = 1;  // drained to rupture once age reaches life
-            double burst = 0;  // 0 intact; rises to 1 as its film retracts
-            double drainage = 1;  // time the film shared with a touching neighbour takes to drain
-                                  // before it ruptures and they coalesce
-            double adhesion = 1;
-            Vec2 squash{}, squash_rate{};
-            int into = -1;  // while coalescing: slot receiving its air, or INTO_BODY
-            bool drained = false;  // air passed through a neck: surfacing must not recreate it
-            bool fed = false;  // air enters it: it neither drains nor ruptures
-            bool live = false;
-        };
+        using Film = FoamFilm;
+        static constexpr std::size_t kCapacity = Slots;
         static constexpr int INTO_BODY = -2;
 
         void reset(std::uint64_t seed, const BubbleFoamParams &params, std::size_t budget);
@@ -155,9 +162,12 @@ namespace hyprimate {
         void interact(double elapsed);
         void meet(double elapsed, BubbleFoamBody &body);
         void coalesce(double elapsed, BubbleFoamBody *body);
-        std::array<Film, BUBBLE_FOAM_CAPACITY> films{};
+        std::array<Film, Slots> films{};
         BubbleFoamParams params{};
         std::size_t budget = 0;
         std::uint64_t random = 0;
     };
+
+    using BubbleFoam = BubbleFoamImpl<BUBBLE_FOAM_CAPACITY>;
+    using WakeBubbleFoam = BubbleFoamImpl<BUBBLE_WAKE_FOAM_CAPACITY>;
 }  // namespace hyprimate

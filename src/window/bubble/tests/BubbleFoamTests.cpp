@@ -1,4 +1,6 @@
+#include <array>
 #include <cmath>
+#include <concepts>
 #include <cstddef>
 #include <numbers>
 #include <stdexcept>
@@ -225,6 +227,78 @@ namespace {
         CHECK(std::abs(std::pow(foam.film(DONOR).radius, 3) -
                        std::pow(RADIUS, 3) * (1 - FRACTION)) < std::pow(RADIUS, 3) * 1e-12);
     }
+
+    void foam_small_capacity_preserves_film_type_and_slots() {
+        static_assert(std::same_as<BubbleFoam::Film, FoamFilm>);
+        static_assert(std::same_as<WakeBubbleFoam::Film, FoamFilm>);
+        static_assert(std::same_as<BubbleFoam::Film, WakeBubbleFoam::Film>);
+        static_assert(sizeof(WakeBubbleFoam) < sizeof(BubbleFoam));
+        static_assert(WakeBubbleFoam::kCapacity == BUBBLE_WAKE_FOAM_CAPACITY);
+        static_assert(BubbleFoam::kCapacity == BUBBLE_FOAM_CAPACITY);
+
+        WakeBubbleFoam foam;
+        foam.reset(29, {}, 1000);
+        // The caller budget saturates at the instance's own slots, never at 160.
+        CHECK(foam.capacity() == BUBBLE_WAKE_FOAM_CAPACITY);
+        std::array<int, BUBBLE_WAKE_FOAM_CAPACITY> slots{};
+        for (std::size_t i = 0; i < BUBBLE_WAKE_FOAM_CAPACITY; ++i) {
+            slots[i] = foam.spawn({.x = static_cast<double>(i), .y = 0}, {}, .05, 600, 1, 10);
+            CHECK(slots[i] == static_cast<int>(i));
+        }
+        CHECK(foam.spawn({}, {}, .05, 600, 1, 10) == -1);
+        CHECK(foam.live_count() == BUBBLE_WAKE_FOAM_CAPACITY);
+
+        const FoamFilm *first = &foam.film(slots[0]);
+        const FoamFilm *third = &foam.film(slots[2]);
+        const double first_radius = foam.film(slots[0]).radius;
+        FoamFilm taken = foam.take(slots[1]);
+        CHECK(taken.live);
+        CHECK(!foam.film(slots[1]).live);
+        CHECK(foam.spawn({.x = 100, .y = 0}, {}, .05, 600, 1, 10) == slots[1]);
+        // Reusing a retired slot must not move or alter a surviving film.
+        CHECK(&foam.film(slots[0]) == first && &foam.film(slots[2]) == third);
+        CHECK(foam.film(slots[0]).live && foam.film(slots[0]).radius == first_radius);
+        CHECK(foam.film(slots[2]).live);
+
+        const WakeBubbleFoam &view = foam;
+        for (const int slot : {-1,
+                 static_cast<int>(BUBBLE_WAKE_FOAM_CAPACITY),
+                 static_cast<int>(BUBBLE_FOAM_CAPACITY)}) {
+            bool mutable_threw = false;
+            bool const_threw = false;
+            try {
+                (void)foam.film(slot);
+            } catch (const std::out_of_range &) {
+                mutable_threw = true;
+            }
+            try {
+                (void)view.film(slot);
+            } catch (const std::out_of_range &) {
+                const_threw = true;
+            }
+            CHECK(mutable_threw && const_threw);
+        }
+        // An out-of-instance recipient is cleared by step instead of indexing past 24 slots.
+        for (const int recipient :
+            {static_cast<int>(BUBBLE_WAKE_FOAM_CAPACITY), static_cast<int>(BUBBLE_FOAM_CAPACITY)}) {
+            foam.film(slots[0]).into = recipient;
+            foam.step(.001, {}, nullptr);
+            CHECK(view.film(slots[0]).live && view.film(slots[0]).into == -1);
+        }
+
+        foam.reset(31, {}, 2);
+        CHECK(foam.capacity() == 2);
+        CHECK(foam.spawn({}, {}, .05, 600, 1, 10) == 0);
+        CHECK(foam.spawn({.x = 1, .y = 0}, {}, .05, 600, 1, 10) == 1);
+        CHECK(foam.spawn({.x = 2, .y = 0}, {}, .05, 600, 1, 10) == -1);
+        bool stale_threw = false;
+        try {
+            (void)view.film(2);
+        } catch (const std::out_of_range &) {
+            stale_threw = true;
+        }
+        CHECK(stale_threw);
+    }
 }  // namespace
 
 int main() {
@@ -237,5 +311,6 @@ int main() {
     foam_surfacing_does_not_replenish_drained_air();
     foam_cancelled_neck_does_not_regenerate_drained_air();
     foam_body_transfer_credits_projected_area();
+    foam_small_capacity_preserves_film_type_and_slots();
     return g_failures == 0 ? 0 : 1;
 }
