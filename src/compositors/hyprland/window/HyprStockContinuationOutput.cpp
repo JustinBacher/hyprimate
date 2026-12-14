@@ -408,15 +408,15 @@ void CHyprStockContinuationOutput::fail(Output &o, const char *reason) noexcept 
     for (std::size_t i = 0; i < m->scopes.size(); ++i) {
         if (!m->scopes[i] || m->scopes[i]->key.output != w.output) continue;
 #ifdef HYPRIMATE_DIAGNOSTICS
-        m->report_sealed_retired(*m->scopes[i], "output");
+        m->observations.report_sealed_retired(*m->scopes[i], "output");
 #endif
         m->clear_scope(i);
     }
     for (auto &tick : m->ticks)
         if (tick && tick->continuation.key.output == w.output) tick.reset();
-    for (auto &sample : m->worker_samples)
-        if (sample.token && sample.stamp.monitor == id) m->cancel_sample(sample);
-    for (auto &item : m->pending) {
+    for (auto &sample : m->observations.worker_samples)
+        if (sample.token && sample.stamp.monitor == id) m->observations.cancel_sample(sample);
+    for (auto &item : m->observations.pending) {
         if (!item.used || item.stamp.monitor != id) continue;
         m->broker.revoke_staged(item.staged);
         item = {};
@@ -531,7 +531,7 @@ void CHyprStockContinuationOutput::render_begin(
     }
     // Bindings can have observations staged later in the frame.
     const bool work =
-        std::ranges::any_of(m->pending, [](const auto &item) { return item.used; }) ||
+        std::ranges::any_of(m->observations.pending, [](const auto &item) { return item.used; }) ||
         std::ranges::any_of(m->owners, [](const auto &owner) { return owner.used; }) ||
         std::ranges::any_of(m->scopes, [](const auto &scope) { return scope.has_value(); });
     if (!work) return;
@@ -636,7 +636,7 @@ void CHyprStockContinuationOutput::process_observations(
     const auto same_box = [](const hyprimate::Box &a, const hyprimate::Box &b) {
         return a.x == b.x && a.y == b.y && a.w == b.w && a.h == b.h;
     };
-    for (auto &item : m->pending) {
+    for (auto &item : m->observations.pending) {
 #ifdef HYPRIMATE_DIAGNOSTICS
         if (item.used && item.retained && item.stamp.monitor == w.output.monitor &&
             item.staged.kind == PublicationKind::ApprovedPrepaintObservation &&
@@ -653,7 +653,7 @@ void CHyprStockContinuationOutput::process_observations(
             item.sample.model_frame != w.model_frame ||
             item.staged.kind != PublicationKind::ApprovedPrepaintObservation)
             continue;
-        if (m->refuse_sealed_observation(item)) continue;
+        if (m->observations.refuse_sealed(item)) continue;
         const auto *decl =
             m->declaration(item.staged.producer.prepared_generation, item.staged.declaration);
         bool valid = scoped_observation_capture_exclusion() && !copying_or_mirrored(monitor) &&
@@ -760,7 +760,7 @@ void CHyprStockContinuationOutput::process_observations(
                 item.geometry.event_seed,
                 true})) {
             if (auto *last = m->accepted(item);
-                last && m->remember_observation(item, partition, w)) {
+                last && m->observations.remember(item, partition, w)) {
                 m->remember_scope(item.staged.producer, item.staged.declaration, w.output, scope);
                 *last = {
                     item.staged.revision, item.geometry.event_seed, item.progress, true, false};
@@ -869,7 +869,7 @@ bool CHyprStockContinuationOutput::queue(const SubmissionWitness &w,
     if (!token || !out || !out->active || !m_planning || m_plan_output != out || !m_plan_context ||
         (stage != hyprimate::shader::ContinuationPlanStage::PostWallpaper &&
             stage != hyprimate::shader::ContinuationPlanStage::PostWindows) ||
-        m->rendering_layer || !live_route(*out, *m_plan_context))
+        m->layer_pool.rendering() || !live_route(*out, *m_plan_context))
         return false;
     try {
         Render::IHyprRenderer::addPassElement(*m_plan_context,
@@ -1024,7 +1024,7 @@ void CHyprStockContinuationOutput::remove_monitor(const PHLMONITOR &monitor) noe
     for (std::size_t i = 0; i < m->scopes.size(); ++i) {
         if (!m->scopes[i] || m->scopes[i]->key.output.monitor != id) continue;
 #ifdef HYPRIMATE_DIAGNOSTICS
-        m->report_sealed_retired(*m->scopes[i], "output");
+        m->observations.report_sealed_retired(*m->scopes[i], "output");
 #endif
         const auto output = m->scopes[i]->key.output;
         m->broker.revoke_output(output);
@@ -1037,9 +1037,9 @@ void CHyprStockContinuationOutput::remove_monitor(const PHLMONITOR &monitor) noe
         if (foot->capture_dirty && monitor->resources()) monitor->resources()->invalidateMirrorFB();
         *foot = {};
     }
-    for (auto &sample : m->worker_samples)
-        if (sample.token && sample.stamp.monitor == id) m->cancel_sample(sample);
-    for (auto &item : m->pending)
+    for (auto &sample : m->observations.worker_samples)
+        if (sample.token && sample.stamp.monitor == id) m->observations.cancel_sample(sample);
+    for (auto &item : m->observations.pending)
         if (item.used && item.stamp.monitor == id) {
             m->broker.revoke_staged(item.staged);
             item = {};
@@ -1051,8 +1051,7 @@ void CHyprStockContinuationOutput::remove_monitor(const PHLMONITOR &monitor) noe
 
 bool CHyprStockContinuationOutput::needs_frame(MonitorId monitor) const noexcept {
     if (!m->installed) return false;
-    for (const auto &proof : m->observation_proofs)
-        if (proof.used && proof.sealed && proof.scope.key.output.monitor == monitor) return true;
+    if (m->observations.sealed_on_monitor(monitor)) return true;
     if (const auto *foot = footprint(monitor); foot && foot->valid)
         return true;  // erase the last drawing once
     for (const auto &o : m_outputs)
@@ -1060,7 +1059,7 @@ bool CHyprStockContinuationOutput::needs_frame(MonitorId monitor) const noexcept
     for (const auto &scope : m->scopes)
         if (scope && scope->key.output.monitor == monitor && m->broker.retained_work(*scope))
             return true;
-    for (const auto &item : m->pending)
+    for (const auto &item : m->observations.pending)
         if (item.used && item.stamp.monitor == monitor) return true;
     return false;
 }
@@ -1273,92 +1272,18 @@ std::optional<hyprimate::shader::ContinuationLayer> CHyprStockContinuationOutput
     const hyprimate::shader::ContinuationGeometry &geometry) noexcept {
     auto *out = find(w);
     auto *ctx = out ? context_for(*out) : nullptr;
-    const auto generation = scope.key.prepared_generation;
-    const auto &d = geometry.destination;
-    const auto &c = geometry.clip;
     const auto deny = [](const char *why) -> std::optional<hyprimate::shader::ContinuationLayer> {
         STOCK_DENY(why);
         return std::nullopt;
     };
     if (!ctx) return deny("acquire_layer: no plan context");
     if (!out->active) return deny("acquire_layer: output inactive");
-    if (m->rendering_layer || m_buffer_updating)
-        return deny("acquire_layer: already rendering a layer");
-    if (!generation || !revision.value || !width || !height)
-        return deny("acquire_layer: empty identity");
-    if (w.transform != 0) return deny("acquire_layer: transformed output");
-    if (width > 8192 || height > 8192 || d.x != c.x || d.y != c.y || d.width != width ||
-        d.height != height)
-        return deny("acquire_layer: destination geometry");
-    if (c.x < 0 || c.y < 0 || !c.width || !c.height || c.width > width || c.height > height ||
-        std::uint64_t(c.x) + c.width > w.width || std::uint64_t(c.y) + c.height > w.height)
-        return deny("acquire_layer: clip geometry");
-    if (geometry.u0 != 0 || geometry.v0 != 0 || geometry.u1 != 1 || geometry.v1 != 1)
-        return deny("acquire_layer: uv");
-    if (eglGetCurrentContext() == EGL_NO_CONTEXT || eglGetCurrentDisplay() == EGL_NO_DISPLAY)
-        return deny("acquire_layer: no current EGL context");
-    if (m->next_lease == std::numeric_limits<std::uint64_t>::max())
-        return deny("acquire_layer: lease exhausted");
+    if (m_buffer_updating) return deny("acquire_layer: already rendering a layer");
     if (!live_route(*out, *ctx)) return deny("acquire_layer: not a live route");
-    const auto scene = ctx->m_data.mainFB;
-    if (!scene) return deny("acquire_layer: no scene framebuffer");
-    if (hyprimate::shader::hyprland::alpha_format(scene->m_drmFormat) != DRM_FORMAT_ABGR8888)
-        return deny("acquire_layer: scene format is not ABGR8888");
-    const auto encoding = scene->imageDescription();
-    if (!encoding) return deny("acquire_layer: scene has no image description");
-    const ScreenTick *match = nullptr;
-    for (const auto &tick : m->ticks) {
-        if (!tick || tick->continuation != scope || scope.key.output != w.output ||
-            tick->submission != w.serial || tick->revision != revision)
-            continue;
-        if (match) return std::nullopt;
-        match = &*tick;
-    }
-    if (!match || !m->declaration(generation, match->continuation.key.declaration))
-        return deny("acquire_layer: no matching tick");
-    auto *slot = m->available_layer_slot(w.output, width, height);
-    if (!slot) return deny("acquire_layer: no slot or byte budget available");
-    const bool allocated = !slot->image;
-    if (allocated) {
-        try {
-            hyprimate::gl::CRawGlBracket<1> guard({.framebuffer = 0});
-            auto image = hyprimate::gl::retain_native(
-                g_pHyprRenderer->createFB("hyprimate continuation private"));
-            if (!image ||
-                !hyprimate::gl::allocate_framebuffer(*image, width, height, DRM_FORMAT_ABGR8888))
-                return std::nullopt;
-            slot->image = std::move(image);
-        } catch (...) {
-            return std::nullopt;
-        }
-    }
-    auto *fb = dynamic_cast<Render::GL::CGLFramebuffer *>(slot->image.get());
-    const auto texture = slot->image->getTexture();
-    if (!fb || !slot->image->isAllocated() || slot->image->getMirrorTexture() || !fb->getFBID() ||
-        !texture || !texture->m_texID || texture->m_type != Render::TEXTURE_RGBA ||
-        texture->m_size != Vector2D(double(width), double(height)) ||
-        !hyprimate::gl::native_current(slot->image)) {
-        slot->image.reset();
-        slot->output = {};
-        slot->scope = {};
-        slot->rendered = false;
-        return std::nullopt;
-    }
-    slot->image->setImageDescription(encoding);
-    // Raw GLSL puts logical top at high GL y; Hyprland samples output textures with top at v=0.
-    texture->m_transform = HYPRUTILS_TRANSFORM_FLIPPED_180;
-    slot->scope = match->continuation;
-    slot->output = w.output;
-    slot->rendered = false;
-    slot->lease = {++m->next_lease,
-        generation,
-        w.context,
-        width,
-        height,
-        revision,
-        placement,
-        geometry,
-        hyprimate::shader::ContinuationLayerState::Candidate};
+    if (!m->current_tick(w, scope, revision)) return deny("acquire_layer: no matching tick");
+    const auto result = m->layer_pool.acquire(
+        w, scope, revision, placement, width, height, geometry, ctx->m_data.mainFB);
+    if (result.failure) return deny(result.failure);
 #ifdef HYPRIMATE_DIAGNOSTICS
     if (raster_pool_receipts && placement) {
         auto &receipts = *raster_pool_receipts;
@@ -1377,11 +1302,11 @@ std::optional<hyprimate::shader::ContinuationLayer> CHyprStockContinuationOutput
                 timestamp,
                 width,
                 height,
-                allocated};
+                result.allocated};
         }
     }
 #endif
-    return slot->lease;
+    return result.layer;
 }
 
 bool CHyprStockContinuationOutput::supports_buffer_update() const noexcept {
@@ -1396,7 +1321,7 @@ bool CHyprStockContinuationOutput::with_buffer_update(const SubmissionWitness &w
     const ScreenTick &requested,
     hyprimate::shader::ContinuationBufferUpdate update,
     void *data) noexcept {
-    if (!supports_buffer_update() || !update || m_buffer_updating || m->rendering_layer)
+    if (!supports_buffer_update() || !update || m_buffer_updating || m->layer_pool.rendering())
         return false;
     const auto context = eglGetCurrentContext();
     const auto display = eglGetCurrentDisplay();
@@ -1469,121 +1394,46 @@ bool CHyprStockContinuationOutput::with_layer_target_impl(const SubmissionWitnes
     bool initialized) noexcept {
     auto *out = find(w);
     auto *ctx = out ? context_for(*out) : nullptr;
-    if (!ctx || !out->active || !render || m->rendering_layer || m_buffer_updating ||
-        layer.state != hyprimate::shader::ContinuationLayerState::Candidate ||
-        eglGetCurrentContext() == EGL_NO_CONTEXT || eglGetCurrentDisplay() == EGL_NO_DISPLAY ||
-        !live_route(*out, *ctx)) {
+    const auto context = eglGetCurrentContext();
+    const auto display = eglGetCurrentDisplay();
+    if (!ctx || !out->active || !render || m_buffer_updating || context == EGL_NO_CONTEXT ||
+        display == EGL_NO_DISPLAY || !live_route(*out, *ctx)) {
         STOCK_DENY("with_layer_target: context or route");
         return false;
     }
-    for (auto &slot : m->layers) {
-        if (!slot.image || slot.borrowed || slot.rendered || slot.output != w.output ||
-            !Impl::same_layer(slot.lease, layer) || !hyprimate::gl::native_current(slot.image))
-            continue;
-        bool current = false;
-        for (const auto &tick : m->ticks)
-            current |= tick && tick->continuation == slot.scope && tick->submission == w.serial &&
-                       tick->revision == layer.revision;
-        if (!current) {
-            STOCK_DENY("with_layer_target: tick not current");
-            return false;
-        }
-        auto image = slot.image;
-        auto *fb = dynamic_cast<Render::GL::CGLFramebuffer *>(image.get());
-        auto texture = image->getTexture();
-        const auto scene = ctx->m_data.mainFB;
-        const auto output = ctx->m_data.outFB;
-        const auto scene_color = scene ? scene->getTexture() : nullptr;
-        const auto output_color = output ? output->getTexture() : nullptr;
-        if (!fb || !texture || !texture->m_texID || !fb->getFBID() || !scene_color || !output ||
-            image == scene || image == output || texture->m_texID == scene_color->m_texID ||
-            (output_color && texture->m_texID == output_color->m_texID) ||
-            !hyprimate::shader::hyprland::same_encoding(scene, image)) {
-            STOCK_DENY("with_layer_target: framebuffer aliasing or encoding");
-            return false;
-        }
-        bool ok = false;
-        slot.borrowed = true;
-        m->rendering_layer = true;
-        {
-            // Scratch callbacks may use the narrow guard only after initialization,
-            // and only when all non-render passes are CPU-only. Material callbacks
-            // retain their existing restriction against GPU kernels.
-            const auto *generation = m->generation(slot.scope.key.prepared_generation);
-            const auto *declaration =
-                m->declaration(slot.scope.key.prepared_generation, slot.scope.key.declaration);
-            bool narrow = (layer.placement || initialized) && generation && declaration;
-            if (narrow) {
-                const auto &passes = generation->program->program.package().passes;
-                narrow = declaration->begin <= declaration->end &&
-                         declaration->end <= passes.size() &&
-                         std::none_of(passes.begin() + declaration->begin,
-                             passes.begin() + declaration->end,
-                             [&](const auto &pass) {
-                                 return !pass.kernel.empty() ||
-                                        (!layer.placement &&
-                                            pass.phase != hyprimate::shader::Phase::Render &&
-                                            (pass.cpu.empty() || pass.compute));
-                             });
-            }
-            std::optional<hyprimate::gl::CRawGlBracket<1>> full;
-            std::optional<Render::GL::CFramebufferBindingGuard> bindings;
-            std::optional<hyprimate::gl::SFramebufferGuardRegistration> deletion;
-            if (narrow) {
-                bindings.emplace(g_pHyprRenderer->glBackend());
-                deletion.emplace(Render::GL::g_pHyprOpenGL.get(), [](void *backend, GLuint name) {
-                    static_cast<Render::GL::CHyprOpenGLImpl *>(backend)->onFramebufferDeleted(name);
-                });
-                Render::GL::g_pHyprOpenGL->bindFramebuffer(GL_FRAMEBUFFER, fb->getFBID());
-            } else {
-                full.emplace(hyprimate::gl::SShadowedState{
-                    .viewport_width = static_cast<GLsizei>(layer.width),
-                    .viewport_height = static_cast<GLsizei>(layer.height),
-                    .framebuffer = fb->getFBID()});
-                glBindFramebuffer(GL_READ_FRAMEBUFFER, fb->getFBID());
-            }
-            const auto valid_target = [&] {
-                return glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE &&
-                       hyprimate::gl::framebuffer_attachment_is(
-                           GL_COLOR_ATTACHMENT0, texture->m_texID, GL_TEXTURE) &&
-                       hyprimate::gl::framebuffer_has_single_draw_buffer(GL_COLOR_ATTACHMENT0);
-            };
-            if (valid_target()) {
-                ok = render(data, {fb->getFBID(), texture->m_texID, layer.width, layer.height});
-                if (narrow)
-                    Render::GL::g_pHyprOpenGL->bindFramebuffer(GL_FRAMEBUFFER, fb->getFBID());
-                else
-                    glBindFramebuffer(GL_FRAMEBUFFER, fb->getFBID());
-                ok = ok && valid_target();
-            }
-        }
-        m->rendering_layer = false;
-        slot.borrowed = false;
-        auto *after = find(w);
-        auto *after_ctx = after ? context_for(*after) : nullptr;
-        current = false;
-        for (const auto &tick : m->ticks)
-            current |= tick && tick->continuation == slot.scope && tick->submission == w.serial &&
-                       tick->revision == layer.revision;
-        const auto after_scene = after_ctx ? after_ctx->m_data.mainFB : nullptr;
-        const auto after_output = after_ctx ? after_ctx->m_data.outFB : nullptr;
-        const auto after_scene_color = after_scene ? after_scene->getTexture() : nullptr;
-        const auto after_output_color = after_output ? after_output->getTexture() : nullptr;
-        if (!ok || !after || !after->active || !after_ctx || !live_route(*after, *after_ctx) ||
-            !current || slot.image != image || !Impl::same_layer(slot.lease, layer) ||
-            !hyprimate::gl::native_current(image) || !after_scene_color || !after_output ||
-            image == after_scene || image == after_output ||
-            texture->m_texID == after_scene_color->m_texID ||
-            (after_output_color && texture->m_texID == after_output_color->m_texID) ||
-            !hyprimate::shader::hyprland::same_encoding(after_scene, image)) {
-            STOCK_DENY(ok ? "with_layer_target: layer or route changed"
-                          : "with_layer_target: render callback failed");
-            return false;
-        }
-        slot.rendered = true;
-        return true;
-    }
-    STOCK_DENY("with_layer_target: no matching layer slot");
+    const auto authorize = [&](const ScopedContinuation &scope) {
+        return find(w) == out && out->active && context_for(*out) == ctx &&
+               eglGetCurrentContext() == context && eglGetCurrentDisplay() == display &&
+               live_route(*out, *ctx) && m->current_tick(w, scope, layer.revision);
+    };
+    // Scratch callbacks can use the narrow guard only after initialization,
+    // with CPU-only non-render passes. Material callbacks cannot run GPU kernels.
+    const auto narrow = [&](const ScopedContinuation &scope) {
+        const auto *generation = m->generation(scope.key.prepared_generation);
+        const auto *declaration =
+            m->declaration(scope.key.prepared_generation, scope.key.declaration);
+        if ((!layer.placement && !initialized) || !generation || !declaration) return false;
+        const auto &passes = generation->program->program.package().passes;
+        return declaration->begin <= declaration->end && declaration->end <= passes.size() &&
+               std::none_of(passes.begin() + declaration->begin,
+                   passes.begin() + declaration->end,
+                   [&](const auto &pass) {
+                       return !pass.kernel.empty() ||
+                              (!layer.placement && pass.phase != hyprimate::shader::Phase::Render &&
+                                  (pass.cpu.empty() || pass.compute));
+                   });
+    };
+    const auto *failure = m->layer_pool.with_target(w,
+        *ctx,
+        layer,
+        0,
+        authorize,
+        narrow,
+        [&](const auto &, const hyprimate::shader::ContinuationTarget &target) {
+            return render(data, target);
+        });
+    if (!failure) return true;
+    STOCK_DENY(failure);
     return false;
 }
 
@@ -1599,12 +1449,7 @@ bool CHyprStockContinuationOutput::promote_layer(
 
 void CHyprStockContinuationOutput::release_layer(
     const hyprimate::shader::ContinuationLayer &layer) noexcept {
-    for (auto &slot : m->layers)
-        if (slot.image && Impl::same_layer(slot.lease, layer)) {
-            slot.lease = {};
-            slot.rendered = false;
-            return;
-        }
+    m->layer_pool.release(layer);
 }
 
 bool CHyprStockContinuationOutput::begin_paint(const SubmissionWitness &w,
@@ -1614,12 +1459,14 @@ bool CHyprStockContinuationOutput::begin_paint(const SubmissionWitness &w,
     auto *out = m_draw_output;
     auto *ctx = m_draw_context;
     if (!out || !ctx || out->witness != w || !out->active || !m_draw_damage || !token ||
-        token != m_draw_token || w.transform != 0 || m->rendering_layer ||
+        token != m_draw_token || w.transform != 0 || m->layer_pool.rendering() ||
         !live_route(*out, *ctx)) {
         STOCK_DENY("begin_paint: identity or route");
         return false;
     }
-    if (!m->validate_observations(w)) return false;
+    if (!m->validate_observations(w) || find(w) != out || !out->active || m_draw_output != out ||
+        m_draw_context != ctx || !live_route(*out, *ctx))
+        return false;
     if (ctx->m_data.currentFB != ctx->m_data.mainFB ||
         (ctx->m_data.projectionType != Render::RPT_MONITOR &&
             ctx->m_data.projectionType != Render::RPT_OUTPUT) ||
@@ -1627,77 +1474,65 @@ bool CHyprStockContinuationOutput::begin_paint(const SubmissionWitness &w,
         STOCK_DENY("begin_paint: framebuffer, projection or render modifier");
         return false;
     }
-    for (auto &slot : m->layers) {
-        if (!slot.image || slot.borrowed || !slot.rendered || slot.output != w.output ||
-            !Impl::same_layer(slot.lease, layer) || !hyprimate::gl::native_current(slot.image) ||
-            (layer.state == hyprimate::shader::ContinuationLayerState::Candidate &&
-                layer.placement != token))
-            continue;
-        if (layer.state == hyprimate::shader::ContinuationLayerState::Candidate) {
-            bool current = false;
-            for (const auto &tick : m->ticks)
-                current |= tick && tick->continuation == slot.scope &&
-                           tick->submission == w.serial && tick->revision == layer.revision;
-            if (!current) return false;
-        } else {
-            const auto committed = m->broker.replay(slot.scope, w);
-            if (!committed || committed->revision != layer.revision) return false;
-        }
-        const auto &clip = layer.geometry.clip;
-        if (!hyprimate::shader::hyprland::same_encoding(ctx->m_data.mainFB, slot.image)) {
-            STOCK_DENY("begin_paint: encoding mismatch");
-            return false;
-        }
-        auto damage = m_draw_damage->copy().intersect(clip.x, clip.y, clip.width, clip.height);
-        if (!ctx->m_data.clipBox.empty()) damage.intersect(CRegion{ctx->m_data.clipBox});
-        if (damage.empty()) {
-            STOCK_DENY("begin_paint: empty damage");
-            return false;
-        }
-        Footprint *capture_foot = nullptr;
-        if (observation_scope(slot.scope)) {
-            const auto monitor = out->monitor.lock();
-            if (!m_capture_hooks_active || !monitor || copying_or_mirrored(monitor) ||
-                !(capture_foot = footprint(w.output.monitor, true)))
-                return false;
-            capture_foot->native_monitor = PHLMONITORREF{monitor};
-        }
-        if (!m->broker.note_screen_paint(slot.scope, layer.revision, w)) {
-            STOCK_DENY("begin_paint: note_screen_paint refused");
-            return false;
-        }
-        Render::GL::CHyprOpenGLImpl::STextureRenderData data{};
-        data.damage = &damage;
-        data.a = 1.F;
-        const hyprimate::gl::NativeMeshSamplers samplers;
-        if (capture_foot) {
-            capture_foot->capture_dirty = true;
-            capture_foot->repair_frame = 0;
-        }
-        Render::GL::g_pHyprOpenGL->renderTexture(*ctx,
-            slot.image->getTexture(),
-            hyprimate::hyprland::continuation_paint_box(layer),
-            data);
-        const bool ok =
-            glGetError() == GL_NO_ERROR && find(w) && Impl::same_layer(slot.lease, layer);
-        if (ok) {
-            out->executed = true;
-            if (auto *foot = footprint(w.output.monitor, true)) {
-                const CBox box{
-                    double(clip.x), double(clip.y), double(clip.width), double(clip.height)};
-                if (!foot->has_current)
-                    foot->current = box;
-                else {
-                    const double x0 = std::min(foot->current.x, box.x),
-                                 y0 = std::min(foot->current.y, box.y);
-                    const double x1 = std::max(foot->current.x + foot->current.w, box.x + box.w);
-                    const double y1 = std::max(foot->current.y + foot->current.h, box.y + box.h);
-                    foot->current = CBox{x0, y0, x1 - x0, y1 - y0};
-                }
-                foot->has_current = true;
-            }
-        }
-        return ok;
+    const auto *slot = m->layer_pool.paint_slot(w, token, layer);
+    if (!slot) return false;
+    if (layer.state == hyprimate::shader::ContinuationLayerState::Candidate) {
+        if (!m->current_tick(w, slot->scope, layer.revision)) return false;
+    } else {
+        const auto committed = m->broker.replay(slot->scope, w);
+        if (!committed || committed->revision != layer.revision) return false;
     }
-    return false;
+    const auto &clip = layer.geometry.clip;
+    if (!Impl::LayerPool::independent_image(*ctx, slot->image)) {
+        STOCK_DENY("begin_paint: framebuffer aliasing or encoding mismatch");
+        return false;
+    }
+    auto damage = m_draw_damage->copy().intersect(clip.x, clip.y, clip.width, clip.height);
+    if (!ctx->m_data.clipBox.empty()) damage.intersect(CRegion{ctx->m_data.clipBox});
+    if (damage.empty()) {
+        STOCK_DENY("begin_paint: empty damage");
+        return false;
+    }
+    Footprint *capture_foot = nullptr;
+    if (observation_scope(slot->scope)) {
+        const auto monitor = out->monitor.lock();
+        if (!m_capture_hooks_active || !monitor || copying_or_mirrored(monitor) ||
+            !(capture_foot = footprint(w.output.monitor, true)))
+            return false;
+        capture_foot->native_monitor = PHLMONITORREF{monitor};
+    }
+    if (!m->broker.note_screen_paint(slot->scope, layer.revision, w)) {
+        STOCK_DENY("begin_paint: note_screen_paint refused");
+        return false;
+    }
+    Render::GL::CHyprOpenGLImpl::STextureRenderData data{};
+    data.damage = &damage;
+    data.a = 1.F;
+    const hyprimate::gl::NativeMeshSamplers samplers;
+    if (capture_foot) {
+        capture_foot->capture_dirty = true;
+        capture_foot->repair_frame = 0;
+    }
+    Render::GL::g_pHyprOpenGL->renderTexture(
+        *ctx, slot->image->getTexture(), hyprimate::hyprland::continuation_paint_box(layer), data);
+    const bool ok = glGetError() == GL_NO_ERROR && find(w) == out && out->active &&
+                    m_draw_context == ctx && live_route(*out, *ctx) &&
+                    Impl::LayerPool::matches(*slot, w.output, layer);
+    if (ok) {
+        out->executed = true;
+        if (auto *foot = footprint(w.output.monitor, true)) {
+            const CBox box{double(clip.x), double(clip.y), double(clip.width), double(clip.height)};
+            if (!foot->has_current)
+                foot->current = box;
+            else {
+                const double x0 = std::min(foot->current.x, box.x),
+                             y0 = std::min(foot->current.y, box.y);
+                const double x1 = std::max(foot->current.x + foot->current.w, box.x + box.w);
+                const double y1 = std::max(foot->current.y + foot->current.h, box.y + box.h);
+                foot->current = CBox{x0, y0, x1 - x0, y1 - y0};
+            }
+            foot->has_current = true;
+        }
+    }
+    return ok;
 }
