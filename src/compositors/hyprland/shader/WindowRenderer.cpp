@@ -1,5 +1,3 @@
-#include "compositors/hyprland/shader/WindowRenderer.hpp"
-
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -19,25 +17,25 @@
 #include <hyprland/src/render/transformer/Transformer.hpp>
 
 #include "compositors/hyprland/gl/CompositorContext.hpp"
-#include "gl/GlProgram.hpp"
 #include "compositors/hyprland/gl/NativeFramebuffer.hpp"
 #include "compositors/hyprland/gl/RawGlBracket.hpp"
-#include "gl/CloseSourceCrop.hpp"
-#include "perf/LiveProfiler.hpp"
+#include "compositors/hyprland/shader/HyprEnvironment.hpp"
 #include "compositors/hyprland/shader/HyprShaderProgram.hpp"
 #include "compositors/hyprland/shader/HyprShaderTarget.hpp"
-
-#include "shader/GlesRuntime.hpp"
-#include "compositors/hyprland/shader/HyprEnvironment.hpp"
+#include "compositors/hyprland/shader/WindowRenderer.hpp"
 #include "compositors/hyprland/window/HyprContinuationOutput.hpp"
 #include "compositors/hyprland/window/bubble/BubbleWallpaper.hpp"
-#include "shader/WindowReceiptViewport.hpp"
+#include "gl/AlphaMatte.hpp"
+#include "gl/CloseSourceCrop.hpp"
+#include "perf/LiveProfiler.hpp"
 #include "perf/SmokeEvidence.hpp"
-#include "window/construction/ConstructionOwnershipDiagnostics.hpp"
+#include "shader/GlesRuntime.hpp"
+#include "shader/WindowReceiptViewport.hpp"
 #include "window/construction/ConstructionGpuDiagnostics.hpp"
+#include "window/construction/ConstructionOwnershipDiagnostics.hpp"
 
-    namespace ownership_diagnostics = hyprimate::construction::ownership_diagnostics;
-    namespace gpu_diagnostics = hyprimate::construction::gpu_diagnostics;
+namespace ownership_diagnostics = hyprimate::construction::ownership_diagnostics;
+namespace gpu_diagnostics = hyprimate::construction::gpu_diagnostics;
 namespace hyprimate::shader {
     namespace {
         using hyprland::ClipList;
@@ -65,6 +63,29 @@ namespace hyprimate::shader {
         bool fail(std::string &error, const char *message) {
             error = message;
             return false;
+        }
+
+        gl::CompositorContextOwner g_alpha_matte_owner;
+        gl::AlphaMatte g_alpha_matte;
+
+        // Packages without a blur mask use the color raster's alpha in every matte channel.
+        bool draw_alpha_matte(
+            GLuint source, GLuint framebuffer, const Extent &extent, std::string &error) {
+            const gl::CurrentCompositorContext current;
+            if (!current) return fail(error, "alpha blur coverage context unavailable");
+            if (!g_alpha_matte_owner.ensure_current(current)) {
+                // Names from a replaced backend must not be deleted in the new context.
+                g_alpha_matte.reset(false);
+                g_alpha_matte_owner.reset();
+                if (!g_alpha_matte_owner.ensure_current(current))
+                    return fail(error, "alpha blur coverage context unavailable");
+            }
+            if (!g_alpha_matte.draw<gl::CRawGlBracket<1>>(source,
+                    {.viewport_width = static_cast<GLsizei>(extent.width),
+                        .viewport_height = static_cast<GLsizei>(extent.height),
+                        .framebuffer = framebuffer}))
+                return fail(error, "alpha blur coverage program unavailable");
+            return true;
         }
 
         void profile_worker_overload(const Statistics &before, const Statistics &after, Event event) noexcept {
@@ -112,6 +133,11 @@ namespace hyprimate::shader {
         };
     }
 
+    void release_window_alpha_matte() noexcept {
+        const gl::ScopedCompositorContext context{g_alpha_matte_owner};
+        g_alpha_matte.reset(static_cast<bool>(context));
+        g_alpha_matte_owner.reset();
+    }
 
     struct WindowRenderer::Impl {
         explicit Impl(std::shared_ptr<WindowProgram> prepared, std::uint64_t seed)
@@ -147,39 +173,6 @@ namespace hyprimate::shader {
         std::uint64_t close_copy_allocation = 0;
         WindowHandoff pending_handoff;
         bool direct_reported = false;
-        // Coverage for packages that declare no blur mask: the color raster's alpha.
-        GLuint alpha_program = 0;
-        GLint alpha_source = -1;
-        bool alpha_program_failed = false;
-
-        // Requires the owning compositor context current. Writes alpha to every channel of
-        // the matte so the host, which reads red, blurs exactly where the package painted.
-        bool draw_alpha_matte(GLuint source, GLuint framebuffer, const Extent &extent, std::string &error) {
-            if (!alpha_program && !alpha_program_failed) {
-                alpha_program = gl::build_program(R"(#version 300 es
-void main() {
-    vec2 p = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2));
-    gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);
-}
-)", R"(#version 300 es
-precision highp float;
-uniform highp sampler2D hypr_color;
-layout(location = 0) out vec4 matte;
-void main() { matte = vec4(texelFetch(hypr_color, ivec2(gl_FragCoord.xy), 0).a); }
-)", "hyprimate alpha matte");
-                alpha_program_failed = alpha_program == 0;
-                if (alpha_program) alpha_source = glGetUniformLocation(alpha_program, "hypr_color");
-            }
-            if (!alpha_program || alpha_source < 0) return fail(error, "alpha blur coverage program unavailable");
-            const gl::CRawGlBracket<1> bracket{{.viewport_width = static_cast<GLsizei>(extent.width),
-                .viewport_height = static_cast<GLsizei>(extent.height), .framebuffer = framebuffer}};
-            glUseProgram(alpha_program);
-            glActiveTexture(GL_TEXTURE0);
-            glBindTexture(GL_TEXTURE_2D, source);
-            glUniform1i(alpha_source, 0);
-            glDrawArrays(GL_TRIANGLES, 0, 3);
-            return true;
-        }
     };
 
     WindowRenderer::WindowRenderer(std::shared_ptr<WindowProgram> program, std::uint64_t diagnostic_seed)
@@ -199,7 +192,6 @@ void main() { matte = vec4(texelFetch(hypr_color, ivec2(gl_FragCoord.xy), 0).a);
         const gl::ScopedCompositorContext context{owner};
         if (context) {
             m_impl->instance.release();
-            if (m_impl->alpha_program) glDeleteProgram(m_impl->alpha_program);
             if (m_impl->close_copy) {
                 glDeleteTextures(1, &m_impl->close_copy);
                 gpu_diagnostics::deleted("package", "window-owned-close-snapshot", "texture", m_impl->close_copy,
@@ -1069,8 +1061,10 @@ void main() { matte = vec4(texelFetch(hypr_color, ivec2(gl_FragCoord.xy), 0).a);
             } else {
                 if (!m_impl->instance.render_window_pair(source, *target, mode, receipt_tick,
                         mapped_pair && !alpha_coverage ? &matte_request : nullptr, error)) return false;
-                if (alpha_coverage && !m_impl->draw_alpha_matte(
-                        target->texture, matte_target->framebuffer, *output_size, error)) return false;
+                if (alpha_coverage &&
+                    !draw_alpha_matte(
+                        target->texture, matte_target->framebuffer, *output_size, error))
+                    return false;
                 if (mapped_pair) {
                     draw.canvas->matte_layer() = std::move(matte_layer);
                     draw.canvas->paired_event() = static_cast<unsigned>(pose->frame.event);
@@ -1104,7 +1098,8 @@ void main() { matte = vec4(texelFetch(hypr_color, ivec2(gl_FragCoord.xy), 0).a);
         } else {
             if (!m_impl->instance.render(source, *target, live, error)) return false;
             if (alpha_coverage) {
-                if (!m_impl->draw_alpha_matte(target->texture, matte_target->framebuffer, *output_size, error))
+                if (!draw_alpha_matte(
+                        target->texture, matte_target->framebuffer, *output_size, error))
                     return false;
                 draw.canvas->matte_layer() = std::move(matte_layer);
                 draw.canvas->paired_event() = static_cast<unsigned>(closing ? Event::Close : Event::Open);

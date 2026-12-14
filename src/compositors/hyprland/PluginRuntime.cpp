@@ -40,11 +40,7 @@
 #endif
 #include "compositors/hyprland/perf/RuntimeProfiler.hpp"
 #include "compositors/hyprland/shader/ShaderWallpaper.hpp"
-#include "window/BackendParameters.hpp"
-#include "window/ContinuationBroker.hpp"
-#include "window/WindowAnimations.hpp"
-#include "window/Profiling.hpp"
-#include "perf/SmokeEvidence.hpp"
+#include "compositors/hyprland/shader/WindowRenderer.hpp"
 #include "compositors/hyprland/window/AnimationCloseRenderer.hpp"
 #include "compositors/hyprland/window/AnimationTransformer.hpp"
 #include "compositors/hyprland/window/HyprAnimationCanvas.hpp"
@@ -56,6 +52,11 @@
 #include "compositors/hyprland/window/StyleTypes.hpp"
 #include "compositors/hyprland/window/shared/SheetResources.hpp"
 #include "compositors/hyprland/workspace/WorkspaceAnimation.hpp"
+#include "perf/SmokeEvidence.hpp"
+#include "window/BackendParameters.hpp"
+#include "window/ContinuationBroker.hpp"
+#include "window/Profiling.hpp"
+#include "window/WindowAnimations.hpp"
 
 namespace {
     constexpr const char *WOBBLE_MESSAGE =
@@ -344,6 +345,7 @@ void CPluginRuntime::Impl::shutdown() {
     m_glass.reset();
     m_animations.detach_transformers();
     m_animations.end_all();
+    hyprimate::shader::release_window_alpha_matte();
     for (const auto &entry : m_inhibited) {
         if (const auto MONITOR = entry.lock()) {
             MONITOR->recheckSolitary();

@@ -268,7 +268,7 @@ if(BUILD_TESTING)
     add_test(NAME gpu-timer-tests COMMAND gpu-timer-tests)
     set_tests_properties(gpu-timer-tests PROPERTIES ENVIRONMENT "EGL_PLATFORM=surfaceless" SKIP_RETURN_CODE 77)
 
-    add_executable(raw-gl-state-tests tests/RawGlStateTests.cpp)
+    add_executable(raw-gl-state-tests tests/RawGlStateTests.cpp src/gl/GlProgram.cpp)
     target_include_directories(raw-gl-state-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
     target_link_libraries(raw-gl-state-tests PRIVATE PkgConfig::TEST_EGL)
     add_test(NAME raw-gl-state-tests COMMAND raw-gl-state-tests)

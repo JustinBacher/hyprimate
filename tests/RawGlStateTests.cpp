@@ -2,10 +2,12 @@
 #include <cstdint>
 #include <string_view>
 
-
 #include "Check.hpp"
 #include "GlHarness.hpp"
+
 #include <GLES2/gl2ext.h>
+
+#include "gl/AlphaMatte.hpp"
 #include "gl/RawGlState.hpp"
 
 namespace {
@@ -201,6 +203,65 @@ namespace {
         out vec4 color;
         void main() { color = texture(image, vec2(0.5)); }
     )";
+
+    void alpha_matte_reads_current_source_and_restores_state() {
+        std::array<STarget, 2> sources;
+        STarget caller_draw, caller_read, output;
+        constexpr std::array<std::array<Pixel, 4>, 2> PIXELS{{
+            {{{3, 17, 251, 0}, {19, 200, 32, 71}, {252, 241, 103, 128}, {42, 16, 63, 255}}},
+            {{{24, 77, 196, 223}, {255, 1, 160, 159}, {12, 137, 47, 53}, {32, 255, 0, 11}}},
+        }};
+        glActiveTexture(GL_TEXTURE0);
+        for (std::size_t i = 0; i < sources.size(); ++i) {
+            glBindTexture(GL_TEXTURE_2D, sources[i].texture);
+            glTexSubImage2D(
+                GL_TEXTURE_2D, 0, 0, 0, 2, 2, GL_RGBA, GL_UNSIGNED_BYTE, PIXELS[i].data());
+        }
+        glBindTexture(GL_TEXTURE_2D, caller_draw.texture);
+        glActiveTexture(GL_TEXTURE1);
+        glBindTexture(GL_TEXTURE_2D, caller_read.texture);
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, caller_draw.framebuffer);
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, caller_read.framebuffer);
+        glViewport(2, 1, 3, 4);
+        glEnable(GL_SCISSOR_TEST);
+        glScissor(0, 0, 0, 0);
+        glColorMask(GL_TRUE, GL_FALSE, GL_FALSE, GL_FALSE);
+        const GLuint CALLER_PROGRAM = gl_harness::build_program(VERTEX, FRAGMENT);
+        CHECK(CALLER_PROGRAM != 0);
+        glUseProgram(CALLER_PROGRAM);
+        GLuint caller_vao = 0;
+        glGenVertexArrays(1, &caller_vao);
+        glBindVertexArray(caller_vao);
+        const SSnapshot BEFORE;
+        SShadow shadow;
+        hyprimate::gl::AlphaMatte matte;
+        using MatteGuard = hyprimate::gl::CRawGlState<1, SShadow>;
+        for (std::size_t i = 0; i < sources.size(); ++i) {
+            CHECK(matte.draw<MatteGuard>(sources[i].texture,
+                {.viewport_width = 2, .viewport_height = 2, .framebuffer = output.framebuffer},
+                shadow));
+            SSnapshot{}.check(BEFORE);
+            check_shadow(shadow.cache, BEFORE.shadow);
+
+            glBindFramebuffer(GL_READ_FRAMEBUFFER, output.framebuffer);
+            std::array<Pixel, 4> actual{};
+            glReadPixels(0, 0, 2, 2, GL_RGBA, GL_UNSIGNED_BYTE, actual.data());
+            glBindFramebuffer(GL_READ_FRAMEBUFFER, caller_read.framebuffer);
+            for (std::size_t p = 0; p < actual.size(); ++p) {
+                const auto alpha = PIXELS[i][p][3];
+                const Pixel expected{alpha, alpha, alpha, alpha};
+                CHECK(actual[p] == expected);
+            }
+        }
+        matte.reset(true);
+        glDeleteVertexArrays(1, &caller_vao);
+        glUseProgram(0);
+        glDeleteProgram(CALLER_PROGRAM);
+        glDisable(GL_SCISSOR_TEST);
+        glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+        glActiveTexture(GL_TEXTURE0);
+        CHECK(glGetError() == GL_NO_ERROR);
+    }
 
     void hostile_draw_and_early_exit() {
         STarget caller_draw, caller_read, output;
@@ -685,6 +746,7 @@ int main(int argc, char **argv) {
         return 77;
     }
     hostile_draw_and_early_exit();
+    alpha_matte_reads_current_source_and_restores_state();
     deletion_does_not_resurrect_bindings();
     indexed_state_is_restored();
     advanced_equation_is_restored();

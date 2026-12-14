@@ -10,6 +10,8 @@
 #include "compositors/hyprland/window/HyprAnimationCanvas.hpp"
 
 namespace hyprimate::shader {
+    void release_window_alpha_matte() noexcept;
+
     // One instance per window transition. The render callback borrows the mapped
     // framebuffer or an isolated copy of the authorized native close snapshot.
     class WindowRenderer {
