@@ -119,46 +119,67 @@ namespace hyprimate::shader {
         return decode(wire, parameter, value);
     }
 
-    bool Instance::Impl::initialize_cpu(std::string &error) {
+    bool Instance::Impl::WasmExecutionUnit::initialize_cpu(
+        const Program::Impl &program, std::optional<unsigned> continuation, std::string &error) {
         auto prepared = std::make_unique<CpuState>();
-        const bool worker = !continuation && owner->package.window_lifecycle &&
-                            owner->package.window_lifecycle->worker_version;
+        const bool worker = !continuation && program.package.window_lifecycle &&
+                            program.package.window_lifecycle->worker_version;
         if (!worker) {
             auto ready = continuation
-                             ? prepared->instance.initialize_continuation(*owner->cpu_module)
-                             : prepared->instance.initialize(*owner->cpu_module);
+                             ? prepared->instance.initialize_continuation(*program.cpu_module)
+                             : prepared->instance.initialize(*program.cpu_module);
             if (!ready) return fail(error, "WASM instance: " + ready.error());
         }
-        prepared->values = owner->values;
-        if (owner->package.window_lifecycle && !continuation) {
+        prepared->values = program.values;
+        if (program.package.window_lifecycle && !continuation) {
             prepared->window = std::make_unique<WindowState>();
             if (worker) prepared->window->worker = std::make_unique<WorkerWindowState>();
-            prepared->window->bank = owner->values;
-            prepared->window->staged_values = owner->values;
-            prepared->window->committed_values = owner->values;
+            prepared->window->bank = program.values;
+            prepared->window->staged_values = program.values;
+            prepared->window->committed_values = program.values;
         }
-        cpu = std::move(prepared);
+        state = std::move(prepared);
         return true;
     }
 
-    bool Instance::Impl::run_cpu(
-        std::size_t index, unsigned iteration, const Timing &time, std::string &error) {
-        const auto &pass = owner->package.passes[index];
+    bool Instance::Impl::WasmExecutionUnit::run_cpu(const Program::Impl &program,
+        GpuResourceStore &gpu,
+        std::optional<unsigned> continuation,
+        ContinuationState *continuation_state,
+        std::uint64_t &upload_bytes,
+        std::size_t index,
+        unsigned iteration,
+        const Timing &time,
+        std::string &error) {
+        const auto &pass = program.package.passes[index];
         struct Call {
-            Impl &self;
+            const Program::Impl &program;
+            Values &values;
+            GpuResourceStore &gpu;
+            std::optional<unsigned> continuation;
+            ContinuationState *continuation_state;
+            std::uint64_t &upload_bytes;
             const Pass &pass;
             const Frame &frame;
             unsigned iteration;
             std::string &error;
             std::uint32_t uploaded = 0;
             wasm::Host fallback = nullptr;
-        } call{*this, pass, time.frame, iteration, error};
+        } call{program,
+            state->values,
+            gpu,
+            continuation,
+            continuation_state,
+            upload_bytes,
+            pass,
+            time.frame,
+            iteration,
+            error};
         const auto callback = [](void *opaque,
                                   wasm::Operation op,
                                   std::uint32_t slot,
                                   std::span<std::byte> data) -> std::int32_t {
             auto &call = *static_cast<Call *>(opaque);
-            auto &self = call.self;
             const auto reject = [&](const char *message) {
                 call.error = message;
                 return -1;
@@ -200,9 +221,8 @@ namespace hyprimate::shader {
                     return 0;
                 }
                 case wasm::Operation::Parameter: {
-                    if (slot >= self.cpu->values.size())
-                        return reject("parameter index out of range");
-                    const auto wire = encode(self.cpu->values[slot]);
+                    if (slot >= call.values.size()) return reject("parameter index out of range");
+                    const auto wire = encode(call.values[slot]);
                     std::memcpy(data.data(), &wire, sizeof wire);
                     return 0;
                 }
@@ -212,7 +232,7 @@ namespace hyprimate::shader {
                     HyprimateParameterV1 wire{};
                     std::memcpy(&wire, data.data(), sizeof wire);
                     const auto i = call.pass.cpu_parameters[slot];
-                    if (!decode(wire, self.owner->package.parameters[i], self.cpu->values[i]))
+                    if (!decode(wire, call.program.package.parameters[i], call.values[i]))
                         return reject("invalid typed parameter value");
                     return 0;
                 }
@@ -227,11 +247,11 @@ namespace hyprimate::shader {
             const auto ref = call.pass.outputs[slot];
             const bool is_field = ref.kind == ResourceKind::Field;
             const bool is_indices = ref.kind == ResourceKind::MeshIndices;
-            const auto field_bytes = [&] { return self.field(ref).layout().logical_bytes; };
+            const auto field_bytes = [&] { return call.gpu.field(ref).layout().logical_bytes; };
             const auto bytes = is_indices
-                                   ? self.owner->package.meshes[ref.index].index_stream->bytes()
+                                   ? call.program.package.meshes[ref.index].index_stream->bytes()
                                : is_field ? field_bytes()
-                                          : self.owner->package.buffers[ref.index].bytes;
+                                          : call.program.package.buffers[ref.index].bytes;
             if (op == wasm::Operation::OutputInfo) {
                 HyprimateOutputV1 wire{is_indices ? HYPRIMATE_INDEX_STREAM
                                        : is_field ? HYPRIMATE_FIELD
@@ -242,14 +262,14 @@ namespace hyprimate::shader {
                     0,
                     0};
                 if (is_field) {
-                    const auto desc = self.field(ref).descriptor();
+                    const auto desc = call.gpu.field(ref).descriptor();
                     wire.x = desc.domain.x;
                     wire.y = desc.domain.y;
                     wire.z = desc.domain.z;
                     wire.type = scalar_code(desc.type.scalar) | (desc.type.lanes << 8);
                 }
                 if (is_indices) {
-                    const auto &mesh = self.owner->package.meshes[ref.index];
+                    const auto &mesh = call.program.package.meshes[ref.index];
                     wire.x = mesh.count;
                     wire.y = mesh.index_stream->capacity;
                     wire.type = mesh.index_stream->element_bytes();
@@ -262,7 +282,7 @@ namespace hyprimate::shader {
             if (is_indices) {
                 if (op != wasm::Operation::UploadIndices)
                     return reject("mesh indices require upload_indices");
-                const auto &mesh = self.owner->package.meshes[ref.index];
+                const auto &mesh = call.program.package.meshes[ref.index];
                 const auto width = mesh.index_stream->element_bytes();
                 if (data.size() > bytes || data.size() % width != 0)
                     return reject("invalid mesh index stream byte length");
@@ -280,14 +300,14 @@ namespace hyprimate::shader {
                 if (!data.empty()) {
                     const auto previous =
                         static_cast<GLuint>(integer(GL_COPY_WRITE_BUFFER_BINDING));
-                    glBindBuffer(GL_COPY_WRITE_BUFFER, self.vaos[ref.index].index_stream);
+                    glBindBuffer(GL_COPY_WRITE_BUFFER, call.gpu.vaos[ref.index].index_stream);
                     glBufferSubData(
                         GL_COPY_WRITE_BUFFER, 0, static_cast<GLsizeiptr>(data.size()), data.data());
                     glBindBuffer(GL_COPY_WRITE_BUFFER, previous);
                     if (!gl_ok(call.error, "uploading WASM mesh indices")) return -1;
                 }
-                self.vaos[ref.index].index_count = static_cast<unsigned>(data.size() / width);
-                self.stats.upload_bytes += data.size();
+                call.gpu.vaos[ref.index].index_count = static_cast<unsigned>(data.size() / width);
+                call.upload_bytes += data.size();
                 call.uploaded |= mask;
                 return 0;
             }
@@ -298,8 +318,8 @@ namespace hyprimate::shader {
             // prefix; mixed buffers must be uploaded in full.
             std::size_t instance_stride = 0;
             bool has_vertex = false, has_instance = false, coherent_instances = true;
-            if (!is_field && self.continuation_state && self.continuation_state->updating)
-                for (const auto &mesh : self.owner->package.meshes)
+            if (!is_field && call.continuation_state && call.continuation_state->updating)
+                for (const auto &mesh : call.program.package.meshes)
                     for (const auto &attribute : mesh.attributes)
                         if (attribute.buffer.kind == ResourceKind::Buffer &&
                             attribute.buffer.index == ref.index) {
@@ -316,7 +336,7 @@ namespace hyprimate::shader {
             const bool vertex_prefix = has_vertex && !has_instance;
             if (vertex_prefix) {
                 if (data.size() > bytes) return reject("output prefix exceeds the buffer");
-                auto &prefix = self.continuation_state->vertex_prefixes[ref.index];
+                auto &prefix = call.continuation_state->vertex_prefixes[ref.index];
                 if (data.size() == bytes)
                     prefix.reset();
                 else
@@ -324,7 +344,7 @@ namespace hyprimate::shader {
             } else if (instance_prefix) {
                 if (data.size() > bytes || (data.size() != bytes && data.size() % instance_stride))
                     return reject("output prefix must be whole instances within the buffer");
-                auto &prefix = self.continuation_state->instance_prefixes[ref.index];
+                auto &prefix = call.continuation_state->instance_prefixes[ref.index];
                 if (data.size() == bytes)
                     prefix.reset();
                 else
@@ -334,22 +354,22 @@ namespace hyprimate::shader {
             }
             const auto uploaded_bytes = vertex_prefix || instance_prefix ? data.size() : bytes;
             if (is_field) {
-                auto &device = *self.owner->compute_device;
+                auto &device = *call.program.compute_device;
                 const auto before = device.statistics();
-                const auto result = device.upload(self.field(ref), data);
+                const auto result = device.upload(call.gpu.field(ref), data);
                 if (!result) {
                     call.error = result.error();
                     return -1;
                 }
                 if (!gl_ok(call.error, "uploading WASM field")) return -1;
                 const auto after = device.statistics();
-                self.compute_stats.upload_bytes += after.upload_bytes - before.upload_bytes;
-                self.compute_stats.update_barriers +=
+                call.gpu.compute_stats.upload_bytes += after.upload_bytes - before.upload_bytes;
+                call.gpu.compute_stats.update_barriers +=
                     after.update_barriers - before.update_barriers;
-                self.compute_stats.barriers += after.barriers - before.barriers;
+                call.gpu.compute_stats.barriers += after.barriers - before.barriers;
             } else {
                 const auto previous = static_cast<GLuint>(integer(GL_COPY_WRITE_BUFFER_BINDING));
-                glBindBuffer(GL_COPY_WRITE_BUFFER, self.buffer(ref));
+                glBindBuffer(GL_COPY_WRITE_BUFFER, call.gpu.buffer(ref));
                 if (uploaded_bytes)
                     glBufferSubData(GL_COPY_WRITE_BUFFER,
                         0,
@@ -358,7 +378,7 @@ namespace hyprimate::shader {
                 glBindBuffer(GL_COPY_WRITE_BUFFER, previous);
                 if (!gl_ok(call.error, "uploading WASM buffer")) return -1;
             }
-            self.stats.upload_bytes += uploaded_bytes;
+            call.upload_bytes += uploaded_bytes;
             call.uploaded |= mask;
             return 0;
         };
@@ -369,8 +389,8 @@ namespace hyprimate::shader {
                                            std::uint32_t,
                                            std::span<std::byte> data) -> std::int32_t {
             auto &call = *static_cast<Call *>(opaque);
-            auto &state = *call.self.continuation_state;
-            const auto &decl = call.self.owner->package.continuations[*call.self.continuation];
+            auto &state = *call.continuation_state;
+            const auto &decl = call.program.package.continuations[*call.continuation];
             const auto reject = [&](const char *message) {
                 call.error = message;
                 return -1;
@@ -482,10 +502,10 @@ namespace hyprimate::shader {
                         });
                     if (slice != decl.slices.end())
                         for (unsigned p = slice->begin; p < slice->end; ++p) {
-                            const auto &pass = call.self.owner->package.passes[p];
+                            const auto &pass = call.program.package.passes[p];
                             if (pass.mesh < 0) continue;
                             const auto &mesh =
-                                call.self.owner->package.meshes[static_cast<unsigned>(pass.mesh)];
+                                call.program.package.meshes[static_cast<unsigned>(pass.mesh)];
                             const auto vertices =
                                 mesh_vertex_requirement(mesh, draw.first, draw.count);
                             for (const auto &attribute : mesh.attributes) {
@@ -510,25 +530,23 @@ namespace hyprimate::shader {
         };
         std::expected<void, std::string> executed;
         if (continuation) {
-            const auto stride = owner->package.continuations[*continuation].limits.stride;
+            const auto stride = program.package.continuations[*continuation].limits.stride;
             const wasm::ContinuationInvocation invocation{wasm::ContinuationPhase::ConsumerUpdate,
                 std::span(&stride, 1),
-                static_cast<std::uint16_t>(owner->package.continuations[*continuation].max_draws)};
+                static_cast<std::uint16_t>(program.package.continuations[*continuation].max_draws)};
             executed = pass.phase == Phase::Update
-                           ? cpu->instance.run_continuation(owner->passes[index].cpu_function,
+                           ? state->instance.run_continuation(program.passes[index].cpu_function,
                                  consumer_callback,
                                  &call,
                                  invocation,
-                                 wasm_profile ? &wasm_stats : nullptr)
-                           : cpu->instance.run_window(owner->passes[index].cpu_function,
+                                 profile_statistics())
+                           : state->instance.run_window(program.passes[index].cpu_function,
                                  consumer_callback,
                                  &call,
-                                 wasm_profile ? &wasm_stats : nullptr);
+                                 profile_statistics());
         } else {
-            executed = cpu->instance.run(owner->passes[index].cpu_function,
-                callback,
-                &call,
-                wasm_profile ? &wasm_stats : nullptr);
+            executed = state->instance.run(
+                program.passes[index].cpu_function, callback, &call, profile_statistics());
         }
         if (!executed) {
             error = pass.name + ": " + (error.empty() ? executed.error() : error);
@@ -539,9 +557,9 @@ namespace hyprimate::shader {
         for (const auto ref : pass.outputs) {
             if (ref.side != Side::Write) continue;
             if (ref.kind == ResourceKind::Field)
-                fields[ref.index].read ^= 1U;
+                gpu.fields[ref.index].read ^= 1U;
             else
-                buffers[ref.index].read ^= 1U;
+                gpu.buffers[ref.index].read ^= 1U;
         }
         return true;
     }

@@ -37,9 +37,25 @@ namespace hyprimate::shader {
         }
     }  // namespace
     Instance::Impl::~Impl() {
-        if (!armed) {
-            return;
-        }
+        // Drop GL names before CPU/worker teardown, but keep compute fields
+        // alive until after it and before releasing the prepared program.
+        gpu.release_names();
+    }
+
+    Instance::Impl::GpuResourceStore::~GpuResourceStore() {
+        release_names();
+    }
+
+    void Instance::Impl::GpuResourceStore::abandon() noexcept {
+        armed = false;
+        // Retire these fields without invalidating siblings on the shared device.
+        for (auto &pair : fields)
+            for (auto &field : pair.sides) field.abandon();
+        fields.clear();
+    }
+
+    void Instance::Impl::GpuResourceStore::release_names() noexcept {
+        if (!std::exchange(armed, false)) return;
         if (window_depth.framebuffer) glDeleteFramebuffers(1, &window_depth.framebuffer);
         if (window_depth.renderbuffer) glDeleteRenderbuffers(1, &window_depth.renderbuffer);
         if (private_output_framebuffer) glDeleteFramebuffers(1, &private_output_framebuffer);
@@ -78,11 +94,20 @@ namespace hyprimate::shader {
             }
         }
     }
-    bool Instance::Impl::size_storage(std::string &error) {
-        if (!capture.bounded() || !owner->limits.viewport_fits(capture.width, capture.height)) {
+    bool Instance::Impl::GpuResourceStore::budget_fits(std::optional<std::uint64_t> limit,
+        std::uint64_t owned,
+        std::uint64_t assets,
+        std::uint64_t ancillary) noexcept {
+        if (!limit || owned > *limit || assets > *limit - owned) return false;
+        return ancillary <= *limit - owned - assets;
+    }
+
+    bool Instance::Impl::GpuResourceStore::size_storage(
+        const Program::Impl &program, std::optional<std::uint64_t> limit, std::string &error) {
+        if (!capture.bounded() || !program.limits.viewport_fits(capture.width, capture.height)) {
             return fail(error, "capture dimensions exceed the GLES/bounded extent");
         }
-        const auto &package = owner->package;
+        const auto &package = program.package;
         std::uint64_t bytes = 0;
         const auto add_bytes = [&](std::uint64_t amount) {
             if (amount > MAX_INSTANCE_BYTES || bytes > MAX_INSTANCE_BYTES - amount) return false;
@@ -104,8 +129,8 @@ namespace hyprimate::shader {
                 continue;
             }
             const auto size = texture_extent(desc.size, capture);
-            if (!size.bounded() || size.width > static_cast<unsigned>(owner->limits.texture) ||
-                size.height > static_cast<unsigned>(owner->limits.texture)) {
+            if (!size.bounded() || size.width > static_cast<unsigned>(program.limits.texture) ||
+                size.height > static_cast<unsigned>(program.limits.texture)) {
                 return fail(
                     error, "texture dimensions exceed the GLES/bounded extent: " + desc.name);
             }
@@ -125,7 +150,7 @@ namespace hyprimate::shader {
                 return fail(error, "shader instance exceeds its 128 MiB storage budget");
         }
         fields.resize(package.fields.size());
-        if (!fields.empty() && !owner->compute_device) {
+        if (!fields.empty() && !program.compute_device) {
             return fail(error, "field storage requires a prepared compute device");
         }
         for (std::size_t i = 0; i < package.fields.size(); ++i) {
@@ -138,7 +163,7 @@ namespace hyprimate::shader {
             }
             auto &field = fields[i];
             field.descriptor = {desc.type, domain};
-            const auto &caps = owner->compute_device->capabilities();
+            const auto &caps = program.compute_device->capabilities();
             const auto layout = compute::field_layout(
                 field.descriptor, caps.width, caps.height, caps.max_field_bytes);
             if (!layout) return fail(error, "field '" + desc.name + "': " + layout.error());
@@ -182,7 +207,7 @@ namespace hyprimate::shader {
                 continue;
             }
             const auto size = output ? Extent{} : textures[outputs.front().index].size;
-            if (!output && (!owner->limits.viewport_fits(size.width, size.height) ||
+            if (!output && (!program.limits.viewport_fits(size.width, size.height) ||
                                std::ranges::any_of(outputs,
                                    [&](Ref ref) { return textures[ref.index].size != size; })))
                 return fail(error, "incompatible GLES output dimensions: " + pass.name);
@@ -223,11 +248,18 @@ namespace hyprimate::shader {
             }
             framebuffers[i].depth_index = index;
         }
-        if (!budget_fits(bytes, 0, 0))
+        if (!budget_fits(limit, bytes, 0, 0))
             return fail(error, "shader instance exceeds its 128 MiB storage budget");
         return true;
     }
-    GLuint Instance::Impl::texture(Ref ref, const Source &source) const {
+    bool Instance::Impl::GpuResourceStore::owns_texture(GLuint name) const {
+        return std::ranges::any_of(textures, [name](const TexturePair &pair) {
+            return pair.names[0] == name || pair.names[1] == name;
+        });
+    }
+
+    GLuint Instance::Impl::GpuResourceStore::texture(
+        Ref ref, const Source &source, const std::array<GLuint, MAX_TEXTURES> &assets) const {
         if (ref.kind == ResourceKind::Source) return source.texture;
         if (ref.kind == ResourceKind::Destination) return source.destination_texture;
         if (ref.kind == ResourceKind::LowerScene) return source.lower_scene;
@@ -242,23 +274,24 @@ namespace hyprimate::shader {
             ref.kind == ResourceKind::EnvironmentState || ref.kind == ResourceKind::Disturbances)
             return environmental_texture(ref.kind, source.environment);
         if (ref.kind != ResourceKind::Texture) return 0;
-        if (owner->assets[ref.index] != 0) return owner->assets[ref.index];
+        if (assets[ref.index] != 0) return assets[ref.index];
         return textures[ref.index].name(ref.side);
     }
-    compute::Field &Instance::Impl::field(Ref ref) {
+    compute::Field &Instance::Impl::GpuResourceStore::field(Ref ref) {
         auto &pair = fields[ref.index];
         return pair.sides[pair.read ^ static_cast<unsigned>(ref.side == Side::Write)];
     }
-    GLuint Instance::Impl::buffer(Ref ref) const {
+    GLuint Instance::Impl::GpuResourceStore::buffer(Ref ref) const {
         const auto &pair = buffers[ref.index];
         return pair.names[pair.read ^ static_cast<unsigned>(ref.side == Side::Write)];
     }
-    void Instance::Impl::configure_mesh(unsigned index, bool create) {
-        const auto &mesh = owner->package.meshes[index];
+    void Instance::Impl::GpuResourceStore::configure_mesh(
+        const Program::Impl &program, unsigned index, bool create) {
+        const auto &mesh = program.package.meshes[index];
         auto &vao = vaos[index];
         glBindVertexArray(vao.name);
         if (create) {
-            const auto elements = mesh.index_stream ? vao.index_stream : owner->elements[index];
+            const auto elements = mesh.index_stream ? vao.index_stream : program.elements[index];
             if (elements != 0) glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, elements);
         }
         for (std::size_t i = 0; i < mesh.attributes.size(); ++i) {
@@ -281,7 +314,7 @@ namespace hyprimate::shader {
             vao.attached[i] = name;
         }
     }
-    void Instance::Impl::attach_outputs(DrawFramebuffer &fbo,
+    void Instance::Impl::GpuResourceStore::attach_outputs(DrawFramebuffer &fbo,
         const Pass &pass,
         const std::array<TexturePair, MAX_TEXTURES> &storage) {
         glBindFramebuffer(GL_DRAW_FRAMEBUFFER, fbo.name);
@@ -294,7 +327,7 @@ namespace hyprimate::shader {
             }
         }
     }
-    bool Instance::Impl::prepare_framebuffer(DrawFramebuffer &fbo,
+    bool Instance::Impl::GpuResourceStore::prepare_framebuffer(DrawFramebuffer &fbo,
         const Pass &pass,
         const std::array<TexturePair, MAX_TEXTURES> &storage,
         GLuint depth,
@@ -314,8 +347,12 @@ namespace hyprimate::shader {
                 error, "incomplete shader framebuffer (unsupported GLES format/MRT): " + pass.name);
         return true;
     }
-    bool Instance::Impl::clear_texture(
-        PrepareState &saved, GLuint name, PixelFormat format, Extent size, std::string &error) {
+    bool Instance::Impl::GpuResourceStore::clear_texture(PrepareState &saved,
+        GLuint name,
+        PixelFormat format,
+        Extent size,
+        Statistics &stats,
+        std::string &error) {
         if (saved.zero_framebuffer == 0) {
             glGenFramebuffers(1, &saved.zero_framebuffer);
             if (saved.zero_framebuffer == 0) {
@@ -347,11 +384,16 @@ namespace hyprimate::shader {
         }
         return gl_ok(error, "zeroing persistent texture");
     }
-    bool Instance::Impl::resize_window_raster(
-        Extent size, std::string &error, std::uint64_t scratch_bytes, Extent depth_size) {
-        if (!size.bounded() || !owner->limits.viewport_fits(size.width, size.height))
+    bool Instance::Impl::GpuResourceStore::resize_window_raster(const Program::Impl &program,
+        Extent size,
+        std::optional<std::uint64_t> limit,
+        Statistics &stats,
+        std::string &error,
+        std::uint64_t scratch_bytes,
+        Extent depth_size) {
+        if (!size.bounded() || !program.limits.viewport_fits(size.width, size.height))
             return fail(error, "capture dimensions exceed the GLES/bounded extent");
-        const auto &package = owner->package;
+        const auto &package = program.package;
         std::uint32_t changed = 0, outputs = 0;
         std::uint64_t old_bytes = 0, new_bytes = 0;
         const auto add = [](std::uint64_t &total, std::uint64_t amount) {
@@ -375,10 +417,10 @@ namespace hyprimate::shader {
                 const auto next = texture_extent(desc.size, size);
                 if (next == textures[i].size) continue;
                 if (desc.lifetime != Lifetime::Transient || desc.ping_pong || !fields.empty() ||
-                    !owner->compute_kernels.empty() || first_owner.textures)
+                    !program.compute_kernels.empty() || first_owner.textures)
                     return fail(error, "window lifecycle storage cannot be resized");
-                if (!next.bounded() || next.width > static_cast<unsigned>(owner->limits.texture) ||
-                    next.height > static_cast<unsigned>(owner->limits.texture))
+                if (!next.bounded() || next.width > static_cast<unsigned>(program.limits.texture) ||
+                    next.height > static_cast<unsigned>(program.limits.texture))
                     return fail(
                         error, "texture dimensions exceed the GLES/bounded extent: " + desc.name);
                 sizes[i] = next;
@@ -418,7 +460,7 @@ namespace hyprimate::shader {
                     return changed_texture(ref) ? sizes[ref.index] : textures[ref.index].size;
                 };
                 const auto extent = output_size(pass.outputs.front());
-                if (!owner->limits.viewport_fits(extent.width, extent.height) ||
+                if (!program.limits.viewport_fits(extent.width, extent.height) ||
                     std::ranges::any_of(
                         pass.outputs, [&](Ref ref) { return output_size(ref) != extent; }))
                     return fail(error, "incompatible GLES output dimensions: " + pass.name);
@@ -481,10 +523,10 @@ namespace hyprimate::shader {
                     outputs |= std::uint32_t{1} << i;
             }
         }
-        const auto owned = owned_budget_bytes();
+        const auto owned = owned_budget_bytes(stats.allocated_bytes);
         const auto ancillary = std::max<std::uint64_t>(ancillary_bytes, scratch_bytes);
         if (new_bytes > MAX_INSTANCE_BYTES || owned > MAX_INSTANCE_BYTES - new_bytes ||
-            !budget_fits(owned + new_bytes, asset_budget_bytes, ancillary))
+            !budget_fits(limit, owned + new_bytes, asset_budget_bytes, ancillary))
             return fail(error, "shader instance exceeds its 128 MiB storage budget");
         if (depth_size.width || depth_size.height) {
             const auto current_depth = WindowOutputDepth::bytes(window_depth.size);
@@ -492,7 +534,8 @@ namespace hyprimate::shader {
             const auto retained = owned - old_bytes - current_depth;
             if (next_depth > MAX_INSTANCE_BYTES || retained > MAX_INSTANCE_BYTES - next_depth ||
                 new_bytes > MAX_INSTANCE_BYTES - retained - next_depth ||
-                !budget_fits(retained + next_depth + new_bytes, asset_budget_bytes, ancillary))
+                !budget_fits(
+                    limit, retained + next_depth + new_bytes, asset_budget_bytes, ancillary))
                 return fail(error, "shader instance exceeds its 128 MiB storage budget");
         }
         if (!changed) {
@@ -514,7 +557,7 @@ namespace hyprimate::shader {
                 return fail(error, "cannot resize bound shader depth renderbuffer");
         const auto active = integer(GL_ACTIVE_TEXTURE);
         bool bound_texture = false;
-        for (GLint unit = 0; unit < owner->limits.samplers && !bound_texture; ++unit) {
+        for (GLint unit = 0; unit < program.limits.samplers && !bound_texture; ++unit) {
             glActiveTexture(GL_TEXTURE0 + unit);
             const auto texture = static_cast<GLuint>(integer(GL_TEXTURE_BINDING_2D));
             for (auto mask = changed; mask; mask &= mask - 1) {
@@ -551,7 +594,7 @@ namespace hyprimate::shader {
         for (auto mask = changed; mask; mask &= mask - 1)
             candidate.textures[std::countr_zero(mask)] = {};
         {
-            PrepareState saved(owner->color);
+            PrepareState saved(program.color);
             struct RenderbufferBinding {
                 GLint previous = integer(GL_RENDERBUFFER_BINDING);
                 ~RenderbufferBinding() {
@@ -622,10 +665,11 @@ namespace hyprimate::shader {
         capture = size;
         return true;
     }
-    bool Instance::Impl::allocate_first_owner(Extent size, std::string &error) {
-        if (!size.bounded() || size.width > static_cast<unsigned>(owner->limits.texture) ||
-            size.height > static_cast<unsigned>(owner->limits.texture) ||
-            !owner->limits.viewport_fits(size.width, size.height))
+    bool Instance::Impl::GpuResourceStore::allocate_first_owner(
+        const Program::Impl &program, Extent size, Statistics &stats, std::string &error) {
+        if (!size.bounded() || size.width > static_cast<unsigned>(program.limits.texture) ||
+            size.height > static_cast<unsigned>(program.limits.texture) ||
+            !program.limits.viewport_fits(size.width, size.height))
             return fail(error, "first-owner texture dimensions exceed the GLES/bounded extent");
         const auto bytes = std::uint64_t{size.width} * size.height * first_owner.pixel_bytes;
         if (bytes > first_owner.reserved_bytes)
@@ -643,9 +687,9 @@ namespace hyprimate::shader {
                             static_cast<GLsizei>(pair.names.size()), pair.names.data());
             }
         } candidate;
-        const auto &package = owner->package;
+        const auto &package = program.package;
         {
-            PrepareState saved(owner->color);
+            PrepareState saved(program.color);
             for (auto mask = first_owner.textures; mask; mask &= mask - 1) {
                 const auto i = std::countr_zero(mask);
                 const auto &desc = package.textures[i];
@@ -657,7 +701,7 @@ namespace hyprimate::shader {
                     texture_storage(name, desc, size);
                     if (!gl_ok(error, "allocating first-owner texture")) return false;
                     if (!name) return fail(error, "cannot create first-owner texture");
-                    if (!clear_texture(saved, name, format, size, error)) return false;
+                    if (!clear_texture(saved, name, format, size, stats, error)) return false;
                 }
             }
             for (auto mask = first_owner.framebuffers; mask; mask &= mask - 1) {
@@ -689,23 +733,21 @@ namespace hyprimate::shader {
             framebuffers[i] = candidate.framebuffers[i];
             candidate.framebuffers[i].name = 0;
         }
-#ifdef HYPRIMATE_SMOKE_DIAGNOSTICS
-        if (!capture_lane_role && smoke_live_timing_enabled()) {
-            smoke_live.first_owner_extent = size;
-            smoke_live.first_owner_textures = first_owner.textures;
-        }
-#endif
         first_owner.reserved_bytes = 0;
         first_owner.textures = first_owner.framebuffers = 0;
         return true;
     }
-    bool Instance::Impl::prepare_output_depth(
-        Extent size, std::uint64_t ancillary, std::uint32_t groups, std::string &error) {
+    bool Instance::Impl::GpuResourceStore::prepare_output_depth(Extent size,
+        std::uint64_t ancillary,
+        std::uint32_t groups,
+        std::optional<std::uint64_t> limit,
+        Statistics &stats,
+        std::string &error) {
         const auto maximum = integer(GL_MAX_RENDERBUFFER_SIZE);
         if (!size.bounded() || maximum <= 0 || size.width > static_cast<unsigned>(maximum) ||
             size.height > static_cast<unsigned>(maximum))
             return fail(error, "private output depth exceeds the GLES renderbuffer limit");
-        auto bytes = owned_budget_bytes();
+        auto bytes = owned_budget_bytes(stats.allocated_bytes);
         for (unsigned i = 0; i < depth_count; ++i) {
             const auto &depth = depth_attachments[i];
             if ((groups & (std::uint32_t{1} << i)) == 0) continue;
@@ -716,7 +758,7 @@ namespace hyprimate::shader {
                 bytes += std::uint64_t{size.width} * size.height * 4;
             }
         }
-        if (!budget_fits(bytes, asset_budget_bytes, ancillary))
+        if (!budget_fits(limit, bytes, asset_budget_bytes, ancillary))
             return fail(error, "private output depth exceeds the shader storage budget");
         struct Candidates {
             std::array<GLuint, MAX_PASSES> names{};
@@ -752,7 +794,8 @@ namespace hyprimate::shader {
         }
         return true;
     }
-    bool Instance::Impl::prepare_window_depth(Extent size, std::string &error) {
+    bool Instance::Impl::GpuResourceStore::prepare_window_depth(
+        Extent size, Statistics &stats, std::string &error) {
         if (window_depth.renderbuffer && window_depth.size == size) return true;
         const auto max_renderbuffer = integer(GL_MAX_RENDERBUFFER_SIZE);
         if (!size.bounded() || max_renderbuffer <= 0 ||
@@ -784,20 +827,23 @@ namespace hyprimate::shader {
         count_storage(stats, WindowOutputDepth::bytes(size));
         return true;
     }
-    bool Instance::Impl::allocate(std::string &error) {
-        if (!size_storage(error)) {
+    bool Instance::Impl::GpuResourceStore::allocate(const Program::Impl &program,
+        std::optional<std::uint64_t> limit,
+        Statistics &stats,
+        std::string &error) {
+        if (!size_storage(program, limit, error)) {
             return false;
         }
-        const auto &package = owner->package;
-        PrepareState saved(owner->color);
-        saved_draw_buffers.resize(static_cast<std::size_t>(owner->limits.draw_buffers));
+        const auto &package = program.package;
+        PrepareState saved(program.color);
+        saved_draw_buffers.resize(static_cast<std::size_t>(program.limits.draw_buffers));
         for (std::size_t i = 0; i < package.fields.size(); ++i) {
             auto &pair = fields[i];
             const auto sides = package.fields[i].ping_pong ? 2U : 1U;
             for (unsigned side = 0; side < sides; ++side) {
-                const auto before = owner->compute_device->statistics();
-                auto field = owner->compute_device->allocate(pair.descriptor);
-                const auto after = owner->compute_device->statistics();
+                const auto before = program.compute_device->statistics();
+                auto field = program.compute_device->allocate(pair.descriptor);
+                const auto after = program.compute_device->statistics();
                 compute_stats.allocations += after.allocations - before.allocations;
                 compute_stats.pool_hits += after.pool_hits - before.pool_hits;
                 compute_stats.barriers += after.barriers - before.barriers;
@@ -831,7 +877,7 @@ namespace hyprimate::shader {
                 }
                 count_storage(stats, std::size_t{size.width} * size.height * format.bytes);
                 if (desc.lifetime == Lifetime::Persistent &&
-                    !clear_texture(saved, name, format, size, error)) {
+                    !clear_texture(saved, name, format, size, stats, error)) {
                     return false;
                 }
             }
@@ -937,7 +983,7 @@ namespace hyprimate::shader {
             if (vaos[i].name == 0) {
                 return fail(error, "cannot create shader mesh VAO");
             }
-            configure_mesh(i, true);
+            configure_mesh(program, i, true);
         }
         if (std::ranges::any_of(package.passes, [](const Pass &pass) { return pass.mesh < 0; })) {
             glGenVertexArrays(1, &empty_vao);
@@ -945,7 +991,7 @@ namespace hyprimate::shader {
                 return fail(error, "cannot create shader fullscreen VAO");
             }
         }
-        if (owner->has_feedback) {
+        if (program.has_feedback) {
             glGenTransformFeedbacks(1, &feedback);
             if (feedback == 0) {
                 return fail(error, "cannot create shader transform feedback object");
@@ -994,11 +1040,12 @@ namespace hyprimate::shader {
             }
         };
     }  // namespace
-    bool Instance::Impl::diagnostic_copy_textures(const Impl &source, std::string &error) {
-        DiagnosticFramebufferState state(owner->color);
+    bool Instance::Impl::GpuResourceStore::diagnostic_copy_textures(
+        const Program::Impl &program, const GpuResourceStore &source, std::string &error) {
+        DiagnosticFramebufferState state(program.color);
         if (!state.fbos[0] || !state.fbos[1])
             return fail(error, "cannot create diagnostic framebuffers");
-        const auto &descs = owner->package.textures;
+        const auto &descs = program.package.textures;
         for (std::size_t i = 0; i < descs.size(); ++i) {
             if (!descs[i].image.empty()) continue;
             auto &dst = textures[i];
@@ -1028,13 +1075,15 @@ namespace hyprimate::shader {
         }
         return true;
     }
-    bool Instance::Impl::diagnostic_read_texture(
-        unsigned index, DiagnosticTextureImage &image, std::string &error) const {
-        const auto &desc = owner->package.textures[index];
+    bool Instance::Impl::GpuResourceStore::diagnostic_read_texture(const Program::Impl &program,
+        unsigned index,
+        DiagnosticTextureImage &image,
+        std::string &error) const {
+        const auto &desc = program.package.textures[index];
         const auto &pair = textures[index];
         if (!desc.image.empty() || !pair.size.bounded() || !pair.names[0] || pair.read > 1)
             return fail(error, "unavailable diagnostic mutable texture");
-        DiagnosticFramebufferState state(owner->color);
+        DiagnosticFramebufferState state(program.color);
         if (!state.fbos[0]) return fail(error, "cannot create diagnostic framebuffer");
         DiagnosticTextureImage result;
         result.name = desc.name;

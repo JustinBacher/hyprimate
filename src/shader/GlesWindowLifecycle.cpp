@@ -280,15 +280,17 @@ namespace hyprimate::shader {
         }
     }  // namespace
 
-    bool Instance::Impl::run_window_cpu(std::size_t index,
+    bool Instance::Impl::WasmExecutionUnit::run_window_cpu(const Program::Impl &program,
+        std::size_t index,
         const HyprimateWindowObservationV1 &observation,
         HyprimateWindowStepResultV1 *step,
         HyprimateWindowPoseResultV1 *pose,
         std::string &error,
         std::uint64_t required_parameters) {
-        const auto &pass = owner->package.passes[index];
+        const auto &pass = program.package.passes[index];
         struct Call {
-            Impl &self;
+            const Package &package;
+            CpuState &cpu;
             const Pass &pass;
             const HyprimateWindowObservationV1 &observation;
             HyprimateWindowStepResultV1 *step;
@@ -297,14 +299,15 @@ namespace hyprimate::shader {
             std::uint32_t outputs = 0;
             std::uint64_t required, written = 0;
             bool result = false;
-        } call{*this, pass, observation, step, pose, error, 0, required_parameters};
+        } call{
+            program.package, *state, pass, observation, step, pose, error, 0, required_parameters};
         const auto callback = [](void *opaque,
                                   wasm::Operation op,
                                   std::uint32_t slot,
                                   std::uint32_t offset,
                                   std::span<std::byte> data) -> std::int32_t {
             auto &c = *static_cast<Call *>(opaque);
-            auto &cpu = *c.self.cpu;
+            auto &cpu = c.cpu;
             const auto reject = [&](const char *message) {
                 c.error = message;
                 return -1;
@@ -326,7 +329,7 @@ namespace hyprimate::shader {
                         (c.observation.event != HYPRIMATE_MOVE &&
                             c.observation.event != HYPRIMATE_RESIZE) ||
                         (c.observation.flags & HYPRIMATE_WINDOW_WORKSPACE_BYPASS) ||
-                        !c.self.owner->package.window_lifecycle->output_layout || !layout ||
+                        !c.package.window_lifecycle->output_layout || !layout ||
                         !cpu.window->output_layout_valid)
                         return HYPRIMATE_WINDOW_OUTPUT_LAYOUT_UNAVAILABLE;
                     std::memcpy(data.data(), layout, sizeof *layout);
@@ -336,8 +339,8 @@ namespace hyprimate::shader {
                     return cpu.window->continuation_ingress && (c.step || c.pose) && slot < 8 &&
                                    (cpu.window->continuation_ingress->reserved_declarations &
                                        (1U << slot)) &&
-                                   slot < c.self.owner->package.continuations.size() &&
-                                   c.self.owner->package.continuations[slot].ingress ==
+                                   slot < c.package.continuations.size() &&
+                                   c.package.continuations[slot].ingress ==
                                        cpu.window->continuation_kind &&
                                    (!cpu.window->publication_receipts[slot] ||
                                        cpu.window->publication_receipts[slot]->ready())
@@ -345,7 +348,7 @@ namespace hyprimate::shader {
                                : 0;
                 case wasm::Operation::ContinuationPublicationResult:
                 case wasm::Operation::ContinuationPublicationResultV4: {
-                    if (slot >= c.self.owner->package.continuations.size() || slot >= 8)
+                    if (slot >= c.package.continuations.size() || slot >= 8)
                         return reject("undeclared continuation publication result");
                     const auto &receipt = cpu.window->publication_receipts[slot];
                     const auto snapshot = !receipt ? animation::PublicationSnapshot{}
@@ -358,7 +361,7 @@ namespace hyprimate::shader {
                     return 0;
                 }
                 case wasm::Operation::ContinuationAcknowledgeV4: {
-                    if (slot >= c.self.owner->package.continuations.size() || slot >= 8)
+                    if (slot >= c.package.continuations.size() || slot >= 8)
                         return reject("undeclared continuation acknowledgment");
                     std::uint64_t id{};
                     std::memcpy(&id, data.data(), sizeof id);
@@ -392,7 +395,7 @@ namespace hyprimate::shader {
                 case wasm::Operation::ContinuationStageRecordsV2:
                 case wasm::Operation::ContinuationStageRecordsV4: {
                     auto *ingress = cpu.window->continuation_ingress;
-                    const auto &declarations = c.self.owner->package.continuations;
+                    const auto &declarations = c.package.continuations;
                     if (slot >= declarations.size() || slot >= 8 ||
                         declarations[slot].ingress != cpu.window->continuation_kind)
                         return reject("undeclared continuation ingress");
@@ -460,7 +463,7 @@ namespace hyprimate::shader {
                     return 0;
                 }
                 case wasm::Operation::WorkerStageHandoff: {
-                    const auto size = c.self.owner->package.window_lifecycle->handoff_bytes;
+                    const auto size = c.package.window_lifecycle->handoff_bytes;
                     auto &staged = cpu.window->staged_handoff;
                     if (!c.pose || !size || data.size() != *size || !staged.bytes.empty() ||
                         (c.observation.event != HYPRIMATE_MOVE &&
@@ -487,8 +490,7 @@ namespace hyprimate::shader {
                     return 0;
                 }
                 case wasm::Operation::SetParameter: {
-                    const auto &capture =
-                        c.self.owner->package.window_lifecycle->capture_projection;
+                    const auto &capture = c.package.window_lifecycle->capture_projection;
                     if (slot >= c.pass.cpu_parameters.size())
                         return reject("undeclared parameter write");
                     const auto i = c.pass.cpu_parameters[slot];
@@ -498,8 +500,7 @@ namespace hyprimate::shader {
                         return reject("undeclared parameter write");
                     HyprimateParameterV1 wire{};
                     std::memcpy(&wire, data.data(), sizeof wire);
-                    if (!decode_window_parameter(
-                            wire, c.self.owner->package.parameters[i], cpu.values[i]))
+                    if (!decode_window_parameter(wire, c.package.parameters[i], cpu.values[i]))
                         return reject("invalid typed parameter value");
                     if (c.required) c.written |= std::uint64_t{1} << i;
                     return 0;
@@ -508,7 +509,7 @@ namespace hyprimate::shader {
                     if (slot >= c.pass.outputs.size()) return reject("undeclared output slot");
                     const auto ref = c.pass.outputs[slot];
                     const HyprimateOutputV1 wire{HYPRIMATE_BUFFER,
-                        static_cast<std::uint32_t>(c.self.owner->package.buffers[ref.index].bytes),
+                        static_cast<std::uint32_t>(c.package.buffers[ref.index].bytes),
                         0,
                         0,
                         0,
@@ -522,7 +523,7 @@ namespace hyprimate::shader {
                     const auto mask = std::uint32_t{1} << slot;
                     if (c.outputs & mask) return reject("duplicate staged output");
                     const auto ref = c.pass.outputs[slot];
-                    if (data.size() > c.self.owner->package.buffers[ref.index].bytes)
+                    if (data.size() > c.package.buffers[ref.index].bytes)
                         return reject("staged output exceeds capacity");
                     cpu.window->ranges[slot] = {offset, static_cast<std::uint32_t>(data.size())};
                     c.outputs |= mask;
@@ -533,7 +534,7 @@ namespace hyprimate::shader {
             }
         };
         std::array<std::uint16_t, animation::ContinuationBroker::MAX_DECLARATIONS> strides{};
-        const auto &declarations = owner->package.continuations;
+        const auto &declarations = program.package.continuations;
         for (std::size_t i = 0; i < declarations.size(); ++i)
             strides[i] = declarations[i].limits.stride;
         const bool staging = !declarations.empty() && (step || pose);
@@ -542,15 +543,14 @@ namespace hyprimate::shader {
                  : wasm::ContinuationPhase::ProducerObserve,
             {strides.data(), declarations.size()}};
         const auto executed =
-            staging ? cpu->instance.run_continuation(owner->passes[index].cpu_function,
-                          callback,
-                          &call,
-                          invocation,
-                          wasm_profile ? &wasm_stats : nullptr)
-                    : cpu->instance.run_window(owner->passes[index].cpu_function,
-                          callback,
-                          &call,
-                          wasm_profile ? &wasm_stats : nullptr);
+            staging
+                ? state->instance.run_continuation(program.passes[index].cpu_function,
+                      callback,
+                      &call,
+                      invocation,
+                      profile_statistics())
+                : state->instance.run_window(
+                      program.passes[index].cpu_function, callback, &call, profile_statistics());
         if (!executed)
             return fail(error, pass.name + ": " + (error.empty() ? executed.error() : error));
         if ((step || pose) && !call.result) return fail(error, pass.name + ": missing result");
@@ -562,12 +562,12 @@ namespace hyprimate::shader {
     }
 
     bool Instance::set_window_obstacles(const HyprimateWindowWorkerObstaclesV3 &obstacles) {
-        if (!m_impl || m_impl->faulted || !m_impl->cpu || !m_impl->cpu->window ||
+        if (!m_impl || m_impl->faulted || !m_impl->guest.window() ||
             !m_impl->owner->package.window_lifecycle ||
             !m_impl->owner->package.window_lifecycle->worker_obstacles ||
             !wasm::valid_worker_obstacles(obstacles))
             return false;
-        m_impl->cpu->window->obstacles = obstacles;
+        m_impl->guest.window()->obstacles = obstacles;
         return true;
     }
 
@@ -577,8 +577,7 @@ namespace hyprimate::shader {
         std::string &error,
         std::uint32_t edge_sides) {
         error.clear();
-        if (!m_impl || !m_impl->owner->armed || m_impl->faulted || !m_impl->cpu ||
-            !m_impl->cpu->window)
+        if (!m_impl || !m_impl->owner->armed || m_impl->faulted || !m_impl->guest.window())
             return fail(error, "no usable window lifecycle instance");
         auto &self = *m_impl;
 #ifdef HYPRIMATE_SMOKE_DIAGNOSTICS
@@ -590,7 +589,7 @@ namespace hyprimate::shader {
             live.observe_wall = live.observe_cpu = live.project_wall = live.project_cpu = 0;
         }
 #endif
-        auto &w = *self.cpu->window;
+        auto &w = *self.guest.window();
         const auto &package = self.owner->package;
         const auto &profile = *package.window_lifecycle;
         if (profile.worker_version) {
@@ -632,13 +631,13 @@ namespace hyprimate::shader {
                                       : nullptr;
             if (invalid) {
                 self.faulted = true;
-                self.cancel_window_worker();
+                self.guest.cancel_window_worker();
                 return fail(error,
                     std::string{"invalid or incompatible worker window observation: "} + invalid);
             }
             if (!w.have_bank || transition) {
                 w.bank = values;
-                self.cpu->values = values;
+                self.guest.state->values = values;
                 w.have_bank = true;
             }
             w.worker->pending_authorization = false;
@@ -682,14 +681,14 @@ namespace hyprimate::shader {
         const bool event_changed = w.accepted_tick && input.event != w.observation.event;
         if (!w.have_bank || w.bank != values || event_changed) {
             w.bank = values;
-            self.cpu->values = values;
+            self.guest.state->values = values;
             w.have_bank = true;
         }
         w.has_stage = false;
         w.projected = false;
         if (event_changed && input.event == HYPRIMATE_CLOSE) w.has_commit = false;
-        if (auto started =
-                self.cpu->instance.begin_tick(profile.fuel_per_quantum.value_or(wasm::FuelPerTick));
+        if (auto started = self.guest.state->instance.begin_tick(
+                profile.fuel_per_quantum.value_or(wasm::FuelPerTick));
             !started) {
             self.faulted = true;
             return fail(error, "WASM window tick: " + started.error());
@@ -698,7 +697,7 @@ namespace hyprimate::shader {
         auto wire = input;
         if (!w.initialized) {
             wire.phase = HYPRIMATE_WINDOW_INITIALIZE;
-            if (!self.run_window_cpu(0, wire, nullptr, nullptr, error)) {
+            if (!self.guest.run_window_cpu(*self.owner, 0, wire, nullptr, nullptr, error)) {
                 self.faulted = true;
                 return false;
             }
@@ -715,11 +714,13 @@ namespace hyprimate::shader {
         if (profile.capture_projection)
             for (const auto index : profile.capture_projection->model_parameters)
                 required_model |= std::uint64_t{1} << index;
-        const auto before_observe = profile.capture_projection ? self.cpu->values : Values{};
-        if (!self.run_window_cpu(1, wire, &step, nullptr, error, required_model) ||
+        const auto before_observe =
+            profile.capture_projection ? self.guest.state->values : Values{};
+        if (!self.guest.run_window_cpu(
+                *self.owner, 1, wire, &step, nullptr, error, required_model) ||
             (profile.capture_projection && !error.empty()) ||
             !step_ok(step, input.event, self.owner->package.window_lifecycle->drive_body)) {
-            if (profile.capture_projection) self.cpu->values = before_observe;
+            if (profile.capture_projection) self.guest.state->values = before_observe;
             self.faulted = true;
             if (error.empty()) error = "invalid window step result";
             return false;
@@ -727,7 +728,7 @@ namespace hyprimate::shader {
         if (profile.capture_projection) {
             w.capture_model_values = w.bank;
             for (const auto index : profile.capture_projection->model_parameters)
-                w.capture_model_values[index] = self.cpu->values[index];
+                w.capture_model_values[index] = self.guest.state->values[index];
             w.capture_model_observation = input;
         }
         ++self.stats.update_passes;
@@ -747,10 +748,10 @@ namespace hyprimate::shader {
         std::string &error,
         const HyprimateWindowOutputLayoutV1 &layout,
         std::uint32_t edge_sides) {
-        if (!m_impl || !m_impl->cpu || !m_impl->cpu->window)
+        if (!m_impl || !m_impl->guest.window())
             return fail(error, "no usable window lifecycle instance");
         auto retained = m_impl;
-        auto &window = *retained->cpu->window;
+        auto &window = *retained->guest.window();
         if (window.output_layout) return fail(error, "reentrant output layout observation");
         window.output_layout = &layout;
         window.output_layout_valid =
@@ -773,8 +774,7 @@ namespace hyprimate::shader {
     bool Instance::project_window(
         const HyprimateWindowObservationV1 &input, const Frame &frame, std::string &error) {
         error.clear();
-        if (!m_impl || !m_impl->owner->armed || m_impl->faulted || !m_impl->cpu ||
-            !m_impl->cpu->window)
+        if (!m_impl || !m_impl->owner->armed || m_impl->faulted || !m_impl->guest.window())
             return fail(error, "no usable window lifecycle instance");
         auto &self = *m_impl;
 #ifdef HYPRIMATE_SMOKE_DIAGNOSTICS
@@ -785,7 +785,7 @@ namespace hyprimate::shader {
         SmokeHostTimer project_timer(live_project ? &live.project_wall : nullptr,
             live_project ? &live.project_cpu : nullptr);
 #endif
-        auto &w = *self.cpu->window;
+        auto &w = *self.guest.window();
         if (self.owner->package.window_lifecycle->worker_version)
             return fail(error, "worker profile requires worker projection");
         if (!observation_ok(input, HYPRIMATE_WINDOW_PROJECT) || input.delta_s != 0 ||
@@ -812,14 +812,15 @@ namespace hyprimate::shader {
         const auto &gpu = self.owner->package.window_lifecycle->gpu_update;
         std::uint64_t required_parameter_writes = 0;
         if (gpu) {
-            if (self.first_owner.textures && gpu->extent_parameters) {
+            if (self.gpu.first_owner.textures && gpu->extent_parameters) {
                 for (const auto index : *gpu->extent_parameters)
                     required_parameter_writes |= std::uint64_t{1} << index;
             }
             if (gpu->run_parameter)
                 required_parameter_writes |= std::uint64_t{1} << *gpu->run_parameter;
         }
-        if (!self.run_window_cpu(2, input, nullptr, &pose, error, required_parameter_writes) ||
+        if (!self.guest.run_window_cpu(
+                *self.owner, 2, input, nullptr, &pose, error, required_parameter_writes) ||
             !pose_ok(pose)) {
             self.faulted = true;
             if (error.empty()) error = "invalid window pose result";
@@ -835,15 +836,15 @@ namespace hyprimate::shader {
     }
 
     const HyprimateWindowObservationV1 *Instance::capture_model_observation() const noexcept {
-        if (!m_impl || !m_impl->cpu || !m_impl->cpu->window) return nullptr;
-        const auto &snapshot = m_impl->cpu->window->capture_model_observation;
+        if (!m_impl || !m_impl->guest.window()) return nullptr;
+        const auto &snapshot = m_impl->guest.window()->capture_model_observation;
         return snapshot ? &*snapshot : nullptr;
     }
     const WindowPose *Instance::capture_pose() const noexcept {
-        if (!m_impl || !m_impl->capture_lane || !m_impl->capture_lane->cpu ||
-            !m_impl->capture_lane->cpu->window || !m_impl->capture_lane->cpu->window->has_stage)
+        if (!m_impl || !m_impl->capture_lane || !m_impl->capture_lane->guest.window() ||
+            !m_impl->capture_lane->guest.window()->has_stage)
             return nullptr;
-        return &m_impl->capture_lane->cpu->window->staged;
+        return &m_impl->capture_lane->guest.window()->staged;
     }
     void Instance::discard_capture() noexcept {
         if (m_impl) m_impl->capture_lane.reset();
@@ -855,13 +856,13 @@ namespace hyprimate::shader {
             discard_capture();
             return fail(error, message);
         };
-        if (!m_impl || !m_impl->owner->armed || m_impl->faulted || !m_impl->cpu ||
-            !m_impl->cpu->window || !m_impl->owner->package.window_lifecycle ||
+        if (!m_impl || !m_impl->owner->armed || m_impl->faulted || !m_impl->guest.window() ||
+            !m_impl->owner->package.window_lifecycle ||
             !m_impl->owner->package.window_lifecycle->capture_projection ||
             !m_impl->owner->capture_export_index)
             return reject("no usable capture projection");
         auto &parent = *m_impl;
-        auto &source = *parent.cpu->window;
+        auto &source = *parent.guest.window();
         const auto &profile = *parent.owner->package.window_lifecycle;
         const auto &capture = *profile.capture_projection;
         if (!source.capture_model_observation) return reject("capture model unavailable");
@@ -879,7 +880,7 @@ namespace hyprimate::shader {
         auto projected_frame = frame;
         if (!project_frame(projected_frame, input, parent.owner->window_input_demand))
             return reject("capture bounds exceed GLSL range");
-        if (parent.capture_lane && parent.capture_lane->cpu->window->has_stage)
+        if (parent.capture_lane && parent.capture_lane->guest.window()->has_stage)
             return reject("capture projection already staged");
         if (!parent.capture_lane) {
             auto lane = std::make_unique<Impl>();
@@ -889,16 +890,16 @@ namespace hyprimate::shader {
             const auto maximum = parent.owner->cpu_module->declared_max_memory_bytes();
             if (!maximum || *maximum > 16ULL * 1024 * 1024)
                 return reject("capture module memory is not bounded to 16 MiB");
-            lane->asset_budget_bytes = *maximum;
-            if (!lane->budget_fits(0, lane->asset_budget_bytes, 0))
+            lane->gpu.asset_budget_bytes = *maximum;
+            if (!lane->budget_fits(0, lane->gpu.asset_budget_bytes, 0))
                 return reject("shader instance exceeds its 128 MiB storage budget");
-            if (!lane->initialize_cpu(error)) return false;
+            if (!lane->guest.initialize_cpu(*lane->owner, lane->continuation, error)) return false;
             for (const auto index : capture.history_parameters)
-                lane->cpu->values[index] = parent.owner->package.parameters[index].initial;
+                lane->guest.state->values[index] = parent.owner->package.parameters[index].initial;
             parent.capture_lane = std::move(lane);
         }
         auto &lane = *parent.capture_lane;
-        auto &cpu = *lane.cpu;
+        auto &cpu = *lane.guest.state;
         for (std::size_t i = 0; i < cpu.values.size(); ++i)
             if (std::ranges::find(capture.history_parameters, i) ==
                 capture.history_parameters.end())
@@ -925,7 +926,7 @@ namespace hyprimate::shader {
                                   std::uint32_t,
                                   std::span<std::byte> data) -> std::int32_t {
             auto &c = *static_cast<Call *>(opaque);
-            auto &values = c.lane.cpu->values;
+            auto &values = c.lane.guest.state->values;
             const auto reject = [&](const char *message) {
                 c.rejected = true;
                 c.error = message;
@@ -971,13 +972,11 @@ namespace hyprimate::shader {
                     return reject("operation unavailable to capture projection");
             }
         };
-        const auto executed = cpu.instance.run_window(*parent.owner->capture_export_index,
-            callback,
-            &call,
-            lane.wasm_profile ? &lane.wasm_stats : nullptr);
+        const auto executed = cpu.instance.run_window(
+            *parent.owner->capture_export_index, callback, &call, lane.guest.profile_statistics());
         std::uint64_t required = 0;
         if (profile.gpu_update) {
-            if (!lane.capture_storage_allocated && profile.gpu_update->extent_parameters &&
+            if (!lane.gpu.capture_storage_allocated && profile.gpu_update->extent_parameters &&
                 std::ranges::any_of(parent.owner->package.textures,
                     [](const Texture &texture) { return texture.first_owner_extent; }))
                 for (const auto index : *profile.gpu_update->extent_parameters)
@@ -1033,15 +1032,14 @@ namespace hyprimate::shader {
         std::string &error,
         std::uint32_t edge_sides,
         const HyprimateWindowOutputLayoutV1 *layout) {
-        if (!m_impl || !m_impl->cpu || !m_impl->cpu->window ||
-            m_impl->owner->package.continuations.empty() ||
+        if (!m_impl || !m_impl->guest.window() || m_impl->owner->package.continuations.empty() ||
             m_impl->owner->package.window_lifecycle->worker_version)
             return fail(error, "no synchronous continuation producer");
         if (ingress.event_seed != input.event_seed)
             return fail(error, "continuation observation seed mismatch");
         const auto retained = m_impl;
         return with_continuation_ingress(
-            *retained->cpu->window,
+            *retained->guest.window(),
             ingress,
             animation::PublicationKind::ApprovedPrepaintObservation,
             [&] {
@@ -1056,15 +1054,14 @@ namespace hyprimate::shader {
         const Frame &frame,
         ContinuationIngress &ingress,
         std::string &error) {
-        if (!m_impl || !m_impl->cpu || !m_impl->cpu->window ||
-            m_impl->owner->package.continuations.empty() ||
+        if (!m_impl || !m_impl->guest.window() || m_impl->owner->package.continuations.empty() ||
             m_impl->owner->package.window_lifecycle->worker_version)
             return fail(error, "no synchronous continuation producer");
         if (ingress.event_seed != input.event_seed)
             return fail(error, "continuation projection seed mismatch");
         const auto retained = m_impl;
         return with_continuation_ingress(
-            *retained->cpu->window,
+            *retained->guest.window(),
             ingress,
             animation::PublicationKind::AcceptedOwnerDraw,
             [&] {
@@ -1077,17 +1074,17 @@ namespace hyprimate::shader {
     WindowProjectStatus Instance::project_worker_window(
         const HyprimateWindowObservationV1 &input, const Frame &frame, std::string &error) {
         error.clear();
-        if (!m_impl || !m_impl->owner->armed || m_impl->faulted || !m_impl->cpu ||
-            !m_impl->cpu->window || !m_impl->owner->package.window_lifecycle->worker_version) {
+        if (!m_impl || !m_impl->owner->armed || m_impl->faulted || !m_impl->guest.window() ||
+            !m_impl->owner->package.window_lifecycle->worker_version) {
             fail(error, "no usable worker window lifecycle instance");
             return WindowProjectStatus::Error;
         }
         auto &self = *m_impl;
-        auto &w = *self.cpu->window;
+        auto &w = *self.guest.window();
         auto &worker = *w.worker;
         const auto reject = [&](const char *message) {
             self.faulted = true;
-            self.cancel_window_worker();
+            self.guest.cancel_window_worker();
             fail(error, message);
             return WindowProjectStatus::Error;
         };
@@ -1222,7 +1219,7 @@ namespace hyprimate::shader {
                 worker.pin = std::move(selected);
                 if (!self.stage_window_pose(
                         input, receipt.frame, worker.pin.packet().pose, error)) {
-                    self.cancel_window_worker();
+                    self.guest.cancel_window_worker();
                     return WindowProjectStatus::Error;
                 }
                 return WindowProjectStatus::Staged;
@@ -1244,15 +1241,15 @@ namespace hyprimate::shader {
         bool *source_queued) {
         error.clear();
         if (source_queued) *source_queued = false;
-        if (!m_impl || !m_impl->owner->armed || m_impl->faulted || !m_impl->cpu ||
-            !m_impl->cpu->window || !m_impl->owner->package.window_lifecycle->worker_version)
+        if (!m_impl || !m_impl->owner->armed || m_impl->faulted || !m_impl->guest.window() ||
+            !m_impl->owner->package.window_lifecycle->worker_version)
             return fail(error, "no usable worker window lifecycle instance");
         auto &self = *m_impl;
-        auto &w = *self.cpu->window;
+        auto &w = *self.guest.window();
         auto &worker = *w.worker;
         const auto reject = [&](const char *message) {
             self.faulted = true;
-            self.cancel_window_worker();
+            self.guest.cancel_window_worker();
             return fail(error, message);
         };
         if (expected_tick && worker.authorized_tick == expected_tick)
@@ -1566,28 +1563,28 @@ namespace hyprimate::shader {
         return true;
     }
 
-    bool Instance::Impl::window_worker_owner_authorized(
-        std::uint64_t expected_tick) const noexcept {
-        if (!owner->package.window_lifecycle->worker_version) return true;
-        const auto &w = *cpu->window;
+    bool Instance::Impl::WasmExecutionUnit::window_worker_owner_authorized(
+        const WindowLifecycle &profile, std::uint64_t expected_tick) const noexcept {
+        if (!profile.worker_version) return true;
+        const auto &w = *state->window;
         return w.worker && w.worker->authorized_tick == expected_tick &&
                w.accepted_tick == expected_tick && w.worker->lease.live() &&
                !w.worker->lease.failed();
     }
     bool Instance::stage_worker_continuations(ContinuationIngress &ingress, std::string &error) {
         error.clear();
-        if (!m_impl || m_impl->faulted || !m_impl->owner->armed || !m_impl->cpu ||
-            !m_impl->cpu->window || !m_impl->cpu->window->worker ||
-            m_impl->owner->package.continuations.empty() || ingress.count || !ingress.window ||
-            !ingress.sample.model_frame || !std::isfinite(ingress.progress) ||
-            ingress.progress < 0 || ingress.progress > 1)
+        if (!m_impl || m_impl->faulted || !m_impl->owner->armed || !m_impl->guest.window() ||
+            !m_impl->guest.window()->worker || m_impl->owner->package.continuations.empty() ||
+            ingress.count || !ingress.window || !ingress.sample.model_frame ||
+            !std::isfinite(ingress.progress) || ingress.progress < 0 || ingress.progress > 1)
             return fail(error, "invalid worker continuation ingress");
         const auto retained = m_impl;
         auto &self = *retained;
-        auto &window = *self.cpu->window;
+        auto &window = *self.guest.window();
         auto &worker = *window.worker;
         if (!window.has_stage || !worker.pin ||
-            !self.window_worker_owner_authorized(window.accepted_tick))
+            !self.guest.window_worker_owner_authorized(
+                *self.owner->package.window_lifecycle, window.accepted_tick))
             return fail(error, "worker continuation has no live selected authorization");
         const auto token = worker.pin.packet().source_token;
         const auto claim =
@@ -1672,25 +1669,26 @@ namespace hyprimate::shader {
         if (!error.empty()) {
             while (ingress.count) ingress.host.discard_staged(ingress.staged[--ingress.count]);
             self.faulted = true;
-            self.cancel_window_worker();
+            self.guest.cancel_window_worker();
             return false;
         }
         return true;
     }
 
-    void Instance::Impl::commit_window_worker() noexcept {
+    void Instance::Impl::WasmExecutionUnit::commit_window_worker(
+        const WindowLifecycle &profile) noexcept {
         // This consumes the selected packet after a private scratch raster.
         // Scene acceptance is a separate, explicit serial gate.
-        if (!owner->package.window_lifecycle->worker_version) return;
-        auto &worker = *cpu->window->worker;
+        if (!profile.worker_version) return;
+        auto &worker = *state->window->worker;
         if (!worker.pin) return;
         worker.committed_serial = worker.pin.serial();
-        if (cpu->window->staged.frame.event == Event::Close) {
+        if (state->window->staged.frame.event == Event::Close) {
             worker.candidate = {};
             worker.checkpoint = {};
             worker.restore_checkpoint = false;
         }
-        if (owner->package.window_lifecycle->presentation_checkpoints) {
+        if (profile.presentation_checkpoints) {
             // A private owner raster may never qualify for a presentation
             // receipt. Keep every still-selectable checkpoint, but allow the
             // guest to discard older scratch-only draws even before the host
@@ -1705,14 +1703,14 @@ namespace hyprimate::shader {
         worker.lease.acknowledge(worker.committed_serial);
     }
 
-    void Instance::Impl::cancel_window_worker() noexcept {
-        if (!cpu || !cpu->window || !owner->package.window_lifecycle->worker_version) return;
-        cpu->window->staged_handoff = {};
-        cpu->window->committed_handoff = {};
-        cpu->window->scene_handoff = {};
-        cpu->window->incoming_handoff = {};
-        cpu->window->handoff_receipts = {};
-        auto &worker = *cpu->window->worker;
+    void Instance::Impl::WasmExecutionUnit::cancel_window_worker() noexcept {
+        if (!state || !state->window || !state->window->worker) return;
+        state->window->staged_handoff = {};
+        state->window->committed_handoff = {};
+        state->window->scene_handoff = {};
+        state->window->incoming_handoff = {};
+        state->window->handoff_receipts = {};
+        auto &worker = *state->window->worker;
         worker.pending_authorization = false;
         worker.authorized_tick = 0;
         worker.motion_backlog.clear();
@@ -1725,14 +1723,14 @@ namespace hyprimate::shader {
     WindowHandoff Instance::retire_window_worker_for_close(std::uint64_t accepted_serial) noexcept {
         // A retained Impl can be executing a host continuation callback with
         // live borrows into the CPU state that retirement would destroy.
-        if (!accepted_serial || !m_impl || m_impl.use_count() != 1 || !m_impl->armed ||
-            !m_impl->owner->armed || m_impl->faulted || !m_impl->cpu || !m_impl->cpu->window)
+        if (!accepted_serial || !m_impl || m_impl.use_count() != 1 || !m_impl->gpu.armed ||
+            !m_impl->owner->armed || m_impl->faulted || !m_impl->guest.window())
             return {};
         auto &instance = *m_impl;
         const auto &program = *instance.owner;
         const auto &package = program.package;
         const auto &profile = *package.window_lifecycle;
-        auto &window = *instance.cpu->window;
+        auto &window = *instance.guest.window();
         const auto &worker = window.worker;
         const auto event = window.committed.frame.event;
         if (profile.worker_version != 3 || !profile.handoff_bytes || !window.has_commit ||
@@ -1762,10 +1760,10 @@ namespace hyprimate::shader {
             return {};
 
         auto handoff = std::move(window.committed_handoff);
-        instance.cancel_window_worker();
+        instance.guest.cancel_window_worker();
         instance.retired_window.emplace(Impl::RetiredWindowRaster{
             accepted_serial, window.committed, std::move(window.committed_values)});
-        instance.cpu.reset();
+        instance.guest.state.reset();
         return handoff;
     }
 
@@ -1774,7 +1772,7 @@ namespace hyprimate::shader {
         const HyprimateWindowPoseResultV1 &pose,
         std::string &error) {
         auto &self = *this;
-        auto &w = *cpu->window;
+        auto &w = *guest.window();
         const auto &package = owner->package;
         const auto &profile = *package.window_lifecycle;
         const auto &outputs = package.passes[profile.project_pass()].outputs;
@@ -1824,12 +1822,13 @@ namespace hyprimate::shader {
                     mesh->index_stream && worker ? index_counts[pass.mesh]
                     : mesh->drawCountParameter < 0
                         ? capacity
-                        : static_cast<unsigned>(self.cpu->values[mesh->drawCountParameter].integer);
+                        : static_cast<unsigned>(
+                              self.guest.state->values[mesh->drawCountParameter].integer);
                 const auto instances =
                     mesh->drawInstancesParameter < 0
                         ? mesh->instances
                         : static_cast<unsigned>(
-                              self.cpu->values[mesh->drawInstancesParameter].integer);
+                              self.guest.state->values[mesh->drawInstancesParameter].integer);
                 if (count > capacity || instances > mesh->instances ||
                     (mesh->drawCountParameter >= 0 && count &&
                         (mesh->indices.empty()
@@ -1894,7 +1893,7 @@ namespace hyprimate::shader {
                 return fail(error, "staged output does not match active mesh and block coverage");
             }
             if (!worker) {
-                if (const auto checked = self.cpu->instance.with_read_range(
+                if (const auto checked = self.guest.state->instance.with_read_range(
                         range.offset, range.bytes, finite, nullptr);
                     !checked) {
                     self.faulted = true;
@@ -1906,18 +1905,21 @@ namespace hyprimate::shader {
         w.staged_capture_pixels = {input.capture[2] * input.scale, input.capture[3] * input.scale};
         w.staged = {input.tick, pose, frame};
         w.staged.frame.progress = pose.progress;
-        w.staged_values = self.cpu->values;
+        w.staged_values = self.guest.state->values;
         w.has_stage = true;
         ++self.stats.update_passes;
         return true;
     }
 
-    bool Instance::Impl::upload_window(std::string &error) {
-        auto &w = *cpu->window;
-        const auto &profile = *owner->package.window_lifecycle;
-        const auto &outputs = owner->package.passes[profile.project_pass()].outputs;
+    bool Instance::Impl::WasmExecutionUnit::upload_window(const Program::Impl &program,
+        const GpuResourceStore &gpu,
+        std::uint64_t &upload_bytes,
+        std::string &error) {
+        const auto &w = *state->window;
+        const auto &profile = *program.package.window_lifecycle;
+        const auto &outputs = program.package.passes[profile.project_pass()].outputs;
         struct Upload {
-            Impl &self;
+            std::uint64_t &upload_bytes;
             GLuint buffer;
             std::string &error;
         };
@@ -1930,13 +1932,14 @@ namespace hyprimate::shader {
                 GL_COPY_WRITE_BUFFER, 0, static_cast<GLsizeiptr>(bytes.size()), bytes.data());
             glBindBuffer(GL_COPY_WRITE_BUFFER, previous);
             if (!gl_ok(c.error, "uploading staged window buffer")) return std::unexpected(c.error);
-            c.self.stats.upload_bytes += bytes.size();
+            c.upload_bytes += bytes.size();
             return {};
         };
         for (std::size_t slot = 0; slot < outputs.size(); ++slot) {
             const auto ref = outputs[slot];
-            Upload call{*this,
-                ref.kind == ResourceKind::MeshIndices ? vaos[ref.index].index_stream : buffer(ref),
+            Upload call{upload_bytes,
+                ref.kind == ResourceKind::MeshIndices ? gpu.vaos[ref.index].index_stream
+                                                      : gpu.buffer(ref),
                 error};
             if (profile.worker_version) {
                 const auto bytes = w.worker->pin.output(slot);
@@ -1948,7 +1951,7 @@ namespace hyprimate::shader {
                 const auto range = w.ranges[slot];
                 if (!range.bytes) continue;
                 if (auto done =
-                        cpu->instance.with_read_range(range.offset, range.bytes, upload, &call);
+                        state->instance.with_read_range(range.offset, range.bytes, upload, &call);
                     !done)
                     return fail(error, "window buffer upload: " + done.error());
             }

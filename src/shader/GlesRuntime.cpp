@@ -97,13 +97,6 @@ namespace hyprimate::shader {
             }
         };
 
-        bool instance_budget_fits(
-            std::uint64_t owned, std::uint64_t shared_assets, std::uint64_t ancillary) {
-            if (owned > MAX_INSTANCE_BYTES || shared_assets > MAX_INSTANCE_BYTES - owned)
-                return false;
-            return ancillary <= MAX_INSTANCE_BYTES - owned - shared_assets;
-        }
-
         // Resource validation needs only the draw framebuffer and texture unit zero.
         // In particular, do not bracket compute-only simulation with two DrawStates.
         struct ValidationState {
@@ -275,26 +268,30 @@ namespace hyprimate::shader {
             std::optional<WindowDepthLease> &depth_lease,
             std::string &error) {
             const auto &lease = *target.private_output;
-            if (!instance.prepare_output_depth(
-                    {lease.width, lease.height}, lease.ancillary_bytes, output_depth_groups, error))
+            if (!instance.gpu.prepare_output_depth({lease.width, lease.height},
+                    lease.ancillary_bytes,
+                    output_depth_groups,
+                    instance.storage_limit(),
+                    instance.stats,
+                    error))
                 return false;
-            depth_lease.emplace(instance.private_output_framebuffer, target.texture, 0);
+            depth_lease.emplace(instance.gpu.private_output_framebuffer, target.texture, 0);
             if (!gl_ok(error, "preparing private output framebuffer") ||
                 glCheckFramebufferStatus(GL_DRAW_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE)
                 return fail(error, "incompatible private output color attachment");
-            for (const auto &fbo : instance.framebuffers) {
+            for (const auto &fbo : instance.gpu.framebuffers) {
                 if (fbo.size.width || fbo.depth_index == MAX_PASSES ||
                     !(output_depth_groups & (std::uint32_t{1} << fbo.depth_index)))
                     continue;
                 glFramebufferRenderbuffer(GL_DRAW_FRAMEBUFFER,
                     GL_DEPTH_ATTACHMENT,
                     GL_RENDERBUFFER,
-                    instance.depth_attachments[fbo.depth_index].name);
+                    instance.gpu.depth_attachments[fbo.depth_index].name);
                 if (!gl_ok(error, "validating private output depth") ||
                     glCheckFramebufferStatus(GL_DRAW_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE)
                     return fail(error, "incompatible private output color/depth attachments");
             }
-            depth_target.emplace(target).framebuffer = instance.private_output_framebuffer;
+            depth_target.emplace(target).framebuffer = instance.gpu.private_output_framebuffer;
             return true;
         }
 
@@ -304,51 +301,66 @@ namespace hyprimate::shader {
             std::optional<WindowDepthLease> &depth_lease,
             std::string &error) {
             const Extent size{target.private_output->width, target.private_output->height};
-            if (!instance.prepare_window_depth(size, error)) return false;
-            depth_lease.emplace(instance.window_depth.framebuffer,
+            if (!instance.gpu.prepare_window_depth(size, instance.stats, error)) return false;
+            depth_lease.emplace(instance.gpu.window_depth.framebuffer,
                 target.texture,
-                instance.window_depth.renderbuffer);
+                instance.gpu.window_depth.renderbuffer);
             const auto status = glCheckFramebufferStatus(GL_DRAW_FRAMEBUFFER);
             if (!gl_ok(error, "preparing private window output framebuffer")) return false;
             if (status != GL_FRAMEBUFFER_COMPLETE)
                 return fail(error, "incompatible window output color/depth attachments");
-            depth_target.emplace(target).framebuffer = instance.window_depth.framebuffer;
+            depth_target.emplace(target).framebuffer = instance.gpu.window_depth.framebuffer;
             return true;
         }
     }  // namespace
 
     bool Instance::Impl::owns_texture(GLuint name) const {
-        const auto owns_local = [name](const Impl &instance) {
-            return std::ranges::any_of(instance.textures, [name](const TexturePair &pair) {
-                return pair.names[0] == name || pair.names[1] == name;
-            });
-        };
         const auto *peer = capture_parent ? capture_parent : capture_lane.get();
-        return std::ranges::find(owner->assets, name) != owner->assets.end() || owns_local(*this) ||
-               (peer && owns_local(*peer)) ||
+        return std::ranges::find(owner->assets, name) != owner->assets.end() ||
+               gpu.owns_texture(name) || (peer && peer->gpu.owns_texture(name)) ||
                (owner->compute_device && owner->compute_device->owns_texture(name));
     }
-    bool Instance::Impl::budget_fits(
-        std::uint64_t owned, std::uint64_t assets, std::uint64_t ancillary) const noexcept {
-        if (!instance_budget_fits(owned, assets, ancillary)) return false;
-        auto remaining = MAX_INSTANCE_BYTES - owned - assets - ancillary;
+
+    std::optional<std::uint64_t> Instance::Impl::storage_limit() const noexcept {
+        auto remaining = MAX_INSTANCE_BYTES;
         const auto *peer = capture_parent ? capture_parent : capture_lane.get();
-        if (!peer) return true;
-        const auto charge = [&](std::uint64_t amount) {
-            if (amount > remaining) return false;
-            remaining -= amount;
+        if (!peer) return remaining;
+        const auto charge = [&](const Impl &other, std::uint64_t shared_assets) {
+            const auto owned = other.gpu.owned_budget_bytes(other.stats.allocated_bytes);
+            const auto assets = other.gpu.asset_budget_bytes - shared_assets;
+            const auto ancillary = other.gpu.ancillary_bytes;
+            if (!GpuResourceStore::budget_fits(remaining, owned, assets, ancillary)) return false;
+            remaining -= owned + assets + ancillary;
             return true;
         };
-        auto peer_assets = peer->asset_budget_bytes;
-        if (!capture_lane_role && capture_parent && peer->owner == owner)
-            peer_assets -= owner->immutable_asset_bytes;
-        if (!charge(peer->owned_budget_bytes()) || !charge(peer_assets) ||
-            !charge(peer->ancillary_bytes))
-            return false;
+        // Replacing an instance of this program shares its immutable assets;
+        // a private capture lane pays only for its own retained guest/storage.
+        const auto shared = !capture_lane_role && capture_parent && peer->owner == owner
+                                ? owner->immutable_asset_bytes
+                                : 0;
+        if (!charge(*peer, shared)) return std::nullopt;
         const auto *other_lane = peer->capture_lane.get();
-        return !other_lane || other_lane == this ||
-               (charge(other_lane->owned_budget_bytes()) &&
-                   charge(other_lane->asset_budget_bytes) && charge(other_lane->ancillary_bytes));
+        if (other_lane && other_lane != this && !charge(*other_lane, 0)) return std::nullopt;
+        return remaining;
+    }
+
+    bool Instance::Impl::budget_fits(
+        std::uint64_t owned, std::uint64_t assets, std::uint64_t ancillary) const noexcept {
+        return GpuResourceStore::budget_fits(storage_limit(), owned, assets, ancillary);
+    }
+
+    bool Instance::Impl::allocate_first_owner(Extent extent, std::string &error) {
+#ifdef HYPRIMATE_SMOKE_DIAGNOSTICS
+        const auto textures = gpu.first_owner.textures;
+#endif
+        if (!gpu.allocate_first_owner(*owner, extent, stats, error)) return false;
+#ifdef HYPRIMATE_SMOKE_DIAGNOSTICS
+        if (!capture_lane_role && smoke_live_timing_enabled()) {
+            smoke_live.first_owner_extent = extent;
+            smoke_live.first_owner_textures = textures;
+        }
+#endif
+        return true;
     }
     bool Instance::Impl::validate_target(
         const Source &source, const Target &target, std::string &error) const {
@@ -457,12 +469,13 @@ namespace hyprimate::shader {
         compute::Batch &batch,
         std::string &error) {
         const auto &pass = owner->package.passes[pass_index];
-        const auto &gpu = owner->passes[pass_index];
+        const auto &compiled = owner->passes[pass_index];
         std::array<compute::Field *, MAX_TEXTURES> outputs{};
-        for (std::size_t i = 0; i < pass.outputs.size(); ++i) outputs[i] = &field(pass.outputs[i]);
+        for (std::size_t i = 0; i < pass.outputs.size(); ++i)
+            outputs[i] = &gpu.field(pass.outputs[i]);
         const auto publish_outputs = [&] {
             for (const Ref output : pass.outputs)
-                if (output.side == Side::Write) fields[output.index].read ^= 1U;
+                if (output.side == Side::Write) gpu.fields[output.index].read ^= 1U;
         };
 #ifdef HYPRIMATE_COMPUTE_BENCH_ADAPTER
         if (benchmark_cpu) {
@@ -477,11 +490,11 @@ namespace hyprimate::shader {
 #endif
         std::array<const compute::Field *, MAX_TEXTURES> inputs{};
         for (std::size_t i = 0; i < pass.inputs.size(); ++i)
-            inputs[i] = &field(pass.inputs[i].resource);
+            inputs[i] = &gpu.field(pass.inputs[i].resource);
         std::array<compute::ParameterValue, MAX_PARAMETERS + 6> parameters{};
         std::size_t count = 0;
         const auto &values = time.raster_values ? *time.raster_values
-                             : cpu              ? cpu->values
+                             : guest.state      ? guest.state->values
                                                 : owner->values;
         for (std::size_t i = 0; i < owner->package.parameters.size(); ++i)
             parameters[count++] = parameter_value(owner->package.parameters[i], values[i]);
@@ -505,25 +518,25 @@ namespace hyprimate::shader {
         seed.data = time.seed;
         parameters[count++] = seed;
         const auto before = owner->compute_device->statistics();
-        const auto result = batch.dispatch(gpu.kernel->kernel,
+        const auto result = batch.dispatch(compiled.kernel->kernel,
             {inputs.data(), pass.inputs.size()},
             {outputs.data(), pass.outputs.size()},
             {parameters.data(), count});
         const auto after = owner->compute_device->statistics();
-        compute_stats.barriers += after.barriers - before.barriers;
-        compute_stats.fetch_barriers += after.fetch_barriers - before.fetch_barriers;
-        compute_stats.framebuffer_barriers +=
+        gpu.compute_stats.barriers += after.barriers - before.barriers;
+        gpu.compute_stats.fetch_barriers += after.fetch_barriers - before.fetch_barriers;
+        gpu.compute_stats.framebuffer_barriers +=
             after.framebuffer_barriers - before.framebuffer_barriers;
-        compute_stats.update_barriers += after.update_barriers - before.update_barriers;
-        compute_stats.image_barriers += after.image_barriers - before.image_barriers;
-        compute_stats.uniform_updates += after.uniform_updates - before.uniform_updates;
+        gpu.compute_stats.update_barriers += after.update_barriers - before.update_barriers;
+        gpu.compute_stats.image_barriers += after.image_barriers - before.image_barriers;
+        gpu.compute_stats.uniform_updates += after.uniform_updates - before.uniform_updates;
         if (!result) return fail(error, result.error());
         if (!gl_ok(error, "submitting shader compute pass")) return false;
         publish_outputs();
-        if (gpu.kernel->kernel.backend() == compute::Backend::Native)
-            ++compute_stats.native_dispatches;
+        if (compiled.kernel->kernel.backend() == compute::Backend::Native)
+            ++gpu.compute_stats.native_dispatches;
         else
-            ++compute_stats.slibs_dispatches;
+            ++gpu.compute_stats.slibs_dispatches;
         return true;
     }
     void Instance::Impl::submit_mesh(
@@ -570,18 +583,18 @@ namespace hyprimate::shader {
         constexpr std::array<float, 4> FULL_DOMAIN{0, 0, 1, 1};
         const auto &pass = owner->package.passes[index];
 #ifdef HYPRIMATE_SMOKE_DIAGNOSTICS
-        const auto &gpu = diagnostic_alternative && pass.phase == Phase::Render
-                              ? *diagnostic_alternative
-                              : owner->passes[index];
+        const auto &compiled = diagnostic_alternative && pass.phase == Phase::Render
+                                   ? *diagnostic_alternative
+                                   : owner->passes[index];
 #else
-        const auto &gpu = owner->passes[index];
+        const auto &compiled = owner->passes[index];
 #endif
-        auto &fbo = framebuffers[index];
+        auto &fbo = gpu.framebuffers[index];
         const bool final = fbo.name == 0 && !pass.transform_feedback;
         const Mesh *mesh = pass_mesh(owner->package, pass);
         unsigned draw_count =
             mesh ? (mesh->index_stream
-                           ? vaos[static_cast<unsigned>(pass.mesh)].index_count
+                           ? gpu.vaos[static_cast<unsigned>(pass.mesh)].index_count
                            : static_cast<unsigned>(
                                  mesh->indices.empty() ? mesh->count : mesh->indices.size()))
                  : 3U;
@@ -590,7 +603,7 @@ namespace hyprimate::shader {
         unsigned draw_instances = mesh ? mesh->instances : 1U;
         bool instanced = mesh && mesh->instances != 1;
         const auto &draw_values = time.raster_values ? *time.raster_values
-                                  : cpu              ? cpu->values
+                                  : guest.state      ? guest.state->values
                                                      : owner->values;
         if (mesh && (mesh->drawCountParameter >= 0 || mesh->drawInstancesParameter >= 0)) {
             if (mesh->drawCountParameter >= 0)
@@ -631,8 +644,8 @@ namespace hyprimate::shader {
         if (!has_draw && pass.phase == Phase::Render && !final && !pass.clear &&
             !pass.transform_feedback && pass.depth_test == DepthTest::Disabled &&
             pass.workspace_items == WorkspaceItems::None &&
-            std::none_of(gpu.samplers.begin(),
-                gpu.samplers.begin() + gpu.sampler_count,
+            std::none_of(compiled.samplers.begin(),
+                compiled.samplers.begin() + compiled.sampler_count,
                 [](const auto &ref) { return ref.kind == ResourceKind::Field; }) &&
             std::none_of(pass.outputs.begin(), pass.outputs.end(), [](const auto &ref) {
                 return ref.side == Side::Write;
@@ -656,7 +669,7 @@ namespace hyprimate::shader {
         }
 #endif
         const auto size = final                     ? Extent{target.width, target.height}
-                          : pass.transform_feedback ? capture
+                          : pass.transform_feedback ? gpu.capture
                                                     : fbo.size;
         const auto *viewport = final && target.final_viewport ? &*target.final_viewport : nullptr;
         const auto raster = viewport ? Extent{static_cast<unsigned>(viewport->width),
@@ -670,8 +683,8 @@ namespace hyprimate::shader {
                               pass.blend == BlendMode::None &&
                               pass.workspace_items == WorkspaceItems::None &&
                               std::none_of(
-                                  gpu.samplers.begin(),
-                                  gpu.samplers.begin() + gpu.sampler_count,
+                                  compiled.samplers.begin(),
+                                  compiled.samplers.begin() + compiled.sampler_count,
                                   [](const auto &ref) { return ref.kind == ResourceKind::Field; });
         // A window's final passes share one depth buffer: only the pass that clears the color
         // target also clears depth, so later passes (clear=false) depth-test against earlier ones.
@@ -685,14 +698,14 @@ namespace hyprimate::shader {
                 !pass.depth_attachment || pass.depth_attachment->write);
         if (final || pass.transform_feedback) {
             glBindFramebuffer(GL_DRAW_FRAMEBUFFER, target.framebuffer);
-            if (final && target.framebuffer == private_output_framebuffer &&
+            if (final && target.framebuffer == gpu.private_output_framebuffer &&
                 fbo.depth_index != MAX_PASSES)
                 glFramebufferRenderbuffer(GL_DRAW_FRAMEBUFFER,
                     GL_DEPTH_ATTACHMENT,
                     GL_RENDERBUFFER,
-                    depth_attachments[fbo.depth_index].name);
+                    gpu.depth_attachments[fbo.depth_index].name);
         } else {
-            attach_outputs(fbo, pass, textures);
+            gpu.attach_outputs(fbo, pass, gpu.textures);
         }
         if (!pass.transform_feedback) {
             const auto x = final ? target.origin_x : 0;
@@ -801,13 +814,13 @@ namespace hyprimate::shader {
         const bool skip_empty_setup = !has_draw && final && pass.phase == Phase::Render &&
                                       !pass.transform_feedback && !repeated;
         if (!repeated && !skip_empty_setup) {
-            glUseProgram(gpu.program);
-            for (const auto &[location, parameter] : gpu.cpu_parameters)
+            glUseProgram(compiled.program);
+            for (const auto &[location, parameter] : compiled.cpu_parameters)
                 set_value(location, draw_values[parameter]);
             if (pass.mesh >= 0) {
-                configure_mesh(static_cast<unsigned>(pass.mesh), false);
+                gpu.configure_mesh(*owner, static_cast<unsigned>(pass.mesh), false);
             } else {
-                glBindVertexArray(empty_vao);
+                glBindVertexArray(gpu.empty_vao);
             }
         }
         const bool bind_items_at_draw =
@@ -822,30 +835,31 @@ namespace hyprimate::shader {
             else
                 glBindSampler(unit, sampler);
         };
-        for (unsigned i = 0; i < gpu.sampler_count; ++i) {
-            const auto ref = gpu.samplers[i];
+        for (unsigned i = 0; i < compiled.sampler_count; ++i) {
+            const auto ref = compiled.samplers[i];
             // The item loop binds these units before every actual submission.
             if (bind_items_at_draw && ref.kind == ResourceKind::WorkspaceItem) continue;
             glActiveTexture(GL_TEXTURE0 + i);
-            const bool volume = (gpu.volume_units & (std::uint32_t{1} << i)) != 0;
-            glBindTexture(volume ? GL_TEXTURE_3D : GL_TEXTURE_2D, texture(ref, source));
+            const bool volume = (compiled.volume_units & (std::uint32_t{1} << i)) != 0;
+            glBindTexture(
+                volume ? GL_TEXTURE_3D : GL_TEXTURE_2D, gpu.texture(ref, source, owner->assets));
             if (!repeated) bind_sampler(i, linear_host_image(ref.kind) ? owner->source_sampler : 0);
             if (ref.kind == ResourceKind::Field) {
                 const auto before = owner->compute_device->statistics();
-                auto sampled = owner->compute_device->sample(field(ref));
+                auto sampled = owner->compute_device->sample(gpu.field(ref));
                 if (guard) guard->invalidate_samplers();
                 const auto after = owner->compute_device->statistics();
-                compute_stats.barriers += after.barriers - before.barriers;
-                compute_stats.fetch_barriers += after.fetch_barriers - before.fetch_barriers;
+                gpu.compute_stats.barriers += after.barriers - before.barriers;
+                gpu.compute_stats.fetch_barriers += after.fetch_barriers - before.fetch_barriers;
                 if (!sampled) {
                     error = sampled.error();
                     return false;
                 }
-                ++compute_stats.samples;
+                ++gpu.compute_stats.samples;
                 glBindTexture(GL_TEXTURE_2D, sampled->texture);
                 bind_sampler(i, 0);
-                if (gpu.field_sizes && (*gpu.field_sizes)[i] >= 0)
-                    glUniform3i((*gpu.field_sizes)[i],
+                if (compiled.field_sizes && (*compiled.field_sizes)[i] >= 0)
+                    glUniform3i((*compiled.field_sizes)[i],
                         static_cast<GLint>(sampled->desc.domain.x),
                         static_cast<GLint>(sampled->desc.domain.y),
                         static_cast<GLint>(sampled->desc.domain.z));
@@ -853,17 +867,17 @@ namespace hyprimate::shader {
             }
         }
         if (!repeated && !skip_empty_setup) {
-            for (unsigned i = 0; i < gpu.block_count; ++i) {
-                const auto &block = gpu.blocks[i];
-                glBindBufferRange(GL_UNIFORM_BUFFER, i, buffer(block.buffer), 0, block.bytes);
+            for (unsigned i = 0; i < compiled.block_count; ++i) {
+                const auto &block = compiled.blocks[i];
+                glBindBufferRange(GL_UNIFORM_BUFFER, i, gpu.buffer(block.buffer), 0, block.bytes);
             }
             // A later TF destination may have been bound to a trailing slot by
             // an earlier pass. No stale UBO binding may outlive that pass.
-            for (unsigned i = gpu.block_count; i < active_blocks; ++i) {
+            for (unsigned i = compiled.block_count; i < active_blocks; ++i) {
                 glBindBufferBase(GL_UNIFORM_BUFFER, i, 0);
             }
-            active_blocks = gpu.block_count;
-            frame_uniforms(gpu,
+            active_blocks = compiled.block_count;
+            frame_uniforms(compiled,
                 time,
                 source,
                 raster,
@@ -873,11 +887,11 @@ namespace hyprimate::shader {
                 target.blur_mask,
                 target.window_rounding,
                 target.window_rounding_power);
-        } else if (!skip_empty_setup && gpu.uniforms[Iteration] >= 0) {
-            glUniform1i(gpu.uniforms[Iteration], static_cast<GLint>(iteration));
+        } else if (!skip_empty_setup && compiled.uniforms[Iteration] >= 0) {
+            glUniform1i(compiled.uniforms[Iteration], static_cast<GLint>(iteration));
         }
-        if (!repeated && !skip_empty_setup && gpu.interactions >= 0) {
-            const auto vectors = std::min(gpu.interaction_vectors,
+        if (!repeated && !skip_empty_setup && compiled.interactions >= 0) {
+            const auto vectors = std::min(compiled.interaction_vectors,
                 static_cast<GLint>(source.environment.interactions.size() * 4));
             static_assert(sizeof(Interaction) == sizeof(float) * 16);
             // Linked programs are shared across instances. Overwrite the whole reflected
@@ -888,17 +902,17 @@ namespace hyprimate::shader {
                     source.environment.interactions.data(),
                     static_cast<std::size_t>(vectors) * 4 * sizeof(float));
             }
-            glUniform4fv(gpu.interactions, gpu.interaction_vectors, packed.data());
+            glUniform4fv(compiled.interactions, compiled.interaction_vectors, packed.data());
             stats.upload_bytes +=
-                static_cast<std::size_t>(gpu.interaction_vectors) * 4 * sizeof(float);
+                static_cast<std::size_t>(compiled.interaction_vectors) * 4 * sizeof(float);
         }
         if (final && !skip_empty_setup) {
-            if (gpu.uniforms[PhysicalOrigin] >= 0)
+            if (compiled.uniforms[PhysicalOrigin] >= 0)
                 glUniform2fv(
-                    gpu.uniforms[PhysicalOrigin], 1, target.physical_placement->origin.data());
-            if (gpu.uniforms[PhysicalSource] >= 0)
+                    compiled.uniforms[PhysicalOrigin], 1, target.physical_placement->origin.data());
+            if (compiled.uniforms[PhysicalSource] >= 0)
                 glUniform4fv(
-                    gpu.uniforms[PhysicalSource], 1, target.physical_placement->source.data());
+                    compiled.uniforms[PhysicalSource], 1, target.physical_placement->source.data());
         }
         if (continuation_state && mesh && draw_count && draw_instances) {
             const auto vertices = mesh_vertex_requirement(*mesh, draw_first, draw_count);
@@ -924,8 +938,8 @@ namespace hyprimate::shader {
             const auto &feedback_mesh = *mesh;
             glBindBuffer(GL_ARRAY_BUFFER, 0);
             glEnable(GL_RASTERIZER_DISCARD);
-            glBindTransformFeedback(GL_TRANSFORM_FEEDBACK, feedback);
-            glBindBufferBase(GL_TRANSFORM_FEEDBACK_BUFFER, 0, buffer(pass.feedback));
+            glBindTransformFeedback(GL_TRANSFORM_FEEDBACK, gpu.feedback);
+            glBindBufferBase(GL_TRANSFORM_FEEDBACK_BUFFER, 0, gpu.buffer(pass.feedback));
             glBeginTransformFeedback(draw_primitive(feedback_mesh.primitive));
             submit_mesh(mesh, draw_count, draw_instances, instanced);
             submitted_draws = 1;
@@ -961,7 +975,7 @@ namespace hyprimate::shader {
                                            ? scene.previews
                                            : scene.foreground;
                     for (const auto &item : items) {
-                        const auto &u = gpu.uniforms;
+                        const auto &u = compiled.uniforms;
                         if (u[ItemTransform] >= 0)
                             glUniformMatrix4fv(
                                 u[ItemTransform], 1, GL_FALSE, item.transform.data());
@@ -970,8 +984,8 @@ namespace hyprimate::shader {
                         if (u[ItemMaterial] >= 0)
                             glUniform4fv(u[ItemMaterial], 1, item.material.data());
                         if (u[ItemTint] >= 0) glUniform4fv(u[ItemTint], 1, item.tint.data());
-                        for (unsigned unit = 0; unit < gpu.sampler_count; ++unit) {
-                            const auto ref = gpu.samplers[unit];
+                        for (unsigned unit = 0; unit < compiled.sampler_count; ++unit) {
+                            const auto ref = compiled.samplers[unit];
                             if (ref.kind != ResourceKind::WorkspaceItem) continue;
                             const GLuint name = item.textures[ref.index];
                             glActiveTexture(GL_TEXTURE0 + unit);
@@ -1007,11 +1021,11 @@ namespace hyprimate::shader {
             return false;
         }
         if (pass.transform_feedback && pass.feedback.side == Side::Write) {
-            buffers[pass.feedback.index].read ^= 1U;
+            gpu.buffers[pass.feedback.index].read ^= 1U;
         }
         for (const Ref output : pass.outputs) {
             if (output.side == Side::Write) {
-                textures[output.index].read ^= 1U;
+                gpu.textures[output.index].read ^= 1U;
             }
         }
         stats.draws += submitted_draws;
@@ -1032,7 +1046,15 @@ namespace hyprimate::shader {
         std::size_t index, Phase phase, const Timing &frame, std::string &error) {
         const auto &pass = owner->package.passes[index];
         for (unsigned iteration = 0; iteration < pass.iterations; ++iteration) {
-            if (!run_cpu(index, iteration, frame, error)) {
+            if (!guest.run_cpu(*owner,
+                    gpu,
+                    continuation,
+                    continuation_state.get(),
+                    stats.upload_bytes,
+                    index,
+                    iteration,
+                    frame,
+                    error)) {
                 faulted = true;
                 return false;
             }
@@ -1225,10 +1247,10 @@ namespace hyprimate::shader {
         return m_impl ? m_impl->diagnostic_replay_result : DiagnosticTiming{};
     }
     bool Instance::diagnostic_committed_values(Values &out) const {
-        if (!m_impl || m_impl->faulted || !m_impl->cpu || !m_impl->cpu->window ||
-            !m_impl->cpu->window->has_commit)
+        if (!m_impl || m_impl->faulted || !m_impl->guest.window() ||
+            !m_impl->guest.window()->has_commit)
             return false;
-        out = m_impl->cpu->window->committed_values;
+        out = m_impl->guest.window()->committed_values;
         return true;
     }
 #ifdef HYPRIMATE_SMOKE_DIAGNOSTICS
@@ -1312,18 +1334,18 @@ namespace hyprimate::shader {
             m_impl->solver_sample = {};
         }
         if (!m_impl || !canonical.m_impl || m_impl == canonical.m_impl || !m_impl->owner->armed ||
-            !canonical.m_impl->owner->armed || canonical.m_impl->faulted || !m_impl->cpu ||
-            !canonical.m_impl->cpu || !m_impl->cpu->window || !canonical.m_impl->cpu->window ||
-            m_impl->capture_parent || m_impl->capture_lane_role || m_impl->capture_lane ||
-            canonical.m_impl->capture_parent || canonical.m_impl->capture_lane_role ||
-            canonical.m_impl->capture_lane || m_impl->continuation ||
-            canonical.m_impl->continuation)
+            !canonical.m_impl->owner->armed || canonical.m_impl->faulted || !m_impl->guest.state ||
+            !canonical.m_impl->guest.state || !m_impl->guest.window() ||
+            !canonical.m_impl->guest.window() || m_impl->capture_parent ||
+            m_impl->capture_lane_role || m_impl->capture_lane || canonical.m_impl->capture_parent ||
+            canonical.m_impl->capture_lane_role || canonical.m_impl->capture_lane ||
+            m_impl->continuation || canonical.m_impl->continuation)
             return fail(error, "unavailable diagnostic solver instances");
         auto &dst = *m_impl;
         const auto &src = *canonical.m_impl;
         const auto &a = dst.owner->package;
         const auto &b = src.owner->package;
-        const auto &w = *src.cpu->window;
+        const auto &w = *src.guest.window();
         if (!a.window_lifecycle || a.window_lifecycle->worker_version || a.version != b.version ||
             a.wasm != b.wasm || a.events != b.events || a.bounds != b.bounds ||
             a.blur_mask != b.blur_mask || a.environment != b.environment ||
@@ -1332,9 +1354,9 @@ namespace hyprimate::shader {
             a.workspace_capture != b.workspace_capture ||
             a.window_lifecycle != b.window_lifecycle || a.continuations != b.continuations ||
             a.environment.used() || !a.fields.empty() || !a.buffers.empty() || !a.meshes.empty() ||
-            !a.continuations.empty() || dst.capture != src.capture || !w.has_commit ||
-            !w.has_stage || !tick || w.staged.tick != tick || w.worker || dst.cpu->window->worker ||
-            src.is_retired_window() || dst.is_retired_window())
+            !a.continuations.empty() || dst.gpu.capture != src.gpu.capture || !w.has_commit ||
+            !w.has_stage || !tick || w.staged.tick != tick || w.worker ||
+            dst.guest.window()->worker || src.is_retired_window() || dst.is_retired_window())
             return fail(error, "incompatible diagnostic solver contract");
         const auto begin = a.window_lifecycle->raster_begin();
         if (a.passes.size() <= begin || b.passes.size() <= begin ||
@@ -1363,21 +1385,21 @@ namespace hyprimate::shader {
             (gpu && gpu->run_parameter && !w.staged_values[*gpu->run_parameter].integer))
             return fail(error, "unsupported or disabled diagnostic raster update");
         if (!gl_ok(error, "entering diagnostic solver reset")) return false;
-        if (dst.first_owner.textures) {
+        if (dst.gpu.first_owner.textures) {
             Extent extent{};
             for (std::size_t i = 0; i < a.textures.size(); ++i)
-                if (dst.first_owner.textures & (std::uint32_t{1} << i)) {
+                if (dst.gpu.first_owner.textures & (std::uint32_t{1} << i)) {
                     if (!extent.width)
-                        extent = src.textures[i].size;
-                    else if (extent != src.textures[i].size)
+                        extent = src.gpu.textures[i].size;
+                    else if (extent != src.gpu.textures[i].size)
                         return fail(error, "incompatible first-owner diagnostic extents");
                 }
             if (!dst.allocate_first_owner(extent, error)) return false;
         }
-        if (!dst.diagnostic_copy_textures(src, error) ||
+        if (!dst.gpu.diagnostic_copy_textures(*dst.owner, src.gpu, error) ||
             !gl_ok(error, "restoring diagnostic solver reset state"))
             return false;
-        auto &dw = *dst.cpu->window;
+        auto &dw = *dst.guest.window();
         dw.staged = w.staged;
         dw.staged_values = w.staged_values;
         dw.staged_capture_pixels = w.staged_capture_pixels;
@@ -1386,8 +1408,8 @@ namespace hyprimate::shader {
         dst.solver_sample.tick = tick;
         for (std::size_t i = 0; i < a.textures.size(); ++i)
             if (a.textures[i].image.empty()) {
-                dst.solver_sample.grid_width = dst.textures[i].size.width;
-                dst.solver_sample.grid_height = dst.textures[i].size.height;
+                dst.solver_sample.grid_width = dst.gpu.textures[i].size.width;
+                dst.solver_sample.grid_height = dst.gpu.textures[i].size.height;
                 break;
             }
         dst.solver_canonical = canonical.m_impl;
@@ -1417,8 +1439,8 @@ namespace hyprimate::shader {
             self.solver_sample = {};
             return fail(error, "unsupported or aliased diagnostic solver input");
         }
-        if (!canonical->cpu || !canonical->cpu->window || !canonical->cpu->window->has_stage ||
-            canonical->cpu->window->staged.tick != self.solver_sample.tick) {
+        if (!canonical->guest.window() || !canonical->guest.window()->has_stage ||
+            canonical->guest.window()->staged.tick != self.solver_sample.tick) {
             self.solver_sample = {};
             return fail(error, "diagnostic canonical stage changed");
         }
@@ -1475,8 +1497,8 @@ namespace hyprimate::shader {
             std::ranges::find_if(textures, [&](const Texture &t) { return t.name == name; });
         if (found == textures.end()) return fail(error, "unknown diagnostic texture");
         if (!gl_ok(error, "entering diagnostic texture read")) return false;
-        return m_impl->diagnostic_read_texture(
-                   static_cast<unsigned>(found - textures.begin()), image, error) &&
+        return m_impl->gpu.diagnostic_read_texture(
+                   *m_impl->owner, static_cast<unsigned>(found - textures.begin()), image, error) &&
                gl_ok(error, "restoring diagnostic texture read state");
     }
 #endif
@@ -1556,13 +1578,14 @@ namespace hyprimate::shader {
         }
         const Extent capture{width, height};
         if (m_impl && m_impl->owner == program.m_impl && m_impl->continuation == continuation &&
-            m_impl->capture == capture && !m_impl->faulted) {
-            if (!m_impl->budget_fits(
-                    m_impl->owned_budget_bytes(), asset_budget_bytes, ancillary_bytes)) {
+            m_impl->gpu.capture == capture && !m_impl->faulted) {
+            if (!m_impl->budget_fits(m_impl->gpu.owned_budget_bytes(m_impl->stats.allocated_bytes),
+                    asset_budget_bytes,
+                    ancillary_bytes)) {
                 return fail(error, "shader instance exceeds its 128 MiB storage budget");
             }
-            m_impl->asset_budget_bytes = asset_budget_bytes;
-            m_impl->ancillary_bytes = ancillary_bytes;
+            m_impl->gpu.asset_budget_bytes = asset_budget_bytes;
+            m_impl->gpu.ancillary_bytes = ancillary_bytes;
             return true;
         }
         if (m_impl && m_impl->owner == program.m_impl && m_impl->continuation == continuation &&
@@ -1575,12 +1598,12 @@ namespace hyprimate::shader {
             bool same_storage = true;
             for (std::size_t i = 0; i < textures.size(); ++i) {
                 if (textures[i].image.empty() &&
-                    texture_extent(textures[i].size, capture) != m_impl->textures[i].size) {
+                    texture_extent(textures[i].size, capture) != m_impl->gpu.textures[i].size) {
                     same_storage = false;
                     break;
                 }
             }
-            for (std::size_t i = 0; i < m_impl->fields.size(); ++i) {
+            for (std::size_t i = 0; i < m_impl->gpu.fields.size(); ++i) {
                 const auto &desc = m_impl->owner->package.fields[i];
                 auto domain = desc.domain.value_or(compute::Domain{});
                 if (desc.scale) {
@@ -1589,16 +1612,18 @@ namespace hyprimate::shader {
                     domain = {resolved.width, resolved.height, 1};
                 }
                 same_storage &=
-                    m_impl->fields[i].descriptor == compute::FieldDesc{desc.type, domain};
+                    m_impl->gpu.fields[i].descriptor == compute::FieldDesc{desc.type, domain};
             }
             if (same_storage) {
                 if (!m_impl->budget_fits(
-                        m_impl->owned_budget_bytes(), asset_budget_bytes, ancillary_bytes)) {
+                        m_impl->gpu.owned_budget_bytes(m_impl->stats.allocated_bytes),
+                        asset_budget_bytes,
+                        ancillary_bytes)) {
                     return fail(error, "shader instance exceeds its 128 MiB storage budget");
                 }
-                m_impl->capture = capture;
-                m_impl->asset_budget_bytes = asset_budget_bytes;
-                m_impl->ancillary_bytes = ancillary_bytes;
+                m_impl->gpu.capture = capture;
+                m_impl->gpu.asset_budget_bytes = asset_budget_bytes;
+                m_impl->gpu.ancillary_bytes = ancillary_bytes;
                 return true;
             }
         }
@@ -1614,8 +1639,8 @@ namespace hyprimate::shader {
         instance->continuation = continuation;
         if (continuation)
             instance->continuation_state = std::make_unique<Impl::ContinuationState>();
-        instance->ancillary_bytes = ancillary_bytes;
-        instance->asset_budget_bytes = asset_budget_bytes;
+        instance->gpu.ancillary_bytes = ancillary_bytes;
+        instance->gpu.asset_budget_bytes = asset_budget_bytes;
         if (m_impl && (m_impl->capture_lane ||
                           (m_impl->owner->package.window_lifecycle &&
                               m_impl->owner->package.window_lifecycle->capture_projection) ||
@@ -1624,9 +1649,10 @@ namespace hyprimate::shader {
             instance->capture_parent = m_impl.get();
         if (!instance->budget_fits(0, asset_budget_bytes, ancillary_bytes))
             return fail(error, "shader instance exceeds its 128 MiB storage budget");
-        instance->capture = capture;
-        if (prepared.cpu_module && !instance->initialize_cpu(error)) return false;
-        if (!instance->allocate(error)) {
+        instance->gpu.capture = capture;
+        if (prepared.cpu_module && !instance->guest.initialize_cpu(prepared, continuation, error))
+            return false;
+        if (!instance->gpu.allocate(prepared, instance->storage_limit(), instance->stats, error)) {
             discard_errors();
             return false;
         }
@@ -1640,7 +1666,8 @@ namespace hyprimate::shader {
 #ifdef HYPRIMATE_COMPUTE_BENCH_ADAPTER
         if (instance->owner->benchmark_workload) {
             instance->benchmark_cpu = std::make_unique<compute::fixture::NestedCpuAdapter>(
-                *instance->owner->benchmark_workload, instance->fields.front().descriptor.domain);
+                *instance->owner->benchmark_workload,
+                instance->gpu.fields.front().descriptor.domain);
         }
 #endif
         m_impl = std::move(instance);
@@ -1651,8 +1678,9 @@ namespace hyprimate::shader {
         if (retained > MAX_INSTANCE_BYTES || additional > MAX_INSTANCE_BYTES - retained)
             return false;
         return !m_impl ||
-               m_impl->budget_fits(
-                   m_impl->owned_budget_bytes(), m_impl->asset_budget_bytes, retained + additional);
+               m_impl->budget_fits(m_impl->gpu.owned_budget_bytes(m_impl->stats.allocated_bytes),
+                   m_impl->gpu.asset_budget_bytes,
+                   retained + additional);
     }
     bool Instance::fits_window_output(
         unsigned width, unsigned height, std::uint64_t ancillary) const noexcept {
@@ -1660,14 +1688,16 @@ namespace hyprimate::shader {
         const auto &instance = *m_impl;
         const Extent size{width, height};
         if (!size.bounded()) return false;
-        auto owned = instance.owned_budget_bytes();
+        auto owned = instance.gpu.owned_budget_bytes(instance.stats.allocated_bytes);
         if (instance.owner->final_depth) {
-            owned -= Impl::WindowOutputDepth::bytes(instance.window_depth.size);
-            owned += Impl::WindowOutputDepth::bytes(size);
+            owned -=
+                Impl::GpuResourceStore::WindowOutputDepth::bytes(instance.gpu.window_depth.size);
+            owned += Impl::GpuResourceStore::WindowOutputDepth::bytes(size);
         }
-        return instance.budget_fits(
-                   instance.owned_budget_bytes(), instance.asset_budget_bytes, ancillary) &&
-               instance.budget_fits(owned, instance.asset_budget_bytes, ancillary);
+        return instance.budget_fits(instance.gpu.owned_budget_bytes(instance.stats.allocated_bytes),
+                   instance.gpu.asset_budget_bytes,
+                   ancillary) &&
+               instance.budget_fits(owned, instance.gpu.asset_budget_bytes, ancillary);
     }
 
     void Instance::advance(const Frame &frame) noexcept {
@@ -1689,7 +1719,9 @@ namespace hyprimate::shader {
     GLuint Instance::exported_texture(Ref resource) const noexcept {
         if (!m_impl || !m_impl->primed || m_impl->faulted || !m_impl->owner->armed) return 0;
         const auto &env = m_impl->owner->package.environment;
-        return env.state == resource || env.emit == resource ? m_impl->texture(resource, {}) : 0;
+        return env.state == resource || env.emit == resource
+                   ? m_impl->gpu.texture(resource, {}, m_impl->owner->assets)
+                   : 0;
     }
 
     bool Instance::render(
@@ -1715,9 +1747,9 @@ namespace hyprimate::shader {
             true);
     }
     bool Instance::can_update_continuation_buffers() const noexcept {
-        if (!m_impl || !m_impl->armed || !m_impl->owner->armed || m_impl->faulted ||
+        if (!m_impl || !m_impl->gpu.armed || !m_impl->owner->armed || m_impl->faulted ||
             !m_impl->continuation || !m_impl->continuation_state || !m_impl->primed ||
-            !m_impl->cpu || m_impl->continuation_state->candidate ||
+            !m_impl->guest.state || m_impl->continuation_state->candidate ||
             m_impl->continuation_state->updating)
             return false;
         const auto &package = m_impl->owner->package;
@@ -1756,7 +1788,7 @@ namespace hyprimate::shader {
             const auto &pass = package.passes[i];
             if (pass.phase != Phase::Update) continue;
             for (const auto ref : pass.outputs)
-                if (!glIsBuffer(self.buffer(ref)))
+                if (!glIsBuffer(self.gpu.buffer(ref)))
                     return fail(error, "continuation buffer storage is unavailable");
         }
         if (!gl_ok(error, "validating continuation buffer storage")) return false;
@@ -1798,7 +1830,7 @@ namespace hyprimate::shader {
             (state.screen.tick && screen.elapsed_s < state.screen.elapsed_s) ||
             screen.elapsed_s > std::numeric_limits<float>::max() || screen.delta_s < 0 ||
             screen.delta_s > 0.25 || !screen.width || !screen.height ||
-            screen.width != self.capture.width || screen.height != self.capture.height ||
+            screen.width != self.gpu.capture.width || screen.height != self.gpu.capture.height ||
             screen.reserved[0] || screen.reserved[1] || draws.size() < decl.max_draws)
             return fail(error, "invalid or duplicate continuation screen tick");
         if (!std::isfinite(output.logical[0]) || !std::isfinite(output.logical[1]) ||
@@ -1878,7 +1910,7 @@ namespace hyprimate::shader {
         } else {
             const auto fuel =
                 self.owner->package.window_lifecycle->fuel_per_quantum.value_or(wasm::FuelPerTick);
-            if (auto started = self.cpu->instance.begin_tick(fuel); !started) {
+            if (auto started = self.guest.state->instance.begin_tick(fuel); !started) {
                 error = "WASM tick: " + started.error();
             } else {
                 updated = true;
@@ -2001,17 +2033,16 @@ namespace hyprimate::shader {
     }
 
     const WindowPose *Instance::retired_window_pose(std::uint64_t serial) const noexcept {
-        if (m_impl && m_impl->armed && m_impl->owner->armed && !m_impl->faulted &&
+        if (m_impl && m_impl->gpu.armed && m_impl->owner->armed && !m_impl->faulted &&
             m_impl->retired_window && serial && m_impl->retired_window->serial == serial)
             return &m_impl->retired_window->pose;
         return nullptr;
     }
 
     const WindowPose *Instance::window_pose(WindowPoseSelection selection) const noexcept {
-        if (!m_impl || !m_impl->owner->armed || m_impl->faulted || !m_impl->cpu ||
-            !m_impl->cpu->window)
+        if (!m_impl || !m_impl->owner->armed || m_impl->faulted || !m_impl->guest.window())
             return nullptr;
-        const auto &w = *m_impl->cpu->window;
+        const auto &w = *m_impl->guest.window();
         if (const auto &worker = w.worker;
             worker && (worker->completed || !worker->lease.live() || worker->lease.failed()))
             return nullptr;
@@ -2022,25 +2053,25 @@ namespace hyprimate::shader {
     }
 
     std::uint64_t Instance::window_worker_serial(bool staged) const noexcept {
-        if (m_impl && m_impl->cpu && m_impl->cpu->window && m_impl->cpu->window->worker) {
-            const auto &worker = *m_impl->cpu->window->worker;
+        if (m_impl && m_impl->guest.window() && m_impl->guest.window()->worker) {
+            const auto &worker = *m_impl->guest.window()->worker;
             return staged && worker.pin ? worker.pin.serial() : worker.committed_serial;
         }
         return 0;
     }
     bool Instance::set_window_handoff(
         std::span<const std::byte> bytes, std::uint64_t producer_serial) {
-        if (!m_impl || !m_impl->cpu || !m_impl->cpu->window || m_impl->faulted ||
+        if (!m_impl || !m_impl->guest.window() || m_impl->faulted ||
             !m_impl->owner->package.window_lifecycle->handoff_bytes ||
             m_impl->owner->package.window_lifecycle->worker_version != 3 ||
             !(m_impl->owner->package.supports(Event::Close) ||
                 m_impl->owner->package.supports(Event::Move) ||
                 m_impl->owner->package.supports(Event::Resize)) ||
-            m_impl->cpu->window->accepted_tick ||
+            m_impl->guest.window()->accepted_tick ||
             bytes.size() != *m_impl->owner->package.window_lifecycle->handoff_bytes ||
             !producer_serial)
             return false;
-        auto &incoming = m_impl->cpu->window->incoming_handoff;
+        auto &incoming = m_impl->guest.window()->incoming_handoff;
         if (!incoming.bytes.empty()) return false;
         incoming.bytes.assign(bytes.begin(), bytes.end());
         incoming.serial = producer_serial;
@@ -2048,8 +2079,8 @@ namespace hyprimate::shader {
     }
 
     WindowHandoff Instance::take_window_handoff() noexcept {
-        if (m_impl && !m_impl->faulted && m_impl->cpu && m_impl->cpu->window) {
-            auto &w = *m_impl->cpu->window;
+        if (m_impl && !m_impl->faulted && m_impl->guest.window()) {
+            auto &w = *m_impl->guest.window();
             if (w.worker && (!w.worker->lease.live() || w.worker->lease.failed())) {
                 w.scene_handoff = {};
                 return {};
@@ -2090,8 +2121,8 @@ namespace hyprimate::shader {
         gles_detail::RenderExecutionContext &execution) {
 #ifdef HYPRIMATE_SMOKE_DIAGNOSTICS
         if (m_impl && mode == WindowDrawMode::Owner && !m_impl->diagnostic_enabled &&
-            !m_impl->capture_lane_role && m_impl->cpu && m_impl->cpu->window &&
-            m_impl->cpu->window->observation.event == HYPRIMATE_CLOSE &&
+            !m_impl->capture_lane_role && m_impl->guest.window() &&
+            m_impl->guest.window()->observation.event == HYPRIMATE_CLOSE &&
             m_impl->smoke_live.frames < 4 && smoke_live_timing_enabled()) {
             auto &instance = *m_impl;
             auto &live = instance.smoke_live;
@@ -2137,8 +2168,8 @@ namespace hyprimate::shader {
 
     bool Instance::render_capture(const Source &source, const Target &target, std::string &error) {
         error.clear();
-        if (!m_impl || !m_impl->capture_lane || !m_impl->capture_lane->cpu ||
-            !m_impl->capture_lane->cpu->window || !m_impl->capture_lane->cpu->window->has_stage) {
+        if (!m_impl || !m_impl->capture_lane || !m_impl->capture_lane->guest.window() ||
+            !m_impl->capture_lane->guest.window()->has_stage) {
             discard_capture();
             return fail(error, "no staged capture projection");
         }
@@ -2150,25 +2181,25 @@ namespace hyprimate::shader {
             }
         } capture_guard{*this};
         auto &lane = *m_impl->capture_lane;
-        if (!lane.capture_storage_allocated) {
-            const auto &pixels = lane.cpu->window->staged_capture_pixels;
+        if (!lane.gpu.capture_storage_allocated) {
+            const auto &pixels = lane.guest.window()->staged_capture_pixels;
             const double width = std::ceil(pixels[0]), height = std::ceil(pixels[1]);
             if (!std::isfinite(width) || !std::isfinite(height) || width < 1 || height < 1 ||
                 width > MAX_EXTENT || height > MAX_EXTENT) {
                 return fail(error, "capture dimensions exceed the GLES/bounded extent");
             }
-            lane.capture = {static_cast<unsigned>(width), static_cast<unsigned>(height)};
+            lane.gpu.capture = {static_cast<unsigned>(width), static_cast<unsigned>(height)};
             if (!gl_ok(error, "entering capture instance preparation") ||
                 (integer(GL_TRANSFORM_FEEDBACK_ACTIVE) && !integer(GL_TRANSFORM_FEEDBACK_PAUSED))) {
                 if (error.empty()) error = "caller transform feedback is active and unpaused";
                 return false;
             }
-            if (!lane.allocate(error) ||
+            if (!lane.gpu.allocate(*lane.owner, lane.storage_limit(), lane.stats, error) ||
                 !gl_ok(error, "restoring caller state after capture preparation")) {
                 discard_errors();
                 return false;
             }
-            lane.capture_storage_allocated = true;
+            lane.gpu.capture_storage_allocated = true;
         }
         Instance draw;
         draw.m_impl = std::shared_ptr<Impl>(m_impl, &lane);
@@ -2243,7 +2274,7 @@ namespace hyprimate::shader {
             if (mode == WindowDrawMode::Owner &&
                 (execution.pair_stateful_update || m_impl->stats.upload_bytes != uploaded_before)) {
                 m_impl->faulted = true;
-                m_impl->cancel_window_worker();
+                m_impl->guest.cancel_window_worker();
             }
             return false;
         }
@@ -2282,17 +2313,16 @@ namespace hyprimate::shader {
     }
 
     void Instance::revoke_window_worker() noexcept {
-        if (m_impl && m_impl->cpu && m_impl->cpu->window && m_impl->cpu->window->worker) {
+        if (m_impl && m_impl->guest.window() && m_impl->guest.window()->worker) {
             m_impl->faulted = true;
-            m_impl->cancel_window_worker();
+            m_impl->guest.cancel_window_worker();
         }
     }
     void Instance::note_owner_frame(std::uint64_t monitor, std::uint64_t frame) noexcept {
-        if (!m_impl || !m_impl->cpu || !m_impl->cpu->window ||
-            !m_impl->owner->package.window_lifecycle ||
+        if (!m_impl || !m_impl->guest.window() || !m_impl->owner->package.window_lifecycle ||
             !m_impl->owner->package.window_lifecycle->presentation_checkpoints)
             return;
-        auto *worker = m_impl->cpu->window->worker.get();
+        auto *worker = m_impl->guest.window()->worker.get();
         if (!worker || !worker->lease.live() ||
             !worker->presentation.advance_owner_frame(monitor, frame))
             return;
@@ -2303,10 +2333,9 @@ namespace hyprimate::shader {
     }
     bool Instance::note_owner_draw(
         std::uint64_t serial, std::uint64_t monitor, std::uint64_t frame) noexcept {
-        if (!m_impl || !m_impl->cpu || !m_impl->cpu->window ||
-            !m_impl->owner->package.window_lifecycle)
+        if (!m_impl || !m_impl->guest.window() || !m_impl->owner->package.window_lifecycle)
             return false;
-        auto &window = *m_impl->cpu->window;
+        auto &window = *m_impl->guest.window();
         const auto &profile = *m_impl->owner->package.window_lifecycle;
         if (!profile.presentation_checkpoints || !window.worker ||
             serial != window.worker->committed_serial || !window.worker->lease.live())
@@ -2329,7 +2358,7 @@ namespace hyprimate::shader {
                 candidate.pose = window.committed;
                 candidate.values = window.committed_values;
                 for (std::size_t i = 0; i < m_impl->owner->package.meshes.size(); ++i)
-                    candidate.index_counts[i] = m_impl->vaos[i].index_count;
+                    candidate.index_counts[i] = m_impl->gpu.vaos[i].index_count;
                 worker.candidate = std::move(candidate);
             }
             const bool noted = worker.presentation.note_owner_draw(serial,
@@ -2349,11 +2378,10 @@ namespace hyprimate::shader {
         std::uint64_t monitor,
         std::uint64_t frame,
         PresentationProvenance provenance) noexcept {
-        if (!m_impl || !m_impl->cpu || !m_impl->cpu->window ||
-            !m_impl->owner->package.window_lifecycle ||
+        if (!m_impl || !m_impl->guest.window() || !m_impl->owner->package.window_lifecycle ||
             !m_impl->owner->package.window_lifecycle->presentation_checkpoints)
             return false;
-        auto &window = *m_impl->cpu->window;
+        auto &window = *m_impl->guest.window();
         auto *worker = window.worker.get();
         if (!worker || !worker->lease.live()) return false;
         const auto &profile = *m_impl->owner->package.window_lifecycle;
@@ -2373,15 +2401,14 @@ namespace hyprimate::shader {
     }
     void Instance::discard_pending_presentation(
         std::uint64_t serial, std::uint64_t monitor, std::uint64_t frame) noexcept {
-        if (m_impl && m_impl->cpu && m_impl->cpu->window && m_impl->cpu->window->worker)
-            m_impl->cpu->window->worker->presentation.discard_pending(serial, monitor, frame);
+        if (m_impl && m_impl->guest.window() && m_impl->guest.window()->worker)
+            m_impl->guest.window()->worker->presentation.discard_pending(serial, monitor, frame);
     }
     std::uint64_t Instance::select_continuation() const noexcept {
-        if (!m_impl || !m_impl->cpu || !m_impl->cpu->window ||
-            !m_impl->owner->package.window_lifecycle ||
+        if (!m_impl || !m_impl->guest.window() || !m_impl->owner->package.window_lifecycle ||
             !m_impl->owner->package.window_lifecycle->presentation_checkpoints)
             return 0;
-        const auto *worker = m_impl->cpu->window->worker.get();
+        const auto *worker = m_impl->guest.window()->worker.get();
         const auto *selected = worker ? worker->presentation.select_continuation() : nullptr;
         if (!selected) return 0;
 #ifdef HYPRIMATE_WORKER_RECEIPT_MARKER
@@ -2397,20 +2424,19 @@ namespace hyprimate::shader {
         return selected->serial;
     }
     std::uint64_t Instance::pending_drawn_serial() const noexcept {
-        if (!m_impl || !m_impl->cpu || !m_impl->cpu->window ||
-            !m_impl->owner->package.window_lifecycle ||
+        if (!m_impl || !m_impl->guest.window() || !m_impl->owner->package.window_lifecycle ||
             !m_impl->owner->package.window_lifecycle->presentation_checkpoints)
             return 0;
-        const auto *worker = m_impl->cpu->window->worker.get();
+        const auto *worker = m_impl->guest.window()->worker.get();
         const auto *pending = worker ? worker->presentation.newest_pending() : nullptr;
         return pending ? pending->serial : 0;
     }
 
     bool Instance::accept_window_worker_raster(std::uint64_t serial) noexcept {
-        if (!serial || !m_impl || m_impl->faulted || !m_impl->owner->armed || !m_impl->cpu ||
-            !m_impl->cpu->window)
+        if (!serial || !m_impl || m_impl->faulted || !m_impl->owner->armed ||
+            !m_impl->guest.window())
             return false;
-        auto &window = *m_impl->cpu->window;
+        auto &window = *m_impl->guest.window();
         auto *worker = window.worker.get();
         if (!worker || !window.has_commit || worker->completed || worker->closing_requested ||
             !worker->lease.live() || worker->lease.failed() || serial > worker->committed_serial ||
@@ -2453,10 +2479,10 @@ namespace hyprimate::shader {
     }
 
     bool Instance::suspend_window_worker_for_close() noexcept {
-        if (!m_impl || m_impl->faulted || !m_impl->cpu || !m_impl->cpu->window ||
+        if (!m_impl || m_impl->faulted || !m_impl->guest.window() ||
             !m_impl->owner->package.window_lifecycle->continue_open_to_close)
             return false;
-        auto &w = *m_impl->cpu->window;
+        auto &w = *m_impl->guest.window();
         if (!w.worker || !w.worker->lease.live() || w.worker->lease.failed() ||
             !w.worker->committed_serial ||
             w.worker->accepted_serial != w.worker->committed_serial ||
@@ -2467,12 +2493,12 @@ namespace hyprimate::shader {
     }
 
     bool Instance::suspend_window_worker_for_drawn_close(std::uint64_t serial) noexcept {
-        if (!serial || !m_impl || !m_impl->armed || m_impl->faulted || !m_impl->owner->armed ||
-            !m_impl->cpu || !m_impl->cpu->window)
+        if (!serial || !m_impl || !m_impl->gpu.armed || m_impl->faulted || !m_impl->owner->armed ||
+            !m_impl->guest.window())
             return false;
         const auto &profile = m_impl->owner->package.window_lifecycle;
         if (!profile || !profile->continue_open_to_close) return false;
-        auto &window = *m_impl->cpu->window;
+        auto &window = *m_impl->guest.window();
         auto *worker = window.worker.get();
         if (!worker || !window.has_commit || window.committed.frame.event != Event::Open ||
             window.observation.event != HYPRIMATE_OPEN || worker->completed ||
@@ -2503,12 +2529,12 @@ namespace hyprimate::shader {
     }
 
     void Instance::Impl::promote_window_owner() {
-        if (!cpu || !cpu->window || !cpu->window->has_stage) return;
-        auto &w = *cpu->window;
+        if (!guest.window() || !guest.window()->has_stage) return;
+        auto &w = *guest.window();
         if (w.worker) {
             for (std::size_t i = 0; i < owner->package.meshes.size(); ++i)
                 if (owner->package.meshes[i].index_stream)
-                    vaos[i].index_count = w.staged_index_counts[i];
+                    gpu.vaos[i].index_count = w.staged_index_counts[i];
         }
         w.committed = w.staged;
         w.committed_values = w.staged_values;
@@ -2532,7 +2558,7 @@ namespace hyprimate::shader {
         } else {
             std::swap(w.committed_handoff, w.staged_handoff);
         }
-        commit_window_worker();
+        guest.commit_window_worker(*owner->package.window_lifecycle);
     }
 
     bool Instance::Impl::resolve_window_route(WindowState *window_state,
@@ -2575,17 +2601,22 @@ namespace hyprimate::shader {
                 return fail(error, "invalid window draw mode or receipt");
             const bool normalized = owner->package.window_lifecycle->normalized_worker();
             if (normalized && ((mode != WindowDrawMode::Owner && !execution.pair_replay_active()) ||
-                                  !window_worker_owner_authorized(expected_tick)))
+                                  !guest.window_worker_owner_authorized(
+                                      *owner->package.window_lifecycle, expected_tick)))
                 return fail(error, "normalized worker requires a current owner authorization");
             if (const auto &worker = window_state->worker;
-                worker && (worker->completed || worker->closing_requested ||
-                              !worker->lease.live() || worker->lease.failed() ||
-                              (window_state->observation.event == HYPRIMATE_CLOSE &&
-                                  !window_worker_owner_authorized(window_state->accepted_tick))))
+                worker &&
+                (worker->completed || worker->closing_requested || !worker->lease.live() ||
+                    worker->lease.failed() ||
+                    (window_state->observation.event == HYPRIMATE_CLOSE &&
+                        !guest.window_worker_owner_authorized(
+                            *owner->package.window_lifecycle, window_state->accepted_tick))))
                 return fail(error, "worker window render lease is not authorized");
             if ((mode == WindowDrawMode::Owner || execution.pair_replay_staged()) &&
                 window_state->has_stage && window_state->staged.tick == expected_tick) {
-                if (mode == WindowDrawMode::Owner && !window_worker_owner_authorized(expected_tick))
+                if (mode == WindowDrawMode::Owner &&
+                    !guest.window_worker_owner_authorized(
+                        *owner->package.window_lifecycle, expected_tick))
                     return fail(error, "worker window owner receipt has not been authorized");
                 route.promote = mode == WindowDrawMode::Owner;
             } else if (!window_state->has_commit ||
@@ -2630,7 +2661,7 @@ namespace hyprimate::shader {
                 continuation
                     ? owner->package.window_lifecycle->fuel_per_quantum.value_or(wasm::FuelPerTick)
                     : wasm::FuelPerTick;
-            if (auto started = cpu->instance.begin_tick(fuel); !started) {
+            if (auto started = guest.state->instance.begin_tick(fuel); !started) {
                 faulted = true;
                 return fail(error, "WASM tick: " + started.error());
             }
@@ -2668,7 +2699,7 @@ namespace hyprimate::shader {
                     return fail(error, published.error());
                 }
                 if (guard) guard->invalidate_samplers();
-                compute_stats.upload_bytes +=
+                gpu.compute_stats.upload_bytes +=
                     owner->compute_device->statistics().upload_bytes - before;
             }
 #endif
@@ -2731,7 +2762,7 @@ namespace hyprimate::shader {
                     pass.outputs.empty() || pass.outputs.front().kind != ResourceKind::Output)
                     continue;
                 output_depth = true;
-                const auto group = instance.framebuffers[i].depth_index;
+                const auto group = instance.gpu.framebuffers[i].depth_index;
                 if (group != MAX_PASSES) output_depth_groups |= std::uint32_t{1} << group;
             }
         }
@@ -2748,7 +2779,7 @@ namespace hyprimate::shader {
                      source.snapshot_sampling) &&
                     !execution.pair_replay_active())))
             return fail(error, "window blur mask requires a declared, read-only private replay");
-        WindowState *window_state = window && instance.cpu ? instance.cpu->window.get() : nullptr;
+        WindowState *window_state = window ? instance.guest.window() : nullptr;
         if (retired) {
             const auto &saved = *instance.retired_window;
             const auto &receipt = saved.pose;
@@ -2880,7 +2911,7 @@ namespace hyprimate::shader {
                 }
             }
         }
-        if ((window || source_free || program.compute_device || instance.depth_count != 0 ||
+        if ((window || source_free || program.compute_device || instance.gpu.depth_count != 0 ||
                 program.has_custom_blend) &&
             !window_rectangles_allow_compute(program.limits)) {
             if (window)
@@ -2897,14 +2928,14 @@ namespace hyprimate::shader {
                     ? "compute package cannot run with active EXT_window_rectangles state"
                     : "depth package cannot run with active EXT_window_rectangles state");
         }
-        if ((instance.depth_count != 0 || output_depth) &&
+        if ((instance.gpu.depth_count != 0 || output_depth) &&
             !validate_depth_state(program.limits, error))
             return false;
         if (!window && !advance_simulation && !instance.primed) {
             return fail(error, "read-only shader draw requires a live initialization");
         }
         if (advance_simulation && !instance.primed && !instance.pending &&
-            instance.index_stream_needs_tick)
+            instance.gpu.index_stream_needs_tick)
             return fail(error, "mesh index stream requires an initial update tick");
         const Extent extent{target.width, target.height};
         constexpr auto MAX_COORDINATE = std::numeric_limits<GLint>::max();
@@ -3060,7 +3091,7 @@ namespace hyprimate::shader {
                                          (!instance.primed || instance.pending);
         {
             ValidationState validation;
-            TargetScope scoped_target(target, instance.saved_draw_buffers);
+            TargetScope scoped_target(target, instance.gpu.saved_draw_buffers);
             scoped_target.select();
             if (!instance.validate_target(source, target, error)) {
                 return false;
@@ -3129,8 +3160,10 @@ namespace hyprimate::shader {
                 width > MAX_EXTENT || height > MAX_EXTENT)
                 return fail(error, "capture dimensions exceed the GLES/bounded extent");
             const auto *scratch = output_depth ? &*target.private_output : nullptr;
-            if (!instance.resize_window_raster(
+            if (!instance.gpu.resize_window_raster(*instance.owner,
                     {static_cast<unsigned>(width), static_cast<unsigned>(height)},
+                    instance.storage_limit(),
+                    instance.stats,
                     error,
                     scratch ? scratch->ancillary_bytes : 0,
                     scratch ? Extent{scratch->width, scratch->height} : Extent{}))
@@ -3140,12 +3173,12 @@ namespace hyprimate::shader {
             !prepare_window_depth_target(instance, target, depth_target, window_depth_lease, error))
             return false;
         if ((step_window_compute ||
-                ((promote || capture_intent) && instance.first_owner.textures)) &&
+                ((promote || capture_intent) && instance.gpu.first_owner.textures)) &&
             !gl_ok(error, "restoring caller state after resource validation")) {
             instance.faulted = true;
             return false;
         }
-        if ((promote || capture_intent) && instance.first_owner.textures) {
+        if ((promote || capture_intent) && instance.gpu.first_owner.textures) {
             const auto indices = *program.package.window_lifecycle->gpu_update->extent_parameters;
             const auto width = window_state->staged_values[indices[0]].integer;
             const auto height = window_state->staged_values[indices[1]].integer;
@@ -3168,7 +3201,7 @@ namespace hyprimate::shader {
                 use_feedback,
                 program.color,
                 program.max_outputs);
-            scoped_target.emplace(target, instance.saved_draw_buffers);
+            scoped_target.emplace(target, instance.gpu.saved_draw_buffers);
             scoped_target->select();
         }
 
@@ -3181,7 +3214,7 @@ namespace hyprimate::shader {
             instance.pending = false;
             instance.primed = true;
         };
-        const bool live_cpu_update = instance.cpu && advance_pending;
+        const bool live_cpu_update = instance.guest.state && advance_pending;
         if (advance_simulation && !instance.advance_live_simulation(source,
                                       target,
                                       guard ? &*guard : nullptr,
@@ -3211,7 +3244,7 @@ namespace hyprimate::shader {
                 false,
                 program.color,
                 program.max_outputs);
-            scoped_target.emplace(target, instance.saved_draw_buffers);
+            scoped_target.emplace(target, instance.gpu.saved_draw_buffers);
             scoped_target->select();
         }
         if (window && retired) {
@@ -3240,22 +3273,25 @@ namespace hyprimate::shader {
             auto &w = *window_state;
             if (w.worker && w.worker->restore_checkpoint && !promote && !uses_staged_pose) {
                 std::swap(w.worker->pin, w.worker->checkpoint.pin);
-                const bool restored = instance.upload_window(error);
+                const bool restored = instance.guest.upload_window(
+                    *instance.owner, instance.gpu, instance.stats.upload_bytes, error);
                 std::swap(w.worker->pin, w.worker->checkpoint.pin);
                 if (!restored) {
                     instance.faulted = true;
-                    instance.cancel_window_worker();
+                    instance.guest.cancel_window_worker();
                     return false;
                 }
                 for (std::size_t i = 0; i < program.package.meshes.size(); ++i)
                     if (program.package.meshes[i].index_stream)
-                        instance.vaos[i].index_count = w.worker->checkpoint.index_counts[i];
+                        instance.gpu.vaos[i].index_count = w.worker->checkpoint.index_counts[i];
                 w.worker->restore_checkpoint = false;
             }
             if ((step_window_compute && !gl_ok(error, "preparing window compute update")) ||
-                (promote && !instance.upload_window(error))) {
+                (promote &&
+                    !instance.guest.upload_window(
+                        *instance.owner, instance.gpu, instance.stats.upload_bytes, error))) {
                 instance.faulted = true;
-                instance.cancel_window_worker();
+                instance.guest.cancel_window_worker();
                 return false;
             }
             guard->invalidate_samplers();
@@ -3394,7 +3430,7 @@ namespace hyprimate::shader {
                                           raster_begin)) {
 #endif
                 instance.faulted = true;
-                instance.cancel_window_worker();
+                instance.guest.cancel_window_worker();
                 return false;
             }
 #ifdef HYPRIMATE_SMOKE_DIAGNOSTICS
@@ -3418,7 +3454,7 @@ namespace hyprimate::shader {
             if (!drawn || !gl_ok(error, "restoring caller state after window draw")) {
                 if (mode == WindowDrawMode::Owner) {
                     instance.faulted = true;
-                    instance.cancel_window_worker();
+                    instance.guest.cancel_window_worker();
                 }
                 return false;
             }
@@ -3476,21 +3512,13 @@ namespace hyprimate::shader {
     void Instance::abandon() noexcept {
         if (!m_impl) return;
         auto &instance = *m_impl;
-        instance.armed = false;
+        instance.gpu.armed = false;
         if (instance.capture_lane) {
-            auto &lane = *instance.capture_lane;
-            lane.armed = false;
-            for (auto &pair : lane.fields)
-                for (auto &field : pair.sides) field.abandon();
-            lane.fields.clear();
+            instance.capture_lane->gpu.abandon();
             instance.capture_lane.reset();
         }
         auto owner = instance.owner;
-        // Individual fields defer retirement through the shared device; this
-        // instance must not invalidate sibling instances on that device.
-        for (auto &pair : instance.fields)
-            for (auto &field : pair.sides) field.abandon();
-        instance.fields.clear();
+        instance.gpu.abandon();
         if (owner && owner.use_count() == 2) owner->armed = false;
         m_impl.reset();
     }
@@ -3499,13 +3527,14 @@ namespace hyprimate::shader {
         return m_impl ? m_impl->stats : EMPTY_STATS;
     }
     void Instance::profile_wasm(bool enabled) noexcept {
-        if (m_impl && m_impl->cpu) m_impl->wasm_profile = enabled;
+        if (m_impl && m_impl->guest.state) m_impl->guest.profile_enabled = enabled;
     }
     wasm::ExecutionStatistics Instance::wasm_statistics() const noexcept {
-        return m_impl && m_impl->cpu ? m_impl->wasm_stats : wasm::ExecutionStatistics{};
+        return m_impl && m_impl->guest.state ? m_impl->guest.execution_stats
+                                             : wasm::ExecutionStatistics{};
     }
     compute::Statistics Instance::compute_statistics() const noexcept {
-        return m_impl ? m_impl->compute_stats : compute::Statistics{};
+        return m_impl ? m_impl->gpu.compute_stats : compute::Statistics{};
     }
 #ifdef HYPRIMATE_COMPUTE_BENCH_ADAPTER
     std::uint64_t Instance::benchmark_cpu_dispatches() const noexcept {

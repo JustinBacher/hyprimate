@@ -550,7 +550,6 @@ namespace hyprimate::shader {
         std::unique_ptr<Impl> capture_lane;
         Impl *capture_parent = nullptr;
         bool capture_lane_role = false;
-        bool capture_storage_allocated = false;
         void promote_window_owner();
         struct WindowRoute {
             bool promote = false;
@@ -605,19 +604,154 @@ namespace hyprimate::shader {
                  selected_has_mesh_output = false;
         };
         std::unique_ptr<ContinuationState> continuation_state;
-        gles_detail::Extent capture;
+        struct GpuResourceStore {
+            gles_detail::Extent capture;
+            bool armed = true;
+            bool capture_storage_allocated = false;
+            bool index_stream_needs_tick = false;
+            std::size_t ancillary_bytes = 0;
+            std::uint64_t asset_budget_bytes = 0;
+            std::uint64_t retired_raster_bytes = 0;
+            struct FirstOwnerStorage {
+                std::uint64_t reserved_bytes = 0;
+                std::uint32_t textures = 0, framebuffers = 0;
+                unsigned pixel_bytes = 0;
+            } first_owner;
+            compute::Statistics compute_stats;
+            std::vector<gles_detail::FieldPairStorage> fields;
+            std::array<gles_detail::TexturePair, MAX_TEXTURES> textures;
+            std::array<gles_detail::BufferPair, MAX_BUFFERS> buffers;
+            std::array<gles_detail::DrawFramebuffer, MAX_PASSES> framebuffers;
+            std::array<gles_detail::DepthAttachment, MAX_PASSES> depth_attachments;
+            unsigned depth_count = 0;
+            GLuint private_output_framebuffer = 0;
+            std::uint64_t retired_depth_bytes = 0;
+            struct WindowOutputDepth {
+                gles_detail::Extent size{};
+                GLuint framebuffer = 0, renderbuffer = 0;
+                static std::uint64_t bytes(gles_detail::Extent size) noexcept {
+                    return std::uint64_t{size.width} * size.height * 4;
+                }
+            } window_depth;
+            std::array<gles_detail::VertexArray, MAX_MESHES> vaos;
+            std::vector<GLenum> saved_draw_buffers;
+            GLuint empty_vao = 0, feedback = 0;
+
+            GpuResourceStore() = default;
+            GpuResourceStore(const GpuResourceStore &) = delete;
+            GpuResourceStore &operator=(const GpuResourceStore &) = delete;
+            ~GpuResourceStore();
+            void release_names() noexcept;
+            void abandon() noexcept;
+            bool owns_texture(GLuint name) const;
+            static bool budget_fits(std::optional<std::uint64_t> limit,
+                std::uint64_t owned,
+                std::uint64_t assets,
+                std::uint64_t ancillary) noexcept;
+            GLuint texture(Ref ref,
+                const Source &source,
+                const std::array<GLuint, MAX_TEXTURES> &assets) const;
+            compute::Field &field(Ref ref);
+            GLuint buffer(Ref ref) const;
+            void configure_mesh(const Program::Impl &program, unsigned index, bool create);
+            static void attach_outputs(gles_detail::DrawFramebuffer &fbo,
+                const Pass &pass,
+                const std::array<gles_detail::TexturePair, MAX_TEXTURES> &storage);
+            bool allocate(const Program::Impl &program,
+                std::optional<std::uint64_t> limit,
+                Statistics &stats,
+                std::string &error);
+            bool allocate_first_owner(const Program::Impl &program,
+                gles_detail::Extent extent,
+                Statistics &stats,
+                std::string &error);
+            bool resize_window_raster(const Program::Impl &program,
+                gles_detail::Extent extent,
+                std::optional<std::uint64_t> limit,
+                Statistics &stats,
+                std::string &error,
+                std::uint64_t scratch_bytes,
+                gles_detail::Extent depth_size);
+            bool prepare_window_depth(
+                gles_detail::Extent size, Statistics &stats, std::string &error);
+            bool prepare_output_depth(gles_detail::Extent size,
+                std::uint64_t ancillary,
+                std::uint32_t groups,
+                std::optional<std::uint64_t> limit,
+                Statistics &stats,
+                std::string &error);
+#ifdef HYPRIMATE_SMOKE_DIAGNOSTICS
+            bool diagnostic_copy_textures(
+                const Program::Impl &program, const GpuResourceStore &source, std::string &error);
+            bool diagnostic_read_texture(const Program::Impl &program,
+                unsigned index,
+                DiagnosticTextureImage &image,
+                std::string &error) const;
+#endif
+            std::uint64_t owned_budget_bytes(std::uint64_t allocated_bytes) const noexcept {
+                return allocated_bytes - retired_raster_bytes - retired_depth_bytes +
+                       first_owner.reserved_bytes;
+            }
+
+          private:
+            bool size_storage(const Program::Impl &program,
+                std::optional<std::uint64_t> limit,
+                std::string &error);
+            static bool prepare_framebuffer(gles_detail::DrawFramebuffer &fbo,
+                const Pass &pass,
+                const std::array<gles_detail::TexturePair, MAX_TEXTURES> &storage,
+                GLuint depth,
+                std::string &error);
+            static bool clear_texture(gles_detail::PrepareState &saved,
+                GLuint name,
+                gles_detail::PixelFormat format,
+                gles_detail::Extent size,
+                Statistics &stats,
+                std::string &error);
+        } gpu;
+        struct WasmExecutionUnit {
+            std::unique_ptr<CpuState> state;
+            wasm::ExecutionStatistics execution_stats;
+            bool profile_enabled = false;
+
+            WindowState *window() noexcept {
+                return state ? state->window.get() : nullptr;
+            }
+            const WindowState *window() const noexcept {
+                return state ? state->window.get() : nullptr;
+            }
+            wasm::ExecutionStatistics *profile_statistics() noexcept {
+                return profile_enabled ? &execution_stats : nullptr;
+            }
+            bool initialize_cpu(const Program::Impl &program,
+                std::optional<unsigned> continuation,
+                std::string &error);
+            bool run_cpu(const Program::Impl &program,
+                GpuResourceStore &gpu,
+                std::optional<unsigned> continuation,
+                ContinuationState *continuation_state,
+                std::uint64_t &upload_bytes,
+                std::size_t index,
+                unsigned iteration,
+                const gles_detail::Timing &time,
+                std::string &error);
+            bool run_window_cpu(const Program::Impl &program,
+                std::size_t index,
+                const HyprimateWindowObservationV1 &observation,
+                HyprimateWindowStepResultV1 *step,
+                HyprimateWindowPoseResultV1 *pose,
+                std::string &error,
+                std::uint64_t required_parameters = 0);
+            bool upload_window(const Program::Impl &program,
+                const GpuResourceStore &gpu,
+                std::uint64_t &upload_bytes,
+                std::string &error);
+            bool window_worker_owner_authorized(
+                const WindowLifecycle &profile, std::uint64_t expected_tick) const noexcept;
+            void commit_window_worker(const WindowLifecycle &profile) noexcept;
+            void cancel_window_worker() noexcept;
+        } guest;
         Statistics stats;
-        std::size_t ancillary_bytes = 0;
-        std::uint64_t asset_budget_bytes = 0;
-        std::uint64_t retired_raster_bytes = 0;
-        struct FirstOwnerStorage {
-            std::uint64_t reserved_bytes = 0;
-            std::uint32_t textures = 0, framebuffers = 0;
-            unsigned pixel_bytes = 0;
-        } first_owner;
-        compute::Statistics compute_stats;
-        std::vector<gles_detail::FieldPairStorage> fields;
-        wasm::ExecutionStatistics wasm_stats;
 #ifdef HYPRIMATE_SMOKE_DIAGNOSTICS
         DiagnosticTiming diagnostic_result, diagnostic_replay_result;
         double diagnostic_phase_cpu_ms = 0;
@@ -636,102 +770,32 @@ namespace hyprimate::shader {
             std::uint32_t first_owner_textures = 0;
         } smoke_live;
 #endif
-        bool wasm_profile = false;
-        std::unique_ptr<CpuState> cpu;
         struct RetiredWindowRaster {
             std::uint64_t serial;
             WindowPose pose;
             Values values;
         };
         std::optional<RetiredWindowRaster> retired_window;
-        bool initialize_cpu(std::string &error);
-        bool run_cpu(std::size_t index,
-            unsigned iteration,
-            const gles_detail::Timing &time,
-            std::string &error);
         bool cpu_phase_pass(
             std::size_t index, Phase phase, const gles_detail::Timing &time, std::string &error);
-        bool run_window_cpu(std::size_t index,
-            const HyprimateWindowObservationV1 &observation,
-            HyprimateWindowStepResultV1 *step,
-            HyprimateWindowPoseResultV1 *pose,
-            std::string &error,
-            std::uint64_t required_parameters = 0);
-        bool upload_window(std::string &error);
         bool stage_window_pose(const HyprimateWindowObservationV1 &input,
             const Frame &frame,
             const HyprimateWindowPoseResultV1 &pose,
             std::string &error);
-        bool window_worker_owner_authorized(std::uint64_t expected_tick) const noexcept;
-        void commit_window_worker() noexcept;
-        void cancel_window_worker() noexcept;
+
 #ifdef HYPRIMATE_COMPUTE_BENCH_ADAPTER
         std::unique_ptr<compute::fixture::NestedCpuAdapter> benchmark_cpu;
 #endif
-        std::array<gles_detail::TexturePair, MAX_TEXTURES> textures;
-        std::array<gles_detail::BufferPair, MAX_BUFFERS> buffers;
-        std::array<gles_detail::DrawFramebuffer, MAX_PASSES> framebuffers;
-        std::array<gles_detail::DepthAttachment, MAX_PASSES> depth_attachments;
-        unsigned depth_count = 0;
-        GLuint private_output_framebuffer = 0;
-        std::uint64_t retired_depth_bytes = 0;
-        struct WindowOutputDepth {
-            gles_detail::Extent size{};
-            GLuint framebuffer = 0, renderbuffer = 0;
-            static std::uint64_t bytes(gles_detail::Extent size) noexcept {
-                return std::uint64_t{size.width} * size.height * 4;
-            }
-        } window_depth;
-        std::array<gles_detail::VertexArray, MAX_MESHES> vaos;
-        std::vector<GLenum> saved_draw_buffers;
-        GLuint empty_vao = 0, feedback = 0;
         gles_detail::Timing pending_frame, committed_frame;
-        bool have_tick = false, pending = false, primed = false, faulted = false, armed = true;
-        bool index_stream_needs_tick = false;
+        bool have_tick = false, pending = false, primed = false, faulted = false;
 
         bool is_retired_window() const noexcept {
             return retired_window.has_value();
         }
 
         ~Impl();
-        bool size_storage(std::string &error);
-        GLuint texture(Ref ref, const Source &source) const;
-        compute::Field &field(Ref ref);
-        GLuint buffer(Ref ref) const;
-        void configure_mesh(unsigned index, bool create);
-        static void attach_outputs(gles_detail::DrawFramebuffer &fbo,
-            const Pass &pass,
-            const std::array<gles_detail::TexturePair, MAX_TEXTURES> &storage);
-        bool prepare_framebuffer(gles_detail::DrawFramebuffer &fbo,
-            const Pass &pass,
-            const std::array<gles_detail::TexturePair, MAX_TEXTURES> &storage,
-            GLuint depth,
-            std::string &error);
-        bool clear_texture(gles_detail::PrepareState &saved,
-            GLuint name,
-            gles_detail::PixelFormat format,
-            gles_detail::Extent size,
-            std::string &error);
-        bool allocate(std::string &error);
+        std::optional<std::uint64_t> storage_limit() const noexcept;
         bool allocate_first_owner(gles_detail::Extent extent, std::string &error);
-        bool resize_window_raster(gles_detail::Extent extent,
-            std::string &error,
-            std::uint64_t scratch_bytes = 0,
-            gles_detail::Extent depth_size = {});
-        bool prepare_window_depth(gles_detail::Extent size, std::string &error);
-        bool prepare_output_depth(gles_detail::Extent size,
-            std::uint64_t ancillary,
-            std::uint32_t groups,
-            std::string &error);
-#ifdef HYPRIMATE_SMOKE_DIAGNOSTICS
-        bool diagnostic_copy_textures(const Impl &source, std::string &error);
-        bool diagnostic_read_texture(
-            unsigned index, DiagnosticTextureImage &image, std::string &error) const;
-#endif
-        std::uint64_t owned_budget_bytes() const noexcept {
-            return stats.allocated_bytes - retired_raster_bytes - retired_depth_bytes +
-                   first_owner.reserved_bytes;
-        }
         bool owns_texture(GLuint name) const;
         bool validate_target(const Source &source, const Target &target, std::string &error) const;
         static void submit_mesh(const Mesh *mesh,
