@@ -1585,10 +1585,22 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
                      ctx.m_data.pMonitor->resources()->invalidateMirrorFB();
              }
  
-@@ -907,6 +918,9 @@
+@@ -903,10 +914,21 @@
+             g_pHyprRenderer->setProjectionType(ctx, RPT_OUTPUT);
+             ctx.m_data.transformDamage = true;
+
++            // Preserve exact texels on a one-to-one final resolve; linear sampling can mix edge pixels.
++            const bool previousNearest = ctx.m_data.useNearestNeighbor;
++            if (PMONITOR->m_transform == WL_OUTPUT_TRANSFORM_NORMAL && ctx.m_data.mouseZoomFactor == 1.F &&
++                ctx.m_data.renderModif.modifs.empty() && finalBox.x == 0 && finalBox.y == 0 && finalBox.rot == 0 &&
++                finalBox.size() == PMONITOR->m_pixelSize && finalTexture->m_size == PMONITOR->m_pixelSize)
++                ctx.m_data.useNearestNeighbor = true;
++
+             if (NEEDS_CM && !finalCMComplete)
                  renderTexture(ctx, finalTexture, finalBox, {.finalMonitorCM = true});
              else
                  renderTexturePrimitive(ctx, finalTexture, finalBox);
++            ctx.m_data.useNearestNeighbor = previousNearest;
 +#ifdef HYPRLAND_PRIVATE_CONTINUATION_TEST
 +            Continuation::PrivateTest::finalOutput(ctx);
 +#endif
