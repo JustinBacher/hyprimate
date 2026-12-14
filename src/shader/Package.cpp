@@ -98,7 +98,9 @@ std::filesystem::path expand(const std::string &path) {
     require(!path.starts_with('~'), "only ~/ home expansion is supported");
     return path;
 }
-std::string read_file(const std::filesystem::path &path, std::size_t maximum) {
+// The manifest location is the single trusted, user-selected input; every
+// package-relative asset must go through with_open_asset()/read_asset_text().
+std::string read_manifest(const std::filesystem::path &path, std::size_t maximum) {
     require(std::filesystem::is_regular_file(path), "not a regular file: " + path.string());
     std::ifstream stream(path, std::ios::binary);
     require(stream.is_open(), "cannot open: " + path.string());
@@ -262,6 +264,18 @@ void read_asset_contents(int fd, std::span<std::byte> bytes, std::string_view le
     if (count != 0) fail(std::string(length_error));
 }
 
+std::string read_asset_text(const std::filesystem::path &base, const std::string &name,
+    std::string_view label, std::size_t maximum) {
+    return with_open_asset(base, name, label, [&](int fd, auto size) {
+        const std::string limit_error = std::string(label) + " asset exceeds its size limit";
+        require(size >= 0 && static_cast<std::uint64_t>(size) <= maximum, limit_error);
+        std::string result;
+        result.resize(static_cast<std::size_t>(size));
+        read_asset_contents(fd, std::as_writable_bytes(std::span{result}), limit_error, name);
+        return result;
+    });
+}
+
 std::vector<std::uint8_t> read_raw_texture_asset(const std::filesystem::path &base,
     const std::string &name, std::size_t expected, std::string_view length_error) {
     return with_open_asset(base, name, "texture", [&](int fd, auto size) {
@@ -375,7 +389,7 @@ void resources(Package &package, const Json &root, const std::filesystem::path &
                         "R8 volume asset has incorrect byte length");
                 } else {
                     require(!json.contains("scale") && !json.contains("padding") && !json.contains("width") && !json.contains("height") && !json.contains("ping_pong") && !json.contains("lifetime") && !json.contains("format"), "PNG asset cannot declare mutable storage properties");
-                    image(t, read_file(base / expand(text(json.at("path"))), 16 * MiB), 64 * MiB - decoded);
+                    image(t, read_asset_text(base, text(json.at("path")), "texture", 16 * MiB), 64 * MiB - decoded);
                 }
                 decoded += t.image.size();
             }
@@ -438,7 +452,7 @@ void resources(Package &package, const Json &root, const std::filesystem::path &
                 const auto &data = json.at("data"); array(data,b.bytes/sizeof(float)); b.initial.resize(data.size()*sizeof(float));
                 for (std::size_t i=0; i<data.size(); ++i) { float f=number(data[i]); std::memcpy(b.initial.data()+i*sizeof(float), &f, sizeof(f)); }
             }
-            if (json.contains("path")) { auto raw=read_file(base / expand(text(json.at("path"))),std::min(b.bytes,32*MiB)); b.initial.assign(raw.begin(),raw.end()); }
+            if (json.contains("path")) { auto raw=read_asset_text(base,text(json.at("path")),"buffer",std::min(b.bytes,32*MiB)); b.initial.assign(raw.begin(),raw.end()); }
             package.buffers.push_back(std::move(b));
         }
     }
@@ -502,7 +516,7 @@ void meshes(Package &package, const Json &root, const std::filesystem::path &bas
     }
 }
 std::string stage(const Json &path, const std::filesystem::path &base, const std::string &helpers) {
-    auto body = read_file(base / expand(text(path)), MiB);
+    auto body = read_asset_text(base, text(path), "shader", MiB);
     require(body.find('\0') == body.npos, "NUL in shader source");
     return helpers + "\n" + body;
 }
@@ -512,7 +526,7 @@ void passes(Package &package, const Json &root, const std::filesystem::path &bas
     if (root.contains("helpers")) {
         array(root.at("helpers"),16);
         for (const auto &path : root.at("helpers")) {
-            auto helper=read_file(base / expand(text(path)),MiB);
+            auto helper=read_asset_text(base,text(path),"shader helper",MiB);
             require(helper.find('\0')==helper.npos,"NUL in shader helper");
             require(helper.size()+helpers.size()+1 <= MaxSource,"helpers exceed source budget");
             helpers+=helper; helpers+='\n';
@@ -544,7 +558,7 @@ void passes(Package &package, const Json &root, const std::filesystem::path &bas
                     !json.contains("clear")),
             "CPU pass cannot declare raster or compute state");
         if (compute_pass) pass.clear = false;
-        if (compute_pass) pass.kernel = read_file(base / expand(text(json.at("kernel"))), MiB);
+        if (compute_pass) pass.kernel = read_asset_text(base, text(json.at("kernel")), "kernel", MiB);
         pass.cpu = cpu_pass ? text(json.at("cpu")) : std::string{};
         if (cpu_pass) pass.clear = false;
         if (!compute_pass && !cpu_pass && json.contains("vertex")) pass.vertex = stage(json.at("vertex"), base, helpers);
@@ -963,7 +977,7 @@ bool Package::requests_live_lower_scene(Event event) const noexcept {
 std::expected<Package,std::string> load_package(const std::string &path) {
     try {
         Package package; const auto file=std::filesystem::absolute(expand(path)).lexically_normal();package.path=file.string();
-        auto manifest = parse(read_file(file, 65536));
+        auto manifest = parse(read_manifest(file, 65536));
         const bool has_optional_screen_layers = manifest.contains("screen_layers");
         const auto root = expand_screen_layers(std::move(manifest));
         fields(root, {"version","events","bounds","blur_mask","helpers","parameters","textures","fields","buffers","meshes","fragment","passes","environment","wasm","workspace_capture","window_lifecycle","continuations","event_capabilities"});

@@ -9,8 +9,10 @@
 #include <fstream>
 #include <algorithm>
 #include <iostream>
+#include <iterator>
 #include <stdexcept>
 #include <string>
+#include <sys/stat.h>
 #include <unistd.h>
 
 #include <nlohmann/json.hpp>
@@ -436,6 +438,127 @@ void volume_assets() {
     invalid = *loaded;
     invalid.version = 1;
     check(!validate_package(invalid), "programmatic volume validation requires version 2");
+}
+
+void asset_policy() {
+    Fixture f;
+    const auto package = f.directory / "package";
+    std::error_code error;
+    std::filesystem::create_directories(package / "nested", error);
+    check(!error, "create package fixture directories");
+    const std::string fragment_source =
+        "layout(location=0) out vec4 color; void main() { color=hypr_sample_source(hypr_uv); }\n";
+    // Inert assets outside the package directory, one level up.
+    f.file("escape.frag", fragment_source);
+    f.file("escape.bin", std::string(8, 'x'));
+    f.file("escape.glsl", "void kernel(ivec3 id, inout float value) { value = float(id.x); }\n");
+    f.png();
+    std::string art;
+    {
+        std::ifstream stream(f.directory / "art.png", std::ios::binary);
+        check(bool(stream), "read fixture PNG");
+        art.assign(std::istreambuf_iterator<char>(stream), std::istreambuf_iterator<char>());
+    }
+    // Self-contained nested assets load from package subdirectories.
+    f.file("package/simple.frag", fragment_source);
+    f.file("package/nested/simple.frag", fragment_source);
+    f.file("package/nested/helper.glsl", "float user_helper(float x) { return x*x; }\n");
+    f.file("package/nested/art.png", art);
+    f.file("package/nested/data.bin", std::string(8, '\x11'));
+    f.file("package/nested/seed.glsl", "void kernel(ivec3 id, inout float value) { value = float(id.x); }\n");
+    f.file("package/nested/step.glsl", "void kernel(ivec3 id, inout float a, inout float b) { a = hc_read_heat(id); b = a; }\n");
+    f.file("package/display.vert", "out vec2 hypr_uv; void main(){hypr_uv=vec2(0.0);gl_Position=vec4(0.0);}\n");
+    f.file("package/render.frag", "layout(location=0) out vec4 color; void main(){color=texture(hypr_wallpaper_original,vec2(0.0));}\n");
+    auto load_at = [&](const Json &json) {
+        f.file("package/effect.json", json.dump());
+        return load_package((package / "effect.json").string());
+    };
+    auto nested = minimal();
+    nested["fragment"] = "nested/simple.frag";
+    check(bool(load_at(nested)), "nested fragment loads");
+    auto helpers = minimal();
+    helpers["helpers"] = {"nested/helper.glsl"};
+    check(bool(load_at(helpers)), "nested helper loads");
+    auto texture = minimal();
+    texture["textures"] = {{"art", {{"path", "nested/art.png"}}}};
+    auto textured = load_at(texture);
+    check(bool(textured) && textured->textures.size() == 1 && textured->textures[0].image.size() == 8,
+        "nested PNG loads");
+    auto buffer = minimal();
+    buffer["buffers"] = {{"Constants", {{"bytes", 8}, {"path", "nested/data.bin"}}}};
+    auto buffered = load_at(buffer);
+    check(bool(buffered) && buffered->buffers[0].initial.size() == 8 &&
+        buffered->buffers[0].initial[0] == 0x11, "nested buffer loads");
+    auto compute = Json::parse(R"json({
+        "version": 1,
+        "events": ["wallpaper"],
+        "environment": {"original": true},
+        "parameters": {"enabled": {"type": "bool", "default": true}},
+        "fields": {
+            "scratch": {"type": "float", "domain": [7, 5], "lifetime": "transient"},
+            "heat": {"type": "float", "domain": [7, 5], "ping_pong": true},
+            "velocity": {"type": "vec2", "scale": 0.5},
+            "other": {"type": "float", "domain": [7, 5]}
+        },
+        "passes": [
+            {"name": "seed", "phase": "initialize", "kernel": "nested/seed.glsl", "outputs": ["scratch"]},
+            {"name": "evolve", "phase": "initialize", "kernel": "nested/step.glsl",
+             "inputs": {"heat": "scratch"}, "outputs": ["heat.write", "other"]},
+            {"name": "present", "phase": "render", "vertex": "display.vert", "fragment": "render.frag",
+             "inputs": {"heat": "heat.read"}, "outputs": ["output"]}
+        ]
+    })json");
+    check(bool(load_at(compute)), "nested kernels load");
+
+    // Out-of-policy assets are rejected even when the target exists and is inert.
+    auto bad = minimal();
+    bad["fragment"] = "../escape.frag";
+    check(!load_at(bad), "fragment cannot traverse the package");
+    bad = minimal();
+    bad["fragment"] = (f.directory / "escape.frag").string();
+    check(!load_at(bad), "fragment cannot be absolute");
+    auto helper_bad = minimal();
+    helper_bad["helpers"] = {"../escape.frag"};
+    check(!load_at(helper_bad), "helpers cannot traverse the package");
+    auto kernel_bad = compute;
+    kernel_bad["passes"][0]["kernel"] = "../escape.glsl";
+    check(!load_at(kernel_bad), "kernel cannot traverse the package");
+    auto buffer_bad = minimal();
+    buffer_bad["buffers"] = {{"Constants", {{"bytes", 8}, {"path", "../escape.bin"}}}};
+    check(!load_at(buffer_bad), "buffer cannot traverse the package");
+    buffer_bad = minimal();
+    buffer_bad["buffers"] = {{"Constants", {{"bytes", 8}, {"path", (f.directory / "escape.bin").string()}}}};
+    check(!load_at(buffer_bad), "buffer cannot be absolute");
+    auto texture_bad = minimal();
+    texture_bad["textures"] = {{"art", {{"path", "../art.png"}}}};
+    check(!load_at(texture_bad), "PNG cannot traverse the package");
+    std::filesystem::create_symlink("../escape.frag", package / "link.frag", error);
+    if (!error) {
+        auto symlinked = minimal();
+        symlinked["fragment"] = "link.frag";
+        check(!load_at(symlinked), "fragment cannot be a package symlink");
+    }
+
+    // FIFOs are legitimate nonregular assets and are rejected without blocking or a writer.
+    check(::mkfifo((package / "pipe.frag").c_str(), 0600) == 0, "create FIFO fixture");
+    auto fifo = minimal();
+    fifo["fragment"] = "pipe.frag";
+    check(!load_at(fifo), "fragment cannot be a FIFO");
+
+    // Home expansion remains available to the trusted manifest selection only.
+    const char *saved_home = std::getenv("HOME");
+    const std::string saved = saved_home ? saved_home : "";
+    setenv("HOME", f.directory.c_str(), 1);
+    auto home_fragment = minimal();
+    home_fragment["fragment"] = "~/escape.frag";
+    check(!load_at(home_fragment), "fragment cannot expand the home directory");
+    std::filesystem::create_directories(f.directory / "manifest-package", error);
+    check(!error, "create manifest fixture directory");
+    f.file("manifest-package/simple.frag", fragment_source);
+    f.file("manifest-package/effect.json", minimal().dump());
+    check(bool(load_package("~/manifest-package/effect.json")), "manifest selection keeps home expansion");
+    if (saved_home) setenv("HOME", saved.c_str(), 1);
+    else unsetenv("HOME");
 }
 
 void raw_half_texture_assets() {
@@ -2237,7 +2360,7 @@ void workspace_capture_contract() {
 } // namespace
 int main() {
     try {
-        shorthand_and_abi();strict_schema();depth_attachment_contract();parameters();dependencies();mutable_texture_extents();blend_modes();assets_and_buffers();volume_assets();raw_half_texture_assets();meshes_and_feedback();
+        shorthand_and_abi();strict_schema();depth_attachment_contract();parameters();dependencies();mutable_texture_extents();blend_modes();assets_and_buffers();asset_policy();volume_assets();raw_half_texture_assets();meshes_and_feedback();
         event_capability_manifest();
         mesh_index_assets();
         precision_and_transient_initialization();
