@@ -186,16 +186,17 @@ bool CHyprWindowPort::track_owner_privacy(WindowId id, Handle handle) {
         owner->id = id;
         owner->handle = handle;
         owner->window = item.object;
+        // The destroy signal runs inside the window destructor after the last
+        // strong reference is gone, so the emitter is borrowed only during
+        // the callback.
         owner->destroy = window->m_events.destroy.listen(
-            [this, weak_owner = std::weak_ptr<PrivacyOwner>{owner}] {
+            [this, weak_owner = std::weak_ptr<PrivacyOwner>{owner}, emitter = window.get()] {
                 const auto owner = weak_owner.lock();
                 if (!owner) return;
                 owner->destroy_serial = ++m_next_destroy_serial;
-                const auto locked_window = owner->window.lock();
                 owner->final_unprotected =
-                    session_unlocked() && locked_window && locked_window->m_ruleApplicator &&
-                    !locked_window->m_ruleApplicator->noScreenShare().valueOrDefault() &&
-                    !owner->revoked;
+                    session_unlocked() && emitter->m_ruleApplicator &&
+                    !emitter->m_ruleApplicator->noScreenShare().valueOrDefault() && !owner->revoked;
 #ifdef HYPRIMATE_DIAGNOSTICS
                 std::fprintf(stderr,
                     "[hyprimate] owner privacy final owner=%llu protected=%u\n",
