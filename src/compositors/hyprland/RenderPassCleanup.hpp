@@ -15,4 +15,4 @@ namespace hyprimate::hyprland {
         current.removeAllOfType(type);
         if (&current != &context.m_pass) context.m_pass.removeAllOfType(type);
     }
-}
+}  // namespace hyprimate::hyprland

@@ -17,12 +17,12 @@
 #include <hyprland/src/render/Renderer.hpp>
 #include <hyprutils/math/Vector2D.hpp>
 
+#include "SwarmSurface.hpp"
 #include "compositors/hyprland/gl/NativeFramebuffer.hpp"
 #include "compositors/hyprland/gl/RawGlBracket.hpp"
 #include "gl/RawGlState.hpp"
 #include "gl/Storage.hpp"
 #include "swarm_shaders_generated.hpp"
-#include "SwarmSurface.hpp"
 #include "window/swarm/SwarmSurfaceBody.hpp"
 
 CSwarmSurface::~CSwarmSurface() {
@@ -155,8 +155,7 @@ bool CSwarmSurface::bind_field(GLsizei width, GLsizei height) {
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
     glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, candidate, 0);
-    if (!hyprimate::gl::framebuffer_attachment_is(
-            GL_COLOR_ATTACHMENT0, candidate, GL_TEXTURE) ||
+    if (!hyprimate::gl::framebuffer_attachment_is(GL_COLOR_ATTACHMENT0, candidate, GL_TEXTURE) ||
         glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) {
         glFramebufferTexture2D(
             GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, m_field_texture, 0);

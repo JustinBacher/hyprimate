@@ -62,12 +62,13 @@ namespace hyprimate::construction::studies {
 
     class IntactTransport {
       public:
-        explicit IntactTransport(IntactTransportKind kind, std::uint64_t seed,
-            double worker_size = 1) noexcept;
+        explicit IntactTransport(
+            IntactTransportKind kind, std::uint64_t seed, double worker_size = 1) noexcept;
 
         // An owner constrains a mapped crane to one drawable apron and an exposed exit.
         // Returns false only when that mapped route cannot be used; no owner preserves the study.
-        bool step(const animation::Step &step, std::span<const Box> outputs = {},
+        bool step(const animation::Step &step,
+            std::span<const Box> outputs = {},
             std::optional<Box> owner = {}) noexcept;
         [[nodiscard]] bool active() const noexcept {
             return m_active;

@@ -101,7 +101,6 @@ namespace planet_renderer_tests {
         return result;
     }
 
-
     // Independent orthographic oracle for the production square-to-disk chart.
     // Invert its monotone XY map rather than assuming an expanding ellipsoid.
     std::array<double, 2> chart_xy(double x, double y, double bend, double aspect) {
@@ -706,7 +705,6 @@ namespace planet_renderer_tests {
         glDeleteTextures(static_cast<GLsizei>(IDS.size()), IDS.data());
     }
 
-
     void run(bool profile, int width, int height, int frames) {
         PlanetTestRenderer renderer;
         check_depth(renderer);
@@ -845,18 +843,15 @@ namespace planet_renderer_tests {
 }  // namespace planet_renderer_tests
 int main(int argc, char *const *argv) {
     const bool PROFILE = argc > 1 && std::string_view(argv[1]) == "--profile";
-    const int WIDTH_ARG = PROFILE && argc > 2
-                              ? planet_renderer_tests::profile_argument(
-                                  argv[2], {.minimum = 16, .maximum = 7680})
-                              : planet_renderer_tests::WIDTH;
-    const int HEIGHT_ARG = PROFILE && argc > 3
-                               ? planet_renderer_tests::profile_argument(
-                                   argv[3], {.minimum = 16, .maximum = 4320})
-                               : planet_renderer_tests::HEIGHT;
-    const int FRAMES = PROFILE && argc > 4
-                           ? planet_renderer_tests::profile_argument(
-                               argv[4], {.minimum = 1, .maximum = 10000})
-                           : 120;
+    const int WIDTH_ARG = PROFILE && argc > 2 ? planet_renderer_tests::profile_argument(
+                                                    argv[2], {.minimum = 16, .maximum = 7680})
+                                              : planet_renderer_tests::WIDTH;
+    const int HEIGHT_ARG = PROFILE && argc > 3 ? planet_renderer_tests::profile_argument(
+                                                     argv[3], {.minimum = 16, .maximum = 4320})
+                                               : planet_renderer_tests::HEIGHT;
+    const int FRAMES = PROFILE && argc > 4 ? planet_renderer_tests::profile_argument(
+                                                 argv[4], {.minimum = 1, .maximum = 10000})
+                                           : 120;
     const gl_harness::CContext CONTEXT(WIDTH_ARG, HEIGHT_ARG);
     if (!CONTEXT.valid()) {
         return 77;

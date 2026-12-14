@@ -27,8 +27,8 @@ namespace {
     };
 
     bool equal(const SPaperVertex &a, const SPaperVertex &b) {
-        return a.x == b.x && a.y == b.y && a.z == b.z && a.u == b.u && a.v == b.v &&
-               a.nx == b.nx && a.ny == b.ny && a.nz == b.nz;
+        return a.x == b.x && a.y == b.y && a.z == b.z && a.u == b.u && a.v == b.v && a.nx == b.nx &&
+               a.ny == b.ny && a.nz == b.nz;
     }
 }  // namespace
 
@@ -52,10 +52,8 @@ void operator delete(void *memory, std::size_t) noexcept {
 
 int main() {
     hyprimate::PaperSurface surface;
-    surface.points = {{{0, 0, 0}, {0, 0}},
-        {{1, 0, 0}, {1, 0}},
-        {{1, 1, 0}, {1, 1}},
-        {{0, 1, .4}, {0, 1}}};
+    surface.points = {
+        {{0, 0, 0}, {0, 0}}, {{1, 0, 0}, {1, 0}}, {{1, 1, 0}, {1, 1}}, {{0, 1, .4}, {0, 1}}};
     surface.faces = {{{0, 1, 2}, {}}, {{0, 2, 3}, {}}};
     CPaperRenderMesh mesh;
     if (!mesh.build(surface)) return 1;

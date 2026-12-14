@@ -13,13 +13,13 @@
 
 namespace hyprimate {
     using swarm_detail::CORNER_TIME;
+    using swarm_detail::length;
+    using swarm_detail::lerp;
     using swarm_detail::MERGE_MIN;
     using swarm_detail::REST_RADIUS;
     using swarm_detail::SPEED_CAP;
     using swarm_detail::SPLIT_TIME;
     using swarm_detail::STEP;
-    using swarm_detail::length;
-    using swarm_detail::lerp;
     using swarm_detail::operator+;
     using swarm_detail::operator-;
     using swarm_detail::operator*;
@@ -618,6 +618,5 @@ namespace hyprimate {
             m_rounding *= 1.0 - fraction;
         }
     }
-
 
 }  // namespace hyprimate

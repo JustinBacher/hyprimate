@@ -1,25 +1,29 @@
-#include "perf/LiveProfiler.hpp"
-
 #include <atomic>
 #include <iostream>
 #include <thread>
+
+#include "perf/LiveProfiler.hpp"
 
 using namespace hyprimate::perf;
 namespace {
     constexpr Key PAPER{Domain::Window, "paper", "close"};
     constexpr Key SMOKE{Domain::Window, "smoke", "shared"};
     constexpr Key CUBE{Domain::Workspace, "cube", "transition"};
-    void emit(const char *name) { std::cout << "{\"case\":\"" << name << "\",\"report\":" << report() << "}\n"; }
+    void emit(const char *name) {
+        std::cout << "{\"case\":\"" << name << "\",\"report\":" << report() << "}\n";
+    }
     void frame(std::uint64_t monitor, Key key, std::uint64_t stamp) {
         frame_begin(monitor, 100);
         touch(key, monitor);
-        touch(key, monitor); // Multiple windows/passes of one style are one pacing sample.
+        touch(key, monitor);  // Multiple windows/passes of one style are one pacing sample.
         frame_end(monitor);
         present(monitor, stamp, true, 100);
     }
-}
+}  // namespace
 int main() {
-    { CpuScope disabled(PAPER, Phase::Update); }
+    {
+        CpuScope disabled(PAPER, Phase::Update);
+    }
     gpu_sample(PAPER, generation(), 1000);
     emit("disabled");
     start();
@@ -50,13 +54,15 @@ int main() {
     frame_begin(11, 100);
     frame_end(11);
     present(11, 1'050'000'000, true, 100);
-    frame(11, PAPER, 2'000'000'000); // First frame after idle is not a 950 ms style hitch.
+    frame(11, PAPER, 2'000'000'000);  // First frame after idle is not a 950 ms style hitch.
     sample_memory(11);
     emit("measured");
     stop();
     gpu_sample(PAPER, first, 99'000'000);
     frame(11, PAPER, 2'030'000'000);
-    { CpuScope disabled(PAPER, Phase::Draw); }
+    {
+        CpuScope disabled(PAPER, Phase::Draw);
+    }
     emit("stopped");
     stop();
     emit("stopped_again");
@@ -134,13 +140,17 @@ int main() {
     start();
     {
         OutsideOutputScope outer(11, "outer");
-        { OutsideOutputScope inner(11, "inner"); } // Nested collapses into outermost.
+        {
+            OutsideOutputScope inner(11, "inner");
+        }  // Nested collapses into outermost.
     }
     emit("outside_nested");
     reset();
     start();
-    output_interval(true); // Inside an output callback.
-    { OutsideOutputScope inside(11, "inside_output"); } // Skipped, not counted/dropped.
+    output_interval(true);  // Inside an output callback.
+    {
+        OutsideOutputScope inside(11, "inside_output");
+    }  // Skipped, not counted/dropped.
     output_interval(false);
     emit("outside_inside_output");
     reset();
@@ -148,14 +158,14 @@ int main() {
     {
         OutsideOutputScope crossing(11, "epoch_crossing");
         output_interval(true);
-        output_interval(false); // Epoch advances while the scope is open.
+        output_interval(false);  // Epoch advances while the scope is open.
     }
     emit("outside_epoch_crossing");
     reset();
     start();
     {
         OutsideOutputScope stale(11, "stale");
-        reset(); // Stale generation: destructor discards without recording.
+        reset();  // Stale generation: destructor discards without recording.
     }
     emit("outside_stale_scope");
     reset();
@@ -163,8 +173,15 @@ int main() {
     {
         const auto sess = generation();
         // Legacy wall (300M) excludes initial finish (200M); total (500M) includes it once.
-        output_sample(sess, 11, 300'000'000, 60'000'000, 1'450'000'000, 1'000'000'000,
-                      500'000'000, 100'000'000, 200'000'000);
+        output_sample(sess,
+            11,
+            300'000'000,
+            60'000'000,
+            1'450'000'000,
+            1'000'000'000,
+            500'000'000,
+            100'000'000,
+            200'000'000);
     }
     emit("outside_raw_fields");
     reset();
@@ -173,8 +190,15 @@ int main() {
         const auto stale_sess = generation();
         reset();
         start();
-        output_sample(stale_sess, 11, 300'000'000, 60'000'000, 1'450'000'000,
-                      1'000'000'000, 500'000'000, 100'000'000, 200'000'000);
+        output_sample(stale_sess,
+            11,
+            300'000'000,
+            60'000'000,
+            1'450'000'000,
+            1'000'000'000,
+            500'000'000,
+            100'000'000,
+            200'000'000);
     }
     emit("outside_stale_sample");
     stop();

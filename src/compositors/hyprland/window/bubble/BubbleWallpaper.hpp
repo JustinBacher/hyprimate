@@ -37,4 +37,5 @@ void remove_queued_bubble_wallpaper();
 
 // Recheck at the point of use; the framebuffer is an isolated bounded copy.
 [[nodiscard]] bool stock_bubble_wallpaper_valid(const SBubbleWallpaper &wallpaper,
-    const Render::CRenderContext &ctx, hyprimate::animation::FrameId frame);
+    const Render::CRenderContext &ctx,
+    hyprimate::animation::FrameId frame);

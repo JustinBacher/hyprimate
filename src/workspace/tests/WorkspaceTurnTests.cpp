@@ -117,7 +117,6 @@ namespace {
         }
     }
 
-
     void frame_damage_reentrancy_is_superseded() {
         struct DamageCallbackPort : FakeWorkspacePort {
             std::function<void()> on_damage;
@@ -162,10 +161,13 @@ namespace {
         CHECK(is_workspace_switch_capture(CaptureKind::DestinationLive));
         CHECK(is_workspace_switch_capture(CaptureKind::DestinationTurnIsolated));
         CHECK(!is_workspace_switch_capture(CaptureKind::DestinationIsolated));
-        CHECK(turn_capture_kind(CaptureKind::DestinationLive, true) == CaptureKind::DestinationTurnIsolated);
-        CHECK(turn_capture_kind(CaptureKind::DestinationLive, false) == CaptureKind::DestinationLive);
+        CHECK(turn_capture_kind(CaptureKind::DestinationLive, true) ==
+              CaptureKind::DestinationTurnIsolated);
+        CHECK(
+            turn_capture_kind(CaptureKind::DestinationLive, false) == CaptureKind::DestinationLive);
         CHECK(turn_capture_kind(CaptureKind::SourceIsolated, true) == CaptureKind::SourceIsolated);
-        CHECK(turn_capture_kind(CaptureKind::DestinationIsolated, true) == CaptureKind::DestinationIsolated);
+        CHECK(turn_capture_kind(CaptureKind::DestinationIsolated, true) ==
+              CaptureKind::DestinationIsolated);
         CHECK(native_workspace_switch(true, false, false, false, false));
         CHECK(native_workspace_switch(false, true, false, false, false));
         CHECK(native_workspace_switch(false, false, true, true, true));
@@ -176,30 +178,39 @@ namespace {
         CHECK(direction_between(2, 1, false, true) == Direction::Forward);
         CHECK(direction_between(1, 2, true, false) == Direction::Backward);
         // A shader-only admitted pair survives loss of new-transition availability.
-        CHECK(preserve_latched_shader_pair(
-            {.active = true, .has_program = true, .usable = true}));
-        CHECK(!preserve_latched_shader_pair(
-            {.active = false, .has_program = true, .usable = true}));
-        CHECK(!preserve_latched_shader_pair(
-            {.active = true, .has_program = false, .usable = true}));
-        CHECK(!preserve_latched_shader_pair(
-            {.active = true, .has_program = true, .usable = false}));
+        CHECK(preserve_latched_shader_pair({.active = true, .has_program = true, .usable = true}));
+        CHECK(
+            !preserve_latched_shader_pair({.active = false, .has_program = true, .usable = true}));
+        CHECK(
+            !preserve_latched_shader_pair({.active = true, .has_program = false, .usable = true}));
+        CHECK(
+            !preserve_latched_shader_pair({.active = true, .has_program = true, .usable = false}));
         // Without new admission, only a still-active pair's two endpoints may be reused.
-        CHECK(transition_destination_allowed(
-            {.new_pair_admitted = true, .active_pair = true, .requested = 3, .source = 1,
-                .destination = 2}));
-        CHECK(transition_destination_allowed(
-            {.new_pair_admitted = false, .active_pair = true, .requested = 1, .source = 1,
-                .destination = 2}));
-        CHECK(transition_destination_allowed(
-            {.new_pair_admitted = false, .active_pair = true, .requested = 2, .source = 1,
-                .destination = 2}));
-        CHECK(!transition_destination_allowed(
-            {.new_pair_admitted = false, .active_pair = true, .requested = 3, .source = 1,
-                .destination = 2}));
-        CHECK(!transition_destination_allowed(
-            {.new_pair_admitted = false, .active_pair = false, .requested = 1, .source = 1,
-                .destination = 2}));
+        CHECK(transition_destination_allowed({.new_pair_admitted = true,
+            .active_pair = true,
+            .requested = 3,
+            .source = 1,
+            .destination = 2}));
+        CHECK(transition_destination_allowed({.new_pair_admitted = false,
+            .active_pair = true,
+            .requested = 1,
+            .source = 1,
+            .destination = 2}));
+        CHECK(transition_destination_allowed({.new_pair_admitted = false,
+            .active_pair = true,
+            .requested = 2,
+            .source = 1,
+            .destination = 2}));
+        CHECK(!transition_destination_allowed({.new_pair_admitted = false,
+            .active_pair = true,
+            .requested = 3,
+            .source = 1,
+            .destination = 2}));
+        CHECK(!transition_destination_allowed({.new_pair_admitted = false,
+            .active_pair = false,
+            .requested = 1,
+            .source = 1,
+            .destination = 2}));
         CHECK(staged_mutation_current(
             {.ready = true, .same_lifecycle = true, .same_turn = true, .same_revision = true}));
         CHECK(!staged_mutation_current(
@@ -1334,7 +1345,8 @@ namespace {
               Presentation::FirstDisplay);
         const auto generation = sample.generation;
         CHECK(generation != 0 && sample.tick == 1 && sample.elapsed == 0 && sample.delta == 0);
-        CHECK(sample.progress == 0 && sample.duration == 1 && sample.direction == Direction::Forward);
+        CHECK(
+            sample.progress == 0 && sample.duration == 1 && sample.direction == Direction::Forward);
         fixture.frame(fixture.b, .25, false);
         CHECK(Turn::draw_queued(fixture.turn.queue(true, prepare), current, draw) ==
               Presentation::Displayed);

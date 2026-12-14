@@ -6,7 +6,17 @@
 #include <cstdint>
 
 namespace hyprimate::paper::contact_meter {
-    enum Category : unsigned { Bounds, Sort, Prune, Candidate, Residual, Ccd, Root, Update, Categories };
+    enum Category : unsigned {
+        Bounds,
+        Sort,
+        Prune,
+        Candidate,
+        Residual,
+        Ccd,
+        Root,
+        Update,
+        Categories
+    };
     struct Receipt {
         std::uint64_t units[Categories]{};
         std::uint64_t comparisons = 0, total = 0, rejected = 0, limit = 0;
@@ -48,6 +58,8 @@ namespace hyprimate::paper::contact_meter {
             r.edges = static_cast<std::uint32_t>(edges);
             ++r.solves;
         }
-        ~Scope() { receipt.active = false; }
+        ~Scope() {
+            receipt.active = false;
+        }
     };
-}
+}  // namespace hyprimate::paper::contact_meter

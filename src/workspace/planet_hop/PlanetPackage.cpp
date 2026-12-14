@@ -1,11 +1,10 @@
-#include "workspace/planet_hop/PlanetPackage.hpp"
-
 #include <algorithm>
 #include <new>
 #include <utility>
 
 #include "window/BackendParameters.hpp"
 #include "workspace/planet_hop/PlanetDepth.hpp"
+#include "workspace/planet_hop/PlanetPackage.hpp"
 
 namespace hyprimate::workspace::planet_hop {
     namespace {
@@ -25,10 +24,10 @@ namespace hyprimate::workspace::planet_hop {
                 return false;
             }
         }
-    }
+    }  // namespace
 
-    std::expected<PreparedPackage, std::string> prepare_bundled_package(
-        shader::Package package, const config::SWorkspaceSettings &settings,
+    std::expected<PreparedPackage, std::string> prepare_bundled_package(shader::Package package,
+        const config::SWorkspaceSettings &settings,
         std::string_view parameters) {
         if (package.workspace_capture.profile != shader::WorkspaceCaptureProfile::SceneStack)
             return std::unexpected("bundled Planet Hop requires scene-stack capture");
@@ -43,10 +42,12 @@ namespace hyprimate::workspace::planet_hop {
                 [](const shader::Texture &texture) { return texture.name == "depth_image"; });
             if (asset == package.textures.end() || asset->image.empty() || asset->image_depth ||
                 asset->format != shader::Format::RGBA8 ||
-                !backend::apply_named_parameter(package, *values, "depth_png", backend::bool_value(false)))
+                !backend::apply_named_parameter(
+                    package, *values, "depth_png", backend::bool_value(false)))
                 return std::unexpected("bundled Planet Hop lacks a depth image input");
             if (replace_depth(*asset, settings.planetHop.depthSource))
-                backend::apply_named_parameter(package, *values, "depth_png", backend::bool_value(true));
+                backend::apply_named_parameter(
+                    package, *values, "depth_png", backend::bool_value(true));
         }
         return PreparedPackage{std::move(package), std::move(*values)};
     }

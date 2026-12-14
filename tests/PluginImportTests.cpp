@@ -9,11 +9,21 @@
 namespace {
     int our_calls = 0;
     int foreign_calls = 0;
-    int replacement() { return 19; }
-    int owned_render() { ++our_calls; return 19; }
-    int owned_apply() { return 3; }
-    int foreign_render() { ++foreign_calls; return 31; }
-}
+    int replacement() {
+        return 19;
+    }
+    int owned_render() {
+        ++our_calls;
+        return 19;
+    }
+    int owned_apply() {
+        return 3;
+    }
+    int foreign_render() {
+        ++foreign_calls;
+        return 31;
+    }
+}  // namespace
 int main(int argc, char **argv) {
     if (argc != 3) return 1;
     constexpr std::array NAMES{"hyprimate_import_value", "hyprimate_import_bias"};
@@ -23,7 +33,8 @@ int main(int argc, char **argv) {
         void *library = dlopen(argv[1], RTLD_NOW | RTLD_LOCAL);
         CHECK(library != nullptr);
         if (library == nullptr) return 1;
-        const auto CONSUMER = reinterpret_cast<int (*)()>(dlsym(library, "hyprimate_import_consumer"));
+        const auto CONSUMER =
+            reinterpret_cast<int (*)()>(dlsym(library, "hyprimate_import_consumer"));
         CHECK(CONSUMER != nullptr);
         if (CONSUMER == nullptr) return 1;
         CHECK(CONSUMER() == 10);
@@ -178,7 +189,8 @@ int main(int argc, char **argv) {
     if (protected_library == nullptr) return 1;
     const auto PROTECTED = hyprimate::writable_plugin_imports(protected_library, NAMES);
     CHECK(PROTECTED[0] == nullptr && PROTECTED[1] == nullptr);
-    const auto CONSUMER = reinterpret_cast<int (*)()>(dlsym(protected_library, "hyprimate_import_consumer"));
+    const auto CONSUMER =
+        reinterpret_cast<int (*)()>(dlsym(protected_library, "hyprimate_import_consumer"));
     CHECK(CONSUMER != nullptr && CONSUMER() == 10);
     CHECK(dlclose(protected_library) == 0);
     return g_failures == 0 ? 0 : 1;

@@ -14,7 +14,8 @@ namespace hyprimate {
     struct BubbleMicro {
         Vec2 centre{};  // logical px
         double radius = 0;  // logical px
-        double growth = 0;  // 0 a cap swelling out of the liquid or parent film .. 1 a formed bubble
+        double growth =
+            0;  // 0 a cap swelling out of the liquid or parent film .. 1 a formed bubble
         Vec2 anchor{};  // where its neck meets the parent film
         double attach = 0;  // 0..1 strength of that neck; 0 once free
         double collapse = 0;  // 0..1 rupture of its film
@@ -90,7 +91,7 @@ namespace hyprimate {
             double adhesion = 1;
             Vec2 squash{}, squash_rate{};
             int into = -1;  // while coalescing: slot receiving its air, or INTO_BODY
-            bool drained = false; // air passed through a neck: surfacing must not recreate it
+            bool drained = false;  // air passed through a neck: surfacing must not recreate it
             bool fed = false;  // air enters it: it neither drains nor ruptures
             bool live = false;
         };
@@ -98,7 +99,11 @@ namespace hyprimate {
 
         void reset(std::uint64_t seed, const BubbleFoamParams &params, std::size_t budget);
         // A new film rising at a position; -1 when the budget is full.
-        int spawn(Vec2 position, Vec2 velocity, double radius, double thickness, double surfacing,
+        int spawn(Vec2 position,
+            Vec2 velocity,
+            double radius,
+            double thickness,
+            double surfacing,
             double life);
         void inflate(int slot, double volume);
         void set_fed(int slot, bool fed);
@@ -114,24 +119,37 @@ namespace hyprimate {
         // The intact, unfed film whose outline is nearest the point, or -1.
         [[nodiscard]] int nearest(Vec2 point, double reach) const;
         // A missing (-1) or out-of-budget slot throws; an in-budget slot may be dead.
-        [[nodiscard]] const Film &film(int slot) const { return films[checked_slot(slot)]; }
-        Film &film(int slot) { return films[checked_slot(slot)]; }
+        [[nodiscard]] const Film &film(int slot) const {
+            return films[checked_slot(slot)];
+        }
+        Film &film(int slot) {
+            return films[checked_slot(slot)];
+        }
         [[nodiscard]] std::size_t live_count() const;
-        [[nodiscard]] std::size_t capacity() const { return budget; }
+        [[nodiscard]] std::size_t capacity() const {
+            return budget;
+        }
 
         // Drawn films in logical px: position * axis * unit, radius * unit. Writes every slot up to
         // the last live one (dead slots invisible) and returns that count.
-        [[nodiscard]] std::size_t write(std::span<BubbleMicro> out, double unit, Vec2 axis, double flow_phase) const;
+        [[nodiscard]] std::size_t write(
+            std::span<BubbleMicro> out, double unit, Vec2 axis, double flow_phase) const;
 
       private:
         // Formation only uses slots returned by this foam's spawn/nearest, or -1.
         // The budget is fixed until the formation is reset.
         friend class BubbleFormation;
-        Film &formation_film(int slot) { return films[static_cast<std::size_t>(slot)]; }
+        Film &formation_film(int slot) {
+            return films[static_cast<std::size_t>(slot)];
+        }
         // Wake uses only a returned spawn slot or an index below its fixed budget.
         friend class BubbleWake;
-        Film &wake_film(std::size_t slot) noexcept { return films[slot]; }
-        const Film &wake_film(std::size_t slot) const noexcept { return films[slot]; }
+        Film &wake_film(std::size_t slot) noexcept {
+            return films[slot];
+        }
+        const Film &wake_film(std::size_t slot) const noexcept {
+            return films[slot];
+        }
         [[nodiscard]] std::size_t checked_slot(int slot) const;
         void retire(std::size_t slot) noexcept;
         void interact(double elapsed);

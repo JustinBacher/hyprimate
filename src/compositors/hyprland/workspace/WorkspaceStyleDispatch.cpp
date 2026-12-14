@@ -1,7 +1,7 @@
 #include <concepts>
 
-#include "window/BackendParameters.hpp"
 #include "compositors/hyprland/workspace/WorkspaceAnimationImpl.hpp"
+#include "window/BackendParameters.hpp"
 
 using hyprimate::shader::WorkspaceCaptureProfile;
 using hyprimate::shader::WorkspaceCaptureTiming;
@@ -88,7 +88,8 @@ void CWorkspaceAnimation::Impl::configure(
         if constexpr (requires { &Style::prepare_bundled_package; }) {
             if (Style::KIND == settings.style && !EXPLICIT_EFFECT) {
                 style_bundle = true;
-                same_style_options = previous && Style::options(*previous) == Style::options(settings);
+                same_style_options =
+                    previous && Style::options(*previous) == Style::options(settings);
             }
         }
     });
@@ -98,20 +99,21 @@ void CWorkspaceAnimation::Impl::configure(
             effective_effect = *selector;
             if (!STYLE_BUNDLE) {
                 effective_parameters = hyprimate::backend::mapped_parameters_json(*selector,
-                    hyprimate::backend::workspace_parameters(settings), effective_parameters)
-                    .value_or(effective_parameters);
+                    hyprimate::backend::workspace_parameters(settings),
+                    effective_parameters)
+                                           .value_or(effective_parameters);
             }
             effective_duration_ms = hyprimate::backend::workspace_backend_duration_ms(settings);
         }
     }
     const double EFFECT_DURATION = effective_duration_ms / 1000.0;
-    const bool SAME_EFFECT = !STYLE_BUNDLE && previous && previous->enabled &&
-                             previous->effectDuration > 0.0 &&
-                             previous->effect == effective_effect &&
-                             previous->effectParameters == effective_parameters;
+    const bool SAME_EFFECT =
+        !STYLE_BUNDLE && previous && previous->enabled && previous->effectDuration > 0.0 &&
+        previous->effect == effective_effect && previous->effectParameters == effective_parameters;
     const bool MATCHES_PREPARED = m_effect_program && m_effect_request.first == effective_effect &&
-        m_effect_request.second == effective_parameters &&
-        m_effect_style_bundle == STYLE_BUNDLE && (!STYLE_BUNDLE || same_style_options);
+                                  m_effect_request.second == effective_parameters &&
+                                  m_effect_style_bundle == STYLE_BUNDLE &&
+                                  (!STYLE_BUNDLE || same_style_options);
     if (!settings.enabled || effective_effect.empty() || !std::isfinite(EFFECT_DURATION) ||
         EFFECT_DURATION <= 0.0) {
         m_effect_program.reset();
@@ -167,13 +169,13 @@ void CWorkspaceAnimation::Impl::configure(
             LOG(Log::WARN, "[hyprimate] workspace shader unavailable: {}", error);
         }
     }
-    const auto *capture = m_effect_program
-        ? &hyprimate::shader::scene_workspace_capture(*m_effect_program) : nullptr;
+    const auto *capture =
+        m_effect_program ? &hyprimate::shader::scene_workspace_capture(*m_effect_program) : nullptr;
     const auto profile = capture ? capture->profile : WorkspaceCaptureProfile::Legacy;
-    const bool LIVE_LAYERS = profile == WorkspaceCaptureProfile::SceneStack &&
-                             (capture->live_layers ||
-                                 hyprimate::workspace::workspace_automatic_live_layers(
-                                     settings, EXPLICIT_EFFECT));
+    const bool LIVE_LAYERS =
+        profile == WorkspaceCaptureProfile::SceneStack &&
+        (capture->live_layers ||
+            hyprimate::workspace::workspace_automatic_live_layers(settings, EXPLICIT_EFFECT));
     const bool ITEM_SCENE = capture && capture->scene != hyprimate::shader::WorkspaceScene::None;
     const auto STYLE_POLICY =
         hyprimate::workspace::workspace_package_style_policy(profile, EXPLICIT_EFFECT, ITEM_SCENE);
@@ -210,8 +212,9 @@ void CWorkspaceAnimation::Impl::configure(
                 ((!Style::needs_individual_windows(resources) || m_window_hook) &&
                     (!Style::uses_native_hud(resources) || m_layer_hook))) &&
             has_latched_shader_turn();
-        if (CAPTURE_POLICY_CHANGED || PREVIOUS != resources.settings.last || m_style_kind != Style::KIND ||
-            !settings.enabled || (m_turns.enabled() && !ENABLED && !PRESERVE_LATCHED_SHADER)) {
+        if (CAPTURE_POLICY_CHANGED || PREVIOUS != resources.settings.last ||
+            m_style_kind != Style::KIND || !settings.enabled ||
+            (m_turns.enabled() && !ENABLED && !PRESERVE_LATCHED_SHADER)) {
             clear();
             if (m_lifecycle != lifecycle + 1) {
                 return;
@@ -237,12 +240,15 @@ void CWorkspaceAnimation::Impl::configure(
             m_observed.clear();
         }
         bool scene_supported = !ITEM_SCENE;
-        if constexpr (requires { Style::supports_package_scene(resources, capture->scene, LIVE_LAYERS); }) {
+        if constexpr (requires {
+                          Style::supports_package_scene(resources, capture->scene, LIVE_LAYERS);
+                      }) {
             if (ITEM_SCENE)
-                scene_supported = Style::supports_package_scene(resources, capture->scene, LIVE_LAYERS);
+                scene_supported =
+                    Style::supports_package_scene(resources, capture->scene, LIVE_LAYERS);
         }
-        const bool SUPPORTED = scene_supported &&
-            (!m_individual_windows || m_window_hook) && (!replays_layers() || m_layer_hook);
+        const bool SUPPORTED = scene_supported && (!m_individual_windows || m_window_hook) &&
+                               (!replays_layers() || m_layer_hook);
         if (ENABLED && !SUPPORTED && m_settings_changed) {
             HyprlandAPI::addNotification(m_handle,
                 "[hyprimate] Selected workspace options require an unavailable native capture hook",

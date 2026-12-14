@@ -4,8 +4,8 @@
 #include <cinttypes>
 #include <cmath>
 #include <cstddef>
-#include <cstdio>
 #include <cstdint>
+#include <cstdio>
 #include <iterator>
 #include <limits>
 #include <memory>
@@ -28,14 +28,14 @@ namespace hyprimate {
         using cloth_detail::FALLBACK_LENGTH;
         using cloth_detail::GRID;
         using cloth_detail::MAX_OBSTACLES;
-        using cloth_detail::STEP_SECONDS;
-        using cloth_detail::SimInput;
-        using cloth_detail::TerminalReason;
-        using cloth_detail::WorkerAdmission;
         using cloth_detail::mul;
         using cloth_detail::rest_grid;
-        using cloth_detail::valid_box;
+        using cloth_detail::SimInput;
+        using cloth_detail::STEP_SECONDS;
         using cloth_detail::sub;
+        using cloth_detail::TerminalReason;
+        using cloth_detail::valid_box;
+        using cloth_detail::WorkerAdmission;
 
         constexpr std::uint64_t BASE_SEED = 0xC1074F1A77E2ULL;
 
@@ -63,7 +63,8 @@ namespace hyprimate {
         }
 
         void report_worker_failure(ClothFlutter::Run &run) noexcept {
-            const char *const MESSAGE = failure_message(run.terminal.load(std::memory_order_acquire));
+            const char *const MESSAGE =
+                failure_message(run.terminal.load(std::memory_order_acquire));
             if (!MESSAGE || run.report_closed.exchange(true, std::memory_order_relaxed)) {
                 return;
             }
@@ -329,9 +330,11 @@ namespace hyprimate {
             for (std::size_t i = 0; i < RUN->start.size(); ++i) {
                 auto &position = RUN->solver_input->start[i];
                 auto &velocity = RUN->solver_input->velocity[i];
-                position = {checkpoint_component(position.x), checkpoint_component(position.y),
+                position = {checkpoint_component(position.x),
+                    checkpoint_component(position.y),
                     checkpoint_component(position.z)};
-                velocity = {checkpoint_component(velocity.x), checkpoint_component(velocity.y),
+                velocity = {checkpoint_component(velocity.x),
+                    checkpoint_component(velocity.y),
                     checkpoint_component(velocity.z)};
             }
         } else {
@@ -591,7 +594,10 @@ namespace hyprimate {
         if (m_phase == Phase::Movement) {
             return m_initial_opacity + ((1 - m_initial_opacity) * smoothstep(0, 0.08, m_t));
         }
-        return cloth_detail::transition_opacity(Transition::Close, m_t, m_run->length,
-            m_initial_opacity, m_run->outside_frame.load(std::memory_order_acquire));
+        return cloth_detail::transition_opacity(Transition::Close,
+            m_t,
+            m_run->length,
+            m_initial_opacity,
+            m_run->outside_frame.load(std::memory_order_acquire));
     }
 }  // namespace hyprimate

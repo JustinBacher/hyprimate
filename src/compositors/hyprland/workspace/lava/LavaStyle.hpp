@@ -4,9 +4,9 @@
 #include <string>
 #include <string_view>
 
-#include "config_settings_generated.hpp"
 #include "compositors/hyprland/workspace/WorkspaceFrame.hpp"
 #include "compositors/hyprland/workspace/WorkspaceNativeTiming.hpp"
+#include "config_settings_generated.hpp"
 
 namespace hyprimate::workspace {
     struct LavaStyle {

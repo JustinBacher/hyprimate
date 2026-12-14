@@ -214,9 +214,10 @@ void CBurnGround::stamp_movement(Area &area,
                 auto &cell = area.cells[INDEX];
                 const float MATERIAL = cell.kindle(BIT, INDEX, LIFETIME, HEALING);
 #if defined(__wasm32__)
-                if (MATERIAL > 0 &&
-                    (COLUMN / COVERAGE_SIDE < area.cell_left || COLUMN / COVERAGE_SIDE >= area.cell_right ||
-                        ROW / COVERAGE_SIDE < area.cell_top || ROW / COVERAGE_SIDE >= area.cell_bottom))
+                if (MATERIAL > 0 && (COLUMN / COVERAGE_SIDE < area.cell_left ||
+                                        COLUMN / COVERAGE_SIDE >= area.cell_right ||
+                                        ROW / COVERAGE_SIDE < area.cell_top ||
+                                        ROW / COVERAGE_SIDE >= area.cell_bottom))
                     area.include_cell(COLUMN / COVERAGE_SIDE, ROW / COVERAGE_SIDE);
 #endif
 

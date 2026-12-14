@@ -5,8 +5,12 @@ using namespace hyprimate;
 
 int main() {
     constexpr Box capture{60, 20, 200, 100};
-    constexpr ConstructionQuad pane{{12, 30, 5}, {80, -8, 16}, {4, 40, -4}, {20, 10, 80, 40},
-        {255, 255, 255, 255}, ConstructionSurface::Client};
+    constexpr ConstructionQuad pane{{12, 30, 5},
+        {80, -8, 16},
+        {4, 40, -4},
+        {20, 10, 80, 40},
+        {255, 255, 255, 255},
+        ConstructionSurface::Client};
     ConstructionBatch batch;
     batch.add(pane);
     auto worker = pane;

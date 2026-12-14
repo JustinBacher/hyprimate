@@ -20,8 +20,8 @@
 #include "smoke_shaders_generated.hpp"
 #include "window/smoke/SmokeMaterial.hpp"
 #ifdef HYPRIMATE_SMOKE_PACKAGE_REPLAY
-#include "../../../compute/tests/DrmEglContext.hpp"
 #include "../../../../tests/GlesOffscreenDevice.hpp"
+#include "../../../compute/tests/DrmEglContext.hpp"
 #endif
 
 namespace {
@@ -69,10 +69,14 @@ namespace {
 
     struct DrawTrace {
         DrawTrace(GLint output_width, GLint output_height)
-            : previous(active_draw_trace), output_width(output_width), output_height(output_height) {
+            : previous(active_draw_trace),
+              output_width(output_width),
+              output_height(output_height) {
             active_draw_trace = this;
         }
-        ~DrawTrace() { active_draw_trace = previous; }
+        ~DrawTrace() {
+            active_draw_trace = previous;
+        }
         DrawTrace(const DrawTrace &) = delete;
         DrawTrace &operator=(const DrawTrace &) = delete;
 
@@ -294,8 +298,7 @@ namespace {
         bool same_opacity = true;
         for (int y = 0; y < H; ++y) {
             for (int x = 0; x < W; ++x) {
-                if (x >= 40 && x < 40 + TW && y >= 68 && y < 68 + TH)
-                    continue;
+                if (x >= 40 && x < 40 + TW && y >= 68 && y < 68 + TH) continue;
                 const auto base = at(UNTINTED, x, y);
                 const auto half = at(HALF_TINT, x, y);
                 const auto full = at(TINTED, x, y);
@@ -608,8 +611,7 @@ namespace {
                 harness.frame = driver.frame({TW, TH});
                 return harness.render(field);
             };
-            for (int i = 0; i < 47; ++i)
-                step(6);
+            for (int i = 0; i < 47; ++i) step(6);
             const Image MOVING = step(6);
             const int LEFT = static_cast<int>(harness.target.source_pos.x);
             const int DISTANT = alpha_sum(MOVING, 20, LEFT - 65);
@@ -625,8 +627,7 @@ namespace {
             }
             const double MEAN = weight > 0 ? moment / weight : 0;
             const double WIDTH_SQUARED = weight > 0 ? second_moment / weight - MEAN * MEAN : 0;
-            for (int i = 0; i < 35; ++i)
-                step(0);
+            for (int i = 0; i < 35; ++i) step(0);
             const int LINGERING = alpha_sum(step(0), 20, LEFT - 65);
             field.release();
             return Wake{DISTANT, LINGERING, WIDTH_SQUARED};
@@ -659,8 +660,7 @@ namespace {
             const int Y = static_cast<int>(position.y) + TH / 2;
             int sum = 0;
             for (int y = Y - 4; y <= Y + 4; ++y) {
-                for (int x = X - 4; x <= X + 4; ++x)
-                    sum += at(image, x, y)[3];
+                for (int x = X - 4; x <= X + 4; ++x) sum += at(image, x, y)[3];
             }
             return sum;
         };
@@ -900,16 +900,20 @@ namespace {
 int main(int argc, char **argv) {
 #ifdef HYPRIMATE_SMOKE_PACKAGE_REPLAY
     if (argc == 2 && std::strcmp(argv[1], "--visual-metrics-self-test") == 0) {
-        try { return smoke_package_replay::visual_metrics_self_test(); }
-        catch (const std::exception &error) {
+        try {
+            return smoke_package_replay::visual_metrics_self_test();
+        } catch (const std::exception &error) {
             std::fprintf(stderr, "visual metrics self-test: %s\n", error.what());
             return 1;
         }
     }
     const bool qualification_mode = argc > 1 && std::strcmp(argv[1], "--qualify") == 0;
-    const bool package_mode = argc > 1 && (std::strcmp(argv[1], "--package") == 0 || qualification_mode);
-    const bool qualification_timing = qualification_mode &&
-        std::none_of(argv + 2, argv + argc, [](const char *arg) { return std::strcmp(arg, "--skip-timing") == 0; });
+    const bool package_mode =
+        argc > 1 && (std::strcmp(argv[1], "--package") == 0 || qualification_mode);
+    const bool qualification_timing =
+        qualification_mode && std::none_of(argv + 2, argv + argc, [](const char *arg) {
+            return std::strcmp(arg, "--skip-timing") == 0;
+        });
 #else
     constexpr bool package_mode = false;
 #endif
@@ -924,18 +928,24 @@ int main(int argc, char **argv) {
     bool require_nvidia_device = false, require_es30_device = false, solver_comparison = false;
     for (int i = 1; i < argc; ++i) {
         const std::string_view arg(argv[i]);
-        if (arg == "--require-nvidia") require_nvidia_device = true;
-        else if (arg == "--require-es30") require_es30_device = true;
-        else if (arg == "--solver-baseline-package") solver_comparison = true;
+        if (arg == "--require-nvidia")
+            require_nvidia_device = true;
+        else if (arg == "--require-es30")
+            require_es30_device = true;
+        else if (arg == "--solver-baseline-package")
+            solver_comparison = true;
         else if (arg == "--render-node" || arg == "--require-pci") {
             auto &value = arg == "--render-node" ? render_node : required_pci;
-            if (!value.empty() || i + 1 >= argc || std::string_view(argv[i + 1]).starts_with("--")) {
-                std::fprintf(stderr, "%.*s requires one nonempty value\n", int(arg.size()), arg.data());
+            if (!value.empty() || i + 1 >= argc ||
+                std::string_view(argv[i + 1]).starts_with("--")) {
+                std::fprintf(
+                    stderr, "%.*s requires one nonempty value\n", int(arg.size()), arg.data());
                 return 2;
             }
             value = argv[++i];
             if (value.empty()) {
-                std::fprintf(stderr, "%.*s requires one nonempty value\n", int(arg.size()), arg.data());
+                std::fprintf(
+                    stderr, "%.*s requires one nonempty value\n", int(arg.size()), arg.data());
                 return 2;
             }
         }
@@ -945,13 +955,17 @@ int main(int argc, char **argv) {
         return 2;
     }
     if (solver_comparison && (std::getenv("HYPRIMATE_RASTER_PASS_PROFILE") != nullptr ||
-                              std::getenv("HYPRIMATE_SMOKE_PRIVATE_DIAGNOSTICS") != nullptr)) {
-        std::fprintf(stderr, "solver comparison requires HYPRIMATE_RASTER_PASS_PROFILE and HYPRIMATE_SMOKE_PRIVATE_DIAGNOSTICS unset from process startup\n");
+                                 std::getenv("HYPRIMATE_SMOKE_PRIVATE_DIAGNOSTICS") != nullptr)) {
+        std::fprintf(stderr,
+            "solver comparison requires HYPRIMATE_RASTER_PASS_PROFILE and "
+            "HYPRIMATE_SMOKE_PRIVATE_DIAGNOSTICS unset from process startup\n");
         return 2;
     }
     if (render_node.empty() != required_pci.empty() ||
         (require_nvidia_device && (render_node.empty() || required_pci.empty()))) {
-        std::fprintf(stderr, "--render-node and --require-pci must be supplied together and are required for --require-nvidia\n");
+        std::fprintf(stderr,
+            "--render-node and --require-pci must be supplied together and are required for "
+            "--require-nvidia\n");
         return 2;
     }
     if (solver_comparison && render_node.empty()) {
@@ -959,10 +973,13 @@ int main(int argc, char **argv) {
         const char *software = std::getenv("LIBGL_ALWAYS_SOFTWARE");
         const char *driver = std::getenv("GALLIUM_DRIVER");
         const std::string_view vendor_file = vendor ? std::string_view(vendor) : std::string_view{};
-        if (!require_es30_device || require_nvidia_device || vendor_file.find(':') != std::string_view::npos ||
+        if (!require_es30_device || require_nvidia_device ||
+            vendor_file.find(':') != std::string_view::npos ||
             !vendor_file.ends_with("mesa.json") || !software || std::strcmp(software, "1") != 0 ||
             !driver || std::strcmp(driver, "llvmpipe") != 0) {
-            std::fprintf(stderr, "software solver comparison requires --require-es30, a single Mesa EGL vendor file, LIBGL_ALWAYS_SOFTWARE=1 and GALLIUM_DRIVER=llvmpipe\n");
+            std::fprintf(stderr,
+                "software solver comparison requires --require-es30, a single Mesa EGL vendor "
+                "file, LIBGL_ALWAYS_SOFTWARE=1 and GALLIUM_DRIVER=llvmpipe\n");
             return 2;
         }
     }
@@ -973,19 +990,26 @@ int main(int argc, char **argv) {
         std::error_code ec;
         const auto node = std::filesystem::canonical(render_node, ec);
         const auto name = node.filename().string();
-        if (ec || node.parent_path() != "/dev/dri" || !std::string_view(name).starts_with("renderD") ||
-            name.size() == 7 || name.find_first_not_of("0123456789", 7) != std::string::npos) {
+        if (ec || node.parent_path() != "/dev/dri" ||
+            !std::string_view(name).starts_with("renderD") || name.size() == 7 ||
+            name.find_first_not_of("0123456789", 7) != std::string::npos) {
             std::fprintf(stderr, "render node must resolve to a /dev/dri/renderD device\n");
             return 2;
         }
-        const auto pci = std::filesystem::canonical(std::filesystem::path("/sys/class/drm") / name / "device", ec);
+        const auto pci = std::filesystem::canonical(
+            std::filesystem::path("/sys/class/drm") / name / "device", ec);
         if (ec || pci.filename() != required_pci) {
-            std::fprintf(stderr, "render node PCI does not match required PCI %s\n", required_pci.c_str());
+            std::fprintf(
+                stderr, "render node PCI does not match required PCI %s\n", required_pci.c_str());
             return 2;
         }
         selected_node = node.string();
-        std::fprintf(stderr, "selected EGL render node=%s PCI=%s\n", selected_node.c_str(), required_pci.c_str());
-        device_context.emplace(selected_node, package_mode ? 1024 : 1920, package_mode ? 512 : 1080);
+        std::fprintf(stderr,
+            "selected EGL render node=%s PCI=%s\n",
+            selected_node.c_str(),
+            required_pci.c_str());
+        device_context.emplace(
+            selected_node, package_mode ? 1024 : 1920, package_mode ? 512 : 1080);
     } else {
         default_context.emplace(package_mode ? 1024 : 1920, package_mode ? 512 : 1080);
     }
@@ -1015,15 +1039,18 @@ int main(int argc, char **argv) {
         if (!version || !renderer || !vendor ||
             std::string_view(renderer).find("NVIDIA") == std::string_view::npos ||
             std::string_view(vendor).find("NVIDIA") == std::string_view::npos) {
-            std::fprintf(stderr, "selected device is not NVIDIA: vendor=%s renderer=%s\n",
-                vendor ? vendor : "(missing)", renderer ? renderer : "(missing)");
+            std::fprintf(stderr,
+                "selected device is not NVIDIA: vendor=%s renderer=%s\n",
+                vendor ? vendor : "(missing)",
+                renderer ? renderer : "(missing)");
             return 1;
         }
         GLint major = 0, minor = 0;
         glGetIntegerv(GL_MAJOR_VERSION, &major);
         glGetIntegerv(GL_MINOR_VERSION, &minor);
         if (require_nvidia_device && (major != 3 || minor != 2)) {
-            std::fprintf(stderr, "requested NVIDIA qualification requires GLES 3.2 before shader compilation\n");
+            std::fprintf(stderr,
+                "requested NVIDIA qualification requires GLES 3.2 before shader compilation\n");
             return 1;
         }
         try {
@@ -1032,8 +1059,12 @@ int main(int argc, char **argv) {
             std::fprintf(stderr, "selected device ownership proof failed: %s\n", error.what());
             return 1;
         }
-        std::fprintf(stderr, "verified EGL render node=%s PCI=%s GL_RENDERER=%s GL_VERSION=%s\n",
-            selected_node.c_str(), required_pci.c_str(), renderer, version);
+        std::fprintf(stderr,
+            "verified EGL render node=%s PCI=%s GL_RENDERER=%s GL_VERSION=%s\n",
+            selected_node.c_str(),
+            required_pci.c_str(),
+            renderer,
+            version);
     } else if (solver_comparison) {
         const auto *renderer = reinterpret_cast<const char *>(glGetString(GL_RENDERER));
         const auto *version = reinterpret_cast<const char *>(glGetString(GL_VERSION));
@@ -1041,13 +1072,20 @@ int main(int argc, char **argv) {
         GLint major = 0, minor = 0;
         glGetIntegerv(GL_MAJOR_VERSION, &major);
         glGetIntegerv(GL_MINOR_VERSION, &minor);
-        if (!renderer || !version || !vendor || std::string_view(vendor).find("Mesa") == std::string_view::npos ||
-            std::string_view(renderer).find("llvmpipe") == std::string_view::npos || major != 3 || minor != 0) {
-            std::fprintf(stderr, "software solver comparison requires actual Mesa llvmpipe GLES 3.0 before shader compilation\n");
+        if (!renderer || !version || !vendor ||
+            std::string_view(vendor).find("Mesa") == std::string_view::npos ||
+            std::string_view(renderer).find("llvmpipe") == std::string_view::npos || major != 3 ||
+            minor != 0) {
+            std::fprintf(stderr,
+                "software solver comparison requires actual Mesa llvmpipe GLES 3.0 before shader "
+                "compilation\n");
             return 1;
         }
-        std::fprintf(stderr, "verified software EGL vendor=%s GL_RENDERER=%s GL_VERSION=%s\n",
-            std::getenv("__EGL_VENDOR_LIBRARY_FILENAMES"), renderer, version);
+        std::fprintf(stderr,
+            "verified software EGL vendor=%s GL_RENDERER=%s GL_VERSION=%s\n",
+            std::getenv("__EGL_VENDOR_LIBRARY_FILENAMES"),
+            renderer,
+            version);
     }
 #endif
     {
@@ -1064,7 +1102,9 @@ int main(int argc, char **argv) {
             smoke_shader::COMPOSITE.data()};
 #ifdef HYPRIMATE_SMOKE_PACKAGE_REPLAY
         if (qualification_timing) glFinish();
-        const auto native_program_start = qualification_timing ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
+        const auto native_program_start = qualification_timing
+                                              ? std::chrono::steady_clock::now()
+                                              : std::chrono::steady_clock::time_point{};
 #endif
         for (std::size_t i = 0; i < SOURCES.size(); ++i) {
             programs.ids[i] = gl_harness::build_program(smoke_shader::VERTEX.data(), SOURCES[i]);
@@ -1072,18 +1112,28 @@ int main(int argc, char **argv) {
         }
 #ifdef HYPRIMATE_SMOKE_PACKAGE_REPLAY
         if (qualification_timing) glFinish();
-        const double native_program_ms = qualification_timing ? std::chrono::duration<double, std::milli>(
-            std::chrono::steady_clock::now() - native_program_start).count() : 0;
+        const double native_program_ms =
+            qualification_timing ? std::chrono::duration<double, std::milli>(
+                                       std::chrono::steady_clock::now() - native_program_start)
+                                       .count()
+                                 : 0;
         if (package_mode) {
-            const auto native_material_start = qualification_timing ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
+            const auto native_material_start = qualification_timing
+                                                   ? std::chrono::steady_clock::now()
+                                                   : std::chrono::steady_clock::time_point{};
             require(h.material.initialize(programs));
             if (qualification_timing) glFinish();
-            const double native_material_ms = qualification_timing ? std::chrono::duration<double, std::milli>(
-                std::chrono::steady_clock::now() - native_material_start).count() : 0;
+            const double native_material_ms =
+                qualification_timing ? std::chrono::duration<double, std::milli>(
+                                           std::chrono::steady_clock::now() - native_material_start)
+                                           .count()
+                                     : 0;
             create_source_texture(h, GL_LINEAR);
             h.upload(pixels);
-            const int result = qualification_mode ? run_smoke_qualification(argc, argv, h, native_program_ms, native_material_ms)
-                                                  : run_smoke_package_replay(argc, argv, h, programs);
+            const int result =
+                qualification_mode
+                    ? run_smoke_qualification(argc, argv, h, native_program_ms, native_material_ms)
+                    : run_smoke_package_replay(argc, argv, h, programs);
             h.material.release();
             for (const GLuint PROGRAM : programs.ids) glDeleteProgram(PROGRAM);
             glDeleteTextures(1, &h.texture);

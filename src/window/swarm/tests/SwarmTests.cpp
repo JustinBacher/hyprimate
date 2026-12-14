@@ -654,8 +654,8 @@ namespace {
         const SwarmAgent &agent = swarm.agents().front();
         CHECK(std::isfinite(agent.position.x) && std::isfinite(agent.position.y));
         const Box AFTER = swarm.bounds();
-        CHECK(std::isfinite(AFTER.x) && std::isfinite(AFTER.y) &&
-              std::isfinite(AFTER.w) && std::isfinite(AFTER.h));
+        CHECK(std::isfinite(AFTER.x) && std::isfinite(AFTER.y) && std::isfinite(AFTER.w) &&
+              std::isfinite(AFTER.h));
         CHECK(AFTER.w > 0.0 && AFTER.h > 0.0);
     }
 
@@ -1418,12 +1418,19 @@ namespace {
 
     void numeric_params_remain_finite() {
         const double values[] = {std::numeric_limits<double>::quiet_NaN(),
-            std::numeric_limits<double>::infinity(), -std::numeric_limits<double>::infinity(),
-            std::numeric_limits<double>::denorm_min(), std::numeric_limits<double>::max(),
+            std::numeric_limits<double>::infinity(),
+            -std::numeric_limits<double>::infinity(),
+            std::numeric_limits<double>::denorm_min(),
+            std::numeric_limits<double>::max(),
             -std::numeric_limits<double>::max()};
-        double SwarmParams::* fields[] = {&SwarmParams::speed, &SwarmParams::stagger,
-            &SwarmParams::cohesion, &SwarmParams::separation, &SwarmParams::responsiveness,
-            &SwarmParams::settling, &SwarmParams::wander, &SwarmParams::variation};
+        double SwarmParams::*fields[] = {&SwarmParams::speed,
+            &SwarmParams::stagger,
+            &SwarmParams::cohesion,
+            &SwarmParams::separation,
+            &SwarmParams::responsiveness,
+            &SwarmParams::settling,
+            &SwarmParams::wander,
+            &SwarmParams::variation};
         for (const auto field : fields) {
             for (double value : values) {
                 SwarmParams params;
@@ -1451,21 +1458,26 @@ namespace {
 
     void sprite_numeric_inputs_remain_finite() {
         const double values[] = {std::numeric_limits<double>::quiet_NaN(),
-            std::numeric_limits<double>::infinity(), -std::numeric_limits<double>::infinity(),
-            std::numeric_limits<double>::denorm_min(), std::numeric_limits<double>::max(),
+            std::numeric_limits<double>::infinity(),
+            -std::numeric_limits<double>::infinity(),
+            std::numeric_limits<double>::denorm_min(),
+            std::numeric_limits<double>::max(),
             -std::numeric_limits<double>::max()};
         for (double value : values) {
             const int frame = walk_frame(value, std::numeric_limits<double>::denorm_min(), 8);
             CHECK(frame >= 0 && frame < 8);
             const SpriteFrame shape{.core = std::numeric_limits<double>::denorm_min(),
                 .reach = std::numeric_limits<double>::max()};
-            const double size = sprite_size(shape, SpriteFit{value}, SpriteCover{value}, SpriteLock{value});
+            const double size =
+                sprite_size(shape, SpriteFit{value}, SpriteCover{value}, SpriteLock{value});
             CHECK(std::isfinite(size) && size >= 0.0 && size <= 1e9);
         }
         const SpriteFrame shape{.core = std::numeric_limits<double>::max(),
             .reach = std::numeric_limits<double>::denorm_min()};
-        const double size = sprite_size(shape, SpriteFit{std::numeric_limits<double>::max()},
-            SpriteCover{std::numeric_limits<double>::max()}, SpriteLock{0.5});
+        const double size = sprite_size(shape,
+            SpriteFit{std::numeric_limits<double>::max()},
+            SpriteCover{std::numeric_limits<double>::max()},
+            SpriteLock{0.5});
         CHECK(std::isfinite(size) && size >= 0.0 && size <= 1e9);
     }
 

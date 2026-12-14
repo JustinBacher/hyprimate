@@ -14,8 +14,7 @@ namespace hyprimate {
             params.variation = std::clamp(finite_or(params.variation, .7), 0., 1.);
             params.ember_density = std::clamp(finite_or(params.ember_density, .65), 0., 2.);
             params.wind_direction = std::clamp(finite_or(params.wind_direction, 0.), 0., 360.);
-            params.wind_strength =
-                std::clamp(finite_or(params.wind_strength, 100.), 0., 1000.);
+            params.wind_strength = std::clamp(finite_or(params.wind_strength, 100.), 0., 1000.);
             params.gravity_strength =
                 std::clamp(finite_or(params.gravity_strength, 300.), 0., 1800.);
             params.curl = std::clamp(finite_or(params.curl, .8), 0., 1.);

@@ -1,11 +1,11 @@
-#include "SwarmAcceptanceFixture.hpp"
-
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <stdexcept>
 #include <string>
 #include <utility>
+
+#include "SwarmAcceptanceFixture.hpp"
 
 namespace swarm_acceptance_fixture {
     namespace s = hyprimate::shader;
@@ -16,15 +16,17 @@ namespace swarm_acceptance_fixture {
                 throw std::runtime_error(message);
             }
         }
-    }
+    }  // namespace
 
     std::size_t parameter_index(const s::Package &package, std::string_view name) {
         const auto found = std::ranges::find(package.parameters, name, &s::Parameter::name);
-        require(found != package.parameters.end(), "Swarm package is missing parameter " + std::string(name));
+        require(found != package.parameters.end(),
+            "Swarm package is missing parameter " + std::string(name));
         return static_cast<std::size_t>(found - package.parameters.begin());
     }
 
-    double float_parameter(const s::Package &package, const s::Values &values, std::string_view name) {
+    double float_parameter(
+        const s::Package &package, const s::Values &values, std::string_view name) {
         const auto index = parameter_index(package, name);
         require(index < values.size() && values[index].type == s::ValueType::Float,
             "Swarm package parameter " + std::string(name) + " is not a float");
@@ -39,19 +41,25 @@ namespace swarm_acceptance_fixture {
     }
 
     bool close(double actual, double expected, double tolerance) {
-        return std::isfinite(actual) && std::isfinite(expected) && std::abs(actual - expected) <= tolerance;
+        return std::isfinite(actual) && std::isfinite(expected) &&
+               std::abs(actual - expected) <= tolerance;
     }
 
     SwarmParams matched_default_parameters(const s::Package &package, const s::Values &values) {
         SwarmParams defaults{};
         require(int_parameter(package, values, "count") == defaults.count &&
-                int_parameter(package, values, "lone_window_sides") == 15,
-            "Swarm package defaults do not match native agent count or all-edge lone-window policy");
-        constexpr std::array<std::pair<std::string_view, double SwarmParams::*>, 8> fields{{
-            {"speed", &SwarmParams::speed}, {"stagger", &SwarmParams::stagger},
-            {"cohesion", &SwarmParams::cohesion}, {"separation", &SwarmParams::separation},
-            {"responsiveness", &SwarmParams::responsiveness}, {"settling", &SwarmParams::settling},
-            {"wander", &SwarmParams::wander}, {"variation", &SwarmParams::variation}}};
+                    int_parameter(package, values, "lone_window_sides") == 15,
+            "Swarm package defaults do not match native agent count or all-edge lone-window "
+            "policy");
+        constexpr std::array<std::pair<std::string_view, double SwarmParams::*>, 8> fields{
+            {{"speed", &SwarmParams::speed},
+                {"stagger", &SwarmParams::stagger},
+                {"cohesion", &SwarmParams::cohesion},
+                {"separation", &SwarmParams::separation},
+                {"responsiveness", &SwarmParams::responsiveness},
+                {"settling", &SwarmParams::settling},
+                {"wander", &SwarmParams::wander},
+                {"variation", &SwarmParams::variation}}};
         for (const auto &[name, member] : fields) {
             const auto value = float_parameter(package, values, name);
             require(close(value, defaults.*member),
@@ -69,7 +77,8 @@ namespace swarm_acceptance_fixture {
             bounds.w += 4.0;
             bounds.h += 4.0;
         } else {
-            // The guest keeps ownership of the first all-invisible published frame with an empty draw.
+            // The guest keeps ownership of the first all-invisible published frame with an empty
+            // draw.
             bounds = {0.0, 0.0, native.size().x, native.size().y};
         }
         return bounds;
@@ -82,8 +91,8 @@ namespace swarm_acceptance_fixture {
         wire[3] = box.h;
     }
 
-    HyprimateWindowObservationV1 observation(std::uint64_t tick, double elapsed,
-        const Box &goal, const Box &screen) {
+    HyprimateWindowObservationV1 observation(
+        std::uint64_t tick, double elapsed, const Box &goal, const Box &screen) {
         HyprimateWindowObservationV1 input{};
         input.tick = tick;
         input.acquisition_seed = ACQUISITION_SEED;
@@ -106,8 +115,8 @@ namespace swarm_acceptance_fixture {
         return input;
     }
 
-    HyprimateWindowObservationV1 move_observation(std::uint64_t tick, const Box &capture,
-        const Box *from, bool held, const Box &screen) {
+    HyprimateWindowObservationV1 move_observation(
+        std::uint64_t tick, const Box &capture, const Box *from, bool held, const Box &screen) {
         HyprimateWindowObservationV1 input{};
         input.tick = tick;
         input.acquisition_seed = ACQUISITION_SEED;
@@ -138,4 +147,4 @@ namespace swarm_acceptance_fixture {
         }
         return input;
     }
-}
+}  // namespace swarm_acceptance_fixture

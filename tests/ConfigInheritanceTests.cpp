@@ -140,8 +140,10 @@ namespace {
         return config.style == native.style && config.workspace.style == native.workspace.style &&
                config.open.effect == "bundled:fade" && config.open.effectDuration == 0 &&
                config.open.effectParameters == TINT && config.close.effect == "bundled:fade" &&
-               config.close.effectDuration == 425 && config.workspace.effect == "bundled:rotation" &&
-               config.workspace.effectDuration == 0 && config.wallpaper.effect == "bundled:wallpaper" &&
+               config.close.effectDuration == 425 &&
+               config.workspace.effect == "bundled:rotation" &&
+               config.workspace.effectDuration == 0 &&
+               config.wallpaper.effect == "bundled:wallpaper" &&
                config.wallpaper.effectDuration == 0;
     }
 }  // namespace
@@ -151,8 +153,8 @@ int main() try {
     SConfigValues values;
     registerConfigValues(nullptr, values);
     auto config = readConfig(values);
-    for (const auto &[input, expected] : {std::pair{0.0F, 0.0}, {0.5F, 0.5}, {1.0F, 1.0},
-             {2.0F, 2.0}, {-1.0F, 0.0}, {3.0F, 2.0}}) {
+    for (const auto &[input, expected] :
+        {std::pair{0.0F, 0.0}, {0.5F, 0.5}, {1.0F, 1.0}, {2.0F, 2.0}, {-1.0F, 0.0}, {3.0F, 2.0}}) {
         set("window:options:construction:worker_size", input);
         if (!near(readConfig(values).construction.shared.workerSize, expected)) return 1;
     }
@@ -263,7 +265,8 @@ int main() try {
     set("workspace:options:lava:variant", std::string("unknown"));
     assert(readConfig(values).workspace.lava.variant == LavaVariant::CrustPlates);
     set("workspace:options:lava:window_behavior", std::string("unknown"));
-    assert(readConfig(values).workspace.lava.windowBehavior == LavaWindowBehavior::MeltWithWorkspace);
+    assert(
+        readConfig(values).workspace.lava.windowBehavior == LavaWindowBehavior::MeltWithWorkspace);
     set("workspace:style", std::string("planet_hop"));
     set("workspace:options:planet_hop:window_mode", std::string("floating"));
     set("workspace:options:planet_hop:overlay_mode", std::string("hud"));
@@ -333,20 +336,15 @@ int main() try {
         !near(config.construction.close.duration, 4250))
         return 1;
     set("window:close:options:construction:duration", 970.5F);
-    if (!near(readConfig(values).construction.close.duration, 970.5))
-        return 1;
+    if (!near(readConfig(values).construction.close.duration, 970.5)) return 1;
     set("window:movement:options:construction:variant", std::string("crew_carry"));
-    if (readConfig(values).construction.movement.variant != Variant::CrewCarry)
-        return 1;
+    if (readConfig(values).construction.movement.variant != Variant::CrewCarry) return 1;
     set("window:movement:options:construction:variant", std::string("crane"));
-    if (readConfig(values).construction.movement.variant != Variant::Crane)
-        return 1;
+    if (readConfig(values).construction.movement.variant != Variant::Crane) return 1;
     set("window:movement:options:construction:variant", std::string("piece_by_piece"));
-    if (readConfig(values).construction.movement.variant != Variant::PieceByPiece)
-        return 1;
+    if (readConfig(values).construction.movement.variant != Variant::PieceByPiece) return 1;
     set("window:movement:options:construction:variant", std::string("unsupported"));
-    if (readConfig(values).construction.movement.variant != Variant::CrewCarry)
-        return 1;
+    if (readConfig(values).construction.movement.variant != Variant::CrewCarry) return 1;
     assert(near(config.paper.open.paperStiffness, .72) &&
            near(config.paper.close.paperStiffness, .72));
     assert(near(config.paper.open.settling, .45) && near(config.paper.close.settling, .45));

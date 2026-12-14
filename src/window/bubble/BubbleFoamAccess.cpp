@@ -1,6 +1,6 @@
-#include "window/bubble/BubbleFoam.hpp"
-
 #include <stdexcept>
+
+#include "window/bubble/BubbleFoam.hpp"
 
 namespace hyprimate {
     std::size_t BubbleFoam::checked_slot(int slot) const {

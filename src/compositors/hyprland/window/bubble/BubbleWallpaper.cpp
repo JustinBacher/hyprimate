@@ -14,9 +14,9 @@
 #include <hyprland/src/desktop/state/WindowState.hpp>
 #include <hyprland/src/desktop/view/LayerSurface.hpp>
 #include <hyprland/src/desktop/view/window/Window.hpp>
+#include <hyprland/src/helpers/memory/Memory.hpp>
 #include <hyprland/src/managers/SessionLockManager.hpp>
 #include <hyprland/src/output/Monitor.hpp>
-#include <hyprland/src/helpers/memory/Memory.hpp>
 #include <hyprland/src/render/Context.hpp>
 #include <hyprland/src/render/OpenGL.hpp>
 #include <hyprland/src/render/Renderer.hpp>
@@ -31,8 +31,8 @@
 #include "compositors/hyprland/gl/NativeFramebuffer.hpp"
 #include "compositors/hyprland/gl/NativeResource.hpp"
 #include "compositors/hyprland/gl/RawGlBracket.hpp"
-#include "perf/GpuTimer.hpp"
 #include "compositors/hyprland/workspace/WorkspaceCaptureScope.hpp"
+#include "perf/GpuTimer.hpp"
 
 namespace {
     const std::string BUBBLE_WALLPAPER_PASS = "hyprimate-bubble-wallpaper";
@@ -45,25 +45,31 @@ namespace {
         const auto monitor = ctx.m_data.pMonitor.lock();
         if (!ctx.active() || ctx.m_mode != Render::RENDER_MODE_NORMAL || ctx.readOnlyEffects() ||
             ctx.m_renderingCapture || ctx.m_renderingSnapshot ||
-            WorkspaceCaptureScope::current_session(ctx) || !monitor || !monitor->m_mirrorOf.expired() ||
-            !monitor->m_mirrors.empty() || monitor->m_transform != WL_OUTPUT_TRANSFORM_NORMAL ||
-            !ctx.m_data.mainFB || (producer && (ctx.m_data.currentFB != ctx.m_data.mainFB ||
-            ctx.m_data.renderingTransformedSource ||
-            (ctx.m_data.renderModif.enabled && !ctx.m_data.renderModif.modifs.empty()))) ||
+            WorkspaceCaptureScope::current_session(ctx) || !monitor ||
+            !monitor->m_mirrorOf.expired() || !monitor->m_mirrors.empty() ||
+            monitor->m_transform != WL_OUTPUT_TRANSFORM_NORMAL || !ctx.m_data.mainFB ||
+            (producer &&
+                (ctx.m_data.currentFB != ctx.m_data.mainFB ||
+                    ctx.m_data.renderingTransformedSource ||
+                    (ctx.m_data.renderModif.enabled && !ctx.m_data.renderModif.modifs.empty()))) ||
             !g_pSessionLockManager || g_pSessionLockManager->isSessionLocked() ||
-            !Desktop::windowState() || !Desktop::layerState() || !Desktop::fadingOutState()) return false;
+            !Desktop::windowState() || !Desktop::layerState() || !Desktop::fadingOutState())
+            return false;
         for (const auto &window : Desktop::windowState()->windows())
             if (!window || !window->m_ruleApplicator ||
-                window->m_ruleApplicator->noScreenShare().valueOrDefault()) return false;
+                window->m_ruleApplicator->noScreenShare().valueOrDefault())
+                return false;
         for (const auto &layer : Desktop::layerState()->layers())
             if (!layer || !layer->m_ruleApplicator ||
-                layer->m_ruleApplicator->noScreenShare().valueOrDefault()) return false;
+                layer->m_ruleApplicator->noScreenShare().valueOrDefault())
+                return false;
         for (const auto &fadeout : Desktop::fadingOutState()->fadeouts()) {
             if (!fadeout || !fadeout->monitor().lock() || fadeout->source().noScreenShare ||
                 (fadeout->source().type != Desktop::eFadeoutSource::WINDOW &&
-                 fadeout->source().type != Desktop::eFadeoutSource::LAYER) ||
+                    fadeout->source().type != Desktop::eFadeoutSource::LAYER) ||
                 !fadeout->framebuffer() || !fadeout->framebuffer()->isAllocated() ||
-                !fadeout->framebuffer()->getTexture() || !std::isfinite(fadeout->alpha())) return false;
+                !fadeout->framebuffer()->getTexture() || !std::isfinite(fadeout->alpha()))
+                return false;
         }
         return true;
     }
@@ -90,8 +96,7 @@ namespace {
         }
 
         std::vector<UP<IPassElement>> draw(Render::CRenderContext &ctx) override {
-            constexpr hyprimate::perf::Key KEY{
-                hyprimate::perf::Domain::Window, "bubble", "shared"};
+            constexpr hyprimate::perf::Key KEY{hyprimate::perf::Domain::Window, "bubble", "shared"};
             const hyprimate::perf::CpuScope CPU_PROFILE{KEY, hyprimate::perf::Phase::Draw};
             if (!g_pHyprRenderer || !Render::GL::g_pHyprOpenGL || ctx.m_renderingCapture ||
                 ctx.m_renderingSnapshot ||
@@ -287,7 +292,8 @@ void queue_bubble_wallpaper(Render::CRenderContext &ctx,
         ctx, makeUnique<CBubbleWallpaperPass>(wallpaper, source, bounds));
 }
 
-bool stock_bubble_wallpaper_valid(const SBubbleWallpaper &wallpaper, const Render::CRenderContext &ctx,
+bool stock_bubble_wallpaper_valid(const SBubbleWallpaper &wallpaper,
+    const Render::CRenderContext &ctx,
     hyprimate::animation::FrameId frame) {
     const auto monitor = ctx.m_data.pMonitor.lock();
     return frame && wallpaper.stock_frame == frame && wallpaper.stock_ready &&

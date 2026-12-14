@@ -61,24 +61,24 @@ int main() {
         glFramebufferRenderbuffer(
             GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, collision);
         CHECK(glCheckFramebufferStatus(GL_DRAW_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE);
-        CHECK(!hyprimate::gl::framebuffer_attachment_is(
-            GL_COLOR_ATTACHMENT0, collision, GL_TEXTURE));
+        CHECK(
+            !hyprimate::gl::framebuffer_attachment_is(GL_COLOR_ATTACHMENT0, collision, GL_TEXTURE));
 
         glFramebufferTexture2D(
             GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, collision, 0);
-        CHECK(hyprimate::gl::framebuffer_attachment_is(
-            GL_COLOR_ATTACHMENT0, collision, GL_TEXTURE));
+        CHECK(
+            hyprimate::gl::framebuffer_attachment_is(GL_COLOR_ATTACHMENT0, collision, GL_TEXTURE));
         const GLenum NONE = GL_NONE;
         glDrawBuffers(1, &NONE);
-        CHECK(hyprimate::gl::framebuffer_attachment_is(
-            GL_COLOR_ATTACHMENT0, collision, GL_TEXTURE));
+        CHECK(
+            hyprimate::gl::framebuffer_attachment_is(GL_COLOR_ATTACHMENT0, collision, GL_TEXTURE));
         CHECK(!hyprimate::gl::framebuffer_has_single_draw_buffer(GL_COLOR_ATTACHMENT0));
         glDeleteFramebuffers(1, &routed);
         glDeleteRenderbuffers(1, &collision);
         glDeleteTextures(1, &collision);
     }
-    glDeleteRenderbuffers(static_cast<GLsizei>(renderbuffer_names.size()),
-        renderbuffer_names.data());
+    glDeleteRenderbuffers(
+        static_cast<GLsizei>(renderbuffer_names.size()), renderbuffer_names.data());
     glDeleteTextures(static_cast<GLsizei>(texture_names.size()), texture_names.data());
     glBindFramebuffer(GL_DRAW_FRAMEBUFFER, fbos[1]);
     CHECK(glGetError() == GL_NO_ERROR);

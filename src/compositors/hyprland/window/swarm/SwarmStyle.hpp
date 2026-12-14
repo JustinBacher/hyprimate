@@ -5,12 +5,13 @@
 #include <string>
 #include <utility>
 
-#include "config_settings_generated.hpp"
 #include "compositors/hyprland/window/shared/PackageWindowStyle.hpp"
+#include "config_settings_generated.hpp"
 
 struct SSwarmState : SPackageWindowState {
     SSwarmState() = default;
-    explicit SSwarmState(SPackageWindowState &&base) : SPackageWindowState(std::move(base)) {}
+    explicit SSwarmState(SPackageWindowState &&base) : SPackageWindowState(std::move(base)) {
+    }
 };
 
 struct SSwarmResources : SPackageWindowBackend::ResourceData {
@@ -37,8 +38,8 @@ struct SSwarmModule : SPackageWindowBackend {
     static const hyprimate::config::SSwarmSettings &requests(const auto &config) {
         return config.swarm;
     }
-    static std::array<std::string, EVENT_COUNT> refresh(Resources &resources,
-        const hyprimate::config::SSwarmSettings &settings, bool force);
+    static std::array<std::string, EVENT_COUNT> refresh(
+        Resources &resources, const hyprimate::config::SSwarmSettings &settings, bool force);
     static std::array<bool, EVENT_COUNT> event_overrides(const Resources &) noexcept {
         return {};
     }

@@ -51,7 +51,8 @@ namespace hyprimate::construction::studies {
     class EdgeStretch {
       public:
         explicit EdgeStretch(std::uint64_t seed, double worker_size = 1) noexcept
-            : m_seed(seed), m_worker_size(worker_size) {}
+            : m_seed(seed), m_worker_size(worker_size) {
+        }
         void step(const EdgeStretchStep &sample) noexcept;
 
         // The entire intact face is this one rectangle. No image or source-sized geometry is

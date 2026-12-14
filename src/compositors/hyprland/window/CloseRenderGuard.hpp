@@ -8,7 +8,6 @@
 #include <hyprland/src/render/Renderer.hpp>
 
 #include "HyprWindowAnimations.hpp"
-
 #include "window/CloseBatch.hpp"
 #include "window/WindowAnimationEntry.hpp"
 #include "window/WindowAnimationPort.hpp"
@@ -45,4 +44,3 @@ struct CloseRenderGuard {
     void physical_failure(Render::CRenderContext &ctx) const;
     void physical_presented(Render::CRenderContext &ctx, bool submitted) const;
 };
-

@@ -112,8 +112,10 @@ namespace {
             ResourcesBase<State, Settings, Prepared>::AnimationPool animations;
         };
         static constexpr auto KIND = Kind;
-        static constexpr bool FIXED_CLOSE_PLACEMENT = Kind == config::Style::Paper || Kind == config::Style::Shader;
-        static constexpr bool PUBLIC_CLOSE_ONLY = Kind == config::Style::Paper || Kind == config::Style::Shader;
+        static constexpr bool FIXED_CLOSE_PLACEMENT =
+            Kind == config::Style::Paper || Kind == config::Style::Shader;
+        static constexpr bool PUBLIC_CLOSE_ONLY =
+            Kind == config::Style::Paper || Kind == config::Style::Shader;
         static constexpr bool NATIVE_PROTECTED_MAPPED = PUBLIC_CLOSE_ONLY;
         static constexpr bool PUBLIC_MAPPED_ONLY = Kind == config::Style::Shader;
         static constexpr bool PRESERVE_ON_RELOAD = Kind == config::Style::Shader;
@@ -124,26 +126,32 @@ namespace {
             return settings;
         }
         static State start(const Resources &resources, std::uint64_t seed) {
-            return {.seed = seed, .pinned_speed = resources.prepared.speed, .blur_safe = resources.log.blur_safe};
+            return {.seed = seed,
+                .pinned_speed = resources.prepared.speed,
+                .blur_safe = resources.log.blur_safe};
         }
         static bool moves(const Motion &motion, const Resources &resources) noexcept {
             return motion.translated || (resources.log.accepts_resize && motion.resized);
         }
         static bool can_begin_motion(const Resources &resources, MotionKind, bool blurred)
-            requires(PUBLIC_MAPPED_ONLY) {
+            requires(PUBLIC_MAPPED_ONLY)
+        {
             return resources.log.accept_motion && (!blurred || resources.log.blur_safe);
         }
         static bool begin_motion(State &, const Place &, Resources &resources, MotionKind kind)
-            requires(PUBLIC_MAPPED_ONLY) {
+            requires(PUBLIC_MAPPED_ONLY)
+        {
             resources.log.motions_started.push_back(kind);
             return resources.log.accept_motion;
         }
         static bool mapped_blur_safe(const State &state) noexcept
-            requires(PUBLIC_MAPPED_ONLY) {
+            requires(PUBLIC_MAPPED_ONLY)
+        {
             return state.blur_safe;
         }
         static bool close_blur_safe(const State &state) noexcept
-            requires(PUBLIC_MAPPED_ONLY) {
+            requires(PUBLIC_MAPPED_ONLY)
+        {
             return state.blur_safe;
         }
         static bool open(
@@ -187,33 +195,41 @@ namespace {
             return resources.log.close_result;
         }
         static bool bind_close_source(State &state, Box, const FakeCanvas::Image &image) noexcept
-            requires(PUBLIC_MAPPED_ONLY) {
+            requires(PUBLIC_MAPPED_ONLY)
+        {
             return image.id > 0 && state.allow_source_bind;
         }
         static Frame initial_close_frame(State &, const Step &step, Resources &resources) noexcept
-            requires(PUBLIC_CLOSE_ONLY) {
+            requires(PUBLIC_CLOSE_ONLY)
+        {
             ++resources.log.close_initializations;
             resources.log.initial_close_step = step;
             return resources.log.initial_close;
         }
         static void invalidate_mapped_publication(State &state, Resources &) noexcept
-            requires(PUBLIC_CLOSE_ONLY) {
+            requires(PUBLIC_CLOSE_ONLY)
+        {
             state.publication = Publication::Unknown;
         }
-        static void mapped_native_publication(State &state, Box, Box, Box, double, Resources &) noexcept
-            requires(PUBLIC_CLOSE_ONLY) {
+        static void mapped_native_publication(
+            State &state, Box, Box, Box, double, Resources &) noexcept
+            requires(PUBLIC_CLOSE_ONLY)
+        {
             state.publication = Publication::Native;
         }
-        static bool accepts_close_crop(const State &state, Box crop, Box source, double scale) noexcept
-            requires(PUBLIC_CLOSE_ONLY) {
+        static bool accepts_close_crop(
+            const State &state, Box crop, Box source, double scale) noexcept
+            requires(PUBLIC_CLOSE_ONLY)
+        {
             if (!state.reject_crop) {
                 return true;
             }
             const auto &expected = *state.reject_crop;
             CHECK(crop.x == expected.crop.x && crop.y == expected.crop.y &&
-                crop.w == expected.crop.w && crop.h == expected.crop.h);
+                  crop.w == expected.crop.w && crop.h == expected.crop.h);
             CHECK(source.x == expected.source.x && source.y == expected.source.y &&
-                source.w == expected.source.w && source.h == expected.source.h && scale == expected.scale);
+                  source.w == expected.source.w && source.h == expected.source.h &&
+                  scale == expected.scale);
             return false;
         }
         static void end(State & /*state*/, Resources &resources, End why) noexcept {
@@ -242,8 +258,8 @@ namespace {
                 CHECK(state.seed == SEED);
             }
             if constexpr (PUBLIC_CLOSE_ONLY) {
-                if (!state.closing && resources.log.draw_succeeds && draw.real_pass && draw.monitor == 1 &&
-                    !draw.canvas->captures_pixels()) {
+                if (!state.closing && resources.log.draw_succeeds && draw.real_pass &&
+                    draw.monitor == 1 && !draw.canvas->captures_pixels()) {
                     state.publication = resources.log.next_publication;
                 }
             }
@@ -494,25 +510,32 @@ namespace {
             state.requires_posed_blur = resources.lifecycle.requires_posed_blur;
             return result;
         }
-        static bool recenter_close(const State &state) noexcept { return state.recenter; }
+        static bool recenter_close(const State &state) noexcept {
+            return state.recenter;
+        }
         static RetainedCloseRecenter retained_close_recenter(const State &state) noexcept {
             return state.retained_recenter;
         }
         static bool accepts_partial_close_source(const State &state) noexcept {
             return state.partial_close_source;
         }
-        static bool bind_close_source(State &state, Box source, const FakeCanvas::Image &image) noexcept {
+        static bool bind_close_source(
+            State &state, Box source, const FakeCanvas::Image &image) noexcept {
             state.retained_source = source;
             return Base::bind_close_source(state, source, image);
         }
-        static bool close_uses_native_blur(const State &state) noexcept { return state.native_close_blur; }
-        static bool requires_posed_close_blur(const State &state) noexcept { return state.requires_posed_blur; }
-        static bool bind_recentered_close_source(State &state, Box, Box, Vec2,
-            const FakeCanvas::Image &image) noexcept {
+        static bool close_uses_native_blur(const State &state) noexcept {
+            return state.native_close_blur;
+        }
+        static bool requires_posed_close_blur(const State &state) noexcept {
+            return state.requires_posed_blur;
+        }
+        static bool bind_recentered_close_source(
+            State &state, Box, Box, Vec2, const FakeCanvas::Image &image) noexcept {
             return state.allow_source_bind && image.id > 0;
         }
-        static bool bind_interior_close_source(State &state, Box, Vec2,
-            const FakeCanvas::Image &image) noexcept {
+        static bool bind_interior_close_source(
+            State &state, Box, Vec2, const FakeCanvas::Image &image) noexcept {
             return state.allow_source_bind && image.id > 0;
         }
 
@@ -538,14 +561,18 @@ namespace {
             const Resources &resources, MotionKind, const std::optional<Motion> &motion) noexcept {
             return !resources.lifecycle.require_translation || (motion && motion->translated);
         }
-        static bool can_handoff_motion(const State &, MotionKind, const std::optional<Motion> &,
-            const Resources &resources, bool) noexcept {
+        static bool can_handoff_motion(const State &,
+            MotionKind,
+            const std::optional<Motion> &,
+            const Resources &resources,
+            bool) noexcept {
             return resources.lifecycle.allow_handoff;
         }
         static bool retain_move_during_resize(const State &, const Resources &resources) noexcept {
             return resources.lifecycle.retain_resize && !resources.lifecycle.worker_enabled;
         }
-        static bool retain_during_motion(const State &, const Resources &resources, MotionKind) noexcept {
+        static bool retain_during_motion(
+            const State &, const Resources &resources, MotionKind) noexcept {
             return resources.lifecycle.retain_open_motion && !resources.lifecycle.worker_enabled;
         }
         static bool begin_motion(State &, const Place &, Resources &resources, MotionKind kind) {
@@ -558,7 +585,8 @@ namespace {
         static bool supports_mapped_capture(const State &, Resources &resources) noexcept {
             return resources.lifecycle.capture_projection;
         }
-        static bool confirm_mapped_worker_presented(State &state, const Draw<FakeCanvas> &) noexcept {
+        static bool confirm_mapped_worker_presented(
+            State &state, const Draw<FakeCanvas> &) noexcept {
             ++state.mapped_presentations;
             return true;
         }
@@ -568,23 +596,27 @@ namespace {
         static bool requests_drawn_open_close(const Resources &resources) noexcept {
             return resources.lifecycle.drawn_close_requested;
         }
-        static bool confirm_mapped_worker_drawn(State &state, const Draw<FakeCanvas> &draw) noexcept {
+        static bool confirm_mapped_worker_drawn(
+            State &state, const Draw<FakeCanvas> &draw) noexcept {
             state.drawn_open_serial = draw.worker_raster_serial;
             return true;
         }
-        static bool confirm_mapped_worker_best_effort(State &state, std::uint64_t serial,
-            MonitorId, FrameId) noexcept {
+        static bool confirm_mapped_worker_best_effort(
+            State &state, std::uint64_t serial, MonitorId, FrameId) noexcept {
             state.confirmed_open_serial = serial;
             return true;
         }
         static std::uint64_t select_mapped_worker_continuation(const State &state) noexcept {
             return state.confirmed_open_serial;
         }
-        static bool prepare_drawn_mapped_close(State &state, Resources &, std::uint64_t serial) noexcept {
+        static bool prepare_drawn_mapped_close(
+            State &state, Resources &, std::uint64_t serial) noexcept {
             state.prepared_drawn_close_serial = serial;
             return serial != 0 && serial == state.drawn_open_serial;
         }
-        static void release_close_bridge(State &state) noexcept { ++state.bridge_releases; }
+        static void release_close_bridge(State &state) noexcept {
+            ++state.bridge_releases;
+        }
         static void invalidate_mapped_publication(State &, Resources &) noexcept = delete;
         static bool draw(State &state, const Draw<FakeCanvas> &draw, Resources &resources) {
             if (resources.lifecycle.capture_projection &&
@@ -598,7 +630,8 @@ namespace {
                 .real_pass = draw.real_pass});
             return Base::draw(state, draw, resources);
         }
-        static Frame advance(State &state, const Step &step, Resources &resources, Effects &effects) {
+        static Frame advance(
+            State &state, const Step &step, Resources &resources, Effects &effects) {
             auto &probe = resources.lifecycle;
             if (probe.events) probe.events->push_back(1);
             probe.observed.push_back(step);
@@ -616,7 +649,8 @@ namespace {
                 .owner_pending = step.dying && probe.close_owner_pending,
                 .publish_projected_work = step.dying && probe.close_owner_pending,
                 .publish_continuation_observation = probe.continuation_observation,
-                .close_bridge_serial = step.dying && probe.close_owner_pending ? probe.close_bridge_serial : 0};
+                .close_bridge_serial =
+                    step.dying && probe.close_owner_pending ? probe.close_bridge_serial : 0};
         }
         static Frame project_mapped(State &, const Step &step, Resources &resources) {
             auto &probe = resources.lifecycle;
@@ -679,38 +713,55 @@ namespace {
         SwarmLifecycleFixture(bool shader_move = false, bool shader_resize = false) {
             if (shader_move) policy.move_style = LifecycleStyle::KIND;
             if (shader_resize) policy.resize_style = LifecycleStyle::KIND;
-            port.monitors.emplace(1, ScreenFacts{.monitor = 1,
-                .screen = {.x = 0, .y = 0, .w = 800, .h = 600},
-                .work_area = {.x = 0, .y = 0, .w = 800, .h = 600}});
-            port.monitors.emplace(2, ScreenFacts{.monitor = 2,
-                .screen = {.x = 800, .y = 0, .w = 800, .h = 600},
-                .work_area = {.x = 800, .y = 0, .w = 800, .h = 600}, .scale = 1.5});
+            port.monitors.emplace(1,
+                ScreenFacts{.monitor = 1,
+                    .screen = {.x = 0, .y = 0, .w = 800, .h = 600},
+                    .work_area = {.x = 0, .y = 0, .w = 800, .h = 600}});
+            port.monitors.emplace(2,
+                ScreenFacts{.monitor = 2,
+                    .screen = {.x = 800, .y = 0, .w = 800, .h = 600},
+                    .work_area = {.x = 800, .y = 0, .w = 800, .h = 600},
+                    .scale = 1.5});
             port.overlapping = {1, 2};
             module.configure(policy);
             module.update_settings<SwarmLifecycleStyle>({1});
             module.update_settings<LifecycleStyle>({1});
         }
-        ~SwarmLifecycleFixture() { module.end_all(); }
+        ~SwarmLifecycleFixture() {
+            module.end_all();
+        }
         void window(bool opening = true) {
-            port.windows.emplace(1, Observation{.window = 1, .monitor = 1, .workspace = 1,
-                .body = {.x = 100, .y = 100, .w = 100, .h = 80},
-                .capture = {.x = 95, .y = 95, .w = 110, .h = 90},
-                .goal_body = {.x = 100, .y = 100, .w = 100, .h = 80},
-                .screen = port.monitors.at(1).screen, .work_area = port.monitors.at(1).work_area,
-                .mapped = true, .animating_in = opening});
+            port.windows.emplace(1,
+                Observation{.window = 1,
+                    .monitor = 1,
+                    .workspace = 1,
+                    .body = {.x = 100, .y = 100, .w = 100, .h = 80},
+                    .capture = {.x = 95, .y = 95, .w = 110, .h = 90},
+                    .goal_body = {.x = 100, .y = 100, .w = 100, .h = 80},
+                    .screen = port.monitors.at(1).screen,
+                    .work_area = port.monitors.at(1).work_area,
+                    .mapped = true,
+                    .animating_in = opening});
             module.track(1);
         }
         void frame(MonitorId monitor) {
             auto &number = monitor == 1 ? frame_a : frame_b;
             module.frame({.monitor = monitor, .frame = ++number, .now = port.advance(.016)});
         }
-        Handle handle() { return port.transformers.at(1); }
-        State *state(Handle h) {
-            return &resources.get<SwarmLifecycleStyle>().animations
-                .get({.index = h.index, .generation = h.generation})->state;
+        Handle handle() {
+            return port.transformers.at(1);
         }
-        LifecycleProbe &probe() { return resources.get<SwarmLifecycleStyle>().lifecycle; }
-        LifecycleProbe &shader_probe() { return resources.get<LifecycleStyle>().lifecycle; }
+        State *state(Handle h) {
+            return &resources.get<SwarmLifecycleStyle>()
+                        .animations.get({.index = h.index, .generation = h.generation})
+                        ->state;
+        }
+        LifecycleProbe &probe() {
+            return resources.get<SwarmLifecycleStyle>().lifecycle;
+        }
+        LifecycleProbe &shader_probe() {
+            return resources.get<LifecycleStyle>().lifecycle;
+        }
     };
     void swarm_translated_resize_uses_move_without_stealing_other_events() {
         {
@@ -826,7 +877,7 @@ namespace {
         CHECK(std::ranges::find(fixture.port.scheduled, 2) != fixture.port.scheduled.end());
         CHECK(std::ranges::any_of(fixture.port.damage_log, [&](const Box &box) {
             return box.x == old_footprint.x && box.y == old_footprint.y &&
-                box.w == old_footprint.w && box.h == old_footprint.h;
+                   box.w == old_footprint.w && box.h == old_footprint.h;
         }));
         CHECK(std::ranges::any_of(fixture.port.damage_log, [](const Box &box) {
             return box.x == 905 && box.y == 107 && box.w == 40 && box.h == 30;
@@ -883,9 +934,15 @@ namespace {
         bool allow_drawn_worker_close = false;
         OwnerPrivacy privacy{OwnerPrivacyState::Live, false, 0};
         std::vector<Handle> continuation_revocations;
-        OwnerPrivacy owner_privacy(WindowId) const noexcept { return privacy; }
-        void revoke_continuation(Handle handle) { continuation_revocations.push_back(handle); }
-        bool supports_drawn_worker_close() const noexcept { return allow_drawn_worker_close; }
+        OwnerPrivacy owner_privacy(WindowId) const noexcept {
+            return privacy;
+        }
+        void revoke_continuation(Handle handle) {
+            continuation_revocations.push_back(handle);
+        }
+        bool supports_drawn_worker_close() const noexcept {
+            return allow_drawn_worker_close;
+        }
         std::vector<Box> warped_bodies;
         std::vector<int> ordered_events;
         std::function<void(WindowRef)> after_warp;
@@ -913,7 +970,8 @@ namespace {
         }
     };
     using LifecycleNative = TestStyle<config::Style::Liquid>;
-    using LifecycleModule = CWindowAnimations<LifecyclePort, StyleList<LifecycleStyle, LifecycleNative>>;
+    using LifecycleModule =
+        CWindowAnimations<LifecyclePort, StyleList<LifecycleStyle, LifecycleNative>>;
 
     struct LifecycleFixture {
         LifecyclePort port;
@@ -930,12 +988,14 @@ namespace {
         FrameId frame_a = 0, frame_b = 0;
 
         LifecycleFixture() {
-            port.monitors.emplace(1, ScreenFacts{.monitor = 1,
-                                        .screen = {.x = 0, .y = 0, .w = 800, .h = 600},
-                                        .work_area = {.x = 0, .y = 0, .w = 800, .h = 600}});
-            port.monitors.emplace(2, ScreenFacts{.monitor = 2,
-                                        .screen = {.x = 800, .y = 0, .w = 800, .h = 600},
-                                        .work_area = {.x = 800, .y = 0, .w = 800, .h = 600}});
+            port.monitors.emplace(1,
+                ScreenFacts{.monitor = 1,
+                    .screen = {.x = 0, .y = 0, .w = 800, .h = 600},
+                    .work_area = {.x = 0, .y = 0, .w = 800, .h = 600}});
+            port.monitors.emplace(2,
+                ScreenFacts{.monitor = 2,
+                    .screen = {.x = 800, .y = 0, .w = 800, .h = 600},
+                    .work_area = {.x = 800, .y = 0, .w = 800, .h = 600}});
             port.overlapping = {1, 2};
             module.configure(policy);
             module.update_settings<LifecycleStyle>({1});
@@ -973,7 +1033,8 @@ namespace {
         }
         State *state(Handle handle) {
             return &resources.get<LifecycleStyle>()
-                .animations.get({.index = handle.index, .generation = handle.generation})->state;
+                        .animations.get({.index = handle.index, .generation = handle.generation})
+                        ->state;
         }
         Log &log() {
             return resources.get<LifecycleStyle>().log;
@@ -991,11 +1052,16 @@ namespace {
             const auto handle = fixture.module.pending_for(1);
             CHECK(handle);
             if (!handle) continue;
-            FadeoutFacts fade{.now = fixture.port.now, .fadeout = 987,
-                .monitor = 1, .workspace = 1,
+            FadeoutFacts fade{.now = fixture.port.now,
+                .fadeout = 987,
+                .monitor = 1,
+                .workspace = 1,
                 .native_box = {.x = 95, .y = 95, .w = 110, .h = 90},
-                .image_size = {.x = 800, .y = 600}, .scale = 1, .alpha = 1,
-                .alive = true, .image_available = true};
+                .image_size = {.x = 800, .y = 600},
+                .scale = 1,
+                .alpha = 1,
+                .alive = true,
+                .image_available = true};
             fixture.port.fadeouts.emplace(fade.fadeout, fade);
             fixture.module.bind_fadeout(1, fade, {.id = 87});
             const auto view = fixture.module.dying_view_for(fade.fadeout);
@@ -1027,30 +1093,35 @@ namespace {
             CHECK(fixture.module.confirm_lifecycle_close_presented(
                 view->handle, fadeout, view->staged->revision, fixture.port.now));
         };
-        const auto begin_close = [&](LifecycleFixture &fixture, std::uint64_t fadeout,
-                                     const Box &initial_bounds) {
-            fixture.policy.closing = true;
-            fixture.policy.close_available = true;
-            fixture.module.configure(fixture.policy);
-            fixture.window(1, 1, false);
-            fixture.module.close(1, fixture.port.now);
-            const auto handle = fixture.module.pending_for(1);
-            CHECK(handle);
-            fixture.log().initial_close = {.running = true, .bounds = initial_bounds};
-            FadeoutFacts fade{.now = fixture.port.now, .fadeout = fadeout,
-                .monitor = 1, .workspace = 1,
-                .native_box = {.x = 95, .y = 95, .w = 110, .h = 90},
-                .image_size = {.x = 800, .y = 600}, .scale = 1, .alpha = 1,
-                .alive = true, .image_available = true};
-            fixture.port.fadeouts.emplace(fade.fadeout, fade);
-            fixture.module.bind_fadeout(1, fade, {.id = 87});
-            const auto view = fixture.module.dying_view_for(fadeout);
-            if (view && view->staged) {
-                CHECK(fixture.module.confirm_lifecycle_close_presented(
-                    view->handle, fadeout, view->staged->revision, fixture.port.now));
-            }
-            return handle;
-        };
+        const auto begin_close =
+            [&](LifecycleFixture &fixture, std::uint64_t fadeout, const Box &initial_bounds) {
+                fixture.policy.closing = true;
+                fixture.policy.close_available = true;
+                fixture.module.configure(fixture.policy);
+                fixture.window(1, 1, false);
+                fixture.module.close(1, fixture.port.now);
+                const auto handle = fixture.module.pending_for(1);
+                CHECK(handle);
+                fixture.log().initial_close = {.running = true, .bounds = initial_bounds};
+                FadeoutFacts fade{.now = fixture.port.now,
+                    .fadeout = fadeout,
+                    .monitor = 1,
+                    .workspace = 1,
+                    .native_box = {.x = 95, .y = 95, .w = 110, .h = 90},
+                    .image_size = {.x = 800, .y = 600},
+                    .scale = 1,
+                    .alpha = 1,
+                    .alive = true,
+                    .image_available = true};
+                fixture.port.fadeouts.emplace(fade.fadeout, fade);
+                fixture.module.bind_fadeout(1, fade, {.id = 87});
+                const auto view = fixture.module.dying_view_for(fadeout);
+                if (view && view->staged) {
+                    CHECK(fixture.module.confirm_lifecycle_close_presented(
+                        view->handle, fadeout, view->staged->revision, fixture.port.now));
+                }
+                return handle;
+            };
         {
             // After a presented commit, a subpixel strip and then a fully
             // empty near-outside pose are a disappearing close: advance must
@@ -1125,9 +1196,8 @@ namespace {
     }
 
     bool damaged(const LifecycleFixture &fixture, const Box &box) {
-        return std::ranges::any_of(fixture.port.damage_log, [&box](const Box &damage) {
-            return detail::same_box(damage, box);
-        });
+        return std::ranges::any_of(fixture.port.damage_log,
+            [&box](const Box &damage) { return detail::same_box(damage, box); });
     }
 
     Box predicted_capture(const Observation &observation, const Box &drive) {
@@ -1136,7 +1206,6 @@ namespace {
             .w = observation.capture.w + drive.w - observation.body.w,
             .h = observation.capture.h + drive.h - observation.body.h};
     }
-
 
     void opening_override_pins_settings_and_yields_to_native_movement() {
         Fixture f;
@@ -1163,7 +1232,8 @@ namespace {
         CHECK(f.module.draw(handle, {.canvas = &canvas, .image = &image, .real_pass = true}));
         CHECK(f.resources.get<Effect>().log.real_draws == 1);
         canvas.destination_live = false;
-        CHECK(f.module.draw(handle, {.canvas = &canvas, .image = &image, .real_pass = true, .monitor = 2}));
+        CHECK(f.module.draw(
+            handle, {.canvas = &canvas, .image = &image, .real_pass = true, .monitor = 2}));
         CHECK(f.resources.get<Effect>().log.real_draws == 1);
 
         // The host's own opening geometry is not a separate layout event.
@@ -1185,9 +1255,9 @@ namespace {
         CHECK(!f.module.active(handle));
         CHECK(f.handle().style == Style::KIND && f.log().opens == 0);
         CHECK(f.log().steps.size() == 1 && f.log().steps.back().motion &&
-            f.log().steps.back().motion->resized &&
-            f.log().steps.back().motion->from_body.w == PREVIOUS_WIDTH &&
-            f.log().steps.back().motion->body.w == PREVIOUS_WIDTH + 10);
+              f.log().steps.back().motion->resized &&
+              f.log().steps.back().motion->from_body.w == PREVIOUS_WIDTH &&
+              f.log().steps.back().motion->body.w == PREVIOUS_WIDTH + 10);
         CHECK(f.resources.get<Effect>().log.last_end == End::Interrupted);
         f.module.close(1, f.port.now);
         CHECK(f.module.pending_for(1) && f.module.pending_for(1)->style == Style::KIND);
@@ -1207,7 +1277,7 @@ namespace {
         f.frame(1);
         CHECK(!f.module.active(effect) && f.handle().style == Style::KIND);
         CHECK(f.log().steps.size() == 1 && f.log().steps.back().held &&
-            f.log().steps.back().motion && f.log().steps.back().motion->translated);
+              f.log().steps.back().motion && f.log().steps.back().motion->translated);
         window.held = false;
         f.frame(1);
         CHECK(f.resources.get<Effect>().log.opens == 1);
@@ -1354,7 +1424,8 @@ namespace {
         f.frame(1);
         const auto resize = f.handle();
         CHECK(resize.style == Effect::KIND && resize != move && !f.module.active(move));
-        CHECK(effect.motions_started.size() == 2 && effect.motions_started.back() == MotionKind::Resize);
+        CHECK(effect.motions_started.size() == 2 &&
+              effect.motions_started.back() == MotionKind::Resize);
         sample = effect.steps.back().motion_geometry;
         CHECK(sample && sample->active && sample->previous.w == 100 && sample->current.w == 106);
         CHECK(sample->previous.x == 130 && sample->current.x == 124);
@@ -1584,7 +1655,8 @@ namespace {
         CHECK(!f.module.draw(opened, {.canvas = &canvas, .image = &image, .real_pass = true}));
         CHECK(f.resources.get<Effect>().log.real_draws == 0);
         f.port.windows.at(2).no_screen_share = false;
-        f.port.windows.at(2).window = 3;  // reused identity must not expose the replacement's pixels
+        f.port.windows.at(2).window =
+            3;  // reused identity must not expose the replacement's pixels
         CHECK(!f.module.draw(opened, {.canvas = &canvas, .image = &image, .real_pass = true}));
         f.port.windows.at(2).window = 2;
         f.module.close(2, f.port.now);
@@ -3027,7 +3099,9 @@ namespace {
     void translated_source_and_retained_close_presentation_offsets() {
         Observation observation{.capture = {95, 95, 110, 90},
             .screen = {45, 34, 800, 600},
-            .workspace_offset = {10, 20}, .floating_offset = {-3, 4}, .scale = 1.25};
+            .workspace_offset = {10, 20},
+            .floating_offset = {-3, 4},
+            .scale = 1.25};
         const auto source = detail::source_device(observation);
         CHECK(source.x == 71.25 && source.y == 106.25);
         const auto place = detail::place(observation, {}, 0);
@@ -3054,16 +3128,17 @@ namespace {
         CHECK(fixture.port.find_visuals(HANDLE) == nullptr);
         CHECK(!fixture.port.suppressed.contains(810));
         CHECK(fixture.port.suppress_requests == 0);
-        CHECK(!fixture.module.suppresses(810)); // No owned entry or completion tombstone.
+        CHECK(!fixture.module.suppresses(810));  // No owned entry or completion tombstone.
         fixture.port.refuse_retention = false;
         fixture.module.bind_fadeout(1, FADE, {.id = 81});
-        CHECK(!fixture.module.dying_view_for(810)); // A late handoff cannot revive it.
+        CHECK(!fixture.module.dying_view_for(810));  // A late handoff cannot revive it.
         CHECK(!fixture.module.suppresses(810));
     }
 
     void public_only_close_leaves_restricted_fadeouts_native() {
         enum class Stop { PrivateAtClose, PrivateAtBind, PrivateImage, LockedAtBind };
-        for (const auto stop : {Stop::PrivateAtClose, Stop::PrivateAtBind, Stop::PrivateImage, Stop::LockedAtBind}) {
+        for (const auto stop :
+            {Stop::PrivateAtClose, Stop::PrivateAtBind, Stop::PrivateImage, Stop::LockedAtBind}) {
             Fixture f;
             f.policy.style = Other::KIND;
             f.module.configure(f.policy);
@@ -3120,12 +3195,16 @@ namespace {
             f.module.close(1, f.port.now);
             const auto HANDLE = f.module.pending_for(1);
             CHECK(HANDLE);
-            if (!HANDLE) { continue; }
+            if (!HANDLE) {
+                continue;
+            }
             const auto PENDING = f.module.pending_public_close(*HANDLE);
             CHECK(PENDING && PENDING->place.capture.x == 95 && PENDING->place.screen.x == 45 &&
-                PENDING->source_device.x == 71.25 && PENDING->source_device.y == 106.25 && PENDING->scale == 1.25);
+                  PENDING->source_device.x == 71.25 && PENDING->source_device.y == 106.25 &&
+                  PENDING->scale == 1.25);
             CHECK(log.close_initializations == 0);
-            f.frame(1, 0.32); // A pending snapshot can take longer than the style's stall threshold.
+            f.frame(
+                1, 0.32);  // A pending snapshot can take longer than the style's stall threshold.
             auto fade = f.fade(815);
             fade.scale = window.scale;
             f.port.fadeouts[815] = fade;
@@ -3133,21 +3212,30 @@ namespace {
             CHECK(f.module.suppresses(815));
             CHECK(!f.module.pending_public_close(*HANDLE));
             CHECK(log.close_initializations == 1);
-            CHECK(log.initial_close_step && log.initial_close_step->dying && log.initial_close_step->elapsed == 0 &&
-                !log.initial_close_step->stalled && log.initial_close_step->body.x == 100 &&
-                log.initial_close_step->capture.y == 95 && log.initial_close_step->screen.x == 38 &&
-                log.initial_close_step->screen.y == 10 && log.initial_close_step->screen.w == 800 &&
+            CHECK(
+                log.initial_close_step && log.initial_close_step->dying &&
+                log.initial_close_step->elapsed == 0 && !log.initial_close_step->stalled &&
+                log.initial_close_step->body.x == 100 && log.initial_close_step->capture.y == 95 &&
+                log.initial_close_step->screen.x == 38 && log.initial_close_step->screen.y == 10 &&
+                log.initial_close_step->screen.w == 800 &&
                 log.initial_close_step->presentation_offset.x == 7 &&
                 log.initial_close_step->presentation_offset.y == 24);
             const auto FIRST = f.module.dying_view_for(815);
             CHECK(FIRST && FIRST->public_close_only && FIRST->bounds_device.x == 73.75 &&
-                FIRST->bounds_device.y == 110 && FIRST->bounds_device.w == 25 && FIRST->bounds_device.h == 22.5);
+                  FIRST->bounds_device.y == 110 && FIRST->bounds_device.w == 25 &&
+                  FIRST->bounds_device.h == 22.5);
             FakeCanvas canvas;
             const FakeCanvas::Image IMAGE{.id = 15};
-            const Draw<FakeCanvas> DRAW{.canvas = &canvas, .image = &IMAGE, .source = {}, .output = {},
-                .canvas_box = {}, .image_origin = {}, .image_size = IMAGE.size, .real_pass = true};
+            const Draw<FakeCanvas> DRAW{.canvas = &canvas,
+                .image = &IMAGE,
+                .source = {},
+                .output = {},
+                .canvas_box = {},
+                .image_origin = {},
+                .image_size = IMAGE.size,
+                .real_pass = true};
             const auto STEP_COUNT = log.steps.size();
-            f.frame(1, 0.09); // Stock render.pre runs before the first physical composite.
+            f.frame(1, 0.09);  // Stock render.pre runs before the first physical composite.
             CHECK(log.steps.size() == STEP_COUNT);
             canvas.rendering_capture = true;
             CHECK(f.module.draw(*HANDLE, DRAW));
@@ -3175,8 +3263,8 @@ namespace {
             if (!log.steps.empty()) {
                 const auto &step = log.steps.back();
                 CHECK(step.dying && !step.stalled && std::abs(step.elapsed - 0.016) < 1e-8 &&
-                    step.screen.x == 38 && step.screen.y == 10 &&
-                    step.presentation_offset.x == 7 && step.presentation_offset.y == 24);
+                      step.screen.x == 38 && step.screen.y == 10 &&
+                      step.presentation_offset.x == 7 && step.presentation_offset.y == 24);
             }
         }
     }
@@ -3199,7 +3287,8 @@ namespace {
             CHECK(!f.module.active(HANDLE) && !f.module.dying_view_for(816));
             CHECK(f.port.find_visuals(HANDLE) == nullptr);
             CHECK(f.port.suppress_requests == (interrupted ? 0 : 1));
-            f.module.interrupt_public_close(HANDLE); // A stale pass must not clear a valid tombstone.
+            f.module.interrupt_public_close(
+                HANDLE);  // A stale pass must not clear a valid tombstone.
             f.module.bind_fadeout(1, FADE, {.id = 16});
             f.frame(1);
             CHECK(log.close_initializations == 1 && log.ends == 1);
@@ -3210,11 +3299,19 @@ namespace {
         }
     }
 
-
     void public_close_rejects_unproven_sources_before_initialization() {
-        enum class Source { BadPlacement, IncorrectWorkspace, RefusedRetention, ProducerMismatch, TooLate };
-        for (const auto source : {Source::BadPlacement, Source::IncorrectWorkspace, Source::RefusedRetention,
-                 Source::ProducerMismatch, Source::TooLate}) {
+        enum class Source {
+            BadPlacement,
+            IncorrectWorkspace,
+            RefusedRetention,
+            ProducerMismatch,
+            TooLate
+        };
+        for (const auto source : {Source::BadPlacement,
+                 Source::IncorrectWorkspace,
+                 Source::RefusedRetention,
+                 Source::ProducerMismatch,
+                 Source::TooLate}) {
             Fixture f;
             f.policy.style = Other::KIND;
             f.module.configure(f.policy);
@@ -3222,8 +3319,10 @@ namespace {
             f.window(1);
             f.frame(1);
             const auto HANDLE = f.handle();
-            if (source == Source::BadPlacement) { f.port.windows.at(1).workspace_offset.x = std::nan(""); }
-            f.module.interrupt_public_close(HANDLE); // A mapped generation isn't a close.
+            if (source == Source::BadPlacement) {
+                f.port.windows.at(1).workspace_offset.x = std::nan("");
+            }
+            f.module.interrupt_public_close(HANDLE);  // A mapped generation isn't a close.
             CHECK(f.module.active(HANDLE));
             f.module.close(1, f.port.now);
             auto stale = HANDLE;
@@ -3231,14 +3330,22 @@ namespace {
             CHECK(!f.module.pending_public_close(stale));
             f.module.interrupt_public_close(stale);
             CHECK(f.module.pending_public_close(HANDLE));
-            if (source == Source::ProducerMismatch) { f.module.interrupt_public_close(HANDLE); }
-            if (source == Source::TooLate) { f.port.advance(1.1); }
+            if (source == Source::ProducerMismatch) {
+                f.module.interrupt_public_close(HANDLE);
+            }
+            if (source == Source::TooLate) {
+                f.port.advance(1.1);
+            }
             auto fade = f.fade(817);
-            if (source == Source::IncorrectWorkspace) { fade.workspace_bound = true; fade.workspace = 2; }
+            if (source == Source::IncorrectWorkspace) {
+                fade.workspace_bound = true;
+                fade.workspace = 2;
+            }
             f.port.refuse_retention = source == Source::RefusedRetention;
             f.module.bind_fadeout(1, fade, {.id = 17});
             CHECK(log.close_initializations == 0 && log.last_end == End::Interrupted);
-            CHECK(!f.module.active(HANDLE) && !f.module.pending_for(1) && !f.module.dying_view_for(817));
+            CHECK(!f.module.active(HANDLE) && !f.module.pending_for(1) &&
+                  !f.module.dying_view_for(817));
             CHECK(f.port.find_visuals(HANDLE) == nullptr);
             CHECK(f.port.suppress_requests == 0 && !f.module.suppresses(817));
             f.port.refuse_retention = false;
@@ -3260,7 +3367,8 @@ namespace {
 
     void public_close_interrupts_only_on_physical_draw_failure_or_revocation() {
         enum class Failure { Draw, Lock, Private, MissingOwner };
-        for (const auto failure : {Failure::Draw, Failure::Lock, Failure::Private, Failure::MissingOwner}) {
+        for (const auto failure :
+            {Failure::Draw, Failure::Lock, Failure::Private, Failure::MissingOwner}) {
             Fixture f;
             f.policy.style = Other::KIND;
             f.module.configure(f.policy);
@@ -3273,24 +3381,38 @@ namespace {
             CHECK(f.module.suppresses(818));
             FakeCanvas canvas;
             const FakeCanvas::Image IMAGE{.id = 18};
-            const Draw<FakeCanvas> DRAW{.canvas = &canvas, .image = &IMAGE, .source = {}, .output = {},
-                .canvas_box = {}, .image_origin = {}, .image_size = IMAGE.size, .real_pass = true};
+            const Draw<FakeCanvas> DRAW{.canvas = &canvas,
+                .image = &IMAGE,
+                .source = {},
+                .output = {},
+                .canvas_box = {},
+                .image_origin = {},
+                .image_size = IMAGE.size,
+                .real_pass = true};
             if (failure == Failure::Draw) {
                 log.draw_succeeds = false;
                 canvas.rendering_capture = true;
-                CHECK(!f.module.draw(HANDLE, DRAW)); // Capture can use PassKind::Live, but cannot cancel.
+                CHECK(!f.module.draw(
+                    HANDLE, DRAW));  // Capture can use PassKind::Live, but cannot cancel.
                 CHECK(f.module.suppresses(818));
                 canvas.rendering_capture = false;
             } else {
                 log.during_draw = [&] {
-                    if (failure == Failure::Lock) { f.port.unlocked = false; }
-                    if (failure == Failure::Private) { f.port.fadeouts.at(818).no_screen_share = true; }
+                    if (failure == Failure::Lock) {
+                        f.port.unlocked = false;
+                    }
+                    if (failure == Failure::Private) {
+                        f.port.fadeouts.at(818).no_screen_share = true;
+                    }
                 };
             }
             f.port.scheduled.clear();
             f.port.damage_log.clear();
-            if (failure == Failure::MissingOwner) { f.module.interrupt_public_close(HANDLE); }
-            else { CHECK(!f.module.draw(HANDLE, DRAW)); }
+            if (failure == Failure::MissingOwner) {
+                f.module.interrupt_public_close(HANDLE);
+            } else {
+                CHECK(!f.module.draw(HANDLE, DRAW));
+            }
             CHECK(log.last_end == End::Interrupted && log.ends == 1);
             CHECK(!f.module.active(HANDLE) && !f.module.dying_view_for(818));
             CHECK(!f.module.suppresses(818) && !f.port.suppressed.contains(818));
@@ -3306,8 +3428,11 @@ namespace {
     void public_close_uses_latest_physical_mapped_outcome() {
         enum class Last { Bypass, FailedMaterial, ReplayAndPopup, Native, ModelNativeOnly };
         for (const auto receipt : {Publication::Partial, Publication::Blank}) {
-            for (const auto last : {Last::Bypass, Last::FailedMaterial, Last::ReplayAndPopup,
-                     Last::Native, Last::ModelNativeOnly}) {
+            for (const auto last : {Last::Bypass,
+                     Last::FailedMaterial,
+                     Last::ReplayAndPopup,
+                     Last::Native,
+                     Last::ModelNativeOnly}) {
                 Fixture f;
                 f.policy.style = Other::KIND;
                 f.module.configure(f.policy);
@@ -3319,33 +3444,51 @@ namespace {
                 const auto HANDLE = f.handle();
                 FakeCanvas canvas;
                 const FakeCanvas::Image IMAGE{.id = 19};
-                Draw<FakeCanvas> draw{.canvas = &canvas, .image = &IMAGE, .source = {}, .output = {},
-                    .canvas_box = {}, .image_origin = {}, .image_size = IMAGE.size, .real_pass = true, .monitor = 1};
+                Draw<FakeCanvas> draw{.canvas = &canvas,
+                    .image = &IMAGE,
+                    .source = {},
+                    .output = {},
+                    .canvas_box = {},
+                    .image_origin = {},
+                    .image_size = IMAGE.size,
+                    .real_pass = true,
+                    .monitor = 1};
                 f.module.before_window(1, canvas, 1, 30);
                 CHECK(f.module.draw(HANDLE, draw));
-                f.module.before_window(1, canvas, 1, 30); // Same-frame duplicate popup notification.
-                f.module.before_window(1, canvas, 2, 31); // Secondary monitor.
+                f.module.before_window(
+                    1, canvas, 1, 30);  // Same-frame duplicate popup notification.
+                f.module.before_window(1, canvas, 2, 31);  // Secondary monitor.
                 canvas.rendering_snapshot = true;
                 f.module.before_window(1, canvas, 1, 32);
                 canvas.rendering_snapshot = false;
                 canvas.destination_live = true;
                 f.module.before_window(1, canvas, 1, 33);
                 log.draw_succeeds = false;
-                CHECK(!f.module.draw(HANDLE, draw)); // A failed destination capture cannot clear it.
+                CHECK(
+                    !f.module.draw(HANDLE, draw));  // A failed destination capture cannot clear it.
                 canvas.destination_live = false;
                 draw.monitor = 2;
-                CHECK(!f.module.draw(HANDLE, draw)); // Nor can a failed neighboring-output submission.
+                CHECK(!f.module.draw(
+                    HANDLE, draw));  // Nor can a failed neighboring-output submission.
                 draw.monitor = 1;
-                if (last == Last::Bypass) { f.module.before_window(1, canvas, 1, 34); }
-                if (last == Last::FailedMaterial) { CHECK(!f.module.draw(HANDLE, draw)); }
+                if (last == Last::Bypass) {
+                    f.module.before_window(1, canvas, 1, 34);
+                }
+                if (last == Last::FailedMaterial) {
+                    CHECK(!f.module.draw(HANDLE, draw));
+                }
                 if (last == Last::Native || last == Last::ModelNativeOnly) {
                     log.native_presentation = true;
                     f.frame(1);
-                    if (last == Last::Native) { f.module.before_window(1, canvas, 1, 34); }
+                    if (last == Last::Native) {
+                        f.module.before_window(1, canvas, 1, 34);
+                    }
                 }
                 f.module.close(1, f.port.now);
                 const bool UNKNOWN = last == Last::Bypass || last == Last::FailedMaterial;
-                const auto EXPECTED = UNKNOWN ? Publication::Unknown : last == Last::Native ? Publication::Native : receipt;
+                const auto EXPECTED = UNKNOWN                ? Publication::Unknown
+                                      : last == Last::Native ? Publication::Native
+                                                             : receipt;
                 CHECK(log.closed_publication == EXPECTED);
                 CHECK(f.module.pending_for(1).has_value() == !UNKNOWN);
                 if (UNKNOWN) {
@@ -3368,15 +3511,17 @@ namespace {
         window.scale = 1.25;
         f.frame(1);
         const auto HANDLE = f.handle();
-        log.reject_crop = CropProof{.crop = {10, 0, 80, 68}, .source = {-12.5, 25, 137.5, 112.5}, .scale = 1.25};
+        log.reject_crop =
+            CropProof{.crop = {10, 0, 80, 68}, .source = {-12.5, 25, 137.5, 112.5}, .scale = 1.25};
         f.module.close(1, f.port.now);
         auto fade = f.fade(820);
         fade.scale = 1.25;
         fade.image_size = {100, 110};
-        f.port.fail_bind = true; // Reaching the retain call would throw.
+        f.port.fail_bind = true;  // Reaching the retain call would throw.
         f.module.bind_fadeout(1, fade, {.id = 20});
         CHECK(log.close_initializations == 0 && log.last_end == End::Interrupted);
-        CHECK(!f.module.active(HANDLE) && !f.module.suppresses(820) && f.port.suppress_requests == 0);
+        CHECK(
+            !f.module.active(HANDLE) && !f.module.suppresses(820) && f.port.suppress_requests == 0);
     }
 
     void public_close_hold_releases_without_a_physical_composite() {
@@ -3391,9 +3536,13 @@ namespace {
             f.module.close(1, f.port.now);
             f.module.bind_fadeout(1, f.fade(821), {.id = 21});
             CHECK(f.module.suppresses(821));
-            if (no_layer) { f.module.confirm_public_close_presented(HANDLE, f.port.now, false); }
-            else { f.frame(1, STALL_WINDOW_SECONDS + 0.01); }
-            CHECK(log.last_end == End::Interrupted && !f.module.active(HANDLE) && !f.module.suppresses(821));
+            if (no_layer) {
+                f.module.confirm_public_close_presented(HANDLE, f.port.now, false);
+            } else {
+                f.frame(1, STALL_WINDOW_SECONDS + 0.01);
+            }
+            CHECK(log.last_end == End::Interrupted && !f.module.active(HANDLE) &&
+                  !f.module.suppresses(821));
             f.module.confirm_public_close_presented(HANDLE, f.port.now, true);
             CHECK(!f.module.active(HANDLE) && !f.module.suppresses(821));
         }
@@ -3402,13 +3551,16 @@ namespace {
     void retained_close_privacy_is_monotonic() {
         enum class PrivateSource { BindObservation, Fadeout, LaterRefresh };
         for (const auto MODE : {CloseStart::Owned, CloseStart::Native}) {
-            for (const auto source : {PrivateSource::BindObservation, PrivateSource::Fadeout, PrivateSource::LaterRefresh}) {
+            for (const auto source : {PrivateSource::BindObservation,
+                     PrivateSource::Fadeout,
+                     PrivateSource::LaterRefresh}) {
                 Fixture fixture;
                 fixture.log().close_result = MODE;
-                fixture.window(1); // Public at the close event.
+                fixture.window(1);  // Public at the close event.
                 fixture.frame(1);
                 fixture.module.close(1, fixture.port.now);
-                fixture.port.windows.at(1).no_screen_share = source == PrivateSource::BindObservation;
+                fixture.port.windows.at(1).no_screen_share =
+                    source == PrivateSource::BindObservation;
                 fixture.fade(811);
                 auto &facts = fixture.port.fadeouts.at(811);
                 facts.no_screen_share = source == PrivateSource::Fadeout;
@@ -3445,29 +3597,47 @@ namespace {
         fixture.module.close(1, fixture.port.now);
         fixture.module.bind_fadeout(1, fixture.fade(812), {.id = 81});
         fixture.frame(1);
-        fixture.fade(813); // Native sibling has no retained association.
+        fixture.fade(813);  // Native sibling has no retained association.
 
-        struct Item { std::uint64_t id; std::optional<Handle> handle; };
+        struct Item {
+            std::uint64_t id;
+            std::optional<Handle> handle;
+        };
         std::vector<Item> queue;
         const auto valid = [&](const Item &item, std::uint64_t current_id) {
-            return close_association_valid(fixture.module, fixture.port, item.handle, item.id, current_id,
-                fixture.port.fadeouts.contains(current_id), [](const DyingView &view) { return !view.no_screen_share; });
+            return close_association_valid(fixture.module,
+                fixture.port,
+                item.handle,
+                item.id,
+                current_id,
+                fixture.port.fadeouts.contains(current_id),
+                [](const DyingView &view) { return !view.no_screen_share; });
         };
         auto stale = HANDLE;
         ++stale.generation;
         CHECK(!valid({812, HANDLE}, 813));
         CHECK(!valid({812, stale}, 812));
         for (const Item &item : {Item{812, HANDLE}, Item{813, std::nullopt}}) {
-            CHECK(submit_close([&] { return valid(item, item.id); }, [&] { return &item; }, [] {},
+            CHECK(submit_close([&] { return valid(item, item.id); },
+                [&] { return &item; },
+                [] {},
                 [&](const Item *submitted) { queue.push_back(*submitted); }));
         }
         CHECK(queue.size() == 2);
-        if (queue.size() != 2) { return; }
+        if (queue.size() != 2) {
+            return;
+        }
         const auto retained_valid = [&] { return valid(queue.front(), 812); };
         FakeCanvas canvas;
         const FakeCanvas::Image IMAGE{.id = 81};
-        const Draw<FakeCanvas> DRAW{.canvas = &canvas, .image = &IMAGE, .source = {}, .output = {},
-            .canvas_box = {}, .image_origin = {}, .image_size = IMAGE.size, .real_pass = true};
+        const Draw<FakeCanvas> DRAW{.canvas = &canvas,
+            .image = &IMAGE,
+            .source = {},
+            .output = {},
+            .canvas_box = {},
+            .image_origin = {},
+            .image_size = IMAGE.size,
+            .real_pass = true};
         const auto replay = [&] {
             with_guarded_display(retained_valid, [&](const auto &guard_display) {
                 if (fixture.module.draw(HANDLE, DRAW)) {
@@ -3476,11 +3646,11 @@ namespace {
             });
         };
         fixture.log().during_draw = [&] { fixture.port.unlocked = false; };
-        replay(); // Lock inside the style callback, before its layer can be composited.
+        replay();  // Lock inside the style callback, before its layer can be composited.
         CHECK(canvas.draws.size() == 1 && canvas.composites.empty());
-        replay(); // Already locked on entry: no style call either.
+        replay();  // Already locked on entry: no style call either.
         CHECK(canvas.draws.size() == 1 && canvas.composites.empty());
-        CHECK(valid(queue.back(), 813)); // Unassociated native sibling remains eligible.
+        CHECK(valid(queue.back(), 813));  // Unassociated native sibling remains eligible.
         fixture.log().during_draw = {};
         fixture.port.unlocked = true;
         replay();
@@ -4003,7 +4173,7 @@ namespace {
             canvas.workspace_source = !destination;
             canvas.destination_live = destination;
             canvas.pass_kind = destination ? PassKind::Live : PassKind::WorkspaceSource;
-            CHECK(!fixture.module.draw(HANDLE, DRAW)); // Default suppresses both endpoint passes.
+            CHECK(!fixture.module.draw(HANDLE, DRAW));  // Default suppresses both endpoint passes.
             fixture.log().events.clear();
             fixture.port.backdrop_captures.clear();
             fixture.port.queued_tails.clear();
@@ -4026,7 +4196,7 @@ namespace {
         }
         canvas.destination_live = false;
         canvas.workspace_source = false;
-        canvas.pass_kind = PassKind::WorkspaceSource; // Isolated inventory preview, not a turn.
+        canvas.pass_kind = PassKind::WorkspaceSource;  // Isolated inventory preview, not a turn.
         CHECK(fixture.module.draw(HANDLE, DRAW));
         canvas.pass_kind = PassKind::Live;
         CHECK(fixture.module.draw(HANDLE, DRAW));
@@ -4040,13 +4210,19 @@ namespace {
         CHECK(CLOSE && fixture.module.suppresses(704));
         if (CLOSE) {
             const std::optional<Handle> CLOSE_HANDLE = CLOSE->handle;
-            CHECK(workspace_native_fallback_valid(fixture.module, CLOSE_HANDLE, 704, 704, true, false));
-            CHECK(!workspace_native_fallback_valid(fixture.module, CLOSE_HANDLE, 704, 705, true, false));
-            CHECK(!workspace_native_fallback_valid(fixture.module, CLOSE_HANDLE, 704, 704, false, false));
-            CHECK(!workspace_native_fallback_valid(fixture.module, CLOSE_HANDLE, 704, 704, true, true));
+            CHECK(workspace_native_fallback_valid(
+                fixture.module, CLOSE_HANDLE, 704, 704, true, false));
+            CHECK(!workspace_native_fallback_valid(
+                fixture.module, CLOSE_HANDLE, 704, 705, true, false));
+            CHECK(!workspace_native_fallback_valid(
+                fixture.module, CLOSE_HANDLE, 704, 704, false, false));
+            CHECK(!workspace_native_fallback_valid(
+                fixture.module, CLOSE_HANDLE, 704, 704, true, true));
             const std::optional<Handle> NO_HANDLE;
-            CHECK(workspace_native_fallback_valid(fixture.module, NO_HANDLE, 704, 704, true, false));
-            CHECK(!workspace_native_fallback_valid(fixture.module, NO_HANDLE, 705, 705, true, false));
+            CHECK(
+                workspace_native_fallback_valid(fixture.module, NO_HANDLE, 704, 704, true, false));
+            CHECK(
+                !workspace_native_fallback_valid(fixture.module, NO_HANDLE, 705, 705, true, false));
             canvas.workspace_source = true;
             canvas.pass_kind = PassKind::WorkspaceSource;
             CHECK(!fixture.module.draw(CLOSE->handle, DRAW));
@@ -4280,7 +4456,8 @@ namespace {
         window.goal_body.w += 5;
         fixture.frame();
         CHECK(fixture.handle() == owner && fixture.module.active(owner));
-        CHECK(fixture.probe().observed.back().motion && fixture.probe().observed.back().motion->resized);
+        CHECK(fixture.probe().observed.back().motion &&
+              fixture.probe().observed.back().motion->resized);
         CHECK(fixture.probe().observed.back().motion_geometry->active);
 
         window.body.x -= 3;
@@ -4291,8 +4468,9 @@ namespace {
         window.goal_body.w += 3;
         fixture.frame();
         CHECK(fixture.handle() == owner);
-        CHECK(fixture.probe().observed.back().motion && fixture.probe().observed.back().motion->translated &&
-            fixture.probe().observed.back().motion->resized);
+        CHECK(fixture.probe().observed.back().motion &&
+              fixture.probe().observed.back().motion->translated &&
+              fixture.probe().observed.back().motion->resized);
         CHECK(fixture.probe().observed.back().motion_geometry->active);
 
         window.resize_held = false;
@@ -4351,14 +4529,16 @@ namespace {
         window.capture.x += 8;
         fixture.frame();
         CHECK(fixture.handle() == owner && fixture.module.active(owner));
-        CHECK(fixture.probe().observed.back().motion && fixture.probe().observed.back().motion->translated);
+        CHECK(fixture.probe().observed.back().motion &&
+              fixture.probe().observed.back().motion->translated);
         window.held = false;
         window.resize_held = true;
         window.body.w += 5;
         window.capture.w += 5;
         fixture.frame();
         CHECK(fixture.handle() == owner);
-        CHECK(fixture.probe().observed.back().motion && fixture.probe().observed.back().motion->resized);
+        CHECK(fixture.probe().observed.back().motion &&
+              fixture.probe().observed.back().motion->resized);
         CHECK(fixture.probe().motions_started.empty());
         fixture.module.close(1, fixture.port.now);
         CHECK(fixture.resources.get<LifecycleStyle>().log.close_seed != 0);
@@ -4386,8 +4566,8 @@ namespace {
         fixture.frame();
         CHECK(fixture.module.active(handle));
         const auto &raw = fixture.probe().observed.back().motion;
-        CHECK(raw && raw->translated &&
-            detail::same_box(raw->from_body, raw_from) && detail::same_box(raw->body, raw_to));
+        CHECK(raw && raw->translated && detail::same_box(raw->from_body, raw_from) &&
+              detail::same_box(raw->body, raw_to));
         CHECK(detail::same_box(window.body, Box{.x = 100, .y = 100, .w = 100, .h = 80}));
 
         fixture.probe().release_body = false;
@@ -4467,7 +4647,8 @@ namespace {
         CHECK(fixture.probe().starts == 1);
         CHECK(fixture.port.transformers.empty());
         CHECK(!fixture.port.scheduled.empty());
-        CHECK(std::ranges::find(fixture.port.scheduled, MonitorId{1}) != fixture.port.scheduled.end());
+        CHECK(std::ranges::find(fixture.port.scheduled, MonitorId{1}) !=
+              fixture.port.scheduled.end());
         CHECK(fixture.probe().projected.empty());
         CHECK(fixture.probe().authorizations == 0);
         CHECK((fixture.port.ordered_events == std::vector<int>{1}));
@@ -4495,12 +4676,13 @@ namespace {
         FakeCanvas::Image image{.id = 76};
         const auto handle = fixture.handle();
         const auto source = detail::source_device(fixture.port.windows.at(1));
-        CHECK(fixture.module.draw(handle, {.canvas = &canvas,
-            .image = &image,
-            .source = source,
-            .real_pass = true,
-            .monitor = 1,
-            .window = 1}));
+        CHECK(fixture.module.draw(handle,
+            {.canvas = &canvas,
+                .image = &image,
+                .source = source,
+                .real_pass = true,
+                .monitor = 1,
+                .window = 1}));
         CHECK(fixture.probe().draws.size() == 1);
         CHECK(fixture.probe().authorizations == 1);
         CHECK(fixture.probe().projected.size() == projected_before + 1);
@@ -4736,12 +4918,13 @@ namespace {
         FakeCanvas canvas;
         FakeCanvas::Image image{.id = 75};
         const auto source = detail::source_device(fixture.port.windows.at(1));
-        CHECK(fixture.module.draw(handle, {.canvas = &canvas,
-            .image = &image,
-            .source = source,
-            .real_pass = false,
-            .monitor = 1,
-            .window = 1}));
+        CHECK(fixture.module.draw(handle,
+            {.canvas = &canvas,
+                .image = &image,
+                .source = source,
+                .real_pass = false,
+                .monitor = 1,
+                .window = 1}));
         CHECK(fixture.port.alpha_settled == std::vector<WindowId>{1});
     }
 
@@ -4817,10 +5000,8 @@ namespace {
         CHECK(fixture.module.active(handle));
 
         const auto &before = fixture.port.windows.at(1);
-        const Box prior_effect{.x = before.capture.x + 10,
-            .y = before.capture.y + 12,
-            .w = 40,
-            .h = 30};
+        const Box prior_effect{
+            .x = before.capture.x + 10, .y = before.capture.y + 12, .w = 40, .h = 30};
         const Box attempted_drive{.x = 190, .y = 150, .w = 130, .h = 100};
         const auto attempted = predicted_capture(before, attempted_drive);
         const auto warps_before = fixture.port.warped_bodies.size();
@@ -4841,7 +5022,8 @@ namespace {
 
         FakeCanvas canvas;
         FakeCanvas::Image image{.id = 71};
-        CHECK(!fixture.module.draw(handle, {.canvas = &canvas, .image = &image, .real_pass = true}));
+        CHECK(
+            !fixture.module.draw(handle, {.canvas = &canvas, .image = &image, .real_pass = true}));
         CHECK(canvas.draws.empty());
         const auto observations_after_failure = fixture.probe().observed.size();
         fixture.frame();
@@ -4859,10 +5041,8 @@ namespace {
         CHECK(fixture.module.active(handle));
 
         const auto &before = fixture.port.windows.at(1);
-        const Box prior_effect{.x = before.capture.x + 10,
-            .y = before.capture.y + 12,
-            .w = 40,
-            .h = 30};
+        const Box prior_effect{
+            .x = before.capture.x + 10, .y = before.capture.y + 12, .w = 40, .h = 30};
         const Box attempted_drive{.x = 190, .y = 150, .w = 130, .h = 100};
         const auto attempted = predicted_capture(before, attempted_drive);
         const auto warps_before = fixture.port.warped_bodies.size();
@@ -4887,7 +5067,8 @@ namespace {
 
         FakeCanvas canvas;
         FakeCanvas::Image image{.id = 72};
-        CHECK(!fixture.module.draw(handle, {.canvas = &canvas, .image = &image, .real_pass = true}));
+        CHECK(
+            !fixture.module.draw(handle, {.canvas = &canvas, .image = &image, .real_pass = true}));
         CHECK(canvas.draws.empty());
         const auto observations_after_failure = fixture.probe().observed.size();
         fixture.frame();
@@ -4915,10 +5096,10 @@ namespace {
         CHECK(fixture.probe().observed.back().elapsed > 0.04);
         CHECK(fixture.probe().projected.size() == projects_before);
         CHECK(fixture.port.warped_bodies.size() == warps_before + 1);
-        CHECK(detail::same_box(fixture.port.warped_bodies.back(),
-            Box{.x = 100, .y = 100, .w = 100, .h = 80}));
-        CHECK(detail::same_box(fixture.port.windows.at(1).body,
-            Box{.x = 100, .y = 100, .w = 100, .h = 80}));
+        CHECK(detail::same_box(
+            fixture.port.warped_bodies.back(), Box{.x = 100, .y = 100, .w = 100, .h = 80}));
+        CHECK(detail::same_box(
+            fixture.port.windows.at(1).body, Box{.x = 100, .y = 100, .w = 100, .h = 80}));
 
         fixture.port.workspace_switches.erase(1);
         fixture.frame(1, 0.05);
@@ -4957,8 +5138,8 @@ namespace {
             fixture.port.windows.at(1).scale = 1.5;
             fixture.frame();
             CHECK(!fixture.module.active(handle));
-            CHECK(detail::same_box(fixture.port.windows.at(1).body,
-                Box{.x = 100, .y = 100, .w = 100, .h = 80}));
+            CHECK(detail::same_box(
+                fixture.port.windows.at(1).body, Box{.x = 100, .y = 100, .w = 100, .h = 80}));
             CHECK(fixture.probe().observed.size() == observations_before_scale_change);
         }
         {
@@ -4976,14 +5157,10 @@ namespace {
             fixture.module.fail_mapped_lifecycle(handle, 2);
             CHECK(fixture.module.active(handle));
             CHECK(fixture.port.scheduled.empty());
-            CHECK(fixture.module.draw(handle, {.canvas = &canvas,
-                .image = &image,
-                .real_pass = false,
-                .monitor = 1}));
-            CHECK(fixture.module.draw(handle, {.canvas = &canvas,
-                .image = &image,
-                .real_pass = true,
-                .monitor = 2}));
+            CHECK(fixture.module.draw(
+                handle, {.canvas = &canvas, .image = &image, .real_pass = false, .monitor = 1}));
+            CHECK(fixture.module.draw(
+                handle, {.canvas = &canvas, .image = &image, .real_pass = true, .monitor = 2}));
             CHECK(fixture.module.active(handle));
 
             const auto observations_before_owner_tick = fixture.probe().observed.size();
@@ -4996,10 +5173,8 @@ namespace {
             CHECK(fixture.module.active(handle));
             CHECK(std::ranges::find(fixture.port.scheduled, 1) != fixture.port.scheduled.end());
             const auto draws_before_failed_owner = canvas.draws.size();
-            CHECK(!fixture.module.draw(handle, {.canvas = &canvas,
-                .image = &image,
-                .real_pass = true,
-                .monitor = 1}));
+            CHECK(!fixture.module.draw(
+                handle, {.canvas = &canvas, .image = &image, .real_pass = true, .monitor = 1}));
             CHECK(canvas.draws.size() == draws_before_failed_owner);
 
             const auto observations_before_retire = fixture.probe().observed.size();
@@ -5007,7 +5182,6 @@ namespace {
             CHECK(!fixture.module.active(handle));
             CHECK(detail::same_box(fixture.port.windows.at(1).body, goal));
             CHECK(fixture.probe().observed.size() == observations_before_retire);
-
         }
     }
 
@@ -5023,11 +5197,8 @@ namespace {
 
         FakeCanvas canvas;
         FakeCanvas::Image image{.id = 74};
-        Draw<FakeCanvas> owner{.canvas = &canvas,
-            .image = &image,
-            .source = source,
-            .real_pass = true,
-            .monitor = 1};
+        Draw<FakeCanvas> owner{
+            .canvas = &canvas, .image = &image, .source = source, .real_pass = true, .monitor = 1};
         CHECK(fixture.module.draw(handle, owner));
         CHECK(fixture.probe().draws.size() == 1);
         if (!fixture.probe().draws.empty()) {
@@ -5056,8 +5227,11 @@ namespace {
     }
     void mapped_lifecycle_accepts_pass_bound_source_before_shadow_reposition() {
         enum class Change { Shadow, NoReceipt, WrongReceipt, Body, Protection };
-        for (const auto change : {Change::Shadow, Change::NoReceipt, Change::WrongReceipt,
-                 Change::Body, Change::Protection}) {
+        for (const auto change : {Change::Shadow,
+                 Change::NoReceipt,
+                 Change::WrongReceipt,
+                 Change::Body,
+                 Change::Protection}) {
             LifecycleFixture fixture;
             auto &monitor = fixture.port.monitors.at(1);
             monitor.screen = monitor.work_area = {0, 0, 1464, 855};
@@ -5074,8 +5248,11 @@ namespace {
             if (change == Change::Protection) current.no_screen_share = true;
             FakeCanvas canvas;
             FakeCanvas::Image image{.id = 75};
-            Draw<FakeCanvas> owner{.canvas = &canvas, .image = &image,
-                .source = {248, 168, 704, 434}, .real_pass = true, .monitor = 1,
+            Draw<FakeCanvas> owner{.canvas = &canvas,
+                .image = &image,
+                .source = {248, 168, 704, 434},
+                .real_pass = true,
+                .monitor = 1,
                 .queued_source = change == Change::NoReceipt ? nullptr : &queued};
             CHECK(fixture.module.draw(handle, owner) == (change == Change::Shadow));
             if (change == Change::Shadow) {
@@ -5087,10 +5264,28 @@ namespace {
         }
     }
     void mapped_capture_requires_admitted_actual_source_without_revoking_owner() {
-        enum class Change { None, Source, Body, Workspace, Protection, Scale, Transform, Output, Desktop, DuringDraw };
+        enum class Change {
+            None,
+            Source,
+            Body,
+            Workspace,
+            Protection,
+            Scale,
+            Transform,
+            Output,
+            Desktop,
+            DuringDraw
+        };
         for (const bool pending : {false, true}) {
-            for (const auto change : {Change::None, Change::Source, Change::Body, Change::Workspace,
-                     Change::Protection, Change::Scale, Change::Transform, Change::Output, Change::Desktop,
+            for (const auto change : {Change::None,
+                     Change::Source,
+                     Change::Body,
+                     Change::Workspace,
+                     Change::Protection,
+                     Change::Scale,
+                     Change::Transform,
+                     Change::Output,
+                     Change::Desktop,
                      Change::DuringDraw}) {
                 LifecycleFixture fixture;
                 fixture.policy.close_available = true;
@@ -5108,19 +5303,39 @@ namespace {
                 FakeCanvas canvas;
                 canvas.pass_kind = PassKind::WorkspaceSource;
                 FakeCanvas::Image image{.id = 76};
-                Draw<FakeCanvas> capture{.canvas = &canvas, .image = &image,
-                    .source = detail::source_device(original), .real_pass = true, .monitor = 1,
+                Draw<FakeCanvas> capture{.canvas = &canvas,
+                    .image = &image,
+                    .source = detail::source_device(original),
+                    .real_pass = true,
+                    .monitor = 1,
                     .queued_source = &untrusted_queued};
                 switch (change) {
-                    case Change::None: break;
-                    case Change::Source: capture.source.x += 1; break;
-                    case Change::Body: actual.body.x += 1; break;
-                    case Change::Workspace: actual.workspace += 1; break;
-                    case Change::Protection: actual.no_screen_share = true; break;
-                    case Change::Scale: capture.scale = 2; break;
-                    case Change::Transform: capture.output_transform = 1; break;
-                    case Change::Output: fixture.port.monitors.at(1).screen.w -= 1; break;
-                    case Change::Desktop: capture.includes_desktop_pixels = true; break;
+                    case Change::None:
+                        break;
+                    case Change::Source:
+                        capture.source.x += 1;
+                        break;
+                    case Change::Body:
+                        actual.body.x += 1;
+                        break;
+                    case Change::Workspace:
+                        actual.workspace += 1;
+                        break;
+                    case Change::Protection:
+                        actual.no_screen_share = true;
+                        break;
+                    case Change::Scale:
+                        capture.scale = 2;
+                        break;
+                    case Change::Transform:
+                        capture.output_transform = 1;
+                        break;
+                    case Change::Output:
+                        fixture.port.monitors.at(1).screen.w -= 1;
+                        break;
+                    case Change::Desktop:
+                        capture.includes_desktop_pixels = true;
+                        break;
                     case Change::DuringDraw:
                         fixture.log().during_draw = [&] { actual.no_screen_share = true; };
                         break;
@@ -5129,7 +5344,7 @@ namespace {
                 CHECK(accepted == (change == Change::None));
                 CHECK(fixture.module.active(handle));
                 CHECK(fixture.probe().captured_observation.has_value() ==
-                    (change == Change::None || change == Change::DuringDraw));
+                      (change == Change::None || change == Change::DuringDraw));
                 if (fixture.probe().captured_observation) {
                     const auto &received = *fixture.probe().captured_observation;
                     CHECK(detail::same_observation(received, original));
@@ -5140,8 +5355,11 @@ namespace {
                 fixture.log().during_draw = {};
                 fixture.port.monitors.at(1).screen = original.screen;
                 canvas.pass_kind = PassKind::Live;
-                Draw<FakeCanvas> owner{.canvas = &canvas, .image = &image,
-                    .source = detail::source_device(original), .real_pass = true, .monitor = 1};
+                Draw<FakeCanvas> owner{.canvas = &canvas,
+                    .image = &image,
+                    .source = detail::source_device(original),
+                    .real_pass = true,
+                    .monitor = 1};
                 CHECK(fixture.module.draw(handle, owner));
                 CHECK(fixture.module.active(handle));
             }
@@ -5209,8 +5427,10 @@ namespace {
                 const auto original = fixture.handle();
                 fixture.probe().drive_body = Box{.x = 120, .y = 100, .w = 100, .h = 80};
                 fixture.frame();
-                if (project_failure) fixture.probe().fail_project = true;
-                else fixture.port.windows.at(1).no_screen_share = true;
+                if (project_failure)
+                    fixture.probe().fail_project = true;
+                else
+                    fixture.port.windows.at(1).no_screen_share = true;
                 bool armed = false, called = false;
                 fixture.port.during_detach = [&](WindowId id) {
                     if (id == 1) armed = true;
@@ -5222,7 +5442,8 @@ namespace {
                         fixture.module.unmap(1);
                         fixture.module.track(1);
                     } else {
-                        for (WindowId other = 2; other != 40; ++other) fixture.window(other, 1, false);
+                        for (WindowId other = 2; other != 40; ++other)
+                            fixture.window(other, 1, false);
                     }
                 };
                 fixture.frame();
@@ -5297,7 +5518,6 @@ namespace {
             CHECK(!fixture.policy.closing);
             fixture.module.configure(fixture.policy);
             CHECK(fixture.module.pending_for(1) == handle);
-
 
             FadeoutFacts fade{.now = fixture.port.now,
                 .fadeout = 87,
@@ -5378,9 +5598,9 @@ namespace {
                 .alive = true,
                 .image_available = true};
             if (trial != 0) {
-                fade.snapshot_paint = CloseSnapshotPaint{
-                    .source_device = {.x = 95, .y = 95, .w = 110, .h = 90},
-                    .bounds_device = trial == 2 ? Box{94, 95, 111, 90} : Box{95, 95, 110, 90}};
+                fade.snapshot_paint =
+                    CloseSnapshotPaint{.source_device = {.x = 95, .y = 95, .w = 110, .h = 90},
+                        .bounds_device = trial == 2 ? Box{94, 95, 111, 90} : Box{95, 95, 110, 90}};
             }
             if (trial == 3) fade.no_screen_share = true;
             fixture.port.fadeouts.emplace(fade.fadeout, fade);
@@ -5408,9 +5628,16 @@ namespace {
             const auto handle = fixture.module.pending_for(1);
             CHECK(handle);
             if (!handle) continue;
-            FadeoutFacts fade{.now = fixture.port.now, .fadeout = 88, .monitor = 1, .workspace = 1,
-                .native_box = {132, 143, 110, 90}, .image_size = {1000, 750}, .scale = 1.25,
-                .alpha = 1, .alive = true, .image_available = true};
+            FadeoutFacts fade{.now = fixture.port.now,
+                .fadeout = 88,
+                .monitor = 1,
+                .workspace = 1,
+                .native_box = {132, 143, 110, 90},
+                .image_size = {1000, 750},
+                .scale = 1.25,
+                .alpha = 1,
+                .alive = true,
+                .image_available = true};
             fixture.port.fadeouts.emplace(fade.fadeout, fade);
             fixture.module.bind_fadeout(1, fade, {.id = 88});
             const auto view = fixture.module.dying_view_for(fade.fadeout);
@@ -5422,8 +5649,13 @@ namespace {
             CHECK(detail::same_box(fixture.state(*handle)->retained_source, source));
             CHECK(detail::same_box(view->render_box, centered));
             const auto native_allowed = [&] {
-                return close_association_valid(fixture.module, fixture.port, std::optional<Handle>{},
-                    fade.fadeout, fade.fadeout, true, [](const auto &) { return false; });
+                return close_association_valid(fixture.module,
+                    fixture.port,
+                    std::optional<Handle>{},
+                    fade.fadeout,
+                    fade.fadeout,
+                    true,
+                    [](const auto &) { return false; });
             };
             CHECK(!view->committed && native_allowed());
 
@@ -5433,10 +5665,12 @@ namespace {
                 continue;
             }
             if (lifecycle) {
-                CHECK(!fixture.module.lifecycle_close_receipt_valid(*handle, fade.fadeout, *view->staged, false));
+                CHECK(!fixture.module.lifecycle_close_receipt_valid(
+                    *handle, fade.fadeout, *view->staged, false));
                 CHECK(fixture.module.confirm_lifecycle_close_presented(
                     *handle, fade.fadeout, view->staged->revision, fixture.port.now));
-                CHECK(fixture.module.lifecycle_close_receipt_valid(*handle, fade.fadeout, *view->staged, false));
+                CHECK(fixture.module.lifecycle_close_receipt_valid(
+                    *handle, fade.fadeout, *view->staged, false));
             } else {
                 fixture.module.confirm_public_close_presented(*handle, fixture.port.now, true);
             }
@@ -5448,11 +5682,13 @@ namespace {
 
             fixture.port.fadeouts.at(fade.fadeout).no_screen_share = true;
             if (lifecycle) {
-                CHECK(!fixture.module.lifecycle_close_receipt_valid(*handle, fade.fadeout, *view->staged, false));
+                CHECK(!fixture.module.lifecycle_close_receipt_valid(
+                    *handle, fade.fadeout, *view->staged, false));
             }
             fixture.frame();
             CHECK(!fixture.module.dying_view_for(fade.fadeout));
-            CHECK(!fixture.module.suppresses(fade.fadeout) && !fixture.port.suppressed.contains(fade.fadeout));
+            CHECK(!fixture.module.suppresses(fade.fadeout) &&
+                  !fixture.port.suppressed.contains(fade.fadeout));
         }
     }
 
@@ -5466,10 +5702,19 @@ namespace {
             fixture.probe().native_close_blur = true;
             fixture.window(1, 1, false);
             fixture.module.close(1, fixture.port.now);
-            FadeoutFacts fade{.now = fixture.port.now, .fadeout = 88, .monitor = 1, .workspace = 1,
-                .native_box = {95, 95, 110, 90}, .image_size = {800, 600}, .scale = 1,
-                .alpha = 1, .alive = true, .image_available = true, .pre_blur = true,
-                .pre_blur_info = ClosePreBlur{.box = {95, 95, 110, 90}, .rounding_power = 2, .alpha = 1}};
+            FadeoutFacts fade{.now = fixture.port.now,
+                .fadeout = 88,
+                .monitor = 1,
+                .workspace = 1,
+                .native_box = {95, 95, 110, 90},
+                .image_size = {800, 600},
+                .scale = 1,
+                .alpha = 1,
+                .alive = true,
+                .image_available = true,
+                .pre_blur = true,
+                .pre_blur_info =
+                    ClosePreBlur{.box = {95, 95, 110, 90}, .rounding_power = 2, .alpha = 1}};
             fixture.port.fadeouts.emplace(fade.fadeout, fade);
             fixture.module.bind_fadeout(1, fade, {.id = 88});
             const auto view = fixture.module.dying_view_for(fade.fadeout);
@@ -5495,9 +5740,16 @@ namespace {
             fixture.window(1, 1, false);
             fixture.port.windows.at(1).capture.x = -5;
             fixture.module.close(1, fixture.port.now);
-            FadeoutFacts fade{.now = fixture.port.now, .fadeout = 88, .monitor = 1, .workspace = 1,
-                .native_box = {0, 0, 800, 600}, .image_size = {800, 600}, .scale = 1,
-                .alpha = 1, .alive = true, .image_available = true};
+            FadeoutFacts fade{.now = fixture.port.now,
+                .fadeout = 88,
+                .monitor = 1,
+                .workspace = 1,
+                .native_box = {0, 0, 800, 600},
+                .image_size = {800, 600},
+                .scale = 1,
+                .alpha = 1,
+                .alive = true,
+                .image_available = true};
             fixture.port.fadeouts.emplace(fade.fadeout, fade);
             fixture.module.bind_fadeout(1, fade, {.id = 88});
             const auto view = fixture.module.dying_view_for(fade.fadeout);
@@ -5514,9 +5766,22 @@ namespace {
     }
 
     void required_posed_close_blur_rejects_denial_and_revocation() {
-        enum class Route { Missing, ZeroAlpha, InvalidShape, InvalidRadius, Disabled, Expired, Lost };
-        for (const auto route : {Route::Missing, Route::ZeroAlpha, Route::InvalidShape,
-                Route::InvalidRadius, Route::Disabled, Route::Expired, Route::Lost}) {
+        enum class Route {
+            Missing,
+            ZeroAlpha,
+            InvalidShape,
+            InvalidRadius,
+            Disabled,
+            Expired,
+            Lost
+        };
+        for (const auto route : {Route::Missing,
+                 Route::ZeroAlpha,
+                 Route::InvalidShape,
+                 Route::InvalidRadius,
+                 Route::Disabled,
+                 Route::Expired,
+                 Route::Lost}) {
             LifecycleFixture fixture;
             fixture.policy.closing = fixture.policy.close_available = true;
             fixture.module.configure(fixture.policy);
@@ -5524,18 +5789,28 @@ namespace {
             fixture.probe().requires_posed_blur = true;
             fixture.window(1, 1, false);
             fixture.module.close(1, fixture.port.now);
-            FadeoutFacts fade{.now = fixture.port.now, .fadeout = 88, .monitor = 1, .workspace = 1,
-                .native_box = {95, 95, 110, 90}, .image_size = {800, 600}, .scale = 1,
-                .alpha = 1, .alive = true, .image_available = true, .pre_blur = route != Route::Missing};
-            if (fade.pre_blur) fade.pre_blur_info = ClosePreBlur{.box = fade.native_box,
-                .round = route == Route::InvalidRadius ? hyprimate::CornerRadii{1, 2, -1, 3} : hyprimate::CornerRadii{},
-                .rounding_power = route == Route::InvalidShape ? .5F : 2.F,
-                .alpha = route == Route::ZeroAlpha ? 0.F : .8F};
+            FadeoutFacts fade{.now = fixture.port.now,
+                .fadeout = 88,
+                .monitor = 1,
+                .workspace = 1,
+                .native_box = {95, 95, 110, 90},
+                .image_size = {800, 600},
+                .scale = 1,
+                .alpha = 1,
+                .alive = true,
+                .image_available = true,
+                .pre_blur = route != Route::Missing};
+            if (fade.pre_blur)
+                fade.pre_blur_info = ClosePreBlur{.box = fade.native_box,
+                    .round = route == Route::InvalidRadius ? hyprimate::CornerRadii{1, 2, -1, 3}
+                                                           : hyprimate::CornerRadii{},
+                    .rounding_power = route == Route::InvalidShape ? .5F : 2.F,
+                    .alpha = route == Route::ZeroAlpha ? 0.F : .8F};
             fixture.port.fadeouts.emplace(fade.fadeout, fade);
             fixture.module.bind_fadeout(1, fade, {.id = 88});
             const auto view = fixture.module.dying_view_for(fade.fadeout);
-            if (route == Route::Missing || route == Route::ZeroAlpha || route == Route::InvalidShape ||
-                route == Route::InvalidRadius) {
+            if (route == Route::Missing || route == Route::ZeroAlpha ||
+                route == Route::InvalidShape || route == Route::InvalidRadius) {
                 CHECK(!view && !fixture.module.suppresses(fade.fadeout));
                 continue;
             }
@@ -5544,13 +5819,19 @@ namespace {
             const auto handle = view->handle;
             CHECK(fixture.module.confirm_lifecycle_close_presented(
                 handle, fade.fadeout, view->staged->revision, fixture.port.now));
-            CHECK(fixture.module.lifecycle_close_receipt_valid(handle, fade.fadeout, *view->staged, false));
-            if (route == Route::Lost) fixture.port.fadeouts.erase(fade.fadeout);
-            else if (route == Route::Expired) fixture.port.fadeouts.at(fade.fadeout).alive = false;
-            else fixture.port.fadeouts.at(fade.fadeout).pre_blur = false;
-            CHECK(!fixture.module.lifecycle_close_receipt_valid(handle, fade.fadeout, *view->staged, false));
+            CHECK(fixture.module.lifecycle_close_receipt_valid(
+                handle, fade.fadeout, *view->staged, false));
+            if (route == Route::Lost)
+                fixture.port.fadeouts.erase(fade.fadeout);
+            else if (route == Route::Expired)
+                fixture.port.fadeouts.at(fade.fadeout).alive = false;
+            else
+                fixture.port.fadeouts.at(fade.fadeout).pre_blur = false;
+            CHECK(!fixture.module.lifecycle_close_receipt_valid(
+                handle, fade.fadeout, *view->staged, false));
             fixture.frame();
-            CHECK(!fixture.module.dying_view_for(fade.fadeout) && !fixture.module.suppresses(fade.fadeout));
+            CHECK(!fixture.module.dying_view_for(fade.fadeout) &&
+                  !fixture.module.suppresses(fade.fadeout));
         }
     }
 
@@ -5565,7 +5846,10 @@ namespace {
             fixture.window(1, 1, false);
             fixture.module.close(1, fixture.port.now);
             const ClosePreBlur initial_pre_blur{.box = {500, 400, 40, 30},
-                .round = {8, 3, 6, 1}, .rounding_power = 2.25F, .xray = false, .alpha = .8F};
+                .round = {8, 3, 6, 1},
+                .rounding_power = 2.25F,
+                .xray = false,
+                .alpha = .8F};
             FadeoutFacts fade{.now = fixture.port.now,
                 .fadeout = 86,
                 .monitor = 1,
@@ -5617,9 +5901,15 @@ namespace {
             const Box old_box = initial_pre_blur.box;
             const Box moved_box{550, 420, 30, 20};
             const ClosePreBlur moved_pre_blur{.box = moved_box,
-                .round = {3, 7, 1, 4}, .rounding_power = 1.5F, .xray = true, .alpha = .35F};
+                .round = {3, 7, 1, 4},
+                .rounding_power = 1.5F,
+                .xray = true,
+                .alpha = .35F};
             const ClosePreBlur reenabled_pre_blur{.box = {580, 440, 24, 18},
-                .round = {2, 0, 5, 1}, .rounding_power = 3.0F, .xray = false, .alpha = .25F};
+                .round = {2, 0, 5, 1},
+                .rounding_power = 3.0F,
+                .xray = false,
+                .alpha = .25F};
             auto &live_fadeout = fixture.port.fadeouts.at(fade.fadeout);
             live_fadeout.native_box = {.x = 105, .y = 105, .w = 70, .h = 60};
             live_fadeout.pre_blur_info = moved_pre_blur;
@@ -5641,8 +5931,8 @@ namespace {
                     .rounding_power = initial_pre_blur.rounding_power,
                     .xray = moved_pre_blur.xray,
                     .alpha = initial_pre_blur.alpha};
-                CHECK(view->staged->pre_blur == (native_blur
-                    ? std::optional{moved_pre_blur} : std::optional{posed_pre_blur}));
+                CHECK(view->staged->pre_blur == (native_blur ? std::optional{moved_pre_blur}
+                                                             : std::optional{posed_pre_blur}));
                 CHECK(view->committed->pre_blur == std::optional{initial_pre_blur});
                 CHECK(detail::same_box(view->source_device, source_device));
                 CHECK(detail::same_box(view->staged->presentation, source_device));
@@ -5687,7 +5977,8 @@ namespace {
                             .xray = reenabled_pre_blur.xray,
                             .alpha = initial_pre_blur.alpha};
                         CHECK(view->staged->pre_blur == (native_blur
-                            ? std::optional{reenabled_pre_blur} : std::optional{posed_reenabled}));
+                                                                ? std::optional{reenabled_pre_blur}
+                                                                : std::optional{posed_reenabled}));
                         CHECK(fixture.module.lifecycle_close_receipt_valid(
                             handle, fade.fadeout, *view->staged, true));
                         CHECK(!fixture.module.lifecycle_close_receipt_valid(
@@ -5695,7 +5986,7 @@ namespace {
                         // Restoring the identical posed policy permits the old safe pose;
                         // the native-unwarped rectangle still differs from its receipt.
                         CHECK(fixture.module.lifecycle_close_receipt_valid(
-                            handle, fade.fadeout, *view->committed, false) == !native_blur);
+                                  handle, fade.fadeout, *view->committed, false) == !native_blur);
                     }
                 }
             }
@@ -5715,9 +6006,17 @@ namespace {
         denied.probe().native_close_blur = true;
         denied.window(1, 1, false);
         denied.module.close(1, denied.port.now);
-        FadeoutFacts fade{.now = denied.port.now, .fadeout = 85, .monitor = 1, .workspace = 1,
-            .native_box = {95, 95, 110, 90}, .image_size = {800, 600}, .scale = 1, .alpha = 1,
-            .alive = true, .image_available = true, .pre_blur = true};
+        FadeoutFacts fade{.now = denied.port.now,
+            .fadeout = 85,
+            .monitor = 1,
+            .workspace = 1,
+            .native_box = {95, 95, 110, 90},
+            .image_size = {800, 600},
+            .scale = 1,
+            .alpha = 1,
+            .alive = true,
+            .image_available = true,
+            .pre_blur = true};
         denied.port.fadeouts.emplace(fade.fadeout, fade);
         denied.module.bind_fadeout(1, fade, {.id = 85});
         CHECK(!denied.module.suppresses(fade.fadeout));
@@ -5734,7 +6033,10 @@ namespace {
             fixture.window(1, 1, false);
             fixture.module.close(1, fixture.port.now);
             const ClosePreBlur initial_pre_blur{.box = {500, 400, 40, 30},
-                .round = 8, .rounding_power = 2.25F, .xray = false, .alpha = .8F};
+                .round = 8,
+                .rounding_power = 2.25F,
+                .xray = false,
+                .alpha = .8F};
             FadeoutFacts fade{.now = fixture.port.now,
                 .fadeout = 86,
                 .monitor = 1,
@@ -5764,7 +6066,10 @@ namespace {
             // track it (native rectangle/alpha) or keep the pinned posed shape
             // with only xray current, and must still confirm.
             const ClosePreBlur moved_pre_blur{.box = {550, 420, 30, 20},
-                .round = 3, .rounding_power = 1.5F, .xray = true, .alpha = .35F};
+                .round = 3,
+                .rounding_power = 1.5F,
+                .xray = true,
+                .alpha = .35F};
             fixture.port.fadeouts.at(fade.fadeout).pre_blur_info = moved_pre_blur;
             CHECK(!fixture.module.lifecycle_close_receipt_valid(
                 handle, fade.fadeout, prepared, true));
@@ -5802,7 +6107,10 @@ namespace {
             fixture.window(1, 1, false);
             fixture.module.close(1, fixture.port.now);
             const ClosePreBlur initial_pre_blur{.box = {500, 400, 40, 30},
-                .round = 8, .rounding_power = 2.25F, .xray = false, .alpha = .8F};
+                .round = 8,
+                .rounding_power = 2.25F,
+                .xray = false,
+                .alpha = .8F};
             FadeoutFacts fade{.now = fixture.port.now,
                 .fadeout = 86,
                 .monitor = 1,
@@ -5858,7 +6166,10 @@ namespace {
                 fixture.window(1, 1, false);
                 fixture.module.close(1, fixture.port.now);
                 const ClosePreBlur info{.box = {500, 400, 40, 30},
-                    .round = 8, .rounding_power = 2.25F, .xray = true, .alpha = .8F};
+                    .round = 8,
+                    .rounding_power = 2.25F,
+                    .xray = true,
+                    .alpha = .8F};
                 FadeoutFacts fade{.now = fixture.port.now,
                     .fadeout = 87,
                     .monitor = 1,
@@ -5897,9 +6208,17 @@ namespace {
             missing.probe().native_close_blur = native_blur;
             missing.window(1, 1, false);
             missing.module.close(1, missing.port.now);
-            FadeoutFacts fade{.now = missing.port.now, .fadeout = 88, .monitor = 1, .workspace = 1,
-                .native_box = {95, 95, 110, 90}, .image_size = {800, 600}, .scale = 1, .alpha = 1,
-                .alive = true, .image_available = true, .pre_blur = true};
+            FadeoutFacts fade{.now = missing.port.now,
+                .fadeout = 88,
+                .monitor = 1,
+                .workspace = 1,
+                .native_box = {95, 95, 110, 90},
+                .image_size = {800, 600},
+                .scale = 1,
+                .alpha = 1,
+                .alive = true,
+                .image_available = true,
+                .pre_blur = true};
             missing.port.fadeouts.emplace(fade.fadeout, fade);
             missing.module.bind_fadeout(1, fade, {.id = 88});
             CHECK(!missing.module.suppresses(fade.fadeout));
@@ -5912,11 +6231,22 @@ namespace {
             malformed.probe().native_close_blur = native_blur;
             malformed.window(1, 1, false);
             malformed.module.close(1, malformed.port.now);
-            FadeoutFacts invalid{.now = malformed.port.now, .fadeout = 91, .monitor = 1, .workspace = 1,
-                .native_box = {95, 95, 110, 90}, .image_size = {800, 600}, .scale = 1, .alpha = 1,
-                .alive = true, .image_available = true, .pre_blur = true,
+            FadeoutFacts invalid{.now = malformed.port.now,
+                .fadeout = 91,
+                .monitor = 1,
+                .workspace = 1,
+                .native_box = {95, 95, 110, 90},
+                .image_size = {800, 600},
+                .scale = 1,
+                .alpha = 1,
+                .alive = true,
+                .image_available = true,
+                .pre_blur = true,
                 .pre_blur_info = ClosePreBlur{.box = {500, 400, 40, 30},
-                    .round = 8, .rounding_power = .5F, .xray = false, .alpha = .8F}};
+                    .round = 8,
+                    .rounding_power = .5F,
+                    .xray = false,
+                    .alpha = .8F}};
             malformed.port.fadeouts.emplace(invalid.fadeout, invalid);
             malformed.module.bind_fadeout(1, invalid, {.id = 91});
             CHECK(!malformed.module.suppresses(invalid.fadeout));
@@ -5929,9 +6259,16 @@ namespace {
             no_mask.probe().native_close_blur = native_blur;
             no_mask.window(1, 1, false);
             no_mask.module.close(1, no_mask.port.now);
-            FadeoutFacts unmasked{.now = no_mask.port.now, .fadeout = 89, .monitor = 1, .workspace = 1,
-                .native_box = {95, 95, 110, 90}, .image_size = {800, 600}, .scale = 1, .alpha = 1,
-                .alive = true, .image_available = true};
+            FadeoutFacts unmasked{.now = no_mask.port.now,
+                .fadeout = 89,
+                .monitor = 1,
+                .workspace = 1,
+                .native_box = {95, 95, 110, 90},
+                .image_size = {800, 600},
+                .scale = 1,
+                .alpha = 1,
+                .alive = true,
+                .image_available = true};
             no_mask.port.fadeouts.emplace(unmasked.fadeout, unmasked);
             no_mask.module.bind_fadeout(1, unmasked, {.id = 89});
             CHECK(no_mask.module.suppresses(unmasked.fadeout));
@@ -5953,11 +6290,22 @@ namespace {
         CHECK(pending.has_value());
         if (!pending) return;
         const auto handle = *pending;
-        FadeoutFacts owned{.now = protected_owner.port.now, .fadeout = 90, .monitor = 1, .workspace = 1,
-            .native_box = {95, 95, 110, 90}, .image_size = {800, 600}, .scale = 1, .alpha = 1,
-            .alive = true, .image_available = true, .pre_blur = true,
+        FadeoutFacts owned{.now = protected_owner.port.now,
+            .fadeout = 90,
+            .monitor = 1,
+            .workspace = 1,
+            .native_box = {95, 95, 110, 90},
+            .image_size = {800, 600},
+            .scale = 1,
+            .alpha = 1,
+            .alive = true,
+            .image_available = true,
+            .pre_blur = true,
             .pre_blur_info = ClosePreBlur{.box = {500, 400, 40, 30},
-                .round = 8, .rounding_power = 2.25F, .xray = true, .alpha = .8F},
+                .round = 8,
+                .rounding_power = 2.25F,
+                .xray = true,
+                .alpha = .8F},
             .continuation_owner = ContinuationCloseIdentity{
                 {ScopeKind::Regular, 1}, {1, 10, handle.index, handle.generation}, 1, true}};
         protected_owner.port.fadeouts.emplace(owned.fadeout, owned);
@@ -5974,8 +6322,8 @@ namespace {
             CHECK(!protected_owner.module.active(handle));
             CHECK(protected_owner.log().last_end == End::Interrupted);
             CHECK(std::find(protected_owner.port.continuation_revocations.begin(),
-                protected_owner.port.continuation_revocations.end(), handle) !=
-                protected_owner.port.continuation_revocations.end());
+                      protected_owner.port.continuation_revocations.end(),
+                      handle) != protected_owner.port.continuation_revocations.end());
             CHECK(!protected_owner.module.suppresses(owned.fadeout));
         }
         for (const bool native_blur : {false, true}) {
@@ -5987,9 +6335,16 @@ namespace {
             fixture.probe().native_close_blur = native_blur;
             fixture.window(1, 1, false);
             fixture.module.close(1, fixture.port.now);
-            FadeoutFacts unblurred{.now = fixture.port.now, .fadeout = 92, .monitor = 1,
-                .workspace = 1, .native_box = {95, 95, 110, 90}, .image_size = {800, 600},
-                .scale = 1, .alpha = 1, .alive = true, .image_available = true};
+            FadeoutFacts unblurred{.now = fixture.port.now,
+                .fadeout = 92,
+                .monitor = 1,
+                .workspace = 1,
+                .native_box = {95, 95, 110, 90},
+                .image_size = {800, 600},
+                .scale = 1,
+                .alpha = 1,
+                .alive = true,
+                .image_available = true};
             fixture.port.fadeouts.emplace(unblurred.fadeout, unblurred);
             fixture.module.bind_fadeout(1, unblurred, {.id = 92});
             CHECK(fixture.module.suppresses(unblurred.fadeout));
@@ -6004,7 +6359,10 @@ namespace {
                 handle, unblurred.fadeout, unblurred_pose.revision, fixture.port.now));
 
             const ClosePreBlur current_info{.box = {540, 410, 35, 24},
-                .round = 5, .rounding_power = 2.5F, .xray = true, .alpha = .7F};
+                .round = 5,
+                .rounding_power = 2.5F,
+                .xray = true,
+                .alpha = .7F};
             auto &live_fadeout = fixture.port.fadeouts.at(unblurred.fadeout);
             live_fadeout.pre_blur = true;
             live_fadeout.pre_blur_info = current_info;
@@ -6029,10 +6387,12 @@ namespace {
         }
     }
 
-
     void drawn_open_close_is_scoped_to_the_unchanged_public_owner() {
         enum class Change { None, Capture, Protection, Blur, UnrelatedClose };
-        for (const auto change : {Change::None, Change::Capture, Change::Protection, Change::Blur,
+        for (const auto change : {Change::None,
+                 Change::Capture,
+                 Change::Protection,
+                 Change::Blur,
                  Change::UnrelatedClose}) {
             LifecycleFixture fixture;
             fixture.policy.closing = fixture.policy.close_available = true;
@@ -6044,16 +6404,24 @@ namespace {
             auto &observation = fixture.port.windows.at(1);
             FakeCanvas canvas;
             FakeCanvas::Image image{.id = 89};
-            const Draw<FakeCanvas> owner{.canvas = &canvas, .image = &image,
-                .source = detail::source_device(observation), .real_pass = true, .monitor = 1,
-                .window = 1, .frame = fixture.frame_a, .worker_raster_serial = 17};
+            const Draw<FakeCanvas> owner{.canvas = &canvas,
+                .image = &image,
+                .source = detail::source_device(observation),
+                .real_pass = true,
+                .monitor = 1,
+                .window = 1,
+                .frame = fixture.frame_a,
+                .worker_raster_serial = 17};
             CHECK(fixture.module.draw(handle, owner));
-            CHECK(!fixture.module.confirm_mapped_worker_drawn(handle, owner)); // Exact capability is preferred.
+            CHECK(!fixture.module.confirm_mapped_worker_drawn(
+                handle, owner));  // Exact capability is preferred.
             fixture.port.allow_drawn_worker_close = true;
             CHECK(fixture.module.confirm_mapped_worker_drawn(handle, owner));
-            CHECK(!fixture.module.confirm_mapped_worker_best_effort(handle, 17, 2, fixture.frame_a));
+            CHECK(
+                !fixture.module.confirm_mapped_worker_best_effort(handle, 17, 2, fixture.frame_a));
             observation.no_screen_share = true;
-            CHECK(!fixture.module.confirm_mapped_worker_best_effort(handle, 17, 1, fixture.frame_a));
+            CHECK(
+                !fixture.module.confirm_mapped_worker_best_effort(handle, 17, 1, fixture.frame_a));
             observation.no_screen_share = false;
             CHECK(fixture.module.confirm_mapped_worker_best_effort(handle, 17, 1, fixture.frame_a));
             auto future = owner;
@@ -6088,12 +6456,13 @@ namespace {
             if (change == Change::UnrelatedClose) fixture.probe().drawn_close_requested = false;
             fixture.module.close(1, fixture.port.now);
             const auto pending = fixture.module.pending_for(1);
-            CHECK(pending.has_value() == (change == Change::None || change == Change::UnrelatedClose));
+            CHECK(pending.has_value() ==
+                  (change == Change::None || change == Change::UnrelatedClose));
             if (pending) {
                 CHECK(fixture.module.pending_public_close(*pending).has_value());
                 CHECK((*pending == handle) == (change == Change::None));
                 CHECK(fixture.state(*pending)->prepared_drawn_close_serial ==
-                    (change == Change::None ? 17U : 0U));
+                      (change == Change::None ? 17U : 0U));
             }
         }
     }
@@ -6109,12 +6478,21 @@ namespace {
             fixture.frame();
             const auto handle = fixture.handle();
             fixture.probe().close_owner_pending = true;
-            fixture.log().initial_close = {.running = true, .bounds = {10, 12, 40, 30},
-                .owner_pending = true, .publish_projected_work = true};
+            fixture.log().initial_close = {.running = true,
+                .bounds = {10, 12, 40, 30},
+                .owner_pending = true,
+                .publish_projected_work = true};
             fixture.module.close(1, fixture.port.now);
-            FadeoutFacts fade{.now = fixture.port.now, .fadeout = 89, .monitor = 1, .workspace = 1,
-                .native_box = {95, 95, 110, 90}, .image_size = {800, 600}, .scale = 1,
-                .alpha = 1, .alive = true, .image_available = true};
+            FadeoutFacts fade{.now = fixture.port.now,
+                .fadeout = 89,
+                .monitor = 1,
+                .workspace = 1,
+                .native_box = {95, 95, 110, 90},
+                .image_size = {800, 600},
+                .scale = 1,
+                .alpha = 1,
+                .alive = true,
+                .image_available = true};
             fixture.port.fadeouts.emplace(fade.fadeout, fade);
             FakeCanvas canvas;
             FakeCanvas::Image image{.id = 89};
@@ -6138,8 +6516,11 @@ namespace {
                 CHECK(ready && ready->staged && !ready->owner_pending);
                 if (!ready || !ready->staged) continue;
                 CHECK(!fixture.module.suppresses(fade.fadeout));
-                Draw<FakeCanvas> draw{.canvas = &canvas, .image = &image,
-                    .source = ready->staged->presentation, .real_pass = true, .monitor = 1,
+                Draw<FakeCanvas> draw{.canvas = &canvas,
+                    .image = &image,
+                    .source = ready->staged->presentation,
+                    .real_pass = true,
+                    .monitor = 1,
                     .frame = fixture.frame_a};
                 CHECK(fixture.module.draw(handle, draw));
                 CHECK(!fixture.module.suppresses(fade.fadeout));
@@ -6218,9 +6599,8 @@ namespace {
         fixture.port.fadeouts.emplace(fade.fadeout, fade);
         int close_approvals = 0;
         fixture.probe().continuation_observation = true;
-        fixture.port.continuation_close_approval = [&](Handle, const FadeoutFacts &, const FrameStamp &) {
-            ++close_approvals;
-        };
+        fixture.port.continuation_close_approval =
+            [&](Handle, const FadeoutFacts &, const FrameStamp &) { ++close_approvals; };
         fixture.module.bind_fadeout(1, fade, image);
         std::optional<CloseBridgeReceipt> previous;
         for (int frame = 0; frame < 2; ++frame) {
@@ -6228,16 +6608,21 @@ namespace {
             const auto authorizations = fixture.probe().authorizations;
             fixture.frame();
             const auto pending = fixture.module.dying_view_for(fade.fadeout);
-            CHECK(pending && pending->owner_pending && pending->bridge && !pending->staged && !pending->committed);
+            CHECK(pending && pending->owner_pending && pending->bridge && !pending->staged &&
+                  !pending->committed);
             if (!pending || !pending->bridge) return;
             const auto bridge = *pending->bridge;
             CHECK(bridge.serial == 123 && bridge.frame == fixture.frame_a);
             CHECK(damaged(fixture, bridge.bounds_device));
             CHECK(fixture.probe().authorizations == authorizations + 1);
             CHECK(fixture.module.close_bridge_receipt_valid(handle, fade.fadeout, bridge));
-            Draw<FakeCanvas> bridge_draw{.canvas = &canvas, .image = &image,
-                .source = bridge.presentation, .real_pass = true, .monitor = 1,
-                .frame = bridge.frame, .close_bridge_serial = bridge.serial};
+            Draw<FakeCanvas> bridge_draw{.canvas = &canvas,
+                .image = &image,
+                .source = bridge.presentation,
+                .real_pass = true,
+                .monitor = 1,
+                .frame = bridge.frame,
+                .close_bridge_serial = bridge.serial};
             auto other = bridge_draw;
             other.monitor = 2;
             CHECK(!fixture.module.draw(handle, other));
@@ -6248,10 +6633,12 @@ namespace {
             CHECK(fixture.module.draw(handle, bridge_draw));
             CHECK(fixture.module.confirm_close_bridge_presented(handle, fade.fadeout, bridge));
             CHECK(!fixture.module.confirm_close_bridge_presented(handle, fade.fadeout, bridge));
-            CHECK(!fixture.module.confirm_lifecycle_close_presented(handle, fade.fadeout, 1, fixture.port.now));
+            CHECK(!fixture.module.confirm_lifecycle_close_presented(
+                handle, fade.fadeout, 1, fixture.port.now));
             if (previous) {
                 CHECK(!fixture.module.close_bridge_receipt_valid(handle, fade.fadeout, *previous));
-                CHECK(!fixture.module.confirm_close_bridge_presented(handle, fade.fadeout, *previous));
+                CHECK(!fixture.module.confirm_close_bridge_presented(
+                    handle, fade.fadeout, *previous));
             }
             previous = bridge;
             CHECK(close_approvals == 0);
@@ -6265,8 +6652,10 @@ namespace {
         const auto visible = fixture.module.dying_view_for(fade.fadeout);
         CHECK(visible && visible->staged && !visible->owner_pending);
         if (!visible || !visible->staged) return;
-        CHECK(previous && !fixture.module.close_bridge_receipt_valid(handle, fade.fadeout, *previous));
-        CHECK(previous && !fixture.module.confirm_close_bridge_presented(handle, fade.fadeout, *previous));
+        CHECK(previous &&
+              !fixture.module.close_bridge_receipt_valid(handle, fade.fadeout, *previous));
+        CHECK(previous &&
+              !fixture.module.confirm_close_bridge_presented(handle, fade.fadeout, *previous));
         CHECK(fixture.module.active(handle));
         const auto drawn = visible->staged->bounds_device;
         CHECK(fixture.module.confirm_lifecycle_close_presented(
@@ -6281,9 +6670,8 @@ namespace {
         fixture.frame();
         CHECK(!fixture.module.active(handle));
         CHECK(damaged(fixture, drawn));
-        CHECK(std::ranges::all_of(fixture.port.damage_log, [&drawn](const Box &box) {
-            return detail::same_box(box, drawn);
-        }));
+        CHECK(std::ranges::all_of(fixture.port.damage_log,
+            [&drawn](const Box &box) { return detail::same_box(box, drawn); }));
         // A current owner pass must fail closed on changed proof or privacy.
         for (int denial = 0; denial < 3; ++denial) {
             LifecycleFixture denied;
@@ -6297,12 +6685,21 @@ namespace {
             const auto h = denied.handle();
             denied.probe().close_owner_pending = true;
             denied.probe().close_bridge_serial = 123;
-            denied.log().initial_close = {.running = true, .bounds = {10, 12, 40, 30},
-                .owner_pending = true, .publish_projected_work = true};
+            denied.log().initial_close = {.running = true,
+                .bounds = {10, 12, 40, 30},
+                .owner_pending = true,
+                .publish_projected_work = true};
             denied.module.close(1, denied.port.now);
-            FadeoutFacts f{.now = denied.port.now, .fadeout = 90, .monitor = 1, .workspace = 1,
-                .native_box = {95, 95, 110, 90}, .image_size = {800, 600}, .scale = 1,
-                .alpha = 1, .alive = true, .image_available = true};
+            FadeoutFacts f{.now = denied.port.now,
+                .fadeout = 90,
+                .monitor = 1,
+                .workspace = 1,
+                .native_box = {95, 95, 110, 90},
+                .image_size = {800, 600},
+                .scale = 1,
+                .alpha = 1,
+                .alive = true,
+                .image_available = true};
             denied.port.fadeouts.emplace(f.fadeout, f);
             denied.module.bind_fadeout(1, f, image);
             denied.frame();
@@ -6310,9 +6707,13 @@ namespace {
             CHECK(pending && pending->bridge);
             if (!pending || !pending->bridge) continue;
             const auto bridge = *pending->bridge;
-            Draw<FakeCanvas> request{.canvas = &canvas, .image = &image,
-                .source = bridge.presentation, .real_pass = true, .monitor = 1,
-                .frame = bridge.frame, .close_bridge_serial = bridge.serial};
+            Draw<FakeCanvas> request{.canvas = &canvas,
+                .image = &image,
+                .source = bridge.presentation,
+                .real_pass = true,
+                .monitor = 1,
+                .frame = bridge.frame,
+                .close_bridge_serial = bridge.serial};
             if (denial == 0) denied.port.fadeouts.at(f.fadeout).image_size.x += 1;
             if (denial == 1) denied.port.fadeouts.at(f.fadeout).no_screen_share = true;
             if (denial == 2) denied.port.unlocked = false;
@@ -6341,14 +6742,17 @@ namespace {
             FakeCanvas::Image image{.id = 84};
             fixture.log().during_draw = [&] {
                 auto &window = fixture.port.windows.at(1);
-                if (WORKSPACE_CHANGED) window.workspace += 1;
-                else window.no_screen_share = true;
+                if (WORKSPACE_CHANGED)
+                    window.workspace += 1;
+                else
+                    window.no_screen_share = true;
             };
-            CHECK(!fixture.module.draw(handle, {.canvas = &canvas,
-                .image = &image,
-                .source = detail::source_device(fixture.port.windows.at(1)),
-                .real_pass = true,
-                .monitor = 1}));
+            CHECK(!fixture.module.draw(handle,
+                {.canvas = &canvas,
+                    .image = &image,
+                    .source = detail::source_device(fixture.port.windows.at(1)),
+                    .real_pass = true,
+                    .monitor = 1}));
             CHECK(fixture.probe().worker_revocations == 1);
             CHECK(!fixture.state(handle)->worker_lease);
             CHECK(fixture.module.active(handle));
@@ -6417,11 +6821,12 @@ namespace {
             canvas.rendering_capture = true;
             FakeCanvas::Image image{.id = 85};
 
-            CHECK(!fixture.module.draw(handle, {.canvas = &canvas,
-                .image = &image,
-                .source = detail::source_device(window),
-                .real_pass = false,
-                .monitor = CHANGE_WORKSPACE ? MonitorId{1} : MonitorId{2}}));
+            CHECK(!fixture.module.draw(handle,
+                {.canvas = &canvas,
+                    .image = &image,
+                    .source = detail::source_device(window),
+                    .real_pass = false,
+                    .monitor = CHANGE_WORKSPACE ? MonitorId{1} : MonitorId{2}}));
             CHECK(fixture.probe().draws.empty());
             CHECK(fixture.probe().worker_revocations == 0);
             CHECK(fixture.state(handle)->worker_lease);
@@ -6437,11 +6842,12 @@ namespace {
         FakeCanvas canvas;
         canvas.rendering_capture = true;
         FakeCanvas::Image image{.id = 86};
-        CHECK(synchronous.module.draw(handle, {.canvas = &canvas,
-            .image = &image,
-            .source = detail::source_device(synchronous.port.windows.at(1)),
-            .real_pass = false,
-            .monitor = 1}));
+        CHECK(synchronous.module.draw(handle,
+            {.canvas = &canvas,
+                .image = &image,
+                .source = detail::source_device(synchronous.port.windows.at(1)),
+                .real_pass = false,
+                .monitor = 1}));
         CHECK(synchronous.probe().draws.size() == 1);
         CHECK(synchronous.probe().worker_revocations == 0);
     }
@@ -6516,8 +6922,8 @@ namespace {
         CHECK(detail::same_box(window.body, body_before_rejection));
         CHECK(fixture.probe().starts == starts_before_rejection);
         CHECK(std::ranges::none_of(fixture.port.damage_log, [](const Box &box) {
-            return std::abs(box.x) > 1e6 || std::abs(box.y) > 1e6 ||
-                std::abs(box.w) > 1e6 || std::abs(box.h) > 1e6;
+            return std::abs(box.x) > 1e6 || std::abs(box.y) > 1e6 || std::abs(box.w) > 1e6 ||
+                   std::abs(box.h) > 1e6;
         }));
 
         const auto observations_after_rejection = fixture.probe().observed.size();
@@ -6552,8 +6958,8 @@ namespace {
         CHECK(fixture.port.warped_bodies.empty());
         CHECK(fixture.probe().projected.size() == projected_before + 1);
         CHECK(std::ranges::none_of(fixture.port.damage_log, [](const Box &box) {
-            return std::abs(box.x) > 1e6 || std::abs(box.y) > 1e6 ||
-                std::abs(box.w) > 1e6 || std::abs(box.h) > 1e6;
+            return std::abs(box.x) > 1e6 || std::abs(box.y) > 1e6 || std::abs(box.w) > 1e6 ||
+                   std::abs(box.h) > 1e6;
         }));
     }
 
@@ -6565,8 +6971,10 @@ namespace {
         const auto sweep = [&](Box start, Vec2 step, int count) {
             std::optional<Box> first;
             for (int index = 0; index <= count; ++index) {
-                const Box box{.x = start.x + step.x * index, .y = start.y + step.y * index,
-                    .w = start.w, .h = start.h};
+                const Box box{.x = start.x + step.x * index,
+                    .y = start.y + step.y * index,
+                    .w = start.w,
+                    .h = start.h};
                 const auto visible = detail::clip_output_bounds(box, output);
                 if (!is_usable(visible)) continue;
                 const auto canvas = detail::stable_canvas(box, output);
@@ -6589,11 +6997,13 @@ namespace {
         sweep({.x = 1200.9, .y = -90.1, .w = 300.4, .h = 200.7}, {.x = -6.97, .y = 5.13}, 200);
 
         CHECK(!is_usable(detail::stable_canvas({.x = -500, .y = 0, .w = 100, .h = 100}, output)));
-        CHECK(!is_usable(detail::stable_canvas({.x = 0, .y = 0, .w = 100, .h = 100}, {.x = 0, .y = 960})));
+        CHECK(!is_usable(
+            detail::stable_canvas({.x = 0, .y = 0, .w = 100, .h = 100}, {.x = 0, .y = 960})));
         CHECK(!is_usable(detail::stable_canvas(
             {.x = 0, .y = 0, .w = std::numeric_limits<double>::infinity(), .h = 100}, output)));
         // An output-sized box is the output.
-        const auto whole = detail::stable_canvas({.x = -40, .y = -40, .w = 2000, .h = 2000}, output);
+        const auto whole =
+            detail::stable_canvas({.x = -40, .y = -40, .w = 2000, .h = 2000}, output);
         CHECK(whole.x == 0 && whole.y == 0 && whole.w == output.x && whole.h == output.y);
         // Slight growth, as the recorded Smoke Close publishes (1202.8 -> 1209.1 wide), stays in
         // one 64 px class; crossing a class boundary changes the extent by exactly one class.
@@ -6607,8 +7017,10 @@ namespace {
 
     void rest_capture_preserves_integral_decoration_margins() {
         Observation observation{};
-        observation.body = {121.6138852022653, 113.46401263790816, 388.7722295954694, 265.0719747241837};
-        observation.capture = {119.6138852022653, 111.46401263790816, 392.7722295954694, 269.0719747241837};
+        observation.body = {
+            121.6138852022653, 113.46401263790816, 388.7722295954694, 265.0719747241837};
+        observation.capture = {
+            119.6138852022653, 111.46401263790816, 392.7722295954694, 269.0719747241837};
         const Box goal{96, 96, 440, 300};
         const auto rest = detail::rest_capture(observation, goal);
         CHECK(rest.x == 94 && rest.y == 94 && rest.w == 444 && rest.h == 304);
@@ -6621,8 +7033,12 @@ namespace {
         static constexpr Admission REPAIR{false, true, true};
         FakeWindowPort port;
         ContinuationBroker broker;
-        ContinuationLimits limits{.stride = 4, .packet_records = 4, .tick_records = 16,
-            .packet_bytes = 16, .tick_bytes = 64, .placements = 3};
+        ContinuationLimits limits{.stride = 4,
+            .packet_records = 4,
+            .tick_records = 16,
+            .packet_bytes = 16,
+            .tick_bytes = 64,
+            .placements = 3};
         std::array<RecordLane, 1> lanes{{{.offset = 0, .kind = RecordLaneKind::F32}}};
         ScopeKey scope{ScopeKind::Regular, 1};
         ProducerKey producer{1, 10, 0, 1};
@@ -6632,19 +7048,18 @@ namespace {
         }
         bool complete(const SubmissionWitness &w, bool success = true, EraseRevision erase = {}) {
             return broker.composed({w, w.serial + 100, erase}) &&
-                broker.commit_result({w, w.serial + 100, success});
+                   broker.commit_result({w, w.serial + 100, success});
         }
-        std::optional<StagedContinuation> stage(ProducerKey key, const SubmissionWitness &w,
-            std::uint64_t revision = 1) {
+        std::optional<StagedContinuation> stage(
+            ProducerKey key, const SubmissionWitness &w, std::uint64_t revision = 1) {
             const std::array<float, 1> record{0.5F};
-            return broker.stage_records(key, 0, {revision},
-                {w.model_frame},
-                1, std::as_bytes(std::span{record}));
+            return broker.stage_records(
+                key, 0, {revision}, {w.model_frame}, 1, std::as_bytes(std::span{record}));
         }
         bool paint(const ScreenTick &tick, const SubmissionWitness &w) {
             return broker.stage_screen(tick, {1, {10, 20, 30, 40}, true}) &&
-                broker.account_placement(tick, w, 1, PlacementResult::Composited) &&
-                broker.accept_screen_draw(tick, w);
+                   broker.account_placement(tick, w, 1, PlacementResult::Composited) &&
+                   broker.accept_screen_draw(tick, w);
         }
     };
     void continuation_stock_abandon_requires_no_started_tick() {
@@ -6657,7 +7072,8 @@ namespace {
         w.primary_pass = w.main_fb = w.main_color = w.out_fb = 0;
         constexpr Admission stock{true, false, false, true};
         CHECK(f.broker.acquire_submission(w, stock));
-        CHECK(f.broker.reserve_producer(f.producer, 0, PublicationKind::AcceptedOwnerDraw, f.limits, f.lanes));
+        CHECK(f.broker.reserve_producer(
+            f.producer, 0, PublicationKind::AcceptedOwnerDraw, f.limits, f.lanes));
         CHECK(f.broker.reserve_scope(f.aggregate, f.limits));
         const auto staged = f.stage(f.producer, w);
         CHECK(staged);
@@ -6669,7 +7085,9 @@ namespace {
         CHECK(!f.broker.abandon_stock_submission(w));
         CHECK(f.broker.retained_work(f.aggregate));
         auto next = w;
-        ++next.serial; ++next.model_frame; ++next.stock_token;
+        ++next.serial;
+        ++next.model_frame;
+        ++next.stock_token;
         CHECK(f.broker.acquire_submission(next, stock));
         const auto tick = f.broker.begin_output_tick(f.aggregate, next, f.port.now, true);
         CHECK(tick && tick->packets == 1);
@@ -6704,7 +7122,8 @@ namespace {
         CHECK(!f.broker.acquire_submission(mixed, stock));
         CHECK(!f.broker.acquire_submission(w, f.PAINT));
         CHECK(f.broker.acquire_submission(w, stock));
-        CHECK(f.broker.reserve_producer(f.producer, 0, PublicationKind::AcceptedOwnerDraw, f.limits, f.lanes));
+        CHECK(f.broker.reserve_producer(
+            f.producer, 0, PublicationKind::AcceptedOwnerDraw, f.limits, f.lanes));
         CHECK(f.broker.reserve_scope(f.aggregate, f.limits));
         const auto staged = f.stage(f.producer, w);
         CHECK(staged);
@@ -6712,10 +7131,13 @@ namespace {
         CHECK(!f.broker.accept_owner({*staged, w, f.scope, OwnerDrawProof::FinalMappedBody}));
         auto later = w;
         ++later.model_frame;
-        CHECK(!f.broker.accept_stock_owner({*staged, later, f.scope, OwnerDrawProof::StockLiveDraw}));
-        CHECK(f.broker.accept_stock_owner({*staged, w, f.scope, OwnerDrawProof::StockLiveDraw, 0, 42, true}));
+        CHECK(
+            !f.broker.accept_stock_owner({*staged, later, f.scope, OwnerDrawProof::StockLiveDraw}));
+        CHECK(f.broker.accept_stock_owner(
+            {*staged, w, f.scope, OwnerDrawProof::StockLiveDraw, 0, 42, true}));
         CHECK(!f.broker.accept_stock_owner({*staged, w, f.scope, OwnerDrawProof::StockLiveDraw}));
-        CHECK(f.broker.publish_notice({f.producer, 0, {1}, ProducerNoticeKind::OwnerDetached, 0, 42}));
+        CHECK(f.broker.publish_notice(
+            {f.producer, 0, {1}, ProducerNoticeKind::OwnerDetached, 0, 42}));
         CHECK(f.broker.seal_collection(w));
         CHECK(!f.broker.composed({w, std::nullopt, {}, ContinuationEvidence::Fence}));
         CHECK(!f.broker.composed({w, std::nullopt, {1}, ContinuationEvidence::Stock}));
@@ -6763,7 +7185,8 @@ namespace {
         b.primary_pass = b.main_fb = b.main_color = b.out_fb = 0;
         constexpr Admission stock{true, false, false, true};
         CHECK(f.broker.acquire_submission(b, stock));
-        CHECK(f.broker.reserve_producer(f.producer, 0, PublicationKind::AcceptedOwnerDraw, f.limits, f.lanes));
+        CHECK(f.broker.reserve_producer(
+            f.producer, 0, PublicationKind::AcceptedOwnerDraw, f.limits, f.lanes));
         CHECK(f.broker.reserve_scope(f.aggregate, f.limits));
         const auto staged = f.stage(f.producer, b);
         CHECK(staged);
@@ -6779,12 +7202,14 @@ namespace {
         CHECK(f.broker.acquire_submission(exact, f.PAINT));
         const ProducerKey exact_producer{2, 10, 1, 1};
         ScopedContinuation exact_aggregate{{10, 0, {2, 1}}, f.scope};
-        CHECK(f.broker.reserve_producer(exact_producer, 0, PublicationKind::AcceptedOwnerDraw, f.limits, f.lanes));
+        CHECK(f.broker.reserve_producer(
+            exact_producer, 0, PublicationKind::AcceptedOwnerDraw, f.limits, f.lanes));
         CHECK(f.broker.reserve_scope(exact_aggregate, f.limits));
         const auto exact_staged = f.stage(exact_producer, exact);
         CHECK(exact_staged);
         if (!exact_staged) return;
-        CHECK(f.broker.accept_owner({*exact_staged, exact, f.scope, OwnerDrawProof::FinalMappedBody}));
+        CHECK(f.broker.accept_owner(
+            {*exact_staged, exact, f.scope, OwnerDrawProof::FinalMappedBody}));
         CHECK(f.broker.seal_collection(exact));
 
         // Delayed A success, delayed A failure and zero-ID presents arrive
@@ -6816,7 +7241,8 @@ namespace {
     void continuation_publication_receipts_follow_broker_outcomes() {
         ContinuationFixture f;
         const auto w = f.submission(1, 1);
-        CHECK(f.broker.reserve_producer(f.producer, 0, PublicationKind::AcceptedOwnerDraw, f.limits, f.lanes));
+        CHECK(f.broker.reserve_producer(
+            f.producer, 0, PublicationKind::AcceptedOwnerDraw, f.limits, f.lanes));
         auto receipt = std::make_shared<PublicationReceipt>();
         CHECK(receipt->begin(1));
         CHECK(!receipt->begin(1));
@@ -6827,7 +7253,8 @@ namespace {
         CHECK(f.broker.bind_publication_receipt(*first, receipt, 1));
         CHECK(receipt->snapshot().id == 0);
         CHECK(f.broker.discard_staged(*first));
-        CHECK(receipt->snapshot().id == 1 && receipt->snapshot().result == PublicationResult::Rejected);
+        CHECK(receipt->snapshot().id == 1 &&
+              receipt->snapshot().result == PublicationResult::Rejected);
         CHECK(!receipt->begin(1));
         CHECK(receipt->begin(2));
         CHECK(receipt->snapshot().id == 1);
@@ -6842,14 +7269,18 @@ namespace {
         CHECK(!f.broker.accept_owner({*second, wrong, f.scope, OwnerDrawProof::FinalMappedBody}));
         CHECK(receipt->snapshot().id == 1);
         CHECK(f.broker.accept_owner({*second, w, f.scope, OwnerDrawProof::FinalMappedBody}));
-        CHECK(receipt->snapshot().id == 2 && receipt->snapshot().result == PublicationResult::Accepted);
+        CHECK(receipt->snapshot().id == 2 &&
+              receipt->snapshot().result == PublicationResult::Accepted);
         CHECK(!receipt->finish(2, PublicationResult::Rejected));
         f.broker.revoke_producer(f.producer);
         CHECK(receipt->snapshot().result == PublicationResult::Accepted);
 
         ContinuationFixture revoked;
-        CHECK(revoked.broker.reserve_producer(revoked.producer, 0, PublicationKind::AcceptedOwnerDraw,
-            revoked.limits, revoked.lanes));
+        CHECK(revoked.broker.reserve_producer(revoked.producer,
+            0,
+            PublicationKind::AcceptedOwnerDraw,
+            revoked.limits,
+            revoked.lanes));
         auto pending = std::make_shared<PublicationReceipt>();
         CHECK(pending->begin(1));
         const auto staged = revoked.stage(revoked.producer, revoked.submission(1, 1));
@@ -6857,11 +7288,15 @@ namespace {
         if (!staged) return;
         CHECK(revoked.broker.bind_publication_receipt(*staged, pending, 1));
         revoked.broker.revoke_producer(revoked.producer);
-        CHECK(pending->snapshot().id == 1 && pending->snapshot().result == PublicationResult::Revoked);
+        CHECK(pending->snapshot().id == 1 &&
+              pending->snapshot().result == PublicationResult::Revoked);
 
         ContinuationFixture expired;
-        CHECK(expired.broker.reserve_producer(expired.producer, 0, PublicationKind::AcceptedOwnerDraw,
-            expired.limits, expired.lanes));
+        CHECK(expired.broker.reserve_producer(expired.producer,
+            0,
+            PublicationKind::AcceptedOwnerDraw,
+            expired.limits,
+            expired.lanes));
         auto deadline = std::make_shared<PublicationReceipt>();
         CHECK(deadline->begin(1));
         const auto expiring = expired.stage(expired.producer, expired.submission(1, 1));
@@ -6869,7 +7304,8 @@ namespace {
         if (!expiring) return;
         CHECK(expired.broker.bind_publication_receipt(*expiring, deadline, 1));
         expired.broker.expire(std::chrono::steady_clock::now() + std::chrono::seconds(3));
-        CHECK(deadline->snapshot().id == 1 && deadline->snapshot().result == PublicationResult::Expired);
+        CHECK(deadline->snapshot().id == 1 &&
+              deadline->snapshot().result == PublicationResult::Expired);
     }
     void continuation_fifo_receipts_preserve_terminal_order() {
         PublicationReceipt receipt;
@@ -6897,8 +7333,6 @@ namespace {
         CHECK(receipt.fifo_snapshot().id == 0);
         CHECK(!receipt.begin_fifo(9));
     }
-
-
 
     void continuation_unassociated_async_failure_discards_pending_state() {
         ContinuationFixture f;
@@ -6928,7 +7362,7 @@ namespace {
         ++repair.exclusion_epoch;
         CHECK(f.broker.acquire_submission(repair, f.REPAIR));
         CHECK(f.broker.composed({repair, 0, {}}));
-        CHECK(!f.broker.cancel_unassociated(repair)); // A synchronous zero is already associated.
+        CHECK(!f.broker.cancel_unassociated(repair));  // A synchronous zero is already associated.
         CHECK(f.broker.commit_result({repair, 0, true}));
         CHECK(f.broker.acknowledge_native_cleanup(
             {repair.output, debt->revision, repair, 3, NativeCleanupKind::Completed}));
@@ -6938,21 +7372,26 @@ namespace {
         ContinuationFixture f;
         auto w1 = f.submission(1, 1);
         CHECK(!f.broker.acquire_submission(w1, {}));
-        CHECK(f.broker.reserve_producer(f.producer, 0, PublicationKind::AcceptedOwnerDraw, f.limits, f.lanes));
-        const auto staged = f.stage(f.producer, w1); // Project precedes acquisition.
+        CHECK(f.broker.reserve_producer(
+            f.producer, 0, PublicationKind::AcceptedOwnerDraw, f.limits, f.lanes));
+        const auto staged = f.stage(f.producer, w1);  // Project precedes acquisition.
         CHECK(staged);
         if (!staged) return;
         CHECK(f.broker.acquire_submission(w1, f.PAINT));
         CHECK(f.broker.reserve_scope(f.aggregate, f.limits));
         CHECK(!f.broker.retained_work(f.aggregate));
         CHECK(!f.broker.scope_needs_tick(f.aggregate, w1));
-        auto wrong = w1; ++wrong.buffer;
+        auto wrong = w1;
+        ++wrong.buffer;
         CHECK(!f.broker.accept_owner({*staged, wrong, f.scope, OwnerDrawProof::FinalMappedBody}));
-        wrong = w1; ++wrong.model_frame;
+        wrong = w1;
+        ++wrong.model_frame;
         CHECK(!f.broker.accept_owner({*staged, wrong, f.scope, OwnerDrawProof::FinalMappedBody}));
-        wrong = w1; ++wrong.serial;
+        wrong = w1;
+        ++wrong.serial;
         CHECK(!f.broker.accept_owner({*staged, wrong, f.scope, OwnerDrawProof::FinalMappedBody}));
-        wrong = w1; ++wrong.exclusion_epoch;
+        wrong = w1;
+        ++wrong.exclusion_epoch;
         CHECK(!f.broker.accept_owner({*staged, wrong, f.scope, OwnerDrawProof::FinalMappedBody}));
         CHECK(f.broker.accept_owner({*staged, w1, f.scope, OwnerDrawProof::FinalMappedBody}));
         CHECK(!f.broker.accept_owner({*staged, w1, f.scope, OwnerDrawProof::FinalMappedBody}));
@@ -6988,12 +7427,13 @@ namespace {
         const auto replay1 = f.broker.replay(f.aggregate, w3);
         const auto replay2 = f.broker.replay(f.aggregate, w3);
         CHECK(replay1 && replay2 && replay1->revision == tick->revision &&
-            replay2->revision == replay1->revision);
+              replay2->revision == replay1->revision);
         CHECK(!f.stage(f.producer, w3, 1));
-        const auto after_replay = f.broker.begin_output_tick(f.aggregate, w3, f.port.advance(0.1), true);
+        const auto after_replay =
+            f.broker.begin_output_tick(f.aggregate, w3, f.port.advance(0.1), true);
         CHECK(after_replay && after_replay->packets == 0 &&
-            std::abs(after_replay->elapsed - 0.1) < 1e-6 &&
-            after_replay->revision.value == tick->revision.value + 1);
+              std::abs(after_replay->elapsed - 0.1) < 1e-6 &&
+              after_replay->revision.value == tick->revision.value + 1);
         if (!after_replay) return;
         CHECK(f.paint(*after_replay, w3));
         CHECK(f.complete(w3));
@@ -7002,13 +7442,15 @@ namespace {
     void continuation_owner_detach_requires_exact_completed_repair() {
         ContinuationFixture f;
         const auto w1 = f.submission(1, 1);
-        CHECK(f.broker.reserve_producer(f.producer, 0, PublicationKind::AcceptedOwnerDraw, f.limits, f.lanes));
+        CHECK(f.broker.reserve_producer(
+            f.producer, 0, PublicationKind::AcceptedOwnerDraw, f.limits, f.lanes));
         const auto staged = f.stage(f.producer, w1);
         CHECK(staged);
         if (!staged) return;
         CHECK(f.broker.acquire_submission(w1, f.PAINT));
         CHECK(f.broker.reserve_scope(f.aggregate, f.limits));
-        CHECK(f.broker.accept_owner({*staged, w1, f.scope, OwnerDrawProof::FinalMappedBody, .5F, 17, true}));
+        CHECK(f.broker.accept_owner(
+            {*staged, w1, f.scope, OwnerDrawProof::FinalMappedBody, .5F, 17, true}));
         CHECK(f.broker.seal_collection(w1));
         CHECK(f.complete(w1));
         const auto w2 = f.submission(1, 2);
@@ -7020,7 +7462,8 @@ namespace {
         const auto queued = f.stage(f.producer, w2, 2);
         CHECK(queued);
         if (!queued) return;
-        CHECK(f.broker.accept_owner({*queued, w2, f.scope, OwnerDrawProof::FinalMappedBody, .75F, 18, true}));
+        CHECK(f.broker.accept_owner(
+            {*queued, w2, f.scope, OwnerDrawProof::FinalMappedBody, .75F, 18, true}));
         CHECK(f.broker.seal_collection(w2));
         CHECK(f.complete(w2));
         CHECK(!f.broker.begin_owner_detach(w2, 0));
@@ -7033,10 +7476,12 @@ namespace {
         CHECK(debt);
         if (!debt) return;
         CHECK(f.complete(repair));
-        CHECK(f.broker.acknowledge_native_cleanup({w2.output, debt->revision, repair, 91, NativeCleanupKind::Completed}));
+        CHECK(f.broker.acknowledge_native_cleanup(
+            {w2.output, debt->revision, repair, 91, NativeCleanupKind::Completed}));
         CHECK(!f.broker.finish_owner_detach(repair, 92));
         CHECK(f.broker.finish_owner_detach(repair, 91));
-        CHECK(f.broker.publish_notice({f.producer, 0, {2}, ProducerNoticeKind::OwnerDetached, .75F, 18}));
+        CHECK(f.broker.publish_notice(
+            {f.producer, 0, {2}, ProducerNoticeKind::OwnerDetached, .75F, 18}));
         auto collect = f.submission(1, 4);
         collect.exclusion_epoch = repair.exclusion_epoch;
         CHECK(f.broker.acquire_submission(collect, f.PAINT));
@@ -7057,7 +7502,8 @@ namespace {
         CHECK(resumed && resumed->notices == 1);
         if (resumed) {
             const auto notice = f.broker.notice(*resumed, 0);
-            CHECK(notice && notice->kind == ProducerNoticeKind::OwnerDetached && notice->event_seed == 18);
+            CHECK(notice && notice->kind == ProducerNoticeKind::OwnerDetached &&
+                  notice->event_seed == 18);
         }
     }
 
@@ -7067,8 +7513,10 @@ namespace {
         CHECK(f.broker.acquire_submission(w1, f.PAINT));
         CHECK(f.broker.reserve_scope(f.aggregate, f.limits));
         const ProducerKey other{2, 10, 1, 1};
-        CHECK(f.broker.reserve_producer(f.producer, 0, PublicationKind::AcceptedOwnerDraw, f.limits, f.lanes));
-        CHECK(f.broker.reserve_producer(other, 0, PublicationKind::AcceptedOwnerDraw, f.limits, f.lanes));
+        CHECK(f.broker.reserve_producer(
+            f.producer, 0, PublicationKind::AcceptedOwnerDraw, f.limits, f.lanes));
+        CHECK(f.broker.reserve_producer(
+            other, 0, PublicationKind::AcceptedOwnerDraw, f.limits, f.lanes));
         const auto a = f.stage(f.producer, w1), b = f.stage(other, w1);
         CHECK(a && b);
         if (!a || !b) return;
@@ -7098,7 +7546,8 @@ namespace {
         CHECK(f.broker.acquire_submission(w4, f.REPAIR));
         CHECK(f.complete(w4, true, debt->revision));
         CHECK(f.broker.erase_debt(w4.output));
-        auto wrong_repair = w4; ++wrong_repair.buffer;
+        auto wrong_repair = w4;
+        ++wrong_repair.buffer;
         CHECK(!f.broker.acknowledge_native_cleanup(
             {w4.output, debt->revision, wrong_repair, 1, NativeCleanupKind::Completed}));
         CHECK(f.broker.acknowledge_native_cleanup(
@@ -7113,12 +7562,13 @@ namespace {
         CHECK(f.broker.acquire_submission(w, f.PAINT));
         CHECK(f.broker.reserve_scope(f.aggregate, f.limits));
         CHECK(!f.broker.scope_settled(f.aggregate));
-        CHECK(f.broker.reserve_producer(f.producer, 0,
-            PublicationKind::ApprovedPrepaintObservation, f.limits, f.lanes));
+        CHECK(f.broker.reserve_producer(
+            f.producer, 0, PublicationKind::ApprovedPrepaintObservation, f.limits, f.lanes));
         const auto staged = f.stage(f.producer, w);
         CHECK(staged);
         if (!staged) return;
-        const ObservationRoute route{w.output, w.exclusion_epoch, f.scope, w.time + std::chrono::seconds(1)};
+        const ObservationRoute route{
+            w.output, w.exclusion_epoch, f.scope, w.time + std::chrono::seconds(1)};
         CHECK(f.broker.accept_observation({*staged, w, f.scope, {&route, 1}, .5F, 17, true}));
         CHECK(!f.broker.scope_settled(f.aggregate));
         CHECK(f.broker.seal_collection(w));
@@ -7134,7 +7584,8 @@ namespace {
         CHECK(!f.broker.scope_settled(f.aggregate));
         w = f.submission(1, 3);
         CHECK(f.broker.acquire_submission(w, f.PAINT));
-        const auto stopped = f.broker.begin_output_tick(f.aggregate, w, f.port.advance(0.016), true);
+        const auto stopped =
+            f.broker.begin_output_tick(f.aggregate, w, f.port.advance(0.016), true);
         CHECK(stopped);
         if (!stopped) return;
         CHECK(!f.broker.scope_settled(f.aggregate));
@@ -7153,12 +7604,15 @@ namespace {
         auto w = f.submission(1, 1);
         CHECK(f.broker.acquire_submission(w, f.PAINT));
         CHECK(f.broker.reserve_scope(f.aggregate, f.limits));
-        CHECK(f.broker.reserve_producer(f.producer, 0, PublicationKind::ApprovedPrepaintObservation, f.limits, f.lanes));
-        CHECK(f.broker.reserve_producer(other, 0, PublicationKind::ApprovedPrepaintObservation, f.limits, f.lanes));
+        CHECK(f.broker.reserve_producer(
+            f.producer, 0, PublicationKind::ApprovedPrepaintObservation, f.limits, f.lanes));
+        CHECK(f.broker.reserve_producer(
+            other, 0, PublicationKind::ApprovedPrepaintObservation, f.limits, f.lanes));
         const auto first = f.stage(f.producer, w);
         CHECK(first);
         if (!first) return;
-        const ObservationRoute route{w.output, w.exclusion_epoch, f.scope, w.time + std::chrono::seconds(1)};
+        const ObservationRoute route{
+            w.output, w.exclusion_epoch, f.scope, w.time + std::chrono::seconds(1)};
         CHECK(f.broker.accept_observation({*first, w, f.scope, {&route, 1}, .5F, 17, true}));
         CHECK(f.broker.seal_observation(f.producer, 0));
         CHECK(f.broker.observation_sealed(f.producer, 0));
@@ -7179,7 +7633,8 @@ namespace {
         const auto allowed = f.stage(other, w);
         CHECK(sealed && allowed);
         if (!sealed || !allowed) return;
-        const ObservationRoute next_route{w.output, w.exclusion_epoch, f.scope, w.time + std::chrono::seconds(1)};
+        const ObservationRoute next_route{
+            w.output, w.exclusion_epoch, f.scope, w.time + std::chrono::seconds(1)};
         CHECK(!f.broker.accept_observation({*sealed, w, f.scope, {&next_route, 1}, .5F, 17, true}));
         CHECK(f.broker.accept_observation({*allowed, w, f.scope, {&next_route, 1}, .5F, 18, true}));
         CHECK(f.broker.seal_collection(w));
@@ -7203,11 +7658,13 @@ namespace {
             auto w = f.submission(1, 1);
             CHECK(f.broker.acquire_submission(w, f.PAINT));
             CHECK(f.broker.reserve_scope(f.aggregate, f.limits));
-            CHECK(f.broker.reserve_producer(f.producer, 0, PublicationKind::ApprovedPrepaintObservation, f.limits, f.lanes));
+            CHECK(f.broker.reserve_producer(
+                f.producer, 0, PublicationKind::ApprovedPrepaintObservation, f.limits, f.lanes));
             const auto staged = f.stage(f.producer, w);
             CHECK(staged);
             if (!staged) continue;
-            const ObservationRoute route{w.output, w.exclusion_epoch, f.scope, w.time + std::chrono::seconds(1)};
+            const ObservationRoute route{
+                w.output, w.exclusion_epoch, f.scope, w.time + std::chrono::seconds(1)};
             CHECK(f.broker.accept_observation({*staged, w, f.scope, {&route, 1}, .5F, 17, true}));
             CHECK(f.broker.seal_observation(f.producer, 0));
             CHECK(f.broker.seal_collection(w));
@@ -7220,15 +7677,20 @@ namespace {
             CHECK(f.paint(*tick, w));
             CHECK(f.complete(w));
             CHECK(f.broker.needs_frame(w.output));
-            if (revoke_output) f.broker.revoke_output(w.output);
-            else f.broker.revoke_producer(f.producer);
+            if (revoke_output)
+                f.broker.revoke_output(w.output);
+            else
+                f.broker.revoke_producer(f.producer);
             CHECK(!f.broker.retained_work(f.aggregate));
             if (!revoke_output) {
                 CHECK(!f.broker.seal_observation(f.producer, 0));
                 auto replacement = f.producer;
                 ++replacement.incarnation;
-                CHECK(f.broker.reserve_producer(replacement, 0,
-                    PublicationKind::ApprovedPrepaintObservation, f.limits, f.lanes));
+                CHECK(f.broker.reserve_producer(replacement,
+                    0,
+                    PublicationKind::ApprovedPrepaintObservation,
+                    f.limits,
+                    f.lanes));
                 CHECK(!f.broker.observation_sealed(replacement, 0));
                 f.broker.retire_scope(f.aggregate);
                 w = f.submission(1, 3);
@@ -7239,7 +7701,8 @@ namespace {
                 if (!fresh) continue;
                 const ObservationRoute fresh_route{
                     w.output, w.exclusion_epoch, f.scope, w.time + std::chrono::seconds(1)};
-                CHECK(f.broker.accept_observation({*fresh, w, f.scope, {&fresh_route, 1}, .5F, 18, true}));
+                CHECK(f.broker.accept_observation(
+                    {*fresh, w, f.scope, {&fresh_route, 1}, .5F, 18, true}));
             }
         }
     }
@@ -7250,17 +7713,20 @@ namespace {
         w2.regular_workspace = 7;
         CHECK(f.broker.acquire_submission(w1, f.PAINT));
         CHECK(f.broker.acquire_submission(w2, f.PAINT));
-        auto second = f.aggregate; second.key.output = w2.output; second.scope.workspace = 7;
+        auto second = f.aggregate;
+        second.key.output = w2.output;
+        second.scope.workspace = 7;
         CHECK(f.broker.reserve_scope(f.aggregate, f.limits));
         CHECK(f.broker.reserve_scope(second, f.limits));
-        CHECK(f.complete(w2)); // Destination is between output traversals.
-        CHECK(f.broker.reserve_producer(f.producer, 0, PublicationKind::ApprovedPrepaintObservation, f.limits, f.lanes));
+        CHECK(f.complete(w2));  // Destination is between output traversals.
+        CHECK(f.broker.reserve_producer(
+            f.producer, 0, PublicationKind::ApprovedPrepaintObservation, f.limits, f.lanes));
         const auto staged = f.stage(f.producer, w1);
         CHECK(staged);
         if (!staged) return;
         const auto deadline = w1.time + std::chrono::seconds(1);
-        const std::array<ObservationRoute, 2> routes{{
-            {w1.output, 1, f.scope, deadline}, {w2.output, 1, second.scope, deadline}}};
+        const std::array<ObservationRoute, 2> routes{
+            {{w1.output, 1, f.scope, deadline}, {w2.output, 1, second.scope, deadline}}};
         auto wrong = routes;
         wrong[1].scope.workspace = 8;
         CHECK(!f.broker.accept_observation({*staged, w1, f.scope, wrong}));
@@ -7274,7 +7740,8 @@ namespace {
         CHECK(f.broker.acquire_submission(w2, f.PAINT));
         CHECK(f.broker.seal_collection(w2));
         CHECK(f.complete(w2));
-        w1 = f.submission(1, 2); w2 = f.submission(2, 3);
+        w1 = f.submission(1, 2);
+        w2 = f.submission(2, 3);
         w2.regular_workspace = 7;
         CHECK(f.broker.acquire_submission(w1, f.PAINT));
         CHECK(f.broker.acquire_submission(w2, f.PAINT));
@@ -7309,15 +7776,15 @@ namespace {
             CHECK(f.broker.acquire_submission(w2, f.PAINT));
             CHECK(f.broker.reserve_scope(f.aggregate, f.limits));
             CHECK(f.broker.reserve_scope(second, f.limits));
-            CHECK(f.broker.reserve_producer(f.producer, 0,
-                PublicationKind::ApprovedPrepaintObservation, f.limits, f.lanes));
+            CHECK(f.broker.reserve_producer(
+                f.producer, 0, PublicationKind::ApprovedPrepaintObservation, f.limits, f.lanes));
             const auto staged = f.stage(f.producer, w1);
             CHECK(staged);
             if (!staged) continue;
             const auto deadline = w1.time + std::chrono::seconds(1);
-            const std::array<ObservationRoute, 2> routes{{
-                {w1.output, w1.exclusion_epoch, f.scope, deadline},
-                {w2.output, w2.exclusion_epoch, second.scope, deadline}}};
+            const std::array<ObservationRoute, 2> routes{
+                {{w1.output, w1.exclusion_epoch, f.scope, deadline},
+                    {w2.output, w2.exclusion_epoch, second.scope, deadline}}};
             auto wrong = routes;
             wrong[1].scope = {ScopeKind::Regular, w2.regular_workspace};
             CHECK(!f.broker.accept_observation({*staged, w1, f.scope, wrong}));
@@ -7329,13 +7796,15 @@ namespace {
             CHECK(f.broker.seal_collection(w2));
             CHECK(f.complete(w1));
             CHECK(f.complete(w2));
-            w1 = f.submission(1, 2); w2 = f.submission(2, 2);
+            w1 = f.submission(1, 2);
+            w2 = f.submission(2, 2);
             w2.special_workspace = 2;
             CHECK(f.broker.acquire_submission(w1, f.PAINT));
             CHECK(f.broker.acquire_submission(w2, f.PAINT));
             const auto first_tick = f.broker.begin_output_tick(f.aggregate, w1, f.port.now, true);
             const auto second_tick = f.broker.begin_output_tick(second, w2, f.port.now, true);
-            CHECK(first_tick && second_tick && first_tick->packets == 1 && second_tick->packets == 1);
+            CHECK(
+                first_tick && second_tick && first_tick->packets == 1 && second_tick->packets == 1);
             if (!first_tick || !second_tick) continue;
             CHECK(f.broker.stage_screen(*first_tick, {0, {}, false}));
             CHECK(f.broker.stage_screen(*second_tick, {0, {}, false}));
@@ -7359,19 +7828,19 @@ namespace {
         CHECK(f.broker.acquire_submission(destination, f.PAINT));
         CHECK(f.broker.reserve_scope(f.aggregate, f.limits));
         CHECK(f.broker.reserve_scope(other, f.limits));
-        CHECK(f.broker.reserve_producer(f.producer, 0,
-            PublicationKind::ApprovedPrepaintObservation, f.limits, f.lanes));
+        CHECK(f.broker.reserve_producer(
+            f.producer, 0, PublicationKind::ApprovedPrepaintObservation, f.limits, f.lanes));
         const auto staged = f.stage(f.producer, source);
         CHECK(staged);
         if (!staged) return;
         const auto deadline = source.time + std::chrono::seconds(1);
-        const std::array<ObservationRoute, 2> routes{{
-            {source.output, source.exclusion_epoch, f.scope, deadline},
-            {destination.output, destination.exclusion_epoch, other.scope, deadline}}};
+        const std::array<ObservationRoute, 2> routes{
+            {{source.output, source.exclusion_epoch, f.scope, deadline},
+                {destination.output, destination.exclusion_epoch, other.scope, deadline}}};
         CHECK(!f.broker.accept_observation({*staged, source, f.scope, routes}));
         // A rejected route batch does not consume the source receipt.
-        CHECK(f.broker.accept_observation({*staged, source, f.scope,
-            std::span<const ObservationRoute>{routes.data(), 1}}));
+        CHECK(f.broker.accept_observation(
+            {*staged, source, f.scope, std::span<const ObservationRoute>{routes.data(), 1}}));
     }
 
     void continuation_current_output_footprint_requires_unambiguous_containment() {
@@ -7399,8 +7868,10 @@ namespace {
         const auto nan = std::numeric_limits<double>::quiet_NaN();
         CHECK(!current_output_footprint({nan, 60, 100, 80}, witness, current));
         CHECK(!current_output_footprint({-790, 60, infinity, 80}, witness, current));
-        CHECK(!current_output_footprint({std::numeric_limits<double>::max(), 60,
-            std::numeric_limits<double>::max(), 80}, witness, current));
+        CHECK(!current_output_footprint(
+            {std::numeric_limits<double>::max(), 60, std::numeric_limits<double>::max(), 80},
+            witness,
+            current));
         auto invalid = witness;
         invalid.logical_width = infinity;
         CHECK(!current_output_footprint(inside, invalid, current));
@@ -7423,13 +7894,13 @@ namespace {
         CHECK(f.broker.acquire_submission(source, f.PAINT));
         CHECK(f.broker.acquire_submission(other, f.PAINT));
         CHECK(f.broker.reserve_scope(f.aggregate, f.limits));
-        CHECK(f.broker.reserve_producer(f.producer, 0,
-            PublicationKind::ApprovedPrepaintObservation, f.limits, f.lanes));
+        CHECK(f.broker.reserve_producer(
+            f.producer, 0, PublicationKind::ApprovedPrepaintObservation, f.limits, f.lanes));
         const auto staged = f.stage(f.producer, source);
         CHECK(staged);
         if (!staged) return;
-        const ObservationRoute route{source.output, source.exclusion_epoch, f.scope,
-            source.time + std::chrono::seconds(1)};
+        const ObservationRoute route{
+            source.output, source.exclusion_epoch, f.scope, source.time + std::chrono::seconds(1)};
         auto wrong = source;
         ++wrong.output.incarnation;
         CHECK(!f.broker.accept_observation({*staged, wrong, f.scope, {&route, 1}}));
@@ -7458,7 +7929,8 @@ namespace {
         other_scope.key.output = other_next.output;
         CHECK(f.broker.reserve_scope(other_scope, f.limits));
         const auto tick = f.broker.begin_output_tick(f.aggregate, next, f.port.now, true);
-        const auto other_tick = f.broker.begin_output_tick(other_scope, other_next, f.port.now, true);
+        const auto other_tick =
+            f.broker.begin_output_tick(other_scope, other_next, f.port.now, true);
         CHECK(tick && tick->packets == 1);
         CHECK(other_tick && other_tick->packets == 0);
     }
@@ -7470,7 +7942,8 @@ namespace {
         for (auto *w : {&source, &other}) {
             w->evidence = ContinuationEvidence::Stock;
             w->stock_token = w->output.monitor;
-            w->exclusion_epoch = w->physical_output = w->swapchain = w->buffer = w->renderbuffer = 0;
+            w->exclusion_epoch = w->physical_output = w->swapchain = w->buffer = w->renderbuffer =
+                0;
             w->scene_resources = w->context = w->backend = w->egl_owner = 0;
             w->primary_pass = w->main_fb = w->main_color = w->out_fb = 0;
         }
@@ -7481,18 +7954,18 @@ namespace {
         auto other_scope = f.aggregate;
         other_scope.key.output = other.output;
         CHECK(f.broker.reserve_scope(other_scope, f.limits));
-        CHECK(f.broker.reserve_producer(f.producer, 0,
-            PublicationKind::ApprovedPrepaintObservation, f.limits, f.lanes));
+        CHECK(f.broker.reserve_producer(
+            f.producer, 0, PublicationKind::ApprovedPrepaintObservation, f.limits, f.lanes));
         const auto staged = f.stage(f.producer, source);
         CHECK(staged);
         if (!staged) return;
         const auto deadline = source.time + std::chrono::seconds(1);
-        const std::array<ObservationRoute, 2> routes{{
-            {source.output, source.exclusion_epoch, f.scope, deadline},
-            {other.output, other.exclusion_epoch, f.scope, deadline}}};
+        const std::array<ObservationRoute, 2> routes{
+            {{source.output, source.exclusion_epoch, f.scope, deadline},
+                {other.output, other.exclusion_epoch, f.scope, deadline}}};
         CHECK(!f.broker.accept_observation({*staged, source, f.scope, routes}));
-        CHECK(!f.broker.accept_observation({*staged, source, f.scope,
-            std::span<const ObservationRoute>{routes.data() + 1, 1}}));
+        CHECK(!f.broker.accept_observation(
+            {*staged, source, f.scope, std::span<const ObservationRoute>{routes.data() + 1, 1}}));
         auto wrong_scope = routes[0];
         wrong_scope.scope = {ScopeKind::Pinned, 0};
         CHECK(!f.broker.accept_observation({*staged, source, f.scope, {&wrong_scope, 1}}));
@@ -7502,8 +7975,8 @@ namespace {
         auto excessive = routes[0];
         excessive.expires = source.time + std::chrono::seconds(3);
         CHECK(!f.broker.accept_observation({*staged, source, f.scope, {&excessive, 1}}));
-        CHECK(f.broker.accept_observation({*staged, source, f.scope,
-            std::span<const ObservationRoute>{routes.data(), 1}}));
+        CHECK(f.broker.accept_observation(
+            {*staged, source, f.scope, std::span<const ObservationRoute>{routes.data(), 1}}));
     }
 
     void continuation_revoked_stock_observation_cannot_publish() {
@@ -7511,14 +7984,15 @@ namespace {
         auto source = f.submission(1, 1);
         source.evidence = ContinuationEvidence::Stock;
         source.stock_token = 1;
-        source.exclusion_epoch = source.physical_output = source.swapchain = source.buffer = source.renderbuffer = 0;
+        source.exclusion_epoch = source.physical_output = source.swapchain = source.buffer =
+            source.renderbuffer = 0;
         source.scene_resources = source.context = source.backend = source.egl_owner = 0;
         source.primary_pass = source.main_fb = source.main_color = source.out_fb = 0;
         constexpr Admission stock{true, false, false, true};
         CHECK(f.broker.acquire_submission(source, stock));
         CHECK(f.broker.reserve_scope(f.aggregate, f.limits));
-        CHECK(f.broker.reserve_producer(f.producer, 0,
-            PublicationKind::ApprovedPrepaintObservation, f.limits, f.lanes));
+        CHECK(f.broker.reserve_producer(
+            f.producer, 0, PublicationKind::ApprovedPrepaintObservation, f.limits, f.lanes));
         const auto staged = f.stage(f.producer, source);
         CHECK(staged);
         if (!staged) return;
@@ -7527,8 +8001,8 @@ namespace {
         CHECK(f.broker.bind_publication_receipt(*staged, receipt, 1));
         f.broker.revoke_producer(f.producer);
         CHECK(receipt->snapshot().result == PublicationResult::Revoked);
-        const ObservationRoute route{source.output, source.exclusion_epoch, f.scope,
-            source.time + std::chrono::seconds(1)};
+        const ObservationRoute route{
+            source.output, source.exclusion_epoch, f.scope, source.time + std::chrono::seconds(1)};
         CHECK(!f.broker.accept_observation({*staged, source, f.scope, {&route, 1}}));
         CHECK(!f.broker.retained_work(f.aggregate));
     }
@@ -7538,18 +8012,20 @@ namespace {
         auto source = f.submission(1, 1);
         source.evidence = ContinuationEvidence::Stock;
         source.stock_token = 1;
-        source.exclusion_epoch = source.physical_output = source.swapchain = source.buffer = source.renderbuffer = 0;
+        source.exclusion_epoch = source.physical_output = source.swapchain = source.buffer =
+            source.renderbuffer = 0;
         source.scene_resources = source.context = source.backend = source.egl_owner = 0;
         source.primary_pass = source.main_fb = source.main_color = source.out_fb = 0;
         constexpr Admission stock{true, false, false, true};
         CHECK(f.broker.acquire_submission(source, stock));
         CHECK(f.broker.reserve_scope(f.aggregate, f.limits));
-        CHECK(f.broker.reserve_producer(f.producer, 0,
-            PublicationKind::ApprovedPrepaintObservation, f.limits, f.lanes));
+        CHECK(f.broker.reserve_producer(
+            f.producer, 0, PublicationKind::ApprovedPrepaintObservation, f.limits, f.lanes));
         const auto staged = f.stage(f.producer, source);
         CHECK(staged);
         if (!staged) return;
-        const ObservationRoute route{source.output, 0, f.scope, source.time + std::chrono::seconds(1)};
+        const ObservationRoute route{
+            source.output, 0, f.scope, source.time + std::chrono::seconds(1)};
         CHECK(f.broker.accept_observation({*staged, source, f.scope, {&route, 1}}));
         CHECK(f.broker.seal_collection(source));
         CHECK(f.broker.composed({source, 1, {}, ContinuationEvidence::Stock}));
@@ -7567,7 +8043,8 @@ namespace {
         CHECK(f.broker.reserve_scope(replacement_scope, f.limits));
         CHECK(!f.broker.begin_output_tick(f.aggregate, replacement, f.port.now, true));
         CHECK(!f.broker.replay(f.aggregate, replacement));
-        const auto tick = f.broker.begin_output_tick(replacement_scope, replacement, f.port.now, true);
+        const auto tick =
+            f.broker.begin_output_tick(replacement_scope, replacement, f.port.now, true);
         CHECK(tick && tick->packets == 0);
         CHECK(!f.broker.acquire_submission(source, stock));
     }
@@ -7577,7 +8054,8 @@ namespace {
         auto old = f.submission(1, 1);
         old.evidence = ContinuationEvidence::Stock;
         old.stock_token = 1;
-        old.exclusion_epoch = old.physical_output = old.swapchain = old.buffer = old.renderbuffer = 0;
+        old.exclusion_epoch = old.physical_output = old.swapchain = old.buffer = old.renderbuffer =
+            0;
         old.scene_resources = old.context = old.backend = old.egl_owner = 0;
         old.primary_pass = old.main_fb = old.main_color = old.out_fb = 0;
         constexpr Admission stock{true, false, false, true};
@@ -7592,13 +8070,15 @@ namespace {
         auto scope = f.aggregate;
         scope.key.output = current.output;
         CHECK(f.broker.reserve_scope(scope, f.limits));
-        CHECK(f.broker.reserve_producer(f.producer, 0,
-            PublicationKind::ApprovedPrepaintObservation, f.limits, f.lanes));
+        CHECK(f.broker.reserve_producer(
+            f.producer, 0, PublicationKind::ApprovedPrepaintObservation, f.limits, f.lanes));
         const auto staged = f.stage(f.producer, current);
         CHECK(staged);
         if (!staged) return;
-        const ObservationRoute old_route{old.output, 0, f.scope, old.time + std::chrono::seconds(1)};
-        const ObservationRoute current_route{current.output, 0, f.scope, current.time + std::chrono::seconds(1)};
+        const ObservationRoute old_route{
+            old.output, 0, f.scope, old.time + std::chrono::seconds(1)};
+        const ObservationRoute current_route{
+            current.output, 0, f.scope, current.time + std::chrono::seconds(1)};
         CHECK(!f.broker.accept_observation({*staged, old, f.scope, {&old_route, 1}}));
         CHECK(!f.broker.accept_observation({*staged, old, f.scope, {&current_route, 1}}));
         CHECK(!f.broker.accept_observation({*staged, current, f.scope, {&old_route, 1}}));
@@ -7612,14 +8092,15 @@ namespace {
         auto old = f.submission(1, 1);
         old.evidence = ContinuationEvidence::Stock;
         old.stock_token = 1;
-        old.exclusion_epoch = old.physical_output = old.swapchain = old.buffer = old.renderbuffer = 0;
+        old.exclusion_epoch = old.physical_output = old.swapchain = old.buffer = old.renderbuffer =
+            0;
         old.scene_resources = old.context = old.backend = old.egl_owner = 0;
         old.primary_pass = old.main_fb = old.main_color = old.out_fb = 0;
         constexpr Admission stock{true, false, false, true};
         CHECK(f.broker.acquire_submission(old, stock));
         CHECK(f.broker.reserve_scope(f.aggregate, f.limits));
-        CHECK(f.broker.reserve_producer(f.producer, 0,
-            PublicationKind::ApprovedPrepaintObservation, f.limits, f.lanes));
+        CHECK(f.broker.reserve_producer(
+            f.producer, 0, PublicationKind::ApprovedPrepaintObservation, f.limits, f.lanes));
         const auto old_stage = f.stage(f.producer, old);
         CHECK(old_stage);
         if (!old_stage) return;
@@ -7629,15 +8110,18 @@ namespace {
 
         auto replacement = f.producer;
         ++replacement.incarnation;
-        CHECK(f.broker.reserve_producer(replacement, 0,
-            PublicationKind::ApprovedPrepaintObservation, f.limits, f.lanes));
+        CHECK(f.broker.reserve_producer(
+            replacement, 0, PublicationKind::ApprovedPrepaintObservation, f.limits, f.lanes));
         auto current = old;
-        ++current.serial; ++current.model_frame; ++current.stock_token;
+        ++current.serial;
+        ++current.model_frame;
+        ++current.stock_token;
         CHECK(f.broker.acquire_submission(current, stock));
         const auto staged = f.stage(replacement, current);
         CHECK(staged);
         if (!staged) return;
-        const ObservationRoute route{current.output, 0, f.scope, current.time + std::chrono::seconds(1)};
+        const ObservationRoute route{
+            current.output, 0, f.scope, current.time + std::chrono::seconds(1)};
         CHECK(!f.broker.accept_observation({*old_stage, current, f.scope, {&route, 1}}));
         CHECK(!f.broker.retained_work(f.aggregate));
         CHECK(f.broker.accept_observation({*staged, current, f.scope, {&route, 1}}));
@@ -7647,7 +8131,9 @@ namespace {
         CHECK(f.broker.commit_result({current, 2, true, ContinuationEvidence::Stock}));
 
         auto next = current;
-        ++next.serial; ++next.model_frame; ++next.stock_token;
+        ++next.serial;
+        ++next.model_frame;
+        ++next.stock_token;
         CHECK(f.broker.acquire_submission(next, stock));
         const auto tick = f.broker.begin_output_tick(f.aggregate, next, f.port.now, true);
         CHECK(tick && tick->packets == 1);
@@ -7657,9 +8143,11 @@ namespace {
         CHECK(f.paint(*tick, next));
         CHECK(f.broker.composed({next, 3, {}, ContinuationEvidence::Stock}));
         CHECK(!f.broker.commit_result({old, 1, true, ContinuationEvidence::Stock}));
-        CHECK(!f.broker.committed_revision(f.aggregate, {old, 1, true, ContinuationEvidence::Stock}));
+        CHECK(
+            !f.broker.committed_revision(f.aggregate, {old, 1, true, ContinuationEvidence::Stock}));
         CHECK(f.broker.commit_result({next, 3, true, ContinuationEvidence::Stock}));
-        CHECK(f.broker.committed_revision(f.aggregate, {next, 3, true, ContinuationEvidence::Stock}) == tick->revision);
+        CHECK(f.broker.committed_revision(
+                  f.aggregate, {next, 3, true, ContinuationEvidence::Stock}) == tick->revision);
     }
 
     void continuation_failed_stock_present_does_not_retire_another_output() {
@@ -7669,7 +8157,8 @@ namespace {
         for (auto *w : {&first, &second}) {
             w->evidence = ContinuationEvidence::Stock;
             w->stock_token = w->output.monitor;
-            w->exclusion_epoch = w->physical_output = w->swapchain = w->buffer = w->renderbuffer = 0;
+            w->exclusion_epoch = w->physical_output = w->swapchain = w->buffer = w->renderbuffer =
+                0;
             w->scene_resources = w->context = w->backend = w->egl_owner = 0;
             w->primary_pass = w->main_fb = w->main_color = w->out_fb = 0;
         }
@@ -7690,8 +8179,10 @@ namespace {
         CHECK(f.broker.composed({second, 2, {}, ContinuationEvidence::Stock}));
         CHECK(f.broker.commit_result({first, 1, false, ContinuationEvidence::Stock}));
         CHECK(f.broker.commit_result({second, 2, true, ContinuationEvidence::Stock}));
-        CHECK(!f.broker.committed_revision(f.aggregate, {first, 1, true, ContinuationEvidence::Stock}));
-        CHECK(f.broker.committed_revision(other_scope, {second, 2, true, ContinuationEvidence::Stock}));
+        CHECK(!f.broker.committed_revision(
+            f.aggregate, {first, 1, true, ContinuationEvidence::Stock}));
+        CHECK(f.broker.committed_revision(
+            other_scope, {second, 2, true, ContinuationEvidence::Stock}));
         CHECK(!f.broker.erase_debt(first.output));
         CHECK(!f.broker.erase_debt(second.output));
     }
@@ -7699,7 +8190,9 @@ namespace {
     void continuation_observation_requires_explicit_final_approval() {
         LifecycleFixture f;
         int approved = 0;
-        f.port.continuation_approval = [&](Handle, const Observation &, const FrameStamp &) { ++approved; };
+        f.port.continuation_approval = [&](Handle, const Observation &, const FrameStamp &) {
+            ++approved;
+        };
         f.probe().native_presentation = true;
         f.window();
         f.frame();
@@ -7749,14 +8242,19 @@ namespace {
         for (int action = 0; action != 4; ++action) {
             LifecycleFixture f;
             int approved = 0, settled = 0;
-            f.port.continuation_approval = [&](Handle, const Observation &, const FrameStamp &) { ++approved; };
+            f.port.continuation_approval = [&](Handle, const Observation &, const FrameStamp &) {
+                ++approved;
+            };
             f.probe().continuation_observation = true;
             f.probe().settle_alpha = true;
             f.port.after_settle = [&](WindowId window) {
                 ++settled;
-                if (action == 0) f.module.reload(); // Shader entries intentionally survive reload.
-                else if (action == 1) f.module.monitor_changed(1);
-                else if (action == 2) f.module.unmap(window);
+                if (action == 0)
+                    f.module.reload();  // Shader entries intentionally survive reload.
+                else if (action == 1)
+                    f.module.monitor_changed(1);
+                else if (action == 2)
+                    f.module.unmap(window);
                 else {
                     auto disabled = f.policy;
                     disabled.enabled = false;
@@ -7775,11 +8273,11 @@ namespace {
         const auto w = f.submission(1, 1);
         CHECK(f.broker.acquire_submission(w, f.PAINT));
         CHECK(f.broker.reserve_scope(f.aggregate, f.limits));
-        CHECK(f.broker.reserve_producer(f.producer, 0, PublicationKind::AcceptedOwnerDraw, f.limits, f.lanes));
+        CHECK(f.broker.reserve_producer(
+            f.producer, 0, PublicationKind::AcceptedOwnerDraw, f.limits, f.lanes));
         const std::array<float, 1> invalid{std::numeric_limits<float>::quiet_NaN()};
-        CHECK(!f.broker.stage_records(f.producer, 0, {1},
-            {w.model_frame},
-            1, std::as_bytes(std::span{invalid})));
+        CHECK(!f.broker.stage_records(
+            f.producer, 0, {1}, {w.model_frame}, 1, std::as_bytes(std::span{invalid})));
         const auto staged = f.stage(f.producer, w);
         CHECK(staged);
         if (!staged) return;
@@ -7789,10 +8287,12 @@ namespace {
         const auto expiring = f.stage(f.producer, w, 2);
         CHECK(expiring);
         f.broker.expire(Clock::now() + std::chrono::seconds(3));
-        if (expiring) CHECK(!f.broker.accept_owner({*expiring, w, f.scope, OwnerDrawProof::FinalMappedBody}));
+        if (expiring)
+            CHECK(!f.broker.accept_owner({*expiring, w, f.scope, OwnerDrawProof::FinalMappedBody}));
         CHECK(!f.stage(f.producer, w, 2));
         f.broker.revoke_producer(f.producer);
-        CHECK(!f.broker.reserve_producer(f.producer, 0, PublicationKind::AcceptedOwnerDraw, f.limits, f.lanes));
+        CHECK(!f.broker.reserve_producer(
+            f.producer, 0, PublicationKind::AcceptedOwnerDraw, f.limits, f.lanes));
     }
 
     void continuation_unpainted_candidate_does_not_create_erase_debt() {
@@ -7836,12 +8336,13 @@ namespace {
         const auto w = f.submission(1, 1);
         CHECK(f.broker.acquire_submission(w, f.PAINT));
         CHECK(f.broker.reserve_scope(f.aggregate, f.limits));
-        CHECK(f.broker.reserve_producer(f.producer, 0, PublicationKind::ApprovedPrepaintObservation, f.limits, f.lanes));
+        CHECK(f.broker.reserve_producer(
+            f.producer, 0, PublicationKind::ApprovedPrepaintObservation, f.limits, f.lanes));
         const auto staged = f.stage(f.producer, w);
         CHECK(staged);
         if (!staged) return;
-        const std::array<ObservationRoute, 1> routes{{{
-            w.output, w.exclusion_epoch, f.scope, w.time + std::chrono::seconds(1)}}};
+        const std::array<ObservationRoute, 1> routes{
+            {{w.output, w.exclusion_epoch, f.scope, w.time + std::chrono::seconds(1)}}};
         bool attempted = false, published = false;
         model.port.continuation_approval = [&](Handle, const Observation &, const FrameStamp &) {
             f.broker.revoke_producer(f.producer);
@@ -7859,8 +8360,10 @@ namespace {
         const auto w = f.submission(1, 1);
         CHECK(f.broker.acquire_submission(w, f.PAINT));
         CHECK(f.broker.reserve_scope(f.aggregate, f.limits));
-        CHECK(f.broker.reserve_producer(f.producer, 0, PublicationKind::AcceptedOwnerDraw, f.limits, f.lanes));
-        CHECK(f.broker.reserve_producer(f.producer, 1, PublicationKind::AcceptedOwnerDraw, f.limits, f.lanes));
+        CHECK(f.broker.reserve_producer(
+            f.producer, 0, PublicationKind::AcceptedOwnerDraw, f.limits, f.lanes));
+        CHECK(f.broker.reserve_producer(
+            f.producer, 1, PublicationKind::AcceptedOwnerDraw, f.limits, f.lanes));
         const std::array<float, 1> data{0.2F};
         const auto bytes = std::as_bytes(std::span{data});
         const auto first = f.stage(f.producer, w);
@@ -7878,11 +8381,11 @@ namespace {
         CHECK(f.broker.bind_publication_receipt(*second, second_receipt, 1));
         CHECK(f.broker.discard_staged(*second));
         CHECK(second_receipt->snapshot().id == 1 &&
-            second_receipt->snapshot().result == PublicationResult::Rejected);
+              second_receipt->snapshot().result == PublicationResult::Rejected);
         CHECK(first_receipt->snapshot().id == 0);
         CHECK(f.broker.accept_owner({*first, w, f.scope, OwnerDrawProof::FinalMappedBody}));
         CHECK(first_receipt->snapshot().id == 1 &&
-            first_receipt->snapshot().result == PublicationResult::Accepted);
+              first_receipt->snapshot().result == PublicationResult::Accepted);
         CHECK(second_receipt->snapshot().result == PublicationResult::Rejected);
         CHECK(!f.stage(f.producer, w));
         CHECK(!f.broker.stage_records(f.producer, 1, {1}, {w.model_frame}, 1, bytes));
@@ -7892,19 +8395,22 @@ namespace {
         ContinuationFixture f;
         auto w = f.submission(1, 1);
         CHECK(f.broker.acquire_submission(w, f.PAINT));
-        auto other = f.aggregate; other.key.declaration = 1;
+        auto other = f.aggregate;
+        other.key.declaration = 1;
         CHECK(f.broker.reserve_scope(f.aggregate, f.limits));
         CHECK(f.broker.reserve_scope(other, f.limits));
-        CHECK(f.broker.reserve_producer(f.producer, 0, PublicationKind::AcceptedOwnerDraw, f.limits, f.lanes));
-        CHECK(f.broker.reserve_producer(f.producer, 1, PublicationKind::AcceptedOwnerDraw, f.limits, f.lanes));
+        CHECK(f.broker.reserve_producer(
+            f.producer, 0, PublicationKind::AcceptedOwnerDraw, f.limits, f.lanes));
+        CHECK(f.broker.reserve_producer(
+            f.producer, 1, PublicationKind::AcceptedOwnerDraw, f.limits, f.lanes));
         const std::array<float, 1> data{0.2F};
         const auto first = f.stage(f.producer, w);
-        const auto second = f.broker.stage_records(f.producer, 1, {1},
-            {w.model_frame},
-            1, std::as_bytes(std::span{data}));
+        const auto second = f.broker.stage_records(
+            f.producer, 1, {1}, {w.model_frame}, 1, std::as_bytes(std::span{data}));
         CHECK(first && second);
         if (!first || !second) return;
-        CHECK(f.broker.accept_owner({*first, w, f.scope, OwnerDrawProof::FinalMappedBody, 0, 0, true}));
+        CHECK(f.broker.accept_owner(
+            {*first, w, f.scope, OwnerDrawProof::FinalMappedBody, 0, 0, true}));
         CHECK(f.broker.accept_owner({*second, w, f.scope, OwnerDrawProof::FinalMappedBody}));
         const ProducerNotice uncertified{f.producer, 1, {1}, ProducerNoticeKind::Interrupted, 1};
         CHECK(!f.broker.publish_notice(uncertified));
@@ -7944,40 +8450,49 @@ namespace {
         CHECK(f.broker.reserve_scope(target_scope, f.limits));
         CHECK(f.broker.reserve_scope(hidden_scope, f.limits));
         const ProducerKey later{2, 10, 1, 1};
-        CHECK(f.broker.reserve_producer(f.producer, 0,
-            PublicationKind::ApprovedPrepaintObservation, f.limits, f.lanes));
-        CHECK(f.broker.reserve_producer(later, 0,
-            PublicationKind::AcceptedOwnerDraw, f.limits, f.lanes));
+        CHECK(f.broker.reserve_producer(
+            f.producer, 0, PublicationKind::ApprovedPrepaintObservation, f.limits, f.lanes));
+        CHECK(f.broker.reserve_producer(
+            later, 0, PublicationKind::AcceptedOwnerDraw, f.limits, f.lanes));
         const auto original = f.stage(f.producer, source);
         const auto later_staged = f.stage(later, source);
         CHECK(original && later_staged);
         if (!original || !later_staged) return;
         const auto deadline = source.time + std::chrono::seconds(1);
-        const std::array<ObservationRoute, 2> routes{{
-            {source.output, source.exclusion_epoch, f.scope, deadline},
-            {target.output, target.exclusion_epoch, target_scope.scope, deadline}}};
+        const std::array<ObservationRoute, 2> routes{
+            {{source.output, source.exclusion_epoch, f.scope, deadline},
+                {target.output, target.exclusion_epoch, target_scope.scope, deadline}}};
         CHECK(f.broker.accept_observation({*original, source, f.scope, routes, .5F, 77, true}));
-        ProducerNotice notice{f.producer, 0, {1}, ProducerNoticeKind::Progress, .5F, 77,
-            {ScopeKind::Pinned, 0}}; // Publisher cannot choose the delivered scope.
+        ProducerNotice notice{f.producer,
+            0,
+            {1},
+            ProducerNoticeKind::Progress,
+            .5F,
+            77,
+            {ScopeKind::Pinned, 0}};  // Publisher cannot choose the delivered scope.
         auto wrong = notice;
         wrong.event_seed = 78;
         CHECK(!f.broker.publish_notice(wrong));
-        wrong = notice; wrong.revision.value = 2;
+        wrong = notice;
+        wrong.revision.value = 2;
         CHECK(!f.broker.publish_notice(wrong));
         CHECK(f.broker.publish_notice(notice));
         CHECK(!f.broker.publish_notice(notice));
         notice.kind = ProducerNoticeKind::Interrupted;
-        CHECK(f.broker.publish_notice(notice)); // Terminal capacity is independent of progress.
+        CHECK(f.broker.publish_notice(notice));  // Terminal capacity is independent of progress.
         CHECK(!f.broker.publish_notice(notice));
         notice.kind = ProducerNoticeKind::OwnerDetached;
         CHECK(f.broker.publish_notice(notice));
         CHECK(!f.broker.publish_notice(notice));
-        CHECK(!f.broker.accept_owner({*later_staged, source, f.scope, OwnerDrawProof::FinalMappedBody}));
+        CHECK(!f.broker.accept_owner(
+            {*later_staged, source, f.scope, OwnerDrawProof::FinalMappedBody}));
         CHECK(f.broker.seal_collection(source));
         CHECK(f.broker.seal_collection(target));
         CHECK(f.complete(source));
         CHECK(f.complete(target));
-        source = f.submission(1, 2); target = f.submission(2, 2); target.regular_workspace = 7;
+        source = f.submission(1, 2);
+        target = f.submission(2, 2);
+        target.regular_workspace = 7;
         CHECK(f.broker.acquire_submission(source, f.PAINT));
         CHECK(f.broker.acquire_submission(target, f.PAINT));
         const auto first = f.broker.begin_output_tick(f.aggregate, source, f.port.now, true);
@@ -7991,13 +8506,16 @@ namespace {
         const auto interrupted = f.broker.notice(*first, 1);
         const auto target_interrupted = f.broker.notice(*second, 1);
         const auto detached = f.broker.notice(*first, 2);
-        CHECK(progress && progress->kind == ProducerNoticeKind::Progress && progress->scope == f.scope);
+        CHECK(progress && progress->kind == ProducerNoticeKind::Progress &&
+              progress->scope == f.scope);
         CHECK(interrupted && interrupted->kind == ProducerNoticeKind::Interrupted &&
-            interrupted->revision.value == 1 && interrupted->event_seed == 77 && interrupted->scope == f.scope);
+              interrupted->revision.value == 1 && interrupted->event_seed == 77 &&
+              interrupted->scope == f.scope);
         CHECK(target_interrupted && target_interrupted->scope == target_scope.scope &&
-            target_interrupted->event_seed == 77);
+              target_interrupted->event_seed == 77);
         CHECK(detached && detached->kind == ProducerNoticeKind::OwnerDetached &&
-            detached->revision.value == 1 && detached->event_seed == 77 && detached->scope == f.scope);
+              detached->revision.value == 1 && detached->event_seed == 77 &&
+              detached->scope == f.scope);
         CHECK(f.paint(*first, source));
         CHECK(f.paint(*second, target));
         CHECK(f.broker.stage_screen(*hidden, {0, {}, false}));
@@ -8009,7 +8527,9 @@ namespace {
         CHECK(f.broker.acquire_submission(source, f.PAINT));
         const auto resumed = f.stage(later, source, 2);
         CHECK(resumed);
-        if (resumed) CHECK(f.broker.accept_owner({*resumed, source, f.scope, OwnerDrawProof::FinalMappedBody}));
+        if (resumed)
+            CHECK(f.broker.accept_owner(
+                {*resumed, source, f.scope, OwnerDrawProof::FinalMappedBody}));
     }
 
     void continuation_interrupt_discards_unaccepted_newer_stage() {
@@ -8017,12 +8537,13 @@ namespace {
         auto w = f.submission(1, 1);
         CHECK(f.broker.acquire_submission(w, f.PAINT));
         CHECK(f.broker.reserve_scope(f.aggregate, f.limits));
-        CHECK(f.broker.reserve_producer(f.producer, 0,
-            PublicationKind::AcceptedOwnerDraw, f.limits, f.lanes));
+        CHECK(f.broker.reserve_producer(
+            f.producer, 0, PublicationKind::AcceptedOwnerDraw, f.limits, f.lanes));
         const auto first = f.stage(f.producer, w);
         CHECK(first);
         if (!first) return;
-        CHECK(f.broker.accept_owner({*first, w, f.scope, OwnerDrawProof::FinalMappedBody, .5F, 17, true}));
+        CHECK(f.broker.accept_owner(
+            {*first, w, f.scope, OwnerDrawProof::FinalMappedBody, .5F, 17, true}));
         CHECK(f.broker.seal_collection(w));
         CHECK(f.complete(w));
         w = f.submission(1, 2);
@@ -8052,7 +8573,7 @@ namespace {
         if (!interrupted) return;
         const auto delivered = f.broker.notice(*interrupted, 0);
         CHECK(delivered && delivered->kind == ProducerNoticeKind::Interrupted &&
-            delivered->revision.value == 1 && delivered->event_seed == 17);
+              delivered->revision.value == 1 && delivered->event_seed == 17);
         CHECK(f.paint(*interrupted, w));
         CHECK(f.complete(w));
     }
@@ -8066,11 +8587,13 @@ namespace {
         CHECK(f.broker.reserve_scope(f.aggregate, f.limits));
         for (std::uint32_t i = 0; i < ContinuationBroker::MAX_PRODUCERS; ++i) {
             const ProducerKey key{std::uint64_t(i) + 1, 10, i, 1};
-            CHECK(f.broker.reserve_producer(key, 0, PublicationKind::AcceptedOwnerDraw, f.limits, f.lanes));
+            CHECK(f.broker.reserve_producer(
+                key, 0, PublicationKind::AcceptedOwnerDraw, f.limits, f.lanes));
             const auto staged = f.stage(key, w);
             CHECK(staged);
             if (!staged) return;
-            CHECK(f.broker.accept_owner({*staged, w, f.scope, OwnerDrawProof::FinalMappedBody, .5F, i, true}));
+            CHECK(f.broker.accept_owner(
+                {*staged, w, f.scope, OwnerDrawProof::FinalMappedBody, .5F, i, true}));
         }
         for (std::uint32_t i = 0; i < ContinuationBroker::MAX_PRODUCERS; ++i) {
             const ProducerKey key{std::uint64_t(i) + 1, 10, i, 1};
@@ -8082,7 +8605,8 @@ namespace {
         }
         for (std::uint32_t i = 0; i < ContinuationBroker::MAX_PRODUCERS; ++i) {
             const ProducerKey key{std::uint64_t(i) + 1, 10, i, 1};
-            CHECK(f.broker.publish_notice({key, 0, {1}, ProducerNoticeKind::OwnerDetached, .5F, i}));
+            CHECK(
+                f.broker.publish_notice({key, 0, {1}, ProducerNoticeKind::OwnerDetached, .5F, i}));
         }
         CHECK(f.broker.seal_collection(w));
         CHECK(f.complete(w));
@@ -8090,25 +8614,26 @@ namespace {
         CHECK(f.broker.acquire_submission(w, f.PAINT));
         const auto tick = f.broker.begin_output_tick(f.aggregate, w, f.port.now, true);
         CHECK(tick && tick->packets == ContinuationBroker::MAX_PRODUCERS &&
-            tick->notices == 3 * ContinuationBroker::MAX_PRODUCERS);
+              tick->notices == 3 * ContinuationBroker::MAX_PRODUCERS);
         if (!tick) return;
         const auto first = f.broker.notice(*tick, 0);
         const auto last = f.broker.notice(*tick, 3 * ContinuationBroker::MAX_PRODUCERS - 1);
         CHECK(first && first->kind == ProducerNoticeKind::Progress);
         CHECK(last && last->kind == ProducerNoticeKind::OwnerDetached &&
-            last->event_seed == ContinuationBroker::MAX_PRODUCERS - 1);
+              last->event_seed == ContinuationBroker::MAX_PRODUCERS - 1);
         CHECK(f.paint(*tick, w));
         CHECK(f.complete(w));
     }
 
     void continuation_output_slots_recycle_only_after_settled_removal() {
         ContinuationFixture f;
-        for (std::uint64_t monitor = 1; monitor <= ContinuationBroker::MAX_AGGREGATES + 1; ++monitor) {
+        for (std::uint64_t monitor = 1; monitor <= ContinuationBroker::MAX_AGGREGATES + 1;
+            ++monitor) {
             const auto w = f.submission(monitor, 1);
             CHECK(f.broker.acquire_submission(w, f.PAINT));
             CHECK(f.broker.composed({w, 0, {}}));
             f.broker.revoke_output(w.output);
-            CHECK(!f.broker.forget_monitor(monitor)); // Wait for the correlated backend result.
+            CHECK(!f.broker.forget_monitor(monitor));  // Wait for the correlated backend result.
             CHECK(f.broker.commit_result({w, 0, true}));
             CHECK(f.broker.forget_monitor(monitor));
         }
@@ -8133,7 +8658,8 @@ namespace {
         replacement.output.incarnation = 2;
         CHECK(!f.broker.acquire_submission(replacement, f.PAINT));
         CHECK(f.broker.acquire_submission(replacement, f.REPAIR));
-        auto next_scope = f.aggregate; next_scope.key.output = replacement.output;
+        auto next_scope = f.aggregate;
+        next_scope.key.output = replacement.output;
         CHECK(!f.broker.reserve_scope(next_scope, f.limits));
         CHECK(!f.broker.begin_output_tick(next_scope, replacement, f.port.now, true));
         CHECK(!f.broker.replay(next_scope, replacement));
@@ -8146,7 +8672,9 @@ namespace {
         CHECK(f.broker.erase_debt(old.output));
         CHECK(f.broker.acknowledge_native_cleanup(
             {old.output, debt->revision, replacement, 10, NativeCleanupKind::Completed}));
-        replacement.serial = 3; replacement.model_frame = 3; replacement.buffer = 3;
+        replacement.serial = 3;
+        replacement.model_frame = 3;
+        replacement.buffer = 3;
         CHECK(f.broker.acquire_submission(replacement, f.PAINT));
         CHECK(f.broker.reserve_scope(next_scope, f.limits));
         CHECK(f.broker.composed({replacement, 0, {}}));
@@ -8157,7 +8685,8 @@ namespace {
         ContinuationFixture f;
         auto w = f.submission(1, 1);
         CHECK(f.broker.acquire_submission(w, f.PAINT));
-        auto hidden = f.aggregate; hidden.scope = {ScopeKind::Special, 3};
+        auto hidden = f.aggregate;
+        hidden.scope = {ScopeKind::Special, 3};
         CHECK(f.broker.reserve_scope(f.aggregate, f.limits));
         CHECK(f.broker.reserve_scope(hidden, f.limits));
         CHECK(!f.broker.begin_output_tick(hidden, w, f.port.now, true));
@@ -8187,19 +8716,20 @@ namespace {
         auto second = f.submission(2, 1);
         CHECK(f.broker.acquire_submission(first, f.PAINT));
         CHECK(f.broker.acquire_submission(second, f.PAINT));
-        auto other = f.aggregate; other.key.output = second.output;
+        auto other = f.aggregate;
+        other.key.output = second.output;
         CHECK(f.broker.reserve_scope(f.aggregate, f.limits));
         CHECK(f.broker.reserve_scope(other, f.limits));
         CHECK(f.complete(second));
-        CHECK(f.broker.reserve_producer(f.producer, 0,
-            PublicationKind::ApprovedPrepaintObservation, f.limits, f.lanes));
+        CHECK(f.broker.reserve_producer(
+            f.producer, 0, PublicationKind::ApprovedPrepaintObservation, f.limits, f.lanes));
         const auto staged = f.stage(f.producer, first);
         CHECK(staged);
         if (!staged) return;
         const auto deadline = first.time + std::chrono::seconds(1);
-        const std::array<ObservationRoute, 2> routes{{
-            {first.output, first.exclusion_epoch, f.scope, deadline},
-            {second.output, second.exclusion_epoch, f.scope, deadline}}};
+        const std::array<ObservationRoute, 2> routes{
+            {{first.output, first.exclusion_epoch, f.scope, deadline},
+                {second.output, second.exclusion_epoch, f.scope, deadline}}};
         CHECK(f.broker.accept_observation({*staged, first, f.scope, routes}));
         CHECK(f.broker.seal_collection(first));
         CHECK(f.complete(first));
@@ -8234,18 +8764,28 @@ namespace {
             const auto handle = f.handle();
             FakeCanvas canvas;
             FakeCanvas::Image image{.id = 89};
-            CHECK(f.module.draw(handle, {.canvas = &canvas, .image = &image,
-                .source = detail::source_device(f.port.windows.at(1)),
-                .real_pass = true, .monitor = 1}));
+            CHECK(f.module.draw(handle,
+                {.canvas = &canvas,
+                    .image = &image,
+                    .source = detail::source_device(f.port.windows.at(1)),
+                    .real_pass = true,
+                    .monitor = 1}));
             f.probe().close_owner_pending = true;
             f.log().initial_close = {.running = true,
                 .bounds = {.x = 10, .y = 12, .w = 40, .h = 30},
-                .owner_pending = true, .publish_projected_work = true};
+                .owner_pending = true,
+                .publish_projected_work = true};
             f.module.close(1, f.port.now);
-            FadeoutFacts fade{.now = f.port.now, .fadeout = 89, .monitor = 1, .workspace = 1,
+            FadeoutFacts fade{.now = f.port.now,
+                .fadeout = 89,
+                .monitor = 1,
+                .workspace = 1,
                 .native_box = {.x = 95, .y = 95, .w = 110, .h = 90},
-                .image_size = {.x = 800, .y = 600}, .scale = 1, .alpha = 1,
-                .alive = true, .image_available = true};
+                .image_size = {.x = 800, .y = 600},
+                .scale = 1,
+                .alpha = 1,
+                .alive = true,
+                .image_available = true};
             fade.continuation_owner = ContinuationCloseIdentity{
                 {ScopeKind::Regular, 1}, {1, 10, handle.index, handle.generation}, 1, true};
             f.port.fadeouts.emplace(fade.fadeout, fade);
@@ -8258,14 +8798,15 @@ namespace {
             if (privacy.state == OwnerPrivacyState::Destroyed) {
                 const auto after = f.module.continuation_close_facts(fade.fadeout);
                 CHECK(after && after->alive && !after->no_screen_share &&
-                    after->continuation_owner == fade.continuation_owner);
+                      after->continuation_owner == fade.continuation_owner);
                 CHECK(f.module.active(handle));
                 CHECK(f.port.continuation_revocations.empty());
             } else {
                 CHECK(!f.module.active(handle));
                 CHECK(f.log().last_end == End::Interrupted);
-                CHECK(std::find(f.port.continuation_revocations.begin(), f.port.continuation_revocations.end(),
-                    handle) != f.port.continuation_revocations.end());
+                CHECK(std::find(f.port.continuation_revocations.begin(),
+                          f.port.continuation_revocations.end(),
+                          handle) != f.port.continuation_revocations.end());
                 const auto after = f.module.continuation_close_facts(fade.fadeout);
                 CHECK(!after || !after->alive);
             }
@@ -8286,23 +8827,36 @@ namespace {
             const auto handle = fixture.handle();
             FakeCanvas canvas;
             FakeCanvas::Image image{.id = 89};
-            CHECK(fixture.module.draw(handle, {.canvas = &canvas, .image = &image,
-                .source = detail::source_device(fixture.port.windows.at(1)),
-                .real_pass = true, .monitor = 1}));
+            CHECK(fixture.module.draw(handle,
+                {.canvas = &canvas,
+                    .image = &image,
+                    .source = detail::source_device(fixture.port.windows.at(1)),
+                    .real_pass = true,
+                    .monitor = 1}));
             fixture.probe().close_owner_pending = true;
             fixture.log().initial_close = {.running = true,
                 .bounds = {.x = 10, .y = 12, .w = 40, .h = 30},
-                .owner_pending = true, .publish_projected_work = true};
+                .owner_pending = true,
+                .publish_projected_work = true};
             fixture.module.close(1, fixture.port.now);
-            FadeoutFacts fade{.now = fixture.port.now, .fadeout = 89, .monitor = 1, .workspace = 1,
+            FadeoutFacts fade{.now = fixture.port.now,
+                .fadeout = 89,
+                .monitor = 1,
+                .workspace = 1,
                 .native_box = {.x = 95, .y = 95, .w = 110, .h = 90},
-                .image_size = {.x = 800, .y = 600}, .scale = 1, .alpha = 1,
-                .alive = true, .image_available = true};
-            const ScopeKey scope = variant == 2 ? ScopeKey{ScopeKind::Pinned, 0} :
-                ScopeKey{variant == 1 ? ScopeKind::Special : ScopeKind::Regular, 1};
-            if (variant != 3) fade.continuation_owner = ContinuationCloseIdentity{
-                scope, {1, 10, handle.index, handle.generation},
-                variant == 5 ? WindowId{99} : WindowId{1}, variant != 4};
+                .image_size = {.x = 800, .y = 600},
+                .scale = 1,
+                .alpha = 1,
+                .alive = true,
+                .image_available = true};
+            const ScopeKey scope =
+                variant == 2 ? ScopeKey{ScopeKind::Pinned, 0}
+                             : ScopeKey{variant == 1 ? ScopeKind::Special : ScopeKind::Regular, 1};
+            if (variant != 3)
+                fade.continuation_owner = ContinuationCloseIdentity{scope,
+                    {1, 10, handle.index, handle.generation},
+                    variant == 5 ? WindowId{99} : WindowId{1},
+                    variant != 4};
             fixture.port.fadeouts.emplace(fade.fadeout, fade);
             int approved = 0;
             fixture.port.continuation_close_approval =
@@ -8310,7 +8864,7 @@ namespace {
             fixture.probe().continuation_observation = true;
             fixture.module.bind_fadeout(1, fade, image);
             fixture.frame();
-            fixture.port.windows.erase(1); // Only the certified value survives unmap.
+            fixture.port.windows.erase(1);  // Only the certified value survives unmap.
             fixture.probe().close_owner_pending = false;
             fixture.frame();
             CHECK(approved == (variant < 3 ? 1 : 0));
@@ -8376,11 +8930,11 @@ namespace {
             {repair.output, debt->revision, repair, 2, NativeCleanupKind::Completed}));
 
         auto resumed = f.submission(1, 3);
-        CHECK(!f.broker.acquire_submission(resumed, f.PAINT)); // Older policy cannot be replayed.
+        CHECK(!f.broker.acquire_submission(resumed, f.PAINT));  // Older policy cannot be replayed.
         resumed.exclusion_epoch = repair.exclusion_epoch + 1;
         CHECK(f.broker.acquire_submission(resumed, f.PAINT));
         CHECK(f.broker.reserve_scope(f.aggregate, f.limits));
-        CHECK(!f.broker.replay(f.aggregate, resumed)); // New authority never inherits mixed state.
+        CHECK(!f.broker.replay(f.aggregate, resumed));  // New authority never inherits mixed state.
         CHECK(f.complete(resumed));
         CHECK(f.broker.revoke_exclusion(resumed));
 
@@ -8396,7 +8950,8 @@ namespace {
         const auto exercise = [](bool prove, bool revoke, bool wrong_scope) {
             ContinuationFixture f;
             const auto source = f.submission(1, 1);
-            CHECK(f.broker.reserve_producer(f.producer, 0, PublicationKind::AcceptedOwnerDraw, f.limits, f.lanes));
+            CHECK(f.broker.reserve_producer(
+                f.producer, 0, PublicationKind::AcceptedOwnerDraw, f.limits, f.lanes));
             CHECK(f.broker.reserve_sample(f.producer, 1, {1}, {source.model_frame}, 41));
             CHECK(f.broker.acquire_submission(source, f.PAINT));
             CHECK(!f.broker.prove_reserved_owner(f.producer, 42, source, f.scope));
@@ -8405,17 +8960,21 @@ namespace {
             const float value = .5F;
             std::memcpy(bytes.data(), &value, sizeof(value));
             ReservedBlock input{std::move(bytes), sizeof(value)}, recycled;
-            const auto staged = f.broker.adopt_reserved(f.producer, 0, 41, 1, std::move(input), recycled);
+            const auto staged =
+                f.broker.adopt_reserved(f.producer, 0, 41, 1, std::move(input), recycled);
             CHECK(staged);
             if (!staged) return;
-            if (revoke) CHECK(f.broker.revoke_exclusion(source));
-            else CHECK(f.complete(source));
+            if (revoke)
+                CHECK(f.broker.revoke_exclusion(source));
+            else
+                CHECK(f.complete(source));
             auto current = f.submission(1, 2);
             if (revoke) ++current.exclusion_epoch;
             CHECK(f.broker.acquire_submission(current, f.PAINT));
             CHECK(f.broker.reserve_scope(f.aggregate, f.limits));
             const auto scope = wrong_scope ? ScopeKey{ScopeKind::Special, 2} : f.scope;
-            CHECK(f.broker.accept_owner({*staged, current, scope, OwnerDrawProof::FinalMappedBody}) ==
+            CHECK(
+                f.broker.accept_owner({*staged, current, scope, OwnerDrawProof::FinalMappedBody}) ==
                 (prove && !revoke && !wrong_scope));
         };
         exercise(true, false, false);
@@ -8430,8 +8989,10 @@ namespace {
         auto replacement = old;
         ++replacement.incarnation;
         const auto source = f.submission(1, 1);
-        CHECK(f.broker.reserve_producer(old, 0, PublicationKind::AcceptedOwnerDraw, f.limits, f.lanes));
-        CHECK(f.broker.reserve_producer(replacement, 0, PublicationKind::AcceptedOwnerDraw, f.limits, f.lanes));
+        CHECK(f.broker.reserve_producer(
+            old, 0, PublicationKind::AcceptedOwnerDraw, f.limits, f.lanes));
+        CHECK(f.broker.reserve_producer(
+            replacement, 0, PublicationKind::AcceptedOwnerDraw, f.limits, f.lanes));
         CHECK(f.broker.reserve_sample(old, 1, {1}, {source.model_frame}, 41));
         CHECK(f.broker.reserve_sample(replacement, 1, {1}, {source.model_frame}, 41));
         CHECK(f.broker.acquire_submission(source, f.PAINT));
@@ -8458,9 +9019,11 @@ namespace {
         const auto current = f.submission(1, 2);
         CHECK(f.broker.acquire_submission(current, f.PAINT));
         CHECK(f.broker.reserve_scope(f.aggregate, f.limits));
-        CHECK(!f.broker.accept_owner({*new_stage, current, f.scope, OwnerDrawProof::FinalMappedBody}));
+        CHECK(!f.broker.accept_owner(
+            {*new_stage, current, f.scope, OwnerDrawProof::FinalMappedBody}));
         CHECK(new_receipt->snapshot().id == 0);
-        CHECK(f.broker.accept_owner({*old_stage, current, f.scope, OwnerDrawProof::FinalMappedBody}));
+        CHECK(
+            f.broker.accept_owner({*old_stage, current, f.scope, OwnerDrawProof::FinalMappedBody}));
         CHECK(old_receipt->snapshot().result == PublicationResult::Accepted);
         f.broker.revoke_producer(old);
         CHECK(!f.broker.producer_ready(old, 0).has_value());
@@ -8474,25 +9037,27 @@ namespace {
     void continuation_owned_block_moves_without_a_second_copy() {
         ContinuationFixture f;
         auto witness = f.submission(1, 1);
-        CHECK(f.broker.reserve_producer(f.producer, 0, PublicationKind::AcceptedOwnerDraw, f.limits, f.lanes));
+        CHECK(f.broker.reserve_producer(
+            f.producer, 0, PublicationKind::AcceptedOwnerDraw, f.limits, f.lanes));
         std::array<float, 1> guest{0.5F};
         std::vector<std::byte> storage(f.limits.packet_bytes);
         const auto guest_bytes = std::as_bytes(std::span{guest});
-        std::copy(guest_bytes.begin(), guest_bytes.end(), storage.begin()); // Guest -> worker, once.
+        std::copy(
+            guest_bytes.begin(), guest_bytes.end(), storage.begin());  // Guest -> worker, once.
         const auto *const transferred_address = storage.data();
         ReservedBlock input{std::move(storage), guest_bytes.size()};
         ReservedBlock recycled;
-        const auto staged = f.broker.adopt_staged(f.producer, 0, {1}, {witness.model_frame},
-            1, std::move(input), recycled);
+        const auto staged = f.broker.adopt_staged(
+            f.producer, 0, {1}, {witness.model_frame}, 1, std::move(input), recycled);
         CHECK(staged && !input && recycled && recycled.storage_size() == f.limits.packet_bytes);
         if (!staged) return;
         auto reusable = std::move(recycled).release();
         CHECK(reusable.size() == f.limits.packet_bytes && reusable.data() != transferred_address);
         CHECK(!recycled && std::move(recycled).release().empty());
-        guest[0] = 9.0F; // No guest or worker-slot span is retained.
+        guest[0] = 9.0F;  // No guest or worker-slot span is retained.
         CHECK(f.broker.acquire_submission(witness, f.PAINT));
         CHECK(f.broker.reserve_scope(f.aggregate, f.limits));
-        CHECK(!f.broker.replay(f.aggregate, witness)); // A block is not authority.
+        CHECK(!f.broker.replay(f.aggregate, witness));  // A block is not authority.
         CHECK(f.broker.accept_owner({*staged, witness, f.scope, OwnerDrawProof::FinalMappedBody}));
         CHECK(f.broker.seal_collection(witness));
         CHECK(f.complete(witness));
@@ -8513,13 +9078,18 @@ namespace {
         {
             ContinuationFixture reserved;
             const auto sample = reserved.submission(1, 1);
-            CHECK(reserved.broker.reserve_producer(reserved.producer, 0, PublicationKind::AcceptedOwnerDraw,
-                reserved.limits, reserved.lanes));
-            CHECK(reserved.broker.reserve_sample(reserved.producer, 1, {1}, {sample.model_frame}, 19));
+            CHECK(reserved.broker.reserve_producer(reserved.producer,
+                0,
+                PublicationKind::AcceptedOwnerDraw,
+                reserved.limits,
+                reserved.lanes));
+            CHECK(reserved.broker.reserve_sample(
+                reserved.producer, 1, {1}, {sample.model_frame}, 19));
             CHECK(reserved.broker.producer_ready(reserved.producer, 0) == false);
             const float value = 0.5F;
             const auto bytes = std::as_bytes(std::span{&value, std::size_t{1}});
-            CHECK(!reserved.broker.stage_records(reserved.producer, 0, {1}, {sample.model_frame}, 1, bytes));
+            CHECK(!reserved.broker.stage_records(
+                reserved.producer, 0, {1}, {sample.model_frame}, 1, bytes));
             auto block = [&] {
                 std::vector<std::byte> storage(reserved.limits.packet_bytes);
                 std::copy(bytes.begin(), bytes.end(), storage.begin());
@@ -8533,11 +9103,13 @@ namespace {
             ++stale.handle_generation;
             CHECK(!reserved.broker.adopt_reserved(stale, 0, 19, 1, block(), recycled));
             (void)std::move(recycled).release();
-            const auto staged = reserved.broker.adopt_reserved(reserved.producer, 0, 19, 1, block(), recycled);
+            const auto staged =
+                reserved.broker.adopt_reserved(reserved.producer, 0, 19, 1, block(), recycled);
             CHECK(staged && staged->revision.value == 1);
             CHECK(!reserved.broker.adopt_reserved(reserved.producer, 0, 19, 1, block(), recycled));
             if (staged) CHECK(reserved.broker.discard_staged(*staged));
-            CHECK(reserved.broker.reserve_sample(reserved.producer, 1, {2}, {sample.model_frame}, 21));
+            CHECK(reserved.broker.reserve_sample(
+                reserved.producer, 1, {2}, {sample.model_frame}, 21));
             reserved.broker.expire(Clock::now() + std::chrono::seconds(3));
             CHECK(reserved.broker.producer_ready(reserved.producer, 0) == true);
             (void)std::move(recycled).release();
@@ -8545,7 +9117,8 @@ namespace {
         }
         ContinuationFixture f;
         const auto witness = f.submission(1, 1);
-        CHECK(f.broker.reserve_producer(f.producer, 0, PublicationKind::AcceptedOwnerDraw, f.limits, f.lanes));
+        CHECK(f.broker.reserve_producer(
+            f.producer, 0, PublicationKind::AcceptedOwnerDraw, f.limits, f.lanes));
         const auto block = [&](float value) {
             std::vector<std::byte> storage(f.limits.packet_bytes);
             const auto data = std::as_bytes(std::span{&value, std::size_t{1}});
@@ -8556,18 +9129,18 @@ namespace {
         auto blocked = block(0.75F);
         const auto *blocked_address = blocked.bytes().data();
         const auto *occupied_address = occupied.bytes().data();
-        CHECK(!f.broker.adopt_staged(f.producer, 0, {1}, {witness.model_frame},
-            1, std::move(blocked), occupied));
+        CHECK(!f.broker.adopt_staged(
+            f.producer, 0, {1}, {witness.model_frame}, 1, std::move(blocked), occupied));
         CHECK(blocked && occupied && blocked.bytes().data() == blocked_address &&
-            occupied.bytes().data() == occupied_address);
-        CHECK(!f.broker.adopt_staged(f.producer, 0, {1}, {witness.model_frame},
-            1, std::move(blocked), blocked));
+              occupied.bytes().data() == occupied_address);
+        CHECK(!f.broker.adopt_staged(
+            f.producer, 0, {1}, {witness.model_frame}, 1, std::move(blocked), blocked));
         CHECK(blocked && blocked.bytes().data() == blocked_address);
         auto invalid = block(std::numeric_limits<float>::quiet_NaN());
         const auto *invalid_address = invalid.bytes().data();
         ReservedBlock recycled;
-        CHECK(!f.broker.adopt_staged(f.producer, 0, {1}, {witness.model_frame},
-            1, std::move(invalid), recycled));
+        CHECK(!f.broker.adopt_staged(
+            f.producer, 0, {1}, {witness.model_frame}, 1, std::move(invalid), recycled));
         CHECK(!invalid && recycled && recycled.bytes().data() == invalid_address);
         auto returned = std::move(recycled).release();
         CHECK(returned.data() == invalid_address);
@@ -8579,16 +9152,16 @@ namespace {
         std::copy(one_bytes.begin(), one_bytes.end(), oversized.begin());
         const auto *oversized_address = oversized.data();
         ReservedBlock wrong_capacity{std::move(oversized), one_bytes.size()};
-        CHECK(!f.broker.adopt_staged(f.producer, 0, {1}, {witness.model_frame},
-            1, std::move(wrong_capacity), recycled));
+        CHECK(!f.broker.adopt_staged(
+            f.producer, 0, {1}, {witness.model_frame}, 1, std::move(wrong_capacity), recycled));
         CHECK(!wrong_capacity && recycled && recycled.bytes().data() == oversized_address);
         auto oversized_returned = std::move(recycled).release();
         CHECK(oversized_returned.data() == oversized_address);
 
         auto input = block(0.25F);
         const auto *first_address = input.bytes().data();
-        const auto staged = f.broker.adopt_staged(f.producer, 0, {1}, {witness.model_frame},
-            1, std::move(input), recycled);
+        const auto staged = f.broker.adopt_staged(
+            f.producer, 0, {1}, {witness.model_frame}, 1, std::move(input), recycled);
         CHECK(staged && !input && recycled);
         if (!staged) return;
         CHECK(f.broker.discard_staged(*staged));
@@ -8599,22 +9172,28 @@ namespace {
         std::copy(valid_bytes.begin(), valid_bytes.end(), spare.begin());
         ReservedBlock second{std::move(spare), valid_bytes.size()};
         const auto *second_address = second.bytes().data();
-        const auto expiring = f.broker.adopt_staged(f.producer, 0, {2}, {witness.model_frame},
-            1, std::move(second), recycled);
+        const auto expiring = f.broker.adopt_staged(
+            f.producer, 0, {2}, {witness.model_frame}, 1, std::move(second), recycled);
         CHECK(expiring && !second && recycled && recycled.bytes().empty());
         CHECK(recycled.storage_size() == f.limits.packet_bytes);
         auto first_returned = std::move(recycled).release();
-        CHECK(first_returned.data() == first_address); // The discarded allocation transferred exactly once.
+        CHECK(first_returned.data() ==
+              first_address);  // The discarded allocation transferred exactly once.
         CHECK(!recycled && std::move(recycled).release().empty());
         f.broker.expire(Clock::now() + std::chrono::seconds(3));
         if (expiring) CHECK(!f.broker.discard_staged(*expiring));
-        CHECK(!f.broker.adopt_staged(f.producer, 0, {2}, {witness.model_frame},
-            1, ReservedBlock{std::move(first_returned), valid_bytes.size()}, recycled));
+        CHECK(!f.broker.adopt_staged(f.producer,
+            0,
+            {2},
+            {witness.model_frame},
+            1,
+            ReservedBlock{std::move(first_returned), valid_bytes.size()},
+            recycled));
         CHECK(recycled && recycled.storage_size() == f.limits.packet_bytes);
         auto reusable_after_expiry = std::move(recycled).release();
         ReservedBlock third{std::move(reusable_after_expiry), valid_bytes.size()};
-        const auto next = f.broker.adopt_staged(f.producer, 0, {3}, {witness.model_frame},
-            1, std::move(third), recycled);
+        const auto next = f.broker.adopt_staged(
+            f.producer, 0, {3}, {witness.model_frame}, 1, std::move(third), recycled);
         CHECK(next && !third && recycled);
         auto expired_returned = std::move(recycled).release();
         CHECK(expired_returned.data() == second_address);
@@ -8628,18 +9207,22 @@ namespace {
     void continuation_retains_ordered_source_samples_until_commit() {
         ContinuationFixture f;
         const auto source = f.submission(1, 1);
-        CHECK(f.broker.reserve_producer(f.producer, 0, PublicationKind::AcceptedOwnerDraw, f.limits, f.lanes));
+        CHECK(f.broker.reserve_producer(
+            f.producer, 0, PublicationKind::AcceptedOwnerDraw, f.limits, f.lanes));
         CHECK(f.broker.acquire_submission(source, f.PAINT));
         CHECK(f.broker.reserve_scope(f.aggregate, f.limits));
         for (std::size_t i = 0; i < ContinuationBroker::MAX_SAMPLES_PER_PRODUCER; ++i) {
             const std::array<float, 1> data{static_cast<float>(i)};
-            const auto staged = f.broker.stage_records(f.producer, 0, {i + 1}, {source.model_frame},
-                1, std::as_bytes(std::span{data}));
+            const auto staged = f.broker.stage_records(
+                f.producer, 0, {i + 1}, {source.model_frame}, 1, std::as_bytes(std::span{data}));
             CHECK(staged);
             if (!staged) return;
             CHECK(f.broker.producer_ready(f.producer, 0) == false);
             CHECK(f.broker.producer_full(f.producer, 0) == false);
-            CHECK(f.broker.accept_owner({*staged, source, f.scope, OwnerDrawProof::FinalMappedBody,
+            CHECK(f.broker.accept_owner({*staged,
+                source,
+                f.scope,
+                OwnerDrawProof::FinalMappedBody,
                 static_cast<float>(i) / ContinuationBroker::MAX_SAMPLES_PER_PRODUCER}));
         }
         CHECK(f.broker.producer_ready(f.producer, 0) == false);
@@ -8674,13 +9257,13 @@ namespace {
         for (const bool expire : {false, true}) {
             ContinuationFixture f;
             const auto first = f.submission(1, 1);
-            CHECK(f.broker.reserve_producer(f.producer, 0,
-                PublicationKind::ApprovedPrepaintObservation, f.limits, f.lanes));
+            CHECK(f.broker.reserve_producer(
+                f.producer, 0, PublicationKind::ApprovedPrepaintObservation, f.limits, f.lanes));
             auto receipt = std::make_shared<PublicationReceipt>();
             CHECK(receipt->begin(1));
             const std::array<float, 1> record{0.5F};
-            const auto stale = f.broker.stage_records(f.producer, 0, {1},
-                {first.model_frame, 44}, 1, std::as_bytes(std::span{record}));
+            const auto stale = f.broker.stage_records(
+                f.producer, 0, {1}, {first.model_frame, 44}, 1, std::as_bytes(std::span{record}));
             CHECK(stale);
             if (!stale) return;
             CHECK(f.broker.bind_publication_receipt(*stale, receipt, 1));
@@ -8692,7 +9275,8 @@ namespace {
                 CHECK(f.broker.revoke_staged(*stale));
             }
             CHECK(receipt->snapshot().id == 1);
-            CHECK(receipt->snapshot().result == (expire ? PublicationResult::Expired : PublicationResult::Revoked));
+            CHECK(receipt->snapshot().result ==
+                  (expire ? PublicationResult::Expired : PublicationResult::Revoked));
             CHECK(f.broker.producer_ready(f.producer, 0) == true);
             CHECK(!f.broker.retained_work(f.aggregate));
             CHECK(!f.broker.revoke_staged(*stale));
@@ -8704,9 +9288,10 @@ namespace {
             CHECK(!f.broker.revoke_staged(*stale));
             CHECK(f.broker.acquire_submission(later, f.PAINT));
             CHECK(f.broker.reserve_scope(f.aggregate, f.limits));
-            const ObservationRoute route{later.output, later.exclusion_epoch, f.scope,
-                later.time + std::chrono::seconds(2)};
-            CHECK(!f.broker.accept_observation({*stale, later, f.scope, {&route, 1}, 1.F, 0, true}));
+            const ObservationRoute route{
+                later.output, later.exclusion_epoch, f.scope, later.time + std::chrono::seconds(2)};
+            CHECK(
+                !f.broker.accept_observation({*stale, later, f.scope, {&route, 1}, 1.F, 0, true}));
             CHECK(f.broker.accept_observation({*next, later, f.scope, {&route, 1}, 1.F, 0, true}));
             CHECK(f.broker.retained_work(f.aggregate));
         }
@@ -8716,16 +9301,18 @@ namespace {
         ContinuationFixture f;
         auto first = f.submission(1, 1);
         CHECK(!f.broker.producer_ready(f.producer, 0));
-        CHECK(f.broker.reserve_producer(f.producer, 0,
-            PublicationKind::ApprovedPrepaintObservation, f.limits, f.lanes));
+        CHECK(f.broker.reserve_producer(
+            f.producer, 0, PublicationKind::ApprovedPrepaintObservation, f.limits, f.lanes));
         CHECK(f.broker.producer_ready(f.producer, 0) == true);
         const std::array<float, 1> bytes{1.F};
         const ProducerSample original{first.model_frame, 44};
-        const auto staged = f.broker.stage_records(f.producer, 0, {1}, original, 1, std::as_bytes(std::span{bytes}));
+        const auto staged = f.broker.stage_records(
+            f.producer, 0, {1}, original, 1, std::as_bytes(std::span{bytes}));
         CHECK(staged);
         if (!staged) return;
         CHECK(f.broker.producer_ready(f.producer, 0) == false);
-        auto wrong = *staged; wrong.revision.value++;
+        auto wrong = *staged;
+        wrong.revision.value++;
         CHECK(!f.broker.rebind_staged(wrong, original, {first.model_frame + 1}));
         CHECK(!f.broker.rebind_staged(*staged, {first.model_frame, 45}, {first.model_frame + 1}));
         CHECK(!f.broker.rebind_staged(*staged, original, {first.model_frame}));
@@ -8735,9 +9322,12 @@ namespace {
         CHECK(witness.model_frame == first.model_frame + 1);
         CHECK(f.broker.acquire_submission(witness, f.PAINT));
         CHECK(f.broker.reserve_scope(f.aggregate, f.limits));
-        const ObservationRoute route{witness.output, witness.exclusion_epoch, f.scope,
+        const ObservationRoute route{witness.output,
+            witness.exclusion_epoch,
+            f.scope,
             witness.time + std::chrono::seconds(2)};
-        auto stale = witness; stale.model_frame = first.model_frame;
+        auto stale = witness;
+        stale.model_frame = first.model_frame;
         CHECK(!f.broker.accept_observation({*staged, stale, f.scope, {&route, 1}, 1.F, 0, true}));
         CHECK(f.broker.accept_observation({*staged, witness, f.scope, {&route, 1}, 1.F, 0, true}));
         CHECK(f.broker.producer_ready(f.producer, 0) == true);
@@ -8751,7 +9341,8 @@ namespace {
         if (!tick) return;
         const auto payload = f.broker.packet_bytes(*tick, 0);
         CHECK(payload.size() == sizeof(float));
-        CHECK(payload.size() == sizeof(float) && std::memcmp(payload.data(), bytes.data(), sizeof(float)) == 0);
+        CHECK(payload.size() == sizeof(float) &&
+              std::memcmp(payload.data(), bytes.data(), sizeof(float)) == 0);
         CHECK(f.paint(*tick, next));
         CHECK(f.complete(next));
         CHECK(f.broker.producer_ready(f.producer, 0) == true);
@@ -8889,9 +9480,11 @@ namespace {
         CHECK(fixture.module.active(SECOND));
         CHECK(fixture.log().ends == 1);
         CHECK(fixture.port.windows.at(1).body.x == 100);
-        const auto FIRST_WARP = std::find(fixture.log().events.begin(), fixture.log().events.end(), 9);
-        const auto RESTORE = FIRST_WARP == fixture.log().events.end() ? FIRST_WARP :
-            std::find(FIRST_WARP + 1, fixture.log().events.end(), 9);
+        const auto FIRST_WARP =
+            std::find(fixture.log().events.begin(), fixture.log().events.end(), 9);
+        const auto RESTORE = FIRST_WARP == fixture.log().events.end()
+                                 ? FIRST_WARP
+                                 : std::find(FIRST_WARP + 1, fixture.log().events.end(), 9);
         const auto DETACH = std::find(fixture.log().events.begin(), fixture.log().events.end(), 6);
         const auto END = std::find(fixture.log().events.begin(), fixture.log().events.end(), 7);
         const auto RELEASE = std::find(fixture.log().events.begin(), fixture.log().events.end(), 8);

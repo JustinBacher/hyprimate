@@ -18,8 +18,8 @@
 
 #include "Check.hpp"
 #include "GlHarness.hpp"
-#include "workspace/WorkspaceTransition.hpp"
 #include "LavaRendererTestFixture.hpp"
+#include "workspace/WorkspaceTransition.hpp"
 #include "workspace/lava/LavaRenderer.hpp"
 
 namespace {
@@ -227,11 +227,9 @@ namespace {
         return fixture;
     }
 
-
     GLuint output_texture(int width, int height) {
         return make_texture(width, height, {});
     }
-
 
     std::size_t difference_count(const Pixels &first, const Pixels &second, int threshold = 2) {
         if (first.size() != second.size()) {

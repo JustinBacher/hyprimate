@@ -33,8 +33,10 @@ namespace {
     constexpr int HEIGHT = 64;
     constexpr std::size_t PIXEL_COUNT = static_cast<std::size_t>(WIDTH) * HEIGHT;
     constexpr std::array<double, 5> PHASES{0.0, 0.2, 0.5, 0.8, 1.0};
-    constexpr std::array<GapFillStyle, 4> STYLES{
-        GapFillStyle::Morph, GapFillStyle::Background, GapFillStyle::Wallpaper, GapFillStyle::Still};
+    constexpr std::array<GapFillStyle, 4> STYLES{GapFillStyle::Morph,
+        GapFillStyle::Background,
+        GapFillStyle::Wallpaper,
+        GapFillStyle::Still};
     constexpr Pixel CANARY{255, 0, 255, 255};
 
     shader::GlProc resolve(const char *name) {
@@ -49,8 +51,8 @@ namespace {
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, WIDTH, HEIGHT, 0, GL_RGBA, GL_UNSIGNED_BYTE,
-            pixels.data());
+        glTexImage2D(
+            GL_TEXTURE_2D, 0, GL_RGBA8, WIDTH, HEIGHT, 0, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
         return name;
     }
 
@@ -78,8 +80,8 @@ namespace {
             glDeleteTextures(1, &texture);
         }
         void clear(Pixel value = CANARY) const {
-            const std::array<GLfloat, 4> color{value[0] / 255.F, value[1] / 255.F,
-                value[2] / 255.F, value[3] / 255.F};
+            const std::array<GLfloat, 4> color{
+                value[0] / 255.F, value[1] / 255.F, value[2] / 255.F, value[3] / 255.F};
             glBindFramebuffer(GL_DRAW_FRAMEBUFFER, framebuffer);
             glClearBufferfv(GL_COLOR, 0, color.data());
         }
@@ -103,8 +105,10 @@ namespace {
         const float alpha = foreground[3] / 255.F;
         Pixel result{};
         for (std::size_t channel = 0; channel < 3; ++channel) {
-            const float value = foreground[channel] / 255.F + backdrop[channel] / 255.F * (1.F - alpha);
-            result[channel] = static_cast<std::uint8_t>(std::lround(std::clamp(value, 0.F, 1.F) * 255.F));
+            const float value =
+                foreground[channel] / 255.F + backdrop[channel] / 255.F * (1.F - alpha);
+            result[channel] =
+                static_cast<std::uint8_t>(std::lround(std::clamp(value, 0.F, 1.F) * 255.F));
         }
         const float alpha_out = alpha + backdrop[3] / 255.F * (1.F - alpha);
         result[3] = static_cast<std::uint8_t>(std::lround(alpha_out * 255.F));
@@ -158,16 +162,21 @@ namespace {
                 const auto index = static_cast<std::size_t>(y) * WIDTH + x;
                 const int stripe = ((x / 5) + (y / 7)) % 2;
                 const Pixel wall = destination && !matching_wallpaper
-                    ? Pixel{static_cast<std::uint8_t>(24 + stripe * 120),
-                        static_cast<std::uint8_t>(30 + (x * 2) % 90), 205, 255}
-                    : Pixel{210, static_cast<std::uint8_t>(24 + stripe * 125),
-                        static_cast<std::uint8_t>(25 + (y * 2) % 90), 255};
+                                       ? Pixel{static_cast<std::uint8_t>(24 + stripe * 120),
+                                             static_cast<std::uint8_t>(30 + (x * 2) % 90),
+                                             205,
+                                             255}
+                                       : Pixel{210,
+                                             static_cast<std::uint8_t>(24 + stripe * 125),
+                                             static_cast<std::uint8_t>(25 + (y * 2) % 90),
+                                             255};
                 endpoint.wallpaper[index] = wall;
 
                 // Three non-aliasing coverage masks. RGB is premultiplied at each
                 // stage, as in the compositor's accumulated workspace captures.
                 const bool bottom_covered = x > 8 && x < 53 && y > 9 && y < 56;
-                const bool window_covered = x > 31 && x < 83 && y > 17 && y < 49 && ((x + y) % 5 != 0);
+                const bool window_covered =
+                    x > 31 && x < 83 && y > 17 && y < 49 && ((x + y) % 5 != 0);
                 const bool shell_covered = x > 61 && x < 91 && y > 4 && y < 22;
                 const auto layer = [](bool covered, Pixel color, std::uint8_t alpha) {
                     if (!covered) return Pixel{0, 0, 0, 0};
@@ -202,7 +211,8 @@ namespace {
     class Native {
       public:
         bool initialize() {
-            program = gl_harness::build_program(workspace::VERTEX_SHADER, workspace::FRAGMENT_SHADER);
+            program =
+                gl_harness::build_program(workspace::VERTEX_SHADER, workspace::FRAGMENT_SHADER);
             if (!program || !workspace::rotation_uniforms(program, uniforms)) return false;
             glGenVertexArrays(1, &vao);
             return vao != 0;
@@ -211,13 +221,35 @@ namespace {
             glDeleteVertexArrays(1, &vao);
             glDeleteProgram(program);
         }
-        bool draw(GLuint source, GLuint destination, GLuint output, GLuint source_fb,
-            GLuint output_fb, double phase, Direction direction, const GapFill &gap,
-            bool matching, GLuint source_wall, GLuint destination_wall) const {
-            return workspace::draw_rotation(program, vao, uniforms, source, destination, output,
-                source_fb, output_fb, WIDTH, HEIGHT, phase, direction, gap, matching,
-                source_wall, destination_wall);
+        bool draw(GLuint source,
+            GLuint destination,
+            GLuint output,
+            GLuint source_fb,
+            GLuint output_fb,
+            double phase,
+            Direction direction,
+            const GapFill &gap,
+            bool matching,
+            GLuint source_wall,
+            GLuint destination_wall) const {
+            return workspace::draw_rotation(program,
+                vao,
+                uniforms,
+                source,
+                destination,
+                output,
+                source_fb,
+                output_fb,
+                WIDTH,
+                HEIGHT,
+                phase,
+                direction,
+                gap,
+                matching,
+                source_wall,
+                destination_wall);
         }
+
       private:
         GLuint program = 0, vao = 0;
         workspace::RotationUniforms uniforms{};
@@ -234,40 +266,54 @@ namespace {
         explicit Pair(bool matching_wallpaper)
             : source(make_endpoint(false, matching_wallpaper)),
               destination(make_endpoint(true, matching_wallpaper)) {
-            textures = {make_texture(source.wallpaper), make_texture(source.bottom),
-                make_texture(source.windows), make_texture(source.shell), make_texture(destination.wallpaper),
-                make_texture(destination.bottom), make_texture(destination.windows), make_texture(destination.shell)};
+            textures = {make_texture(source.wallpaper),
+                make_texture(source.bottom),
+                make_texture(source.windows),
+                make_texture(source.shell),
+                make_texture(destination.wallpaper),
+                make_texture(destination.bottom),
+                make_texture(destination.windows),
+                make_texture(destination.shell)};
             upload_target(native_source, source.aggregate);
             upload_target(native_destination, destination.aggregate);
         }
         Pair(const Pair &) = delete;
         Pair &operator=(const Pair &) = delete;
-        ~Pair() { glDeleteTextures(static_cast<GLsizei>(textures.size()), textures.data()); }
+        ~Pair() {
+            glDeleteTextures(static_cast<GLsizei>(textures.size()), textures.data());
+        }
 
         static void upload_target(const Target &target, const std::vector<Pixel> &pixels) {
             glBindTexture(GL_TEXTURE_2D, target.texture);
-            glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, WIDTH, HEIGHT, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
+            glTexSubImage2D(
+                GL_TEXTURE_2D, 0, 0, 0, WIDTH, HEIGHT, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
         }
         std::array<GLuint, shader::WORKSPACE_VIEW_COUNT> views() const {
             std::array<GLuint, shader::WORKSPACE_VIEW_COUNT> result{};
             for (const bool is_destination : {false, true}) {
                 const std::size_t base = is_destination ? 4 : 0;
-                result[shader::workspace_view_index(is_destination, WorkspaceView::Wallpaper)] = textures[base];
-                result[shader::workspace_view_index(is_destination, WorkspaceView::BeforeWindows)] = textures[base + 1];
-                result[shader::workspace_view_index(is_destination, WorkspaceView::AfterWindows)] = textures[base + 2];
-                result[shader::workspace_view_index(is_destination, WorkspaceView::AfterShell)] = textures[base + 3];
+                result[shader::workspace_view_index(is_destination, WorkspaceView::Wallpaper)] =
+                    textures[base];
+                result[shader::workspace_view_index(is_destination, WorkspaceView::BeforeWindows)] =
+                    textures[base + 1];
+                result[shader::workspace_view_index(is_destination, WorkspaceView::AfterWindows)] =
+                    textures[base + 2];
+                result[shader::workspace_view_index(is_destination, WorkspaceView::AfterShell)] =
+                    textures[base + 3];
             }
             return result;
         }
     };
 
-    shader::Values values_for(const shader::Package &package, GapFillStyle style,
-        std::array<float, 4> straight_color, float blur) {
-        const auto overrides = std::string{"{\"gap_fill_style\":"} +
-            std::to_string(static_cast<int>(style)) + ",\"gap_fill_color\":[" +
-            std::to_string(straight_color[0]) + "," + std::to_string(straight_color[1]) + "," +
-            std::to_string(straight_color[2]) + "," + std::to_string(straight_color[3]) +
-            "],\"gap_fill_blur\":" + std::to_string(blur) + "}";
+    shader::Values values_for(const shader::Package &package,
+        GapFillStyle style,
+        std::array<float, 4> straight_color,
+        float blur) {
+        const auto overrides =
+            std::string{"{\"gap_fill_style\":"} + std::to_string(static_cast<int>(style)) +
+            ",\"gap_fill_color\":[" + std::to_string(straight_color[0]) + "," +
+            std::to_string(straight_color[1]) + "," + std::to_string(straight_color[2]) + "," +
+            std::to_string(straight_color[3]) + "],\"gap_fill_blur\":" + std::to_string(blur) + "}";
         const auto result = shader::parameter_values(package, overrides);
         if (!result) {
             std::fprintf(stderr, "rotation parameter overrides: %s\n", result.error().c_str());
@@ -276,8 +322,10 @@ namespace {
         return *result;
     }
 
-    bool pixels_match(const std::vector<Pixel> &reference, const std::vector<Pixel> &candidate,
-        bool exact, const char *label) {
+    bool pixels_match(const std::vector<Pixel> &reference,
+        const std::vector<Pixel> &candidate,
+        bool exact,
+        const char *label) {
         std::size_t outliers = 0;
         std::uint64_t total = 0;
         int largest = 0;
@@ -296,12 +344,22 @@ namespace {
         const double mean = static_cast<double>(total) / (4 * reference.size());
         const bool passed = exact ? largest == 0 : largest <= 3 && mean <= 0.55 && outliers == 0;
         if (!passed)
-            std::fprintf(stderr, "%s mismatch mean=%.4f max=%d pixels=%zu\n", label, mean, largest, outliers);
+            std::fprintf(stderr,
+                "%s mismatch mean=%.4f max=%d pixels=%zu\n",
+                label,
+                mean,
+                largest,
+                outliers);
         return passed;
     }
 
-    bool run_case(const shader::Package &package, Native &native, GapFillStyle style,
-        Direction direction, bool matching, bool include_effects, bool hud) {
+    bool run_case(const shader::Package &package,
+        Native &native,
+        GapFillStyle style,
+        Direction direction,
+        bool matching,
+        bool include_effects,
+        bool hud) {
         constexpr std::array<float, 4> STRAIGHT_COLOR{0.42F, 0.18F, 0.08F, 0.4F};
         constexpr std::array<float, 4> PREMULTIPLIED_COLOR{0.168F, 0.072F, 0.032F, 0.4F};
         const float blur = include_effects ? 13.F : 0.F;
@@ -321,27 +379,39 @@ namespace {
         }
         const auto workspace_views = pair.views();
         shader::Target target{.framebuffer = pair.package_output.framebuffer,
-            .texture = pair.package_output.texture, .width = WIDTH, .height = HEIGHT};
-        const GapFill gap{.style = style,
-            .color = PREMULTIPLIED_COLOR,
-            .blur = blur};
+            .texture = pair.package_output.texture,
+            .width = WIDTH,
+            .height = HEIGHT};
+        const GapFill gap{.style = style, .color = PREMULTIPLIED_COLOR, .blur = blur};
         std::vector<std::vector<Pixel>> raw_candidates;
         for (const double phase : PHASES) {
             pair.output.clear();
-            if (!native.draw(pair.native_source.texture, pair.native_destination.texture,
-                    pair.output.texture, pair.native_source.framebuffer, pair.output.framebuffer,
-                    phase, direction, gap, matching, pair.textures[0], pair.textures[4])) {
+            if (!native.draw(pair.native_source.texture,
+                    pair.native_destination.texture,
+                    pair.output.texture,
+                    pair.native_source.framebuffer,
+                    pair.output.framebuffer,
+                    phase,
+                    direction,
+                    gap,
+                    matching,
+                    pair.textures[0],
+                    pair.textures[4])) {
                 std::fprintf(stderr, "native rotation draw rejected phase %.3f\n", phase);
                 return false;
             }
             const auto reference = pair.output.read();
             pair.package_output.clear();
             instance.advance({.tick = static_cast<std::uint64_t>(phase * 1000 + 1),
-                .event = shader::Event::Workspace, .progress = static_cast<float>(phase),
-                .width = static_cast<float>(WIDTH), .height = static_cast<float>(HEIGHT),
+                .event = shader::Event::Workspace,
+                .progress = static_cast<float>(phase),
+                .width = static_cast<float>(WIDTH),
+                .height = static_cast<float>(HEIGHT),
                 .direction = direction == Direction::Forward ? 1.F : -1.F});
-            shader::Source source{.width = WIDTH, .height = HEIGHT,
-                .workspace_views = workspace_views, .workspace_same_wallpaper = matching};
+            shader::Source source{.width = WIDTH,
+                .height = HEIGHT,
+                .workspace_views = workspace_views,
+                .workspace_same_wallpaper = matching};
             if (!instance.render(source, target, true, error)) {
                 std::fprintf(stderr, "rotation package draw: %s\n", error.c_str());
                 return false;
@@ -440,6 +510,9 @@ int main(int argc, char **argv) {
         return 1;
     }
     const bool passed = prove(*package);
-    if (passed) std::puts("rotation native/package frames matched across directions, gap modes, endpoints, seams, effects, and static-HUD replay");
+    if (passed)
+        std::puts(
+            "rotation native/package frames matched across directions, gap modes, endpoints, "
+            "seams, effects, and static-HUD replay");
     return passed && g_failures == 0 ? 0 : 1;
 }

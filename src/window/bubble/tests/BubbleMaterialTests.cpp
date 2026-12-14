@@ -7,10 +7,10 @@
 #include <cstdlib>
 #include <filesystem>
 #include <limits>
-#include <type_traits>
 #include <numbers>
 #include <string>
 #include <string_view>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -24,8 +24,8 @@
 #include "window/bubble/Bubble.hpp"
 #include "window/bubble/BubbleCurl.hpp"
 #include "window/bubble/BubbleMaterial.hpp"
-#include "window/bubble/BubblePackage.hpp"
 #include "window/bubble/BubbleMotion.hpp"
+#include "window/bubble/BubblePackage.hpp"
 
 namespace {
     static_assert(!std::is_copy_constructible_v<CBubbleMaterial>);
@@ -54,7 +54,8 @@ namespace {
         bool ok = std::fprintf(FILE,
                       "P7\nWIDTH %d\nHEIGHT %d\nDEPTH 4\nMAXVAL 255\n"
                       "TUPLTYPE RGB_ALPHA\nENDHDR\n",
-                      WIDTH, HEIGHT) > 0;
+                      WIDTH,
+                      HEIGHT) > 0;
         for (int row = HEIGHT - 1; row >= 0; --row) {
             ok &= std::fwrite(image.data() + row * WIDTH, sizeof(Pixel), WIDTH, FILE) == WIDTH;
         }
@@ -63,9 +64,8 @@ namespace {
             std::fprintf(stderr, "Cannot write capture %s\n", PATH.string().c_str());
             ++g_failures;
         }
-        CHECK(std::any_of(image.begin(), image.end(), [](const Pixel &pixel) {
-            return pixel[3] != 0;
-        }));
+        CHECK(std::any_of(
+            image.begin(), image.end(), [](const Pixel &pixel) { return pixel[3] != 0; }));
     }
 
     struct TexturePair {
@@ -223,7 +223,8 @@ namespace {
         glAttachShader(PROGRAM, FRAGMENT);
         constexpr std::array<const GLchar *, 4> VARYINGS{
             "gl_Position", "rootPoint", "materialPoint", "roll"};
-        glTransformFeedbackVaryings(PROGRAM, VARYINGS.size(), VARYINGS.data(), GL_INTERLEAVED_ATTRIBS);
+        glTransformFeedbackVaryings(
+            PROGRAM, VARYINGS.size(), VARYINGS.data(), GL_INTERLEAVED_ATTRIBS);
         glLinkProgram(PROGRAM);
         glDeleteShader(VERTEX);
         glDeleteShader(FRAGMENT);
@@ -282,9 +283,8 @@ namespace {
             surface.spherical = spherical;
             surface.aureole = .81;
             auto &hole = surface.holes[0];
-            hole.centre = spherical
-                              ? hyprimate::Vec3{.x = .6, .y = .3, .z = std::sqrt(.55)}
-                              : hyprimate::Vec3{.x = 7, .y = -11, .z = 0};
+            hole.centre = spherical ? hyprimate::Vec3{.x = .6, .y = .3, .z = std::sqrt(.55)}
+                                    : hyprimate::Vec3{.x = 7, .y = -11, .z = 0};
             hole.radius = spherical ? .32 : 43;
             hole.amplitude = {.011, .007, .004, .002};
             hole.phase = {.4, 1.3, 2.2, -.7};
@@ -294,9 +294,15 @@ namespace {
             SET3("sheet.holes[0].centre", hole.centre.x, hole.centre.y, hole.centre.z);
             glUniform1f(glGetUniformLocation(PROGRAM, "sheet.holes[0].radius"), hole.radius);
             glUniform4f(glGetUniformLocation(PROGRAM, "sheet.holes[0].amplitude"),
-                hole.amplitude[0], hole.amplitude[1], hole.amplitude[2], hole.amplitude[3]);
+                hole.amplitude[0],
+                hole.amplitude[1],
+                hole.amplitude[2],
+                hole.amplitude[3]);
             glUniform4f(glGetUniformLocation(PROGRAM, "sheet.holes[0].phase"),
-                hole.phase[0], hole.phase[1], hole.phase[2], hole.phase[3]);
+                hole.phase[0],
+                hole.phase[1],
+                hole.phase[2],
+                hole.phase[3]);
             glEnable(GL_RASTERIZER_DISCARD);
             for (const int x : {7, 55}) {
                 for (const int y : {4, 8}) {
@@ -316,8 +322,8 @@ namespace {
                     glDrawArrays(GL_POINTS, vertex, 1);
                     glEndTransformFeedback();
                     Capture gpu{};
-                    const auto *captured = static_cast<const Capture *>(
-                        glMapBufferRange(GL_TRANSFORM_FEEDBACK_BUFFER, 0, sizeof(Capture), GL_MAP_READ_BIT));
+                    const auto *captured = static_cast<const Capture *>(glMapBufferRange(
+                        GL_TRANSFORM_FEEDBACK_BUFFER, 0, sizeof(Capture), GL_MAP_READ_BIT));
                     CHECK(captured != nullptr);
                     if (captured != nullptr) {
                         gpu = *captured;
@@ -342,7 +348,6 @@ namespace {
         CHECK(glGetError() == GL_NO_ERROR);
     }
 
-
     // The material must upload every generated sheet, including the last mask. Compare the
     // attached curl with and without that uploaded mask, keeping all other uniforms unchanged.
     void test_last_sheet_mask(Fixture &fixture) {
@@ -361,14 +366,12 @@ namespace {
             auto &hole = surface.holes[i];
             const double PHI = std::atan2(-hole.centre.y, -hole.centre.x);
             const double CORNER_PHI = std::atan2(-200 - hole.centre.y, -200 - hole.centre.x);
-            const double DELTA = (i == 0 || i == 3)
-                                     ? std::remainder(CORNER_PHI - PHI, 2 * std::numbers::pi)
-                                     : 0;
+            const double DELTA =
+                (i == 0 || i == 3) ? std::remainder(CORNER_PHI - PHI, 2 * std::numbers::pi) : 0;
             for (std::size_t mode = 0; mode < hyprimate::K_BUBBLE_RIM_MODES.size(); ++mode) {
                 const double HALF = hyprimate::K_BUBBLE_RIM_MODES[mode] * DELTA * .5;
-                hole.phase[mode] = std::numbers::pi -
-                                   (hyprimate::K_BUBBLE_RIM_MODES[mode] * PHI) - HALF +
-                                   (std::cos(HALF) < 0 ? std::numbers::pi : 0);
+                hole.phase[mode] = std::numbers::pi - (hyprimate::K_BUBBLE_RIM_MODES[mode] * PHI) -
+                                   HALF + (std::cos(HALF) < 0 ? std::numbers::pi : 0);
             }
         }
         surface.closing = true;
@@ -425,8 +428,8 @@ namespace {
             glUniform1f(glGetUniformLocation(PROGRAM, "sheet.visibility"), 1);
             glEnable(GL_BLEND);
             glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
-            glDrawArraysInstanced(GL_TRIANGLES, 0, 96 * 12 * 6,
-                static_cast<GLsizei>(hyprimate::K_BUBBLE_HOLES));
+            glDrawArraysInstanced(
+                GL_TRIANGLES, 0, 96 * 12 * 6, static_cast<GLsizei>(hyprimate::K_BUBBLE_HOLES));
             glDisable(GL_BLEND);
             Image pixels(static_cast<std::size_t>(WIDTH) * HEIGHT);
             glReadPixels(0, 0, WIDTH, HEIGHT, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
@@ -456,7 +459,8 @@ namespace {
         for (auto &hole : surface.holes) hole.amplitude.fill(0);
         const auto DETACHED =
             fixture.render(frame, {fixture.window, fixture.scene}, {28, 28}, {200, 200});
-        CHECK(std::any_of(DETACHED.begin(), DETACHED.end(), [](const Pixel &pixel) { return pixel[3] != 0; }));
+        CHECK(std::any_of(
+            DETACHED.begin(), DETACHED.end(), [](const Pixel &pixel) { return pixel[3] != 0; }));
         for (auto &hole : surface.holes) hole.amplitude.fill(.15);
         const auto CHANGED_PARENT =
             fixture.render(frame, {fixture.window, fixture.scene}, {28, 28}, {200, 200});
@@ -683,10 +687,10 @@ namespace {
         frame.window.motion.carry = {.x = 3, .y = 2};
         const auto DESKTOP = fixture.render(
             frame, {.image = fixture.window, .backdrop = fixture.scene}, POS, frame.size);
-        const auto NO_BACKDROP = fixture.render(
-            frame, {.image = fixture.window, .backdrop = 0}, POS, frame.size);
-        const std::string PREFIX = "moving_" + std::to_string(dimensions.width) + "x" +
-                                   std::to_string(dimensions.height);
+        const auto NO_BACKDROP =
+            fixture.render(frame, {.image = fixture.window, .backdrop = 0}, POS, frame.size);
+        const std::string PREFIX =
+            "moving_" + std::to_string(dimensions.width) + "x" + std::to_string(dimensions.height);
         capture(PREFIX + "_scaled_backdrop", DESKTOP);
         capture(PREFIX + "_no_backdrop", NO_BACKDROP);
         const auto DARK = fixture.render(
@@ -778,29 +782,35 @@ namespace {
         constexpr hyprimate::Vec2 POS{96, 140};
         hyprimate::Bubble bubble;
         bubble.seed_motion(0x123456789abcdef0ULL);
-        const hyprimate::BubbleMotionParams params{.strength = 1.5, .microbubbles = 1,
-            .trail = 1, .roundness = 1, .shape = hyprimate::BubbleShape::Circle,
-            .shape_speed = 100, .transparency = 1};
+        const hyprimate::BubbleMotionParams params{.strength = 1.5,
+            .microbubbles = 1,
+            .trail = 1,
+            .roundness = 1,
+            .shape = hyprimate::BubbleShape::Circle,
+            .shape_speed = 100,
+            .transparency = 1};
         for (int tick = 1; tick <= 13; ++tick) {
             bubble.drive(tick < 13 ? hyprimate::Vec2{4, 1} : hyprimate::Vec2{-3, -.7}, true);
             bubble.advance(1.0 / 60, SIZE, {-80, -60, 160, 120}, params);
         }
         const auto &frame = bubble.frame(SIZE);
-        const auto image = fixture.render(frame, {.image = fixture.window, .backdrop = 0}, POS, SIZE);
+        const auto image =
+            fixture.render(frame, {.image = fixture.window, .backdrop = 0}, POS, SIZE);
         // This pixel exposed a far-field inverse/AA ghost after the first reversal.
         CHECK(std::get<3>(at(image, 172, 21)) == 0);
         hyprimate::bubble_package::Packet packet{};
         hyprimate::bubble_package::project(bubble, SIZE, 1, packet);
         std::size_t visible = 0;
-        for (int y = 0; y < HEIGHT; ++y) for (int x = 0; x < WIDTH; ++x) {
-            if (std::get<3>(at(image, x, y)) == 0) continue;
-            ++visible;
-            const double local_x = x + .5 - POS.x;
-            const double local_y = y + .5 - POS.y;
-            CHECK(local_x >= packet.bounds.x - 1 && local_y >= packet.bounds.y - 1 &&
-                local_x <= packet.bounds.x + packet.bounds.w + 1 &&
-                local_y <= packet.bounds.y + packet.bounds.h + 1);
-        }
+        for (int y = 0; y < HEIGHT; ++y)
+            for (int x = 0; x < WIDTH; ++x) {
+                if (std::get<3>(at(image, x, y)) == 0) continue;
+                ++visible;
+                const double local_x = x + .5 - POS.x;
+                const double local_y = y + .5 - POS.y;
+                CHECK(local_x >= packet.bounds.x - 1 && local_y >= packet.bounds.y - 1 &&
+                      local_x <= packet.bounds.x + packet.bounds.w + 1 &&
+                      local_y <= packet.bounds.y + packet.bounds.h + 1);
+            }
         CHECK(visible > 0);
     }
 
@@ -1096,7 +1106,8 @@ int main(int argc, char **argv) {
         std::filesystem::create_directories(capture_dir, error);
         const bool IS_DIRECTORY = !error && std::filesystem::is_directory(capture_dir, error);
         if (error || !IS_DIRECTORY) {
-            std::fprintf(stderr, "Cannot create capture directory %s: %s\n",
+            std::fprintf(stderr,
+                "Cannot create capture directory %s: %s\n",
                 capture_dir.string().c_str(),
                 error ? error.message().c_str() : "not a directory");
             return 2;
@@ -1111,9 +1122,8 @@ int main(int argc, char **argv) {
     glGetIntegerv(GL_MAJOR_VERSION, &major);
     glGetIntegerv(GL_MINOR_VERSION, &minor);
     if (require_es30 && (major != 3 || minor != 0)) {
-        std::fprintf(stderr, "--require-es30: expected actual GLES 3.0 context, got %d.%d\n",
-            major,
-            minor);
+        std::fprintf(
+            stderr, "--require-es30: expected actual GLES 3.0 context, got %d.%d\n", major, minor);
         return 1;
     }
     test_curl_shader_geometry();

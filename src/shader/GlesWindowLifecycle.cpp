@@ -1,12 +1,12 @@
-#include "GlesRuntimePrivate.hpp"
-#include "window/ContinuationBroker.hpp"
-
 #include <atomic>
 #include <cfloat>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <ranges>
+
+#include "GlesRuntimePrivate.hpp"
+#include "window/ContinuationBroker.hpp"
 
 namespace hyprimate::shader {
     using namespace gles_detail;
@@ -221,19 +221,25 @@ namespace hyprimate::shader {
                 worker_key_problem = reason;
                 return false;
             };
-            constexpr auto INACTIVE = HYPRIMATE_WINDOW_RETAINED_EVENT_ENTRY | HYPRIMATE_WINDOW_DYING |
-                HYPRIMATE_WINDOW_WORKSPACE_BYPASS | HYPRIMATE_WINDOW_WORKSPACE_MOVING;
+            constexpr auto INACTIVE = HYPRIMATE_WINDOW_RETAINED_EVENT_ENTRY |
+                                      HYPRIMATE_WINDOW_DYING | HYPRIMATE_WINDOW_WORKSPACE_BYPASS |
+                                      HYPRIMATE_WINDOW_WORKSPACE_MOVING;
             if (input.event == HYPRIMATE_RESIZE && (normalized || resizable)) {
                 if (input.sample_s < 0) return reject("negative sample time");
-                if (!(input.flags & HYPRIMATE_WINDOW_MOVEMENT_ENABLED)) return reject("movement disabled");
-                if (input.flags & INACTIVE) return reject("retained, dying, bypassed or workspace moving");
-                if (input.motion_flags & HYPRIMATE_WINDOW_WORKSPACE_SHIFTED) return reject("workspace shifted");
+                if (!(input.flags & HYPRIMATE_WINDOW_MOVEMENT_ENABLED))
+                    return reject("movement disabled");
+                if (input.flags & INACTIVE)
+                    return reject("retained, dying, bypassed or workspace moving");
+                if (input.motion_flags & HYPRIMATE_WINDOW_WORKSPACE_SHIFTED)
+                    return reject("workspace shifted");
                 if (input.acquisition_seed != original.acquisition_seed ||
-                    input.event_seed != original.event_seed) return reject("seed changed");
+                    input.event_seed != original.event_seed)
+                    return reject("seed changed");
                 if ((normalized && !resizable && input.scale != 1) || input.scale != original.scale)
                     return reject("scale changed");
                 if (!same_box(input.screen, original.screen)) return reject("screen changed");
-                if (!same_box(input.work_area, original.work_area)) return reject("work area changed");
+                if (!same_box(input.work_area, original.work_area))
+                    return reject("work area changed");
                 if ((input.motion_flags & HYPRIMATE_WINDOW_MOTION_SAMPLE) &&
                     !(box(input.motion_from_body, true) && box(input.motion_from_capture, true) &&
                         box(input.motion_body, true) && box(input.motion_capture, true)))
@@ -242,16 +248,20 @@ namespace hyprimate::shader {
             }
             if (input.event != HYPRIMATE_MOVE) return reject("unsupported event");
             if (input.sample_s < 0) return reject("negative sample time");
-            if (!(input.flags & HYPRIMATE_WINDOW_MOVEMENT_ENABLED)) return reject("movement disabled");
+            if (!(input.flags & HYPRIMATE_WINDOW_MOVEMENT_ENABLED))
+                return reject("movement disabled");
             if (input.flags & (INACTIVE | HYPRIMATE_WINDOW_RESIZE_HELD))
                 return reject("retained, dying, bypassed, workspace moving or resize held");
             if (input.motion_flags & HYPRIMATE_WINDOW_RESIZED) return reject("resized during Move");
-            if (input.motion_flags & HYPRIMATE_WINDOW_WORKSPACE_SHIFTED) return reject("workspace shifted");
+            if (input.motion_flags & HYPRIMATE_WINDOW_WORKSPACE_SHIFTED)
+                return reject("workspace shifted");
             if (input.acquisition_seed != original.acquisition_seed ||
-                input.event_seed != original.event_seed) return reject("seed changed");
+                input.event_seed != original.event_seed)
+                return reject("seed changed");
             if ((normalized && !resizable && input.scale != 1) || input.scale != original.scale)
                 return reject("scale changed");
-            if (!same_extent(input.body, original.body) || !same_extent(input.capture, original.capture) ||
+            if (!same_extent(input.body, original.body) ||
+                !same_extent(input.capture, original.capture) ||
                 !same_extent(input.goal_body, original.goal_body) ||
                 !same_extent(input.rest_capture, original.rest_capture))
                 return reject("window size changed during Move");
@@ -604,12 +614,16 @@ namespace hyprimate::shader {
                 : w.accepted_tick && input.event != w.observation.event && !transition
                     ? "event changed"
                 : w.worker->closing_requested && !transition ? "closing already requested"
-                : edge_sides ? "edge sides supplied"
-                : edge_required && input.edge == HYPRIMATE_WINDOW_EDGE_NONE ? "required edge missing"
-                : !bank_ok(package, values) ? "parameter bank rejected"
+                : edge_sides                                 ? "edge sides supplied"
+                : edge_required && input.edge == HYPRIMATE_WINDOW_EDGE_NONE
+                    ? "required edge missing"
+                : !bank_ok(package, values)                      ? "parameter bank rejected"
                 : w.have_bank && w.bank != values && !transition ? "parameter bank changed"
-                : !worker_key_ok(input, baseline, profile.normalized_worker(),
-                      profile.worker_version == 3, open && w.worker->lease)
+                : !worker_key_ok(input,
+                      baseline,
+                      profile.normalized_worker(),
+                      profile.worker_version == 3,
+                      open && w.worker->lease)
                     ? (worker_key_problem ? worker_key_problem : "worker key mismatch")
                 : open && w.worker->lease && !same_box(input.capture, baseline.capture)
                     ? "leased capture changed"
@@ -618,7 +632,8 @@ namespace hyprimate::shader {
             if (invalid) {
                 self.faulted = true;
                 self.cancel_window_worker();
-                return fail(error, std::string{"invalid or incompatible worker window observation: "} + invalid);
+                return fail(error,
+                    std::string{"invalid or incompatible worker window observation: "} + invalid);
             }
             if (!w.have_bank || transition) {
                 w.bank = values;
@@ -1149,12 +1164,12 @@ namespace hyprimate::shader {
         // still current for this capture. Open/Close and normalized-worker
         // geometry are never aged out here, and no handoff evidence is cleared.
         const bool committed_current = !motion ||
-            self.owner->package.window_lifecycle->normalized_worker() ||
-            motion_pose_current(input.tick,
-                w.committed.frame.tick,
-                w.committed.frame.window_capture,
-                input.capture,
-                input.event == HYPRIMATE_RESIZE);
+                                       self.owner->package.window_lifecycle->normalized_worker() ||
+                                       motion_pose_current(input.tick,
+                                           w.committed.frame.tick,
+                                           w.committed.frame.window_capture,
+                                           input.capture,
+                                           input.event == HYPRIMATE_RESIZE);
         const auto cutoff = worker.lease ? worker.lease.sample_ready() : 0;
         auto selected = worker.lease && !worker.closing_requested ? worker.lease.select(cutoff)
                                                                   : wasm::WindowWorkerPool::Pin{};
@@ -1182,7 +1197,7 @@ namespace hyprimate::shader {
                     input.capture,
                     input.event == HYPRIMATE_RESIZE))
                 return w.has_commit && committed_current ? WindowProjectStatus::Committed
-                                                          : WindowProjectStatus::Awaiting;
+                                                         : WindowProjectStatus::Awaiting;
             if (input.event == HYPRIMATE_OPEN) {
                 if (selected.packet().pose.progress == 0) return WindowProjectStatus::Awaiting;
                 worker.open_ready = true;

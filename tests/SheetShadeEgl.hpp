@@ -25,13 +25,19 @@ namespace sheet_shade_test {
         ContextOwnerState classify_current(const Current &current) const {
             return hyprimate::gl::detail::classify_context_owner(id, current.id, id == current.id);
         }
-        void reset() { id = {}; }
+        void reset() {
+            id = {};
+        }
     };
     struct Scope {
-        Scope() : scope(backend) {}
+        Scope() : scope(backend) {
+        }
         explicit Scope(const Owner &owner)
-            : scope(owner.id == backend ? owner.id : EglContextId{}) {}
-        explicit operator bool() const { return static_cast<bool>(scope); }
+            : scope(owner.id == backend ? owner.id : EglContextId{}) {
+        }
+        explicit operator bool() const {
+            return static_cast<bool>(scope);
+        }
         hyprimate::gl::ScopedEglContext scope;
     };
     // Stand-in for the host wrapper; deletion is real GL, but the host destructor is not linked.
@@ -63,11 +69,14 @@ namespace sheet_shade_test {
         return result;
     }
 
-    inline void run(EGLDisplay display, EGLSurface surface, EGLConfig config,
-        EGLContext a, EGLContext b) {
+    inline void run(
+        EGLDisplay display, EGLSurface surface, EGLConfig config, EGLContext a, EGLContext b) {
         const std::array attrs{EGL_CONTEXT_CLIENT_VERSION, 3, EGL_NONE};
         const EGLContext c = eglCreateContext(display, config, EGL_NO_CONTEXT, attrs.data());
-        if (c == EGL_NO_CONTEXT) { CHECK(false); return; }
+        if (c == EGL_NO_CONTEXT) {
+            CHECK(false);
+            return;
+        }
         EGLContext stale_destroyed_in = EGL_NO_CONTEXT;
         unsigned stale_delete_calls = 0;
         Anchors anchors;
@@ -87,8 +96,8 @@ namespace sheet_shade_test {
             return texture;
         };
         auto retire = [&](const SP<Texture> &texture, const Current &current) {
-            return anchors.disarm_replaced(texture, current,
-                [](Texture &stale) { stale.m_texID = 0; });
+            return anchors.disarm_replaced(
+                texture, current, [](Texture &stale) { stale.m_texID = 0; });
         };
         const auto sample = [](GLuint texture) {
             CHECK((pixel(texture, 1) == std::array<unsigned char, 4>{0, 0, 0, 153}));
@@ -100,7 +109,11 @@ namespace sheet_shade_test {
             backend = {display, a};
             CHECK(eglMakeCurrent(display, surface, surface, a));
             auto old = cache.texture(create, retain, retire);
-            if (!old) { CHECK(false); eglDestroyContext(display, c); return; }
+            if (!old) {
+                CHECK(false);
+                eglDestroyContext(display, c);
+                return;
+            }
             const GLuint old_name = old->m_texID;
             old->destroyed_in = &stale_destroyed_in;
             old->delete_calls = &stale_delete_calls;
@@ -123,7 +136,15 @@ namespace sheet_shade_test {
             glGenTextures(1, &sentinel);
             glBindTexture(GL_TEXTURE_2D, sentinel);
             const std::array<unsigned char, 4> sentinel_pixel{23, 67, 111, 255};
-            glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 1, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, sentinel_pixel.data());
+            glTexImage2D(GL_TEXTURE_2D,
+                0,
+                GL_RGBA,
+                1,
+                1,
+                0,
+                GL_RGBA,
+                GL_UNSIGNED_BYTE,
+                sentinel_pixel.data());
             auto fresh = cache.texture(create, retain, retire);
             CHECK(fresh && old->m_texID == 0 && uploads == 2);
             if (fresh) {

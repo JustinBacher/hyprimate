@@ -1,5 +1,3 @@
-#include "window/cloth/ClothWorkers.hpp"
-
 #include <algorithm>
 #include <chrono>
 #include <condition_variable>
@@ -11,6 +9,7 @@
 #include "perf/LiveProfiler.hpp"
 #include "window/cloth/ClothPrivate.hpp"
 #include "window/cloth/ClothSimulation.hpp"
+#include "window/cloth/ClothWorkers.hpp"
 
 namespace hyprimate {
     namespace cloth_detail {
@@ -71,14 +70,15 @@ namespace hyprimate {
             // so a true result stays valid. Match PaperWorkers: leave CPU headroom for Hyprland
             // and other clients.
             [[nodiscard]] bool has_capacity(const Run *replaced = nullptr) {
-                static const auto LIMIT = std::clamp(std::thread::hardware_concurrency() / 3U, 1U, 4U);
+                static const auto LIMIT =
+                    std::clamp(std::thread::hardware_concurrency() / 3U, 1U, 4U);
                 const std::scoped_lock LOCK(mutex);
                 // `replaced` is the caller's exclusively leased run: superseding it stops and
                 // releases it, so it cannot block its own replacement.
                 const auto RUNNING =
                     std::ranges::count_if(runs, [&](const std::shared_ptr<Run> &run) {
                         return run.get() != replaced && !run->finished() &&
-                            !run->released.load(std::memory_order_acquire);
+                               !run->released.load(std::memory_order_acquire);
                     });
                 return static_cast<unsigned>(RUNNING) < LIMIT;
             }

@@ -1,19 +1,31 @@
-#include "window/bubble/BubbleFoam.hpp"
-
 #include <algorithm>
 #include <cmath>
 #include <numbers>
 
+#include "window/bubble/BubbleFoam.hpp"
+
 namespace hyprimate {
     namespace {
         constexpr double PI_VALUE = std::numbers::pi;
-        Vec2 add(Vec2 lhs, Vec2 rhs) { return {.x = lhs.x + rhs.x, .y = lhs.y + rhs.y}; }
-        Vec2 sub(Vec2 lhs, Vec2 rhs) { return {.x = lhs.x - rhs.x, .y = lhs.y - rhs.y}; }
-        Vec2 mul(Vec2 vector, double scale) { return {.x = vector.x * scale, .y = vector.y * scale}; }
-        double dot(Vec2 lhs, Vec2 rhs) { return (lhs.x * rhs.x) + (lhs.y * rhs.y); }
-        double length(Vec2 vector) { return std::hypot(vector.x, vector.y); }
+        Vec2 add(Vec2 lhs, Vec2 rhs) {
+            return {.x = lhs.x + rhs.x, .y = lhs.y + rhs.y};
+        }
+        Vec2 sub(Vec2 lhs, Vec2 rhs) {
+            return {.x = lhs.x - rhs.x, .y = lhs.y - rhs.y};
+        }
+        Vec2 mul(Vec2 vector, double scale) {
+            return {.x = vector.x * scale, .y = vector.y * scale};
+        }
+        double dot(Vec2 lhs, Vec2 rhs) {
+            return (lhs.x * rhs.x) + (lhs.y * rhs.y);
+        }
+        double length(Vec2 vector) {
+            return std::hypot(vector.x, vector.y);
+        }
         // Quadrupole direction of a contact normal: the outline mode it excites.
-        Vec2 mode(Vec2 n) { return {.x = (n.x * n.x) - (n.y * n.y), .y = 2 * n.x * n.y}; }
+        Vec2 mode(Vec2 n) {
+            return {.x = (n.x * n.x) - (n.y * n.y), .y = 2 * n.x * n.y};
+        }
 
         // Liquid drag relaxes a film toward the local flow; contact forces act through it, so
         // overlaps resolve at a rate rather than by impulse.
@@ -29,18 +41,21 @@ namespace hyprimate {
         constexpr double K_LAST_NECK_RATIO = .08;
         // n = 2 shape oscillator of a small film: frequency and damping ratio.
         constexpr double K_SHAPE_FREQUENCY = 55, K_SHAPE_DAMPING = .35;
-    }
+    }  // namespace
 
     double bubble_box_reach(Vec2 half, double corner, Vec2 n) {
         // Ray/rounded-box intersection, including the circular corner.
         const double ABS_X = std::abs(n.x);
         const double ABS_Y = std::abs(n.y);
-        double distance = std::min(half.x / std::max(ABS_X, 1e-12), half.y / std::max(ABS_Y, 1e-12));
+        double distance =
+            std::min(half.x / std::max(ABS_X, 1e-12), half.y / std::max(ABS_Y, 1e-12));
         const double CORNER_X = half.x - corner;
         const double CORNER_Y = half.y - corner;
         if (ABS_X * distance > CORNER_X && ABS_Y * distance > CORNER_Y) {
             const double PROJECTION = (ABS_X * CORNER_X) + (ABS_Y * CORNER_Y);
-            distance = PROJECTION + std::sqrt(std::max(0.0, (PROJECTION * PROJECTION) - (CORNER_X * CORNER_X) - (CORNER_Y * CORNER_Y) + (corner * corner)));
+            distance = PROJECTION + std::sqrt(std::max(0.0,
+                                        (PROJECTION * PROJECTION) - (CORNER_X * CORNER_X) -
+                                            (CORNER_Y * CORNER_Y) + (corner * corner)));
         }
         return distance;
     }
@@ -56,8 +71,9 @@ namespace hyprimate {
                 continue;
             }
             const Vec2 OFFSET = sub(point, eddy.centre);
-            const double STRENGTH = eddy.circulation / (2 * PI_VALUE * (dot(OFFSET, OFFSET) + (eddy.core * eddy.core)));
-            result = add(result, Vec2{.x=-OFFSET.y * STRENGTH, .y=OFFSET.x * STRENGTH});
+            const double STRENGTH =
+                eddy.circulation / (2 * PI_VALUE * (dot(OFFSET, OFFSET) + (eddy.core * eddy.core)));
+            result = add(result, Vec2{.x = -OFFSET.y * STRENGTH, .y = OFFSET.x * STRENGTH});
         }
         return result;
     }
@@ -69,8 +85,12 @@ namespace hyprimate {
         random = seed ^ 0xA0761D6478BD642FULL;
     }
 
-    int BubbleFoam::spawn(Vec2 position, Vec2 velocity, double radius, double thickness,
-        double surfacing, double life) {
+    int BubbleFoam::spawn(Vec2 position,
+        Vec2 velocity,
+        double radius,
+        double thickness,
+        double surfacing,
+        double life) {
         if (!(radius > 0) || !std::isfinite(position.x) || !std::isfinite(position.y)) {
             return -1;
         }
@@ -122,7 +142,8 @@ namespace hyprimate {
             if (!film.live || film.fed || film.burst > 0) {
                 continue;
             }
-            film.life = std::min(film.life, film.age + (std::max(0.0, within) * (.25 + (.7 * film.seed))));
+            film.life =
+                std::min(film.life, film.age + (std::max(0.0, within) * (.25 + (.7 * film.seed))));
         }
     }
 
@@ -148,8 +169,8 @@ namespace hyprimate {
 
     void BubbleFoam::scale(Vec2 axis) {
         for (auto &film : films) {
-            film.position = {.x=film.position.x * axis.x, .y=film.position.y * axis.y};
-            film.velocity = {.x=film.velocity.x * axis.x, .y=film.velocity.y * axis.y};
+            film.position = {.x = film.position.x * axis.x, .y = film.position.y * axis.y};
+            film.velocity = {.x = film.velocity.x * axis.x, .y = film.velocity.y * axis.y};
         }
     }
 
@@ -169,7 +190,6 @@ namespace hyprimate {
         }
         return best;
     }
-
 
     std::size_t BubbleFoam::live_count() const {
         return static_cast<std::size_t>(
@@ -208,7 +228,8 @@ namespace hyprimate {
                     continue;
                 }
                 // As with body contact, choose a stable axis at coincident centres.
-                const Vec2 NORMAL = DISTANCE >= 1e-9 ? mul(DELTA, 1 / DISTANCE) : Vec2{.x=1, .y=0};
+                const Vec2 NORMAL =
+                    DISTANCE >= 1e-9 ? mul(DELTA, 1 / DISTANCE) : Vec2{.x = 1, .y = 0};
                 // Wetted area sets the share of a contact each film takes.
                 const double MASS_FIRST = first.radius * first.radius;
                 const double MASS_SECOND = second.radius * second.radius;
@@ -216,10 +237,12 @@ namespace hyprimate {
                 const double WEIGHT_SECOND = MASS_FIRST / (MASS_FIRST + MASS_SECOND);
                 const double ADHESION = std::min(first.adhesion, second.adhesion);
                 const double ACCEL = OVERLAP > 0 ? INTERACTION * K_REPEL * OVERLAP
-                                                 : -INTERACTION * K_ATTRACT * ADHESION * (OVERLAP + (.6 * SMALL)) *
+                                                 : -INTERACTION * K_ATTRACT * ADHESION *
+                                                       (OVERLAP + (.6 * SMALL)) *
                                                        std::min(1.0, -OVERLAP / (.15 * SMALL));
                 first.velocity = sub(first.velocity, mul(NORMAL, ACCEL * WEIGHT_FIRST * elapsed));
-                second.velocity = add(second.velocity, mul(NORMAL, ACCEL * WEIGHT_SECOND * elapsed));
+                second.velocity =
+                    add(second.velocity, mul(NORMAL, ACCEL * WEIGHT_SECOND * elapsed));
                 // Adhesion holds touching films at a shared wall; that counts as contact.
                 const double TOUCH = OVERLAP + (.08 * SMALL);
                 if (TOUCH <= 0) {
@@ -234,9 +257,13 @@ namespace hyprimate {
                     // Both outlines flatten along the shared wall.
                     const Vec2 SHAPE_MODE = mode(NORMAL);
                     first.squash_rate = sub(first.squash_rate,
-                        mul(SHAPE_MODE, K_SHAPE_FREQUENCY * K_SHAPE_FREQUENCY * std::min(.25, OVERLAP / (2 * first.radius)) * elapsed));
+                        mul(SHAPE_MODE,
+                            K_SHAPE_FREQUENCY * K_SHAPE_FREQUENCY *
+                                std::min(.25, OVERLAP / (2 * first.radius)) * elapsed));
                     second.squash_rate = sub(second.squash_rate,
-                        mul(SHAPE_MODE, K_SHAPE_FREQUENCY * K_SHAPE_FREQUENCY * std::min(.25, OVERLAP / (2 * second.radius)) * elapsed));
+                        mul(SHAPE_MODE,
+                            K_SHAPE_FREQUENCY * K_SHAPE_FREQUENCY *
+                                std::min(.25, OVERLAP / (2 * second.radius)) * elapsed));
                 }
                 if (first.into != -1 || second.into != -1) {
                     continue;
@@ -251,7 +278,9 @@ namespace hyprimate {
                                       (first.fed || second.fed ? 4 : 1);
                 if (unit_draw(random) < HAZARD) {
                     // Air flows into a fed film; otherwise the smaller film empties.
-                    Film &donor = first.fed ? second : second.fed ? first : (first.radius < second.radius ? first : second);
+                    Film &donor = first.fed    ? second
+                                  : second.fed ? first
+                                               : (first.radius < second.radius ? first : second);
                     donor.into = static_cast<int>(&donor == &first ? j : i);
                 }
             }
@@ -268,7 +297,7 @@ namespace hyprimate {
             }
             const Vec2 DELTA = sub(film.position, body.centre);
             const double DIST = length(DELTA);
-            const Vec2 NORMAL = DIST > 1e-9 ? mul(DELTA, 1 / DIST) : Vec2{.x=1, .y=0};
+            const Vec2 NORMAL = DIST > 1e-9 ? mul(DELTA, 1 / DIST) : Vec2{.x = 1, .y = 0};
             const double EDGE = bubble_box_reach(body.half, body.corner, NORMAL);
             const double OVERLAP = EDGE + film.radius - DIST;
             if (OVERLAP <= -.6 * film.radius) {
@@ -277,11 +306,13 @@ namespace hyprimate {
             // Contact is with an inflating membrane, not a stationary obstacle: its outward speed
             // must push neighbours before its expansion engulfs them.
             const double SURFACE_SPEED =
-                (EDGE - bubble_box_reach(body.previous_half, body.previous_corner, NORMAL)) / elapsed;
+                (EDGE - bubble_box_reach(body.previous_half, body.previous_corner, NORMAL)) /
+                elapsed;
             const double COMPRESSION = std::max(0.0, OVERLAP);
             const double RELATIVE = dot(sub(film.velocity, body.velocity), NORMAL) - SURFACE_SPEED;
             const double ACCEL = OVERLAP > 0 ? INTERACTION * K_REPEL * COMPRESSION
-                                             : -INTERACTION * K_ATTRACT * film.adhesion * (OVERLAP + (.6 * film.radius)) *
+                                             : -INTERACTION * K_ATTRACT * film.adhesion *
+                                                   (OVERLAP + (.6 * film.radius)) *
                                                    std::min(1.0, -OVERLAP / (.15 * film.radius));
             const double MASS = film.radius * film.radius;
             film.velocity = add(film.velocity, mul(NORMAL, ACCEL * elapsed));
@@ -290,7 +321,8 @@ namespace hyprimate {
             if (OVERLAP > 0 && RELATIVE < 0) {
                 film.velocity = sub(film.velocity, mul(NORMAL, RELATIVE));
             }
-            body.velocity = sub(body.velocity, mul(NORMAL, ACCEL * elapsed * std::min(1.0, MASS / BODY_MASS)));
+            body.velocity =
+                sub(body.velocity, mul(NORMAL, ACCEL * elapsed * std::min(1.0, MASS / BODY_MASS)));
             if (OVERLAP <= 0) {
                 continue;
             }
@@ -305,7 +337,9 @@ namespace hyprimate {
             }
             const Vec2 SHAPE_MODE = mode(NORMAL);
             film.squash_rate = sub(film.squash_rate,
-                mul(SHAPE_MODE, K_SHAPE_FREQUENCY * K_SHAPE_FREQUENCY * std::min(.3, COMPRESSION / (2 * film.radius)) * elapsed));
+                mul(SHAPE_MODE,
+                    K_SHAPE_FREQUENCY * K_SHAPE_FREQUENCY *
+                        std::min(.3, COMPRESSION / (2 * film.radius)) * elapsed));
             const double DRIVE = (COMPRESSION * 12) + (std::abs(RELATIVE) * .15);
             body.stir += DRIVE * elapsed;
             body.quadrupole = add(body.quadrupole, mul(SHAPE_MODE, DRIVE * elapsed));
@@ -343,7 +377,8 @@ namespace hyprimate {
                 moved *= ACCEPTED / AREA;
                 body->absorbed += ACCEPTED;
                 body->velocity = add(body->velocity,
-                    mul(sub(film.velocity, body->velocity), std::min(1.0, ACCEPTED / std::max(body->mass, 1e-6))));
+                    mul(sub(film.velocity, body->velocity),
+                        std::min(1.0, ACCEPTED / std::max(body->mass, 1e-6))));
                 body->stir += ACCEPTED * 30;
                 const Vec2 PULL = sub(body->centre, film.position);
                 film.velocity = add(film.velocity, mul(PULL, 14 * elapsed));
@@ -364,16 +399,21 @@ namespace hyprimate {
                 }
                 const double cutoff = K_LAST_NECK_RATIO * recipient.radius;
                 if (VOLUME - moved < cutoff * cutoff * cutoff) moved = VOLUME;
-                const double RECIPIENT_VOLUME = recipient.radius * recipient.radius * recipient.radius;
+                const double RECIPIENT_VOLUME =
+                    recipient.radius * recipient.radius * recipient.radius;
                 // Momentum and air both pass through the neck; the drained film is drawn in.
-                recipient.velocity = mul(add(mul(recipient.velocity, RECIPIENT_VOLUME), mul(film.velocity, moved)), 1 / (RECIPIENT_VOLUME + moved));
+                recipient.velocity =
+                    mul(add(mul(recipient.velocity, RECIPIENT_VOLUME), mul(film.velocity, moved)),
+                        1 / (RECIPIENT_VOLUME + moved));
                 recipient.radius = std::cbrt(RECIPIENT_VOLUME + moved);
                 recipient.target = std::max(recipient.target, recipient.radius);
                 const Vec2 AXIS = sub(film.position, recipient.position);
                 const double AXIS_LENGTH = length(AXIS);
                 if (AXIS_LENGTH > 1e-9) {
                     // The merged film rings: stretched along the neck, then oscillating back.
-                    recipient.squash_rate = add(recipient.squash_rate, mul(mode(mul(AXIS, 1 / AXIS_LENGTH)), 4 * moved / (RECIPIENT_VOLUME + moved)));
+                    recipient.squash_rate = add(recipient.squash_rate,
+                        mul(mode(mul(AXIS, 1 / AXIS_LENGTH)),
+                            4 * moved / (RECIPIENT_VOLUME + moved)));
                     film.velocity = add(film.velocity, mul(AXIS, -14 * elapsed));
                 }
             }
@@ -401,7 +441,7 @@ namespace hyprimate {
         }
         coalesce(elapsed, body);
         const double DRAG = 1 - std::exp(-K_DRAG * params.damping * elapsed);
-        const Vec2 RISE{.x=0, .y=-.05 * params.buoyancy};
+        const Vec2 RISE{.x = 0, .y = -.05 * params.buoyancy};
         for (std::size_t index = 0; index < budget; ++index) {
             auto &film = films[index];
             if (!film.live) {
@@ -413,7 +453,8 @@ namespace hyprimate {
                 // The surfacing envelope must not replenish air already draining through a neck,
                 // nor air transferred before that neck was cancelled.
                 if (!film.drained && film.into == -1) {
-                    film.radius = std::max(film.radius, film.target * (.3 + (.7 * smoothstep(0, 1, film.surfacing))));
+                    film.radius = std::max(
+                        film.radius, film.target * (.3 + (.7 * smoothstep(0, 1, film.surfacing))));
                 }
             }
             if (film.fed) {
@@ -431,8 +472,10 @@ namespace hyprimate {
             film.velocity = add(film.velocity, mul(sub(CARRIED, film.velocity), DRAG));
             if (flow.confine.x > 0 && flow.confine.y > 0) {
                 // Soft confinement: films may protrude past the region but are drawn back.
-                const double WALL_X = std::abs(film.position.x) - flow.confine.x - (.5 * film.radius);
-                const double WALL_Y = std::abs(film.position.y) - flow.confine.y - (.5 * film.radius);
+                const double WALL_X =
+                    std::abs(film.position.x) - flow.confine.x - (.5 * film.radius);
+                const double WALL_Y =
+                    std::abs(film.position.y) - flow.confine.y - (.5 * film.radius);
                 if (WALL_X > 0) {
                     film.velocity.x -= std::copysign(60 * WALL_X * elapsed, film.position.x);
                 }
@@ -442,13 +485,17 @@ namespace hyprimate {
             }
             film.position = add(film.position, mul(film.velocity, elapsed));
             const double FREQUENCY = K_SHAPE_FREQUENCY;
-            film.squash_rate = add(film.squash_rate, mul(add(mul(film.squash, -FREQUENCY * FREQUENCY), mul(film.squash_rate, -2 * K_SHAPE_DAMPING * FREQUENCY)), elapsed));
+            film.squash_rate = add(film.squash_rate,
+                mul(add(mul(film.squash, -FREQUENCY * FREQUENCY),
+                        mul(film.squash_rate, -2 * K_SHAPE_DAMPING * FREQUENCY)),
+                    elapsed));
             film.squash = add(film.squash, mul(film.squash_rate, elapsed));
             film.flow += elapsed * (1 + (6 * length(film.squash)));
         }
     }
 
-    std::size_t BubbleFoam::write(std::span<BubbleMicro> out, double unit, Vec2 axis, double flow_phase) const {
+    std::size_t BubbleFoam::write(
+        std::span<BubbleMicro> out, double unit, Vec2 axis, double flow_phase) const {
         std::size_t count = 0;
         for (std::size_t i = 0; i < budget && i < out.size(); ++i) {
             auto &micro = out[i];
@@ -459,7 +506,8 @@ namespace hyprimate {
                 continue;
             }
             count = i + 1;
-            micro.centre = {.x=film.position.x * axis.x * unit, .y=film.position.y * axis.y * unit};
+            micro.centre = {
+                .x = film.position.x * axis.x * unit, .y = film.position.y * axis.y * unit};
             micro.anchor = micro.centre;
             micro.radius = film.radius * unit;
             micro.growth = film.surfacing;
@@ -469,7 +517,8 @@ namespace hyprimate {
             micro.seed = film.seed;
             micro.flow = flow_phase + film.phase + film.flow;
             micro.visibility = 1;
-            micro.squash = {.x=std::clamp(film.squash.x, -.14, .14), .y=std::clamp(film.squash.y, -.14, .14)};
+            micro.squash = {.x = std::clamp(film.squash.x, -.14, .14),
+                .y = std::clamp(film.squash.y, -.14, .14)};
         }
         return count;
     }

@@ -23,10 +23,11 @@ namespace swarm_acceptance {
         bool native_empty = true;
     };
 
-    inline PixelStats compare_rgba(std::span<const std::uint8_t> native,
-                                   std::span<const std::uint8_t> package) {
+    inline PixelStats compare_rgba(
+        std::span<const std::uint8_t> native, std::span<const std::uint8_t> package) {
         if (native.empty() || native.size() != package.size() || native.size() % 4 != 0)
-            throw std::invalid_argument("RGBA inputs must have equal, nonempty, four-byte-aligned sizes");
+            throw std::invalid_argument(
+                "RGBA inputs must have equal, nonempty, four-byte-aligned sizes");
 
         std::array<std::size_t, 256> histogram{};
         PixelStats stats;
@@ -36,9 +37,11 @@ namespace swarm_acceptance {
         for (std::size_t i = 0; i < native.size(); i += 4) {
             unsigned difference = 0;
             for (std::size_t channel = 0; channel < 4; ++channel) {
-                const int delta = static_cast<int>(native[i + channel]) - static_cast<int>(package[i + channel]);
+                const int delta =
+                    static_cast<int>(native[i + channel]) - static_cast<int>(package[i + channel]);
                 stats.native_empty &= native[i + channel] == 0;
-                difference = std::max(difference, static_cast<unsigned>(delta < 0 ? -delta : delta));
+                difference =
+                    std::max(difference, static_cast<unsigned>(delta < 0 ? -delta : delta));
             }
             ++histogram[difference];
             stats.max = std::max(stats.max, difference);
@@ -67,7 +70,7 @@ namespace swarm_acceptance {
 
     inline bool perceptual_gate(const PixelStats &stats) {
         return stats.max <= 8 && stats.mean <= 0.25 && stats.over5 <= 0.001 &&
-            (!stats.native_empty || stats.max == 0);
+               (!stats.native_empty || stats.max == 0);
     }
 
     inline double percentile(std::vector<double> samples, double q) {
@@ -80,7 +83,9 @@ namespace swarm_acceptance {
         return samples[std::min(samples.size() - 1, static_cast<std::size_t>(q * samples.size()))];
     }
 
-    struct TimingStats { double p50, p95, p99; };
+    struct TimingStats {
+        double p50, p95, p99;
+    };
 
     inline TimingStats summarize(std::span<const double> samples) {
         if (samples.empty()) throw std::invalid_argument("timing samples must not be empty");
@@ -95,12 +100,12 @@ namespace swarm_acceptance {
         return {at(0.50), at(0.95), at(0.99)};
     }
 
-    inline bool timing_pass(const TimingStats& native, const TimingStats& package) {
-        const auto valid = [](const TimingStats& stats) {
-            return std::isfinite(stats.p50) && stats.p50 >= 0 &&
-                   std::isfinite(stats.p95) && stats.p95 >= 0 &&
-                   std::isfinite(stats.p99) && stats.p99 >= 0;
+    inline bool timing_pass(const TimingStats &native, const TimingStats &package) {
+        const auto valid = [](const TimingStats &stats) {
+            return std::isfinite(stats.p50) && stats.p50 >= 0 && std::isfinite(stats.p95) &&
+                   stats.p95 >= 0 && std::isfinite(stats.p99) && stats.p99 >= 0;
         };
-        return valid(native) && valid(package) && package.p50 <= native.p50 + 0.10 && package.p95 <= native.p95;
+        return valid(native) && valid(package) && package.p50 <= native.p50 + 0.10 &&
+               package.p95 <= native.p95;
     }
-}
+}  // namespace swarm_acceptance

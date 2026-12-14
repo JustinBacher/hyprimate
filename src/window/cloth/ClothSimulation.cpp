@@ -1,5 +1,3 @@
-#include "window/cloth/ClothSimulation.hpp"
-
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -19,6 +17,7 @@
 #include "window/cloth/ClothPocket.hpp"
 #include "window/cloth/ClothPrivate.hpp"
 #include "window/cloth/ClothRecording.hpp"
+#include "window/cloth/ClothSimulation.hpp"
 #include "window/cloth/ClothSolver.hpp"
 #include "window/cloth/ClothWorkers.hpp"
 #include "window/shared/SheetFrame.hpp"
@@ -70,9 +69,8 @@ namespace hyprimate::cloth_detail {
     // NOLINTNEXTLINE(readability-function-cognitive-complexity): Splitting risks publication
     // ordering.
     TerminalReason simulate_movement(Run &run, double phase) {
-        std::optional<perf::CpuScope> setup_profile{std::in_place,
-            perf::Key{perf::Domain::Window, "cloth", "move"},
-            perf::Phase::Worker};
+        std::optional<perf::CpuScope> setup_profile{
+            std::in_place, perf::Key{perf::Domain::Window, "cloth", "move"}, perf::Phase::Worker};
         const auto STOPPED = [&] { return run.stop.stop_requested(); };
         if (STOPPED()) {
             return TerminalReason::Cancelled;
@@ -133,7 +131,8 @@ namespace hyprimate::cloth_detail {
         const auto wait_publication = [&] {
             while (s_pause.load(std::memory_order_acquire) &&
                    run.recorded.load(std::memory_order_acquire) >=
-                       s_pause_after.load(std::memory_order_relaxed) && !stopped())
+                       s_pause_after.load(std::memory_order_relaxed) &&
+                   !stopped())
                 std::this_thread::sleep_for(std::chrono::milliseconds(1));
             return !stopped();
         };
@@ -147,13 +146,20 @@ namespace hyprimate::cloth_detail {
             perf::resource_sample(key,
                 sizeof(Run) + static_cast<std::uint64_t>(run.frames) * sizeof(Run::Frame) +
                     (run.solver_input ? sizeof(Run::SolverInput) : 0),
-                0, setup_profile->session());
+                0,
+                setup_profile->session());
         if (stopped()) return TerminalReason::Cancelled;
         const SheetGrid &start = run.solver_input ? run.solver_input->start : run.start;
         const SheetGrid &velocity = run.solver_input ? run.solver_input->velocity : run.velocity;
-        TransitionStepper stepper(run.kind, start, velocity, run.length, run.travel,
-            run.max_initial_speed, run.movement.springiness,
-            {input.flutter, input.phase_a, input.phase_b, input.freq_a}, input.obstacles);
+        TransitionStepper stepper(run.kind,
+            start,
+            velocity,
+            run.length,
+            run.travel,
+            run.max_initial_speed,
+            run.movement.springiness,
+            {input.flutter, input.phase_a, input.phase_b, input.freq_a},
+            input.obstacles);
         setup_profile.reset();
         if (run.kind == Transition::Open) {
             for (unsigned step = 0; step < OPEN_RELAX_STEPS; ++step) {

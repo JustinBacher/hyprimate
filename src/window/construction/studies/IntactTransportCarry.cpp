@@ -36,9 +36,9 @@ namespace hyprimate::construction::studies {
             const double full = std::sqrt(sum_sq(d)), planar = length(xy(d));
             const Vec3 axis = full > 0 ? d * (1 / full) : Vec3{0, 1, 0};
             const Vec3 side = planar > 0 ? Vec3{bend * d.y / planar, -bend * d.x / planar, 0}
-                                        : Vec3{double(bend), 0, 0};
-            const double reach =
-                std::clamp(full, std::abs(upper - lower) + .00001 * upper, upper + lower - .00001 * upper);
+                                         : Vec3{double(bend), 0, 0};
+            const double reach = std::clamp(
+                full, std::abs(upper - lower) + .00001 * upper, upper + lower - .00001 * upper);
             const double along = (reach * reach + upper * upper - lower * lower) / (2 * reach);
             const double rise = std::sqrt(std::max(0.0, upper * upper - along * along));
             return {

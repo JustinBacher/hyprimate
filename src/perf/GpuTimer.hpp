@@ -1,16 +1,16 @@
 #pragma once
 
-#include "LiveProfiler.hpp"
-
 #include <cstdint>
+
+#include "LiveProfiler.hpp"
 
 namespace hyprimate::perf {
     // Compositor-thread only. Wrap actual GL execution, never deferred pass submission.
     // Nested scopes and caller-owned elapsed queries are skipped rather than disturbed.
     class GpuScope {
       public:
-        explicit GpuScope(Key key, std::uint64_t frame_token = 0,
-            std::uint64_t frame_session = 0) noexcept;
+        explicit GpuScope(
+            Key key, std::uint64_t frame_token = 0, std::uint64_t frame_session = 0) noexcept;
         ~GpuScope();
         GpuScope(const GpuScope &) = delete;
         GpuScope &operator=(const GpuScope &) = delete;

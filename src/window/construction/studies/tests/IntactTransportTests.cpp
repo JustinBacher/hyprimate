@@ -516,9 +516,8 @@ namespace {
             CHECK(model.crane().has_value());
             if (model.crane()) {
                 CHECK(model.crane()->wire_count == 2 && model.crane()->wires[0].attached);
-                CHECK(distance(
-                    {model.crane()->sheave.x, model.crane()->sheave.y, 0},
-                    {previous.x, previous.y, 0}) < 20);
+                CHECK(distance({model.crane()->sheave.x, model.crane()->sheave.y, 0},
+                          {previous.x, previous.y, 0}) < 20);
             }
             return;
         }
@@ -587,7 +586,6 @@ namespace {
         CHECK(fast.min_clearance >= 38);
         CHECK(fast.sheave_ratio > .6);
     }
-
 
 }  // namespace
 

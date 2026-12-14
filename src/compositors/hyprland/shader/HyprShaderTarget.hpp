@@ -6,8 +6,8 @@
 #include <hyprland/src/render/Context.hpp>
 #include <hyprland/src/render/Framebuffer.hpp>
 
-#include "shared/Core.hpp"
 #include "shader/GlesRuntime.hpp"
+#include "shared/Core.hpp"
 
 namespace hyprimate::shader::hyprland {
     inline constexpr unsigned MAX_EDGE = 8192, MAX_PIXELS = 16'777'216;
@@ -19,8 +19,8 @@ namespace hyprimate::shader::hyprland {
     using ClipList = std::array<Clip, 16>;
     [[nodiscard]] bool encloses(const Box &outer, const Box &inner) noexcept;
 
-    [[nodiscard]] std::optional<Extent> extent(double width, double height,
-        unsigned max_pixels = MAX_PIXELS) noexcept;
+    [[nodiscard]] std::optional<Extent> extent(
+        double width, double height, unsigned max_pixels = MAX_PIXELS) noexcept;
     [[nodiscard]] bool same_encoding(const Image &a, const Image &b);
     [[nodiscard]] constexpr DRMFormat alpha_format(DRMFormat format) {
         switch (format) {
@@ -35,8 +35,14 @@ namespace hyprimate::shader::hyprland {
         }
     }
     [[nodiscard]] std::optional<Target> direct_target(Render::CRenderContext &ctx,
-        const Image &encoding, const Box &box, Extent size,
-        const std::array<float, 4> &domain, ClipList &clips, bool &submitted);
-    [[nodiscard]] std::optional<Target> private_target(const Image &layer, Extent size,
-        const std::array<float, 4> &domain, bool blur_mask = false);
+        const Image &encoding,
+        const Box &box,
+        Extent size,
+        const std::array<float, 4> &domain,
+        ClipList &clips,
+        bool &submitted);
+    [[nodiscard]] std::optional<Target> private_target(const Image &layer,
+        Extent size,
+        const std::array<float, 4> &domain,
+        bool blur_mask = false);
 }  // namespace hyprimate::shader::hyprland

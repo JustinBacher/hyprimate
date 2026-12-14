@@ -11,21 +11,31 @@
 
 namespace {
     int pins = 0;
-    bool pin(void *) noexcept { ++pins; return true; }
-    pid_t replacement() { return static_cast<pid_t>(424242); }
-    pid_t other() { return static_cast<pid_t>(424243); }
-    __attribute__((noinline)) pid_t call_getpid() { return getpid(); }
+    bool pin(void *) noexcept {
+        ++pins;
+        return true;
+    }
+    pid_t replacement() {
+        return static_cast<pid_t>(424242);
+    }
+    pid_t other() {
+        return static_cast<pid_t>(424243);
+    }
+    __attribute__((noinline)) pid_t call_getpid() {
+        return getpid();
+    }
 
     bool set_slot(void **slot, void *value) {
         const long size = sysconf(_SC_PAGESIZE);
         if (size <= 0) return false;
         const auto address = reinterpret_cast<std::uintptr_t>(slot);
-        void *page = reinterpret_cast<void *>(address - address % static_cast<std::uintptr_t>(size));
+        void *page =
+            reinterpret_cast<void *>(address - address % static_cast<std::uintptr_t>(size));
         if (mprotect(page, static_cast<std::size_t>(size), PROT_READ | PROT_WRITE)) return false;
         __atomic_store_n(slot, value, __ATOMIC_SEQ_CST);
         return mprotect(page, static_cast<std::size_t>(size), PROT_READ) == 0;
     }
-}
+}  // namespace
 
 int main() {
     using hyprimate::gl::GotRedirect;

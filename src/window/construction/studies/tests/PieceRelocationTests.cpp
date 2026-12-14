@@ -382,7 +382,8 @@ namespace {
             CHECK(face.placement == Placement::Source);
             CHECK(same(face.origin, {corrected.x + face.source.x, corrected.y + face.source.y, 0}));
         }
-        model.step(left, std::nextafter(STALL_SECONDS, std::numeric_limits<double>::infinity()), false);
+        model.step(
+            left, std::nextafter(STALL_SECONDS, std::numeric_limits<double>::infinity()), false);
         CHECK(!model.active() && model.faces().empty() && model.workers().empty());
         model.step(right, 0, false);
         CHECK(model.active());
@@ -418,13 +419,15 @@ namespace {
                         }
                         if (!w.gripping) continue;
                         for (const auto &arm : w.arms)
-                            CHECK(std::any_of(model.faces().begin(), model.faces().end(), [&](const auto &f) {
-                                return f.piece == w.piece && contains(f, arm.tip);
-                            }));
+                            CHECK(std::any_of(
+                                model.faces().begin(), model.faces().end(), [&](const auto &f) {
+                                    return f.piece == w.piece && contains(f, arm.tip);
+                                }));
                     }
                 }
                 CHECK(saw_carried && (multiplier == 0 || saw_worker));
-                for (int i = 0; i < 1200 && model.active(); ++i) model.step(target, 1.0 / 120, false);
+                for (int i = 0; i < 1200 && model.active(); ++i)
+                    model.step(target, 1.0 / 120, false);
                 CHECK(!model.active());
             }
         }

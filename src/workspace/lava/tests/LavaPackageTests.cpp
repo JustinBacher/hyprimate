@@ -65,8 +65,8 @@ namespace {
                 (old_value * inverse + new_value * coverage + 127U) / 255U);
         }
         const unsigned old_coverage = image[offset + 3];
-        image[offset + 3] = static_cast<unsigned char>(
-            coverage + (old_coverage * inverse + 127U) / 255U);
+        image[offset + 3] =
+            static_cast<unsigned char>(coverage + (old_coverage * inverse + 127U) / 255U);
     }
 
     Capture make_capture(bool destination) {
@@ -85,7 +85,8 @@ namespace {
                 capture.before_windows[offset + 2] = static_cast<unsigned char>(
                     36 + ((x * (destination ? 5 : 4) + y * 7 + (destination ? 53 : 19)) % 61));
                 capture.before_windows[offset + 3] = 255;
-                std::copy_n(capture.before_windows.data() + offset, 3,
+                std::copy_n(capture.before_windows.data() + offset,
+                    3,
                     capture.after_windows.data() + offset);
                 capture.after_windows[offset + 3] = 0;
             }
@@ -104,7 +105,7 @@ namespace {
                 const std::size_t offset =
                     (static_cast<std::size_t>(y) * WIDTH + static_cast<std::size_t>(x)) * 4;
                 const bool first_window = x >= left && x < right && y >= top && y < bottom &&
-                    !(x == left + 12 && y > top + 5 && y < bottom - 4);
+                                          !(x == left + 12 && y > top + 5 && y < bottom - 4);
                 if (first_window) {
                     const std::array<unsigned char, 3> dark{
                         static_cast<unsigned char>(8 + ((x + y) % 9)),
@@ -115,12 +116,12 @@ namespace {
                         over(capture.after_windows, offset, {51, 43, 36}, 164);
                     }
                 }
-                const bool second_window = x >= second_left && x < second_right &&
-                    y >= second_top && y < second_bottom &&
+                const bool second_window =
+                    x >= second_left && x < second_right && y >= second_top && y < second_bottom &&
                     (x < second_left + 29 || y < second_top + 14 || (x + y) % 7 != 0);
                 if (second_window) {
-                    const std::array<unsigned char, 3> dark{16, 20,
-                        static_cast<unsigned char>(26 + ((x + y) % 8))};
+                    const std::array<unsigned char, 3> dark{
+                        16, 20, static_cast<unsigned char>(26 + ((x + y) % 8))};
                     over(capture.after_windows, offset, dark, 137);
                 }
             }
@@ -166,15 +167,8 @@ namespace {
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-        glTexImage2D(GL_TEXTURE_2D,
-            0,
-            GL_RGBA8,
-            WIDTH,
-            HEIGHT,
-            0,
-            GL_RGBA,
-            GL_UNSIGNED_BYTE,
-            pixels.data());
+        glTexImage2D(
+            GL_TEXTURE_2D, 0, GL_RGBA8, WIDTH, HEIGHT, 0, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
         return texture;
     }
 
@@ -211,8 +205,7 @@ namespace {
 
       private:
         void upload(bool is_destination, const Capture &capture) {
-            const std::array<const Pixels *, 4> images{
-                &capture.composite,
+            const std::array<const Pixels *, 4> images{&capture.composite,
                 &capture.before_windows,
                 &capture.after_windows,
                 &capture.after_shell};
@@ -221,7 +214,8 @@ namespace {
                 WorkspaceView::AfterWindows,
                 WorkspaceView::AfterShell};
             for (std::size_t i = 0; i != views.size(); ++i) {
-                const auto index = hyprimate::shader::workspace_view_index(is_destination, views[i]);
+                const auto index =
+                    hyprimate::shader::workspace_view_index(is_destination, views[i]);
                 textures[index] = make_texture(*images[i]);
                 CHECK(textures[index] != 0);
             }
@@ -240,8 +234,7 @@ namespace {
             texture = make_texture(blank);
             glGenFramebuffers(1, &framebuffer);
             glBindFramebuffer(GL_FRAMEBUFFER, framebuffer);
-            glFramebufferTexture2D(
-                GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, texture, 0);
+            glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, texture, 0);
             CHECK(texture != 0);
             CHECK(glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE);
         }
@@ -253,10 +246,8 @@ namespace {
         }
 
         hyprimate::shader::Target shader_target() const {
-            return {.framebuffer = framebuffer,
-                .texture = texture,
-                .width = WIDTH,
-                .height = HEIGHT};
+            return {
+                .framebuffer = framebuffer, .texture = texture, .width = WIDTH, .height = HEIGHT};
         }
 
         GLuint texture = 0;
@@ -270,8 +261,10 @@ namespace {
         bool matched = true;
         const auto check_float = [&](std::string_view name, float expected) {
             const auto parameter = std::find_if(package.parameters.begin(),
-                package.parameters.end(), [&](const auto &item) { return item.name == name; });
-            if (parameter == package.parameters.end() || values.size() != package.parameters.size()) {
+                package.parameters.end(),
+                [&](const auto &item) { return item.name == name; });
+            if (parameter == package.parameters.end() ||
+                values.size() != package.parameters.size()) {
                 matched = false;
                 CHECK(false);
                 return;
@@ -281,8 +274,10 @@ namespace {
             CHECK(std::abs(values[index].numbers[0] - expected) < 0.000001F);
         };
         const auto variant_parameter = std::find_if(package.parameters.begin(),
-            package.parameters.end(), [](const auto &item) { return item.name == "variant"; });
-        if (variant_parameter == package.parameters.end() || values.size() != package.parameters.size()) {
+            package.parameters.end(),
+            [](const auto &item) { return item.name == "variant"; });
+        if (variant_parameter == package.parameters.end() ||
+            values.size() != package.parameters.size()) {
             CHECK(false);
             return false;
         }
@@ -342,7 +337,8 @@ namespace {
         const std::string overrides = "{\"variant\":" + std::to_string(variant) + "}";
         auto values = hyprimate::shader::parameter_values(package, overrides);
         if (!values) {
-            std::fprintf(stderr, "Lava package parameter preparation failed: %s\n", values.error().c_str());
+            std::fprintf(
+                stderr, "Lava package parameter preparation failed: %s\n", values.error().c_str());
             CHECK(false);
             return false;
         }
@@ -354,7 +350,8 @@ namespace {
             return false;
         }
         if (!instance.initialize(program, WIDTH, HEIGHT, error)) {
-            std::fprintf(stderr, "Lava package instance initialization failed: %s\n", error.c_str());
+            std::fprintf(
+                stderr, "Lava package instance initialization failed: %s\n", error.c_str());
             CHECK(false);
             return false;
         }
@@ -435,8 +432,7 @@ namespace {
         }
         std::size_t different = 0;
         for (std::size_t offset = 0; offset < first.size(); offset += 4) {
-            const int delta = std::max({
-                std::abs(static_cast<int>(first[offset]) - second[offset]),
+            const int delta = std::max({std::abs(static_cast<int>(first[offset]) - second[offset]),
                 std::abs(static_cast<int>(first[offset + 1]) - second[offset + 1]),
                 std::abs(static_cast<int>(first[offset + 2]) - second[offset + 2])});
             different += static_cast<std::size_t>(delta > threshold);
@@ -444,10 +440,8 @@ namespace {
         return different;
     }
 
-    bool verify_package_endpoints(const Package &package,
-        bool burn,
-        const WorkspacePair &pair,
-        const Target &target) {
+    bool verify_package_endpoints(
+        const Package &package, bool burn, const WorkspacePair &pair, const Target &target) {
         bool valid = true;
         for (int variant = 0; variant != static_cast<int>(VARIANT_COUNT); ++variant) {
             hyprimate::shader::Program program;
@@ -459,8 +453,9 @@ namespace {
                 continue;
             }
             for (int direction_index = 0; direction_index != static_cast<int>(DIRECTION_COUNT);
-                 ++direction_index) {
-                const Direction direction = direction_index == 0 ? Direction::Forward : Direction::Backward;
+                ++direction_index) {
+                const Direction direction =
+                    direction_index == 0 ? Direction::Forward : Direction::Backward;
                 for (const auto &[progress, destination] :
                     {std::pair{0.0, false}, std::pair{1.0, true}}) {
                     if (!render_package(instance,
@@ -470,14 +465,16 @@ namespace {
                             direction,
                             static_cast<std::uint64_t>(1 + direction_index * 2 + destination),
                             error)) {
-                        std::fprintf(stderr, "Lava package endpoint render failed: %s\n", error.c_str());
+                        std::fprintf(
+                            stderr, "Lava package endpoint render failed: %s\n", error.c_str());
                         CHECK(false);
                         valid = false;
                         continue;
                     }
                     const Pixels actual = read_output(target.framebuffer, WIDTH, HEIGHT);
-                    CHECK(endpoint_matches(actual, burn ? pair.capture(destination).after_shell
-                                                        : pair.capture(destination).composite));
+                    CHECK(endpoint_matches(actual,
+                        burn ? pair.capture(destination).after_shell
+                             : pair.capture(destination).composite));
                     CHECK(opaque_alpha(actual));
                 }
             }
@@ -499,18 +496,20 @@ namespace {
                 hyprimate::shader::Instance instance;
                 Material material;
                 std::string error;
-                if (!prepare_instance(packages[mode], variant, material, program, instance, error)) {
+                if (!prepare_instance(
+                        packages[mode], variant, material, program, instance, error)) {
                     valid = false;
                     continue;
                 }
                 material.burn_up = burn;
-                const GLuint source_image = pair.view(false,
-                    burn ? WorkspaceView::AfterShell : WorkspaceView::Composite);
-                const GLuint destination_image = pair.view(true,
-                    burn ? WorkspaceView::AfterShell : WorkspaceView::Composite);
+                const GLuint source_image =
+                    pair.view(false, burn ? WorkspaceView::AfterShell : WorkspaceView::Composite);
+                const GLuint destination_image =
+                    pair.view(true, burn ? WorkspaceView::AfterShell : WorkspaceView::Composite);
                 for (std::size_t direction_index = 0; direction_index != DIRECTION_COUNT;
-                     ++direction_index) {
-                    const Direction direction = direction_index == 0 ? Direction::Forward : Direction::Backward;
+                    ++direction_index) {
+                    const Direction direction =
+                        direction_index == 0 ? Direction::Forward : Direction::Backward;
                     for (std::size_t phase_index = 0; phase_index != PHASES.size(); ++phase_index) {
                         const double progress = PHASES[phase_index];
                         if (!lava_renderer_tests::draw(renderer,
@@ -525,7 +524,8 @@ namespace {
                                 material,
                                 burn ? pair.planes() : WindowPlanes{})) {
                             std::fprintf(stderr,
-                                "native Lava raw draw rejected mode=%s variant=%d direction=%s progress=%.3f\n",
+                                "native Lava raw draw rejected mode=%s variant=%d direction=%s "
+                                "progress=%.3f\n",
                                 burn ? "burn" : "melt",
                                 variant,
                                 direction == Direction::Forward ? "forward" : "backward",
@@ -540,10 +540,12 @@ namespace {
                                 target,
                                 progress,
                                 direction,
-                                static_cast<std::uint64_t>(1 + direction_index * PHASES.size() + phase_index),
+                                static_cast<std::uint64_t>(
+                                    1 + direction_index * PHASES.size() + phase_index),
                                 error)) {
                             std::fprintf(stderr,
-                                "Lava package render failed mode=%s variant=%d direction=%s progress=%.3f: %s\n",
+                                "Lava package render failed mode=%s variant=%d direction=%s "
+                                "progress=%.3f: %s\n",
                                 burn ? "burn" : "melt",
                                 variant,
                                 direction == Direction::Forward ? "forward" : "backward",
@@ -558,9 +560,8 @@ namespace {
                         CHECK(opaque_alpha(candidate));
                         if (progress == 0.0 || progress == 1.0) {
                             const bool destination = progress == 1.0;
-                            const Pixels &expected = burn
-                                ? pair.capture(destination).after_shell
-                                : pair.capture(destination).composite;
+                            const Pixels &expected = burn ? pair.capture(destination).after_shell
+                                                          : pair.capture(destination).composite;
                             CHECK(endpoint_matches(native, expected));
                             CHECK(endpoint_matches(candidate, expected));
                             CHECK(native == candidate);
@@ -569,7 +570,8 @@ namespace {
                             if (difference.alpha_errors != 0 || difference.maximum > 2 ||
                                 difference.mean > 0.25) {
                                 std::fprintf(stderr,
-                                    "Lava paired mismatch mode=%s variant=%d direction=%s progress=%.3f mean=%.4f max=%d alpha=%zu\n",
+                                    "Lava paired mismatch mode=%s variant=%d direction=%s "
+                                    "progress=%.3f mean=%.4f max=%d alpha=%zu\n",
                                     burn ? "burn" : "melt",
                                     variant,
                                     direction == Direction::Forward ? "forward" : "backward",
@@ -583,7 +585,8 @@ namespace {
                             CHECK(difference.mean <= 0.25);
                         }
                         if (phase_index == WITNESS_PHASE)
-                            native_witnesses[mode][static_cast<std::size_t>(variant)][direction_index] = std::move(native);
+                            native_witnesses[mode][static_cast<std::size_t>(variant)]
+                                            [direction_index] = std::move(native);
                     }
                 }
             }
@@ -595,7 +598,8 @@ namespace {
                 const auto &burn = native_witnesses[1][variant][direction];
                 CHECK(different_pixels(melt, burn) > 32);
             }
-            CHECK(different_pixels(native_witnesses[0][variant][0], native_witnesses[0][variant][1]) > 32);
+            CHECK(different_pixels(
+                      native_witnesses[0][variant][0], native_witnesses[0][variant][1]) > 32);
         }
         return valid;
     }
@@ -626,10 +630,12 @@ namespace {
         EGLConfig config{};
         if (!eglQueryContext(display, caller, EGL_CONFIG_ID, &config_id)) return false;
         const std::array filter{EGL_CONFIG_ID, config_id, EGL_NONE};
-        if (!eglChooseConfig(display, filter.data(), &config, 1, &count) || count != 1) return false;
+        if (!eglChooseConfig(display, filter.data(), &config, 1, &count) || count != 1)
+            return false;
         const std::array attrs{EGL_CONTEXT_CLIENT_VERSION, 3, EGL_NONE};
         EGLContext old_context = eglCreateContext(display, config, EGL_NO_CONTEXT, attrs.data());
-        const EGLContext replacement = eglCreateContext(display, config, EGL_NO_CONTEXT, attrs.data());
+        const EGLContext replacement =
+            eglCreateContext(display, config, EGL_NO_CONTEXT, attrs.data());
         if (old_context == EGL_NO_CONTEXT || replacement == EGL_NO_CONTEXT) {
             if (old_context != EGL_NO_CONTEXT) eglDestroyContext(display, old_context);
             if (replacement != EGL_NO_CONTEXT) eglDestroyContext(display, replacement);
@@ -648,9 +654,16 @@ namespace {
             {
                 WorkspacePair pair;
                 Target target;
-                if (!lava_renderer_tests::draw(old_renderer, pair.view(false, WorkspaceView::Composite),
-                        pair.view(true, WorkspaceView::Composite), target.texture, target.framebuffer,
-                        WIDTH, HEIGHT, 0.43, Direction::Forward, old_material) ||
+                if (!lava_renderer_tests::draw(old_renderer,
+                        pair.view(false, WorkspaceView::Composite),
+                        pair.view(true, WorkspaceView::Composite),
+                        target.texture,
+                        target.framebuffer,
+                        WIDTH,
+                        HEIGHT,
+                        0.43,
+                        Direction::Forward,
+                        old_material) ||
                     !render_package(old_instance, pair, target, 0.43, Direction::Forward, 1, error))
                     return false;
             }
@@ -674,9 +687,16 @@ namespace {
             glBindVertexArray(0);
             CHECK(sentinel_program != 0 && sentinel_vao != 0);
             CHECK(!old_renderer.initialize());
-            CHECK(!lava_renderer_tests::draw(old_renderer, pair.view(false, WorkspaceView::Composite),
-                pair.view(true, WorkspaceView::Composite), target.texture, target.framebuffer,
-                WIDTH, HEIGHT, 0.43, Direction::Forward, old_material));
+            CHECK(!lava_renderer_tests::draw(old_renderer,
+                pair.view(false, WorkspaceView::Composite),
+                pair.view(true, WorkspaceView::Composite),
+                target.texture,
+                target.framebuffer,
+                WIDTH,
+                HEIGHT,
+                0.43,
+                Direction::Forward,
+                old_material));
             CHECK(read_output(target.framebuffer, WIDTH, HEIGHT) == sentinel);
             // SceneShader checks the owner before invoking Instance::render and
             // abandons on loss. Do not invoke the unguarded runtime cross-context.
@@ -698,27 +718,39 @@ namespace {
                 hyprimate::shader::Program program;
                 hyprimate::shader::Instance instance;
                 Material material;
-                if (!prepare_instance(packages[mode], 3, material, program, instance, error)) return false;
+                if (!prepare_instance(packages[mode], 3, material, program, instance, error))
+                    return false;
                 material.burn_up = burn;
                 const auto view = burn ? WorkspaceView::AfterShell : WorkspaceView::Composite;
                 for (std::size_t index = 0; index != 3; ++index) {
                     const double progress = std::array{0.0, 0.43, 1.0}[index];
-                    if (!render_package(instance, pair, target, progress, Direction::Forward, index + 1, error))
+                    if (!render_package(
+                            instance, pair, target, progress, Direction::Forward, index + 1, error))
                         return false;
                     const Pixels candidate = read_output(target.framebuffer, WIDTH, HEIGHT);
                     if (index != 1) {
                         const auto &capture = pair.capture(index == 2);
-                        CHECK(endpoint_matches(candidate, burn ? capture.after_shell : capture.composite));
+                        CHECK(endpoint_matches(
+                            candidate, burn ? capture.after_shell : capture.composite));
                     } else {
                         CHECK(different_pixels(candidate, pair.capture(false).composite) > 32);
                         CHECK(different_pixels(candidate, pair.capture(true).composite) > 32);
                     }
                     if (!burn || native_burn) {
-                        if (!lava_renderer_tests::draw(fresh_renderer, pair.view(false, view),
-                                pair.view(true, view), target.texture, target.framebuffer, WIDTH, HEIGHT,
-                                progress, Direction::Forward, material, burn ? pair.planes() : WindowPlanes{}))
+                        if (!lava_renderer_tests::draw(fresh_renderer,
+                                pair.view(false, view),
+                                pair.view(true, view),
+                                target.texture,
+                                target.framebuffer,
+                                WIDTH,
+                                HEIGHT,
+                                progress,
+                                Direction::Forward,
+                                material,
+                                burn ? pair.planes() : WindowPlanes{}))
                             return false;
-                        const PairError delta = paired_error(read_output(target.framebuffer, WIDTH, HEIGHT), candidate);
+                        const PairError delta =
+                            paired_error(read_output(target.framebuffer, WIDTH, HEIGHT), candidate);
                         CHECK(delta.alpha_errors == 0 && delta.maximum <= 2 && delta.mean <= 0.25);
                     }
                 }
@@ -729,16 +761,20 @@ namespace {
         if (old_context != EGL_NO_CONTEXT) eglDestroyContext(display, old_context);
         const bool removed = eglDestroyContext(display, replacement) == EGL_TRUE;
         if (exercised && restored && removed && g_failures == 0)
-            std::puts("Lava offscreen unshared context recreation passed; not a compositor graphics-reset witness");
+            std::puts(
+                "Lava offscreen unshared context recreation passed; not a compositor "
+                "graphics-reset witness");
         return exercised && restored && removed;
     }
 
     int run(int argc, char **argv) {
-        const bool package_only_es30 = argc == 4 && std::string_view(argv[3]) == "--package-only-es30";
+        const bool package_only_es30 =
+            argc == 4 && std::string_view(argv[3]) == "--package-only-es30";
         const bool recreate = argc == 4 && std::string_view(argv[3]) == "--context-recreate";
         if (argc != 3 && !package_only_es30 && !recreate) {
             std::fprintf(stderr,
-                "usage: lava-package-tests MELT.json BURN-UP.json [--package-only-es30|--context-recreate]\n");
+                "usage: lava-package-tests MELT.json BURN-UP.json "
+                "[--package-only-es30|--context-recreate]\n");
             return 2;
         }
         const gl_harness::CContext context(WIDTH, HEIGHT);
@@ -757,7 +793,10 @@ namespace {
                 return 1;
             }
         } else if (!recreate && (major < 3 || (major == 3 && minor < 1))) {
-            std::puts("native burn raw parity skipped: Renderer::draw_raw burn validates external texture levels with GLES 3.1 queries; lava-package-es30-tests covers deterministic package endpoints only");
+            std::puts(
+                "native burn raw parity skipped: Renderer::draw_raw burn validates external "
+                "texture levels with GLES 3.1 queries; lava-package-es30-tests covers "
+                "deterministic package endpoints only");
             return 77;
         }
 
@@ -767,7 +806,10 @@ namespace {
         }
         if (recreate) {
             const bool native_burn = major > 3 || (major == 3 && minor >= 1);
-            if (!native_burn) std::puts("GLES 3.0: fresh native melt and both package modes; native burn requires GLES 3.1");
+            if (!native_burn)
+                std::puts(
+                    "GLES 3.0: fresh native melt and both package modes; native burn requires GLES "
+                    "3.1");
             return context_recreation(packages, native_burn) && g_failures == 0 ? 0 : 1;
         }
         WorkspacePair pair;
@@ -776,7 +818,9 @@ namespace {
             const bool melt = verify_package_endpoints(packages[0], false, pair, target);
             const bool burn = verify_package_endpoints(packages[1], true, pair, target);
             if (melt && burn) {
-                std::puts("GLES 3.0 package endpoints matched all synthetic composite and after-shell views");
+                std::puts(
+                    "GLES 3.0 package endpoints matched all synthetic composite and after-shell "
+                    "views");
             }
             return g_failures == 0 ? 0 : 1;
         }
@@ -790,7 +834,9 @@ namespace {
         const bool paired = verify_native_pair(packages, pair, target, renderer);
         renderer.release();
         if (paired && g_failures == 0) {
-            std::puts("paired 4-variant Lava packages matched native RGBA8 renders across both modes, directions and six phases");
+            std::puts(
+                "paired 4-variant Lava packages matched native RGBA8 renders across both modes, "
+                "directions and six phases");
         }
         return g_failures == 0 ? 0 : 1;
     }

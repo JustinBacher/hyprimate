@@ -1,5 +1,3 @@
-#include "SwarmRasterParity.hpp"
-
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -10,6 +8,7 @@
 #include <utility>
 
 #include "GlHarness.hpp"
+#include "SwarmRasterParity.hpp"
 #include "window/swarm/SwarmAtlas.hpp"
 #include "window/swarm/SwarmGeometry.hpp"
 
@@ -46,9 +45,15 @@ namespace {
         glActiveTexture(GL_TEXTURE0);
         glBindTexture(GL_TEXTURE_2D, texture);
         configure_texture(GL_LINEAR);
-        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8,
-            static_cast<GLsizei>(ATLAS_WIDTH), static_cast<GLsizei>(ATLAS_HEIGHT),
-            0, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
+        glTexImage2D(GL_TEXTURE_2D,
+            0,
+            GL_RGBA8,
+            static_cast<GLsizei>(ATLAS_WIDTH),
+            static_cast<GLsizei>(ATLAS_HEIGHT),
+            0,
+            GL_RGBA,
+            GL_UNSIGNED_BYTE,
+            pixels.data());
         require(glGetError() == GL_NO_ERROR, "cannot upload native Swarm atlas texture");
         return texture;
     }
@@ -120,8 +125,10 @@ namespace {
 
       private:
         static void set_enabled(GLenum capability, GLboolean enabled) {
-            if (enabled) glEnable(capability);
-            else glDisable(capability);
+            if (enabled)
+                glEnable(capability);
+            else
+                glDisable(capability);
         }
         static constexpr std::array<GLuint, 2> TEXTURE_UNITS{0, 1};
         std::array<GLint, 4> m_viewport{}, m_scissor_box{};
@@ -217,16 +224,26 @@ void main() {
 }
 )";
 
-    void ensure_texture(GLuint &texture, GLuint &framebuffer,
-        GLenum format, unsigned width, unsigned height, GLenum filter) {
+    void ensure_texture(GLuint &texture,
+        GLuint &framebuffer,
+        GLenum format,
+        unsigned width,
+        unsigned height,
+        GLenum filter) {
         if (texture == 0) glGenTextures(1, &texture);
         if (framebuffer == 0) glGenFramebuffers(1, &framebuffer);
         require(texture != 0 && framebuffer != 0, "cannot allocate native Swarm raster target");
         glBindTexture(GL_TEXTURE_2D, texture);
         configure_texture(filter);
-        glTexImage2D(GL_TEXTURE_2D, 0, static_cast<GLint>(format),
-            static_cast<GLsizei>(width), static_cast<GLsizei>(height), 0,
-            GL_RGBA, format == GL_RGBA16F ? GL_HALF_FLOAT : GL_UNSIGNED_BYTE, nullptr);
+        glTexImage2D(GL_TEXTURE_2D,
+            0,
+            static_cast<GLint>(format),
+            static_cast<GLsizei>(width),
+            static_cast<GLsizei>(height),
+            0,
+            GL_RGBA,
+            format == GL_RGBA16F ? GL_HALF_FLOAT : GL_UNSIGNED_BYTE,
+            nullptr);
         glBindFramebuffer(GL_FRAMEBUFFER, framebuffer);
         glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, texture, 0);
         require(glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE,
@@ -239,7 +256,7 @@ void main() {
         glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
         glClearBufferfv(GL_COLOR, 0, CLEAR.data());
     }
-}
+}  // namespace
 
 namespace swarm_replay_test {
     struct NativeRaster::Impl {
@@ -262,10 +279,10 @@ namespace swarm_replay_test {
         Impl(Impl &&) = delete;
         Impl &operator=(Impl &&) = delete;
 
-
         explicit Impl(std::string_view sprite_name) {
             RasterStateGuard state;
-            if (!hyprimate::bake_swarm_atlas(sprite_name, SWARM_TEST_SPRITE_DIR, false, sheet, atlas))
+            if (!hyprimate::bake_swarm_atlas(
+                    sprite_name, SWARM_TEST_SPRITE_DIR, false, sheet, atlas))
                 fail("cannot bake selected native Swarm atlas: " + std::string(sprite_name));
             atlas_texture = upload_native_atlas(atlas);
             mesh_program = gl_harness::build_program(MESH_VERTEX, MESH_FRAGMENT);
@@ -282,9 +299,9 @@ namespace swarm_replay_test {
             surface_standing = glGetUniformLocation(surface_program, "standingAt");
             surface_k = glGetUniformLocation(surface_program, "k");
             surface_radius = glGetUniformLocation(surface_program, "canvasRadius");
-            require(mesh_image >= 0 && field_size >= 0 && field_k >= 0 &&
-                    surface_tex >= 0 && surface_field >= 0 && surface_size >= 0 &&
-                    surface_standing >= 0 && surface_k >= 0 && surface_radius >= 0,
+            require(mesh_image >= 0 && field_size >= 0 && field_k >= 0 && surface_tex >= 0 &&
+                        surface_field >= 0 && surface_size >= 0 && surface_standing >= 0 &&
+                        surface_k >= 0 && surface_radius >= 0,
                 "native Swarm raster reference shader is missing a uniform");
 
             glGenVertexArrays(1, &mesh_vao);
@@ -293,7 +310,8 @@ namespace swarm_replay_test {
             glGenBuffers(1, &field_quad);
             glGenBuffers(1, &field_bodies);
             glGenVertexArrays(1, &surface_vao);
-            require(mesh_vao && mesh_vertices && field_vao && field_quad && field_bodies && surface_vao,
+            require(
+                mesh_vao && mesh_vertices && field_vao && field_quad && field_bodies && surface_vao,
                 "cannot allocate native Swarm raster reference geometry");
 
             constexpr std::array<float, 8> QUAD{-1, -1, 1, -1, -1, 1, 1, 1};
@@ -304,13 +322,17 @@ namespace swarm_replay_test {
             glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 0, nullptr);
             glBindBuffer(GL_ARRAY_BUFFER, field_bodies);
             glEnableVertexAttribArray(1);
-            glVertexAttribPointer(1, 4, GL_FLOAT, GL_FALSE,
-                sizeof(hyprimate::SwarmSurfaceBody), nullptr);
+            glVertexAttribPointer(
+                1, 4, GL_FLOAT, GL_FALSE, sizeof(hyprimate::SwarmSurfaceBody), nullptr);
             glVertexAttribDivisor(1, 1);
             glEnableVertexAttribArray(2);
-            glVertexAttribPointer(2, 1, GL_FLOAT, GL_FALSE,
+            glVertexAttribPointer(2,
+                1,
+                GL_FLOAT,
+                GL_FALSE,
                 sizeof(hyprimate::SwarmSurfaceBody),
-                reinterpret_cast<const void *>(offsetof(hyprimate::SwarmSurfaceBody, corner_radius)));
+                reinterpret_cast<const void *>(
+                    offsetof(hyprimate::SwarmSurfaceBody, corner_radius)));
             glVertexAttribDivisor(2, 1);
             glBindVertexArray(0);
         }
@@ -336,14 +358,19 @@ namespace swarm_replay_test {
             if (atlas_texture) glDeleteTextures(1, &atlas_texture);
         }
 
-        void draw_mesh(std::span<const Vertex> vertices, GLuint texture,
-            bool blend, GLenum source_factor = GL_ONE, GLenum destination_factor = GL_ZERO) {
+        void draw_mesh(std::span<const Vertex> vertices,
+            GLuint texture,
+            bool blend,
+            GLenum source_factor = GL_ONE,
+            GLenum destination_factor = GL_ZERO) {
             if (vertices.empty()) return;
             glUseProgram(mesh_program);
             glBindVertexArray(mesh_vao);
             glBindBuffer(GL_ARRAY_BUFFER, mesh_vertices);
             glBufferData(GL_ARRAY_BUFFER,
-                static_cast<GLsizeiptr>(vertices.size_bytes()), vertices.data(), GL_STREAM_DRAW);
+                static_cast<GLsizeiptr>(vertices.size_bytes()),
+                vertices.data(),
+                GL_STREAM_DRAW);
             glEnableVertexAttribArray(0);
             glVertexAttribPointer(0, 4, GL_FLOAT, GL_FALSE, sizeof(Vertex), nullptr);
             glActiveTexture(GL_TEXTURE0);
@@ -369,8 +396,12 @@ namespace swarm_replay_test {
             const auto standing_at = static_cast<int>(std::ceil(meshes.standing_at));
             const unsigned field_width = layer_width - static_cast<unsigned>(standing_at);
             if (field_width == 0) return;
-            ensure_texture(field_texture, field_framebuffer, GL_RGBA16F,
-                field_width, layer_height, GL_NEAREST);
+            ensure_texture(field_texture,
+                field_framebuffer,
+                GL_RGBA16F,
+                field_width,
+                layer_height,
+                GL_NEAREST);
 
             glBindFramebuffer(GL_FRAMEBUFFER, field_framebuffer);
             glViewport(0, 0, static_cast<GLsizei>(field_width), static_cast<GLsizei>(layer_height));
@@ -381,17 +412,20 @@ namespace swarm_replay_test {
             glUseProgram(field_program);
             glBindVertexArray(field_vao);
             glBindBuffer(GL_ARRAY_BUFFER, field_bodies);
-            const auto body_bytes = static_cast<GLsizeiptr>(meshes.bodies.size() * sizeof(hyprimate::SwarmSurfaceBody));
+            const auto body_bytes =
+                static_cast<GLsizeiptr>(meshes.bodies.size() * sizeof(hyprimate::SwarmSurfaceBody));
             if (body_bytes != 0) {
                 glBufferData(GL_ARRAY_BUFFER, body_bytes, meshes.bodies.data(), GL_STREAM_DRAW);
             }
             const float smooth_radius = static_cast<float>(std::max(meshes.smoothing_radius, 0.5));
-            glUniform2f(field_size, static_cast<float>(field_width), static_cast<float>(layer_height));
+            glUniform2f(
+                field_size, static_cast<float>(field_width), static_cast<float>(layer_height));
             glUniform1f(field_k, smooth_radius);
-            glDrawArraysInstanced(GL_TRIANGLE_STRIP, 0, 4, static_cast<GLsizei>(meshes.bodies.size()));
+            glDrawArraysInstanced(
+                GL_TRIANGLE_STRIP, 0, 4, static_cast<GLsizei>(meshes.bodies.size()));
 
-            ensure_texture(smooth_texture, smooth_framebuffer,
-                GL_RGBA8, layer_width, layer_height, GL_LINEAR);
+            ensure_texture(
+                smooth_texture, smooth_framebuffer, GL_RGBA8, layer_width, layer_height, GL_LINEAR);
             glBindFramebuffer(GL_FRAMEBUFFER, smooth_framebuffer);
             glViewport(0, 0, static_cast<GLsizei>(layer_width), static_cast<GLsizei>(layer_height));
             glDisable(GL_BLEND);
@@ -405,7 +439,8 @@ namespace swarm_replay_test {
             glBindTexture(GL_TEXTURE_2D, field_texture);
             glBindSampler(1, 0);
             glUniform1i(surface_field, 1);
-            glUniform2i(surface_size, static_cast<GLint>(field_width), static_cast<GLint>(layer_height));
+            glUniform2i(
+                surface_size, static_cast<GLint>(field_width), static_cast<GLint>(layer_height));
             glUniform1i(surface_standing, standing_at);
             glUniform1f(surface_k, smooth_radius);
             glUniform1f(surface_radius, static_cast<float>(meshes.corner_radius));
@@ -427,8 +462,8 @@ namespace swarm_replay_test {
             glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
             const unsigned layer_width = 2 * capture_width + 2;
             const unsigned layer_height = capture_height;
-            ensure_texture(layer_texture, layer_framebuffer, GL_RGBA8,
-                layer_width, layer_height, GL_LINEAR);
+            ensure_texture(
+                layer_texture, layer_framebuffer, GL_RGBA8, layer_width, layer_height, GL_LINEAR);
             glBindFramebuffer(GL_FRAMEBUFFER, layer_framebuffer);
             glViewport(0, 0, static_cast<GLsizei>(layer_width), static_cast<GLsizei>(layer_height));
             clear_target();
@@ -443,25 +478,37 @@ namespace swarm_replay_test {
             draw_mesh(meshes.creatures, atlas_texture, true, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
             draw_mesh(meshes.content, source, true, GL_DST_ALPHA, GL_ZERO);
 
-            ensure_texture(output_texture, output_framebuffer, GL_RGBA8,
-                source_width, source_height, GL_LINEAR);
+            ensure_texture(output_texture,
+                output_framebuffer,
+                GL_RGBA8,
+                source_width,
+                source_height,
+                GL_LINEAR);
             glBindFramebuffer(GL_FRAMEBUFFER, output_framebuffer);
-            glViewport(0, 0, static_cast<GLsizei>(source_width), static_cast<GLsizei>(source_height));
+            glViewport(
+                0, 0, static_cast<GLsizei>(source_width), static_cast<GLsizei>(source_height));
             clear_target();
             draw_mesh(meshes.pieces, composed, true, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
             glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
             glPixelStorei(GL_PACK_ALIGNMENT, 1);
             std::vector<std::uint8_t> pixels(
                 static_cast<std::size_t>(source_width) * source_height * 4);
-            glReadPixels(0, 0, static_cast<GLsizei>(source_width), static_cast<GLsizei>(source_height),
-                GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
+            glReadPixels(0,
+                0,
+                static_cast<GLsizei>(source_width),
+                static_cast<GLsizei>(source_height),
+                GL_RGBA,
+                GL_UNSIGNED_BYTE,
+                pixels.data());
             require(glGetError() == GL_NO_ERROR, "GLES error in native Swarm raster reference");
             return pixels;
         }
     };
 
-    NativeRaster::NativeRaster() : NativeRaster("spider") {}
-    NativeRaster::NativeRaster(std::string_view sprite) : m_impl(std::make_unique<Impl>(sprite)) {}
+    NativeRaster::NativeRaster() : NativeRaster("spider") {
+    }
+    NativeRaster::NativeRaster(std::string_view sprite) : m_impl(std::make_unique<Impl>(sprite)) {
+    }
     NativeRaster::~NativeRaster() = default;
 
     std::span<const std::uint8_t> NativeRaster::atlas_pixels() const noexcept {
@@ -470,8 +517,12 @@ namespace swarm_replay_test {
     const hyprimate::SwarmSpriteSheet &NativeRaster::sprite_sheet() const noexcept {
         return m_impl->sheet;
     }
-    unsigned NativeRaster::atlas_width() const noexcept { return ATLAS_WIDTH; }
-    unsigned NativeRaster::atlas_height() const noexcept { return ATLAS_HEIGHT; }
+    unsigned NativeRaster::atlas_width() const noexcept {
+        return ATLAS_WIDTH;
+    }
+    unsigned NativeRaster::atlas_height() const noexcept {
+        return ATLAS_HEIGHT;
+    }
 
     std::vector<std::uint8_t> NativeRaster::render(GLuint source,
         unsigned source_width,
@@ -479,7 +530,8 @@ namespace swarm_replay_test {
         unsigned capture_width,
         unsigned capture_height,
         const Meshes &meshes) {
-        return m_impl->render(source, source_width, source_height, capture_width, capture_height, meshes);
+        return m_impl->render(
+            source, source_width, source_height, capture_width, capture_height, meshes);
     }
 
-}
+}  // namespace swarm_replay_test

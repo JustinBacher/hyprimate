@@ -1,31 +1,40 @@
-#include "SwarmAcceptanceStats.hpp"
+#include <array>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <limits>
+#include <stdexcept>
+#include <vector>
 
- #include <array>
- #include <cmath>
- #include <cstdio>
- #include <cstdlib>
- #include <limits>
- #include <stdexcept>
- #include <vector>
+#include "SwarmAcceptanceStats.hpp"
 
 namespace {
     int failures = 0;
-#define CHECK(condition) do { if (!(condition)) { std::fprintf(stderr, "%s:%d: CHECK(%s) failed\n", __FILE__, __LINE__, #condition); ++failures; } } while (false)
+#define CHECK(condition)                                                                       \
+    do {                                                                                       \
+        if (!(condition)) {                                                                    \
+            std::fprintf(stderr, "%s:%d: CHECK(%s) failed\n", __FILE__, __LINE__, #condition); \
+            ++failures;                                                                        \
+        }                                                                                      \
+    } while (false)
 
-    template <typename F> bool throws_invalid(F&& function) {
-        try { function(); } catch (const std::invalid_argument&) { return true; }
+    template <typename F>
+    bool throws_invalid(F &&function) {
+        try {
+            function();
+        } catch (const std::invalid_argument &) {
+            return true;
+        }
         return false;
     }
-}
+}  // namespace
 
 int main() {
     using namespace swarm_acceptance;
     const std::array<std::uint8_t, 16> native{
-        0, 10, 20, 0,  20, 20, 20, 1,
-        255, 4, 5, 255,  10, 10, 10, 128};
+        0, 10, 20, 0, 20, 20, 20, 1, 255, 4, 5, 255, 10, 10, 10, 128};
     const std::array<std::uint8_t, 16> package{
-        3, 10, 20, 0,  20, 20, 20, 1,
-        246, 4, 5, 255,  2, 10, 10, 0};
+        3, 10, 20, 0, 20, 20, 20, 1, 246, 4, 5, 255, 2, 10, 10, 0};
     const auto pixels = compare_rgba(native, package);
     CHECK(pixels.max == 128);
     CHECK(pixels.mean == 35.0);
@@ -34,8 +43,10 @@ int main() {
     CHECK(pixels.over8 == 0.5);
     CHECK(pixels.covered_native == 3 && pixels.covered_package == 2 && pixels.pixels == 4);
 
-    const std::array<std::uint8_t, 16> threshold_native{0,0,0,1, 0,0,0,1, 0,0,0,1, 0,0,0,1};
-    const std::array<std::uint8_t, 16> threshold_package{2,0,0,1, 3,0,0,1, 8,0,0,1, 9,0,0,1};
+    const std::array<std::uint8_t, 16> threshold_native{
+        0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1};
+    const std::array<std::uint8_t, 16> threshold_package{
+        2, 0, 0, 1, 3, 0, 0, 1, 8, 0, 0, 1, 9, 0, 0, 1};
     const auto threshold = compare_rgba(threshold_native, threshold_package);
     CHECK(threshold.max == 9 && threshold.mean == 5.5);
     CHECK(threshold.over2 == 0.75);

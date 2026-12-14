@@ -129,8 +129,7 @@ int main() {
         const auto &a = frame.position[corners[0]];
         const auto &b = frame.position[corners[1]];
         const auto &c = frame.position[corners[2]];
-        const double projected_area =
-            (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
+        const double projected_area = (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
         CHECK(projected_area > 0);
         CHECK(frame.shade[0][0] > -0.85F && frame.shade[0][0] < -0.6F);
     }
@@ -141,7 +140,8 @@ int main() {
         for (std::size_t i = 0; i < canonical.size(); ++i) {
             const auto uv = sheet_uv(i);
             canonical[i] = {uv.x - 0.5 + 0.6 * std::sin(uv.y * 8),
-                uv.y - 0.5, 1.2 * std::sin(uv.x * 9) * std::sin(uv.y * 5)};
+                uv.y - 0.5,
+                1.2 * std::sin(uv.x * 9) * std::sin(uv.y * 5)};
         }
         NormalizedSheet packet;
         project_normalized_sheet(canonical, packet);
@@ -163,10 +163,12 @@ int main() {
                 const auto &corners = sheet_triangle(native.order[t]);
                 const auto &a = native.position[corners[0]], &b = native.position[corners[1]],
                            &c = native.position[corners[2]];
-                const bool reverse = (b.x-a.x)*(c.y-a.y)-(b.y-a.y)*(c.x-a.x) < 0;
-                front |= !reverse; back |= reverse;
+                const bool reverse = (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x) < 0;
+                front |= !reverse;
+                back |= reverse;
                 for (std::size_t k = 0; k < 3; ++k)
-                    CHECK(packet.indices[t * 3 + k] == corners[k] + (reverse ? SHEET_GRID_VERTICES : 0));
+                    CHECK(packet.indices[t * 3 + k] ==
+                          corners[k] + (reverse ? SHEET_GRID_VERTICES : 0));
             }
         }
         CHECK(front && back);
@@ -227,7 +229,8 @@ int main() {
         CHECK(INDEXED.window_indices == &indexed_buffers.window_indices);
         CHECK(indexed_buffers.window.size() == SHEET_GRID_VERTICES);
         CHECK(indexed_buffers.window_indices.size() == SHEET_VERTEX_COUNT);
-        CHECK(SAME_VERTICES(flat_buffers.window, indexed_buffers.window, indexed_buffers.window_indices));
+        CHECK(SAME_VERTICES(
+            flat_buffers.window, indexed_buffers.window, indexed_buffers.window_indices));
         // The shade mesh is not shared per vertex and stays expanded in both forms.
         CHECK(indexed_buffers.shade.size() == SHEET_VERTEX_COUNT);
         for (std::size_t i = 0; i < SHEET_VERTEX_COUNT; ++i) {
@@ -248,7 +251,8 @@ int main() {
         CHECK(LIQUID_INDEXED.window_indices == &liquid_indexed.window_indices);
         CHECK(liquid_indexed.window.size() ==
               static_cast<std::size_t>(LIQUID_POSE_SAMPLES) * LIQUID_POSE_SAMPLES);
-        CHECK(SAME_VERTICES(liquid_flat.window, liquid_indexed.window, liquid_indexed.window_indices));
+        CHECK(SAME_VERTICES(
+            liquid_flat.window, liquid_indexed.window, liquid_indexed.window_indices));
         // The lattice indices are built once and survive refills.
         const auto *index_data = liquid_indexed.window_indices.data();
         fill_liquid_mesh(POSE, liquid_indexed_target, grid, std::nullopt, {}, std::nullopt);
@@ -271,7 +275,8 @@ int main() {
                     CHECK(mesh.window_indices == &reused.window_indices);
                     CHECK(reused.window_indices.size() == expected_indices);
                     CHECK(reused.window_indices.size() % 3 == 0);
-                    CHECK(std::all_of(reused.window_indices.begin(), reused.window_indices.end(),
+                    CHECK(std::all_of(reused.window_indices.begin(),
+                        reused.window_indices.end(),
                         [&](std::uint16_t index) { return index < reused.window.size(); }));
                     CHECK(SAME_VERTICES(expanded, reused.window, reused.window_indices));
                 }
@@ -279,14 +284,20 @@ int main() {
         };
         CHECK_SWITCHES([&] { return fill_sheet_mesh(frame, switching_target, true, 1.F); },
             SHEET_VERTEX_COUNT);
-        CHECK_SWITCHES([&] {
-            return fill_liquid_mesh(POSE, switching_target, grid, std::nullopt, {}, std::nullopt);
-        }, LIQUID_RENDER_VERTEX_COUNT);
+        CHECK_SWITCHES(
+            [&] {
+                return fill_liquid_mesh(
+                    POSE, switching_target, grid, std::nullopt, {}, std::nullopt);
+            },
+            LIQUID_RENDER_VERTEX_COUNT);
         CHECK_SWITCHES([&] { return fill_sheet_mesh(frame, switching_target, false, 1.F); },
             SHEET_VERTEX_COUNT);
-        CHECK_SWITCHES([&] {
-            return fill_liquid_mesh(POSE, switching_target, grid, std::nullopt, {}, std::nullopt);
-        }, LIQUID_RENDER_VERTEX_COUNT);
+        CHECK_SWITCHES(
+            [&] {
+                return fill_liquid_mesh(
+                    POSE, switching_target, grid, std::nullopt, {}, std::nullopt);
+            },
+            LIQUID_RENDER_VERTEX_COUNT);
     }
     return g_failures == 0 ? 0 : 1;
 }

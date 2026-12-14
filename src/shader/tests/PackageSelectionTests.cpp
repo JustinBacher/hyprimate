@@ -1,8 +1,3 @@
-#include "shader/BackendSelection.hpp"
-#include "shader/Package.hpp"
-#include "shader/PackageSelection.hpp"
-#include "window/paper/PaperInteractionHandoff.hpp"
-
 #include <algorithm>
 #include <array>
 #include <cstdlib>
@@ -15,7 +10,13 @@
 #include <string_view>
 #include <utility>
 #include <vector>
+
 #include <unistd.h>
+
+#include "shader/BackendSelection.hpp"
+#include "shader/Package.hpp"
+#include "shader/PackageSelection.hpp"
+#include "window/paper/PaperInteractionHandoff.hpp"
 
 namespace fs = std::filesystem;
 using namespace hyprimate::shader;
@@ -33,7 +34,10 @@ namespace {
             check(result != nullptr, "mkdtemp");
             directory = result;
         }
-        ~Fixture() { std::error_code error; fs::remove_all(directory, error); }
+        ~Fixture() {
+            std::error_code error;
+            fs::remove_all(directory, error);
+        }
     };
 
     void selectors() {
@@ -46,26 +50,54 @@ namespace {
         auto plain = resolve_package_selection("~/my/effect.json", root);
         check(plain && *plain == "~/my/effect.json", "ordinary paths pass through");
         auto unqualified = resolve_package_selection("sample", root);
-        check(unqualified && *unqualified == "sample", "unqualified paths do not select bundled packages");
+        check(unqualified && *unqualified == "sample",
+            "unqualified paths do not select bundled packages");
         auto standard = resolve_package_selection("bundled:sample", root);
-        check(standard && fs::path(*standard) == fs::canonical(root / "sample" / "effect.json"), "default manifest");
+        check(standard && fs::path(*standard) == fs::canonical(root / "sample" / "effect.json"),
+            "default manifest");
         auto variant = resolve_package_selection("bundled:sample/alternate", root);
-        check(variant && fs::path(*variant) == fs::canonical(root / "sample" / "alternate.json"), "variant manifest");
-        for (const auto *invalid : {"bundled:", "bundled:../outside", "bundled:/sample", "bundled:sample/",
-                 "bundled:sample/../outside", "bundled:sample/effect.json", "bundled:Sample", "bundled:missing"})
+        check(variant && fs::path(*variant) == fs::canonical(root / "sample" / "alternate.json"),
+            "variant manifest");
+        for (const auto *invalid : {"bundled:",
+                 "bundled:../outside",
+                 "bundled:/sample",
+                 "bundled:sample/",
+                 "bundled:sample/../outside",
+                 "bundled:sample/effect.json",
+                 "bundled:Sample",
+                 "bundled:missing"})
             check(!resolve_package_selection(invalid, root), "reject invalid or missing selector");
         fs::create_symlink(fixture.directory / "outside.json", root / "sample" / "escape.json");
-        check(!resolve_package_selection("bundled:sample/escape", root), "reject manifest symlink escape");
+        check(!resolve_package_selection("bundled:sample/escape", root),
+            "reject manifest symlink escape");
         fs::create_directory_symlink(fixture.directory, root / "escape");
-        check(!resolve_package_selection("bundled:escape/outside", root), "reject package symlink escape");
-        check(!resolve_package_selection("bundled:sample", fixture.directory / "missing"), "missing root fails");
+        check(!resolve_package_selection("bundled:escape/outside", root),
+            "reject package symlink escape");
+        check(!resolve_package_selection("bundled:sample", fixture.directory / "missing"),
+            "missing root fails");
     }
 
     void installed(const fs::path &root) {
-        for (const auto *name : {"compute-particles", "compute-stencil", "cube", "depth", "diffusion",
-                 "environment-emitter", "fade", "lava", "motion", "particles", "planet-hop", "private-blend",
-                 "reactive-burn", "reactive-water", "refraction", "rotation", "wallpaper",
-                 "wasm-swarm", "workspace", "workspace-stack"})
+        for (const auto *name : {"compute-particles",
+                 "compute-stencil",
+                 "cube",
+                 "depth",
+                 "diffusion",
+                 "environment-emitter",
+                 "fade",
+                 "lava",
+                 "motion",
+                 "particles",
+                 "planet-hop",
+                 "private-blend",
+                 "reactive-burn",
+                 "reactive-water",
+                 "refraction",
+                 "rotation",
+                 "wallpaper",
+                 "wasm-swarm",
+                 "workspace",
+                 "workspace-stack"})
             check(fs::is_directory(root / name), "installed package missing");
 
         // Also load every installed package and its named manifests.
@@ -78,7 +110,8 @@ namespace {
                 if (entry.path().extension() != ".json") continue;
                 found = true;
                 const auto stem = entry.path().stem().string();
-                const std::string selector = std::string("bundled:") + name + (stem == "effect" ? "" : "/" + stem);
+                const std::string selector =
+                    std::string("bundled:") + name + (stem == "effect" ? "" : "/" + stem);
                 const auto resolved = resolve_package_selection(selector, root);
                 check(bool(resolved), "installed selector resolution");
                 auto selected = load_package(*resolved);
@@ -87,12 +120,14 @@ namespace {
                 check(bool(explicit_path), "explicit installed manifest load");
                 selected->path.clear();
                 explicit_path->path.clear();
-                check(*selected == *explicit_path, "selector and path have identical cache content");
+                check(
+                    *selected == *explicit_path, "selector and path have identical cache content");
             }
             check(found, "installed package has no manifests");
         }
         for (const auto &[name, event] : {std::pair{"fade", Event::Open},
-                 std::pair{"rotation", Event::Workspace}, std::pair{"wallpaper", Event::Wallpaper}}) {
+                 std::pair{"rotation", Event::Workspace},
+                 std::pair{"wallpaper", Event::Wallpaper}}) {
             const auto path = resolve_package_selection(std::string("bundled:") + name, root);
             check(bool(path), "event selector resolution");
             const auto package = load_package(*path);
@@ -102,17 +137,20 @@ namespace {
                 const auto tint = parameter_values(*package, R"({"tint":[0.25,0.5,0.75]})");
                 check(tint && tint->size() == 1 &&
                           tint->front().numbers == std::array<float, 4>{0.25F, 0.5F, 0.75F, 0.F},
-                      "bundled Fade uses the selected manifest's typed tint");
+                    "bundled Fade uses the selected manifest's typed tint");
                 check(!parameter_values(*package, R"({"tint":[0.25,0.5]})"),
-                      "bundled Fade rejects a malformed tint rather than using its default");
+                    "bundled Fade rejects a malformed tint rather than using its default");
             }
         }
     }
 
     bool same_bytes(const fs::path &left, const fs::path &right) {
         std::ifstream a(left, std::ios::binary), b(right, std::ios::binary);
-        return a && b && std::equal(std::istreambuf_iterator<char>(a), std::istreambuf_iterator<char>(),
-                                    std::istreambuf_iterator<char>(b), std::istreambuf_iterator<char>());
+        return a && b &&
+               std::equal(std::istreambuf_iterator<char>(a),
+                   std::istreambuf_iterator<char>(),
+                   std::istreambuf_iterator<char>(b),
+                   std::istreambuf_iterator<char>());
     }
 
     // `entry` is name=build-dir; the build dir is empty for a staged package.
@@ -130,27 +168,30 @@ namespace {
             for (const auto &asset : fs::directory_iterator(build_dir)) {
                 // Older build trees can still contain Smoke's former compile input.
                 if (name == "wasm-smoke" && asset.path().filename() == "parameter_indices.hpp") {
-                    check(!fs::exists(installed_dir / asset.path().filename()), "Smoke header must not be installed");
+                    check(!fs::exists(installed_dir / asset.path().filename()),
+                        "Smoke header must not be installed");
                     continue;
                 }
                 if (fs::file_size(asset.path()) == 0 ||
                     !same_bytes(asset.path(), installed_dir / asset.path().filename()))
                     throw std::runtime_error(name + ": installed generated asset differs: " +
-                        asset.path().filename().string());
+                                             asset.path().filename().string());
             }
         }
 
         const auto &lifecycle = package->window_lifecycle;
         if (name == "wasm-liquid") {
-            check(package->supports(Event::Open) && package->supports(Event::Move) && package->supports(Event::Close),
-                  "installed Liquid supports Open, Move and Close");
+            check(package->supports(Event::Open) && package->supports(Event::Move) &&
+                      package->supports(Event::Close),
+                "installed Liquid supports Open, Move and Close");
             if (!build_dir.empty())
                 check(lifecycle && lifecycle->close_placement == WindowClosePlacement::Fixed,
-                      "built Liquid uses the qualified fixed Close placement");
+                    "built Liquid uses the qualified fixed Close placement");
         } else if (name == "wasm-construction") {
             // Every manifest loads, and the unified guest serves the whole
             // lifecycle through one instance.
-            check(package->supports(Event::Open), "installed Construction default manifest supports Open");
+            check(package->supports(Event::Open),
+                "installed Construction default manifest supports Open");
             for (const auto &entry : fs::directory_iterator(installed_dir)) {
                 if (entry.path().extension() != ".json") continue;
                 check(bool(load_package(entry.path().string())), "construction manifest loads");
@@ -161,48 +202,59 @@ namespace {
             const auto unified = load_package(*unified_path);
             check(unified && unified->supports(Event::Open) && unified->supports(Event::Move) &&
                       unified->supports(Event::Resize) && unified->supports(Event::Close),
-                  "construction unified supports Open, Move, Resize and Close");
+                "construction unified supports Open, Move, Resize and Close");
         } else if (name == "wasm-burn") {
-            check(lifecycle && lifecycle->maps_blur() && lifecycle->close_blur == WindowCloseBlur::NativeUnwarped,
-                  "installed Burn preserves mapped and retained Close blur");
-            check(std::ranges::any_of(package->continuations, [](const auto &c) {
-                      return !c.diagnostic_only && c.observation_scope == ContinuationObservationScope::CurrentOutput;
-                  }), "installed Burn uses scoped continuation for detached effects");
+            check(lifecycle && lifecycle->maps_blur() &&
+                      lifecycle->close_blur == WindowCloseBlur::NativeUnwarped,
+                "installed Burn preserves mapped and retained Close blur");
+            check(std::ranges::any_of(package->continuations,
+                      [](const auto &c) {
+                          return !c.diagnostic_only &&
+                                 c.observation_scope == ContinuationObservationScope::CurrentOutput;
+                      }),
+                "installed Burn uses scoped continuation for detached effects");
         } else if (name == "wasm-bubble") {
             check(package->supports(Event::Open) && package->supports(Event::Move) &&
                       package->supports(Event::Close) && !package->supports(Event::Resize),
-                  "installed Bubble supports Open, Move and Close, not independent Resize");
+                "installed Bubble supports Open, Move and Close, not independent Resize");
             check(lifecycle && lifecycle->maps_blur() &&
                       lifecycle->close_blur == WindowCloseBlur::Posed &&
                       lifecycle->close_placement == WindowClosePlacement::Fixed,
-                  "installed Bubble preserves mapped and fixed retained Close blur");
+                "installed Bubble preserves mapped and fixed retained Close blur");
         } else if (name == "wasm-smoke") {
             check(package->supports(Event::Open) && package->supports(Event::Close) &&
                       package->supports(Event::Move) && package->supports(Event::Resize),
-                  "installed Smoke supports all window events");
+                "installed Smoke supports all window events");
             if (!build_dir.empty())
                 check(lifecycle && lifecycle->capture_projection,
-                      "built Smoke provides capture projection");
+                    "built Smoke provides capture projection");
         } else if (name == "wasm-swarm") {
             check(package->supports(Event::Open) && package->supports(Event::Close) &&
                       package->supports(Event::Move) && !package->supports(Event::Resize) &&
                       !package->supports(Event::Workspace) && !package->supports(Event::Wallpaper),
-                  "installed Swarm supports only Open, Close and Move");
+                "installed Swarm supports only Open, Close and Move");
         } else {
             // Paper and Cloth sheets: one event each, transitions continue Open into Close.
             const bool transition = name == "wasm-paper-crumple" || name == "wasm-cloth-transition";
-            const auto event = transition ? Event::Open : name.ends_with("-resize") ? Event::Resize : Event::Move;
-            for (const auto candidate : {Event::Open, Event::Close, Event::Move, Event::Resize,
-                     Event::Workspace, Event::Wallpaper})
+            const auto event = transition                  ? Event::Open
+                               : name.ends_with("-resize") ? Event::Resize
+                                                           : Event::Move;
+            for (const auto candidate : {Event::Open,
+                     Event::Close,
+                     Event::Move,
+                     Event::Resize,
+                     Event::Workspace,
+                     Event::Wallpaper})
                 check(package->supports(candidate) ==
                           (candidate == event || (candidate == Event::Close && transition)),
-                      "sheet package event capabilities");
-            check(lifecycle && lifecycle->worker_version == 3 && lifecycle->presentation_checkpoints &&
-                      lifecycle->handoff_bytes && lifecycle->continue_open_to_close == transition,
-                  "sheet package retains worker and continuation capabilities");
+                    "sheet package event capabilities");
+            check(lifecycle && lifecycle->worker_version == 3 &&
+                      lifecycle->presentation_checkpoints && lifecycle->handoff_bytes &&
+                      lifecycle->continue_open_to_close == transition,
+                "sheet package retains worker and continuation capabilities");
             if (name == "wasm-paper-crumple")
                 check(lifecycle->handoff_bytes == hyprimate::paper_interaction_handoff::V3Bytes,
-                      "installed Paper retains its handoff worker contract");
+                    "installed Paper retains its handoff worker contract");
         }
 
         // An installed package is self-contained: a copy loads identically,
@@ -220,7 +272,8 @@ namespace {
             if (asset.path().extension() == ".frag") fragments.push_back(asset.path());
         check(!fragments.empty(), "generated package has fragment shaders");
         for (const auto &fragment : fragments) fs::remove(fragment);
-        check(!load_package((copy / "effect.json").string()), "copy without its shaders must fail to load");
+        check(!load_package((copy / "effect.json").string()),
+            "copy without its shaders must fail to load");
     }
 
     // Every case whose backend defaults to a bundled package must resolve in
@@ -230,20 +283,28 @@ namespace {
         using hyprimate::config::Style;
         for (const auto which : {Case::Open, Case::Close, Case::Move, Case::Resize})
             check(!hyprimate::backend::bundled_package_selector(Style::Swarm, which),
-                  "Swarm uses its own package route, not a generic Paper fallback");
-        for (const auto style : {Style::Liquid, Style::Paper, Style::Cloth, Style::Burn, Style::Construction, Style::Smoke})
-            for (const auto &[which, event] : {std::pair{Case::Open, Event::Open}, std::pair{Case::Close, Event::Close},
-                     std::pair{Case::Move, Event::Move}, std::pair{Case::Resize, Event::Resize}}) {
+                "Swarm uses its own package route, not a generic Paper fallback");
+        for (const auto style : {Style::Liquid,
+                 Style::Paper,
+                 Style::Cloth,
+                 Style::Burn,
+                 Style::Construction,
+                 Style::Smoke})
+            for (const auto &[which, event] : {std::pair{Case::Open, Event::Open},
+                     std::pair{Case::Close, Event::Close},
+                     std::pair{Case::Move, Event::Move},
+                     std::pair{Case::Resize, Event::Resize}}) {
                 const auto selector = hyprimate::backend::bundled_package_selector(style, which);
                 if (!selector) continue;
                 const auto path = resolve_package_selection(*selector, root);
                 if (!path) throw std::runtime_error(std::string(*selector) + ": not installed");
                 const auto package = load_package(*path);
-                if (!package) throw std::runtime_error(std::string(*selector) + ": " + package.error());
+                if (!package)
+                    throw std::runtime_error(std::string(*selector) + ": " + package.error());
                 check(package->supports(event), "default package declares its case");
             }
     }
-}
+}  // namespace
 
 int main(int argc, char **argv) {
     try {

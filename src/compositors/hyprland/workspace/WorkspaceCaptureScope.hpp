@@ -45,8 +45,8 @@ class WorkspaceCaptureScope {
     }
     static WorkspaceCaptureScope *for_context(const Render::CRenderContext &ctx) {
         auto *capture = current(ctx);
-        return capture && hyprimate::workspace::uses_isolated_scene(capture->m_kind)
-                   ? capture : nullptr;
+        return capture && hyprimate::workspace::uses_isolated_scene(capture->m_kind) ? capture
+                                                                                     : nullptr;
     }
     static bool is_destination_live(const Render::CRenderContext &ctx) {
         const auto *capture = current(ctx);

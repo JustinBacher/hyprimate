@@ -3,26 +3,26 @@
 #include <cstddef>
 #include <cstdio>
 #include <cstdlib>
-
 #include <new>
 #include <numbers>
 #include <utility>
 
 #include "workspace/planet_hop/PlanetDepth.hpp"
-#include "workspace/planet_hop/PlanetGlRenderer.hpp"
 #include "workspace/planet_hop/PlanetGlPrivate.hpp"
+#include "workspace/planet_hop/PlanetGlRenderer.hpp"
 
 namespace hyprimate::workspace {
     namespace {
         constexpr std::array<float, 16> IDENTITY{1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
         using detail::capture_mix;
-    }
+    }  // namespace
     bool PlanetGlRenderer::prepare_depth(const std::string &path) {
         if (m_depth_prepared && path == m_depth_path) return m_depth_error.empty();
         try {
             std::string prepared_path = path;
-            auto depth = path.empty() ? std::expected<planet_hop::DepthImage, std::string>{std::in_place}
-                                      : planet_hop::read_depth_image(path);
+            auto depth = path.empty()
+                             ? std::expected<planet_hop::DepthImage, std::string>{std::in_place}
+                             : planet_hop::read_depth_image(path);
             m_depth_path = std::move(prepared_path);
             m_depth_width = depth ? static_cast<int>(depth->width) : 0;
             m_depth_height = depth ? static_cast<int>(depth->height) : 0;
@@ -575,10 +575,14 @@ namespace hyprimate::workspace {
             glUniform1f(phase, static_cast<float>(progress));
             GLfloat actual = 0;
             glGetUniformfv(m_quad.id, phase, &actual);
-            std::fprintf(stderr, "[hyprimate] planet-evidence native-raster phase=%.9g requested=%.17g\n",
-                static_cast<double>(actual), progress);
-            draw_quad({.primary = {.image = textures.source.composite}, .view_projection = IDENTITY,
-                .model = full_screen, .opacity = 1});
+            std::fprintf(stderr,
+                "[hyprimate] planet-evidence native-raster phase=%.9g requested=%.17g\n",
+                static_cast<double>(actual),
+                progress);
+            draw_quad({.primary = {.image = textures.source.composite},
+                .view_projection = IDENTITY,
+                .model = full_screen,
+                .opacity = 1});
             glUniform1i(enabled, 0);
         }
         return true;

@@ -3,10 +3,10 @@
 #include <hyprland/src/render/pass/ClearPassElement.hpp>
 
 #include "compositors/hyprland/gl/NativeFramebuffer.hpp"
-#include "gl/Storage.hpp"
 #include "compositors/hyprland/window/HyprAnimationCanvas.hpp"
-#include "window/swarm/SwarmConfig.hpp"
 #include "compositors/hyprland/window/swarm/tests/NativeSwarmStyle.hpp"
+#include "gl/Storage.hpp"
+#include "window/swarm/SwarmConfig.hpp"
 
 using namespace hyprimate;
 using namespace hyprimate::animation;
@@ -30,7 +30,8 @@ SNativeSwarmModule::State SNativeSwarmModule::start(
     return state;
 }
 
-bool SNativeSwarmModule::open(State &state, const Place &place, Resources &resources, Effects &effects) {
+bool SNativeSwarmModule::open(
+    State &state, const Place &place, Resources &resources, Effects &effects) {
     if (!resources.last || resources.prepared.open_duration_ms == 0.0) {
         return false;
     }

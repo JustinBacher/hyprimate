@@ -1,11 +1,11 @@
 #pragma once
 
-#include "Backend.hpp"
-
 #include <atomic>
 #include <list>
 #include <thread>
 #include <unordered_set>
+
+#include "Backend.hpp"
 
 namespace hyprimate::compute::detail {
     struct Storage {
@@ -15,10 +15,12 @@ namespace hyprimate::compute::detail {
         std::size_t bytes{};
         std::uint64_t access{}, image_write{};
         bool faulted{};
-        Storage* deferred_next{};
+        Storage *deferred_next{};
     };
     struct Program {
-        struct Input { GLint sampler, size; };
+        struct Input {
+            GLint sampler, size;
+        };
         KernelDesc desc;
         Backend backend = Backend::Auto;
         std::string fallback;
@@ -27,7 +29,10 @@ namespace hyprimate::compute::detail {
         std::vector<Input> inputs;
         std::vector<GLint> parameters;
     };
-    struct Unit { GLint texture{}, sampler{}; bool used{}; };
+    struct Unit {
+        GLint texture{}, sampler{};
+        bool used{};
+    };
     struct Scope {
         std::vector<Unit> units;
         std::vector<ImageBinding> images;
@@ -55,7 +60,7 @@ namespace hyprimate::compute::detail {
         SetIndexed enable_scissor{}, disable_scissor{};
         bool primitives_query{}, window_rectangles{}, reverse_pack_rows{}, alive = true;
         std::atomic_bool stranded_batch{};
-        std::atomic<Storage*> deferred{};
+        std::atomic<Storage *> deferred{};
         std::list<std::unique_ptr<Storage>> idle;
         std::unordered_set<GLuint> names;
         std::vector<std::shared_ptr<const Program>> kernels;
@@ -65,7 +70,8 @@ namespace hyprimate::compute::detail {
 
         ~State();
         [[nodiscard]] bool current() const noexcept {
-            return thread == std::this_thread::get_id() && alive && resolver.is_current(resolver.owner);
+            return thread == std::this_thread::get_id() && alive &&
+                   resolver.is_current(resolver.owner);
         }
         [[nodiscard]] Result<void> enter(bool inside_batch = false) const;
         [[nodiscard]] Result<void> can_change_program() const;
@@ -75,15 +81,15 @@ namespace hyprimate::compute::detail {
         void recycle(std::unique_ptr<Storage>) noexcept;
         void defer_retirement(std::unique_ptr<Storage>) noexcept;
         void drain_retirements() noexcept;
-        [[nodiscard]] GLbitfield image_hazard(const Storage&) const;
-        [[nodiscard]] GLbitfield write_hazard(const Storage&, GLbitfield consumer) const;
+        [[nodiscard]] GLbitfield image_hazard(const Storage &) const;
+        [[nodiscard]] GLbitfield write_hazard(const Storage &, GLbitfield consumer) const;
         void synchronize(GLbitfield bits);
         [[nodiscard]] Result<void> initialize_storage(std::span<const std::string_view> extensions);
         [[nodiscard]] Result<std::unique_ptr<Storage>> acquire(Type, Layout);
         [[nodiscard]] Result<void> preflight_outputs(std::span<const Slot>);
-        [[nodiscard]] Result<void> scrub(Storage&);
-        [[nodiscard]] Result<void> upload(Storage&, FieldDesc, Layout, std::span<const std::byte>);
-        [[nodiscard]] Result<void> readback(Storage&, FieldDesc, Layout, std::span<std::byte>);
-        [[nodiscard]] Result<void> copy(Storage&, Storage&);
+        [[nodiscard]] Result<void> scrub(Storage &);
+        [[nodiscard]] Result<void> upload(Storage &, FieldDesc, Layout, std::span<const std::byte>);
+        [[nodiscard]] Result<void> readback(Storage &, FieldDesc, Layout, std::span<std::byte>);
+        [[nodiscard]] Result<void> copy(Storage &, Storage &);
     };
-}
+}  // namespace hyprimate::compute::detail

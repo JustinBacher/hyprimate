@@ -9,6 +9,9 @@ namespace hyprimate::hyprland {
     // draws the full layer at its output-local origin.
     inline Hyprutils::Math::CBox continuation_paint_box(const shader::ContinuationLayer &layer) {
         const auto &destination = layer.geometry.destination;
-        return {double(destination.x), double(destination.y), double(layer.width), double(layer.height)};
+        return {double(destination.x),
+            double(destination.y),
+            double(layer.width),
+            double(layer.height)};
     }
-}
+}  // namespace hyprimate::hyprland

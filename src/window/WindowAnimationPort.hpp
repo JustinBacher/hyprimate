@@ -9,14 +9,18 @@
 #include "ContinuationFacts.hpp"
 #include "WindowAnimationEntry.hpp"
 
-namespace hyprimate::shader { class ContinuationHost; }
+namespace hyprimate::shader {
+    class ContinuationHost;
+}
 
 namespace hyprimate::animation {
     // Borrowed only for the synchronous position/size write. No allocation or ownership transfer.
     struct BodyWarpGuard {
         const void *state;
         bool (*check)(const void *);
-        bool operator()() const { return check(state); }
+        bool operator()() const {
+            return check(state);
+        }
     };
     struct Observation {
         WindowId window = 0;
@@ -74,14 +78,15 @@ namespace hyprimate::animation {
     // True only when every bilinear tap in the declared presentation rectangle
     // addresses the copied crop; no assertion about pixels outside it is needed.
     inline bool close_sampling_interior(const Box &source, const Box &presentation) noexcept {
-        if (!is_usable(source) || !is_usable(presentation) ||
-            !std::isfinite(source.x + source.w) || !std::isfinite(source.y + source.h) ||
+        if (!is_usable(source) || !is_usable(presentation) || !std::isfinite(source.x + source.w) ||
+            !std::isfinite(source.y + source.h) ||
             !std::isfinite(presentation.x + presentation.w) ||
             !std::isfinite(presentation.y + presentation.h)) {
             return false;
         }
         const double LEFT = std::floor(source.x), TOP = std::floor(source.y);
-        const double RIGHT = std::ceil(source.x + source.w), BOTTOM = std::ceil(source.y + source.h);
+        const double RIGHT = std::ceil(source.x + source.w),
+                     BOTTOM = std::ceil(source.y + source.h);
         const auto down = [](float value) {
             return std::nextafter(value, -std::numeric_limits<float>::infinity());
         };
@@ -99,7 +104,7 @@ namespace hyprimate::animation {
         const float MAX_X = up(up(up(X) + up(W)) - 0.5F);
         const float MAX_Y = up(up(up(Y) + up(H)) - 0.5F);
         return std::floor(MIN_X) >= LEFT && std::floor(MIN_Y) >= TOP &&
-            std::floor(MAX_X) + 1 < RIGHT && std::floor(MAX_Y) + 1 < BOTTOM;
+               std::floor(MAX_X) + 1 < RIGHT && std::floor(MAX_Y) + 1 < BOTTOM;
     }
     struct ClosePreBlur {
         Box box;
@@ -109,8 +114,9 @@ namespace hyprimate::animation {
         float alpha = 1;
         bool operator==(const ClosePreBlur &other) const noexcept {
             return box.x == other.box.x && box.y == other.box.y && box.w == other.box.w &&
-                box.h == other.box.h && round == other.round && rounding_power == other.rounding_power &&
-                xray == other.xray && alpha == other.alpha;
+                   box.h == other.box.h && round == other.round &&
+                   rounding_power == other.rounding_power && xray == other.xray &&
+                   alpha == other.alpha;
         }
     };
     // Host-certified, value-only retained association. Missing or ambiguous

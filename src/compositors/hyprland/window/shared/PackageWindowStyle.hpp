@@ -105,29 +105,38 @@ struct SPackageWindowBackend {
     static void refresh_selection_values(hyprimate::shader::Values &target,
         const hyprimate::shader::Values &source,
         std::uint64_t mask = UINT64_MAX) noexcept;
-    static bool rebind_window_lifecycle(State &state, const hyprimate::animation::Step &step) noexcept;
-    static bool can_begin_motion(const ResourceData &resources, hyprimate::animation::MotionKind kind,
+    static bool rebind_window_lifecycle(
+        State &state, const hyprimate::animation::Step &step) noexcept;
+    static bool can_begin_motion(const ResourceData &resources,
+        hyprimate::animation::MotionKind kind,
         bool blurred) noexcept;
-    static bool requests_large_sweep(const ResourceData &, hyprimate::animation::MotionKind) noexcept;
+    static bool requests_large_sweep(
+        const ResourceData &, hyprimate::animation::MotionKind) noexcept;
     static bool supports_mapped_capture(const State &state, ResourceData &resources) noexcept;
     static bool needs_visible_outputs(const ResourceData &resources) noexcept;
     static bool uses_window_lifecycle(const State &state) noexcept;
     static bool accepts_partial_close_source(const State &state) noexcept;
     static bool settles_open_alpha(const State &state, const ResourceData &resources) noexcept;
     static bool accepts_mapped_capture(const hyprimate::Box &capture, double scale) noexcept;
-    static bool accepts_motion_sample(const ResourceData &resources, hyprimate::animation::MotionKind kind,
+    static bool accepts_motion_sample(const ResourceData &resources,
+        hyprimate::animation::MotionKind kind,
         const std::optional<hyprimate::animation::Motion> &motion) noexcept;
-    static bool is_window_lifecycle_selection(const ResourceData &resources,
-        hyprimate::animation::MotionKind kind) noexcept;
-    static bool can_handoff_motion(const State &state, hyprimate::animation::MotionKind kind,
-        const std::optional<hyprimate::animation::Motion> &motion, const ResourceData &resources,
+    static bool is_window_lifecycle_selection(
+        const ResourceData &resources, hyprimate::animation::MotionKind kind) noexcept;
+    static bool can_handoff_motion(const State &state,
+        hyprimate::animation::MotionKind kind,
+        const std::optional<hyprimate::animation::Motion> &motion,
+        const ResourceData &resources,
         bool require_sample) noexcept;
-    static bool retain_move_during_resize(const State &state, const ResourceData &resources) noexcept;
-    static bool retain_during_motion(const State &state, const ResourceData &resources,
+    static bool retain_move_during_resize(
+        const State &state, const ResourceData &resources) noexcept;
+    static bool retain_during_motion(const State &state,
+        const ResourceData &resources,
         hyprimate::animation::MotionKind kind) noexcept;
     static bool can_retain_close(const State &state, const ResourceData &resources) noexcept;
     static bool recenter_close(const State &state) noexcept;
-    static hyprimate::animation::RetainedCloseRecenter retained_close_recenter(const State &state) noexcept;
+    static hyprimate::animation::RetainedCloseRecenter retained_close_recenter(
+        const State &state) noexcept;
     static bool retained_close_recenter_available(const State &state) noexcept;
     static bool supports_open_blur(const ResourceData &resources) noexcept;
     static bool mapped_blur_safe(const State &state) noexcept;
@@ -136,7 +145,9 @@ struct SPackageWindowBackend {
     static bool close_uses_native_blur(const State &state) noexcept;
     static Prepared prepare_settings(const Settings &settings);
     static State start(const ResourceData &resources, std::uint64_t seed);
-    static bool open(State &state, const hyprimate::animation::Place &place, ResourceData &resources,
+    static bool open(State &state,
+        const hyprimate::animation::Place &place,
+        ResourceData &resources,
         hyprimate::animation::Effects &effects);
     static bool begin_motion(State &state,
         const hyprimate::animation::Place &place,
@@ -144,40 +155,53 @@ struct SPackageWindowBackend {
         hyprimate::animation::MotionKind kind);
     static hyprimate::animation::CloseStart close(
         State &state, const hyprimate::animation::Place &place, ResourceData &resources);
-    static bool bind_close_source(State &state, const hyprimate::Box &source,
+    static bool bind_close_source(State &state,
+        const hyprimate::Box &source,
         const CHyprAnimationCanvas::Image &image) noexcept;
-    static bool bind_recentered_close_source(State &state, const hyprimate::Box &snapshot_device,
-        const hyprimate::Box &paint_device, hyprimate::Vec2 backing_size,
+    static bool bind_recentered_close_source(State &state,
+        const hyprimate::Box &snapshot_device,
+        const hyprimate::Box &paint_device,
+        hyprimate::Vec2 backing_size,
         const CHyprAnimationCanvas::Image &image) noexcept;
-    static bool bind_interior_close_source(State &state, const hyprimate::Box &snapshot_device,
-        hyprimate::Vec2 backing_size, const CHyprAnimationCanvas::Image &image) noexcept;
+    static bool bind_interior_close_source(State &state,
+        const hyprimate::Box &snapshot_device,
+        hyprimate::Vec2 backing_size,
+        const CHyprAnimationCanvas::Image &image) noexcept;
     static hyprimate::animation::Frame initial_close_frame(
         State &state, const hyprimate::animation::Step &step, ResourceData &resources) noexcept;
     static hyprimate::animation::Frame advance(State &state,
         const hyprimate::animation::Step &step,
         ResourceData &resources,
         hyprimate::animation::Effects &effects);
-    static hyprimate::animation::Frame project_mapped(State &state,
-        const hyprimate::animation::Step &actual, ResourceData &resources);
+    static hyprimate::animation::Frame project_mapped(
+        State &state, const hyprimate::animation::Step &actual, ResourceData &resources);
     static void revoke_mapped_worker(State &state, ResourceData &resources) noexcept;
     static void prepare_mapped_close(State &state, ResourceData &resources) noexcept;
     static bool uses_drawn_open_close(const State &state) noexcept;
     static bool requests_drawn_open_close(const ResourceData &resources) noexcept;
-    static bool confirm_mapped_worker_drawn(State &state,
-        const hyprimate::animation::Draw<CHyprAnimationCanvas> &draw) noexcept;
-    static bool confirm_mapped_worker_best_effort(State &state, std::uint64_t serial,
-        hyprimate::animation::MonitorId monitor, hyprimate::animation::FrameId frame) noexcept;
-    static void discard_mapped_worker_presentation(State &state, std::uint64_t serial,
-        hyprimate::animation::MonitorId monitor, hyprimate::animation::FrameId frame) noexcept;
+    static bool confirm_mapped_worker_drawn(
+        State &state, const hyprimate::animation::Draw<CHyprAnimationCanvas> &draw) noexcept;
+    static bool confirm_mapped_worker_best_effort(State &state,
+        std::uint64_t serial,
+        hyprimate::animation::MonitorId monitor,
+        hyprimate::animation::FrameId frame) noexcept;
+    static void discard_mapped_worker_presentation(State &state,
+        std::uint64_t serial,
+        hyprimate::animation::MonitorId monitor,
+        hyprimate::animation::FrameId frame) noexcept;
     static std::uint64_t select_mapped_worker_continuation(const State &state) noexcept;
-    static bool prepare_drawn_mapped_close(State &state, ResourceData &resources, std::uint64_t serial) noexcept;
-    static bool confirm_mapped_worker_presented(State &state,
-        const hyprimate::animation::Draw<CHyprAnimationCanvas> &draw) noexcept;
+    static bool prepare_drawn_mapped_close(
+        State &state, ResourceData &resources, std::uint64_t serial) noexcept;
+    static bool confirm_mapped_worker_presented(
+        State &state, const hyprimate::animation::Draw<CHyprAnimationCanvas> &draw) noexcept;
     static void release_close_bridge(State &state) noexcept;
-    static bool authorize_projected_mapped(State &state, ResourceData &resources, const hyprimate::Box &source_device,
+    static bool authorize_projected_mapped(State &state,
+        ResourceData &resources,
+        const hyprimate::Box &source_device,
         const hyprimate::animation::Step &step);
     static bool stage_approved_mapped(State &state, const hyprimate::animation::Step &step);
-    static bool draw(State &state, const hyprimate::animation::Draw<CHyprAnimationCanvas> &draw,
+    static bool draw(State &state,
+        const hyprimate::animation::Draw<CHyprAnimationCanvas> &draw,
         ResourceData &resources);
     static void end(State &state, ResourceData &, hyprimate::animation::End why) noexcept;
 };

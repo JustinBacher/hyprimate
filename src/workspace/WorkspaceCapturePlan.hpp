@@ -39,7 +39,7 @@ namespace hyprimate::workspace {
 
     struct InputMethodFacts {
         bool preedit_active = false;  // Non-empty preedit on the active input method.
-        bool popup_mapped = false;    // At least one input method popup is mapped.
+        bool popup_mapped = false;  // At least one input method popup is mapped.
     };
 
     // An input method only collides with a captured-and-replayed scene while it shows
@@ -187,8 +187,10 @@ namespace hyprimate::workspace {
 
     constexpr CaptureLayout capture_plane_layout(CaptureFeatures features) {
         return {.layered = features.layered,
-            .separate_windows = features.layered && (!features.individual || features.verify_boundary_copies),
-            .separate_top_backdrop = features.layered && features.individual && !features.verify_boundary_copies};
+            .separate_windows =
+                features.layered && (!features.individual || features.verify_boundary_copies),
+            .separate_top_backdrop =
+                features.layered && features.individual && !features.verify_boundary_copies};
     }
 
     enum class CaptureBoundary { Wallpaper, BeforeWindows, AfterWindows };
@@ -283,8 +285,9 @@ namespace hyprimate::workspace {
         // Called by the copy pass, not by the event that enqueued it. A missing,
         // failed or reordered copy cannot authorize an accumulated scene stack.
         void copied(CaptureBoundary boundary, bool success) {
-            constexpr std::array ORDER{
-                CaptureBoundary::Wallpaper, CaptureBoundary::BeforeWindows, CaptureBoundary::AfterWindows};
+            constexpr std::array ORDER{CaptureBoundary::Wallpaper,
+                CaptureBoundary::BeforeWindows,
+                CaptureBoundary::AfterWindows};
             if (!success || m_copies == ORDER.size() || ORDER[m_copies] != boundary) {
                 m_failed = true;
                 return;

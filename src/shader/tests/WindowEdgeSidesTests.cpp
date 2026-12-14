@@ -1,15 +1,15 @@
-#include "shader/GlesRuntime.hpp"
-
-#include <EGL/egl.h>
 #include <cstdint>
 #include <fstream>
 #include <iterator>
 #include <string>
 #include <utility>
 
-#include "hyprimate_window_v1.h"
+#include <EGL/egl.h>
+
 #include "Check.hpp"
 #include "GlHarness.hpp"
+#include "hyprimate_window_v1.h"
+#include "shader/GlesRuntime.hpp"
 
 namespace {
     using namespace hyprimate::shader;
@@ -27,7 +27,9 @@ namespace {
         package.window_lifecycle.emplace();
         package.window_lifecycle->edge_sides = true;
         package.parameters.push_back(Parameter{.name = "bounded",
-            .initial = Value{.type = ValueType::Int}, .minimum = 0, .maximum = 1});
+            .initial = Value{.type = ValueType::Int},
+            .minimum = 0,
+            .maximum = 1});
         package.passes.resize(4);
         for (unsigned i = 0; i < 3; ++i) {
             auto &pass = package.passes[i];
@@ -53,12 +55,19 @@ namespace {
         input.phase = HYPRIMATE_WINDOW_OBSERVE;
         input.flags = HYPRIMATE_WINDOW_EVENT_ENTRY;
         input.requested_duration_s = input.scale = 1;
-        for (double *box : {input.body, input.capture, input.goal_body, input.rest_capture,
-                 input.screen, input.work_area}) box[2] = box[3] = 32;
+        for (double *box : {input.body,
+                 input.capture,
+                 input.goal_body,
+                 input.rest_capture,
+                 input.screen,
+                 input.work_area})
+            box[2] = box[3] = 32;
         return input;
     }
 
-    bool projected_mask(Instance &instance, HyprimateWindowObservationV1 input, std::uint32_t mask,
+    bool projected_mask(Instance &instance,
+        HyprimateWindowObservationV1 input,
+        std::uint32_t mask,
         std::string &error) {
         input.phase = HYPRIMATE_WINDOW_PROJECT;
         Frame frame{};
@@ -71,7 +80,8 @@ namespace {
             return false;
         }
         const auto *staged = instance.window_pose(WindowPoseSelection::Staged);
-        return staged && staged->tick == input.tick && staged->pose.progress == static_cast<float>(mask) / 64.F;
+        return staged && staged->tick == input.tick &&
+               staged->pose.progress == static_cast<float>(mask) / 64.F;
     }
 
     void run(const char *guest_path) {
@@ -100,7 +110,8 @@ namespace {
         CHECK(instance.observe_window(open, *values, step, error, AVAILABLE | TOP | RIGHT));
         auto invalid_bank = *values;
         invalid_bank.front().integer = 2;
-        CHECK(!instance.observe_window(observation(2, Event::Close), invalid_bank, step, error, AVAILABLE | ALONE));
+        CHECK(!instance.observe_window(
+            observation(2, Event::Close), invalid_bank, step, error, AVAILABLE | ALONE));
         CHECK(projected_mask(instance, open, AVAILABLE | TOP | RIGHT, error));
 
         const auto close = observation(2, Event::Close);

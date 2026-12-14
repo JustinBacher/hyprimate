@@ -20,7 +20,6 @@
 
 class CHyprWindowPort;
 
-
 // Associates native fadeouts with module-owned animations and preserves native batch ordering.
 class CAnimationCloseRenderer {
   public:
@@ -38,16 +37,16 @@ class CAnimationCloseRenderer {
 
     [[nodiscard]] std::optional<hyprimate::animation::Handle> pending_for(
         const PHLWINDOW &window) const;
-    void note_monitor_snapshot(const PHLWINDOW &window,
-        const PHLMONITOR &monitor,
-        Render::CRenderContext &ctx);
+    void note_monitor_snapshot(
+        const PHLWINDOW &window, const PHLMONITOR &monitor, Render::CRenderContext &ctx);
     void begin_monitor_frame(const PHLMONITOR &monitor, Render::CRenderContext &ctx);
     void finish_monitor_frame(const PHLMONITOR &monitor, Render::CRenderContext &ctx);
     void on_fadeout_created(const PHLWINDOW &window,
         const SP<Desktop::CWindowFadeout> &created,
         hyprimate::animation::Handle pending
 #ifdef HYPRIMATE_HAS_SNAPSHOT_PAINT
-        , const Desktop::SWindowSnapshotGeometry &geometry
+        ,
+        const Desktop::SWindowSnapshotGeometry &geometry
 #endif
     );
     [[nodiscard]] bool has_record_for(const PHLMONITOR &monitor,

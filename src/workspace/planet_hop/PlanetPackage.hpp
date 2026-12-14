@@ -17,7 +17,7 @@ namespace hyprimate::workspace::planet_hop {
     };
 
     // Only the host's automatic Planet selector may supply these configured assets.
-    std::expected<PreparedPackage, std::string> prepare_bundled_package(
-        shader::Package package, const config::SWorkspaceSettings &settings,
+    std::expected<PreparedPackage, std::string> prepare_bundled_package(shader::Package package,
+        const config::SWorkspaceSettings &settings,
         std::string_view parameters);
 }  // namespace hyprimate::workspace::planet_hop

@@ -2,11 +2,10 @@
 #include <cstdint>
 #include <string_view>
 
-#include "Check.hpp"
-#include "GlHarness.hpp"
-
 #include <GLES2/gl2ext.h>
 
+#include "Check.hpp"
+#include "GlHarness.hpp"
 #include "gl/AlphaMatte.hpp"
 #include "gl/RawGlState.hpp"
 
@@ -471,42 +470,47 @@ namespace {
         if (!CORE && !has_ext && !has_oes) {
             (void)std::fprintf(stderr,
                 "[skip] indexed state: GL ES %d.%d; no EXT/OES draw buffers indexed\n",
-                MAJOR, MINOR);
+                MAJOR,
+                MINOR);
             return;
         }
         const char *const API =
-            CORE ? "core" : (has_ext ? "GL_EXT_draw_buffers_indexed" : "GL_OES_draw_buffers_indexed");
+            CORE ? "core"
+                 : (has_ext ? "GL_EXT_draw_buffers_indexed" : "GL_OES_draw_buffers_indexed");
         (void)std::fprintf(stderr, "[run] indexed state: GL ES %d.%d; %s\n", MAJOR, MINOR, API);
-        const auto color_mask = CORE ? &glColorMaski : reinterpret_cast<decltype(&glColorMaski)>(
-            eglGetProcAddress(has_ext ? "glColorMaskiEXT" : "glColorMaskiOES"));
-        const auto enable = CORE ? &glEnablei : reinterpret_cast<decltype(&glEnablei)>(
-            eglGetProcAddress(has_ext ? "glEnableiEXT" : "glEnableiOES"));
-        const auto disable = CORE ? &glDisablei : reinterpret_cast<decltype(&glDisablei)>(
-            eglGetProcAddress(has_ext ? "glDisableiEXT" : "glDisableiOES"));
-        const auto is_enabled = CORE ? &glIsEnabledi : reinterpret_cast<decltype(&glIsEnabledi)>(
-            eglGetProcAddress(has_ext ? "glIsEnablediEXT" : "glIsEnablediOES"));
-        const auto factors = CORE ? &glBlendFuncSeparatei
-                                  : reinterpret_cast<decltype(&glBlendFuncSeparatei)>(
-                                        eglGetProcAddress(has_ext ? "glBlendFuncSeparateiEXT"
-                                                                  : "glBlendFuncSeparateiOES"));
-        const auto equation = CORE ? &glBlendEquationSeparatei
-                                   : reinterpret_cast<decltype(&glBlendEquationSeparatei)>(
-                                         eglGetProcAddress(has_ext ? "glBlendEquationSeparateiEXT"
-                                                                   : "glBlendEquationSeparateiOES"));
+        const auto color_mask = CORE ? &glColorMaski
+                                     : reinterpret_cast<decltype(&glColorMaski)>(eglGetProcAddress(
+                                           has_ext ? "glColorMaskiEXT" : "glColorMaskiOES"));
+        const auto enable = CORE ? &glEnablei
+                                 : reinterpret_cast<decltype(&glEnablei)>(eglGetProcAddress(
+                                       has_ext ? "glEnableiEXT" : "glEnableiOES"));
+        const auto disable = CORE ? &glDisablei
+                                  : reinterpret_cast<decltype(&glDisablei)>(eglGetProcAddress(
+                                        has_ext ? "glDisableiEXT" : "glDisableiOES"));
+        const auto is_enabled = CORE ? &glIsEnabledi
+                                     : reinterpret_cast<decltype(&glIsEnabledi)>(eglGetProcAddress(
+                                           has_ext ? "glIsEnablediEXT" : "glIsEnablediOES"));
+        const auto factors =
+            CORE ? &glBlendFuncSeparatei
+                 : reinterpret_cast<decltype(&glBlendFuncSeparatei)>(eglGetProcAddress(
+                       has_ext ? "glBlendFuncSeparateiEXT" : "glBlendFuncSeparateiOES"));
+        const auto equation =
+            CORE ? &glBlendEquationSeparatei
+                 : reinterpret_cast<decltype(&glBlendEquationSeparatei)>(eglGetProcAddress(
+                       has_ext ? "glBlendEquationSeparateiEXT" : "glBlendEquationSeparateiOES"));
         CHECK(color_mask && enable && disable && is_enabled && factors && equation);
         if (!color_mask || !enable || !disable || !is_enabled || !factors || !equation) {
             return;
         }
 
-        const std::array<std::array<GLboolean, 4>, 2> MASKS{{
-            {GL_TRUE, GL_FALSE, GL_TRUE, GL_FALSE},
-            {GL_FALSE, GL_TRUE, GL_FALSE, GL_TRUE}}};
-        const std::array<std::array<GLenum, 4>, 2> FACTORS{{
-            {GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_DST_ALPHA, GL_ZERO},
-            {GL_ONE, GL_ZERO, GL_ONE_MINUS_DST_ALPHA, GL_SRC_ALPHA}}};
-        const std::array<std::array<GLenum, 2>, 2> EQUATIONS{{
-            {GL_FUNC_REVERSE_SUBTRACT, GL_FUNC_ADD},
-            {GL_FUNC_SUBTRACT, GL_FUNC_REVERSE_SUBTRACT}}};
+        const std::array<std::array<GLboolean, 4>, 2> MASKS{
+            {{GL_TRUE, GL_FALSE, GL_TRUE, GL_FALSE}, {GL_FALSE, GL_TRUE, GL_FALSE, GL_TRUE}}};
+        const std::array<std::array<GLenum, 4>, 2> FACTORS{
+            {{GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_DST_ALPHA, GL_ZERO},
+                {GL_ONE, GL_ZERO, GL_ONE_MINUS_DST_ALPHA, GL_SRC_ALPHA}}};
+        const std::array<std::array<GLenum, 2>, 2> EQUATIONS{
+            {{GL_FUNC_REVERSE_SUBTRACT, GL_FUNC_ADD},
+                {GL_FUNC_SUBTRACT, GL_FUNC_REVERSE_SUBTRACT}}};
         constexpr std::array<GLboolean, 2> BLEND{GL_TRUE, GL_FALSE};
         for (GLuint i = 0; i < 2; ++i) {
             color_mask(i, MASKS[i][0], MASKS[i][1], MASKS[i][2], MASKS[i][3]);
@@ -574,7 +578,8 @@ namespace {
     }
     void advanced_equation_is_restored() {
         if (!has_extension("GL_KHR_blend_equation_advanced")) {
-            (void)std::fprintf(stderr, "[skip] advanced equation: GL_KHR_blend_equation_advanced unavailable\n");
+            (void)std::fprintf(
+                stderr, "[skip] advanced equation: GL_KHR_blend_equation_advanced unavailable\n");
             return;
         }
         (void)std::fprintf(stderr, "[run] advanced equation: GL_KHR_blend_equation_advanced\n");
@@ -612,20 +617,21 @@ namespace {
         glBlendEquation(GL_FUNC_ADD);
     }
     void mixed_advanced_equations_are_restored(bool require_extension = false) {
-        const bool CORE = !require_extension &&
-                          (integer(GL_MAJOR_VERSION) > 3 || integer(GL_MINOR_VERSION) >= 2);
+        const bool CORE =
+            !require_extension && (integer(GL_MAJOR_VERSION) > 3 || integer(GL_MINOR_VERSION) >= 2);
         const bool EXT = has_extension("GL_EXT_draw_buffers_indexed");
         const bool OES = has_extension("GL_OES_draw_buffers_indexed");
         if (!has_extension("GL_KHR_blend_equation_advanced") || (!CORE && !EXT && !OES)) {
-            (void)std::fprintf(stderr, "[skip] mixed advanced equations: required extensions unavailable\n");
+            (void)std::fprintf(
+                stderr, "[skip] mixed advanced equations: required extensions unavailable\n");
             return;
         }
         const char *const API = CORE ? "core" : (EXT ? "EXT" : "OES");
         (void)std::fprintf(stderr, "[run] mixed advanced equations: %s\n", API);
-        const auto equation = CORE ? &glBlendEquationSeparatei
-                                   : reinterpret_cast<decltype(&glBlendEquationSeparatei)>(
-                                         eglGetProcAddress(EXT ? "glBlendEquationSeparateiEXT"
-                                                               : "glBlendEquationSeparateiOES"));
+        const auto equation =
+            CORE ? &glBlendEquationSeparatei
+                 : reinterpret_cast<decltype(&glBlendEquationSeparatei)>(eglGetProcAddress(
+                       EXT ? "glBlendEquationSeparateiEXT" : "glBlendEquationSeparateiOES"));
         CHECK(equation != nullptr);
         if (equation == nullptr) {
             return;
@@ -641,9 +647,8 @@ namespace {
             return;
         }
         const auto check_equations = [] {
-            constexpr std::array<std::array<GLint, 2>, 2> EXPECTED{{
-                {GL_FUNC_SUBTRACT, GL_FUNC_REVERSE_SUBTRACT},
-                {GL_MULTIPLY_KHR, GL_MULTIPLY_KHR}}};
+            constexpr std::array<std::array<GLint, 2>, 2> EXPECTED{
+                {{GL_FUNC_SUBTRACT, GL_FUNC_REVERSE_SUBTRACT}, {GL_MULTIPLY_KHR, GL_MULTIPLY_KHR}}};
             for (GLuint index = 0; index < 2; ++index) {
                 GLint rgb = 0;
                 GLint alpha = 0;
@@ -664,8 +669,6 @@ namespace {
         glBlendEquation(GL_FUNC_ADD);
         CHECK(glGetError() == GL_NO_ERROR);
     }
-
-
 
     void bound_program_pending_deletion_survives_bracket() {
         const GLuint PROGRAM = gl_harness::build_program(VERTEX, FRAGMENT);
@@ -704,7 +707,6 @@ namespace {
         CHECK(glGetError() == GL_NO_ERROR);
     }
 
-
     void zero_units_preserves_active_texture() {
         glActiveTexture(GL_TEXTURE5);
         glViewport(1, 1, 5, 5);
@@ -727,13 +729,15 @@ int main(int argc, char **argv) {
     }
     if (argc == 2 && std::string_view{argv[1]} == "--require-indexed-extension") {
         if (integer(GL_MAJOR_VERSION) != 3 || integer(GL_MINOR_VERSION) >= 2) {
-            std::fprintf(stderr, "[skip] indexed extension: GLES 3.0/3.1 required, got %s\n",
+            std::fprintf(stderr,
+                "[skip] indexed extension: GLES 3.0/3.1 required, got %s\n",
                 glGetString(GL_VERSION));
             return 77;
         }
         if (!has_extension("GL_EXT_draw_buffers_indexed") &&
             !has_extension("GL_OES_draw_buffers_indexed")) {
-            (void)std::fprintf(stderr, "[skip] indexed extension: neither EXT nor OES advertised\n");
+            (void)std::fprintf(
+                stderr, "[skip] indexed extension: neither EXT nor OES advertised\n");
             return 77;
         }
         indexed_state_is_restored(true);

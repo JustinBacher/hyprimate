@@ -26,23 +26,28 @@ namespace hyprimate::backend {
             case Style::Paper:
                 switch (which) {
                     case Case::Open:
-                    case Case::Close: return "bundled:wasm-paper-crumple";
-                    case Case::Move: return "bundled:wasm-paper-worker";
-                    case Case::Resize: return "bundled:wasm-paper-resize";
+                    case Case::Close:
+                        return "bundled:wasm-paper-crumple";
+                    case Case::Move:
+                        return "bundled:wasm-paper-worker";
+                    case Case::Resize:
+                        return "bundled:wasm-paper-resize";
                 }
                 break;
             case Style::Cloth:
                 switch (which) {
                     case Case::Open:
-                    case Case::Close: return "bundled:wasm-cloth-transition";
-                    case Case::Move: return "bundled:wasm-cloth";
-                    case Case::Resize: return "bundled:wasm-cloth-resize";
+                    case Case::Close:
+                        return "bundled:wasm-cloth-transition";
+                    case Case::Move:
+                        return "bundled:wasm-cloth";
+                    case Case::Resize:
+                        return "bundled:wasm-cloth-resize";
                 }
                 break;
             case Style::Bubble:
                 // The Bubble package declares no Resize event.
-                return which == Case::Resize ? std::nullopt
-                                              : std::optional{"bundled:wasm-bubble"};
+                return which == Case::Resize ? std::nullopt : std::optional{"bundled:wasm-bubble"};
             case Style::Burn:
                 return "bundled:wasm-burn";
             case Style::Construction:
@@ -71,7 +76,8 @@ namespace hyprimate::backend {
         const config::SWorkspaceSettings &settings) {
         using namespace hyprimate::config;
         switch (settings.style) {
-            case WorkspaceStyle::Rotation: return "bundled:rotation";
+            case WorkspaceStyle::Rotation:
+                return "bundled:rotation";
             case WorkspaceStyle::PlanetHop: {
                 const auto &planet = settings.planetHop;
                 const bool focused = planet.planetLayout == PlanetHopPlanetLayout::Focused;
@@ -83,11 +89,12 @@ namespace hyprimate::backend {
                 return hud ? "bundled:planet-hop/effect-wide-live-layers"
                            : "bundled:planet-hop/effect-wide";
             }
-            case WorkspaceStyle::Cube: return "bundled:cube";
+            case WorkspaceStyle::Cube:
+                return "bundled:cube";
             case WorkspaceStyle::Lava:
                 return settings.lava.windowBehavior == LavaWindowBehavior::BurnUp
-                    ? "bundled:lava/burn-up"
-                    : "bundled:lava/melt";
+                           ? "bundled:lava/burn-up"
+                           : "bundled:lava/melt";
         }
         return std::nullopt;
     }
@@ -116,8 +123,10 @@ namespace hyprimate::backend {
     // mismatches are ignored (the package default stands); integer/float
     // values coerce between those two declared types. Returns whether the
     // parameter was applied.
-    inline bool apply_named_parameter(const shader::Package &package, shader::Values &values,
-        std::string_view name, shader::Value value) {
+    inline bool apply_named_parameter(const shader::Package &package,
+        shader::Values &values,
+        std::string_view name,
+        shader::Value value) {
         for (std::size_t i = 0; i < package.parameters.size(); ++i) {
             if (package.parameters[i].name != name) continue;
             if (i >= values.size()) return false;
@@ -129,10 +138,10 @@ namespace hyprimate::backend {
                     if (number < parameter.minimum) number = static_cast<float>(parameter.minimum);
                     if (number > parameter.maximum) number = static_cast<float>(parameter.maximum);
                 } else if (candidate.type == shader::ValueType::Int) {
-                    const auto lo = std::max(parameter.minimum,
-                        static_cast<double>(std::numeric_limits<int>::min()));
-                    const auto hi = std::min(parameter.maximum,
-                        static_cast<double>(std::numeric_limits<int>::max()));
+                    const auto lo = std::max(
+                        parameter.minimum, static_cast<double>(std::numeric_limits<int>::min()));
+                    const auto hi = std::min(
+                        parameter.maximum, static_cast<double>(std::numeric_limits<int>::max()));
                     if (candidate.integer < lo) candidate.integer = static_cast<int>(lo);
                     if (candidate.integer > hi) candidate.integer = static_cast<int>(hi);
                 }

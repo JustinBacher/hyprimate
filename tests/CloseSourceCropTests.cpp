@@ -87,8 +87,15 @@ namespace {
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA32UI, width, height, 0, GL_RGBA_INTEGER,
-            GL_UNSIGNED_INT, pixels.data());
+        glTexImage2D(GL_TEXTURE_2D,
+            0,
+            GL_RGBA32UI,
+            width,
+            height,
+            0,
+            GL_RGBA_INTEGER,
+            GL_UNSIGNED_INT,
+            pixels.data());
         glBindFramebuffer(GL_DRAW_FRAMEBUFFER, target.framebuffer);
         glFramebufferTexture2D(
             GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, target.texture, 0);
@@ -250,8 +257,8 @@ namespace {
             for (GLint y = 0; y < plan->height; ++y) {
                 for (GLint x = 0; x < plan->width; ++x) {
                     const bool inside = x >= plan->destination_left &&
-                                        x < plan->destination_right &&
-                                        y >= plan->destination_top && y < plan->destination_bottom;
+                                        x < plan->destination_right && y >= plan->destination_top &&
+                                        y < plan->destination_bottom;
                     const Pixel expected =
                         inside ? source_pixel(plan->source_left + (x - plan->destination_left),
                                      plan->source_top + (y - plan->destination_top))
@@ -273,8 +280,8 @@ namespace {
         // only a nonzero error), then through the production wrapper,
         // which must copy nothing.
         {
-            Target integer_destination = make_integer_target(plan->width, plan->height,
-                filled_u32(plan->width, plan->height, UINT_FILL));
+            Target integer_destination = make_integer_target(
+                plan->width, plan->height, filled_u32(plan->width, plan->height, UINT_FILL));
             const std::vector<PixelU> integer_dirty =
                 filled_u32(plan->width, plan->height, UINT_FILL);
             glBindFramebuffer(GL_READ_FRAMEBUFFER, backing.framebuffer);
@@ -282,9 +289,15 @@ namespace {
             glBindFramebuffer(GL_DRAW_FRAMEBUFFER, integer_destination.framebuffer);
             CHECK(glCheckFramebufferStatus(GL_DRAW_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE);
             glReadBuffer(GL_COLOR_ATTACHMENT0);
-            glBlitFramebuffer(plan->source_left, plan->source_top, plan->source_right,
-                plan->source_bottom, plan->destination_left, plan->destination_top,
-                plan->destination_right, plan->destination_bottom, GL_COLOR_BUFFER_BIT,
+            glBlitFramebuffer(plan->source_left,
+                plan->source_top,
+                plan->source_right,
+                plan->source_bottom,
+                plan->destination_left,
+                plan->destination_top,
+                plan->destination_right,
+                plan->destination_bottom,
+                GL_COLOR_BUFFER_BIT,
                 GL_NEAREST);
             CHECK(glGetError() != GL_NO_ERROR);
             CHECK(read_integer_target(integer_destination) == integer_dirty);
@@ -306,7 +319,8 @@ namespace {
         // with a pre-existing error queued; the entry baseline drains that
         // injection first, so the queue is clean afterwards.
         glEnable(GL_TEXTURE_2D);
-        CHECK(!hyprimate::gl::blit_close_crop(backing.framebuffer, destination.framebuffer, tampered));
+        CHECK(!hyprimate::gl::blit_close_crop(
+            backing.framebuffer, destination.framebuffer, tampered));
         CHECK(glGetError() == GL_NO_ERROR);
     }
 }  // namespace

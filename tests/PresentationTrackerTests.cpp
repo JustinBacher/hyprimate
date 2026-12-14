@@ -1,8 +1,8 @@
-#include "shader/PresentationTracker.hpp"
-#include "Check.hpp"
-
 #include <array>
 #include <cstddef>
+
+#include "Check.hpp"
+#include "shader/PresentationTracker.hpp"
 
 using hyprimate::shader::PresentationProvenance;
 using hyprimate::shader::PresentationTracker;
@@ -14,11 +14,15 @@ int main() {
     // Copying a physical monitor for screencopy/mirroring is not an offscreen
     // draw; capture, snapshot, read-only and workspace targets remain private.
     for (const bool output_copied : {false, true}) {
-        const auto eligible = [output_copied](bool capture, bool snapshot, bool read_only,
-                                  bool workspace_source, bool workspace_destination) {
+        const auto eligible = [output_copied](bool capture,
+                                  bool snapshot,
+                                  bool read_only,
+                                  bool workspace_source,
+                                  bool workspace_destination) {
             return PresentationTracker::monitor_draw_eligible(
-                PresentationTracker::capture_target(capture, snapshot, read_only,
-                    workspace_source, workspace_destination), output_copied);
+                PresentationTracker::capture_target(
+                    capture, snapshot, read_only, workspace_source, workspace_destination),
+                output_copied);
         };
         CHECK(eligible(false, false, false, false, false));
         PresentationTracker copied_monitor;
@@ -48,8 +52,9 @@ int main() {
     CHECK(authority.note_owner_draw(20, 1, 101, payload, 3));
     CHECK(!authority.confirm_presented(20, 1, 101, best));
     CHECK(authority.select_continuation() && authority.select_continuation()->provenance == exact);
-    CHECK(tracker.select_continuation() && tracker.select_continuation()->handoff ==
-        std::vector<std::byte>(payload.begin(), payload.end()));
+    CHECK(tracker.select_continuation() &&
+          tracker.select_continuation()->handoff ==
+              std::vector<std::byte>(payload.begin(), payload.end()));
     CHECK(tracker.note_owner_draw(20, 1, 101, payload, 3));
     CHECK(tracker.note_owner_draw(30, 1, 102, payload, 3));
     CHECK(tracker.select_continuation() && tracker.select_continuation()->serial == 10);
@@ -75,9 +80,8 @@ int main() {
     CHECK(stock_motion.confirm_presented(78, 1, 202, best));
     CHECK(stock_motion.confirm_presented(77, 1, 201, best));
     const auto *stock_selected = stock_motion.select_continuation();
-    CHECK(stock_selected && stock_selected->serial == 78 &&
-        stock_selected->provenance == best &&
-        stock_selected->handoff == std::vector<std::byte>(newer.begin(), newer.end()));
+    CHECK(stock_selected && stock_selected->serial == 78 && stock_selected->provenance == best &&
+          stock_selected->handoff == std::vector<std::byte>(newer.begin(), newer.end()));
     CHECK(stock_motion.advance_owner_frame(1, 204));
     CHECK(stock_motion.select_continuation() && stock_motion.select_continuation()->serial == 78);
     CHECK(stock_motion.advance_owner_frame(1, 205));

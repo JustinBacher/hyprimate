@@ -21,8 +21,9 @@ namespace hyprimate {
 
         // An F32 ABI value inside this fixed step, never on its rounded boundary.
         [[nodiscard]] float progress() const noexcept {
-            return step == BUBBLE_FORMATION_STEPS ? 1.F :
-                (static_cast<float>(step) + .5F) / BUBBLE_FORMATION_STEPS;
+            return step == BUBBLE_FORMATION_STEPS
+                       ? 1.F
+                       : (static_cast<float>(step) + .5F) / BUBBLE_FORMATION_STEPS;
         }
     };
 

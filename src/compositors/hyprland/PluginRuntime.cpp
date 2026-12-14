@@ -64,8 +64,9 @@ namespace {
     }
 
     // Explicit paths win; otherwise use the selected style's bundled package for the case.
-    std::array<PackageRouteModule::Request, PackageRouteModule::EVENT_COUNT> backend_shader_requests(
-        const hyprimate::config::SConfig &config, hyprimate::backend::MappedParametersCache &cache) {
+    std::array<PackageRouteModule::Request, PackageRouteModule::EVENT_COUNT>
+    backend_shader_requests(const hyprimate::config::SConfig &config,
+        hyprimate::backend::MappedParametersCache &cache) {
         using namespace hyprimate::backend;
         auto requests = PackageRouteModule::requests(config);
         // Applies even when an explicit package was requested.
@@ -80,8 +81,11 @@ namespace {
             // Bundled cases only: an unchanged selector/mapped/explicit key
             // reuses the cached JSON instead of reopening the manifest.
             // A load failure leaves the explicit JSON unchanged and is not cached.
-            if (auto mapped_json = mapped_parameters_json_cached(cache, CASES[i], *selector,
-                    window_parameters(config, config.style, CASES[i]), requests[i].parameters))
+            if (auto mapped_json = mapped_parameters_json_cached(cache,
+                    CASES[i],
+                    *selector,
+                    window_parameters(config, config.style, CASES[i]),
+                    requests[i].parameters))
                 requests[i].parameters = std::move(*mapped_json);
             requests[i].duration =
                 window_backend_duration_ms(config, config.style, CASES[i], requests[i].duration);
@@ -104,10 +108,12 @@ class CPluginRuntime::Impl {
     void initialize();
     void shutdown();
     void configure(bool refresh_effects = false);
-    [[nodiscard]] std::array<std::optional<hyprimate::config::Style>, PackageRouteModule::EVENT_COUNT>
-        event_styles() const;
+    [[nodiscard]] std::array<std::optional<hyprimate::config::Style>,
+        PackageRouteModule::EVENT_COUNT>
+    event_styles() const;
     void apply_animation_policy(
-        const std::array<std::optional<hyprimate::config::Style>, PackageRouteModule::EVENT_COUNT> &styles);
+        const std::array<std::optional<hyprimate::config::Style>, PackageRouteModule::EVENT_COUNT>
+            &styles);
     void update_inert();
     void configure_workspace(bool force = false);
     void configure_wallpaper(bool force = false);
@@ -167,8 +173,10 @@ void CPluginRuntime::Impl::initialize() {
 #endif
     m_continuation_broker = std::make_unique<hyprimate::animation::ContinuationBroker>();
 #ifdef HYPRIMATE_CONTINUATION_WITNESS
-    // The private fence host is a parity control; stock hosts are chosen below when it is unavailable.
-    m_continuation = std::make_unique<CHyprContinuationOutput>(m_handle, m_port, *m_continuation_broker);
+    // The private fence host is a parity control; stock hosts are chosen below when it is
+    // unavailable.
+    m_continuation =
+        std::make_unique<CHyprContinuationOutput>(m_handle, m_port, *m_continuation_broker);
     m_port.bind_continuation(m_continuation.get());
 #endif
     hyprimate::config::registerConfigValues(m_handle, m_values);
@@ -185,8 +193,7 @@ void CPluginRuntime::Impl::initialize() {
     }
     m_workspace = std::make_unique<CWorkspaceAnimation>(m_handle);
     m_workspace->set_prepare_capture([this](const PHLMONITOR &monitor) {
-        return !monitor ||
-               m_animations.prepare_workspace_capture(m_port.monitor_identity(monitor));
+        return !monitor || m_animations.prepare_workspace_capture(m_port.monitor_identity(monitor));
     });
     error.clear();
     if (!m_workspace->install(error)) {
@@ -265,7 +272,9 @@ void CPluginRuntime::Impl::initialize() {
 #ifdef HYPRIMATE_CONTINUATION_WITNESS
     m_continuation_presentation = std::make_unique<CHyprContinuationPresentation>(*m_continuation);
     continuation_installed = m_continuation->install();
-    std::fprintf(stderr, "[hyprimate] private continuation fence %s\n", continuation_installed ? "installed" : "unavailable");
+    std::fprintf(stderr,
+        "[hyprimate] private continuation fence %s\n",
+        continuation_installed ? "installed" : "unavailable");
     if (!continuation_installed) {
         m_continuation_presentation.reset();
         m_port.bind_continuation(nullptr);
@@ -274,17 +283,24 @@ void CPluginRuntime::Impl::initialize() {
 #endif
     if (!continuation_installed) {
         // Stock Hyprland: ordinary render hooks with native-parity, post-windows wakes.
-        m_continuation = std::make_unique<CHyprStockContinuationOutput>(m_handle, m_port, *m_continuation_broker);
+        m_continuation = std::make_unique<CHyprStockContinuationOutput>(
+            m_handle, m_port, *m_continuation_broker);
         m_port.bind_continuation(m_continuation.get());
-        m_continuation_presentation = std::make_unique<CHyprContinuationPresentation>(*m_continuation);
+        m_continuation_presentation =
+            std::make_unique<CHyprContinuationPresentation>(*m_continuation);
         continuation_installed = m_continuation->install();
-        std::fprintf(stderr, "[hyprimate] stock continuation host %s\n", continuation_installed ? "installed" : "unavailable");
+        std::fprintf(stderr,
+            "[hyprimate] stock continuation host %s\n",
+            continuation_installed ? "installed" : "unavailable");
     }
-    m_profiler = std::make_unique<hyprimate::perf::RuntimeProfiler>(m_handle, m_port,
+    m_profiler = std::make_unique<hyprimate::perf::RuntimeProfiler>(m_handle,
+        m_port,
         [this](std::uint64_t monitor) { m_animations.profile_frame_presented(monitor); });
 }
 
-CPluginRuntime::Impl::~Impl() { shutdown(); }
+CPluginRuntime::Impl::~Impl() {
+    shutdown();
+}
 
 void CPluginRuntime::Impl::shutdown() {
     m_open.reset();
@@ -348,7 +364,8 @@ CPluginRuntime::Impl::event_styles() const {
 }
 
 void CPluginRuntime::Impl::apply_animation_policy(
-    const std::array<std::optional<hyprimate::config::Style>, PackageRouteModule::EVENT_COUNT> &styles) {
+    const std::array<std::optional<hyprimate::config::Style>, PackageRouteModule::EVENT_COUNT>
+        &styles) {
     m_animations.configure({.style = m_config.style,
         .open_style = styles[0],
         .close_style = styles[1],
@@ -375,14 +392,16 @@ void CPluginRuntime::Impl::configure(bool refresh_effects) {
     // (or a forced reload), never on an unchanged props refresh. Compare
     // in place and copy the key only on a change.
     const bool request_unchanged = !refresh_effects && m_backend_request &&
-        m_backend_request->style == m_config.style &&
-        m_backend_request->requests == shader_requests;
+                                   m_backend_request->style == m_config.style &&
+                                   m_backend_request->requests == shader_requests;
     if (!request_unchanged) {
         m_backend_warnings.clear();
         m_backend_request = BackendRequestKey{m_config.style, shader_requests};
     }
     m_resources.for_each([&]<class Style>(auto &resources) {
-        if constexpr (requires { Style::refresh(resources, Style::requests(m_config), refresh_effects); }) {
+        if constexpr (requires {
+                          Style::refresh(resources, Style::requests(m_config), refresh_effects);
+                      }) {
             const auto errors = [&] {
                 if constexpr (std::same_as<Style, PackageRouteModule>) {
                     return Style::refresh(resources, shader_requests, refresh_effects);
@@ -394,8 +413,10 @@ void CPluginRuntime::Impl::configure(bool refresh_effects) {
                 if (!errors[index].empty()) {
 #ifdef HYPRIMATE_DIAGNOSTICS
                     if (hyprimate::smoke_evidence::enabled())
-                        std::fprintf(stderr, "[hyprimate] external effect %s%s\n",
-                            EVENT_NAMES[index], errors[index].c_str());
+                        std::fprintf(stderr,
+                            "[hyprimate] external effect %s%s\n",
+                            EVENT_NAMES[index],
+                            errors[index].c_str());
 #endif
                     const std::string warning_key = std::string{EVENT_NAMES[index]} + errors[index];
                     if (m_backend_warnings.insert(warning_key).second) {
@@ -404,8 +425,8 @@ void CPluginRuntime::Impl::configure(bool refresh_effects) {
                             "compositor presentation: {}",
                             EVENT_NAMES[index],
                             errors[index]);
-                        notify(std::string{"[hyprimate] external effect "} +
-                            EVENT_NAMES[index] + errors[index]);
+                        notify(std::string{"[hyprimate] external effect "} + EVENT_NAMES[index] +
+                               errors[index]);
                     }
                 }
             }
@@ -423,7 +444,9 @@ void CPluginRuntime::Impl::configure_workspace(bool force) {
 void CPluginRuntime::Impl::configure_wallpaper(bool force) {
     const auto &options = m_config.wallpaper;
     if (force || m_wallpaper_request != options) {
-        m_wallpaper.configure(options.effect, options.effectParameters, options.effectDuration,
+        m_wallpaper.configure(options.effect,
+            options.effectParameters,
+            options.effectDuration,
             options.sourceNamespace);
         m_wallpaper_request = options;
     }
@@ -447,9 +470,11 @@ void CPluginRuntime::Impl::reload() {
     m_animations.reload();
     configure(true);
     restore_scanout();
-    LOG(Log::DEBUG, "[hyprimate] plugin reload_us={}",
+    LOG(Log::DEBUG,
+        "[hyprimate] plugin reload_us={}",
         std::chrono::duration_cast<std::chrono::microseconds>(
-            std::chrono::steady_clock::now() - started).count());
+            std::chrono::steady_clock::now() - started)
+            .count());
 }
 
 void CPluginRuntime::Impl::render_pre(const PHLMONITOR &monitor) {
@@ -461,7 +486,8 @@ void CPluginRuntime::Impl::render_pre(const PHLMONITOR &monitor) {
             m_port.update_workspace_switch(monitor, m_workspace->turn_active(monitor));
         }
         const hyprimate::animation::FrameStamp stamp{.monitor = m_port.monitor_identity(monitor),
-            .frame = ++m_frame, .now = hyprimate::animation::Clock::now()};
+            .frame = ++m_frame,
+            .now = hyprimate::animation::Clock::now()};
 #ifdef HYPRIMATE_DIAGNOSTICS
         if (hyprimate::smoke_evidence::enabled())
             hyprimate::smoke_evidence::prepare(stamp.monitor, stamp.frame);
@@ -479,8 +505,8 @@ void CPluginRuntime::Impl::render_stage(const Event::SRenderStageEvent &event) {
             if (event.monitor && event.context) {
                 auto &ctx = event.context->get();
                 normal = ctx.active() && ctx.m_mode == Render::RENDER_MODE_NORMAL &&
-                    !ctx.m_renderingSnapshot && !ctx.m_renderingCapture && !ctx.readOnlyEffects() &&
-                    ctx.m_data.pMonitor.lock() == event.monitor;
+                         !ctx.m_renderingSnapshot && !ctx.m_renderingCapture &&
+                         !ctx.readOnlyEffects() && ctx.m_data.pMonitor.lock() == event.monitor;
             }
             m_profiler->output_begin(event.monitor, normal);
         }
@@ -519,8 +545,10 @@ void CPluginRuntime::Impl::render_stage(const Event::SRenderStageEvent &event) {
     if (event.stage == RENDER_POST_WALLPAPER && event.context) {
         CHyprAnimationCanvas canvas{event.context->get(), m_port.canvas_resources()};
         m_animations.before_windows(MONITOR, canvas);
-        if (m_continuation) m_continuation->plan(event.monitor, event.context->get(),
-            hyprimate::shader::ContinuationPlanStage::PostWallpaper);
+        if (m_continuation)
+            m_continuation->plan(event.monitor,
+                event.context->get(),
+                hyprimate::shader::ContinuationPlanStage::PostWallpaper);
     } else if (event.stage == RENDER_PRE_WINDOW && event.context) {
         auto &ctx = event.context->get();
         if (const auto WINDOW = ctx.m_data.currentWindow.lock()) {
@@ -528,14 +556,17 @@ void CPluginRuntime::Impl::render_stage(const Event::SRenderStageEvent &event) {
                 m_close->note_monitor_snapshot(WINDOW, event.monitor, ctx);
             }
             CHyprAnimationCanvas canvas{ctx, m_port.canvas_resources()};
-            m_animations.before_window(m_port.identity(PHLWINDOWREF{WINDOW}), canvas, MONITOR, m_frame);
+            m_animations.before_window(
+                m_port.identity(PHLWINDOWREF{WINDOW}), canvas, MONITOR, m_frame);
             if (m_continuation) m_continuation->before_window(event.monitor, ctx, WINDOW);
         }
     } else if (event.stage == RENDER_POST_WINDOWS && event.context) {
         CHyprAnimationCanvas canvas{event.context->get(), m_port.canvas_resources()};
         m_animations.after_windows(MONITOR, canvas);
-        if (m_continuation) m_continuation->plan(event.monitor, event.context->get(),
-            hyprimate::shader::ContinuationPlanStage::PostWindows);
+        if (m_continuation)
+            m_continuation->plan(event.monitor,
+                event.context->get(),
+                hyprimate::shader::ContinuationPlanStage::PostWindows);
     } else if (m_close_available && event.stage == RENDER_BEGIN && event.context) {
         m_close->begin_monitor_frame(event.monitor, event.context->get());
     } else if (m_close_available && event.stage == RENDER_LAST_MOMENT && event.context) {
@@ -547,7 +578,8 @@ void CPluginRuntime::Impl::render_stage(const Event::SRenderStageEvent &event) {
 }
 
 bool CPluginRuntime::Impl::needs_frame(hyprimate::animation::MonitorId monitor) const {
-    return m_animations.needs_frame(monitor) || (m_continuation && m_continuation->needs_frame(monitor));
+    return m_animations.needs_frame(monitor) ||
+           (m_continuation && m_continuation->needs_frame(monitor));
 }
 
 void CPluginRuntime::Impl::restore_scanout() {

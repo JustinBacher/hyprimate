@@ -1,22 +1,22 @@
 #include <chrono>
 #include <cmath>
 #include <cstdio>
-#include <stdexcept>
 #include <cstring>
+#include <stdexcept>
 #include <string>
-
-#include <lua.hpp>
 
 #include <hyprland/src/managers/input/InputManager.hpp>
 #include <hyprland/src/managers/input/UnifiedWorkspaceSwipeGesture.hpp>
 #include <hyprland/src/plugins/PluginAPI.hpp>
+#include <lua.hpp>
 
 namespace {
     using Clock = std::chrono::steady_clock;
 
     uint64_t monotonic_milliseconds() {
         return static_cast<uint64_t>(
-            std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now().time_since_epoch()).count());
+            std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now().time_since_epoch())
+                .count());
     }
 
     bool gesture_in_progress() {
@@ -26,7 +26,11 @@ namespace {
     void diagnostic(const char *when, const char *phase, double dx, double dy, bool inProgress) {
         std::fprintf(stderr,
             "workspace-swipe-probe %s ms=%llu phase=%s dx=%.17g dy=%.17g in_progress=%s\n",
-            when, static_cast<unsigned long long>(monotonic_milliseconds()), phase, dx, dy,
+            when,
+            static_cast<unsigned long long>(monotonic_milliseconds()),
+            phase,
+            dx,
+            dy,
             inProgress ? "true" : "false");
         std::fflush(stderr);
     }
@@ -66,8 +70,8 @@ int swipe_event(lua_State *L) {
     if (std::strcmp(phase, "begin") == 0) {
         g_pInputManager->onSwipeBegin(IPointer::SSwipeBeginEvent{.timeMs = timeMs, .fingers = 3});
     } else if (std::strcmp(phase, "update") == 0) {
-        g_pInputManager->onSwipeUpdate(IPointer::SSwipeUpdateEvent{
-            .timeMs = timeMs, .fingers = 3, .delta = {dx, dy}});
+        g_pInputManager->onSwipeUpdate(
+            IPointer::SSwipeUpdateEvent{.timeMs = timeMs, .fingers = 3, .delta = {dx, dy}});
     } else {
         g_pInputManager->onSwipeEnd(IPointer::SSwipeEndEvent{
             .timeMs = timeMs, .cancelled = std::strcmp(phase, "cancel") == 0});
@@ -84,7 +88,8 @@ APICALL EXPORT std::string PLUGIN_API_VERSION() {
 
 APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
     if (std::string(__hyprland_api_get_hash()) != std::string(__hyprland_api_get_client_hash())) {
-        throw std::runtime_error("Hyprland/header version mismatch; rebuild against the running compositor");
+        throw std::runtime_error(
+            "Hyprland/header version mismatch; rebuild against the running compositor");
     }
     if (!HyprlandAPI::addLuaFunction(handle, "workspace_swipe_test", "event", &swipe_event)) {
         throw std::runtime_error("Failed to register workspace swipe probe Lua function");
@@ -92,4 +97,5 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
     return {"workspace-swipe-probe", "workspace swipe runtime diagnostics", "Hyprimate test", "1"};
 }
 
-APICALL EXPORT void PLUGIN_EXIT() {}
+APICALL EXPORT void PLUGIN_EXIT() {
+}

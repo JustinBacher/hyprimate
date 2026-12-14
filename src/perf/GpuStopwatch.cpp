@@ -1,5 +1,3 @@
-#include "perf/GpuStopwatch.hpp"
-
 #include <algorithm>
 #include <array>
 #include <cstdint>
@@ -10,9 +8,10 @@
 #include <vector>
 
 #include <EGL/egl.h>
-#include <GLES3/gl3.h>
 #include <GLES2/gl2ext.h>
+#include <GLES3/gl3.h>
 
+#include "perf/GpuStopwatch.hpp"
 #include "perf/LiveProfiler.hpp"
 
 namespace hyprimate::perf {
@@ -89,8 +88,8 @@ namespace hyprimate::perf {
                 state.result(slot.begin, GL_QUERY_RESULT_EXT, &begin);
                 state.result(slot.end, GL_QUERY_RESULT_EXT, &end);
                 if (end >= begin && series.ns.size() < MAX_SAMPLES) {
-                    series.ns.push_back(static_cast<std::uint32_t>(
-                        std::min<GLuint64>(end - begin, UINT32_MAX)));
+                    series.ns.push_back(
+                        static_cast<std::uint32_t>(std::min<GLuint64>(end - begin, UINT32_MAX)));
                 }
                 slot.stage = Slot::Stage::Free;
             }
@@ -141,17 +140,18 @@ namespace hyprimate::perf {
             auto sorted = series.ns;
             std::ranges::sort(sorted);
             const auto AT = [&](double q) {
-                return sorted.empty()
-                    ? 0.0
-                    : sorted[static_cast<std::size_t>(q * static_cast<double>(sorted.size() - 1))] /
-                          1000.0;
+                return sorted.empty() ? 0.0
+                                      : sorted[static_cast<std::size_t>(
+                                            q * static_cast<double>(sorted.size() - 1))] /
+                                            1000.0;
             };
             double sum = 0;
             for (const auto value : sorted) sum += value;
             char line[256];
             std::snprintf(line,
                 sizeof line,
-                "gpu-stopwatch %s: n=%zu mean=%.1fus p50=%.1fus p95=%.1fus max=%.1fus dropped=%llu\n",
+                "gpu-stopwatch %s: n=%zu mean=%.1fus p50=%.1fus p95=%.1fus max=%.1fus "
+                "dropped=%llu\n",
                 label.c_str(),
                 sorted.size(),
                 sorted.empty() ? 0.0 : sum / static_cast<double>(sorted.size()) / 1000.0,

@@ -87,7 +87,8 @@ namespace hyprimate {
         m_frame.seed = m_seed * m_params.variation;
         const double DRAG_FOLLOW = safe_param(params.drag_follow, 0.0, 0.0, 1.0);
         const bool FOLLOW_DRAG = DRAG_FOLLOW > 0 && pointer_drag && !TRANSITION && !m_closed;
-        m_frame.drag_follow = FOLLOW_DRAG ? DRAG_FOLLOW : std::min(m_frame.drag_follow, DRAG_FOLLOW);
+        m_frame.drag_follow =
+            FOLLOW_DRAG ? DRAG_FOLLOW : std::min(m_frame.drag_follow, DRAG_FOLLOW);
         if (FOLLOW_DRAG && DRAG_FOLLOW == 1.0) {
             m_frame.carry = {};
             m_carry_velocity = {};
@@ -103,7 +104,8 @@ namespace hyprimate {
         m_accumulator += std::min(elapsed, STALL_SECONDS);
         while (m_accumulator + 1e-10 >= STEP) {
             if (!FOLLOW_DRAG) {
-                m_frame.drag_follow = std::max(0.0, m_frame.drag_follow - DRAG_FOLLOW * (STEP / 0.12));
+                m_frame.drag_follow =
+                    std::max(0.0, m_frame.drag_follow - DRAG_FOLLOW * (STEP / 0.12));
             }
             const Vec2 DELTA = mul(m_pending, STEP / m_accumulator);
             const double RESIZE_DELTA = m_resize_pending * STEP / m_accumulator;
@@ -121,9 +123,9 @@ namespace hyprimate {
             m_frame.velocity =
                 add(m_frame.velocity, mul(sub(TARGET, m_frame.velocity), VELOCITY_BLEND));
             const double SPEED = length(m_frame.velocity);
-            const double DEFORMATION_SPEED = RESIZE_DELTA > 0
-                                                 ? std::hypot(SPEED, std::min(RESIZE_DELTA / STEP, MAX_SPEED))
-                                                 : SPEED;
+            const double DEFORMATION_SPEED =
+                RESIZE_DELTA > 0 ? std::hypot(SPEED, std::min(RESIZE_DELTA / STEP, MAX_SPEED))
+                                 : SPEED;
             m_motion_speed = blend(m_motion_speed, DEFORMATION_SPEED, 1.0 - std::exp(-STEP / 0.12));
             const double MOTION_TARGET =
                 smoothstep(20.0, 260.0, m_motion_speed * m_params.strength);
@@ -137,8 +139,8 @@ namespace hyprimate {
                 m_frame.velocity = {};
             }
             // The body responds to velocity changes later than the window does.
-            m_frame.lag =
-                add(m_frame.lag, mul(sub(m_frame.velocity, m_frame.lag), 1.0 - std::exp(-STEP / 0.28)));
+            m_frame.lag = add(
+                m_frame.lag, mul(sub(m_frame.velocity, m_frame.lag), 1.0 - std::exp(-STEP / 0.28)));
             if (length(m_frame.lag) < 0.01 && length(m_frame.velocity) == 0) {
                 m_frame.lag = {};
             }
@@ -168,7 +170,8 @@ namespace hyprimate {
             // behind it while back-and-forth dragging keeps the domain over the whole wake
             // instead of swinging its edge across it.
             const double MARGIN = 0.5 * (smoke_domain(m_frame.size).x - m_frame.size.x);
-            m_trail = blend(m_trail, m_frame.position, 1.0 - std::exp(-STEP / (0.35 * m_frame.life)));
+            m_trail =
+                blend(m_trail, m_frame.position, 1.0 - std::exp(-STEP / (0.35 * m_frame.life)));
             m_frame.offset = limit(sub(m_trail, m_frame.position), 0.6 * MARGIN);
             m_frame.time += STEP;
             m_frame.settle = 0;
@@ -209,9 +212,9 @@ namespace hyprimate {
                                       ? (length(BEFORE.half) - EXTENT) / (STEP * EXTENT)
                                       : 0;
 
-            const double RESIDUAL = m_closing ? CLOSE_RESIDUAL_SECONDS : RESIDUAL_LIFETIMES * m_frame.life;
-            const bool FEEDING =
-                m_opening || (m_frame.smoke > 0.002 && m_frame.presence > 0.002);
+            const double RESIDUAL =
+                m_closing ? CLOSE_RESIDUAL_SECONDS : RESIDUAL_LIFETIMES * m_frame.life;
+            const bool FEEDING = m_opening || (m_frame.smoke > 0.002 && m_frame.presence > 0.002);
             m_residual = FEEDING ? RESIDUAL : std::max(0.0, m_residual - STEP);
             // Ageing thins the wake on its own; the shared fade only removes the last traces.
             m_frame.fade = FEEDING ? 1.0 : smoothstep(0.0, 0.45, m_residual / RESIDUAL);
@@ -228,9 +231,9 @@ namespace hyprimate {
 
     bool Smoke::active() const noexcept {
         return !m_closed &&
-            (m_opening || m_closing || m_frame.smoke > 0 || m_frame.mass > 0 || m_residual > 0 ||
-                length(m_frame.carry) > 0 || length(m_frame.velocity) > 0 ||
-                length(m_frame.lag) > 0 || length(m_pending) > 0 || m_resize_pending > 0);
+               (m_opening || m_closing || m_frame.smoke > 0 || m_frame.mass > 0 || m_residual > 0 ||
+                   length(m_frame.carry) > 0 || length(m_frame.velocity) > 0 ||
+                   length(m_frame.lag) > 0 || length(m_pending) > 0 || m_resize_pending > 0);
     }
     bool Smoke::opening() const noexcept {
         return m_opening;
@@ -273,22 +276,25 @@ namespace hyprimate {
         // Free motion lags during acceleration and runs on while braking. A grabbed
         // body follows the window directly; its detached smoke still has inertia.
         const double LIMIT = 0.35 * std::min(WINDOW.x, WINDOW.y);
-        body.offset =
-            mul(limit(mul(sub(frame.lag, frame.velocity), 0.1), LIMIT), MASS * (1.0 - frame.drag_follow));
+        body.offset = mul(limit(mul(sub(frame.lag, frame.velocity), 0.1), LIMIT),
+            MASS * (1.0 - frame.drag_follow));
         const double SPEED = length(frame.lag);
         if (SPEED > 1e-6) {
             body.stretch = mul(frame.lag, 0.5 * smoothstep(60.0, 1600.0, SPEED) * MASS / SPEED);
         }
         const double TRANSIT = std::clamp(frame.transit, 0.0, 1.0);
         if (TRANSIT > 0) {
-            const Vec2 HALF{.x = std::max(frame.head_half.x, 1.0), .y = std::max(frame.head_half.y, 1.0)};
+            const Vec2 HALF{
+                .x = std::max(frame.head_half.x, 1.0), .y = std::max(frame.head_half.y, 1.0)};
             body.half = blend(body.half, HALF, TRANSIT);
-            body.radius = blend(body.radius, std::min(frame.head_radius, std::min(HALF.x, HALF.y)), TRANSIT);
+            body.radius =
+                blend(body.radius, std::min(frame.head_radius, std::min(HALF.x, HALF.y)), TRANSIT);
             body.offset = blend(body.offset, frame.head, TRANSIT);
             const double HEAD_SPEED = length(frame.head_lag);
-            const Vec2 STRETCH = HEAD_SPEED > 1e-6
-                                     ? mul(frame.head_lag, 0.45 * smoothstep(60.0, 1400.0, HEAD_SPEED) / HEAD_SPEED)
-                                     : Vec2{};
+            const Vec2 STRETCH =
+                HEAD_SPEED > 1e-6
+                    ? mul(frame.head_lag, 0.45 * smoothstep(60.0, 1400.0, HEAD_SPEED) / HEAD_SPEED)
+                    : Vec2{};
             body.stretch = blend(body.stretch, STRETCH, TRANSIT);
         }
         return body;

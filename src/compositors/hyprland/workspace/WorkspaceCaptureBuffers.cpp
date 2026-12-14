@@ -233,11 +233,11 @@ SP<Render::IFramebuffer> CWorkspaceAnimation::Impl::allocate_capture(
 bool CWorkspaceAnimation::Impl::capture_signature_matches(
     const MonitorState &entry, const PHLMONITOR &monitor) {
     return entry.source && monitor && monitor->m_enabled && monitor->m_output &&
-        entry.monitor.lock() == monitor && entry.output.lock() == monitor->m_output &&
-        entry.logical_size == monitor->m_size && entry.scale == monitor->m_scale &&
-        entry.transform == monitor->m_transform && entry.output_format == monitor->m_drmFormat &&
-        entry.source->m_drmFormat == capture_format(monitor) &&
-        entry.source->imageDescription() == monitor->workBufferImageDescription();
+           entry.monitor.lock() == monitor && entry.output.lock() == monitor->m_output &&
+           entry.logical_size == monitor->m_size && entry.scale == monitor->m_scale &&
+           entry.transform == monitor->m_transform && entry.output_format == monitor->m_drmFormat &&
+           entry.source->m_drmFormat == capture_format(monitor) &&
+           entry.source->imageDescription() == monitor->workBufferImageDescription();
 }
 
 hyprimate::workspace::CaptureBufferFacts CWorkspaceAnimation::Impl::buffer_facts(
@@ -352,7 +352,8 @@ bool CWorkspaceAnimation::Impl::ensure_buffers(MonitorState &entry, const PHLMON
         const bool CHARGED =
             m_capture_profile == hyprimate::shader::WorkspaceCaptureProfile::SceneStack;
         const auto BLUR = CHARGED ? allocate_capture(entry, monitor)
-            : hyprimate::gl::retain_native(g_pHyprRenderer->createFB("hyprimate workspace source blur"));
+                                  : hyprimate::gl::retain_native(g_pHyprRenderer->createFB(
+                                        "hyprimate workspace source blur"));
         if (!BLUR) {
             return false;
         }
@@ -433,11 +434,14 @@ bool CWorkspaceAnimation::Impl::begin_refresh(
         // directly into a complete, budgeted replacement bank. No clone blits.
         if (m_leasing_workspace_views || blend.stale || !live.shader_receipt ||
             !hyprimate::workspace::aggregate_endpoint_layout(live, false, m_package_item_scene) ||
-            live.bottom.backdrop != live.wallpaper) return false;
+            live.bottom.backdrop != live.wallpaper)
+            return false;
         hyprimate::workspace::WorkspaceCapture candidate{};
         const auto DISCARD = [&] {
-            for (const auto &image : {candidate.composite, candidate.wallpaper,
-                    candidate.bottom.accumulated, candidate.windows.accumulated}) {
+            for (const auto &image : {candidate.composite,
+                     candidate.wallpaper,
+                     candidate.bottom.accumulated,
+                     candidate.windows.accumulated}) {
                 if (image) entry.allocated_bytes -= framebuffer_bytes(image);
             }
         };
@@ -446,8 +450,8 @@ bool CWorkspaceAnimation::Impl::begin_refresh(
             candidate.wallpaper = allocate_capture(entry, monitor);
             candidate.bottom.accumulated = allocate_capture(entry, monitor);
             candidate.windows.accumulated = allocate_capture(entry, monitor);
-            if (!candidate.composite || !candidate.wallpaper ||
-                !candidate.bottom.accumulated || !candidate.windows.accumulated) {
+            if (!candidate.composite || !candidate.wallpaper || !candidate.bottom.accumulated ||
+                !candidate.windows.accumulated) {
                 DISCARD();
                 return false;
             }
@@ -456,14 +460,16 @@ bool CWorkspaceAnimation::Impl::begin_refresh(
             candidate.layered = true;
             candidate.bottom.backdrop = candidate.wallpaper;
             candidate.windows.backdrop = candidate.bottom.accumulated;
-            candidate.top = {.accumulated = candidate.composite,
-                .backdrop = candidate.windows.accumulated};
+            candidate.top = {
+                .accumulated = candidate.composite, .backdrop = candidate.windows.accumulated};
             auto stale = std::make_shared<hyprimate::workspace::WorkspaceCapture>(live);
             stale->previous.reset();
             stale->live_mix = 1.0;
-            auto &current = kind == TurnKind::SourceIsolated ? entry.source_frame : entry.destination_frame;
+            auto &current =
+                kind == TurnKind::SourceIsolated ? entry.source_frame : entry.destination_frame;
             auto &composite = kind == TurnKind::SourceIsolated ? entry.source : entry.destination;
-            auto &wallpaper = kind == TurnKind::SourceIsolated ? entry.source_wallpaper : entry.destination_wallpaper;
+            auto &wallpaper = kind == TurnKind::SourceIsolated ? entry.source_wallpaper
+                                                               : entry.destination_wallpaper;
             blend.stale = std::move(stale);
             blend.published = false;
             current = std::move(candidate);

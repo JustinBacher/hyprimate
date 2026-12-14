@@ -1,15 +1,15 @@
 // Build this executable with src/perf/GpuTimer.cpp, EGL and GLESv2, not
 // hyprimate-core: this recording sink isolates session attribution while all
 // query execution, availability, nesting and context handling use real GLES.
-#include "GlHarness.hpp"
-#include "perf/GpuTimer.hpp"
-
 #include <chrono>
 #include <cstdio>
-#include <thread>
 #include <semaphore>
+#include <thread>
 
 #include <GLES2/gl2ext.h>
+
+#include "GlHarness.hpp"
+#include "perf/GpuTimer.hpp"
 
 namespace {
     bool collecting = false;
@@ -21,9 +21,13 @@ namespace {
     hyprimate::perf::GpuStatus status = hyprimate::perf::GpuStatus::NoContext;
     constexpr hyprimate::perf::Key KEY{hyprimate::perf::Domain::Window, "test", "draw"};
     int failures = 0;
-#define CHECK(expression) do { if (!(expression)) { \
-    std::fprintf(stderr, "%s:%d: %s\n", __FILE__, __LINE__, #expression); ++failures; \
-} } while (false)
+#define CHECK(expression)                                                         \
+    do {                                                                          \
+        if (!(expression)) {                                                      \
+            std::fprintf(stderr, "%s:%d: %s\n", __FILE__, __LINE__, #expression); \
+            ++failures;                                                           \
+        }                                                                         \
+    } while (false)
     void draw() {
         hyprimate::perf::GpuScope scope(KEY);
         glClearColor(0.1F, 0.2F, 0.3F, 1.F);
@@ -39,23 +43,34 @@ namespace {
         }
         CHECK(samples >= expected);
     }
-}
+}  // namespace
 
 namespace hyprimate::perf {
-    bool enabled() noexcept { return collecting; }
-    std::uint64_t generation() noexcept { return session; }
-    void frame_gpu_begin(std::uint64_t, std::uint64_t) noexcept {}
-    void frame_gpu_finish(std::uint64_t, std::uint64_t, bool, std::uint64_t) noexcept {}
+    bool enabled() noexcept {
+        return collecting;
+    }
+    std::uint64_t generation() noexcept {
+        return session;
+    }
+    void frame_gpu_begin(std::uint64_t, std::uint64_t) noexcept {
+    }
+    void frame_gpu_finish(std::uint64_t, std::uint64_t, bool, std::uint64_t) noexcept {
+    }
     void gpu_sample(Key key, std::uint64_t origin, std::uint64_t) noexcept {
-        if (origin != session || !collecting) { ++stale; return; }
+        if (origin != session || !collecting) {
+            ++stale;
+            return;
+        }
         CHECK(key.domain == KEY.domain && key.style == KEY.style && key.operation == KEY.operation);
         ++samples;
     }
-    void gpu_dropped(std::uint64_t origin) noexcept { if (origin == session) ++drops; }
+    void gpu_dropped(std::uint64_t origin) noexcept {
+        if (origin == session) ++drops;
+    }
     void gpu_status(std::uint64_t origin, GpuStatus value) noexcept {
         if (origin == session) status = value;
     }
-}
+}  // namespace hyprimate::perf
 
 // Link this test with -Wl,--wrap=glGetIntegerv. Only observe the real GL
 // invocation; never replace its state or synthesize query results.
@@ -68,10 +83,14 @@ extern "C" void __wrap_glGetIntegerv(GLenum pname, GLint *value) {
 int main() {
     using namespace hyprimate::perf;
     // This must not require an EGL context or change support status.
-    { GpuScope disabled(KEY); }
+    {
+        GpuScope disabled(KEY);
+    }
     CHECK(status == GpuStatus::NoContext);
     collecting = true;
-    { GpuScope absent(KEY); }
+    {
+        GpuScope absent(KEY);
+    }
     CHECK(status == GpuStatus::NoContext);
     gl_harness::CContext fixture(32, 32);
     if (!fixture.valid()) return 1;
@@ -88,10 +107,13 @@ int main() {
     drain(1);
 
     const auto gen = reinterpret_cast<PFNGLGENQUERIESEXTPROC>(eglGetProcAddress("glGenQueriesEXT"));
-    const auto begin = reinterpret_cast<PFNGLBEGINQUERYEXTPROC>(eglGetProcAddress("glBeginQueryEXT"));
+    const auto begin =
+        reinterpret_cast<PFNGLBEGINQUERYEXTPROC>(eglGetProcAddress("glBeginQueryEXT"));
     const auto end = reinterpret_cast<PFNGLENDQUERYEXTPROC>(eglGetProcAddress("glEndQueryEXT"));
-    const auto target = reinterpret_cast<PFNGLGETQUERYIVEXTPROC>(eglGetProcAddress("glGetQueryivEXT"));
-    const auto erase = reinterpret_cast<PFNGLDELETEQUERIESEXTPROC>(eglGetProcAddress("glDeleteQueriesEXT"));
+    const auto target =
+        reinterpret_cast<PFNGLGETQUERYIVEXTPROC>(eglGetProcAddress("glGetQueryivEXT"));
+    const auto erase =
+        reinterpret_cast<PFNGLDELETEQUERIESEXTPROC>(eglGetProcAddress("glDeleteQueriesEXT"));
     draw();  // Leave one own sample pending before a foreign elapsed query starts.
     GLuint caller = 0;
     gen(1, &caller);
@@ -184,8 +206,8 @@ int main() {
         std::binary_semaphore occupied(0), relinquish(0);
         bool worker_bound = false, retained = false;
         std::thread worker([&] {
-            worker_bound = eglMakeCurrent(
-                display, EGL_NO_SURFACE, EGL_NO_SURFACE, alternate) == EGL_TRUE;
+            worker_bound =
+                eglMakeCurrent(display, EGL_NO_SURFACE, EGL_NO_SURFACE, alternate) == EGL_TRUE;
             occupied.release();
             relinquish.acquire();
             if (worker_bound) {

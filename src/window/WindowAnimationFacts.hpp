@@ -85,7 +85,7 @@ namespace hyprimate::animation {
         FrameId model_frame = 0;
         std::uint64_t event_seed = 0;
         Vec2 presentation_offset{};
-        const ContinuationAdvance *continuation = nullptr; // Borrowed only for this style call.
+        const ContinuationAdvance *continuation = nullptr;  // Borrowed only for this style call.
     };
     struct Effects {
         std::optional<Box> drive_body;
@@ -98,7 +98,8 @@ namespace hyprimate::animation {
         bool backdrop = false, tail = false;
         bool interrupted =
             false;  // terminal failure: an owned native fade must be released, not tombstoned
-        // Mapped identity interval: keep the timeline running, but present native surfaces directly.
+        // Mapped identity interval: keep the timeline running, but present native surfaces
+        // directly.
         bool native_presentation = false;
         // An authorized physical owner replaces the source with transparent pixels.
         bool owner_pending = false;
@@ -108,7 +109,8 @@ namespace hyprimate::animation {
         // An explicit request, independent of native presentation or worker publication.
         // The host may approve it only after its final ownership/privacy rechecks.
         bool publish_continuation_observation = false;
-        bool publish_continuation_owner = false; // Private Project data; still needs a final body receipt.
+        bool publish_continuation_owner =
+            false;  // Private Project data; still needs a final body receipt.
         // Host-only retired predecessor, valid only while an async Close is pending.
         std::uint64_t close_bridge_serial = 0;
     };

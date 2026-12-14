@@ -30,7 +30,8 @@ namespace {
     double difference(const PaperSurface &first, const PaperSurface &second) {
         double result = 0;
         CHECK(first.points.size() == second.points.size());
-        if (first.points.size() != second.points.size()) return std::numeric_limits<double>::infinity();
+        if (first.points.size() != second.points.size())
+            return std::numeric_limits<double>::infinity();
         for (std::size_t index = 0; index < first.points.size(); ++index)
             result = std::max(
                 result, distance(first.points[index].position, second.points[index].position));
@@ -347,9 +348,10 @@ namespace {
         CHECK(decoded);
         if (!decoded) return;
         CHECK(restored.interaction_mesh && restored.size.x == test.surface.size.x &&
-            restored.size.y == test.surface.size.y && restored.shadow_strength == test.surface.shadow_strength &&
-            restored.thickness == test.surface.thickness && restored.opacity == test.surface.opacity &&
-            restored.shading == test.surface.shading);
+              restored.size.y == test.surface.size.y &&
+              restored.shadow_strength == test.surface.shadow_strength &&
+              restored.thickness == test.surface.thickness &&
+              restored.opacity == test.surface.opacity && restored.shading == test.surface.shading);
         CHECK(difference(test.surface, restored) == 0);
         // Logical capture dimensions can be fractional at any output scale.
         auto fractional = test.surface;
@@ -359,22 +361,27 @@ namespace {
         PaperSurface fractional_restored;
         CHECK(handoff::decode(fractional_v2, 43, fractional_restored));
         CHECK(fractional_restored.size.x == fractional.size.x &&
-            fractional_restored.size.y == fractional.size.y && difference(fractional, fractional_restored) == 0);
+              fractional_restored.size.y == fractional.size.y &&
+              difference(fractional, fractional_restored) == 0);
         handoff::V3Buffer fractional_v3{};
         CHECK(handoff::encode(fractional, 44, test.interaction.snapshot(), fractional_v3));
         std::optional<PaperInteraction::Snapshot> fractional_snapshot;
         CHECK(handoff::decode(fractional_v3, 44, fractional_restored, fractional_snapshot));
         CHECK(fractional_snapshot && fractional_restored.size.x == fractional.size.x &&
-            fractional_restored.size.y == fractional.size.y && difference(fractional, fractional_restored) == 0);
+              fractional_restored.size.y == fractional.size.y &&
+              difference(fractional, fractional_restored) == 0);
         for (const Vec2 size : {Vec2{1280, 960}, Vec2{2560, 1440}}) {
             auto large = test.surface;
             large.size = size;
             CHECK(handoff::encode(large, 44, test.interaction.snapshot(), fractional_v3));
             CHECK(handoff::decode(fractional_v3, 44, fractional_restored, fractional_snapshot));
             CHECK(fractional_snapshot && fractional_restored.size.x == size.x &&
-                fractional_restored.size.y == size.y && difference(large, fractional_restored) == 0);
+                  fractional_restored.size.y == size.y &&
+                  difference(large, fractional_restored) == 0);
         }
-        for (double bad_size : {0.5, handoff::MaxLogicalExtent + 0.5, std::numeric_limits<double>::infinity(),
+        for (double bad_size : {0.5,
+                 handoff::MaxLogicalExtent + 0.5,
+                 std::numeric_limits<double>::infinity(),
                  std::numeric_limits<double>::quiet_NaN()}) {
             auto invalid_size = fractional;
             invalid_size.size.x = bad_size;
@@ -393,7 +400,7 @@ namespace {
         }
         for (std::size_t i = 0; i < test.surface.points.size(); ++i)
             CHECK(restored.points[i].uv.x == test.surface.points[i].uv.x &&
-                restored.points[i].uv.y == test.surface.points[i].uv.y);
+                  restored.points[i].uv.y == test.surface.points[i].uv.y);
         CHECK(test.surface.faces[0].crease[0] > 0);
         for (std::size_t i = 0; i < test.surface.faces.size(); ++i) {
             CHECK(restored.faces[i].vertex == test.surface.faces[i].vertex);
@@ -421,7 +428,8 @@ namespace {
         for (double value : {std::numeric_limits<double>::quiet_NaN(), 101.0}) {
             auto malformed = wire;
             std::memcpy(malformed.data() + 72, &value, sizeof value);
-            const auto hash = handoff::detail::checksum(std::span(malformed).first(malformed.size() - 8));
+            const auto hash =
+                handoff::detail::checksum(std::span(malformed).first(malformed.size() - 8));
             std::memcpy(malformed.data() + malformed.size() - 8, &hash, sizeof hash);
             CHECK(!handoff::decode(malformed, 42, restored));
         }
@@ -441,7 +449,8 @@ namespace {
     bool same_bits(const PaperSurface &first, const PaperSurface &second) {
         if (first.points.size() != second.points.size()) return false;
         for (std::size_t i = 0; i < first.points.size(); ++i)
-            if (std::memcmp(&first.points[i].position, &second.points[i].position, sizeof(Vec3)) != 0)
+            if (std::memcmp(&first.points[i].position, &second.points[i].position, sizeof(Vec3)) !=
+                0)
                 return false;
         return true;
     }
@@ -487,7 +496,8 @@ namespace {
         }
         Harness source;
         auto body = source.step.body;
-        body.w += 16; body.h -= 8;
+        body.w += 16;
+        body.h -= 8;
         source.move(body);
         Buffer v2{};
         CHECK(encode(source.surface, 73, v2));

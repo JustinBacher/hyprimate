@@ -33,7 +33,12 @@ namespace {
     }
 
     bool begin(SClothRuntimeResources &resources, ClothFlutter &cloth, Transition kind) {
-        return resources.begin(cloth, kind, ClothParams{}, 123, WINDOW, {},
+        return resources.begin(cloth,
+            kind,
+            ClothParams{},
+            123,
+            WINDOW,
+            {},
             kind == Transition::Close ? std::optional{CLOSE} : std::nullopt);
     }
 
@@ -53,8 +58,8 @@ namespace {
         bad.w = 0.5;
         resources.begin_movement(cloth, {}, 1, WINDOW, bad, 0);
         CHECK(!cloth.active());
-        for (const double elapsed : {-0.01, STALL_SECONDS + 0.01,
-                 std::numeric_limits<double>::quiet_NaN()}) {
+        for (const double elapsed :
+            {-0.01, STALL_SECONDS + 0.01, std::numeric_limits<double>::quiet_NaN()}) {
             resources.begin_movement(cloth, {}, 1, WINDOW, WINDOW, elapsed);
             CHECK(!cloth.active());
         }

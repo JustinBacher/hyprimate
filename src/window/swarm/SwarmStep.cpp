@@ -12,8 +12,7 @@
 #include "window/swarm/Swarm.hpp"
 #include "window/swarm/SwarmDetail.hpp"
 
-#if defined(__wasi__) && \
-    (HYPRIMATE_SWARM_MATH_MODE == 2 || HYPRIMATE_SWARM_MATH_MODE == 5)
+#if defined(__wasi__) && (HYPRIMATE_SWARM_MATH_MODE == 2 || HYPRIMATE_SWARM_MATH_MODE == 5)
 extern "C" void hyprimate_swarm_hypot_batch(
     const double *inputs, double *outputs, std::uint32_t count);
 #endif
@@ -231,15 +230,14 @@ namespace hyprimate {
                 return;
             }
             // Coincident agents part along a direction fixed by their order.
-            const Vec2 NORMAL =
-                DISTANCE > 1e-6 ? AWAY * (1.0 / DISTANCE)
-                                : Vec2{.x = index < NEIGHBOUR_INDEX ? 1.0 : -1.0, .y = 0.0};
+            const Vec2 NORMAL = DISTANCE > 1e-6
+                                    ? AWAY * (1.0 / DISTANCE)
+                                    : Vec2{.x = index < NEIGHBOUR_INDEX ? 1.0 : -1.0, .y = 0.0};
             const double CLOSING = -dot(subject_agent.velocity - neighbour.velocity, NORMAL);
             const double OVERLAP = BODY + (K_SWARM_BODY_SHARE * neighbour.fit) - DISTANCE;
             const double AHEAD = -dot(NORMAL, forward);
             const bool IN_WAY = DISTANCE < LOOK && AHEAD > 0.0 && CLOSING > 0.0;
-            const double SOLID =
-                OVERLAP > 0.0 || IN_WAY ? std::min(OWN, TRANSIT(neighbour)) : 0.0;
+            const double SOLID = OVERLAP > 0.0 || IN_WAY ? std::min(OWN, TRANSIT(neighbour)) : 0.0;
             if (OVERLAP > 0.0) {
                 out.shove = out.shove + NORMAL * (0.5 * OVERLAP * SOLID);
                 if (CLOSING > 0.0) {
@@ -251,11 +249,9 @@ namespace hyprimate {
                 push = push + NORMAL * (SEPARATION_WEIGHT * SEPARATION_WEIGHT);
             }
             if (IN_WAY) {
-                const double DODGE_WEIGHT =
-                    SOLID * (1.0 - (DISTANCE / LOOK)) * AHEAD *
-                    std::min(1.0, CLOSING / (AVOID_SPEED * m_params.speed));
-                dodge = dodge +
-                        RIGHT * (dot(NORMAL, RIGHT) > 0.0 ? DODGE_WEIGHT : -DODGE_WEIGHT);
+                const double DODGE_WEIGHT = SOLID * (1.0 - (DISTANCE / LOOK)) * AHEAD *
+                                            std::min(1.0, CLOSING / (AVOID_SPEED * m_params.speed));
+                dodge = dodge + RIGHT * (dot(NORMAL, RIGHT) > 0.0 ? DODGE_WEIGHT : -DODGE_WEIGHT);
             }
             velocity = velocity + neighbour.velocity;
             centre = centre + neighbour.position;
@@ -307,8 +303,8 @@ namespace hyprimate {
             }
 #endif
             for (std::uint32_t i = 0; i < count; ++i) {
-                accumulate(indices[i], Vec2{.x = inputs[2 * i], .y = inputs[(2 * i) + 1]},
-                    distances[i]);
+                accumulate(
+                    indices[i], Vec2{.x = inputs[2 * i], .y = inputs[(2 * i) + 1]}, distances[i]);
             }
         }
 #endif

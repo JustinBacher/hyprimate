@@ -17,7 +17,7 @@ namespace hyprimate::bubble_package {
         std::array<Lane, 2 * SURFACE_LANES> lanes;
     };
     struct Curls {
-        Lane meta; // run count, mask counts (window/shell)
+        Lane meta;  // run count, mask counts (window/shell)
         std::array<Lane, 2 * K_BUBBLE_MAX_SHEETS * 3> masks;
         std::array<Lane, CURL_RUNS * 5> runs;
     };
@@ -37,4 +37,4 @@ namespace hyprimate::bubble_package {
     [[nodiscard]] Particle pack_particle(const BubbleParticle &p);
     // Capture-local, independent of target clipping. pixel_scale includes fractional output scale.
     void project(const Bubble &bubble, Vec2 size, double pixel_scale, Packet &out);
-}
+}  // namespace hyprimate::bubble_package

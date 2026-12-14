@@ -1,7 +1,7 @@
-#include "window/liquid/LiquidLifecycle.hpp"
-
 #include <algorithm>
 #include <cmath>
+
+#include "window/liquid/LiquidLifecycle.hpp"
 
 namespace hyprimate {
     namespace {
@@ -56,8 +56,7 @@ namespace hyprimate {
         close_strength = strength;
         if (box_driven && is_usable(body) && is_usable(goal_body)) {
             constexpr double MAX_SCALE = 64.0;
-            compensation = {
-                .x = std::clamp(goal_body.w / body.w, 1.0 / MAX_SCALE, MAX_SCALE),
+            compensation = {.x = std::clamp(goal_body.w / body.w, 1.0 / MAX_SCALE, MAX_SCALE),
                 .y = std::clamp(goal_body.h / body.h, 1.0 / MAX_SCALE, MAX_SCALE)};
         }
         box_driven = false;
@@ -120,7 +119,8 @@ namespace hyprimate {
             result.placement = LiquidPlacement::Drive;
             result.body = driven_box(observation, transition);
         }
-        result.running = dying && owned ? transition.active() : transition.active() || !mesh.settled();
+        result.running =
+            dying && owned ? transition.active() : transition.active() || !mesh.settled();
         return result;
     }
 

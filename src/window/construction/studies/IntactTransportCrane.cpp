@@ -121,7 +121,10 @@ namespace hyprimate::construction::studies {
             return *edge - side * front;
         }
 
-        bool exposed_exit(Box owner, double old_floor, double floor, int side,
+        bool exposed_exit(Box owner,
+            double old_floor,
+            double floor,
+            int side,
             std::span<const Box> outputs) noexcept {
             const double top = std::min(old_floor, floor) +
                                std::min(CHASSIS.y, STOWED_PIN.y - BOOM_FRINGE) - RASTER_FRINGE;
@@ -160,7 +163,9 @@ namespace hyprimate::construction::studies {
         const auto rail_outputs = mapped ? std::span<const Box>{&apron, 1} : outputs;
         const Rail rail = rail_for(body, crane.home_bottom, apron, rail_outputs);
         const auto allowed = [&](int side) {
-            return !mapped || exposed_exit(apron, fresh ? rail.floor : crane.base.y, rail.floor, side, outputs);
+            return !mapped ||
+                   exposed_exit(
+                       apron, fresh ? rail.floor : crane.base.y, rail.floor, side, outputs);
         };
         if (fresh) {
             const auto option = [&](int side, double room) {
@@ -172,8 +177,9 @@ namespace hyprimate::construction::studies {
             if (!left && !right_side) return false;
             const auto left_score = option(1, body.x - rail.left);
             const auto right_score = option(-1, rail.right - right(body));
-            const bool prefer_right = mapped && outputs.size() > 1 ? right_score.second > left_score.second :
-                                      right_score > left_score;
+            const bool prefer_right = mapped && outputs.size() > 1
+                                          ? right_score.second > left_score.second
+                                          : right_score > left_score;
             crane.side = right_side && (!left || prefer_right) ? -1 : 1;
             crane.base = {exit_base(rail.floor, crane.side, rail_outputs)
                               .value_or(crane_station(rail, body, crane.side).x),
@@ -294,8 +300,7 @@ namespace hyprimate::construction::studies {
             const bool recovering = previous_payout < 1 || crane.payout != previous_payout ||
                                     previous_aim_y > clearance || crane.aim.y > clearance;
             if (recovering) {
-                crane.aim.y =
-                    std::max(previous_aim_y - 180 * dt, std::min(crane.aim.y, clearance));
+                crane.aim.y = std::max(previous_aim_y - 180 * dt, std::min(crane.aim.y, clearance));
                 crane.aim_v.y = std::max(-180.0, crane.aim_v.y);
             }
         }

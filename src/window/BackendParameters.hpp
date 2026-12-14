@@ -61,20 +61,23 @@ namespace hyprimate::backend {
         }
         inline std::string serialize(const shader::Value &value) {
             switch (value.type) {
-                case shader::ValueType::Float: return format_number(value.numbers[0]);
-                case shader::ValueType::Int: return std::to_string(value.integer);
-                case shader::ValueType::Bool: return value.integer != 0 ? "true" : "false";
+                case shader::ValueType::Float:
+                    return format_number(value.numbers[0]);
+                case shader::ValueType::Int:
+                    return std::to_string(value.integer);
+                case shader::ValueType::Bool:
+                    return value.integer != 0 ? "true" : "false";
                 case shader::ValueType::Vec2:
                     return "[" + format_number(value.numbers[0]) + "," +
-                        format_number(value.numbers[1]) + "]";
+                           format_number(value.numbers[1]) + "]";
                 case shader::ValueType::Vec3:
                     return "[" + format_number(value.numbers[0]) + "," +
-                        format_number(value.numbers[1]) + "," + format_number(value.numbers[2]) +
-                        "]";
+                           format_number(value.numbers[1]) + "," + format_number(value.numbers[2]) +
+                           "]";
                 case shader::ValueType::Vec4:
                     return "[" + format_number(value.numbers[0]) + "," +
-                        format_number(value.numbers[1]) + "," + format_number(value.numbers[2]) +
-                        "," + format_number(value.numbers[3]) + "]";
+                           format_number(value.numbers[1]) + "," + format_number(value.numbers[2]) +
+                           "," + format_number(value.numbers[3]) + "]";
             }
             return "0";
         }
@@ -96,8 +99,8 @@ namespace hyprimate::backend {
     // existing-config values for names the explicit JSON did not set.
     // Returns nullopt if the package cannot be resolved or loaded, or the explicit
     // JSON is invalid. The caller leaves the original request parameters unchanged.
-    inline std::optional<std::string> mapped_parameters_json(std::string_view selector,
-        const NamedValues &mapped, std::string_view explicit_json) {
+    inline std::optional<std::string> mapped_parameters_json(
+        std::string_view selector, const NamedValues &mapped, std::string_view explicit_json) {
         const auto resolved = shader::resolve_package_selection(selector);
         if (!resolved) return std::nullopt;
         const auto package = shader::load_package(*resolved);
@@ -107,8 +110,7 @@ namespace hyprimate::backend {
         std::string result = "{";
         for (std::size_t i = 0; i < package->parameters.size(); ++i) {
             if (i != 0) result += ",";
-            result += "\"" + package->parameters[i].name +
-                "\":" + detail::serialize(values->at(i));
+            result += "\"" + package->parameters[i].name + "\":" + detail::serialize(values->at(i));
         }
         result += "}";
         return result;
@@ -126,8 +128,10 @@ namespace hyprimate::backend {
     // workspace requests are never cached here.
     class MappedParametersCache {
       public:
-        [[nodiscard]] const std::string *find(Case which, std::string_view selector,
-            const NamedValues &mapped, std::string_view explicit_json) const {
+        [[nodiscard]] const std::string *find(Case which,
+            std::string_view selector,
+            const NamedValues &mapped,
+            std::string_view explicit_json) const {
             if (const auto &entry = m_entries[case_index(which)]) {
                 if (entry->selector == selector && entry->explicit_json == explicit_json &&
                     entry->mapped == mapped)
@@ -135,21 +139,26 @@ namespace hyprimate::backend {
             }
             return nullptr;
         }
-        void store(Case which, std::string selector, NamedValues mapped,
-            std::string explicit_json, std::string result) {
-            m_entries[case_index(which)] = Entry{std::move(selector), std::move(mapped),
-                std::move(explicit_json), std::move(result)};
+        void store(Case which,
+            std::string selector,
+            NamedValues mapped,
+            std::string explicit_json,
+            std::string result) {
+            m_entries[case_index(which)] = Entry{std::move(selector),
+                std::move(mapped),
+                std::move(explicit_json),
+                std::move(result)};
         }
         void clear() {
             for (auto &entry : m_entries) entry.reset();
         }
         [[nodiscard]] bool empty() const noexcept {
-            return std::ranges::none_of(m_entries,
-                [](const auto &entry) { return entry.has_value(); });
+            return std::ranges::none_of(
+                m_entries, [](const auto &entry) { return entry.has_value(); });
         }
         [[nodiscard]] std::size_t size() const noexcept {
-            return static_cast<std::size_t>(std::ranges::count_if(m_entries,
-                [](const auto &entry) { return entry.has_value(); }));
+            return static_cast<std::size_t>(std::ranges::count_if(
+                m_entries, [](const auto &entry) { return entry.has_value(); }));
         }
 
       private:
@@ -171,30 +180,35 @@ namespace hyprimate::backend {
     // Cached mapped_parameters_json: a hit returns without resolving or
     // loading the package; a miss computes once and stores only a success
     // (evicting the case's prior entry).
-    inline std::optional<std::string> mapped_parameters_json_cached(
-        MappedParametersCache &cache, Case which, std::string_view selector,
-        const NamedValues &mapped, std::string_view explicit_json) {
+    inline std::optional<std::string> mapped_parameters_json_cached(MappedParametersCache &cache,
+        Case which,
+        std::string_view selector,
+        const NamedValues &mapped,
+        std::string_view explicit_json) {
         if (const auto *hit = cache.find(which, selector, mapped, explicit_json)) return *hit;
         auto result = mapped_parameters_json(selector, mapped, explicit_json);
         if (result)
-            cache.store(which, std::string{selector}, mapped, std::string{explicit_json},
-                *result);
+            cache.store(which, std::string{selector}, mapped, std::string{explicit_json}, *result);
         return result;
     }
 
     // Existing-config values for the bundled package of `style`/`which`.
     // Only names declared by the bundled packages are listed.
-    inline NamedValues window_parameters(const config::SConfig &config, config::Style style,
-        Case which) {
+    inline NamedValues window_parameters(
+        const config::SConfig &config, config::Style style, Case which) {
         using namespace config;
         using detail::put;
         NamedValues out;
         const auto fallback = [](DefaultAnimationEdge edge) {
             switch (edge) {
-                case DefaultAnimationEdge::Top: return int_value(0);
-                case DefaultAnimationEdge::Bottom: return int_value(1);
-                case DefaultAnimationEdge::Left: return int_value(2);
-                case DefaultAnimationEdge::Right: return int_value(3);
+                case DefaultAnimationEdge::Top:
+                    return int_value(0);
+                case DefaultAnimationEdge::Bottom:
+                    return int_value(1);
+                case DefaultAnimationEdge::Left:
+                    return int_value(2);
+                case DefaultAnimationEdge::Right:
+                    return int_value(3);
             }
             std::unreachable();
         };
@@ -261,7 +275,9 @@ namespace hyprimate::backend {
                     }
                 } else {
                     const auto &shared = paper.shared;
-                    put(out, "flutter_air_resistance", real_value(paper.move.flutter.airResistance));
+                    put(out,
+                        "flutter_air_resistance",
+                        real_value(paper.move.flutter.airResistance));
                     put(out, "flutter_intensity", real_value(paper.move.flutter.intensity));
                     put(out, "flutter_frequency", real_value(paper.move.flutter.frequency));
                     put(out, "flutter_lift", real_value(paper.move.flutter.lift));
@@ -269,7 +285,9 @@ namespace hyprimate::backend {
                     put(out, "glide_friction", real_value(paper.move.glide.friction));
                     put(out, "glide_corner_lift", real_value(paper.move.glide.cornerLift));
                     put(out, "glide_edge_curl", real_value(paper.move.glide.edgeCurl));
-                    put(out, "glide_shadow_separation", real_value(paper.move.glide.shadowSeparation));
+                    put(out,
+                        "glide_shadow_separation",
+                        real_value(paper.move.glide.shadowSeparation));
                     put(out, "move_style", enum_value(paper.move.style));
                     put(out, "stiffness", real_value(shared.stiffness));
                     put(out, "inertia", real_value(shared.inertia));
@@ -338,7 +356,10 @@ namespace hyprimate::backend {
                 // An Open owner can keep its simulation when it starts moving.
                 put(out, "smoke_density", real_value(burn.movement.smokeDensity));
                 if (which == Case::Close) {
-                    put(out, "consume", int_value(burn.close.closingStyle == config::ClosingStyle::Consume ? 1 : 0));
+                    put(out,
+                        "consume",
+                        int_value(
+                            burn.close.closingStyle == config::ClosingStyle::Consume ? 1 : 0));
                     put(out, "debris_direction", enum_value(burn.close.debrisDirection));
                     put(out, "curl", real_value(burn.close.curlIntensity));
                 }
@@ -398,7 +419,9 @@ namespace hyprimate::backend {
                 break;
             case WorkspaceStyle::PlanetHop: {
                 const auto &planet = settings.planetHop;
-                put(out, "overlay_world", bool_value(planet.overlayMode == PlanetHopOverlayMode::World));
+                put(out,
+                    "overlay_world",
+                    bool_value(planet.overlayMode == PlanetHopOverlayMode::World));
                 put(out, "window_fade", bool_value(planet.windowMode == PlanetHopWindowMode::Fade));
                 put(out, "stars_enabled", bool_value(planet.starsEnabled));
                 put(out, "star_density", real_value(planet.starDensity));
@@ -407,7 +430,8 @@ namespace hyprimate::backend {
                 put(out, "atmosphere_intensity", real_value(planet.atmosphereIntensity));
                 put(out, "atmosphere_thickness", real_value(planet.atmosphereThickness));
                 put(out, "lighting_enabled", bool_value(planet.lightingEnabled));
-                put(out, "light_direction",
+                put(out,
+                    "light_direction",
                     vec3_value({static_cast<float>(planet.lightDirectionX),
                         static_cast<float>(planet.lightDirectionY),
                         static_cast<float>(planet.lightDirectionZ)}));
@@ -451,14 +475,16 @@ namespace hyprimate::backend {
                 put(out, "edge_drip", real_value(lava.edgeDrip));
                 put(out, "ash_amount", real_value(lava.ashAmount));
                 put(out, "cooling_flow_leading_bulge", real_value(lava.coolingFlow.leadingBulge));
-                put(out, "cooling_flow_trailing_stretch",
+                put(out,
+                    "cooling_flow_trailing_stretch",
                     real_value(lava.coolingFlow.trailingStretch));
-                put(out, "cooling_flow_molten_turbulence",
+                put(out,
+                    "cooling_flow_molten_turbulence",
                     real_value(lava.coolingFlow.moltenTurbulence));
-                put(out, "basalt_flow_crust_thickness",
-                    real_value(lava.basaltFlow.crustThickness));
+                put(out, "basalt_flow_crust_thickness", real_value(lava.basaltFlow.crustThickness));
                 put(out, "basalt_flow_fissure_width", real_value(lava.basaltFlow.fissureWidth));
-                put(out, "basalt_flow_ember_visibility",
+                put(out,
+                    "basalt_flow_ember_visibility",
                     real_value(lava.basaltFlow.emberVisibility));
                 put(out, "basalt_flow_mass_density", real_value(lava.basaltFlow.massDensity));
                 put(out, "pahoehoe_rope_strength", real_value(lava.pahoehoe.ropeStrength));
@@ -469,9 +495,11 @@ namespace hyprimate::backend {
                 put(out, "crust_plates_plate_rigidity", real_value(lava.crustPlates.plateRigidity));
                 put(out, "crust_plates_seam_glow", real_value(lava.crustPlates.seamGlow));
                 put(out, "crust_plates_plate_drift", real_value(lava.crustPlates.plateDrift));
-                put(out, "crust_plates_plate_compression",
+                put(out,
+                    "crust_plates_plate_compression",
                     real_value(lava.crustPlates.plateCompression));
-                put(out, "crust_plates_submelt_visibility",
+                put(out,
+                    "crust_plates_submelt_visibility",
                     real_value(lava.crustPlates.submeltVisibility));
                 break;
             }
@@ -481,38 +509,50 @@ namespace hyprimate::backend {
 
     // Duration for a bundled package request: the style's own
     // per-case duration when it has one, else the case's effect duration.
-    inline double window_backend_duration_ms(const config::SConfig &config, config::Style style,
-        Case which, double fallback_ms) {
+    inline double window_backend_duration_ms(
+        const config::SConfig &config, config::Style style, Case which, double fallback_ms) {
         using namespace config;
         double duration = fallback_ms;
         switch (style) {
             case Style::Liquid:
-                if (which == Case::Open) return config.liquid.open.duration >= 0 ? config.liquid.open.duration : fallback_ms;
-                if (which == Case::Close) return config.liquid.close.duration >= 0 ? config.liquid.close.duration : fallback_ms;
+                if (which == Case::Open)
+                    return config.liquid.open.duration >= 0 ? config.liquid.open.duration
+                                                            : fallback_ms;
+                if (which == Case::Close)
+                    return config.liquid.close.duration >= 0 ? config.liquid.close.duration
+                                                             : fallback_ms;
                 break;
             case Style::Paper:
-                if (which == Case::Open) duration = config.paper.open.duration;
-                else if (which == Case::Close) duration = config.paper.close.duration;
+                if (which == Case::Open)
+                    duration = config.paper.open.duration;
+                else if (which == Case::Close)
+                    duration = config.paper.close.duration;
                 break;
             case Style::Cloth:
                 if (which == Case::Open) return config.cloth.open.duration;
                 if (which == Case::Close) return config.cloth.close.duration;
                 break;
             case Style::Bubble:
-                if (which == Case::Open) duration = config.bubble.open.duration;
-                else if (which == Case::Close) duration = config.bubble.close.duration;
+                if (which == Case::Open)
+                    duration = config.bubble.open.duration;
+                else if (which == Case::Close)
+                    duration = config.bubble.close.duration;
                 break;
             case Style::Smoke:
-                if (which == Case::Open) duration = config.smoke.open.duration;
-                else if (which == Case::Close) duration = config.smoke.close.duration;
+                if (which == Case::Open)
+                    duration = config.smoke.open.duration;
+                else if (which == Case::Close)
+                    duration = config.smoke.close.duration;
                 break;
             case Style::Burn:
                 if (which == Case::Open) return config.burn.open.duration;
                 if (which == Case::Close) return config.burn.close.duration;
                 break;
             case Style::Construction:
-                if (which == Case::Open) duration = config.construction.open.duration;
-                else if (which == Case::Close) duration = config.construction.close.duration;
+                if (which == Case::Open)
+                    duration = config.construction.open.duration;
+                else if (which == Case::Close)
+                    duration = config.construction.close.duration;
                 break;
             case Style::Swarm:
             case Style::Shader:
@@ -522,14 +562,17 @@ namespace hyprimate::backend {
     }
 
     // Duration for a bundled workspace package request.
-    inline double workspace_backend_duration_ms(
-        const config::SWorkspaceSettings &settings) {
+    inline double workspace_backend_duration_ms(const config::SWorkspaceSettings &settings) {
         using namespace config;
         switch (settings.style) {
-            case WorkspaceStyle::Rotation: return settings.rotation.duration;
-            case WorkspaceStyle::PlanetHop: return settings.planetHop.duration;
-            case WorkspaceStyle::Cube: return settings.cube.duration;
-            case WorkspaceStyle::Lava: break;
+            case WorkspaceStyle::Rotation:
+                return settings.rotation.duration;
+            case WorkspaceStyle::PlanetHop:
+                return settings.planetHop.duration;
+            case WorkspaceStyle::Cube:
+                return settings.cube.duration;
+            case WorkspaceStyle::Lava:
+                break;
         }
         return settings.effectDuration > 0.0 ? settings.effectDuration : 600.0;
     }

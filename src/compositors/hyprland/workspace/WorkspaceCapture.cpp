@@ -5,9 +5,9 @@
 #include <hyprland/src/render/OpenGL.hpp>
 
 #include "compositors/hyprland/gl/CompositorContext.hpp"
-#include "gl/FramebufferAllocationState.hpp"
 #include "compositors/hyprland/gl/NativeResource.hpp"
 #include "compositors/hyprland/workspace/WorkspaceCapture.hpp"
+#include "gl/FramebufferAllocationState.hpp"
 #include "workspace/WorkspaceCapturePlan.hpp"
 #include "workspace/WorkspaceProfiling.hpp"
 

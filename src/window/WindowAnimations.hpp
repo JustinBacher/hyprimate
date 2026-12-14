@@ -61,8 +61,10 @@ namespace hyprimate::animation {
         void frame(const FrameStamp &stamp);
         // Restore plugin-driven bodies before capturing either endpoint of a turn.
         bool prepare_workspace_capture(MonitorId monitor);
-        void before_window(
-            WindowId window_id, Canvas &canvas, MonitorId render_monitor = 0, FrameId render_frame = 0);
+        void before_window(WindowId window_id,
+            Canvas &canvas,
+            MonitorId render_monitor = 0,
+            FrameId render_frame = 0);
         void before_windows(MonitorId monitor, Canvas &canvas);
         void after_windows(MonitorId monitor, Canvas &canvas);
         bool needs_frame(MonitorId monitor) const;
@@ -99,10 +101,10 @@ namespace hyprimate::animation {
         bool confirm_mapped_worker_presented(Handle handle, const Draw<Canvas> &draw);
         // Best-effort private draw checkpoint; never compositor acceptance.
         bool confirm_mapped_worker_drawn(Handle handle, const Draw<Canvas> &draw);
-        bool confirm_mapped_worker_best_effort(Handle handle, std::uint64_t serial,
-            MonitorId monitor, FrameId frame);
-        void discard_mapped_worker_presentation(Handle handle, std::uint64_t serial,
-            MonitorId monitor, FrameId frame);
+        bool confirm_mapped_worker_best_effort(
+            Handle handle, std::uint64_t serial, MonitorId monitor, FrameId frame);
+        void discard_mapped_worker_presentation(
+            Handle handle, std::uint64_t serial, MonitorId monitor, FrameId frame);
         // Pass each view by value. Nested callbacks may retire or admit closes.
         template <class Function>
         void for_each_dying_view(Function &&function) const;
@@ -265,18 +267,21 @@ namespace hyprimate::animation {
             std::optional<Handle> restore_handle;
             std::vector<std::pair<typename Port::WindowRef, Handle>> detaches;
         };
-        void warp_body(const Port::WindowRef &window, WindowId id,
-            std::uint64_t incarnation, const Box &box);
+        void warp_body(
+            const Port::WindowRef &window, WindowId id, std::uint64_t incarnation, const Box &box);
         void finish_warp(InFlightWarp &flight);
         void detach_transformer(const Port::WindowRef &window, Handle handle);
-        std::optional<Handle> acquire(
-            Tracked &tracked, const Observation &observation, std::uint64_t seed, config::Style kind);
+        std::optional<Handle> acquire(Tracked &tracked,
+            const Observation &observation,
+            std::uint64_t seed,
+            config::Style kind);
         void end(Handle handle, End why);
         void reset(bool preserve_pinned);
-        bool public_mapped_source_allowed(const Tracked &window, const Observation &observation) const;
+        bool public_mapped_source_allowed(
+            const Tracked &window, const Observation &observation) const;
         bool supports_output_geometry_changes(Handle handle) const;
-        bool mapped_worker_draw_valid(Handle handle, const Draw<Canvas> &draw,
-            Observation *observation = nullptr) const;
+        bool mapped_worker_draw_valid(
+            Handle handle, const Draw<Canvas> &draw, Observation *observation = nullptr) const;
         void release_drive(Tracked &tracked);
         void interrupt_mapped(Handle handle);
         bool apply(Tracked &tracked, const Observation &observation, const Effects &effects);
@@ -285,19 +290,25 @@ namespace hyprimate::animation {
         void tick_screen(ScreenFacts &facts, MonitorId monitor);
         bool usable_observation(Tracked &window, const std::optional<Observation> &observation);
         std::optional<Observation> sample_window(Tracked &window, const FrameStamp &stamp);
-        // Native or exclusive Open interpolation toward the opening goal; not a move/resize request.
-        bool open_interpolation(const Tracked &window, const Observation &observation, const Motion &motion) const;
-        std::optional<MotionKind> motion_kind(const Tracked &window, const Observation &observation,
+        // Native or exclusive Open interpolation toward the opening goal; not a move/resize
+        // request.
+        bool open_interpolation(
+            const Tracked &window, const Observation &observation, const Motion &motion) const;
+        std::optional<MotionKind> motion_kind(const Tracked &window,
+            const Observation &observation,
             const std::optional<Motion> &motion) const;
-        void begin_mapped(
-            Tracked &window, std::optional<Observation> &observation, const std::optional<Motion> &motion,
+        void begin_mapped(Tracked &window,
+            std::optional<Observation> &observation,
+            const std::optional<Motion> &motion,
             std::optional<MotionKind> active_motion,
-            std::optional<config::Style> motion_style_override, bool open_interpolation);
+            std::optional<config::Style> motion_style_override,
+            bool open_interpolation);
         void present_mapped(Tracked &window, Record &entry, const Observation &observation);
         void frame_mapped(Tracked &window, const FrameStamp &stamp);
         bool refresh_fadeout(Record &entry, const std::optional<FadeoutFacts> &fadeout);
         static bool close_blur_allowed(const Record &entry, const FadeoutFacts &fadeout);
-        static std::optional<ClosePreBlur> close_pose_blur(const Record &entry, const FadeoutFacts &fadeout);
+        static std::optional<ClosePreBlur> close_pose_blur(
+            const Record &entry, const FadeoutFacts &fadeout);
         bool lifecycle_close_geometry_allowed(const Record &entry, const DyingView &view) const;
         void damage_dying(Record &entry, const DyingView &view);
         void damage_native_close_blur(Record &entry, const FadeoutFacts *fadeout);
@@ -335,6 +346,6 @@ namespace hyprimate::animation {
 }  // namespace hyprimate::animation
 
 #include "WindowAnimations.tpp"
-#include "WindowAnimationsMapped.tpp"
 #include "WindowAnimationsClose.tpp"
 #include "WindowAnimationsDraw.tpp"
+#include "WindowAnimationsMapped.tpp"

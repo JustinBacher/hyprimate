@@ -4,8 +4,8 @@
 // HYPRIMATE_WORKER_RECEIPT_MARKER and compile every call out.
 #ifdef HYPRIMATE_WORKER_RECEIPT_MARKER
 #include <chrono>
-#include <cstdio>
 #include <cstdint>
+#include <cstdio>
 #include <cstdlib>
 
 namespace hyprimate::perf::worker_receipt {
@@ -28,11 +28,16 @@ namespace hyprimate::perf::worker_receipt {
     }
     inline const char *event_name(std::uint32_t event) noexcept {
         switch (event) {
-            case 0: return "open";
-            case 1: return "close";
-            case 2: return "move";
-            case 3: return "resize";
-            default: return "other";
+            case 0:
+                return "open";
+            case 1:
+                return "close";
+            case 2:
+                return "move";
+            case 3:
+                return "resize";
+            default:
+                return "other";
         }
     }
     inline void stage(std::uint32_t event, std::uint64_t serial, std::uint64_t tick) noexcept {
@@ -40,26 +45,35 @@ namespace hyprimate::perf::worker_receipt {
         staged = {.serial = serial, .tick = tick, .event = event, .valid = serial != 0};
         const auto now = std::chrono::steady_clock::now().time_since_epoch();
         const auto ns = std::chrono::duration_cast<std::chrono::nanoseconds>(now).count();
-        std::fprintf(stderr, "[hyprimate] window worker raster event=%s serial=%llu tick=%llu mono_ns=%lld\n",
-            event_name(event), static_cast<unsigned long long>(serial),
-            static_cast<unsigned long long>(tick), static_cast<long long>(ns));
+        std::fprintf(stderr,
+            "[hyprimate] window worker raster event=%s serial=%llu tick=%llu mono_ns=%lld\n",
+            event_name(event),
+            static_cast<unsigned long long>(serial),
+            static_cast<unsigned long long>(tick),
+            static_cast<long long>(ns));
     }
     inline void selected(std::uint32_t event, std::uint64_t serial) noexcept {
         if (!enabled()) return;
         const auto now = std::chrono::steady_clock::now().time_since_epoch();
         const auto ns = std::chrono::duration_cast<std::chrono::nanoseconds>(now).count();
-        std::fprintf(stderr, "[hyprimate] window worker handoff event=%s serial=%llu mono_ns=%lld\n",
-            event_name(event), static_cast<unsigned long long>(serial), static_cast<long long>(ns));
+        std::fprintf(stderr,
+            "[hyprimate] window worker handoff event=%s serial=%llu mono_ns=%lld\n",
+            event_name(event),
+            static_cast<unsigned long long>(serial),
+            static_cast<long long>(ns));
     }
-    inline void accept(std::uint32_t index, std::uint32_t generation,
-        std::uint64_t monitor, std::uint64_t revision, bool close) noexcept {
+    inline void accept(std::uint32_t index,
+        std::uint32_t generation,
+        std::uint64_t monitor,
+        std::uint64_t revision,
+        bool close) noexcept {
         if (!enabled() || !staged.valid || (staged.event == 1) != close) return;
         Receipt *target = &accepted;
         if (dual_enabled()) {
             target = nullptr;
             for (auto &entry : dual_accepted) {
-                if (entry.valid && entry.monitor == monitor &&
-                    entry.index == index && entry.generation == generation) {
+                if (entry.valid && entry.monitor == monitor && entry.index == index &&
+                    entry.generation == generation) {
                     target = &entry;
                     break;
                 }
@@ -96,5 +110,5 @@ namespace hyprimate::perf::worker_receipt {
             entry.valid = false;
         }
     }
-}
+}  // namespace hyprimate::perf::worker_receipt
 #endif

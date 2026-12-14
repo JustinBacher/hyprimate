@@ -39,4 +39,3 @@ inline hyprimate::EdgeSet swarm_sides(
     }
     return out;
 }
-

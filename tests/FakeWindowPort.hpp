@@ -3,13 +3,12 @@
 #include <algorithm>
 #include <functional>
 #include <map>
-#include <functional>
 #include <optional>
 #include <set>
 #include <stdexcept>
 #include <vector>
-#include "window/ContinuationBroker.hpp"
 
+#include "window/ContinuationBroker.hpp"
 #include "window/WindowAnimationPort.hpp"
 
 namespace hyprimate::animation::test {
@@ -28,7 +27,9 @@ namespace hyprimate::animation::test {
         }
         bool rendering_capture = false, rendering_snapshot = false;
         bool rendering_matte = false;
-        [[nodiscard]] bool blur_mask() const { return rendering_matte; }
+        [[nodiscard]] bool blur_mask() const {
+            return rendering_matte;
+        }
         bool destination_live = false;
         [[nodiscard]] bool captures_pixels() const {
             return destination_live || rendering_capture || rendering_snapshot ||
@@ -103,8 +104,9 @@ namespace hyprimate::animation::test {
         std::function<void(Handle, const Observation &, const FrameStamp &)> continuation_approval;
         std::vector<ContinuationObservationGeometry> continuation_geometries;
         std::vector<ContinuationObservationGeometry> continuation_owner_geometries;
-        void approve_continuation_observation(
-            Handle handle, const Observation &observation, const FrameStamp &stamp,
+        void approve_continuation_observation(Handle handle,
+            const Observation &observation,
+            const FrameStamp &stamp,
             const ContinuationObservationGeometry &geometry) {
             if (geometry.owner_requested) continuation_owner_geometries.push_back(geometry);
             if (geometry.observation_requested) {
@@ -112,22 +114,42 @@ namespace hyprimate::animation::test {
                 if (continuation_approval) continuation_approval(handle, observation, stamp);
             }
         }
-        std::function<void(Handle, const FadeoutFacts &, const FrameStamp &)> continuation_close_approval;
-        void approve_continuation_close_observation(
-            Handle handle, const FadeoutFacts &facts, const FrameStamp &stamp,
+        std::function<void(Handle, const FadeoutFacts &, const FrameStamp &)>
+            continuation_close_approval;
+        void approve_continuation_close_observation(Handle handle,
+            const FadeoutFacts &facts,
+            const FrameStamp &stamp,
             const ContinuationObservationGeometry &geometry) {
             continuation_geometries.push_back(geometry);
             if (continuation_close_approval) continuation_close_approval(handle, facts, stamp);
         }
         static SubmissionWitness continuation_submission(MonitorId monitor, std::uint64_t serial) {
-            return {.output = {monitor, 1}, .serial = serial, .model_frame = serial,
-                .exclusion_epoch = 1, .physical_output = monitor, .swapchain = 2, .buffer = serial,
-                .renderbuffer = 3, .regular_workspace = 1, .special_workspace = 2,
-                .scene_resources = 4, .context = 5, .backend = 6, .egl_owner = 7,
-                .primary_pass = 8, .main_fb = 9, .main_color = 10, .out_fb = 11,
-                .logical_x = static_cast<double>(monitor - 1) * 800, .logical_y = 0,
-                .logical_width = 800, .logical_height = 600, .scale = 1,
-                .width = 800, .height = 600, .time = Clock::now()};
+            return {.output = {monitor, 1},
+                .serial = serial,
+                .model_frame = serial,
+                .exclusion_epoch = 1,
+                .physical_output = monitor,
+                .swapchain = 2,
+                .buffer = serial,
+                .renderbuffer = 3,
+                .regular_workspace = 1,
+                .special_workspace = 2,
+                .scene_resources = 4,
+                .context = 5,
+                .backend = 6,
+                .egl_owner = 7,
+                .primary_pass = 8,
+                .main_fb = 9,
+                .main_color = 10,
+                .out_fb = 11,
+                .logical_x = static_cast<double>(monitor - 1) * 800,
+                .logical_y = 0,
+                .logical_width = 800,
+                .logical_height = 600,
+                .scale = 1,
+                .width = 800,
+                .height = 600,
+                .time = Clock::now()};
         }
         std::vector<MonitorId> overlapping;
         Clock::time_point now;

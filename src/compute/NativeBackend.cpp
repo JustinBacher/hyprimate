@@ -1,11 +1,11 @@
-#include "Backend.hpp"
-#include "KernelSource.hpp"
+#include <algorithm>
+#include <array>
+#include <cstdint>
+
 #include "../gl/ShaderCompile.hpp"
 #include "../gl/Storage.hpp"
-
-#include <array>
-#include <algorithm>
-#include <cstdint>
+#include "Backend.hpp"
+#include "KernelSource.hpp"
 
 namespace hyprimate::compute::detail {
     namespace {
@@ -41,17 +41,19 @@ namespace hyprimate::compute::detail {
         }
 
         bool valid_format(GLenum value) {
-            return value == GL_R32I || value == GL_RGBA32I || value == GL_R32UI || value == GL_RGBA32UI;
+            return value == GL_R32I || value == GL_RGBA32I || value == GL_R32UI ||
+                   value == GL_RGBA32UI;
         }
 
-        bool matches_output(const ImageBinding& actual, const OutputBinding& expected) {
+        bool matches_output(const ImageBinding &actual, const OutputBinding &expected) {
             return static_cast<GLuint>(actual.name) == expected.texture && actual.level == 0 &&
                    actual.layered == GL_FALSE && actual.layer == 0 &&
-                   actual.access == static_cast<GLint>(WRITE_ONLY) && actual.format == static_cast<GLint>(expected.format);
+                   actual.access == static_cast<GLint>(WRITE_ONLY) &&
+                   actual.format == static_cast<GLint>(expected.format);
         }
-    }
+    }  // namespace
 
-    Result<void> NativeBackend::configure(const GlResolver& resolver, Capabilities& caps) {
+    Result<void> NativeBackend::configure(const GlResolver &resolver, Capabilities &caps) {
         dispatch = nullptr;
         bind_image = nullptr;
         barrier = nullptr;
@@ -68,20 +70,27 @@ namespace hyprimate::compute::detail {
             return fail("native compute requires OpenGL ES 3.1 or later");
         if (!resolver.resolve) return fail("native compute has no GL procedure resolver");
 
-        dispatch = reinterpret_cast<Dispatch>(resolver.resolve("glDispatchCompute", resolver.owner));
-        bind_image = reinterpret_cast<BindImage>(resolver.resolve("glBindImageTexture", resolver.owner));
+        dispatch =
+            reinterpret_cast<Dispatch>(resolver.resolve("glDispatchCompute", resolver.owner));
+        bind_image =
+            reinterpret_cast<BindImage>(resolver.resolve("glBindImageTexture", resolver.owner));
         barrier = reinterpret_cast<Barrier>(resolver.resolve("glMemoryBarrier", resolver.owner));
         if (!dispatch || !bind_image || !barrier) {
             dispatch = nullptr;
             bind_image = nullptr;
             barrier = nullptr;
-            return fail("native compute requires glDispatchCompute, glBindImageTexture and glMemoryBarrier");
+            return fail(
+                "native compute requires glDispatchCompute, glBindImageTexture and "
+                "glMemoryBarrier");
         }
 
         caps.combined_samplers = limit(GL_MAX_COMBINED_TEXTURE_IMAGE_UNITS);
         caps.image_units = limit(MAX_IMAGE_UNITS);
-        caps.native.inputs = std::min(limit(MAX_COMPUTE_TEXTURE_IMAGE_UNITS), caps.combined_samplers);
-        caps.native.outputs = std::min({limit(MAX_COMPUTE_IMAGE_UNIFORMS), limit(MAX_COMBINED_IMAGE_UNIFORMS), caps.image_units});
+        caps.native.inputs =
+            std::min(limit(MAX_COMPUTE_TEXTURE_IMAGE_UNITS), caps.combined_samplers);
+        caps.native.outputs = std::min({limit(MAX_COMPUTE_IMAGE_UNIFORMS),
+            limit(MAX_COMBINED_IMAGE_UNIFORMS),
+            caps.image_units});
         caps.native.parameter_components = limit(MAX_COMPUTE_UNIFORM_COMPONENTS);
         caps.native.combined_output_resources = limit(MAX_COMBINED_SHADER_OUTPUT_RESOURCES);
         caps.native.outputs = std::min(caps.native.outputs, caps.native.combined_output_resources);
@@ -90,14 +99,16 @@ namespace hyprimate::compute::detail {
             caps.local_size[i] = indexed_limit(MAX_COMPUTE_WORK_GROUP_SIZE, i);
         }
         caps.invocations = limit(MAX_COMPUTE_WORK_GROUP_INVOCATIONS);
-        if (!caps.native.outputs || !caps.native.combined_output_resources || !caps.native.parameter_components ||
-            !caps.group_count[0] || !caps.group_count[1] || !caps.group_count[2] ||
-            caps.local_size[0] < 8 || caps.local_size[1] < 8 || caps.local_size[2] < 1 || caps.invocations < 64)
-            return fail("native compute limits do not support the 8x8x1 wrapper or a writable image");
+        if (!caps.native.outputs || !caps.native.combined_output_resources ||
+            !caps.native.parameter_components || !caps.group_count[0] || !caps.group_count[1] ||
+            !caps.group_count[2] || caps.local_size[0] < 8 || caps.local_size[1] < 8 ||
+            caps.local_size[2] < 1 || caps.invocations < 64)
+            return fail(
+                "native compute limits do not support the 8x8x1 wrapper or a writable image");
         // The owner marks native.available only after probe() succeeds.
         return {};
     }
-    Result<GLuint> NativeBackend::prepare(const KernelDesc& desc) const {
+    Result<GLuint> NativeBackend::prepare(const KernelDesc &desc) const {
         const auto source = kernel_source(desc, Backend::Native);
         std::string error;
         const GLuint shader = gl::compile_shader(COMPUTE_SHADER, source, error);
@@ -124,7 +135,7 @@ namespace hyprimate::compute::detail {
     void NativeBackend::capture(std::span<ImageBinding> bindings) const {
         for (std::size_t i = 0; i < bindings.size(); ++i) {
             const auto unit = static_cast<GLuint>(i);
-            auto& b = bindings[i];
+            auto &b = bindings[i];
             glGetIntegeri_v(IMAGE_BINDING_NAME, unit, &b.name);
             glGetIntegeri_v(IMAGE_BINDING_LEVEL, unit, &b.level);
             glGetIntegeri_v(IMAGE_BINDING_LAYERED, unit, &b.layered);
@@ -136,10 +147,14 @@ namespace hyprimate::compute::detail {
 
     void NativeBackend::restore(std::span<const ImageBinding> bindings) const noexcept {
         for (std::size_t i = 0; i < bindings.size(); ++i) {
-            const auto& b = bindings[i];
-            bind_image(static_cast<GLuint>(i), static_cast<GLuint>(b.name), b.level,
-                       static_cast<GLboolean>(b.layered), b.layer,
-                       static_cast<GLenum>(b.access), static_cast<GLenum>(b.format));
+            const auto &b = bindings[i];
+            bind_image(static_cast<GLuint>(i),
+                static_cast<GLuint>(b.name),
+                b.level,
+                static_cast<GLboolean>(b.layered),
+                b.layer,
+                static_cast<GLenum>(b.access),
+                static_cast<GLenum>(b.format));
         }
     }
 
@@ -150,11 +165,11 @@ namespace hyprimate::compute::detail {
         // This cold probe alone performs a blocking readback; dispatches do not.
         // The caller has already rejected state in which changing programs is unsafe.
         struct Restore {
-            NativeBackend& backend;
+            NativeBackend &backend;
             GLint program = 0, texture_binding = 0, read_framebuffer = 0;
             ImageBinding image{};
             GLuint texture = 0, probe_program = 0, framebuffer = 0;
-            explicit Restore(NativeBackend& b) : backend(b) {
+            explicit Restore(NativeBackend &b) : backend(b) {
                 glGetIntegerv(GL_CURRENT_PROGRAM, &program);
                 glGetIntegerv(GL_TEXTURE_BINDING_2D, &texture_binding);
                 glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &read_framebuffer);
@@ -173,7 +188,9 @@ namespace hyprimate::compute::detail {
 
         KernelDesc desc;
         desc.name = "native probe";
-        desc.source = "void kernel(ivec3 id, inout uvec4 value) { value = uvec4(0x12345678u, 0x87654321u, 0xabcdef01u, 0x10203040u); }";
+        desc.source =
+            "void kernel(ivec3 id, inout uvec4 value) { value = uvec4(0x12345678u, 0x87654321u, "
+            "0xabcdef01u, 0x10203040u); }";
         desc.outputs.push_back({"value", {Element::Uint, 4}});
         auto program = prepare(desc);
         if (!program) return std::unexpected(program.error());
@@ -186,7 +203,8 @@ namespace hyprimate::compute::detail {
         constexpr std::array<GLuint, 4> initial{0, 0, 0, 0};
         {
             const gl::ClientPixelUnpack unpack;
-            glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 1, 1, GL_RGBA_INTEGER, GL_UNSIGNED_INT, initial.data());
+            glTexSubImage2D(
+                GL_TEXTURE_2D, 0, 0, 0, 1, 1, GL_RGBA_INTEGER, GL_UNSIGNED_INT, initial.data());
         }
         bind_image(0, saved.texture, 0, GL_FALSE, 0, WRITE_ONLY, GL_RGBA32UI);
         ImageBinding actual{};
@@ -206,19 +224,23 @@ namespace hyprimate::compute::detail {
         GLint valid = GL_FALSE;
         glGetProgramiv(saved.probe_program, GL_VALIDATE_STATUS, &valid);
         if (valid != GL_TRUE)
-            return std::unexpected("native probe: compute program validation: " + gl::shader_log(saved.probe_program, true));
+            return std::unexpected("native probe: compute program validation: " +
+                                   gl::shader_log(saved.probe_program, true));
         dispatch(1, 1, 1);
         barrier(FRAMEBUFFER_BARRIER);
         glGenFramebuffers(1, &saved.framebuffer);
-        if (!saved.framebuffer) return std::unexpected("native probe: cannot create read framebuffer");
+        if (!saved.framebuffer)
+            return std::unexpected("native probe: cannot create read framebuffer");
         glBindFramebuffer(GL_READ_FRAMEBUFFER, saved.framebuffer);
-        glFramebufferTexture2D(GL_READ_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, saved.texture, 0);
+        glFramebufferTexture2D(
+            GL_READ_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, saved.texture, 0);
         glReadBuffer(GL_COLOR_ATTACHMENT0);
         if (glCheckFramebufferStatus(GL_READ_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE ||
             integer(GL_READ_BUFFER) != GL_COLOR_ATTACHMENT0)
             return std::unexpected("native probe: read framebuffer is incomplete or misconfigured");
         struct PackState {
-            std::array<GLenum, 4> fields{GL_PACK_ALIGNMENT, GL_PACK_ROW_LENGTH, GL_PACK_SKIP_PIXELS, GL_PACK_SKIP_ROWS};
+            std::array<GLenum, 4> fields{
+                GL_PACK_ALIGNMENT, GL_PACK_ROW_LENGTH, GL_PACK_SKIP_PIXELS, GL_PACK_SKIP_ROWS};
             GLint pbo = integer(GL_PIXEL_PACK_BUFFER_BINDING);
             std::array<GLint, 4> values{};
             PackState() {
@@ -236,27 +258,32 @@ namespace hyprimate::compute::detail {
         // ANGLE_PACK_REVERSE_ROW_ORDER cannot affect a single-row transfer.
         std::array<GLuint, 4> result{};
         glReadPixels(0, 0, 1, 1, GL_RGBA_INTEGER, GL_UNSIGNED_INT, result.data());
-        constexpr std::array<GLuint, 4> expected{0x12345678u, 0x87654321u, 0xabcdef01u, 0x10203040u};
+        constexpr std::array<GLuint, 4> expected{
+            0x12345678U, 0x87654321U, 0xabcdef01U, 0x10203040U};
         if (result != expected)
-            return std::unexpected("native probe: dispatch did not write the expected sentinel texel");
+            return std::unexpected(
+                "native probe: dispatch did not write the expected sentinel texel");
         return {};
     }
 
-    Result<void> NativeBackend::submit(Layout layout, std::span<const OutputBinding> outputs, const Capabilities& caps) const {
+    Result<void> NativeBackend::submit(
+        Layout layout, std::span<const OutputBinding> outputs, const Capabilities &caps) const {
         if (!dispatch || !bind_image || !caps.native.available)
             return std::unexpected("native dispatch: backend is unavailable");
-        if (!layout.width || !layout.height || !layout.elements ||
-            layout.width > caps.width || layout.height > caps.height ||
+        if (!layout.width || !layout.height || !layout.elements || layout.width > caps.width ||
+            layout.height > caps.height ||
             static_cast<std::uint64_t>(layout.width) * layout.height < layout.elements ||
             static_cast<std::uint64_t>(layout.width) * layout.height > caps.max_pixels)
             return std::unexpected("native dispatch: invalid physical layout");
-        if (caps.local_size[0] < 8 || caps.local_size[1] < 8 || caps.local_size[2] < 1 || caps.invocations < 64)
+        if (caps.local_size[0] < 8 || caps.local_size[1] < 8 || caps.local_size[2] < 1 ||
+            caps.invocations < 64)
             return std::unexpected("native dispatch: 8x8x1 local size exceeds device limits");
         const GLuint x = layout.width / 8 + (layout.width % 8 != 0);
         const GLuint y = layout.height / 8 + (layout.height % 8 != 0);
         if (x > caps.group_count[0] || y > caps.group_count[1] || caps.group_count[2] < 1)
             return std::unexpected("native dispatch: workgroup count exceeds device limits");
-        if (outputs.empty() || outputs.size() > caps.image_units || outputs.size() > caps.native.outputs ||
+        if (outputs.empty() || outputs.size() > caps.image_units ||
+            outputs.size() > caps.native.outputs ||
             outputs.size() > caps.native.combined_output_resources)
             return std::unexpected("native dispatch: output count exceeds device limits");
         for (std::size_t i = 0; i < outputs.size(); ++i) {
@@ -267,8 +294,9 @@ namespace hyprimate::compute::detail {
                     return std::unexpected("native dispatch: duplicate output image");
         }
         for (std::size_t i = 0; i < outputs.size(); ++i) {
-            const auto& output = outputs[i];
-            bind_image(static_cast<GLuint>(i), output.texture, 0, GL_FALSE, 0, WRITE_ONLY, output.format);
+            const auto &output = outputs[i];
+            bind_image(
+                static_cast<GLuint>(i), output.texture, 0, GL_FALSE, 0, WRITE_ONLY, output.format);
             ImageBinding actual{};
             const GLuint unit = static_cast<GLuint>(i);
             glGetIntegeri_v(IMAGE_BINDING_NAME, unit, &actual.name);
@@ -283,4 +311,4 @@ namespace hyprimate::compute::detail {
         dispatch(x, y, 1);
         return {};
     }
-}
+}  // namespace hyprimate::compute::detail

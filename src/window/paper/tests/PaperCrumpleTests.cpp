@@ -3,8 +3,8 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
-#include <limits>
 #include <cstring>
+#include <limits>
 #include <map>
 #include <stop_token>
 
@@ -754,7 +754,8 @@ namespace {
                     residual[i] = next;
                 }
                 for (unsigned k = 0; k < 3; ++k)
-                    if (tick == static_cast<unsigned>(std::lround(SCHEDULE[k] * ticks))) error_at[k] = error;
+                    if (tick == static_cast<unsigned>(std::lround(SCHEDULE[k] * ticks)))
+                        error_at[k] = error;
                 if (!model.active()) {
                     finished = tick;
                     break;
@@ -964,10 +965,14 @@ namespace {
         b.reset();
         const std::stop_source cancelled;
         cancelled.request_stop();
-        b.begin(Transition::Open, {}, 1, SIZE, {0.5, 0.5},
+        b.begin(Transition::Open,
+            {},
+            1,
+            SIZE,
+            {0.5, 0.5},
             {&cancelled, [](const void *context) {
-                return static_cast<const std::stop_source *>(context)->stop_requested();
-            }});
+                 return static_cast<const std::stop_source *>(context)->stop_requested();
+             }});
         CHECK(!b.active() && !b.closed());
         identity(frame(b));
         params.fold_density = std::numeric_limits<double>::infinity();
@@ -1027,8 +1032,8 @@ namespace {
             for (const auto &point : at_schedule.points) {
                 const Vec2 projected = project(point.position);
                 const Vec2 flat = project(rest(point, at_schedule.size));
-                schedule_error = std::max(schedule_error,
-                    std::hypot(projected.x - flat.x, projected.y - flat.y));
+                schedule_error = std::max(
+                    schedule_error, std::hypot(projected.x - flat.x, projected.y - flat.y));
             }
             // Premise guard: completion must visibly move the sheet by more
             // than the bound, otherwise the adjacency check passes vacuously.
@@ -1047,17 +1052,20 @@ namespace {
                     const auto old = previous.find(uv);
                     if (old == previous.end()) continue;
                     ++matched;
-                    adjacent_px = std::max(adjacent_px,
-                        std::hypot(point.x - old->second.x, point.y - old->second.y));
+                    adjacent_px = std::max(
+                        adjacent_px, std::hypot(point.x - old->second.x, point.y - old->second.y));
                 }
                 CHECK(matched * 2 >= current.size());
                 CHECK(std::isfinite(adjacent_px));
                 worst_adjacent_px = std::max(worst_adjacent_px, adjacent_px);
                 previous = std::move(current);
             }
-            std::printf("[paper] stalled-open seed=%llu schedule-projected-error=%g "
-                        "worst-adjacent-px=%g settle=%g\n",
-                static_cast<unsigned long long>(scenario.seed), schedule_error, worst_adjacent_px,
+            std::printf(
+                "[paper] stalled-open seed=%llu schedule-projected-error=%g "
+                "worst-adjacent-px=%g settle=%g\n",
+                static_cast<unsigned long long>(scenario.seed),
+                schedule_error,
+                worst_adjacent_px,
                 settle);
             CHECK(!model.active() && !model.closed());
             CHECK(settle <= 0.5);

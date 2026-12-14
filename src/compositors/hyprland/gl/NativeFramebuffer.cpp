@@ -1,7 +1,7 @@
 #include <hyprland/src/render/Renderer.hpp>
 
-#include "gl/FramebufferAllocationState.hpp"
 #include "compositors/hyprland/gl/NativeFramebuffer.hpp"
+#include "gl/FramebufferAllocationState.hpp"
 
 namespace hyprimate::gl {
     namespace {

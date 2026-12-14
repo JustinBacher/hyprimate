@@ -3,9 +3,9 @@
 #include <string>
 #include <string_view>
 
+#include "compositors/hyprland/workspace/WorkspaceFrame.hpp"
 #include "config_settings_generated.hpp"
 #include "shared/StyleSettingsCache.hpp"
-#include "compositors/hyprland/workspace/WorkspaceFrame.hpp"
 #include "workspace/WorkspaceTransition.hpp"
 
 namespace hyprimate::workspace {
@@ -52,6 +52,5 @@ namespace hyprimate::workspace {
                 return Prepared{.duration = value.duration / 1000.0, .curve = value.curve};
             });
         }
-
     };
 }  // namespace hyprimate::workspace

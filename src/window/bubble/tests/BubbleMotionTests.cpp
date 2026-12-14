@@ -3,8 +3,8 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
-#include <limits>
 #include <functional>
+#include <limits>
 #include <span>
 
 #include "Check.hpp"
@@ -719,8 +719,8 @@ namespace {
     }
     void wake_rejoins_after_input_resumes() {
         BubbleWake wake(7);
-        BubbleTrailPoint point{.position = {.x = 0, .y = 0},
-            .half_width = 10, .thickness = 500, .strand = 1};
+        BubbleTrailPoint point{
+            .position = {.x = 0, .y = 0}, .half_width = 10, .thickness = 500, .strand = 1};
         CHECK(wake.extend(point, {}));
         point.position.x = 200;
         point.provisional = true;

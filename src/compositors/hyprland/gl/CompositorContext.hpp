@@ -37,7 +37,8 @@ namespace hyprimate::gl {
         // Classification does not adopt a new owner or retire names. An unowned handle
         // classifies a validated current context as current.
         [[nodiscard]] ContextOwnerState classify_current() const noexcept;
-        [[nodiscard]] ContextOwnerState classify_current(const CurrentCompositorContext &) const noexcept;
+        [[nodiscard]] ContextOwnerState classify_current(
+            const CurrentCompositorContext &) const noexcept;
         // Backend/context identity only; readiness must not depend on the caller's EGL binding.
         [[nodiscard]] bool matches_compositor() const noexcept;
         void reset() noexcept;

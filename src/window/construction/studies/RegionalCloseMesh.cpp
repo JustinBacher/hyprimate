@@ -65,7 +65,8 @@ namespace hyprimate::construction::studies {
         }
     }  // namespace
 
-    bool RegionalClose::emit_mesh(SourceView view, Frame &out, double crop_right, double crop_bottom) const noexcept {
+    bool RegionalClose::emit_mesh(
+        SourceView view, Frame &out, double crop_right, double crop_bottom) const noexcept {
         const bool moving = m_progress > CUE + .018;
         std::array<double, MAX_REGIONS> lower, upper;
         if (moving) {

@@ -18,9 +18,11 @@ namespace hyprimate::shader::gles_detail {
             seconds = std::min(total, MaxUnsent);
             return total - seconds;
         }
-        void accepted(double advance) noexcept { seconds = std::max(0.0, seconds - advance); }
+        void accepted(double advance) noexcept {
+            seconds = std::max(0.0, seconds - advance);
+        }
         [[nodiscard]] static bool timed_out(double elapsed, double duration) noexcept {
             return duration > 0 && elapsed > MaxStretch * duration;
         }
     };
-}
+}  // namespace hyprimate::shader::gles_detail

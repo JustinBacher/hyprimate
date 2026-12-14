@@ -18,12 +18,19 @@ namespace {
     void numeric_params_remain_finite() {
         constexpr double LIMIT = 1e9;
         const double values[] = {std::numeric_limits<double>::quiet_NaN(),
-            std::numeric_limits<double>::infinity(), -std::numeric_limits<double>::infinity(),
-            std::numeric_limits<double>::denorm_min(), std::numeric_limits<double>::max(),
-            -std::numeric_limits<double>::max(), -1.0};
-        double BurnParams::* fields[] = {&BurnParams::ember_density, &BurnParams::fragment_density,
-            &BurnParams::variation, &BurnParams::wind_direction, &BurnParams::wind_strength,
-            &BurnParams::gravity_strength, &BurnParams::curl};
+            std::numeric_limits<double>::infinity(),
+            -std::numeric_limits<double>::infinity(),
+            std::numeric_limits<double>::denorm_min(),
+            std::numeric_limits<double>::max(),
+            -std::numeric_limits<double>::max(),
+            -1.0};
+        double BurnParams::*fields[] = {&BurnParams::ember_density,
+            &BurnParams::fragment_density,
+            &BurnParams::variation,
+            &BurnParams::wind_direction,
+            &BurnParams::wind_strength,
+            &BurnParams::gravity_strength,
+            &BurnParams::curl};
         for (const auto field : fields) {
             for (double value : values) {
                 BurnParams params;
@@ -31,7 +38,8 @@ namespace {
                 BurnSimulation simulation;
                 simulation.open(CAPTURE, params, 43);
                 const double accepted = simulation.params().*field;
-                const bool safe = std::isfinite(accepted) && std::abs(accepted) <= LIMIT &&
+                const bool safe =
+                    std::isfinite(accepted) && std::abs(accepted) <= LIMIT &&
                     (field != &BurnParams::variation || (accepted >= 0 && accepted <= 1)) &&
                     (field != &BurnParams::fragment_density || (accepted >= 0 && accepted <= 2));
                 CHECK(safe);
@@ -41,7 +49,8 @@ namespace {
                 for (const auto &particle : simulation.particles()) {
                     CHECK(std::isfinite(particle.position.x) && std::isfinite(particle.position.y));
                     CHECK(std::isfinite(particle.velocity.x) && std::isfinite(particle.velocity.y));
-                    CHECK(std::abs(particle.position.x) < LIMIT && std::abs(particle.position.y) < LIMIT);
+                    CHECK(std::abs(particle.position.x) < LIMIT &&
+                          std::abs(particle.position.y) < LIMIT);
                 }
                 BurnSimulation closing;
                 closing.close(CAPTURE, params, 43);
@@ -60,9 +69,12 @@ namespace {
         // Even at density 2 the entire 100 px² capture earns less than one fragment.
         constexpr Box SMALL{0, 0, 10, 10};
         const double values[] = {std::numeric_limits<double>::quiet_NaN(),
-            std::numeric_limits<double>::infinity(), -std::numeric_limits<double>::infinity(),
-            std::numeric_limits<double>::denorm_min(), std::numeric_limits<double>::max(),
-            -std::numeric_limits<double>::max(), -1.0};
+            std::numeric_limits<double>::infinity(),
+            -std::numeric_limits<double>::infinity(),
+            std::numeric_limits<double>::denorm_min(),
+            std::numeric_limits<double>::max(),
+            -std::numeric_limits<double>::max(),
+            -1.0};
         for (double value : values) {
             BurnParams params;
             params.ember_density = 0;

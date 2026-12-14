@@ -63,9 +63,10 @@ namespace hyprimate::gl {
 
     bool CompositorContextOwner::matches_compositor() const noexcept {
         return m_id.valid() &&
-            detail::classify_context_owner(m_id, compositor_id(),
-                !m_backend.expired() && m_backend == Render::GL::g_pHyprOpenGL) ==
-                ContextOwnerState::current;
+               detail::classify_context_owner(m_id,
+                   compositor_id(),
+                   !m_backend.expired() && m_backend == Render::GL::g_pHyprOpenGL) ==
+                   ContextOwnerState::current;
     }
 
     void CompositorContextOwner::reset() noexcept {

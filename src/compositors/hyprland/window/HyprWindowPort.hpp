@@ -18,7 +18,10 @@
 #include "window/WindowAnimationPort.hpp"
 
 class IHyprContinuationBinding;
-namespace Render { class IWindowTransformer; class CRenderContext; }
+namespace Render {
+    class IWindowTransformer;
+    class CRenderContext;
+}  // namespace Render
 
 class CHyprWindowPort {
   public:
@@ -59,13 +62,17 @@ class CHyprWindowPort {
     [[nodiscard]] std::optional<hyprimate::animation::FrameStamp> continuation_stamp(
         hyprimate::animation::MonitorId) const noexcept;
     void approve_continuation_observation(hyprimate::animation::Handle,
-        const hyprimate::animation::Observation &, const hyprimate::animation::FrameStamp &,
+        const hyprimate::animation::Observation &,
+        const hyprimate::animation::FrameStamp &,
         const hyprimate::animation::ContinuationObservationGeometry &);
     void approve_continuation_close_observation(hyprimate::animation::Handle,
-        const hyprimate::animation::FadeoutFacts &, const hyprimate::animation::FrameStamp &,
+        const hyprimate::animation::FadeoutFacts &,
+        const hyprimate::animation::FrameStamp &,
         const hyprimate::animation::ContinuationObservationGeometry &);
-    void stage_continuation_owner(hyprimate::animation::Handle, const WindowRef &, Render::CRenderContext &);
-    void continuation_owner_drew(hyprimate::animation::Handle, const WindowRef &, Render::CRenderContext &);
+    void stage_continuation_owner(
+        hyprimate::animation::Handle, const WindowRef &, Render::CRenderContext &);
+    void continuation_owner_drew(
+        hyprimate::animation::Handle, const WindowRef &, Render::CRenderContext &);
     [[nodiscard]] hyprimate::animation::WindowId identity(const WindowRef &ref) const;
     [[nodiscard]] static bool window_alive(const WindowRef &window) {
         return !window.expired();
@@ -75,26 +82,35 @@ class CHyprWindowPort {
         const PHLWORKSPACE &workspace) const;
     [[nodiscard]] std::uint64_t register_fadeout(const SP<Desktop::CWindowFadeout> &fadeout);
     [[nodiscard]] std::uint64_t fadeout_identity(const SP<Desktop::IFadeout> &fadeout) const;
-    [[nodiscard]] std::optional<hyprimate::animation::ContinuationCloseIdentity> associate_continuation_fadeout(
-        std::uint64_t fadeout, hyprimate::animation::Handle, hyprimate::animation::WindowId,
-        const hyprimate::animation::Place &, const RetainedImage &);
+    [[nodiscard]] std::optional<hyprimate::animation::ContinuationCloseIdentity>
+    associate_continuation_fadeout(std::uint64_t fadeout,
+        hyprimate::animation::Handle,
+        hyprimate::animation::WindowId,
+        const hyprimate::animation::Place &,
+        const RetainedImage &);
 #ifdef HYPRIMATE_HAS_SNAPSHOT_PAINT
     [[nodiscard]] std::optional<hyprimate::animation::CloseSnapshotPaint> certify_snapshot_paint(
-        std::uint64_t fadeout, const RetainedImage &, const hyprimate::animation::CloseSnapshotPaint &,
-        const hyprimate::Box &native_paint, const hyprimate::animation::FadeoutFacts &);
+        std::uint64_t fadeout,
+        const RetainedImage &,
+        const hyprimate::animation::CloseSnapshotPaint &,
+        const hyprimate::Box &native_paint,
+        const hyprimate::animation::FadeoutFacts &);
 #endif
     [[nodiscard]] std::optional<hyprimate::animation::Observation> observe(
         const WindowRef &ref) const;
     [[nodiscard]] std::optional<hyprimate::animation::Observation> observe_id(
         hyprimate::animation::WindowId id) const;
-    [[nodiscard]] hyprimate::animation::OwnerPrivacy owner_privacy(hyprimate::animation::WindowId) const noexcept;
-    [[nodiscard]] std::optional<hyprimate::animation::FadeoutFacts> continuation_close_facts(std::uint64_t fadeout) const;
+    [[nodiscard]] hyprimate::animation::OwnerPrivacy owner_privacy(
+        hyprimate::animation::WindowId) const noexcept;
+    [[nodiscard]] std::optional<hyprimate::animation::FadeoutFacts> continuation_close_facts(
+        std::uint64_t fadeout) const;
     [[nodiscard]] static bool mapped_blur_required(const WindowRef &ref);
     [[nodiscard]] static bool session_unlocked();
     [[nodiscard]] bool tail_source_allowed(
         const WindowRef &window, hyprimate::animation::WindowId expected, bool capture) const;
     hyprimate::animation::Neighbourhood neighbourhood(const WindowRef &ref);
-    static void warp_body(const WindowRef &ref, const hyprimate::Box &box,
+    static void warp_body(const WindowRef &ref,
+        const hyprimate::Box &box,
         hyprimate::animation::BodyWarpGuard continuing);
     static void settle_open_alpha(const WindowRef &ref);
     void ensure_transformer(const WindowRef &ref, hyprimate::animation::Handle handle);
@@ -110,9 +126,11 @@ class CHyprWindowPort {
     void release_visuals(hyprimate::animation::Handle handle);
     [[nodiscard]] const Backdrop *backdrop(
         hyprimate::animation::Handle handle, hyprimate::animation::PassKind pass) const;
-    void capture_backdrop(
-        hyprimate::animation::Handle handle, const WindowRef &window, Canvas &canvas,
-        bool stock_lower_scene = false, hyprimate::animation::FrameId stock_frame = 0);
+    void capture_backdrop(hyprimate::animation::Handle handle,
+        const WindowRef &window,
+        Canvas &canvas,
+        bool stock_lower_scene = false,
+        hyprimate::animation::FrameId stock_frame = 0);
     void retain_mapped_image(hyprimate::animation::Handle handle,
         const Canvas::Image &image,
         hyprimate::Vec2 origin,

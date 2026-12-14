@@ -11,7 +11,8 @@ namespace hyprimate {
 
     inline constexpr std::size_t K_BUBBLE_WAKE_STRANDS = 6;
     inline constexpr std::size_t K_BUBBLE_WAKE_STRAND_NODES = 40;
-    inline constexpr std::size_t K_BUBBLE_WAKE_NODES = K_BUBBLE_WAKE_STRANDS * K_BUBBLE_WAKE_STRAND_NODES;
+    inline constexpr std::size_t K_BUBBLE_WAKE_NODES =
+        K_BUBBLE_WAKE_STRANDS * K_BUBBLE_WAKE_STRAND_NODES;
     inline constexpr std::size_t K_BUBBLE_WAKE_SEGMENTS = 24;
     inline constexpr std::size_t K_BUBBLE_WAKE_BUBBLES = 24;
 
@@ -41,13 +42,14 @@ namespace hyprimate {
         double seed = 0;
     };
 
-    // Soap film a moving bubble left behind, in screen space (monitor-local logical px): the strands
-    // drawn out of its trailing side, and the microbubbles that pinched off into it. Strands keep a
-    // little of the window's motion, straighten, and dry as real film does: thinnest at their
-    // borders, so they dry from the edges inward while the interference colours march in with the
-    // shrinking thickness, until the last of it turns black and breaks into holes. Threads break up
-    // into pieces and the odd droplet-sized bubble. The bubbles are a foam: they drift to a stop,
-    // touch, coalesce and pop as their films drain. Independent of the window once laid down.
+    // Soap film a moving bubble left behind, in screen space (monitor-local logical px): the
+    // strands drawn out of its trailing side, and the microbubbles that pinched off into it.
+    // Strands keep a little of the window's motion, straighten, and dry as real film does: thinnest
+    // at their borders, so they dry from the edges inward while the interference colours march in
+    // with the shrinking thickness, until the last of it turns black and breaks into holes. Threads
+    // break up into pieces and the odd droplet-sized bubble. The bubbles are a foam: they drift to
+    // a stop, touch, coalesce and pop as their films drain. Independent of the window once laid
+    // down.
     class BubbleWake {
       public:
         explicit BubbleWake(std::uint64_t seed = 0) noexcept;
@@ -93,7 +95,8 @@ namespace hyprimate {
 
         std::array<Strand, K_BUBBLE_WAKE_STRANDS> strands{};
         BubbleFoam foam{};
-        std::array<Neck, K_BUBBLE_WAKE_BUBBLES> necks{};  // per foam slot: the neck it pinched off on
+        std::array<Neck, K_BUBBLE_WAKE_BUBBLES>
+            necks{};  // per foam slot: the neck it pinched off on
         std::uint64_t random;
         double seed = 0;
         double pace = 1;

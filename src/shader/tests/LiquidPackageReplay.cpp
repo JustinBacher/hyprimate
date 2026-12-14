@@ -1,8 +1,8 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
-#include <cstdio>
 #include <cstdint>
+#include <cstdio>
 #include <optional>
 #include <span>
 #include <stdexcept>
@@ -13,6 +13,7 @@
 
 #include <EGL/egl.h>
 #include <GLES3/gl3.h>
+
 #include "GlHarness.hpp"
 #include "shader/GlesRuntime.hpp"
 #include "window/liquid/LiquidLifecycle.hpp"
@@ -24,14 +25,19 @@ static void require(bool condition, std::string error) {
     if (!condition) throw std::runtime_error(error);
 }
 static void put(double (&wire)[4], Box box) {
-    wire[0] = box.x; wire[1] = box.y; wire[2] = box.w; wire[3] = box.h;
+    wire[0] = box.x;
+    wire[1] = box.y;
+    wire[2] = box.w;
+    wire[3] = box.h;
 }
 static void compare(const double (&wire)[4], Box box, const char *what) {
     const std::array expected{box.x, box.y, box.w, box.h};
     for (unsigned i = 0; i < 4; ++i)
-        if (!std::isfinite(wire[i]) || !std::isfinite(expected[i]) || std::abs(expected[i] - wire[i]) > 1e-5)
+        if (!std::isfinite(wire[i]) || !std::isfinite(expected[i]) ||
+            std::abs(expected[i] - wire[i]) > 1e-5)
             throw std::runtime_error(std::string(what) + " component " + std::to_string(i) + ": " +
-                std::to_string(expected[i]) + " vs " + std::to_string(wire[i]));
+                                     std::to_string(expected[i]) + " vs " +
+                                     std::to_string(wire[i]));
 }
 
 class NativeLiquidRaster {
@@ -69,7 +75,8 @@ void main() {
         m_sample_image = glGetUniformLocation(m_program, "sample_image");
         m_shape_mask = glGetUniformLocation(m_program, "shape_mask");
         m_source_rect = glGetUniformLocation(m_program, "source_rect");
-        require(m_image >= 0 && m_material_color >= 0 && m_sample_image >= 0 && m_shape_mask >= 0 && m_source_rect >= 0,
+        require(m_image >= 0 && m_material_color >= 0 && m_sample_image >= 0 && m_shape_mask >= 0 &&
+                    m_source_rect >= 0,
             "native Liquid raster uniforms");
         glGenVertexArrays(1, &m_vao);
         glGenBuffers(1, &m_vertices);
@@ -88,7 +95,8 @@ void main() {
         GLsizei height,
         std::span<const LiquidVertex> surface,
         std::span<const LiquidVertex> meniscus,
-        animation::Rgba meniscus_color, std::array<float, 4> source_rect = {0, 0, 1, 1},
+        animation::Rgba meniscus_color,
+        std::array<float, 4> source_rect = {0, 0, 1, 1},
         bool shape_mask = false) {
         glBindFramebuffer(GL_FRAMEBUFFER, framebuffer);
         glViewport(0, 0, width, height);
@@ -103,7 +111,7 @@ void main() {
         glVertexAttribPointer(0, 4, GL_FLOAT, GL_FALSE, sizeof(LiquidVertex), nullptr);
         glActiveTexture(GL_TEXTURE0);
         glBindTexture(GL_TEXTURE_2D, source);
-        glBindSampler(0, 0); // Native meshes use the source texture's own linear/clamp state.
+        glBindSampler(0, 0);  // Native meshes use the source texture's own linear/clamp state.
         glUniform1i(m_image, 0);
         glUniform4fv(m_source_rect, 1, source_rect.data());
         glUniform1i(m_shape_mask, shape_mask ? GL_TRUE : GL_FALSE);
@@ -113,8 +121,11 @@ void main() {
         glBlendFuncSeparate(GL_ONE, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
         if (!meniscus.empty() && !shape_mask) {
             glUniform1i(m_sample_image, GL_FALSE);
-            glUniform4f(m_material_color, meniscus_color.r, meniscus_color.g,
-                meniscus_color.b, meniscus_color.a);
+            glUniform4f(m_material_color,
+                meniscus_color.r,
+                meniscus_color.g,
+                meniscus_color.b,
+                meniscus_color.a);
             submit(meniscus);
         }
         if (!surface.empty()) {
@@ -140,7 +151,8 @@ void main() {
     }
 
     GLuint m_program = 0, m_vao = 0, m_vertices = 0;
-    GLint m_image = -1, m_material_color = -1, m_sample_image = -1, m_shape_mask = -1, m_source_rect = -1;
+    GLint m_image = -1, m_material_color = -1, m_sample_image = -1, m_shape_mask = -1,
+          m_source_rect = -1;
 };
 
 struct OutputOracle {
@@ -187,8 +199,9 @@ static void compare_rgba(const std::array<unsigned char, 96 * 64 * 4> &native,
         ++common_coverage;
         unsigned rgb_error = 0;
         for (unsigned channel = 0; channel < 3; ++channel) {
-            rgb_error = std::max(rgb_error, static_cast<unsigned>(
-                std::abs(static_cast<int>(reference[channel]) - static_cast<int>(actual[channel]))));
+            rgb_error = std::max(rgb_error,
+                static_cast<unsigned>(std::abs(
+                    static_cast<int>(reference[channel]) - static_cast<int>(actual[channel]))));
         }
         const auto alpha_error = static_cast<unsigned>(
             std::abs(static_cast<int>(reference[3]) - static_cast<int>(actual[3])));
@@ -207,27 +220,28 @@ static void compare_rgba(const std::array<unsigned char, 96 * 64 * 4> &native,
     // Allow only a few edge-owned samples plus 0.1% for GLES raster fixed-point variation.
     const auto COVERAGE_TOLERANCE = std::max<std::size_t>(4, (native_coverage + 999) / 1000);
     const auto XY = [](std::size_t pixel) {
-        return std::string("(") + std::to_string(pixel % 96) + "," +
-            std::to_string(pixel / 96) + ")";
+        return std::string("(") + std::to_string(pixel % 96) + "," + std::to_string(pixel / 96) +
+               ")";
     };
     const auto RGBA = [](const std::array<unsigned char, 4> &value) {
-        return std::string("[") + std::to_string(value[0]) + "," + std::to_string(value[1]) +
-            "," + std::to_string(value[2]) + "," + std::to_string(value[3]) + "]";
+        return std::string("[") + std::to_string(value[0]) + "," + std::to_string(value[1]) + "," +
+               std::to_string(value[2]) + "," + std::to_string(value[3]) + "]";
     };
     const auto LABEL = std::string("Liquid ") + phase + " tick " + std::to_string(tick);
     if (coverage_mismatches > COVERAGE_TOLERANCE) {
-        throw std::runtime_error(LABEL + " coverage differs by " +
-            std::to_string(coverage_mismatches) + " pixels (tolerance " +
-            std::to_string(COVERAGE_TOLERANCE) + "), first at " + XY(first_coverage) +
-            ": native alpha " + std::to_string(first_native[3]) + " vs package alpha " +
-            std::to_string(first_package[3]));
+        throw std::runtime_error(
+            LABEL + " coverage differs by " + std::to_string(coverage_mismatches) +
+            " pixels (tolerance " + std::to_string(COVERAGE_TOLERANCE) + "), first at " +
+            XY(first_coverage) + ": native alpha " + std::to_string(first_native[3]) +
+            " vs package alpha " + std::to_string(first_package[3]));
     }
     if (have_first_color) {
-        throw std::runtime_error(LABEL + " color differs at " + XY(first_color) +
-            ": native " + RGBA(first_native) + " vs package " + RGBA(first_package) +
-            " (RGB error " + std::to_string(first_rgb_error) + "/" +
-            std::to_string(COLOR_TOLERANCE) + ", alpha error " +
-            std::to_string(first_alpha_error) + "/" + std::to_string(ALPHA_TOLERANCE) + ")");
+        throw std::runtime_error(LABEL + " color differs at " + XY(first_color) + ": native " +
+                                 RGBA(first_native) + " vs package " + RGBA(first_package) +
+                                 " (RGB error " + std::to_string(first_rgb_error) + "/" +
+                                 std::to_string(COLOR_TOLERANCE) + ", alpha error " +
+                                 std::to_string(first_alpha_error) + "/" +
+                                 std::to_string(ALPHA_TOLERANCE) + ")");
     }
     ++totals.frames;
     totals.native_coverage += native_coverage;
@@ -282,7 +296,8 @@ int main(int argc, char **argv) try {
     if (!retimed) throw std::runtime_error(retimed.error());
     s::Program program;
     std::string error;
-    require(program.initialize_window(std::move(*package), *defaults, error, eglGetProcAddress), error);
+    require(
+        program.initialize_window(std::move(*package), *defaults, error, eglGetProcAddress), error);
     // The native and package defaults use opaque black for both menisci.
     constexpr animation::Rgba native_meniscus_color{.r = 0, .g = 0, .b = 0, .a = 1};
     NativeLiquidRaster native_raster;
@@ -306,8 +321,8 @@ int main(int argc, char **argv) try {
     std::array<unsigned char, 192 * 128 * 4> backing{};
     for (unsigned y = 0; y < 64; ++y)
         for (unsigned x = 0; x < 96; ++x)
-            std::copy_n(image.data() + (y * 96 + x) * 4, 4,
-                backing.data() + ((y + 25) * 192 + x + 37) * 4);
+            std::copy_n(
+                image.data() + (y * 96 + x) * 4, 4, backing.data() + ((y + 25) * 192 + x + 37) * 4);
     glBindTexture(GL_TEXTURE_2D, textures[3]);
     glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 192, 128, GL_RGBA, GL_UNSIGNED_BYTE, backing.data());
     std::array<unsigned char, 96 * 64 * 4> shape{};
@@ -316,8 +331,8 @@ int main(int argc, char **argv) try {
             const auto pixel = (y * 96 + x) * 4;
             const double dx = std::max(0.0, 8.0 - std::min(double(x), 95.0 - x));
             const double dy = std::max(0.0, 8.0 - std::min(double(y), 63.0 - y));
-            const auto coverage = static_cast<unsigned char>(std::clamp(
-                (8.5 - std::hypot(dx, dy)) * 255.0, 0.0, 255.0));
+            const auto coverage = static_cast<unsigned char>(
+                std::clamp((8.5 - std::hypot(dx, dy)) * 255.0, 0.0, 255.0));
             shape[pixel] = shape[pixel + 1] = shape[pixel + 2] = coverage;
             shape[pixel + 3] = 255;
         }
@@ -337,7 +352,8 @@ int main(int argc, char **argv) try {
     constexpr Box goal{300, 210, 440, 300}, screen{0, 0, 1280, 960};
     constexpr double elapsed = 1.0 / 60, duration = 0.88;
     constexpr std::uint64_t seed = 0xc0a5e6d468985fc3ULL;
-    constexpr LiquidParams movement{.viscosity = .75F, .elasticity = .5F, .momentum = .5F, .variation = .5F};
+    constexpr LiquidParams movement{
+        .viscosity = .75F, .elasticity = .5F, .momentum = .5F, .variation = .5F};
     const auto edge = resolve_edge_frame(goal, goal, screen, {}, Edge::Bottom, true);
     require(edge.has_value(), "native edge");
     {
@@ -351,19 +367,26 @@ int main(int argc, char **argv) try {
         wire.previous_event = HYPRIMATE_WINDOW_NO_PREVIOUS_EVENT;
         wire.phase = HYPRIMATE_WINDOW_OBSERVE;
         wire.flags = HYPRIMATE_WINDOW_EVENT_ENTRY | HYPRIMATE_WINDOW_MOVEMENT_ENABLED |
-            HYPRIMATE_WINDOW_WORKSPACE_VISIBLE;
+                     HYPRIMATE_WINDOW_WORKSPACE_VISIBLE;
         wire.motion_flags = HYPRIMATE_WINDOW_MOTION_SAMPLE | HYPRIMATE_WINDOW_RESIZED;
         wire.requested_duration_s = duration;
         wire.scale = 1;
         const Box resized{goal.x, goal.y, goal.w + 20, goal.h + 10};
-        put(wire.body, resized); put(wire.capture, resized); put(wire.goal_body, resized);
-        put(wire.rest_capture, resized); put(wire.screen, screen); put(wire.work_area, screen);
-        put(wire.motion_from_body, goal); put(wire.motion_from_capture, goal);
-        put(wire.motion_body, resized); put(wire.motion_capture, resized);
+        put(wire.body, resized);
+        put(wire.capture, resized);
+        put(wire.goal_body, resized);
+        put(wire.rest_capture, resized);
+        put(wire.screen, screen);
+        put(wire.work_area, screen);
+        put(wire.motion_from_body, goal);
+        put(wire.motion_from_capture, goal);
+        put(wire.motion_body, resized);
+        put(wire.motion_capture, resized);
         wire.sample_s = elapsed;
         HyprimateWindowStepResultV1 result{};
         require(runtime.observe_window(wire, *defaults, result, error), error);
-        require(result.status == HYPRIMATE_WINDOW_DECLINE && result.action == HYPRIMATE_WINDOW_ACTION_NONE,
+        require(result.status == HYPRIMATE_WINDOW_DECLINE &&
+                    result.action == HYPRIMATE_WINDOW_ACTION_NONE,
             "same-anchor resize started Liquid motion");
     }
     for (unsigned trial = 0; trial < 6; ++trial) {
@@ -394,7 +417,8 @@ int main(int argc, char **argv) try {
         for (unsigned tick = 1; tick < 300; ++tick) {
             const bool close_now = interrupt && tick == 19;
             if (close_now) {
-                require(native.begin_close(body, goal, edge, tuning, .65F, true) == LiquidClose::Owned,
+                require(
+                    native.begin_close(body, goal, edge, tuning, .65F, true) == LiquidClose::Owned,
                     "close native fixture");
                 event = s::Event::Close;
                 time = 0;
@@ -403,24 +427,37 @@ int main(int argc, char **argv) try {
             if (resize_now) {
                 event = s::Event::Resize;
                 time = 0;
-                body.w *= 1.1; body.h *= 1.1;
-                rest.w = body.w; rest.h = body.h;
+                body.w *= 1.1;
+                body.h *= 1.1;
+                rest.w = body.w;
+                rest.h = body.h;
             }
             const Box previous = body;
             const bool translation = (move && tick <= 12) || (interrupt && tick == 8);
-            if (translation) { body.x += (tick & 1) ? 10 : 17; body.y -= 6; }
-            if (translated_resize && translation) { body.w += 2; body.h += 1; rest = body; }
+            if (translation) {
+                body.x += (tick & 1) ? 10 : 17;
+                body.y -= 6;
+            }
+            if (translated_resize && translation) {
+                body.w += 2;
+                body.h += 1;
+                rest = body;
+            }
             HyprimateWindowObservationV1 wire{};
             wire.tick = tick;
             wire.acquisition_seed = seed;
-            wire.event_seed = seed + (event == s::Event::Close ? 2 : event == s::Event::Resize ? 3 : 1);
+            wire.event_seed = seed + (event == s::Event::Close       ? 2
+                                         : event == s::Event::Resize ? 3
+                                                                     : 1);
             wire.event = static_cast<std::uint32_t>(event);
-            wire.previous_event = event == s::Event::Close ? static_cast<std::uint32_t>(HYPRIMATE_OPEN) :
-                event == s::Event::Resize && !translated_resize ? static_cast<std::uint32_t>(HYPRIMATE_MOVE) :
-                HYPRIMATE_WINDOW_NO_PREVIOUS_EVENT;
+            wire.previous_event = event == s::Event::Close
+                                      ? static_cast<std::uint32_t>(HYPRIMATE_OPEN)
+                                  : event == s::Event::Resize && !translated_resize
+                                      ? static_cast<std::uint32_t>(HYPRIMATE_MOVE)
+                                      : HYPRIMATE_WINDOW_NO_PREVIOUS_EVENT;
             wire.phase = HYPRIMATE_WINDOW_OBSERVE;
             wire.flags = HYPRIMATE_WINDOW_OPEN_ENABLED | HYPRIMATE_WINDOW_MOVEMENT_ENABLED |
-                HYPRIMATE_WINDOW_WORKSPACE_VISIBLE;
+                         HYPRIMATE_WINDOW_WORKSPACE_VISIBLE;
             if (tick == 1 || close_now || resize_now) wire.flags |= HYPRIMATE_WINDOW_EVENT_ENTRY;
             if (close_now) wire.flags |= HYPRIMATE_WINDOW_RETAINED_EVENT_ENTRY;
             if (event == s::Event::Close) wire.flags |= HYPRIMATE_WINDOW_DYING;
@@ -429,41 +466,66 @@ int main(int argc, char **argv) try {
             wire.event_elapsed_s = time;
             wire.requested_duration_s = duration;
             wire.scale = 1;
-            put(wire.body, body); put(wire.capture, body); put(wire.goal_body, rest);
-            put(wire.rest_capture, rest); put(wire.screen, screen); put(wire.work_area, screen);
+            put(wire.body, body);
+            put(wire.capture, body);
+            put(wire.goal_body, rest);
+            put(wire.rest_capture, rest);
+            put(wire.screen, screen);
+            put(wire.work_area, screen);
             if (!move) {
                 wire.edge = HYPRIMATE_WINDOW_EDGE_BOTTOM;
-                wire.edge_frame[0] = edge->edge_distance; wire.edge_frame[1] = edge->capture_far;
-                wire.edge_frame[2] = edge->body_near; wire.edge_frame[3] = edge->body_far;
-                wire.edge_frame[4] = edge->body_t0; wire.edge_frame[5] = edge->body_t1;
+                wire.edge_frame[0] = edge->edge_distance;
+                wire.edge_frame[1] = edge->capture_far;
+                wire.edge_frame[2] = edge->body_near;
+                wire.edge_frame[3] = edge->body_far;
+                wire.edge_frame[4] = edge->body_t0;
+                wire.edge_frame[5] = edge->body_t1;
             }
             std::optional<LiquidTranslation> input;
             if (translation) {
                 input.emplace(previous, body);
                 wire.motion_flags = HYPRIMATE_WINDOW_MOTION_SAMPLE | HYPRIMATE_WINDOW_TRANSLATED |
-                    (translated_resize ? HYPRIMATE_WINDOW_RESIZED : 0);
-                put(wire.motion_from_body, previous); put(wire.motion_from_capture, previous);
-                put(wire.motion_body, body); put(wire.motion_capture, body);
+                                    (translated_resize ? HYPRIMATE_WINDOW_RESIZED : 0);
+                put(wire.motion_from_body, previous);
+                put(wire.motion_from_capture, previous);
+                put(wire.motion_body, body);
+                put(wire.motion_capture, body);
                 wire.sample_s = elapsed;
             }
-            const auto expected = native.advance({wire.delta_s, body, body, rest, input, true, true},
-                movement, {.65F}, {.5F});
+            const auto expected = native.advance(
+                {wire.delta_s, body, body, rest, input, true, true}, movement, {.65F}, {.5F});
             HyprimateWindowStepResultV1 result{};
-            const bool observed = runtime.observe_window(wire, retime ? *retimed : *defaults, result, error);
+            const bool observed =
+                runtime.observe_window(wire, retime ? *retimed : *defaults, result, error);
             require(observed, "observe " + std::to_string(tick) + ": " + error);
-            require(result.status == (expected.running ? HYPRIMATE_WINDOW_DRAW : HYPRIMATE_WINDOW_COMPLETE),
+            require(result.status ==
+                        (expected.running ? HYPRIMATE_WINDOW_DRAW : HYPRIMATE_WINDOW_COMPLETE),
                 "terminal stage differs at " + std::to_string(tick));
-            require(result.action == (expected.placement == LiquidPlacement::Drive ? HYPRIMATE_WINDOW_DRIVE :
-                expected.placement == LiquidPlacement::Release ? HYPRIMATE_WINDOW_RELEASE : HYPRIMATE_WINDOW_ACTION_NONE),
+            require(result.action == (expected.placement == LiquidPlacement::Drive
+                                             ? HYPRIMATE_WINDOW_DRIVE
+                                         : expected.placement == LiquidPlacement::Release
+                                             ? HYPRIMATE_WINDOW_RELEASE
+                                             : HYPRIMATE_WINDOW_ACTION_NONE),
                 "body action differs at " + std::to_string(tick));
-            if (result.action == HYPRIMATE_WINDOW_DRIVE) { compare(result.body, expected.body, "body"); body = expected.body; }
-            else if (result.action == HYPRIMATE_WINDOW_RELEASE) body = rest;
-            if (!expected.running) { finished = tick; break; }
+            if (result.action == HYPRIMATE_WINDOW_DRIVE) {
+                compare(result.body, expected.body, "body");
+                body = expected.body;
+            } else if (result.action == HYPRIMATE_WINDOW_RELEASE)
+                body = rest;
+            if (!expected.running) {
+                finished = tick;
+                break;
+            }
             wire.phase = HYPRIMATE_WINDOW_PROJECT;
             wire.delta_s = 0;
-            put(wire.body, body); put(wire.capture, body);
-            const s::Frame frame{.tick = tick, .seed = seed, .event = event, .elapsed = static_cast<float>(time),
-                .duration = static_cast<float>(duration), .width = static_cast<float>(body.w),
+            put(wire.body, body);
+            put(wire.capture, body);
+            const s::Frame frame{.tick = tick,
+                .seed = seed,
+                .event = event,
+                .elapsed = static_cast<float>(time),
+                .duration = static_cast<float>(duration),
+                .width = static_cast<float>(body.w),
                 .height = static_cast<float>(body.h)};
             const bool projected = runtime.project_window(wire, frame, error);
             require(projected, "project " + std::to_string(tick) + ": " + error);
@@ -471,7 +533,8 @@ int main(int argc, char **argv) try {
             const auto pose = native.fit_pose({body.w, body.h});
             Box bounds = liquid_render_extents(pose, local, native.grid);
             expand_box(bounds, native.dying ? 16.0 : 4.0);
-            if (auto visible = liquid_visible_box(pose, local)) bounds = intersect_boxes(bounds, *visible);
+            if (auto visible = liquid_visible_box(pose, local))
+                bounds = intersect_boxes(bounds, *visible);
             std::span<const LiquidVertex> native_surface_span;
             std::span<const LiquidVertex> native_meniscus_span;
             {
@@ -480,18 +543,29 @@ int main(int argc, char **argv) try {
                 const auto geometry = liquid_mesh_geometry(pose, local);
                 Box surface_bounds{};
                 (void)liquid_render_extents(pose, local, native.grid, geometry, &surface_bounds);
-                const bool draw_surface = !geometry.visible ||
+                const bool draw_surface =
+                    !geometry.visible ||
                     !empty_box(intersect_boxes(surface_bounds, *geometry.visible));
-                const bool draw_meniscus = geometry.meniscus &&
+                const bool draw_meniscus =
+                    geometry.meniscus &&
                     (!geometry.visible ||
                         !empty_box(intersect_boxes(*geometry.meniscus, *geometry.visible)));
                 if (draw_surface) {
-                    fill_liquid_render_mesh(pose, local, 1.0, bounds, {0, 0},
-                        {local.w, local.h}, native.grid, native_surface);
+                    fill_liquid_render_mesh(pose,
+                        local,
+                        1.0,
+                        bounds,
+                        {0, 0},
+                        {local.w, local.h},
+                        native.grid,
+                        native_surface);
                     native_surface_span = native_surface;
                 }
                 if (draw_meniscus) {
-                    write_liquid_meniscus_mesh(pose, local, 1.0, bounds,
+                    write_liquid_meniscus_mesh(pose,
+                        local,
+                        1.0,
+                        bounds,
                         std::span<LiquidVertex, LIQUID_MENISCUS_VERTEX_COUNT>{native_meniscus});
                     native_meniscus_span = native_meniscus;
                 }
@@ -499,10 +573,13 @@ int main(int argc, char **argv) try {
             const auto *staged = runtime.window_pose(s::WindowPoseSelection::Staged);
             require(staged && staged->tick == tick, "staged receipt");
             compare(staged->pose.bounds, bounds, "Liquid pose bounds");
-            target.domain = {static_cast<float>(bounds.x / body.w), static_cast<float>(bounds.y / body.h),
-                static_cast<float>(bounds.w / body.w), static_cast<float>(bounds.h / body.h)};
+            target.domain = {static_cast<float>(bounds.x / body.w),
+                static_cast<float>(bounds.y / body.h),
+                static_cast<float>(bounds.w / body.w),
+                static_cast<float>(bounds.h / body.h)};
             target.private_clip = (staged->pose.flags & HYPRIMATE_WINDOW_CLIP_PRESENT)
-                ? std::optional{s::Clip{0, 0, 96, 64}} : std::nullopt;
+                                      ? std::optional{s::Clip{0, 0, 96, 64}}
+                                      : std::nullopt;
             const auto before_wasm = runtime.wasm_statistics();
             const float close_x = 45.F + static_cast<float>(tick % 13) * .125F;
             const float close_y = 30.F + static_cast<float>(tick % 11) * .125F;
@@ -510,38 +587,51 @@ int main(int argc, char **argv) try {
             if (event == s::Event::Close) {
                 // The retained crop is at (37,25); the recentered presentation
                 // moves through subpixel positions near (45,30) on the backing.
-                color_source.snapshot_sampling = s::IsolatedSnapshotSampling{
-                    .backing_size = {192, 128}, .crop_origin = {37, 25},
-                    .presentation = {close_x, close_y, 96, 64}};
+                color_source.snapshot_sampling =
+                    s::IsolatedSnapshotSampling{.backing_size = {192, 128},
+                        .crop_origin = {37, 25},
+                        .presentation = {close_x, close_y, 96, 64}};
             }
-            const bool drawn = runtime.render_window(color_source, target, s::WindowDrawMode::Owner, tick, error);
+            const bool drawn =
+                runtime.render_window(color_source, target, s::WindowDrawMode::Owner, tick, error);
             require(drawn, "render " + std::to_string(tick) + ": " + error);
             const auto committed_render = runtime.statistics();
             const auto committed_wasm = runtime.wasm_statistics();
             const auto *committed = runtime.window_pose(s::WindowPoseSelection::Committed);
             require(committed && committed->tick == tick, "render did not commit staged pose");
-            const bool replayed = runtime.render_window(color_source, target, s::WindowDrawMode::Owner, tick, error);
+            const bool replayed =
+                runtime.render_window(color_source, target, s::WindowDrawMode::Owner, tick, error);
             require(replayed, "repeat render " + std::to_string(tick) + ": " + error);
             require(runtime.statistics().upload_bytes == committed_render.upload_bytes,
                 "repeat render uploaded staged state again");
             require(runtime.wasm_statistics().host_calls == committed_wasm.host_calls &&
-                committed_wasm.host_calls >= before_wasm.host_calls,
+                        committed_wasm.host_calls >= before_wasm.host_calls,
                 "repeat render replayed guest host calls");
             {
                 glBindFramebuffer(GL_FRAMEBUFFER, fbo);
                 glReadPixels(0, 0, 96, 64, GL_RGBA, GL_UNSIGNED_BYTE, package_pixels.data());
                 const bool closing = event == s::Event::Close;
-                const std::array<float, 4> native_rect = closing ?
-                    std::array{close_x / 192, close_y / 128, 96.F / 192, 64.F / 128} :
-                    std::array{0.F, 0.F, 1.F, 1.F};
-                native_raster.render(native_fbo, closing ? textures[3] : textures[0], 96, 64,
-                    native_surface_span, native_meniscus_span, native_meniscus_color, native_rect);
+                const std::array<float, 4> native_rect =
+                    closing ? std::array{close_x / 192, close_y / 128, 96.F / 192, 64.F / 128}
+                            : std::array{0.F, 0.F, 1.F, 1.F};
+                native_raster.render(native_fbo,
+                    closing ? textures[3] : textures[0],
+                    96,
+                    64,
+                    native_surface_span,
+                    native_meniscus_span,
+                    native_meniscus_color,
+                    native_rect);
                 glBindFramebuffer(GL_FRAMEBUFFER, native_fbo);
                 glReadPixels(0, 0, 96, 64, GL_RGBA, GL_UNSIGNED_BYTE, native_pixels.data());
                 // Native and package now sample the same monitor backing at the
                 // recentered coordinates, including transparent exterior taps.
-                compare_rgba(native_pixels, package_pixels, tick,
-                    closing ? "synthetic retained close" : move ? "translated movement" : "opening",
+                compare_rgba(native_pixels,
+                    package_pixels,
+                    tick,
+                    closing ? "synthetic retained close"
+                    : move  ? "translated movement"
+                            : "opening",
                     closing ? close_oracle : oracle);
             }
             ++phase_frames;
@@ -555,17 +645,27 @@ int main(int argc, char **argv) try {
                 const s::Source mask_source{textures[4], 96, 64};
                 const auto before = runtime.wasm_statistics();
                 const auto uploads = runtime.statistics().upload_bytes;
-                require(runtime.render_window(mask_source, mask_target, s::WindowDrawMode::Replay, tick, error),
+                require(runtime.render_window(
+                            mask_source, mask_target, s::WindowDrawMode::Replay, tick, error),
                     "matte replay " + std::to_string(tick) + ": " + error);
                 require(runtime.wasm_statistics().host_calls == before.host_calls &&
-                    runtime.statistics().upload_bytes == uploads, "matte replay advanced simulation");
+                            runtime.statistics().upload_bytes == uploads,
+                    "matte replay advanced simulation");
                 glBindFramebuffer(GL_FRAMEBUFFER, fbo);
                 glReadPixels(0, 0, 96, 64, GL_RGBA, GL_UNSIGNED_BYTE, package_pixels.data());
-                native_raster.render(native_fbo, textures[4], 96, 64, native_surface_span,
-                    {}, native_meniscus_color, {0, 0, 1, 1}, true);
+                native_raster.render(native_fbo,
+                    textures[4],
+                    96,
+                    64,
+                    native_surface_span,
+                    {},
+                    native_meniscus_color,
+                    {0, 0, 1, 1},
+                    true);
                 glBindFramebuffer(GL_FRAMEBUFFER, native_fbo);
                 glReadPixels(0, 0, 96, 64, GL_RGBA, GL_UNSIGNED_BYTE, native_pixels.data());
-                compare_rgba(native_pixels, package_pixels, tick, "native blur shape", matte_oracle);
+                compare_rgba(
+                    native_pixels, package_pixels, tick, "native blur shape", matte_oracle);
             }
         }
         require(phase_frames > 10 && ever_ink && finished, "Liquid did not visibly finish");
@@ -574,27 +674,42 @@ int main(int argc, char **argv) try {
             "native Liquid raster oracle had no covered samples");
         if (interrupt)
             require(close_oracle.frames > 0 && close_oracle.native_coverage > 0 &&
-                close_oracle.common_coverage > 0, "native Liquid close raster oracle had no covered samples");
+                        close_oracle.common_coverage > 0,
+                "native Liquid close raster oracle had no covered samples");
         require(matte_oracle.frames && matte_oracle.common_coverage,
             "native Liquid matte oracle had no covered samples");
         const auto wasm = runtime.wasm_statistics();
-        std::printf("mode=%u projected=%u terminal=%u visible_center_samples=%u oracle_frames=%u "
-                    "oracle_native_coverage=%zu oracle_package_coverage=%zu "
-                    "oracle_common_coverage=%zu oracle_coverage_mismatches=%zu "
-                    "oracle_max_rgb_error=%u oracle_max_alpha_error=%u host_calls=%llu "
-                    "upload_bytes=%llu\n",
-            trial, phase_frames, finished, ever_ink, oracle.frames, oracle.native_coverage,
-            oracle.package_coverage, oracle.common_coverage, oracle.coverage_mismatches,
-            oracle.max_rgb_error, oracle.max_alpha_error,
+        std::printf(
+            "mode=%u projected=%u terminal=%u visible_center_samples=%u oracle_frames=%u "
+            "oracle_native_coverage=%zu oracle_package_coverage=%zu "
+            "oracle_common_coverage=%zu oracle_coverage_mismatches=%zu "
+            "oracle_max_rgb_error=%u oracle_max_alpha_error=%u host_calls=%llu "
+            "upload_bytes=%llu\n",
+            trial,
+            phase_frames,
+            finished,
+            ever_ink,
+            oracle.frames,
+            oracle.native_coverage,
+            oracle.package_coverage,
+            oracle.common_coverage,
+            oracle.coverage_mismatches,
+            oracle.max_rgb_error,
+            oracle.max_alpha_error,
             static_cast<unsigned long long>(wasm.host_calls),
             static_cast<unsigned long long>(runtime.statistics().upload_bytes));
         if (interrupt)
-            std::printf("synthetic_close_frames=%u coverage_mismatches=%zu max_rgb_error=%u "
-                        "max_alpha_error=%u\n",
-                close_oracle.frames, close_oracle.coverage_mismatches, close_oracle.max_rgb_error,
+            std::printf(
+                "synthetic_close_frames=%u coverage_mismatches=%zu max_rgb_error=%u "
+                "max_alpha_error=%u\n",
+                close_oracle.frames,
+                close_oracle.coverage_mismatches,
+                close_oracle.max_rgb_error,
                 close_oracle.max_alpha_error);
         std::printf("matte_frames=%u coverage_mismatches=%zu max_rgb_error=%u max_alpha_error=%u\n",
-            matte_oracle.frames, matte_oracle.coverage_mismatches, matte_oracle.max_rgb_error,
+            matte_oracle.frames,
+            matte_oracle.coverage_mismatches,
+            matte_oracle.max_rgb_error,
             matte_oracle.max_alpha_error);
     }
     glDeleteFramebuffers(1, &native_fbo);

@@ -59,7 +59,8 @@ namespace hyprimate::construction::studies {
         // Keep the half-pixel inset only where the worker can reach it.
         Vec3 socket(Box body, Edge edge, double fraction, double size) noexcept {
             const bool vertical = vertical_edge(edge);
-            const double inset = std::min({.5, .25 * (vertical ? body.w : body.h), size * (.5 / 39)});
+            const double inset =
+                std::min({.5, .25 * (vertical ? body.w : body.h), size * (.5 / 39)});
             const double line = edge_line(body, edge) + (near_edge(edge) ? inset : -inset);
             if (vertical) return {line, body.y + body.h * fraction, 0};
             return {body.x + body.w * fraction, line, 0};
@@ -140,8 +141,8 @@ namespace hyprimate::construction::studies {
             const Vec3 side = planar > 0
                                   ? Vec3{bend * delta.y / planar, -bend * delta.x / planar, 0}
                                   : Vec3{bend, 0, 0};
-            const double reach =
-                std::clamp(actual, std::abs(upper - lower) + .00001 * upper, upper + lower - .00001 * upper);
+            const double reach = std::clamp(
+                actual, std::abs(upper - lower) + .00001 * upper, upper + lower - .00001 * upper);
             const double along = (reach * reach + upper * upper - lower * lower) / (2 * reach);
             const double rise = std::sqrt(std::max(0., upper * upper - along * along));
             return {root + axis * along + side * rise,
@@ -193,7 +194,8 @@ namespace hyprimate::construction::studies {
             slot == 0 ? .20 + .09 * unit_draw(seed) : .63 + .10 * unit_draw(seed);
         const double anchored = (leading_corner ? 0 : .38) + .62 * fraction;
         const double size = .075 * std::min(m_body.w, m_body.h) *
-            (m_worker_size == 0 ? 1 : m_worker_size) * ((37 + 4 * unit_draw(seed)) / 39);
+                            (m_worker_size == 0 ? 1 : m_worker_size) *
+                            ((37 + 4 * unit_draw(seed)) / 39);
         const Vec3 grip = socket(m_body, edge, anchored, size);
         if (usable(area) && !contains(area, grip)) return;
 
@@ -323,7 +325,8 @@ namespace hyprimate::construction::studies {
         out.facing = f;
         out.action = action;
         const double across = vertical_edge(edge) ? job.foot.x : job.foot.y - .44 * s;
-        out.opacity = job.presence *
+        out.opacity =
+            job.presence *
             (1 - smoothstep(1.0 * s, 1.21 * s, std::abs(across - edge_line(m_body, edge))));
         out.hip = job.foot + Vec3{f * job.shape[1] * s, -job.shape[0] * s, 0};
         out.neck = out.hip + Vec3{f * job.shape[2] * s, -.31 * s, 0};

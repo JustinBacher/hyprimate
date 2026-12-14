@@ -38,8 +38,12 @@ namespace hyprimate::smoke_evidence {
         Scope &operator=(const Scope &) = delete;
     };
     inline thread_local Scope *current = nullptr;
-    inline Scope::Scope() noexcept : previous(current) { current = this; }
-    inline Scope::~Scope() { current = previous; }
+    inline Scope::Scope() noexcept : previous(current) {
+        current = this;
+    }
+    inline Scope::~Scope() {
+        current = previous;
+    }
     struct OutputFrame {
         std::uint64_t monitor = 0, frame = 0;
         const void *context = nullptr;
@@ -51,19 +55,23 @@ namespace hyprimate::smoke_evidence {
     }
     inline void begin(std::uint64_t monitor, const void *context) noexcept {
         active = pending.monitor == monitor && pending.frame && context
-            ? OutputFrame{.monitor = monitor, .frame = pending.frame, .context = context} : OutputFrame{};
+                     ? OutputFrame{.monitor = monitor, .frame = pending.frame, .context = context}
+                     : OutputFrame{};
         pending = {};
     }
     inline void end(std::uint64_t monitor) noexcept {
         if (active.monitor == monitor) active = {};
         if (pending.monitor == monitor) pending = {};
     }
-    inline void clear() noexcept { active = {}; pending = {}; }
+    inline void clear() noexcept {
+        active = {};
+        pending = {};
+    }
     inline std::uint64_t frame(std::uint64_t monitor, const void *context) noexcept {
         return active.monitor == monitor && active.context == context ? active.frame : 0;
     }
     inline void raster(const Raster &value) noexcept {
         if (current) current->raster = value;
     }
-}
+}  // namespace hyprimate::smoke_evidence
 #endif

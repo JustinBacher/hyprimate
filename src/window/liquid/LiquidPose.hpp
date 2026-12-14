@@ -10,8 +10,8 @@
 
 #include "shared/Core.hpp"
 #include "window/WindowAnimationFacts.hpp"
-#include "window/liquid/LiquidMesh.hpp"
 #include "window/liquid/EdgeTransition.hpp"
+#include "window/liquid/LiquidMesh.hpp"
 
 namespace hyprimate {
 
@@ -103,7 +103,6 @@ namespace hyprimate {
     // Edge liquid point relative to the box centre, in logical px, including the open offset.
     Vec2 liquid_edge_point(const LiquidPose &pose, double tangent, double n);
 
-
     // Box helpers matching the clipping and padding the liquid paths use.
     Box intersect_boxes(const Box &first, const Box &second) noexcept;
     void expand_box(Box &box, double padding) noexcept;
@@ -120,8 +119,11 @@ namespace hyprimate {
     }
 
     // Reuse the edge/meniscus extents and optionally report the unclipped surface.
-    Box liquid_render_extents(const LiquidPose &pose, const Box &logical_box, LiquidPoseGrid &grid,
-        const LiquidMeshGeometry &geometry, Box *surface);
+    Box liquid_render_extents(const LiquidPose &pose,
+        const Box &logical_box,
+        LiquidPoseGrid &grid,
+        const LiquidMeshGeometry &geometry,
+        Box *surface);
     bool empty_box(const Box &box) noexcept;
 
     // Writes unique lattice vertices in layout_left order directly into caller-owned storage.
@@ -189,8 +191,14 @@ namespace hyprimate {
         };
         if (indices != nullptr) {
             // The triangle list only depends on the lattice, so it is built once per buffer.
-            write_liquid_render_lattice(pose, source_device, scale, output_device, texture_origin,
-                texture_size, grid, std::span<Vertex, LIQUID_LATTICE_VERTEX_COUNT>{out});
+            write_liquid_render_lattice(pose,
+                source_device,
+                scale,
+                output_device,
+                texture_origin,
+                texture_size,
+                grid,
+                std::span<Vertex, LIQUID_LATTICE_VERTEX_COUNT>{out});
             if (indices->size() != LIQUID_RENDER_VERTEX_COUNT) {
                 indices->resize(LIQUID_RENDER_VERTEX_COUNT);
                 auto index = indices->begin();
@@ -206,8 +214,14 @@ namespace hyprimate {
             return;
         }
         std::array<LiquidVertex, LIQUID_LATTICE_VERTEX_COUNT> samples;
-        write_liquid_render_lattice(pose, source_device, scale, output_device, texture_origin,
-            texture_size, grid, std::span<LiquidVertex, LIQUID_LATTICE_VERTEX_COUNT>{samples});
+        write_liquid_render_lattice(pose,
+            source_device,
+            scale,
+            output_device,
+            texture_origin,
+            texture_size,
+            grid,
+            std::span<LiquidVertex, LIQUID_LATTICE_VERTEX_COUNT>{samples});
         using PoseExtents = std::extents<std::size_t, LIQUID_POSE_SAMPLES, LIQUID_POSE_SAMPLES>;
         const std::mdspan<const LiquidVertex, PoseExtents, std::layout_left> CONST_SAMPLES{
             samples.data()};
@@ -277,7 +291,10 @@ namespace hyprimate {
         if (out.size() != LIQUID_MENISCUS_VERTEX_COUNT) {
             out.resize(LIQUID_MENISCUS_VERTEX_COUNT);
         }
-        write_liquid_meniscus_mesh(pose, source_device, scale, output_device,
+        write_liquid_meniscus_mesh(pose,
+            source_device,
+            scale,
+            output_device,
             std::span<Vertex, LIQUID_MENISCUS_VERTEX_COUNT>{out});
     }
 

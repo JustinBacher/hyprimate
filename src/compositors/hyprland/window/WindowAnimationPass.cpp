@@ -81,17 +81,17 @@ namespace {
 #include "HyprWindowPort.hpp"
 #include "StyleTypes.hpp"
 #include "WindowAnimationPass.hpp"
-#include "gl/CloseSourceCrop.hpp"
 #include "compositors/hyprland/RenderPassCleanup.hpp"
 #include "compositors/hyprland/gl/NativeResource.hpp"
+#include "compositors/hyprland/perf/MonitorIdentity.hpp"
+#include "compositors/hyprland/workspace/WorkspaceCaptureScope.hpp"
+#include "gl/CloseSourceCrop.hpp"
 #include "gl/Storage.hpp"
 #include "perf/Diagnostics.hpp"
 #include "perf/GpuTimer.hpp"
-#include "compositors/hyprland/perf/MonitorIdentity.hpp"
 #include "perf/SmokeEvidence.hpp"
 #include "window/Profiling.hpp"
 #include "window/WindowAnimations.hpp"
-#include "compositors/hyprland/workspace/WorkspaceCaptureScope.hpp"
 
 using namespace hyprimate::animation;
 
@@ -124,7 +124,9 @@ void CWindowAnimationPass::remove_queued() {
 
 std::vector<UP<IPassElement>> CWindowAnimationPass::draw(Render::CRenderContext &ctx) {
     if (!m_data.image_owner.ensure_current()) {
-        if (m_data.close_guard) { m_data.close_guard->physical_failure(ctx); }
+        if (m_data.close_guard) {
+            m_data.close_guard->physical_failure(ctx);
+        }
         return {};
     }
 #ifdef HYPRIMATE_DIAGNOSTICS
@@ -302,7 +304,9 @@ std::vector<UP<IPassElement>> CWindowAnimationPass::draw(Render::CRenderContext 
     };
     with_guarded_display(valid, [&](const auto &guard_display) {
         if (m_data.animations == nullptr || m_data.resources == nullptr || !m_data.image ||
-            !m_data.animations->active(m_data.handle)) { return; }
+            !m_data.animations->active(m_data.handle)) {
+            return;
+        }
         const bool lifecycle_owner =
             m_data.close_guard &&
             (m_data.close_guard->centered_close || m_data.close_guard->bridge ||
@@ -373,11 +377,15 @@ std::vector<UP<IPassElement>> CWindowAnimationPass::draw(Render::CRenderContext 
                 if (canvas.pass() == PassKind::Live && !canvas.captures_pixels()) {
                     hyprimate::perf::touch(PROFILE_KEY, m_data.monitor);
                 }
-                if (m_data.close_guard) { m_data.close_guard->physical_presented(ctx, true); }
+                if (m_data.close_guard) {
+                    m_data.close_guard->physical_presented(ctx, true);
+                }
                 return;
             }
             if (!canvas.layer()) {
-                if (m_data.close_guard) { m_data.close_guard->physical_presented(ctx, false); }
+                if (m_data.close_guard) {
+                    m_data.close_guard->physical_presented(ctx, false);
+                }
                 return;
             }
             if (lifecycle_owner &&
@@ -443,7 +451,9 @@ std::vector<UP<IPassElement>> CWindowAnimationPass::draw(Render::CRenderContext 
             if (canvas.pass() == PassKind::Live && !canvas.captures_pixels()) {
                 hyprimate::perf::touch(PROFILE_KEY, m_data.monitor);
             }
-            if (m_data.close_guard) { m_data.close_guard->physical_presented(ctx, true); }
+            if (m_data.close_guard) {
+                m_data.close_guard->physical_presented(ctx, true);
+            }
         };
 #ifdef HYPRIMATE_DIAGNOSTICS
         std::optional<hyprimate::smoke_evidence::Scope> evidence_scope;
@@ -453,7 +463,8 @@ std::vector<UP<IPassElement>> CWindowAnimationPass::draw(Render::CRenderContext 
             evidence_scope.emplace();
 #endif
         if (m_data.retained_tail) {
-            m_data.animations->display_tail(m_data.handle, DRAW, m_data.no_screen_share, [&] { guard_display(composite); });
+            m_data.animations->display_tail(
+                m_data.handle, DRAW, m_data.no_screen_share, [&] { guard_display(composite); });
         } else if (m_data.animations->draw(m_data.handle, DRAW)) {
             guard_display(composite);
         } else if (m_data.close_guard) {

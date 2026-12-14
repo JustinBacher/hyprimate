@@ -152,8 +152,8 @@ namespace hyprimate {
             !std::isfinite(state.previous_velocity.x) ||
             std::abs(state.previous_velocity.x) > LIMIT ||
             !std::isfinite(state.previous_velocity.y) ||
-            std::abs(state.previous_velocity.y) > LIMIT ||
-            !std::isfinite(state.phase) || state.phase < 0 || state.phase >= 2 * PI)
+            std::abs(state.previous_velocity.y) > LIMIT || !std::isfinite(state.phase) ||
+            state.phase < 0 || state.phase >= 2 * PI)
             return false;
         const auto copy = [](const auto &source, auto &destination) {
             for (std::size_t i = 0; i < source.size(); ++i) {

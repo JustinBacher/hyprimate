@@ -14,7 +14,9 @@ void main() {
 }
 )";
     }
-    std::string shader_source(const Package &package, std::string_view body, bool vertex,
+    std::string shader_source(const Package &package,
+        std::string_view body,
+        bool vertex,
         std::string_view field_helpers) {
         std::string source = R"(#version 300 es
 precision highp float;
@@ -28,7 +30,8 @@ uniform bool hypr_pointer_valid, hypr_fullscreen, hypr_held, hypr_settling, hypr
 vec4 hypr_premultiply(vec4 c) { return vec4(c.rgb * c.a, c.a); }
 vec4 hypr_unpremultiply(vec4 c) { return vec4(c.a > 0.0 ? c.rgb / c.a : vec3(0.0), c.a); }
 )";
-        if (package.window_lifecycle || package.workspace_capture.profile != WorkspaceCaptureProfile::Legacy)
+        if (package.window_lifecycle ||
+            package.workspace_capture.profile != WorkspaceCaptureProfile::Legacy)
             source += "precision highp sampler2D;\n";
         if (package.window_lifecycle)
             source += R"(uniform vec4 hypr_window_body, hypr_window_goal_body;
@@ -103,8 +106,8 @@ vec2 hypr_source_coordinate(vec2 uv, ivec2 size) {
                     source += sampler;
                     source += ", local, 0);\n}\n";
                 }
-                source += named ? "vec4 hypr_sample_source(lowp sampler2D src, vec2 uv) {\n" :
-                                  "vec4 hypr_sample_source(vec2 uv) {\n";
+                source += named ? "vec4 hypr_sample_source(lowp sampler2D src, vec2 uv) {\n"
+                                : "vec4 hypr_sample_source(vec2 uv) {\n";
                 source += "    if (!hypr_source_contains(uv)) return vec4(0.0);\n";
                 if (package.window_lifecycle) {
                     source += R"(    if (hypr_snapshot_backing.x > 0) {
@@ -140,17 +143,20 @@ vec2 hypr_source_coordinate(vec2 uv, ivec2 size) {
             };
             sample_helper(false);
             sample_helper(true);
-            if (!vertex) source += R"(
+            if (!vertex)
+                source += R"(
 in vec2 hypr_uv;
 vec2 hypr_window_uv() { return hypr_domain.xy + hypr_uv * hypr_domain.zw; }
 )";
-        source += R"(vec4 hypr_sample_destination(vec2 uv) {
+            source += R"(vec4 hypr_sample_destination(vec2 uv) {
     if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) return vec4(0.0);
     return textureLod(hypr_destination, hypr_destination_uv.xy + uv * hypr_destination_uv.zw, 0.0);
 }
 )";
         } else if (!vertex) {
-            source += "in vec2 hypr_uv;\nvec2 hypr_window_uv() { return hypr_domain.xy + hypr_uv * hypr_domain.zw; }\n";
+            source +=
+                "in vec2 hypr_uv;\nvec2 hypr_window_uv() { return hypr_domain.xy + hypr_uv * "
+                "hypr_domain.zw; }\n";
         }
         const auto &env = package.environment;
         if (env.used())
@@ -204,9 +210,10 @@ vec4 hypr_sample_wallpaper_processed(vec2 uv) {
         source.append(field_helpers);
         if (!field_helpers.empty()) source += '\n';
         if (!vertex && field_helpers.find("hypr_physical_origin") != std::string_view::npos)
-            source += "vec2 hypr_physical_window_uv() { vec2 pixel = gl_FragCoord.xy + "
-                      "hypr_physical_origin; return (pixel - hypr_physical_source.xy) / "
-                      "hypr_physical_source.zw; }\n";
+            source +=
+                "vec2 hypr_physical_window_uv() { vec2 pixel = gl_FragCoord.xy + "
+                "hypr_physical_origin; return (pixel - hypr_physical_source.xy) / "
+                "hypr_physical_source.zw; }\n";
         source += "#line 1\n";
         source.append(body);
         return source;

@@ -355,8 +355,8 @@ bool CSmokeMaterial::simulate(CSmokeField &field,
     const auto F = [](double value) { return static_cast<GLfloat>(value); };
     const hyprimate::Vec2 CENTRE{
         .x = frame.position.x + frame.offset.x, .y = frame.position.y + frame.offset.y};
-    const hyprimate::Vec2 DRAG_DELTA{.x = frame.position.x - field.m_position.x,
-        .y = frame.position.y - field.m_position.y};
+    const hyprimate::Vec2 DRAG_DELTA{
+        .x = frame.position.x - field.m_position.x, .y = frame.position.y - field.m_position.y};
     const hyprimate::Vec2 SHIFT{.x = (CENTRE.x - field.m_centre.x) / field.m_domain.x,
         .y = (CENTRE.y - field.m_centre.y) / field.m_domain.y};
     const double ELAPSED = frame.time - field.m_time;
@@ -464,10 +464,10 @@ void CSmokeMaterial::draw(const CSmokeField &field,
         return;
     }
     const auto F = [](double value) { return static_cast<GLfloat>(value); };
-    const hyprimate::Vec2 DRAG_DELTA = field.m_primed
-                                           ? hyprimate::Vec2{.x = frame.position.x - field.m_position.x,
-                                                 .y = frame.position.y - field.m_position.y}
-                                           : hyprimate::Vec2{};
+    const hyprimate::Vec2 DRAG_DELTA =
+        field.m_primed ? hyprimate::Vec2{.x = frame.position.x - field.m_position.x,
+                             .y = frame.position.y - field.m_position.y}
+                       : hyprimate::Vec2{};
     use(Composite);
     glBindVertexArray(m_vao);
     bind(GL_TEXTURE1, GL_TEXTURE_3D, m_noise);
@@ -505,10 +505,18 @@ void CSmokeMaterial::draw(const CSmokeField &field,
         GLfloat actual = 0;
         const GLint location = u[Time];
         if (location >= 0) glGetUniformfv(m_programs[Composite], location, &actual);
-        std::fprintf(stderr, "[hyprimate] smoke-evidence native-uniform program=%u location=%d actual_time=%.9g frame_time=%.17g field=%p source=%.17g,%.17g,%.17g,%.17g\n",
-            m_programs[Composite], location, static_cast<double>(actual), frame.time,
-            static_cast<const void *>(&field), target.source_pos.x, target.source_pos.y,
-            target.source_size.x, target.source_size.y);
+        std::fprintf(stderr,
+            "[hyprimate] smoke-evidence native-uniform program=%u location=%d actual_time=%.9g "
+            "frame_time=%.17g field=%p source=%.17g,%.17g,%.17g,%.17g\n",
+            m_programs[Composite],
+            location,
+            static_cast<double>(actual),
+            frame.time,
+            static_cast<const void *>(&field),
+            target.source_pos.x,
+            target.source_pos.y,
+            target.source_size.x,
+            target.source_size.y);
     }
 #endif
     glDrawArrays(GL_TRIANGLES, 0, 3);

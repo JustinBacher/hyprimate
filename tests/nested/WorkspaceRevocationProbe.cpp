@@ -6,8 +6,7 @@
 #include <string>
 #include <utility>
 
-#include <lua.hpp>
-
+#include <GLES3/gl32.h>
 #include <hyprland/src/debug/log/Logger.hpp>
 #include <hyprland/src/desktop/state/WindowState.hpp>
 #include <hyprland/src/desktop/view/window/Window.hpp>
@@ -17,13 +16,13 @@
 #include <hyprland/src/render/Renderer.hpp>
 #include <hyprland/src/render/gl/GLFramebuffer.hpp>
 #include <hyprland/src/render/pass/PassElement.hpp>
-#include <GLES3/gl32.h>
+#include <lua.hpp>
 
 namespace {
     constexpr const char *TARGET_TITLE = "PaperEvidence-workspace-revocation";
     // Preserve the five bottom-panel witnesses and add a top-panel point to this same readback.
-    constexpr std::array<std::pair<int, int>, 6> SAMPLES{{
-        {900, 500}, {896, 500}, {904, 500}, {900, 496}, {900, 504}, {1100, 900}}};
+    constexpr std::array<std::pair<int, int>, 6> SAMPLES{
+        {{900, 500}, {896, 500}, {904, 500}, {900, 496}, {900, 504}, {1100, 900}}};
 
     struct ProbeState {
         CHyprSignalListener stage;
@@ -42,11 +41,13 @@ namespace {
     class CWorkspaceRevocationReadback final : public IPassElement {
       public:
         CWorkspaceRevocationReadback(std::uint64_t frame, PHLMONITOR monitor, PHLWINDOWREF target)
-            : m_frame(frame), m_monitor(std::move(monitor)), m_target(std::move(target)) {}
+            : m_frame(frame), m_monitor(std::move(monitor)), m_target(std::move(target)) {
+        }
 
         std::vector<UP<IPassElement>> draw(Render::CRenderContext &ctx) override {
             const auto target = m_target.lock();
-            const bool protected_content = target && target->mapped() && target->m_ruleApplicator &&
+            const bool protected_content =
+                target && target->mapped() && target->m_ruleApplicator &&
                 target->m_ruleApplicator->noScreenShare().valueOrDefault();
             if (!ctx.active() || ctx.m_mode != Render::RENDER_MODE_NORMAL ||
                 ctx.m_data.pMonitor.lock() != m_monitor || !ctx.m_data.currentFB) {
@@ -63,7 +64,7 @@ namespace {
 
             const pixman_box32_t full{0, 0, width, height};
             const bool full_damage = pixman_region32_contains_rectangle(
-                ctx.m_data.damage.pixman(), &full) == PIXMAN_REGION_IN;
+                                         ctx.m_data.damage.pixman(), &full) == PIXMAN_REGION_IN;
 
             // Sample the work framebuffer, not whichever read target Hyprland
             // used before the pass. Restore the host's pack state after reading.
@@ -76,8 +77,8 @@ namespace {
             GLint previous_read = 0, previous_pack_buffer = 0;
             glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &previous_read);
             glGetIntegerv(GL_PIXEL_PACK_BUFFER_BINDING, &previous_pack_buffer);
-            constexpr std::array<GLenum, 4> PACK{GL_PACK_ALIGNMENT, GL_PACK_ROW_LENGTH,
-                GL_PACK_SKIP_ROWS, GL_PACK_SKIP_PIXELS};
+            constexpr std::array<GLenum, 4> PACK{
+                GL_PACK_ALIGNMENT, GL_PACK_ROW_LENGTH, GL_PACK_SKIP_ROWS, GL_PACK_SKIP_PIXELS};
             std::array<GLint, PACK.size()> previous_pack{};
             glBindFramebuffer(GL_READ_FRAMEBUFFER, work_name);
             glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
@@ -91,8 +92,7 @@ namespace {
                 const auto [x, y] = SAMPLES[i];
                 glReadPixels(x, height - y - 1, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, pixels[i].data());
             }
-            for (std::size_t i = 0; i < PACK.size(); ++i)
-                glPixelStorei(PACK[i], previous_pack[i]);
+            for (std::size_t i = 0; i < PACK.size(); ++i) glPixelStorei(PACK[i], previous_pack[i]);
             glBindBuffer(GL_PIXEL_PACK_BUFFER, previous_pack_buffer);
             glBindFramebuffer(GL_READ_FRAMEBUFFER, previous_read);
 
@@ -100,21 +100,52 @@ namespace {
                 return static_cast<unsigned>(pixels[pixel][component]);
             };
             const auto details = std::format(
-                "protected={} damage_full={} work={}x{} samples={},{},{};{},{},{};{},{},{};{},{},{};{},{},{};{},{},{}",
-                protected_content ? "true" : "false", full_damage ? "true" : "false", width, height,
-                channel(0, 0), channel(0, 1), channel(0, 2), channel(1, 0), channel(1, 1), channel(1, 2),
-                channel(2, 0), channel(2, 1), channel(2, 2), channel(3, 0), channel(3, 1), channel(3, 2),
-                channel(4, 0), channel(4, 1), channel(4, 2), channel(5, 0), channel(5, 1), channel(5, 2));
+                "protected={} damage_full={} work={}x{} "
+                "samples={},{},{};{},{},{};{},{},{};{},{},{};{},{},{};{},{},{}",
+                protected_content ? "true" : "false",
+                full_damage ? "true" : "false",
+                width,
+                height,
+                channel(0, 0),
+                channel(0, 1),
+                channel(0, 2),
+                channel(1, 0),
+                channel(1, 1),
+                channel(1, 2),
+                channel(2, 0),
+                channel(2, 1),
+                channel(2, 2),
+                channel(3, 0),
+                channel(3, 1),
+                channel(3, 2),
+                channel(4, 0),
+                channel(4, 1),
+                channel(4, 2),
+                channel(5, 0),
+                channel(5, 1),
+                channel(5, 2));
             diagnostic("pass", m_frame, details.c_str());
             return {};
         }
 
-        bool needsLiveBlur(Render::CRenderContext &) override { return false; }
-        bool needsPrecomputeBlur(Render::CRenderContext &) override { return false; }
-        bool undiscardable(Render::CRenderContext &) override { return true; }
-        bool disableSimplification(Render::CRenderContext &) override { return true; }
-        const char *passName() override { return "workspace-revocation-readback"; }
-        ePassElementType type() override { return EK_CUSTOM; }
+        bool needsLiveBlur(Render::CRenderContext &) override {
+            return false;
+        }
+        bool needsPrecomputeBlur(Render::CRenderContext &) override {
+            return false;
+        }
+        bool undiscardable(Render::CRenderContext &) override {
+            return true;
+        }
+        bool disableSimplification(Render::CRenderContext &) override {
+            return true;
+        }
+        const char *passName() override {
+            return "workspace-revocation-readback";
+        }
+        ePassElementType type() override {
+            return EK_CUSTOM;
+        }
 
       private:
         std::uint64_t m_frame;
@@ -134,14 +165,19 @@ namespace {
             is_protected = property.valueOrDefault();
         }
         if (schedule_recovery && monitor) {
-            monitor->addDamage(CBox{0, 0, monitor->m_transformedSize.x, monitor->m_transformedSize.y});
+            monitor->addDamage(
+                CBox{0, 0, monitor->m_transformedSize.x, monitor->m_transformedSize.y});
             monitor->scheduleFrame();
         }
         const auto frame = state.revocation_frame;
-        diagnostic("restored", frame,
+        diagnostic("restored",
+            frame,
             std::format("prior={} protected={} stage={} recovery_scheduled={}",
-                was_protected ? "true" : "false", is_protected ? "true" : "false", reason,
-                schedule_recovery && monitor ? "true" : "false").c_str());
+                was_protected ? "true" : "false",
+                is_protected ? "true" : "false",
+                reason,
+                schedule_recovery && monitor ? "true" : "false")
+                .c_str());
         state.target.reset();
         state.monitor.reset();
         state.armed = false;
@@ -163,7 +199,8 @@ namespace {
         PHLWINDOW target;
         for (const auto &window : Desktop::windowState()->windows()) {
             if (!window || !window->mapped() || window->metadata().title() != TARGET_TITLE ||
-                !window->m_ruleApplicator) continue;
+                !window->m_ruleApplicator)
+                continue;
             if (target) return luaL_error(L, "multiple mapped revocation marker windows");
             target = window;
         }
@@ -194,11 +231,13 @@ namespace {
         if (event.stage == RENDER_LAST_MOMENT && state.armed && event.context &&
             event.monitor == monitor) {
             auto &ctx = event.context->get();
-            if (!ctx.active() || ctx.m_mode != Render::RENDER_MODE_NORMAL || ctx.m_renderingCapture ||
-                ctx.m_renderingSnapshot || ctx.readOnlyEffects()) return;
+            if (!ctx.active() || ctx.m_mode != Render::RENDER_MODE_NORMAL ||
+                ctx.m_renderingCapture || ctx.m_renderingSnapshot || ctx.readOnlyEffects())
+                return;
             const auto target = state.target.lock();
             if (!target || !target->mapped() || !target->m_ruleApplicator ||
-                target->m_monitor.lock() != event.monitor) return;
+                target->m_monitor.lock() != event.monitor)
+                return;
 
             auto &property = target->m_ruleApplicator->noScreenShare();
             const bool before = property.valueOrDefault();
@@ -207,9 +246,12 @@ namespace {
             state.armed = false;
             state.restore_pending = true;
             state.revocation_frame = state.frame;
-            diagnostic("revoked", state.frame,
+            diagnostic("revoked",
+                state.frame,
                 std::format("prior={} protected={} stage=last-moment",
-                    before ? "true" : "false", after ? "true" : "false").c_str());
+                    before ? "true" : "false",
+                    after ? "true" : "false")
+                    .c_str());
             Render::IHyprRenderer::addPassElement(ctx,
                 makeUnique<CWorkspaceRevocationReadback>(state.frame, event.monitor, state.target));
             return;
@@ -226,13 +268,17 @@ APICALL EXPORT std::string PLUGIN_API_VERSION() {
 
 APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
     if (std::string(__hyprland_api_get_hash()) != std::string(__hyprland_api_get_client_hash())) {
-        throw std::runtime_error("Hyprland/header version mismatch; rebuild against the running compositor");
+        throw std::runtime_error(
+            "Hyprland/header version mismatch; rebuild against the running compositor");
     }
     if (!HyprlandAPI::addLuaFunction(handle, "workspace_revocation_test", "arm", &arm)) {
         throw std::runtime_error("Failed to register workspace revocation probe Lua function");
     }
     state.stage = Event::bus()->m_events.render.stage.listen(on_render_stage);
-    return {"workspace-revocation-probe", "late workspace protection revocation evidence", "Hyprimate test", "1"};
+    return {"workspace-revocation-probe",
+        "late workspace protection revocation evidence",
+        "Hyprimate test",
+        "1"};
 }
 
 APICALL EXPORT void PLUGIN_EXIT() {

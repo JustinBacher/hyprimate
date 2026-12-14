@@ -49,7 +49,8 @@ class CBubbleMaterial {
     // Builds resources using borrowed programs. An initialized material accepts only the same
     // handles; release it before changing programs.
     bool initialize(const SBubblePrograms &programs);
-    // Deletes GL objects; the creating context must be current. Destruction alone makes no GL calls.
+    // Deletes GL objects; the creating context must be current. Destruction alone makes no GL
+    // calls.
     void release();
 
     // Replaces the bound framebuffer's pixels with both membranes, premultiplied. Requires blending

@@ -15,4 +15,4 @@ namespace hyprimate {
     // Only missing built-ins fall back, and only when allow_embedded is true.
     [[nodiscard]] std::optional<SwarmSpriteImage> load_swarm_sprite_png(
         std::string_view name, std::string_view directory, bool allow_embedded);
-}
+}  // namespace hyprimate

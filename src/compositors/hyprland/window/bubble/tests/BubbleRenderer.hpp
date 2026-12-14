@@ -11,9 +11,9 @@
 #include <hyprland/src/render/pass/PassElement.hpp>
 
 #include "compositors/hyprland/gl/CompositorContext.hpp"
+#include "compositors/hyprland/window/bubble/BubbleWallpaper.hpp"
 #include "window/bubble/Bubble.hpp"
 #include "window/bubble/BubbleMaterial.hpp"
-#include "compositors/hyprland/window/bubble/BubbleWallpaper.hpp"
 
 struct SBubbleDraw {
     SP<Render::ITexture> window;

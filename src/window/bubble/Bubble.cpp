@@ -6,8 +6,8 @@
 
 #include "shared/Core.hpp"
 #include "window/bubble/Bubble.hpp"
-#include "window/bubble/BubbleMotion.hpp"
 #include "window/bubble/BubbleFramePrivate.hpp"
+#include "window/bubble/BubbleMotion.hpp"
 
 namespace hyprimate {
     namespace {
@@ -317,7 +317,6 @@ namespace hyprimate {
         m_motion.clear_emissions();
     }
 
-
     bool Bubble::active() const {
         return m_active;
     }
@@ -331,7 +330,6 @@ namespace hyprimate {
     void Bubble::invalidate_geometry() noexcept {
         m_geometry_dirty = true;
     }
-
 
     const BubbleFrame &Bubble::frame(Vec2 size) const {
         if (!usable(size)) {

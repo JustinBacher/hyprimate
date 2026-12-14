@@ -450,7 +450,8 @@ namespace {
                         content.append(wasm, begin, body_end - begin);
                     } else {
                         put_uleb(content, (target_end - target_content_at) + preamble.size());
-                        content.append(wasm, target_content_at, target_insert_at - target_content_at);
+                        content.append(
+                            wasm, target_content_at, target_insert_at - target_content_at);
                         content += preamble;
                         content.append(wasm, target_insert_at, target_end - target_insert_at);
                     }
@@ -589,11 +590,11 @@ namespace {
         require(program.initialize_window(std::move(*loaded), *defaults, error, eglGetProcAddress),
             "under-budget program: " + error);
         s::Instance instance;
-        require(instance.initialize(program, WIDTH, HEIGHT, error), "under-budget instance: " + error);
+        require(
+            instance.initialize(program, WIDTH, HEIGHT, error), "under-budget instance: " + error);
         const auto before = sentinel(targets);
         const auto outcome = drive(instance, pool, targets, *defaults, resize);
-        require(outcome.rendered,
-            "under-budget Cloth instance did not render: " + outcome.error);
+        require(outcome.rendered, "under-budget Cloth instance did not render: " + outcome.error);
         require(snapshot(targets) != before, "under-budget Cloth draw left sentinel pixels");
         std::printf("%s host_call_budget under-budget control (8 reads) rendered\n",
             resize ? "resize" : "move");

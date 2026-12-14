@@ -146,8 +146,8 @@ namespace {
         CHECK(foam.film(A).live && !foam.film(B).live);
         CHECK(foam.film(A).into == -1);
         const double TOTAL = (2 * std::pow(.05, 3)) + std::pow(.001, 3);
-        CHECK(std::abs(std::pow(foam.film(A).radius, 3) +
-            std::pow(foam.film(C).radius, 3) - TOTAL) < 1e-15);
+        CHECK(std::abs(std::pow(foam.film(A).radius, 3) + std::pow(foam.film(C).radius, 3) -
+                       TOTAL) < 1e-15);
         const int REPLACEMENT = foam.spawn({.x = 3, .y = 0}, {}, .05, 600, 1, 10);
         CHECK(REPLACEMENT == B);
         const double BEFORE = foam.film(REPLACEMENT).radius;
@@ -198,7 +198,8 @@ namespace {
         for (int i = 0; i < 3; ++i) {
             foam.step(.01, {}, nullptr);
         }
-        CHECK(foam.film(DONOR).live && foam.film(DONOR).radius > 0 && foam.film(DONOR).radius < .02);
+        CHECK(
+            foam.film(DONOR).live && foam.film(DONOR).radius > 0 && foam.film(DONOR).radius < .02);
         const double DRAINED_RADIUS = foam.film(DONOR).radius;
         const double UNDRAINED_RADIUS = foam.film(UNDRAINED).radius;
         (void)foam.take(RECIPIENT);
@@ -221,8 +222,8 @@ namespace {
         const double FRACTION = 1 - std::exp(-45 * .001);
         const double EXPECTED_AREA = std::numbers::pi * RADIUS * RADIUS * FRACTION;
         CHECK(std::abs(body.absorbed - EXPECTED_AREA) < EXPECTED_AREA * 1e-12);
-        CHECK(std::abs(std::pow(foam.film(DONOR).radius, 3) - std::pow(RADIUS, 3) * (1 - FRACTION)) <
-              std::pow(RADIUS, 3) * 1e-12);
+        CHECK(std::abs(std::pow(foam.film(DONOR).radius, 3) -
+                       std::pow(RADIUS, 3) * (1 - FRACTION)) < std::pow(RADIUS, 3) * 1e-12);
     }
 }  // namespace
 

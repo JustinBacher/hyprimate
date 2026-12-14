@@ -5,9 +5,9 @@
 #include "Check.hpp"
 #include "GlHarness.hpp"
 #include "SheetShadeEgl.hpp"
+#include "compositors/hyprland/gl/NativeRetirement.hpp"
 #include "gl/ContextOwnerState.hpp"
 #include "gl/EglContext.hpp"
-#include "compositors/hyprland/gl/NativeRetirement.hpp"
 
 namespace {
     struct OwnerCalls {
@@ -82,7 +82,8 @@ int main() {
     CHECK(classify_context_owner(caller_id, caller_id, false) == ContextOwnerState::replaced);
     CHECK(classify_context_owner(caller_id, {}, true) == ContextOwnerState::unavailable);
     const EglContextId different_display{reinterpret_cast<EGLDisplay>(&config), caller};
-    CHECK(classify_context_owner(caller_id, different_display, true) == ContextOwnerState::replaced);
+    CHECK(
+        classify_context_owner(caller_id, different_display, true) == ContextOwnerState::replaced);
     EGLContext cached_destroyed = EGL_NO_CONTEXT, borrowed_destroyed = EGL_NO_CONTEXT;
     SP<NativeBuffer> cached, borrowed;
     {
@@ -112,7 +113,8 @@ int main() {
     if (!owner_buffer || !caller_buffer || !cached_name || !borrowed_name) return 1;
     CHECK(eglGetCurrentContext() == caller);
     CHECK(!retained.current(cached));
-    const hyprimate::gl::EglContextId caller_identity{eglGetCurrentDisplay(), eglGetCurrentContext()};
+    const hyprimate::gl::EglContextId caller_identity{
+        eglGetCurrentDisplay(), eglGetCurrentContext()};
     CHECK(!retained.current(cached, caller_identity));
     CHECK(calls.standalone == 2 && calls.checked == 2);
     const GLuint second_caller = new_buffer(), third_caller = new_buffer();
@@ -207,7 +209,8 @@ int main() {
             return texture;
         };
         auto retire = [&](const SP<Texture> &texture, const Current &current) {
-            return anchors.disarm_replaced(texture, current, [](Texture &stale) { stale.m_texID = 0; });
+            return anchors.disarm_replaced(
+                texture, current, [](Texture &stale) { stale.m_texID = 0; });
         };
         if (!eglMakeCurrent(display, draw, draw, old_context)) return 1;
         backend = {display, old_context};
@@ -223,7 +226,8 @@ int main() {
         glGenTextures(1, &sentinel);
         glBindTexture(GL_TEXTURE_2D, sentinel);
         const std::array<unsigned char, 4> expected{23, 67, 111, 255};
-        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 1, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, expected.data());
+        glTexImage2D(
+            GL_TEXTURE_2D, 0, GL_RGBA, 1, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, expected.data());
         auto fresh = cache.texture(create, retain, retire);
         CHECK(fresh && fresh != old && old->m_texID == 0 && uploads == 2);
         if (fresh) {

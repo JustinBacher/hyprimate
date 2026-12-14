@@ -57,8 +57,8 @@ int main() {
     const double LAST = std::nextafter(1.0, 0.0);
     Transition last_gap;
     CHECK(last_gap.begin(Direction::Forward, SECONDS, [](double time) { return time; }));
-    last_gap.retarget(false, SECONDS, {.position = LAST, .velocity = 1.0},
-        [](double position, bool destination) {
+    last_gap.retarget(
+        false, SECONDS, {.position = LAST, .velocity = 1.0}, [](double position, bool destination) {
             return hyprimate::workspace::planet_hop::remaining_travel(position, destination, false);
         });
     CHECK(last_gap.progress() == LAST && last_gap.velocity() == 1.0);

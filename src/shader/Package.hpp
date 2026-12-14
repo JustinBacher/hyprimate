@@ -4,11 +4,11 @@
 #include <cstddef>
 #include <cstdint>
 #include <expected>
-#include <optional>
 #include <memory>
+#include <optional>
+#include <span>
 #include <string>
 #include <string_view>
-#include <span>
 #include <vector>
 
 #include "../compute/Types.hpp"
@@ -26,7 +26,15 @@ namespace hyprimate::shader {
     enum class ValueType { Float, Int, Bool, Vec2, Vec3, Vec4 };
     enum class Primitive { Points, Lines, Triangles, TriangleStrip };
     enum class DepthTest { Disabled, Less, LessEqual };
-    enum class BlendMode { None, Premultiplied, Additive, Maximum, DestinationIn, SourceIn, DestinationOver };
+    enum class BlendMode {
+        None,
+        Premultiplied,
+        Additive,
+        Maximum,
+        DestinationIn,
+        SourceIn,
+        DestinationOver
+    };
     enum class Side { Single, Read, Write };
     enum class WorkspaceCaptureProfile { Legacy, Composite, WindowCoverage, SceneStack };
     enum class WorkspaceCaptureTiming { Configured, Native };
@@ -40,7 +48,14 @@ namespace hyprimate::shader {
         WorkspaceScene scene = WorkspaceScene::None;
         bool operator==(const WorkspaceCaptureOptions &) const = default;
     };
-    enum class WorkspaceView { Composite, BeforeWindows, AfterWindows, AfterShell, Wallpaper, Count };
+    enum class WorkspaceView {
+        Composite,
+        BeforeWindows,
+        AfterWindows,
+        AfterShell,
+        Wallpaper,
+        Count
+    };
     enum class WindowMotionTrigger { Selected, Translation };
     enum class WindowClosePlacement { Fixed, Recenter };
     enum class WindowBlurSource { Shape, WindowAlpha };
@@ -78,7 +93,8 @@ namespace hyprimate::shader {
         WindowClosePlacement close_placement = WindowClosePlacement::Fixed;
         std::optional<WindowBlurSource> blur_source;
         std::optional<WindowCloseBlur> close_blur;
-        // Unset means mapped events are paired with blur coverage whenever the source is the native shape.
+        // Unset means mapped events are paired with blur coverage whenever the source is the native
+        // shape.
         std::optional<bool> mapped_blur;
         std::optional<WindowEdgeFrame> open_edge, close_edge;
         bool edge_sides = false;
@@ -100,33 +116,55 @@ namespace hyprimate::shader {
         }
         constexpr bool maps_blur() const noexcept {
             return mapped_blur.value_or(true) &&
-                blur_source.value_or(WindowBlurSource::Shape) == WindowBlurSource::Shape;
+                   blur_source.value_or(WindowBlurSource::Shape) == WindowBlurSource::Shape;
         }
-        constexpr unsigned project_pass() const noexcept { return worker_version ? 0 : 2; }
-        constexpr unsigned raster_begin() const noexcept { return project_pass() + 1; }
+        constexpr unsigned project_pass() const noexcept {
+            return worker_version ? 0 : 2;
+        }
+        constexpr unsigned raster_begin() const noexcept {
+            return project_pass() + 1;
+        }
         bool operator==(const WindowLifecycle &) const = default;
     };
-    inline constexpr std::size_t WORKSPACE_VIEW_PLANES = static_cast<std::size_t>(WorkspaceView::Count);
+    inline constexpr std::size_t WORKSPACE_VIEW_PLANES =
+        static_cast<std::size_t>(WorkspaceView::Count);
     inline constexpr std::size_t WORKSPACE_CURRENT_VIEW_COUNT = 2 * WORKSPACE_VIEW_PLANES;
     inline constexpr std::size_t WORKSPACE_VIEW_COUNT = 2 * WORKSPACE_CURRENT_VIEW_COUNT;
-    static_assert(WORKSPACE_VIEW_COUNT <= 32); // Prepared program and live lease masks.
+    static_assert(WORKSPACE_VIEW_COUNT <= 32);  // Prepared program and live lease masks.
 
-    constexpr std::size_t workspace_view_index(bool destination, WorkspaceView view,
-        bool previous = false) noexcept {
+    constexpr std::size_t workspace_view_index(
+        bool destination, WorkspaceView view, bool previous = false) noexcept {
         return (previous ? WORKSPACE_CURRENT_VIEW_COUNT : 0) +
                (destination ? WORKSPACE_VIEW_PLANES : 0) + static_cast<std::size_t>(view);
     }
 
-    constexpr bool workspace_view_allowed(WorkspaceCaptureProfile profile, std::size_t index) noexcept {
+    constexpr bool workspace_view_allowed(
+        WorkspaceCaptureProfile profile, std::size_t index) noexcept {
         if (index >= WORKSPACE_VIEW_COUNT) return false;
         const auto plane = static_cast<WorkspaceView>(index % WORKSPACE_VIEW_PLANES);
-        if (profile == WorkspaceCaptureProfile::SceneStack) return plane != WorkspaceView::Composite;
+        if (profile == WorkspaceCaptureProfile::SceneStack)
+            return plane != WorkspaceView::Composite;
         if (index >= WORKSPACE_CURRENT_VIEW_COUNT) return false;
         if (profile == WorkspaceCaptureProfile::Composite) return plane == WorkspaceView::Composite;
         return profile == WorkspaceCaptureProfile::WindowCoverage &&
-            plane >= WorkspaceView::BeforeWindows && plane <= WorkspaceView::AfterShell;
+               plane >= WorkspaceView::BeforeWindows && plane <= WorkspaceView::AfterShell;
     }
-    enum class ResourceKind { Source, Output, Texture, Buffer, Field, Destination, Original, Processed, EnvironmentState, Disturbances, WorkspaceView, MeshIndices, WorkspaceItem, LowerScene };
+    enum class ResourceKind {
+        Source,
+        Output,
+        Texture,
+        Buffer,
+        Field,
+        Destination,
+        Original,
+        Processed,
+        EnvironmentState,
+        Disturbances,
+        WorkspaceView,
+        MeshIndices,
+        WorkspaceItem,
+        LowerScene
+    };
     struct Ref {
         ResourceKind kind = ResourceKind::Source;
         std::uint16_t index = 0;
@@ -189,8 +227,12 @@ namespace hyprimate::shader {
     struct IndexStream {
         IndexFormat format = IndexFormat::U16;
         unsigned capacity = 0;
-        constexpr unsigned element_bytes() const noexcept { return static_cast<unsigned>(format); }
-        constexpr std::size_t bytes() const noexcept { return std::size_t{capacity} * element_bytes(); }
+        constexpr unsigned element_bytes() const noexcept {
+            return static_cast<unsigned>(format);
+        }
+        constexpr std::size_t bytes() const noexcept {
+            return std::size_t{capacity} * element_bytes();
+        }
         bool operator==(const IndexStream &) const = default;
     };
     struct Mesh {
@@ -242,7 +284,8 @@ namespace hyprimate::shader {
         std::optional<Ref> state, emit;
         bool operator==(const Environment &) const = default;
         bool used() const noexcept {
-            return original || processed || interactions || publish || sample_state || state || emit;
+            return original || processed || interactions || publish || sample_state || state ||
+                   emit;
         }
     };
     enum class ContinuationPlacement : std::uint8_t { PostWallpaper, UnderOwner, PostWindows };
@@ -250,19 +293,20 @@ namespace hyprimate::shader {
     enum class ContinuationWallpaper : std::uint8_t { Original };
     struct ContinuationSlice {
         ContinuationPlacement placement{};
-        unsigned begin = 0, end = 0; // Half-open indices in Package::passes.
+        unsigned begin = 0, end = 0;  // Half-open indices in Package::passes.
         bool operator==(const ContinuationSlice &) const = default;
     };
     struct ContinuationDeclaration {
         unsigned version = 1;
         std::string id;
         bool diagnostic_only = false;
-        bool optional = false; // Screen-layer shorthand does not require screen paint for the window to draw.
+        bool optional =
+            false;  // Screen-layer shorthand does not require screen paint for the window to draw.
         animation::PublicationKind ingress = animation::PublicationKind::AcceptedOwnerDraw;
         std::optional<ContinuationObservationScope> observation_scope;
         animation::ContinuationLimits limits;
         std::vector<animation::RecordLane> lanes;
-        unsigned begin = 0, end = 0; // Half-open, isolated Initialize/Update/Render group.
+        unsigned begin = 0, end = 0;  // Half-open, isolated Initialize/Update/Render group.
         unsigned max_draws = 0;
         std::vector<ContinuationSlice> slices;
         std::optional<ContinuationWallpaper> wallpaper;
@@ -314,19 +358,22 @@ namespace hyprimate::shader {
     };
     std::expected<Package, std::string> load_package(const std::string &path);
     // Overrides are strictly typed; missing entries retain manifest defaults.
-    std::expected<Values, std::string> parameter_values(const Package &package,
-        std::string_view overrides = "{}");
+    std::expected<Values, std::string> parameter_values(
+        const Package &package, std::string_view overrides = "{}");
     std::expected<ParameterValues, std::string> parameter_values_with_explicit_keys(
         const Package &package, std::string_view overrides = "{}");
     std::expected<void, std::string> validate_values(const Package &package, const Values &values);
     // Also validates programmatically constructed packages used by developer tooling.
     std::expected<void, std::string> validate_package(const Package &package);
     // The declaration must have passed validate_package. No guest memory is retained.
-    bool valid_continuation_records(const ContinuationDeclaration &, std::uint32_t count,
+    bool valid_continuation_records(const ContinuationDeclaration &,
+        std::uint32_t count,
         std::span<const std::byte> bytes) noexcept;
     // Bodies omit #version and injected uniforms. Fragment hypr_uv is injected;
     // custom vertices supply it. Includes zero-based hypr_iteration and hypr_iterations.
-    std::string shader_source(const Package &package, std::string_view body, bool vertex,
+    std::string shader_source(const Package &package,
+        std::string_view body,
+        bool vertex,
         std::string_view field_helpers = {});
     // The package and pass must already have passed validate_package.
     compute::KernelDesc kernel_descriptor(const Package &package, const Pass &pass);

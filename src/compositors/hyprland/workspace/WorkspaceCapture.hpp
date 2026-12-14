@@ -5,8 +5,8 @@
 #include <hyprland/src/render/Renderer.hpp>
 #include <hyprland/src/render/SceneResources.hpp>
 
-#include "workspace/WorkspaceCapturePolicy.hpp"
 #include "compositors/hyprland/workspace/WorkspaceCaptureScope.hpp"
+#include "workspace/WorkspaceCapturePolicy.hpp"
 
 namespace hyprimate::workspace {
 

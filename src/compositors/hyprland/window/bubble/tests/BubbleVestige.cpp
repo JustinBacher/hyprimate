@@ -14,11 +14,11 @@
 #include <hyprutils/math/Vector2D.hpp>
 #include <hyprutils/memory/UniquePtr.hpp>
 
-#include "window/bubble/Bubble.hpp"
-#include "window/bubble/BubbleMotion.hpp"
 #include "BubbleRenderer.hpp"
 #include "BubbleVestige.hpp"
 #include "shared/Core.hpp"
+#include "window/bubble/Bubble.hpp"
+#include "window/bubble/BubbleMotion.hpp"
 
 namespace {
     CBox on_screen(const CBubbleVestige::ScreenFacts &screen, const CBox &source) {

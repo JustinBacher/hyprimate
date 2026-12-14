@@ -3,11 +3,11 @@
 #include <concepts>
 #include <type_traits>
 
-#include "shared/WindowStyleList.hpp"
 #include "compositors/hyprland/workspace/cube/CubeStyle.hpp"
 #include "compositors/hyprland/workspace/lava/LavaStyle.hpp"
 #include "compositors/hyprland/workspace/planet_hop/PlanetHopStyle.hpp"
 #include "compositors/hyprland/workspace/rotation/RotationStyle.hpp"
+#include "shared/WindowStyleList.hpp"
 
 namespace hyprimate::workspace {
     struct WorkspacePackageStylePolicy {
@@ -60,7 +60,6 @@ namespace hyprimate::workspace {
         return false;
     }
 
-
     template <class... Styles>
     struct UniqueResources : std::true_type {};
     template <class First, class... Rest>
@@ -96,6 +95,7 @@ namespace hyprimate::workspace {
         }
     };
 
-    using WorkspaceStyles = animation::StyleList<RotationStyle, PlanetHopStyle, CubeStyle, LavaStyle>;
+    using WorkspaceStyles =
+        animation::StyleList<RotationStyle, PlanetHopStyle, CubeStyle, LavaStyle>;
     static_assert(WorkspaceStyleCoverage<WorkspaceStyles>::valid());
 }  // namespace hyprimate::workspace

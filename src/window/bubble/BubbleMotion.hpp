@@ -6,8 +6,8 @@
 #include <span>
 
 #include "shared/Core.hpp"
-#include "window/bubble/BubbleFoam.hpp"
 #include "window/bubble/BubbleDeformation.hpp"
+#include "window/bubble/BubbleFoam.hpp"
 
 namespace hyprimate {
 

@@ -417,12 +417,12 @@ namespace {
                 CHECK(std::abs(SAMPLE.position.y - EXPECTED.y) < 1e-10);
                 CHECK(std::abs(SAMPLE.position.z - EXPECTED.z) < 1e-10);
                 const double EXPECTED_AZIMUTH = bubble_hole_azimuth(hole, EXPECTED, true);
-                CHECK(std::abs(std::remainder(EXPECTED_AZIMUTH - PHI, 2 * std::numbers::pi)) <
-                      1e-12);
-                const double AXIAL = ((hole.centre.x * SAMPLE.position.x) +
-                                         (hole.centre.y * SAMPLE.position.y) +
-                                         (hole.centre.z * SAMPLE.position.z)) /
-                                     200;
+                CHECK(
+                    std::abs(std::remainder(EXPECTED_AZIMUTH - PHI, 2 * std::numbers::pi)) < 1e-12);
+                const double AXIAL =
+                    ((hole.centre.x * SAMPLE.position.x) + (hole.centre.y * SAMPLE.position.y) +
+                        (hole.centre.z * SAMPLE.position.z)) /
+                    200;
                 CHECK(std::abs(AXIAL - std::cos(ROOT)) < 1e-12);
                 CHECK(std::abs(std::hypot(SAMPLE.position.x, SAMPLE.position.y, SAMPLE.position.z) -
                                200) < 1e-10);
@@ -452,9 +452,8 @@ namespace {
             auto &hole = surface.holes[i];
             const double PHI = std::atan2(-hole.centre.y, -hole.centre.x);
             const double CORNER_PHI = std::atan2(-200 - hole.centre.y, -200 - hole.centre.x);
-            const double DELTA = (i == 0 || i == 3)
-                                     ? std::remainder(CORNER_PHI - PHI, 2 * std::numbers::pi)
-                                     : 0;
+            const double DELTA =
+                (i == 0 || i == 3) ? std::remainder(CORNER_PHI - PHI, 2 * std::numbers::pi) : 0;
             for (std::size_t mode = 0; mode < K_BUBBLE_RIM_MODES.size(); ++mode) {
                 const double HALF = K_BUBBLE_RIM_MODES[mode] * DELTA * .5;
                 hole.phase[mode] = std::numbers::pi - (K_BUBBLE_RIM_MODES[mode] * PHI) - HALF +
@@ -479,12 +478,11 @@ namespace {
         CHECK(COUNT == K_BUBBLE_MAX_SHEETS);
         const auto ACTUAL = std::span(sheets).first(COUNT);
         for (const auto ID : EXPECTED) {
-            CHECK(std::ranges::any_of(ACTUAL, [ID](const BubbleSheet &sheet) {
-                return sheet.id == ID;
-            }));
+            CHECK(std::ranges::any_of(
+                ACTUAL, [ID](const BubbleSheet &sheet) { return sheet.id == ID; }));
         }
-        CHECK(std::ranges::any_of(
-            ACTUAL, [](const BubbleSheet &sheet) { return sheet.id == 1200; }));
+        CHECK(
+            std::ranges::any_of(ACTUAL, [](const BubbleSheet &sheet) { return sheet.id == 1200; }));
     }
 
     void sheets_contract() {

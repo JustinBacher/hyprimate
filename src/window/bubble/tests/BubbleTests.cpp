@@ -29,11 +29,6 @@ namespace {
         }
     }
 
-
-
-
-
-
     void check_surface_continuity(const BubbleSurface &before, const BubbleSurface &after) {
         CHECK(before.half_size.x == after.half_size.x && before.half_size.y == after.half_size.y);
         CHECK(before.corner == after.corner && before.depth == after.depth);
@@ -106,7 +101,6 @@ namespace {
         CHECK(std::get<0>(bubble.frame(SIZE).window.holes).radius ==
               std::get<0>(ORIGINAL.window.holes).radius);
     }
-
 
     void check_surface_bounds(const Box &box, Vec2 size, const BubbleSurface &surface) {
         if (surface.visibility <= 0) {
@@ -183,9 +177,6 @@ namespace {
         advance_for(wide, 0.6);
         CHECK(normal.bounds({600, 200}).h == wide.bounds({1800, 200}).h);
     }
-
-
-
 
     void deterministic_and_invalid_input() {
         Bubble first_bubble;

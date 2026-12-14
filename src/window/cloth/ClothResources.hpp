@@ -42,8 +42,7 @@ struct SClothRuntimeResources : hyprimate::animation::ResourcesBase<SClothStyle,
         double elapsed) noexcept {
         if (!physics) {
             if (!hyprimate::ClothFlutter::can_update_movement(target, elapsed) ||
-                (hyprimate::ClothFlutter::can_begin_movement(params, from) &&
-                    !ensure_physics())) {
+                (hyprimate::ClothFlutter::can_begin_movement(params, from) && !ensure_physics())) {
                 cloth.reset();
                 return;
             }

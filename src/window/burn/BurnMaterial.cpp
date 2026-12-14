@@ -266,8 +266,11 @@ std::size_t CBurnMaterial::debris(
             }
         }
     }
-    count += hyprimate::burn_particle_vertices<Vertex>(
-        std::span{m_debris}.subspan(count), simulation.particles(), capture, target.source, target.origin);
+    count += hyprimate::burn_particle_vertices<Vertex>(std::span{m_debris}.subspan(count),
+        simulation.particles(),
+        capture,
+        target.source,
+        target.origin);
     return count;
 }
 

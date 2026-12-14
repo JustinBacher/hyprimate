@@ -18,17 +18,17 @@
 #include <hyprland/src/workspace/HLWorkspace.hpp>
 
 #include "compositors/hyprland/RenderPassCleanup.hpp"
-#include "perf/GpuTimer.hpp"
-#include "perf/LiveProfiler.hpp"
 #include "compositors/hyprland/perf/MonitorIdentity.hpp"
-#include "shader/GlesRuntime.hpp"
+#include "compositors/hyprland/shader/DisturbanceAtlas.hpp"
 #include "compositors/hyprland/shader/HyprEnvironment.hpp"
 #include "compositors/hyprland/shader/HyprEnvironmentInteractions.hpp"
 #include "compositors/hyprland/shader/HyprWallpaperSource.hpp"
 #include "compositors/hyprland/shader/SceneShader.hpp"
 #include "compositors/hyprland/shader/ShaderWallpaper.hpp"
-#include "compositors/hyprland/shader/DisturbanceAtlas.hpp"
 #include "compositors/hyprland/workspace/WorkspaceCaptureScope.hpp"
+#include "perf/GpuTimer.hpp"
+#include "perf/LiveProfiler.hpp"
+#include "shader/GlesRuntime.hpp"
 
 namespace hyprimate::shader {
     namespace {
@@ -106,7 +106,8 @@ namespace hyprimate::shader {
         struct Output {
             Output(const PHLMONITOR &target,
                 const std::shared_ptr<SceneProgram> &prepared,
-                double seconds, HyprEnvironmentInteractions *interactions)
+                double seconds,
+                HyprEnvironmentInteractions *interactions)
                 : monitor(target),
                   program(prepared),
                   duration(seconds),
@@ -141,8 +142,11 @@ namespace hyprimate::shader {
             void reset_environment() {
                 shader.reset();
                 if (atlas && atlas->gpu_bytes()) {
-                    LOG(Log::DEBUG, "[hyprimate] environment mailbox storage={} uploaded={} copied={}",
-                        atlas->gpu_bytes(), atlas->uploaded_bytes(), atlas->copied_bytes());
+                    LOG(Log::DEBUG,
+                        "[hyprimate] environment mailbox storage={} uploaded={} copied={}",
+                        atlas->gpu_bytes(),
+                        atlas->uploaded_bytes(),
+                        atlas->copied_bytes());
                 }
                 atlas.reset();
                 last.reset();
@@ -154,7 +158,8 @@ namespace hyprimate::shader {
 
             bool update_scope(const PHLMONITOR &target) {
                 if (workspace.lock() == target->m_activeWorkspace &&
-                    special.lock() == target->m_activeSpecialWorkspace) return false;
+                    special.lock() == target->m_activeSpecialWorkspace)
+                    return false;
                 reset_environment();
                 workspace = target->m_activeWorkspace;
                 special = target->m_activeSpecialWorkspace;
@@ -163,7 +168,7 @@ namespace hyprimate::shader {
 
             [[nodiscard]] bool matches_original(const OriginalWallpaper &original) const {
                 return has_original == bool(original) && original_owner == original.owner &&
-                    original_texture.lock() == original.texture && original_uv == original.uv;
+                       original_texture.lock() == original.texture && original_uv == original.uv;
             }
 
             bool source_changed(const OriginalWallpaper &original) {
@@ -179,7 +184,8 @@ namespace hyprimate::shader {
             [[nodiscard]] bool can_replay(const PHLMONITOR &target) const {
                 // Environmental inputs are scoped to the authoritative output,
                 // never to an offscreen workspace capture.
-                return shader && !scene_environment(*program).used() && !failed && geometry == geometry_for(target);
+                return shader && !scene_environment(*program).used() && !failed &&
+                       geometry == geometry_for(target);
             }
 
             void resize(const Geometry &next) {
@@ -197,7 +203,8 @@ namespace hyprimate::shader {
 
             void advance(bool disturbed) {
                 const auto now = Clock::now();
-                const double delta = last ? std::max(0., std::chrono::duration<double>(now - *last).count()) : 0.;
+                const double delta =
+                    last ? std::max(0., std::chrono::duration<double>(now - *last).count()) : 0.;
                 const double settle = scene_environment(*program).settle_ms * .001;
                 if (collector && duration > 0) {
                     remaining = disturbed ? settle : std::max(0., remaining - delta);
@@ -209,10 +216,15 @@ namespace hyprimate::shader {
                 last = running() ? std::optional{now} : std::nullopt;
                 if (!update) return;
                 const double phase_duration = collector && duration > 0 ? settle : duration;
-                shader->advance(Frame{.tick = ++tick, .seed = seed, .event = Event::Wallpaper,
+                shader->advance(Frame{.tick = ++tick,
+                    .seed = seed,
+                    .event = Event::Wallpaper,
                     .progress = phase_duration > 0 ? float(elapsed / phase_duration) : 0.F,
-                    .elapsed = float(elapsed), .delta = float(delta), .duration = float(phase_duration),
-                    .width = float(geometry->logical.x), .height = float(geometry->logical.y),
+                    .elapsed = float(elapsed),
+                    .delta = float(delta),
+                    .duration = float(phase_duration),
+                    .width = float(geometry->logical.x),
+                    .height = float(geometry->logical.y),
                     .scale = geometry->scale});
             }
         };
@@ -221,9 +233,8 @@ namespace hyprimate::shader {
 
         Output *environment_output(const PHLMONITOR &monitor) {
             if (!active_outputs) return nullptr;
-            const auto item = std::ranges::find_if(*active_outputs, [&](const auto &output) {
-                return output->monitor.lock() == monitor;
-            });
+            const auto item = std::ranges::find_if(*active_outputs,
+                [&](const auto &output) { return output->monitor.lock() == monitor; });
             return item != active_outputs->end() ? item->get() : nullptr;
         }
 
@@ -235,7 +246,8 @@ namespace hyprimate::shader {
 
             std::vector<UP<IPassElement>> draw(Render::CRenderContext &ctx) override {
                 const auto OUTPUT = m_output.lock();
-                if (!OUTPUT || OUTPUT->failed || (ctx.m_data.damage.empty() && !undiscardable(ctx)) ||
+                if (!OUTPUT || OUTPUT->failed ||
+                    (ctx.m_data.damage.empty() && !undiscardable(ctx)) ||
                     !ctx.m_data.renderModif.modifs.empty()) {
                     return {};
                 }
@@ -265,14 +277,16 @@ namespace hyprimate::shader {
                 try {
                     const auto &request = scene_environment(*OUTPUT->program);
                     if (request.used()) OUTPUT->redraw_next |= OUTPUT->update_scope(MONITOR);
-                    const auto original = request.original ? original_wallpaper(MONITOR, source_namespace)
-                                                           : OriginalWallpaper{};
+                    const auto original = request.original
+                                              ? original_wallpaper(MONITOR, source_namespace)
+                                              : OriginalWallpaper{};
                     if (request.original) {
                         OUTPUT->redraw_next |= OUTPUT->source_changed(original);
                         if (!original) return {};
                     }
                     std::optional<HyprEnvironmentInteractions::Batch> batch;
-                    auto inputs = request.used() ? environment_coordinates(MONITOR) : EnvironmentInputs{};
+                    auto inputs =
+                        request.used() ? environment_coordinates(MONITOR) : EnvironmentInputs{};
                     if (original) {
                         inputs.original = original.texture->m_texID;
                         inputs.original_uv = original.uv;
@@ -285,8 +299,8 @@ namespace hyprimate::shader {
                         }
                         inputs.interactions = std::span{batch->records}.first(batch->count);
                         if (OUTPUT->atlas) {
-                            inputs.disturbances = OUTPUT->atlas->gather(OUTPUT->epoch,
-                                std::span{batch->windows}.first(batch->count));
+                            inputs.disturbances = OUTPUT->atlas->gather(
+                                OUTPUT->epoch, std::span{batch->windows}.first(batch->count));
                         }
                     }
                     if (!OUTPUT->shader) {
@@ -355,19 +369,24 @@ namespace hyprimate::shader {
         }
     }  // namespace
 
-    std::string_view configured_wallpaper_namespace() noexcept { return source_namespace; }
+    std::string_view configured_wallpaper_namespace() noexcept {
+        return source_namespace;
+    }
 
-    WindowEnvironment window_environment(Render::CRenderContext &ctx, const Environment &request,
+    WindowEnvironment window_environment(Render::CRenderContext &ctx,
+        const Environment &request,
         const std::array<float, 4> &physical_box) {
         WindowEnvironment result;
         const auto monitor = ctx.m_data.pMonitor.lock();
         if (!eligible(ctx, monitor)) return result;
         result.inputs = environment_coordinates(monitor);
         const auto size = monitor->m_transformedSize;
-        result.inputs.output_rect = {physical_box[0] / float(size.x), physical_box[1] / float(size.y),
-            physical_box[2] / float(size.x), physical_box[3] / float(size.y)};
-        const auto original = request.original ? original_wallpaper(monitor, source_namespace)
-                                               : OriginalWallpaper{};
+        result.inputs.output_rect = {physical_box[0] / float(size.x),
+            physical_box[1] / float(size.y),
+            physical_box[2] / float(size.x),
+            physical_box[3] / float(size.y)};
+        const auto original =
+            request.original ? original_wallpaper(monitor, source_namespace) : OriginalWallpaper{};
         if (original) {
             result.inputs.original = original.texture->m_texID;
             result.inputs.original_uv = original.uv;
@@ -378,14 +397,17 @@ namespace hyprimate::shader {
         if (!output || !output->drawn || !output->shader || output->failed) return result;
         const auto &published = scene_environment(*output->program);
         if (output->workspace.lock() != monitor->m_activeWorkspace ||
-            output->special.lock() != monitor->m_activeSpecialWorkspace) return result;
+            output->special.lock() != monitor->m_activeSpecialWorkspace)
+            return result;
         if (published.original) {
-            const auto lease = request.original ? original : original_wallpaper(monitor, source_namespace);
+            const auto lease =
+                request.original ? original : original_wallpaper(monitor, source_namespace);
             if (!lease || !output->matches_original(lease)) return result;
         }
         if (request.processed) {
             const auto &image = output->shader->published_wallpaper();
-            if (image && image->getTexture()) result.inputs.processed = image->getTexture()->m_texID;
+            if (image && image->getTexture())
+                result.inputs.processed = image->getTexture()->m_texID;
         }
         if (request.sample_state && request.channel == published.channel) {
             result.inputs.state = output->shader->environment_state();
@@ -393,13 +415,16 @@ namespace hyprimate::shader {
         return result;
     }
 
-    void emit_environment(Render::CRenderContext &ctx, const Environment &request,
-        std::uint64_t window, GLuint texture) {
+    void emit_environment(Render::CRenderContext &ctx,
+        const Environment &request,
+        std::uint64_t window,
+        GLuint texture) {
         const auto monitor = ctx.m_data.pMonitor.lock();
         if (!active_outputs || !eligible(ctx, monitor)) return;
         auto *output = environment_output(monitor);
         if (!output || !output->drawn || !output->collector || output->failed ||
-            scene_environment(*output->program).channel != request.channel) return;
+            scene_environment(*output->program).channel != request.channel)
+            return;
         if (!output->atlas) output->atlas.emplace();
         output->atlas->put(output->epoch, window, texture);
     }
@@ -428,7 +453,9 @@ namespace hyprimate::shader {
         Impl(Impl &&) = delete;
         Impl &operator=(Impl &&) = delete;
 
-        void configure(const std::string &path, const std::string &parameters, int duration_ms,
+        void configure(const std::string &path,
+            const std::string &parameters,
+            int duration_ms,
             const std::string &namespace_name) {
             const bool source_changed = m_namespace != namespace_name;
             if (source_changed) {
@@ -493,13 +520,15 @@ namespace hyprimate::shader {
             if (!monitor || !monitor->m_output || find(monitor) != m_outputs.end()) {
                 return;
             }
-            auto output = std::make_shared<Output>(monitor, m_program, m_duration,
-                m_interactions ? &*m_interactions : nullptr);
+            auto output = std::make_shared<Output>(
+                monitor, m_program, m_duration, m_interactions ? &*m_interactions : nullptr);
             output->dpms =
                 monitor->m_events.dpmsChanged.listen([weak = std::weak_ptr<Output>{output}] {
                     if (const auto OUTPUT = weak.lock()) {
-                        if (OUTPUT->collector) OUTPUT->reset_environment();
-                        else OUTPUT->last.reset();
+                        if (OUTPUT->collector)
+                            OUTPUT->reset_environment();
+                        else
+                            OUTPUT->last.reset();
                         redraw(OUTPUT->monitor.lock());
                     }
                 });
@@ -569,7 +598,8 @@ namespace hyprimate::shader {
                 if (!monitor) return;
                 if (request.used() && usable_output(monitor)) {
                     bool dirty = out->update_scope(monitor);
-                    if (request.original) dirty |= out->source_changed(original_wallpaper(monitor, source_namespace));
+                    if (request.original)
+                        dirty |= out->source_changed(original_wallpaper(monitor, source_namespace));
                     if (out->collector && out->collector->privacy_changed(monitor)) {
                         out->reset_environment();
                         dirty = true;
@@ -577,7 +607,8 @@ namespace hyprimate::shader {
                     if (dirty) redraw(monitor);
                 }
                 // A solitary client can bypass the native background scene.
-                if (!usable_output(monitor) || !monitor->m_solitaryClient.expired()) out->last.reset();
+                if (!usable_output(monitor) || !monitor->m_solitaryClient.expired())
+                    out->last.reset();
             });
             m_added = events.monitor.added.listen([this](const PHLMONITOR &monitor) {
                 attach(monitor);
@@ -598,8 +629,10 @@ namespace hyprimate::shader {
             if (g_pSessionLockManager) {
                 const auto CHANGE = [this] {
                     for (const auto &out : m_outputs) {
-                        if (scene_environment(*out->program).used()) out->reset_environment();
-                        else out->last.reset();
+                        if (scene_environment(*out->program).used())
+                            out->reset_environment();
+                        else
+                            out->last.reset();
                     }
                     if (m_interactions) m_interactions->clear();
                     redraw_outputs();
@@ -638,8 +671,9 @@ namespace hyprimate::shader {
     }
     ShaderWallpaper::~ShaderWallpaper() = default;
 
-    void ShaderWallpaper::configure(
-        const std::string &path, const std::string &parameters, int duration_ms,
+    void ShaderWallpaper::configure(const std::string &path,
+        const std::string &parameters,
+        int duration_ms,
         const std::string &namespace_name) {
         if (m_impl) {
             m_impl->configure(path, parameters, duration_ms, namespace_name);

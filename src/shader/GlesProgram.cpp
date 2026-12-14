@@ -1,9 +1,9 @@
 #include <algorithm>
 #include <charconv>
 #include <cmath>
+#include <optional>
 #include <ranges>
 #include <string_view>
-#include <optional>
 #include <unordered_set>
 #include <utility>
 #include <vector>
@@ -60,18 +60,27 @@ namespace hyprimate::shader {
             {"hypr_snapshot_backing", GL_INT_VEC2},
             {"hypr_snapshot_crop_origin", GL_INT_VEC2},
             {"hypr_snapshot_rect", GL_FLOAT_VEC4},
-            {"hypr_window_body", GL_FLOAT_VEC4}, {"hypr_window_goal_body", GL_FLOAT_VEC4},
-            {"hypr_window_cursor", GL_FLOAT_VEC2}, {"hypr_window_cursor_valid", GL_BOOL},
-            {"hypr_drag_velocity", GL_FLOAT_VEC2}, {"hypr_drag_velocity_valid", GL_BOOL},
-            {"hypr_lower_scene_available", GL_BOOL}, {"hypr_lower_scene_uv", GL_FLOAT_VEC4},
+            {"hypr_window_body", GL_FLOAT_VEC4},
+            {"hypr_window_goal_body", GL_FLOAT_VEC4},
+            {"hypr_window_cursor", GL_FLOAT_VEC2},
+            {"hypr_window_cursor_valid", GL_BOOL},
+            {"hypr_drag_velocity", GL_FLOAT_VEC2},
+            {"hypr_drag_velocity_valid", GL_BOOL},
+            {"hypr_lower_scene_available", GL_BOOL},
+            {"hypr_lower_scene_uv", GL_FLOAT_VEC4},
             {"hypr_window_rounding", GL_FLOAT},
             {"hypr_window_radii", GL_FLOAT_VEC4},
             {"hypr_window_rounding_power", GL_FLOAT},
-            {"hypr_scene_projection", GL_FLOAT_MAT4}, {"hypr_scene_inverse", GL_FLOAT_MAT4},
-            {"hypr_scene_from", GL_FLOAT_VEC4}, {"hypr_scene_to", GL_FLOAT_VEC4},
-            {"hypr_scene_camera", GL_FLOAT_VEC4}, {"hypr_scene_origin", GL_FLOAT_VEC4},
-            {"hypr_scene_options", GL_FLOAT_VEC4}, {"hypr_item_transform", GL_FLOAT_MAT4},
-            {"hypr_item_geometry", GL_FLOAT_VEC4}, {"hypr_item_material", GL_FLOAT_VEC4},
+            {"hypr_scene_projection", GL_FLOAT_MAT4},
+            {"hypr_scene_inverse", GL_FLOAT_MAT4},
+            {"hypr_scene_from", GL_FLOAT_VEC4},
+            {"hypr_scene_to", GL_FLOAT_VEC4},
+            {"hypr_scene_camera", GL_FLOAT_VEC4},
+            {"hypr_scene_origin", GL_FLOAT_VEC4},
+            {"hypr_scene_options", GL_FLOAT_VEC4},
+            {"hypr_item_transform", GL_FLOAT_MAT4},
+            {"hypr_item_geometry", GL_FLOAT_VEC4},
+            {"hypr_item_material", GL_FLOAT_VEC4},
             {"hypr_item_tint", GL_FLOAT_VEC4}}};
         constexpr std::array<GLenum, 6> VALUE_TYPES{
             GL_FLOAT, GL_INT, GL_BOOL, GL_FLOAT_VEC2, GL_FLOAT_VEC3, GL_FLOAT_VEC4};
@@ -132,21 +141,24 @@ namespace hyprimate::shader {
             std::string helpers;
             if (package.workspace_capture.profile == WorkspaceCaptureProfile::SceneStack &&
                 pass.phase == Phase::Render && !pass.transform_feedback) {
-                helpers += "uniform highp vec2 hypr_workspace_live_mix;\n"
-                           "uniform bool hypr_workspace_same_wallpaper;\n";
+                helpers +=
+                    "uniform highp vec2 hypr_workspace_live_mix;\n"
+                    "uniform bool hypr_workspace_same_wallpaper;\n";
             }
             if (package.workspace_capture.scene == WorkspaceScene::PlanetHop &&
                 pass.phase == Phase::Render && !pass.transform_feedback) {
-                helpers += "uniform highp mat4 hypr_scene_projection, hypr_scene_inverse;\n"
-                           "uniform highp vec4 hypr_scene_from, hypr_scene_to, hypr_scene_camera, "
-                           "hypr_scene_origin, hypr_scene_options;\n"
-                           "uniform highp mat4 hypr_item_transform;\n"
-                           "uniform highp vec4 hypr_item_geometry, hypr_item_material, hypr_item_tint;\n";
+                helpers +=
+                    "uniform highp mat4 hypr_scene_projection, hypr_scene_inverse;\n"
+                    "uniform highp vec4 hypr_scene_from, hypr_scene_to, hypr_scene_camera, "
+                    "hypr_scene_origin, hypr_scene_options;\n"
+                    "uniform highp mat4 hypr_item_transform;\n"
+                    "uniform highp vec4 hypr_item_geometry, hypr_item_material, hypr_item_tint;\n";
             }
-            if (pass.phase == Phase::Render && !pass.transform_feedback &&
-                !pass.outputs.empty() && pass.outputs.front().kind == ResourceKind::Output)
-                helpers += "uniform highp vec2 hypr_physical_origin;\n"
-                           "uniform highp vec4 hypr_physical_source;\n";
+            if (pass.phase == Phase::Render && !pass.transform_feedback && !pass.outputs.empty() &&
+                pass.outputs.front().kind == ResourceKind::Output)
+                helpers +=
+                    "uniform highp vec2 hypr_physical_origin;\n"
+                    "uniform highp vec4 hypr_physical_source;\n";
             for (const auto &input : pass.inputs) {
                 if (input.resource.kind == ResourceKind::WorkspaceView ||
                     input.resource.kind == ResourceKind::WorkspaceItem) {
@@ -169,9 +181,12 @@ namespace hyprimate::shader {
 
         GLenum field_sampler_type(compute::Type type) {
             switch (type.scalar) {
-                case compute::Element::Float: return GL_UNSIGNED_INT_SAMPLER_2D;
-                case compute::Element::Int: return GL_INT_SAMPLER_2D;
-                case compute::Element::Uint: return GL_UNSIGNED_INT_SAMPLER_2D;
+                case compute::Element::Float:
+                    return GL_UNSIGNED_INT_SAMPLER_2D;
+                case compute::Element::Int:
+                    return GL_INT_SAMPLER_2D;
+                case compute::Element::Uint:
+                    return GL_UNSIGNED_INT_SAMPLER_2D;
             }
             return 0;
         }
@@ -200,8 +215,8 @@ namespace hyprimate::shader {
 
         bool link(const Package &package, const Pass &pass, CompiledPass &gpu, std::string &error) {
             const auto helpers = binding_declarations(package, pass);
-            const auto vertex =
-                gl::compile_shader(GL_VERTEX_SHADER, shader_source(package, pass.vertex, true, helpers), error);
+            const auto vertex = gl::compile_shader(
+                GL_VERTEX_SHADER, shader_source(package, pass.vertex, true, helpers), error);
             if (vertex == 0) {
                 return false;
             }
@@ -243,7 +258,8 @@ namespace hyprimate::shader {
             return status == GL_TRUE || fail(error, "link: " + gl::shader_log(gpu.program, true));
         }
 
-        bool reflect_attributes(const Mesh *mesh, GLuint program, CompiledPass &gpu, std::string &error) {
+        bool reflect_attributes(
+            const Mesh *mesh, GLuint program, CompiledPass &gpu, std::string &error) {
             GLint count = 0, max_name = 0;
             glGetProgramiv(program, GL_ACTIVE_ATTRIBUTES, &count);
             glGetProgramiv(program, GL_ACTIVE_ATTRIBUTE_MAX_LENGTH, &max_name);
@@ -275,7 +291,8 @@ namespace hyprimate::shader {
                         })) {
                         return fail(error, "missing mesh location for: " + std::string(attribute));
                     }
-                    gpu.active_attributes |= std::uint32_t{1} << (static_cast<unsigned>(location) + column);
+                    gpu.active_attributes |= std::uint32_t{1}
+                                             << (static_cast<unsigned>(location) + column);
                 }
             }
             return true;
@@ -348,7 +365,8 @@ namespace hyprimate::shader {
                 while (unit < gpu.sampler_count && gpu.samplers[unit] != ref) ++unit;
                 if (unit == gpu.sampler_count) {
                     if (unit >= gpu.samplers.size() ||
-                        unit >= static_cast<unsigned>(limits.samplers)) return std::nullopt;
+                        unit >= static_cast<unsigned>(limits.samplers))
+                        return std::nullopt;
                     gpu.samplers[gpu.sampler_count++] = ref;
                 }
                 return unit;
@@ -365,8 +383,9 @@ namespace hyprimate::shader {
                 const std::string_view uniform(name.data(), length);
                 if (block >= 0) {
                     if (float_columns(type) == 0)
-                        return fail(error, "window lifecycle uniform block member must be float data: " +
-                            std::string(uniform));
+                        return fail(error,
+                            "window lifecycle uniform block member must be float data: " +
+                                std::string(uniform));
                     continue;
                 }
                 const auto location = glGetUniformLocation(gpu.program, name.data());
@@ -380,25 +399,33 @@ namespace hyprimate::shader {
                 }
                 const auto builtin = std::ranges::find(BUILTINS, uniform, &Builtin::name);
                 if (builtin != BUILTINS.end() && type == builtin->type && elements == 1) {
-                    if ((uniform == "hypr_workspace_live_mix" || uniform == "hypr_workspace_same_wallpaper") &&
+                    if ((uniform == "hypr_workspace_live_mix" ||
+                            uniform == "hypr_workspace_same_wallpaper") &&
                         (package.workspace_capture.profile != WorkspaceCaptureProfile::SceneStack ||
-                         pass.phase != Phase::Render || pass.transform_feedback))
-                        return fail(error, "workspace metadata requires a scene_stack raster render pass");
+                            pass.phase != Phase::Render || pass.transform_feedback))
+                        return fail(
+                            error, "workspace metadata requires a scene_stack raster render pass");
                     if (builtin >= BUILTINS.begin() + SnapshotBacking &&
-                        builtin <= BUILTINS.begin() + DragVelocityValid && !package.window_lifecycle)
-                        return fail(error, "window input and snapshot uniforms require window lifecycle");
-                    if ((builtin == BUILTINS.begin() + LowerSceneAvailable || builtin == BUILTINS.begin() + LowerSceneUV) &&
-                        (!package.window_lifecycle || pass.phase != Phase::Render || pass.transform_feedback ||
-                         pass.outputs.empty() || pass.outputs.front().kind != ResourceKind::Output))
+                        builtin <= BUILTINS.begin() + DragVelocityValid &&
+                        !package.window_lifecycle)
+                        return fail(
+                            error, "window input and snapshot uniforms require window lifecycle");
+                    if ((builtin == BUILTINS.begin() + LowerSceneAvailable ||
+                            builtin == BUILTINS.begin() + LowerSceneUV) &&
+                        (!package.window_lifecycle || pass.phase != Phase::Render ||
+                            pass.transform_feedback || pass.outputs.empty() ||
+                            pass.outputs.front().kind != ResourceKind::Output))
                         return fail(error, "lower scene requires a window color raster pass");
                     if (builtin >= BUILTINS.begin() + SceneProjection &&
                         (package.workspace_capture.scene != WorkspaceScene::PlanetHop ||
-                         pass.phase != Phase::Render || pass.transform_feedback))
+                            pass.phase != Phase::Render || pass.transform_feedback))
                         return fail(error, "scene uniforms require a workspace scene raster pass");
                     if ((uniform == "hypr_physical_origin" || uniform == "hypr_physical_source") &&
-                        (pass.phase != Phase::Render || pass.transform_feedback || pass.outputs.empty() ||
-                         pass.outputs.front().kind != ResourceKind::Output))
-                        return fail(error, "physical window coordinates require a final raster output pass");
+                        (pass.phase != Phase::Render || pass.transform_feedback ||
+                            pass.outputs.empty() ||
+                            pass.outputs.front().kind != ResourceKind::Output))
+                        return fail(error,
+                            "physical window coordinates require a final raster output pass");
                     gpu.uniforms[static_cast<std::size_t>(builtin - BUILTINS.begin())] = location;
                     continue;
                 }
@@ -406,11 +433,14 @@ namespace hyprimate::shader {
                     std::ranges::find(package.parameters, uniform, &Parameter::name);
                 if (parameter != package.parameters.end() && elements == 1 &&
                     type == VALUE_TYPES[static_cast<unsigned>(parameter->initial.type)]) {
-                    const auto index = static_cast<unsigned>(parameter - package.parameters.begin());
-                    if (!package.wasm.empty() && (package.window_lifecycle ||
-                        std::ranges::any_of(package.passes, [&](const Pass &p) {
-                            return std::ranges::find(p.cpu_parameters, index) != p.cpu_parameters.end();
-                        }))) {
+                    const auto index =
+                        static_cast<unsigned>(parameter - package.parameters.begin());
+                    if (!package.wasm.empty() &&
+                        (package.window_lifecycle ||
+                            std::ranges::any_of(package.passes, [&](const Pass &p) {
+                                return std::ranges::find(p.cpu_parameters, index) !=
+                                       p.cpu_parameters.end();
+                            }))) {
                         gpu.cpu_parameters.emplace_back(location, index);
                     } else
                         set_value(location, values[index]);
@@ -420,17 +450,23 @@ namespace hyprimate::shader {
                     if (type != field_sampler_type(sampled->second) || elements != 1)
                         return fail(error, "typed field sampler mismatch: " + std::string(uniform));
                     const auto unit = sampler_unit(sampled->first);
-                    if (!unit) return fail(error, "active sampler bindings exceed the GLES texture unit limit");
+                    if (!unit)
+                        return fail(
+                            error, "active sampler bindings exceed the GLES texture unit limit");
                     glUniform1i(location, static_cast<GLint>(*unit));
                     continue;
                 }
                 if (const auto sized = field_size(package, pass, uniform)) {
                     if (type != GL_INT_VEC3 || elements != 1)
-                        return fail(error, "field domain uniform must be ivec3: " + std::string(uniform));
+                        return fail(
+                            error, "field domain uniform must be ivec3: " + std::string(uniform));
                     const auto unit = sampler_unit(sized->first);
-                    if (!unit) return fail(error, "active sampler bindings exceed the GLES texture unit limit");
+                    if (!unit)
+                        return fail(
+                            error, "active sampler bindings exceed the GLES texture unit limit");
                     if (!gpu.field_sizes) {
-                        gpu.field_sizes = std::make_unique<std::array<GLint, MAX_SHADER_SAMPLERS>>();
+                        gpu.field_sizes =
+                            std::make_unique<std::array<GLint, MAX_SHADER_SAMPLERS>>();
                         gpu.field_sizes->fill(-1);
                     }
                     (*gpu.field_sizes)[*unit] = location;
@@ -439,9 +475,11 @@ namespace hyprimate::shader {
                 const auto input = std::ranges::find(pass.inputs, uniform, &Binding::name);
                 const auto &environment = package.environment;
                 std::optional<Ref> sampler;
-                if (uniform == "hypr_source" && package.workspace_capture.profile == WorkspaceCaptureProfile::Legacy)
+                if (uniform == "hypr_source" &&
+                    package.workspace_capture.profile == WorkspaceCaptureProfile::Legacy)
                     sampler = Ref{};
-                else if (uniform == "hypr_destination" && package.workspace_capture.profile == WorkspaceCaptureProfile::Legacy)
+                else if (uniform == "hypr_destination" &&
+                         package.workspace_capture.profile == WorkspaceCaptureProfile::Legacy)
                     sampler = Ref{ResourceKind::Destination};
                 else if (uniform == "hypr_wallpaper_original" && environment.original)
                     sampler = Ref{ResourceKind::Original};
@@ -464,7 +502,7 @@ namespace hyprimate::shader {
                 }
                 const auto ref = *sampler;
                 const bool volume = ref.kind == ResourceKind::Texture &&
-                    package.textures[ref.index].image_depth != 0;
+                                    package.textures[ref.index].image_depth != 0;
                 if (type != (volume ? GL_SAMPLER_3D : GL_SAMPLER_2D)) {
                     return fail(error, "unsupported or unmapped uniform: " + std::string(uniform));
                 }
@@ -523,8 +561,9 @@ namespace hyprimate::shader {
                         error, "uniform block exceeds its GLES/buffer size: " + std::string(block));
                 }
                 if (package.window_lifecycle && bytes % sizeof(float) != 0)
-                    return fail(error, "window lifecycle uniform block size must contain whole float lanes: " +
-                        std::string(block));
+                    return fail(error,
+                        "window lifecycle uniform block size must contain whole float lanes: " +
+                            std::string(block));
                 gpu.blocks[gpu.block_count++] = {binding->resource, bytes};
                 glUniformBlockBinding(gpu.program, i, i);
             }
@@ -607,8 +646,10 @@ namespace hyprimate::shader {
             return lex.valid || fail(error, BAD_LAYOUT);
         }
 
-        bool reflect_outputs(const Pass &pass, GLuint program,
-            const std::array<bool, MAX_TEXTURES> &requires_alpha, bool requires_final_alpha,
+        bool reflect_outputs(const Pass &pass,
+            GLuint program,
+            const std::array<bool, MAX_TEXTURES> &requires_alpha,
+            bool requires_final_alpha,
             std::string &error) {
             if (pass.transform_feedback) {
                 return true;
@@ -690,11 +731,14 @@ namespace hyprimate::shader {
                             return fail(error, BAD_OUTPUT);
                         }
                         const auto output = pass.outputs[slot];
-                        const bool alpha_required = pass.blend >= BlendMode::DestinationIn ||
-                            (output.kind == ResourceKind::Output ? requires_final_alpha :
-                                requires_alpha[output.index]);
+                        const bool alpha_required =
+                            pass.blend >= BlendMode::DestinationIn ||
+                            (output.kind == ResourceKind::Output ? requires_final_alpha
+                                                                 : requires_alpha[output.index]);
                         if (alpha_required && type != "vec4")
-                            return fail(error, "attachments used by alpha-dependent blend modes require vec4 fragment outputs");
+                            return fail(error,
+                                "attachments used by alpha-dependent blend modes require vec4 "
+                                "fragment outputs");
                         names[slot] = name;
                         token = ";";
                     }
@@ -793,11 +837,13 @@ namespace hyprimate::shader {
         };
     }  // namespace
     bool Program::Impl::direct() const noexcept {
-        return !package.window_lifecycle && package.workspace_capture.profile == WorkspaceCaptureProfile::Legacy &&
+        return !package.window_lifecycle &&
+               package.workspace_capture.profile == WorkspaceCaptureProfile::Legacy &&
                final_draws > 0 && final_is_last && final_source_over && !uses_frag_coord;
     }
     Program::Impl::Impl(Package spec, const Values &resolved_values, std::shared_ptr<void> owner)
-        : package(std::move(spec)), values(resolved_values), compute_owner(std::move(owner)) {}
+        : package(std::move(spec)), values(resolved_values), compute_owner(std::move(owner)) {
+    }
     Program::Impl::~Impl() {
         compute_device.reset();
         if (!armed) {
@@ -811,8 +857,11 @@ namespace hyprimate::shader {
         if (source_sampler != 0) glDeleteSamplers(1, &source_sampler);
         if (workspace_mip_sampler != 0) glDeleteSamplers(1, &workspace_mip_sampler);
     }
-    bool Program::Impl::prepare(const Values &values, GlResolver resolver,
-        compute::GlResolver compute_resolver, compute::Backend backend, std::string &error) {
+    bool Program::Impl::prepare(const Values &values,
+        GlResolver resolver,
+        compute::GlResolver compute_resolver,
+        compute::Backend backend,
+        std::string &error) {
         limits.query();
         if (!color.configure(limits, resolver)) {
             return fail(error, "indexed GLES draw buffer state requires a GL procedure resolver");
@@ -834,8 +883,10 @@ namespace hyprimate::shader {
             for (const auto output : pass.outputs) {
                 // Validation permits only the preserving lifecycle DestinationOver exception
                 // on $output. Its earlier writers must also supply defined alpha.
-                if (output.kind == ResourceKind::Output) requires_final_alpha = true;
-                else requires_alpha[output.index] = true;
+                if (output.kind == ResourceKind::Output)
+                    requires_final_alpha = true;
+                else
+                    requires_alpha[output.index] = true;
             }
         }
         if (!spec.wasm.empty()) {
@@ -851,30 +902,40 @@ namespace hyprimate::shader {
                 capture_export_index = count;
                 exports[count++] = spec.window_lifecycle->capture_projection->project;
             }
-            const auto import_profile = spec.window_lifecycle ?
-                (spec.window_lifecycle->worker_version == 3 ?
-                    (spec.window_lifecycle->worker_obstacles ? wasm::ImportProfile::WindowWorkerV3Obstacles :
-                        wasm::ImportProfile::WindowWorkerV3) :
-                    spec.window_lifecycle->worker_version == 2 ? wasm::ImportProfile::WindowWorkerResizeV2 :
-                    spec.window_lifecycle->worker_version ? wasm::ImportProfile::WindowWorkerV1 :
-                    spec.window_lifecycle->handoff_bytes ?
-                        (spec.window_lifecycle->edge_sides ? wasm::ImportProfile::WindowLifecycleHandoffEdgeSidesV1 :
-                            wasm::ImportProfile::WindowLifecycleHandoffV1) :
-                    spec.window_lifecycle->edge_sides ? wasm::ImportProfile::WindowLifecycleEdgeSidesV1 :
-                    wasm::ImportProfile::WindowLifecycleV1) : wasm::ImportProfile::Legacy;
+            const auto import_profile =
+                spec.window_lifecycle
+                    ? (spec.window_lifecycle->worker_version == 3
+                              ? (spec.window_lifecycle->worker_obstacles
+                                        ? wasm::ImportProfile::WindowWorkerV3Obstacles
+                                        : wasm::ImportProfile::WindowWorkerV3)
+                          : spec.window_lifecycle->worker_version == 2
+                              ? wasm::ImportProfile::WindowWorkerResizeV2
+                          : spec.window_lifecycle->worker_version
+                              ? wasm::ImportProfile::WindowWorkerV1
+                          : spec.window_lifecycle->handoff_bytes
+                              ? (spec.window_lifecycle->edge_sides
+                                        ? wasm::ImportProfile::WindowLifecycleHandoffEdgeSidesV1
+                                        : wasm::ImportProfile::WindowLifecycleHandoffV1)
+                          : spec.window_lifecycle->edge_sides
+                              ? wasm::ImportProfile::WindowLifecycleEdgeSidesV1
+                              : wasm::ImportProfile::WindowLifecycleV1)
+                    : wasm::ImportProfile::Legacy;
             if (auto ready = cpu_module->prepare(std::as_bytes(std::span(spec.wasm)),
-                    {exports.data(), count}, import_profile, !spec.continuations.empty()); !ready)
+                    {exports.data(), count},
+                    import_profile,
+                    !spec.continuations.empty());
+                !ready)
                 return fail(error, "WASM module: " + ready.error());
             if (capture_export_index) {
                 const auto maximum = cpu_module->declared_max_memory_bytes();
                 if (!maximum || *maximum > 16ULL * 1024 * 1024)
-                    return fail(error, "capture WASM memory must declare a maximum of at most 16 MiB");
+                    return fail(
+                        error, "capture WASM memory must declare a maximum of at most 16 MiB");
             }
         }
         GLint max_volume_size = 0;
-        if (std::ranges::any_of(spec.textures, [](const Texture &texture) {
-                return texture.image_depth != 0;
-            })) {
+        if (std::ranges::any_of(
+                spec.textures, [](const Texture &texture) { return texture.image_depth != 0; })) {
             max_volume_size = integer(GL_MAX_3D_TEXTURE_SIZE);
         }
         for (const auto &texture : spec.textures) {
@@ -925,11 +986,13 @@ namespace hyprimate::shader {
             }
 #endif
             compute_device = std::make_unique<compute::Device>();
-            compute_only_simulation = std::ranges::all_of(spec.passes, [](const Pass& pass) {
+            compute_only_simulation = std::ranges::all_of(spec.passes, [](const Pass &pass) {
                 return pass.phase == Phase::Render || !pass.kernel.empty();
             });
-            compute_kernels.reserve(std::ranges::count_if(spec.passes, [](const Pass& pass) { return !pass.kernel.empty(); }));
-            if (auto initialized = compute_device->initialize(compute_resolver, backend); !initialized) {
+            compute_kernels.reserve(std::ranges::count_if(
+                spec.passes, [](const Pass &pass) { return !pass.kernel.empty(); }));
+            if (auto initialized = compute_device->initialize(compute_resolver, backend);
+                !initialized) {
                 return fail(error, "compute device: " + initialized.error());
             }
         }
@@ -945,7 +1008,8 @@ namespace hyprimate::shader {
                 auto descriptor = kernel_descriptor(spec, pass);
                 auto kernel = compute_device->prepare(descriptor);
                 if (!kernel) return fail(error, pass.name + ": " + kernel.error());
-                gpu.kernel = std::make_unique<CompiledKernel>(CompiledKernel{std::move(*kernel), compute_kernels.size()});
+                gpu.kernel = std::make_unique<CompiledKernel>(
+                    CompiledKernel{std::move(*kernel), compute_kernels.size()});
                 compute_kernels.emplace_back(std::cref(gpu.kernel->kernel));
                 continue;
             }
@@ -953,9 +1017,8 @@ namespace hyprimate::shader {
                 pass.outputs.size() > static_cast<std::size_t>(limits.color_attachments)) {
                 return fail(error, "MRT exceeds GLES draw buffer / attachment limit: " + pass.name);
             }
-            if (pass.transform_feedback &&
-                (!mesh || !mesh->indices.empty() || mesh->index_stream ||
-                    mesh->primitive == Primitive::TriangleStrip)) {
+            if (pass.transform_feedback && (!mesh || !mesh->indices.empty() || mesh->index_stream ||
+                                               mesh->primitive == Primitive::TriangleStrip)) {
                 return fail(error,
                     "GLES 3.0 feedback requires non-indexed points, lines or triangles: " +
                         pass.name);
@@ -984,18 +1047,18 @@ namespace hyprimate::shader {
                 error = pass.name + ": " + error;
                 return false;
             }
-            requires_physical_placement |= gpu.uniforms[PhysicalOrigin] >= 0 ||
-                gpu.uniforms[PhysicalSource] >= 0;
+            requires_physical_placement |=
+                gpu.uniforms[PhysicalOrigin] >= 0 || gpu.uniforms[PhysicalSource] >= 0;
             for (std::size_t field = WindowBody; field <= DragVelocityValid; ++field)
-                if (gpu.uniforms[field] >= 0) window_input_demand |= window_input_bit(static_cast<Uniform>(field));
+                if (gpu.uniforms[field] >= 0)
+                    window_input_demand |= window_input_bit(static_cast<Uniform>(field));
             sampler_count = std::max(sampler_count, gpu.sampler_count);
             block_count = std::max(block_count, gpu.block_count);
             max_outputs = std::max(max_outputs, static_cast<unsigned>(pass.outputs.size()));
             has_feedback |= pass.transform_feedback;
             for (unsigned unit = 0; unit < gpu.sampler_count; ++unit) {
                 const auto ref = gpu.samplers[unit];
-                if (ref.kind == ResourceKind::WorkspaceView)
-                    workspace_view_mask |= 1U << ref.index;
+                if (ref.kind == ResourceKind::WorkspaceView) workspace_view_mask |= 1U << ref.index;
                 if (ref.kind == ResourceKind::Texture && spec.textures[ref.index].image_depth)
                     gpu.volume_units |= std::uint32_t{1} << unit;
             }
@@ -1014,13 +1077,14 @@ namespace hyprimate::shader {
                 // Source-over is associative. The first draw may replace
                 // transparent storage only if it cannot overdraw itself;
                 // subsequent draws must preserve the accumulated result.
-                const bool source_over = pass.blend == BlendMode::None ||
-                                         pass.blend == BlendMode::Premultiplied;
-                final_source_over &= final_draws == 0
-                                         ? source_over &&
-                                               ((fullscreen && pass.iterations == 1) || pass.blend != BlendMode::None) &&
-                                               (!pass.clear || pass.iterations == 1)
-                                         : source_over && pass.blend != BlendMode::None && !pass.clear;
+                const bool source_over =
+                    pass.blend == BlendMode::None || pass.blend == BlendMode::Premultiplied;
+                final_source_over &=
+                    final_draws == 0 ? source_over &&
+                                           ((fullscreen && pass.iterations == 1) ||
+                                               pass.blend != BlendMode::None) &&
+                                           (!pass.clear || pass.iterations == 1)
+                                     : source_over && pass.blend != BlendMode::None && !pass.clear;
                 final_draws += pass.iterations;
                 // Keep v1 gl_FragCoord relative to its private target.
                 uses_frag_coord |= pass.fragment.find("gl_FragCoord") != std::string::npos;
@@ -1035,7 +1099,8 @@ namespace hyprimate::shader {
             // Feedback executes with the already validated borrowed FBO bound.
             samples_borrowed_target |= pass.transform_feedback && gpu.sampler_count != 0;
         }
-        if (spec.workspace_capture.profile != WorkspaceCaptureProfile::Legacy && workspace_view_mask == 0)
+        if (spec.workspace_capture.profile != WorkspaceCaptureProfile::Legacy &&
+            workspace_view_mask == 0)
             return fail(error, "workspace capture requires an active view sampler");
         if (!preflight_formats(error)) {
             return false;
@@ -1046,20 +1111,21 @@ namespace hyprimate::shader {
                    kind == ResourceKind::Field || kind == ResourceKind::MeshIndices;
         };
         source_free = !spec.window_lifecycle &&
-            spec.workspace_capture.profile == WorkspaceCaptureProfile::Legacy &&
-            !spec.blur_mask && !spec.environment.used() && spec.environment.channel.empty() &&
-            spec.environment.settle_ms == 0 &&
-            std::ranges::all_of(spec.passes, [&](const Pass &pass) {
-                return !package_detail::shader_pass_uses_borrowed_images(pass) &&
-                    std::ranges::all_of(pass.inputs, [&](const Binding &binding) {
-                        return internal(binding.resource.kind);
-                    });
-            }) &&
-            std::ranges::all_of(passes, [&](const CompiledPass &pass) {
-                return std::ranges::all_of(
-                    std::views::counted(pass.samplers.begin(), pass.sampler_count),
-                    [&](Ref ref) { return internal(ref.kind); });
-            });
+                      spec.workspace_capture.profile == WorkspaceCaptureProfile::Legacy &&
+                      !spec.blur_mask && !spec.environment.used() &&
+                      spec.environment.channel.empty() && spec.environment.settle_ms == 0 &&
+                      std::ranges::all_of(spec.passes,
+                          [&](const Pass &pass) {
+                              return !package_detail::shader_pass_uses_borrowed_images(pass) &&
+                                     std::ranges::all_of(pass.inputs, [&](const Binding &binding) {
+                                         return internal(binding.resource.kind);
+                                     });
+                          }) &&
+                      std::ranges::all_of(passes, [&](const CompiledPass &pass) {
+                          return std::ranges::all_of(
+                              std::views::counted(pass.samplers.begin(), pass.sampler_count),
+                              [&](Ref ref) { return internal(ref.kind); });
+                      });
         return true;
     }
     bool Program::Impl::preflight_formats(std::string &error) {
@@ -1078,9 +1144,8 @@ namespace hyprimate::shader {
         return true;
     }
     bool Program::Impl::upload(std::string &error) {
-        const bool has_volumes = std::ranges::any_of(package.textures, [](const Texture &texture) {
-            return texture.image_depth != 0;
-        });
+        const bool has_volumes = std::ranges::any_of(
+            package.textures, [](const Texture &texture) { return texture.image_depth != 0; });
         const UploadState pixels(has_volumes);
         const auto array_buffer = integer(GL_ARRAY_BUFFER_BINDING);
         for (std::size_t i = 0; i < package.meshes.size(); ++i) {
@@ -1116,13 +1181,29 @@ namespace hyprimate::shader {
                 glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_S, wrap);
                 glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_T, wrap);
                 glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_R, wrap);
-                glTexSubImage3D(GL_TEXTURE_3D, 0, 0, 0, 0, size.width, size.height,
-                    desc.image_depth, GL_RED, GL_UNSIGNED_BYTE, desc.image.data());
+                glTexSubImage3D(GL_TEXTURE_3D,
+                    0,
+                    0,
+                    0,
+                    0,
+                    size.width,
+                    size.height,
+                    desc.image_depth,
+                    GL_RED,
+                    GL_UNSIGNED_BYTE,
+                    desc.image.data());
             } else {
                 texture_storage(assets[i], desc, size);
                 const auto pixel = pixel_format(desc.format);
-                glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, size.width, size.height, pixel.layout,
-                    pixel.type, desc.image.data());
+                glTexSubImage2D(GL_TEXTURE_2D,
+                    0,
+                    0,
+                    0,
+                    size.width,
+                    size.height,
+                    pixel.layout,
+                    pixel.type,
+                    desc.image.data());
             }
             count_storage(stats, desc.image.size());
             stats.upload_bytes += desc.image.size();
@@ -1142,7 +1223,8 @@ namespace hyprimate::shader {
         }
         if (package.workspace_capture.scene == WorkspaceScene::PlanetHop) {
             glGenSamplers(1, &workspace_mip_sampler);
-            glSamplerParameteri(workspace_mip_sampler, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+            glSamplerParameteri(
+                workspace_mip_sampler, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
             glSamplerParameteri(workspace_mip_sampler, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
             glSamplerParameteri(workspace_mip_sampler, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
             glSamplerParameteri(workspace_mip_sampler, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
@@ -1152,26 +1234,52 @@ namespace hyprimate::shader {
     Program::Program() = default;
     Program::~Program() = default;
 
-    bool Program::initialize(Package package, const Values &values, std::string &error,
-        GlResolver resolver, compute::GlResolver compute_resolver, compute::Backend backend,
+    bool Program::initialize(Package package,
+        const Values &values,
+        std::string &error,
+        GlResolver resolver,
+        compute::GlResolver compute_resolver,
+        compute::Backend backend,
         std::shared_ptr<void> compute_owner) {
-        return initialize_profile(std::move(package), values, error, resolver, compute_resolver,
-            backend, std::move(compute_owner), false);
+        return initialize_profile(std::move(package),
+            values,
+            error,
+            resolver,
+            compute_resolver,
+            backend,
+            std::move(compute_owner),
+            false);
     }
 
-    bool Program::initialize_window(Package package, const Values &values, std::string &error,
-        GlResolver resolver, compute::GlResolver compute_resolver, compute::Backend backend,
+    bool Program::initialize_window(Package package,
+        const Values &values,
+        std::string &error,
+        GlResolver resolver,
+        compute::GlResolver compute_resolver,
+        compute::Backend backend,
         std::shared_ptr<void> compute_owner) {
-        return initialize_profile(std::move(package), values, error, resolver, compute_resolver,
-            backend, std::move(compute_owner), true);
+        return initialize_profile(std::move(package),
+            values,
+            error,
+            resolver,
+            compute_resolver,
+            backend,
+            std::move(compute_owner),
+            true);
     }
 
-    bool Program::initialize_profile(Package package, const Values &values, std::string &error,
-        GlResolver resolver, compute::GlResolver compute_resolver, compute::Backend backend,
-        std::shared_ptr<void> compute_owner, bool window) {
+    bool Program::initialize_profile(Package package,
+        const Values &values,
+        std::string &error,
+        GlResolver resolver,
+        compute::GlResolver compute_resolver,
+        compute::Backend backend,
+        std::shared_ptr<void> compute_owner,
+        bool window) {
         if (package.window_lifecycle.has_value() != window)
-            return fail(error, window ? "window lifecycle profile required" :
-                "window lifecycle profile requires initialize_window");
+            return fail(error,
+                window ? "window lifecycle profile required"
+                       : "window lifecycle profile requires initialize_window");
         if (const auto valid = validate_package(package); !valid) {
             return fail(error, valid.error());
         }
@@ -1231,9 +1339,8 @@ namespace hyprimate::shader {
         return m_impl ? m_impl->stats : EMPTY_STATS;
     }
     compute::Statistics Program::compute_statistics() const noexcept {
-        return m_impl && m_impl->compute_device
-                   ? m_impl->compute_device->statistics()
-                   : compute::Statistics{};
+        return m_impl && m_impl->compute_device ? m_impl->compute_device->statistics()
+                                                : compute::Statistics{};
     }
 
     const compute::Capabilities *Program::compute_capabilities() const noexcept {

@@ -8,8 +8,8 @@
 #include <hyprland/src/render/Texture.hpp>
 
 #include "compositors/hyprland/gl/NativeResource.hpp"
-#include "shader/GlesRuntime.hpp"
 #include "compositors/hyprland/workspace/WorkspaceFrame.hpp"
+#include "shader/GlesRuntime.hpp"
 
 namespace hyprimate::workspace {
     // This is the accumulated scene layout, not independent layer images.

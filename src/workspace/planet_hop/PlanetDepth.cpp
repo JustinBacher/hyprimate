@@ -58,13 +58,14 @@ namespace hyprimate::workspace::planet_hop {
         if (png_image_begin_read_from_memory(&image, bytes.data(), bytes.size()) == 0) {
             return std::unexpected(std::data(image.message));
         }
-        if (image.width == 0 || image.height == 0 || image.width > 4096 ||
-            image.height > 4096) {
+        if (image.width == 0 || image.height == 0 || image.width > 4096 || image.height > 4096) {
             return std::unexpected("depthSource dimensions must be between 1 and 4096 pixels");
         }
         image.format = PNG_FORMAT_GRAY;
-        DepthImage depth{.pixels = std::vector<unsigned char>(static_cast<std::size_t>(image.width) * image.height),
-            .width = image.width, .height = image.height};
+        DepthImage depth{.pixels = std::vector<unsigned char>(
+                             static_cast<std::size_t>(image.width) * image.height),
+            .width = image.width,
+            .height = image.height};
         if (png_image_finish_read(&image, nullptr, depth.pixels.data(), 0, nullptr) == 0) {
             return std::unexpected(std::data(image.message));
         }

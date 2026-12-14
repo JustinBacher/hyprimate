@@ -3,9 +3,12 @@
 #include "WindowAnimationClock.hpp"
 
 namespace hyprimate::animation::detail {
-    std::optional<double> step_clock(bool &stepped, Clock::time_point &last_step,
-        FrameId &last_frame, std::size_t &stall_count,
-        std::array<Clock::time_point, STALL_LIMIT> &stalls, const FrameStamp &stamp) {
+    std::optional<double> step_clock(bool &stepped,
+        Clock::time_point &last_step,
+        FrameId &last_frame,
+        std::size_t &stall_count,
+        std::array<Clock::time_point, STALL_LIMIT> &stalls,
+        const FrameStamp &stamp) {
         const double ELAPSED =
             stepped ? std::chrono::duration<double>(stamp.now - last_step).count() : 0;
         if (!std::isfinite(ELAPSED) || ELAPSED < 0 || ELAPSED > STALL_WINDOW_SECONDS) {

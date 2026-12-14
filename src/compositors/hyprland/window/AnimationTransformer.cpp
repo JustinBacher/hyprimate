@@ -57,7 +57,9 @@ class CAnimationTransformer::CContentSourcePass final : public IPassElement {
           m_requires_blur(requires_blur),
           m_queued_source(std::move(queued_source)),
           m_shape(std::move(shape)) {
-        if (m_next) { m_next->m_previous = this; }
+        if (m_next) {
+            m_next->m_previous = this;
+        }
         source.passes = this;
     }
     ~CContentSourcePass() override {
@@ -66,9 +68,14 @@ class CAnimationTransformer::CContentSourcePass final : public IPassElement {
             m_source.context = nullptr;
             m_source.framebuffer.reset();
         }
-        if (m_previous) { m_previous->m_next = m_next; }
-        else { m_source.passes = m_next; }
-        if (m_next) { m_next->m_previous = m_previous; }
+        if (m_previous) {
+            m_previous->m_next = m_next;
+        } else {
+            m_source.passes = m_next;
+        }
+        if (m_next) {
+            m_next->m_previous = m_previous;
+        }
     }
     CContentSourcePass(const CContentSourcePass &) = delete;
     CContentSourcePass &operator=(const CContentSourcePass &) = delete;
@@ -83,13 +90,21 @@ class CAnimationTransformer::CContentSourcePass final : public IPassElement {
         ++m_source.serial;
         return {};
     }
-    bool needsLiveBlur(CRenderContext &) override { return false; }
-    bool needsPrecomputeBlur(CRenderContext &) override { return false; }
-    bool undiscardable(CRenderContext &) override { return true; }
+    bool needsLiveBlur(CRenderContext &) override {
+        return false;
+    }
+    bool needsPrecomputeBlur(CRenderContext &) override {
+        return false;
+    }
+    bool undiscardable(CRenderContext &) override {
+        return true;
+    }
     bool disableSimplification(CRenderContext &) override {
         return true;
     }
-    ePassElementType type() override { return EK_CUSTOM; }
+    ePassElementType type() override {
+        return EK_CUSTOM;
+    }
     const char *passName() override {
         return nested_name().c_str();
     }
@@ -201,7 +216,9 @@ CAnimationTransformer::~CAnimationTransformer() {
 #endif
     // Nested passes are host-owned and may outlive detachment. Remove their
     // plugin vtables before the transformer (or the plugin library) is destroyed.
-    while (m_content_source.passes) { m_content_source.passes->remove(); }
+    while (m_content_source.passes) {
+        m_content_source.passes->remove();
+    }
 }
 
 #ifndef HYPRLAND_TRANSFORM_SCENE_RECEIPT_ABI
@@ -264,7 +281,8 @@ void CAnimationTransformer::stock_best_effort_draw(
 }
 #endif
 
-void CAnimationTransformer::preWindowRender(CRenderContext &ctx, CSurfacePassElement::SRenderData *data) {
+void CAnimationTransformer::preWindowRender(
+    CRenderContext &ctx, CSurfacePassElement::SRenderData *data) {
     if (!hyprimate::window::is_shader_backed_style(m_handle.style) ||
         !m_animations.allows_draw(CHyprAnimationCanvas{ctx, m_port.canvas_resources()})) {
         return;
@@ -284,8 +302,9 @@ void CAnimationTransformer::preWindowRender(CRenderContext &ctx, CSurfacePassEle
                 data->h};
             box.scale(monitor->m_scale).round();
             shape = BlurShape{.box = box,
-                .rounding = data->dontRound ? hyprimate::CornerRadii{} :
-                    hyprimate::hyprland::corner_radii(data->rounding).inset(1),
+                .rounding = data->dontRound
+                                ? hyprimate::CornerRadii{}
+                                : hyprimate::hyprland::corner_radii(data->rounding).inset(1),
                 .rounding_power = data->roundingPower,
                 .scale = monitor->m_scale,
                 .owner = owner,
@@ -631,9 +650,11 @@ SWindowTransformBuffer CAnimationTransformer::transform(CRenderContext &ctx,
     HYPRIMATE_GPU_STOPWATCH("style.outer");
     MappedWorkerRaster worker_raster;
     const auto rounding_window = m_window.lock();
-    const hyprimate::CornerRadii window_rounding = rounding_window ?
-        hyprimate::hyprland::corner_radii(rounding_window->presentation().rounding()) * context.monitor->m_scale :
-        hyprimate::CornerRadii{};
+    const hyprimate::CornerRadii window_rounding =
+        rounding_window
+            ? hyprimate::hyprland::corner_radii(rounding_window->presentation().rounding()) *
+                  context.monitor->m_scale
+            : hyprimate::CornerRadii{};
     const float window_rounding_power =
         rounding_window ? rounding_window->presentation().roundingPower() : 2.F;
     const Draw<CHyprAnimationCanvas> DRAW{.canvas = &canvas,

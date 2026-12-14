@@ -1,9 +1,9 @@
-#include "shared/CornerRadii.hpp"
-#include "compositors/hyprland/window/CornerRadiiCompat.hpp"
-
 #include <cstdio>
 #include <limits>
 #include <type_traits>
+
+#include "compositors/hyprland/window/CornerRadiiCompat.hpp"
+#include "shared/CornerRadii.hpp"
 
 using hyprimate::CornerRadii;
 using hyprimate::hyprland::corner_radii;
@@ -22,14 +22,18 @@ namespace {
     static_assert(native_corner_radii<int>(corner_radii(7)) == 7);
     static_assert(native_corner_radii<float>(corner_radii(7.5F)) == 7.5F);
     constexpr auto native = native_corner_radii<NativeCorners>(CornerRadii(0, 12, 24, 36));
-    static_assert(native.topLeft == 0 && native.topRight == 12 &&
-        native.bottomRight == 24 && native.bottomLeft == 36);
+    static_assert(native.topLeft == 0 && native.topRight == 12 && native.bottomRight == 24 &&
+                  native.bottomLeft == 36);
 
     int failures = 0;
-#define CHECK(expression) do { if (!(expression)) { \
-    std::fprintf(stderr, "%s:%d: %s\n", __FILE__, __LINE__, #expression); ++failures; \
-} } while (false)
-}
+#define CHECK(expression)                                                         \
+    do {                                                                          \
+        if (!(expression)) {                                                      \
+            std::fprintf(stderr, "%s:%d: %s\n", __FILE__, __LINE__, #expression); \
+            ++failures;                                                           \
+        }                                                                         \
+    } while (false)
+}  // namespace
 
 int main() {
     const auto radii = corner_radii(NativeCorners{0, 1, 12, 24});

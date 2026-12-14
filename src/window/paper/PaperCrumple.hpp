@@ -17,7 +17,9 @@ namespace hyprimate {
     struct PaperCancellation {
         const void *context = nullptr;
         bool (*requested)(const void *) = nullptr;
-        bool stop_requested() const { return requested && requested(context); }
+        bool stop_requested() const {
+            return requested && requested(context);
+        }
     };
 
     // Worker-owned, graphics-independent thin sheet. Material coordinates and signed plastic

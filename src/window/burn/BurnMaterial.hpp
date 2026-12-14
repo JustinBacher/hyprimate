@@ -104,7 +104,8 @@ class CBurnResources {
         try {
             const auto VERTEX = burn_shader::vertex();
             const auto FRAGMENT = burn_shader::fragment();
-            candidate = hyprimate::gl::build_program(VERTEX.c_str(), FRAGMENT.c_str(), "Burn", report);
+            candidate =
+                hyprimate::gl::build_program(VERTEX.c_str(), FRAGMENT.c_str(), "Burn", report);
             if (candidate && m_material.initialize(candidate)) {
                 m_program = candidate;
                 return true;
@@ -123,11 +124,15 @@ class CBurnResources {
             m_maximum_edge =
                 std::min({texture_limit, renderbuffer_limit, CBurnMaterial::MAX_TARGET_EDGE});
         }
-        return size.x >= 1 && size.y >= 1 && size.x <= m_maximum_edge &&
-               size.y <= m_maximum_edge && size.x * size.y <= CBurnMaterial::MAX_TARGET_PIXELS;
+        return size.x >= 1 && size.y >= 1 && size.x <= m_maximum_edge && size.y <= m_maximum_edge &&
+               size.x * size.y <= CBurnMaterial::MAX_TARGET_PIXELS;
     }
-    [[nodiscard]] GLuint program() const noexcept { return m_program; }
-    CBurnMaterial &material() noexcept { return m_material; }
+    [[nodiscard]] GLuint program() const noexcept {
+        return m_program;
+    }
+    CBurnMaterial &material() noexcept {
+        return m_material;
+    }
 
   private:
     CBurnMaterial m_material;

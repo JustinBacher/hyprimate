@@ -440,8 +440,8 @@ namespace {
     void formation_sample_reproduces_native_opening() {
         for (int step = 0; step <= BUBBLE_FORMATION_STEPS; ++step) {
             const BubbleFormationSample sample{42, SIZE, step};
-            CHECK(static_cast<int>(std::floor(double(sample.progress()) *
-                BUBBLE_FORMATION_STEPS + 1e-9)) == step);
+            CHECK(static_cast<int>(std::floor(
+                      double(sample.progress()) * BUBBLE_FORMATION_STEPS + 1e-9)) == step);
         }
         constexpr std::uint64_t INPUT_SEED = 42;
         Bubble bubble;

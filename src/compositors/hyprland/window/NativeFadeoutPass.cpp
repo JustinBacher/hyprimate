@@ -25,9 +25,13 @@ namespace {
     class CGuardedClosePass final : public Native {
       public:
         template <class Data>
-        CGuardedClosePass(Data &&data, CloseRenderGuard guard, Render::CRenderContext &ctx,
+        CGuardedClosePass(Data &&data,
+            CloseRenderGuard guard,
+            Render::CRenderContext &ctx,
             bool require_native = true)
-            : Native(std::forward<Data>(data)), m_guard(std::move(guard)), m_context(ctx),
+            : Native(std::forward<Data>(data)),
+              m_guard(std::move(guard)),
+              m_context(ctx),
               m_require_native(require_native) {
         }
         ePassElementType type() override {
@@ -112,4 +116,3 @@ UP<IPassElement> CNativeFadeoutPass::prepare_texture(const Desktop::IFadeout &fa
 
     return makeUnique<CGuardedClosePass<CTexPassElement>>(std::move(data), guard, m_ctx.get());
 }
-

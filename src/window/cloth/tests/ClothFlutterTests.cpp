@@ -15,8 +15,8 @@
 #include "Check.hpp"
 #include "shared/Core.hpp"
 #include "window/cloth/ClothFlutter.hpp"
-#include "window/cloth/ClothPrivate.hpp"
 #include "window/cloth/ClothPlayback.hpp"
+#include "window/cloth/ClothPrivate.hpp"
 #include "window/cloth/ClothSimulation.hpp"
 #include "window/shared/SheetFrame.hpp"
 
@@ -390,8 +390,12 @@ namespace {
     }
     void be12_duration_admission() {
         const std::array INVALID_DURATIONS{std::numeric_limits<double>::quiet_NaN(),
-            std::numeric_limits<double>::infinity(), -std::numeric_limits<double>::infinity(),
-            0.0, -1.0, std::numeric_limits<double>::denorm_min(), 1e-310};
+            std::numeric_limits<double>::infinity(),
+            -std::numeric_limits<double>::infinity(),
+            0.0,
+            -1.0,
+            std::numeric_limits<double>::denorm_min(),
+            1e-310};
         for (const auto KIND : {Transition::Open, Transition::Close}) {
             for (const double DURATION : INVALID_DURATIONS) {
                 auto material = params();
@@ -634,9 +638,8 @@ namespace {
         CHECK(cloth.moving());
         if (!cloth.moving()) return;
         const auto BEFORE = pose(cloth);
-        CHECK(std::ranges::any_of(BEFORE.v, [](const Vec3 &velocity) {
-            return std::abs(velocity.x) > 1;
-        }));
+        CHECK(std::ranges::any_of(
+            BEFORE.v, [](const Vec3 &velocity) { return std::abs(velocity.x) > 1; }));
 
         auto material = params();
         material.duration = std::numeric_limits<double>::max();
@@ -741,7 +744,11 @@ namespace {
         }
         const auto BEFORE = pose(cloth);
         CHECK(BEFORE.v.front().x > .1);
-        cloth.begin(Transition::Close, params(), 7, box, {},
+        cloth.begin(Transition::Close,
+            params(),
+            7,
+            box,
+            {},
             ClothCloseGeometry{.edge = Edge::Bottom, .screen = SCREEN});
         CHECK(cloth.wait_for_recording());
         advance(cloth, .02);

@@ -40,7 +40,8 @@ namespace hyprimate {
     struct LiquidLifecycle {
         explicit LiquidLifecycle(LiquidParams movement, std::uint64_t seed) noexcept;
 
-        bool begin_open(const EdgeFrame &frame, const TransitionParams &params, double strength) noexcept;
+        bool begin_open(
+            const EdgeFrame &frame, const TransitionParams &params, double strength) noexcept;
         LiquidClose begin_close(const Box &body,
             const Box &goal_body,
             const std::optional<EdgeFrame> &frame,

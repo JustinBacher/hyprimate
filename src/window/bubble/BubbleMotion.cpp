@@ -12,7 +12,6 @@
 namespace hyprimate {
     using namespace bubble_motion_detail;
 
-
     void BubbleMotion::drive(Vec2 displacement, bool carried) noexcept {
         if (!finite(displacement)) {
             return;

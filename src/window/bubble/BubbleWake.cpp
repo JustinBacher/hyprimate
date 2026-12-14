@@ -48,9 +48,7 @@ namespace hyprimate {
 
     BubbleWake::BubbleWake(std::uint64_t seed) noexcept : random(seed), seed(unit_draw(random)) {
         foam.reset(seed ^ 0x51ED270B27A3C1F5ULL,
-            {.interaction = 1,
-                .damping = BUBBLE_DAMPING,
-                .buoyancy = -SINK_SPEED / .05},
+            {.interaction = 1, .damping = BUBBLE_DAMPING, .buoyancy = -SINK_SPEED / .05},
             K_BUBBLE_WAKE_BUBBLES);
     }
 
@@ -135,12 +133,11 @@ namespace hyprimate {
         const Vec2 CENTRE{.x = origin.x + micro.centre.x, .y = origin.y + micro.centre.y};
         const Vec2 ANCHOR{.x = origin.x + micro.anchor.x, .y = origin.y + micro.anchor.y};
         if (!finite(CENTRE) || !finite(ANCHOR) || !finite(bubble.velocity) ||
-            !within_domain(CENTRE.x) || !within_domain(CENTRE.y) ||
-            !within_domain(ANCHOR.x) || !within_domain(ANCHOR.y) ||
-            !within_domain(bubble.velocity.x) || !within_domain(bubble.velocity.y) ||
-            !std::isfinite(micro.radius) || micro.radius <= 0 || micro.radius > LIMIT ||
-            !within_domain(micro.thickness) || micro.thickness <= 0 ||
-            !within_domain(micro.flow) || !std::isfinite(micro.seed) ||
+            !within_domain(CENTRE.x) || !within_domain(CENTRE.y) || !within_domain(ANCHOR.x) ||
+            !within_domain(ANCHOR.y) || !within_domain(bubble.velocity.x) ||
+            !within_domain(bubble.velocity.y) || !std::isfinite(micro.radius) ||
+            micro.radius <= 0 || micro.radius > LIMIT || !within_domain(micro.thickness) ||
+            micro.thickness <= 0 || !within_domain(micro.flow) || !std::isfinite(micro.seed) ||
             !within_domain(micro.squash.x) || !within_domain(micro.squash.y) ||
             !std::isfinite(micro.attach) || !std::isfinite(bubble.life) ||
             std::abs(bubble.life) > LIMIT) {
@@ -156,10 +153,9 @@ namespace hyprimate {
         film.seed = std::clamp(micro.seed, 0.0, 1.0);
         film.phase = 0;
         film.flow = micro.flow;
-        film.squash = {.x = std::clamp(micro.squash.x, -1.0, 1.0),
-            .y = std::clamp(micro.squash.y, -1.0, 1.0)};
-        film.squash_rate = {
-            .x = std::clamp(finite_or(bubble.squash_rate.x, 0.0), -LIMIT, LIMIT),
+        film.squash = {
+            .x = std::clamp(micro.squash.x, -1.0, 1.0), .y = std::clamp(micro.squash.y, -1.0, 1.0)};
+        film.squash_rate = {.x = std::clamp(finite_or(bubble.squash_rate.x, 0.0), -LIMIT, LIMIT),
             .y = std::clamp(finite_or(bubble.squash_rate.y, 0.0), -LIMIT, LIMIT)};
         necks[static_cast<std::size_t>(SLOT)] = {
             .anchor = ANCHOR, .attach = std::clamp(micro.attach, 0.0, 1.0)};

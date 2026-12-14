@@ -80,7 +80,8 @@ namespace hyprimate {
         std::thread worker;  // only the registry reaper joins it
 
         [[nodiscard]] bool finished() const noexcept {
-            return terminal.load(std::memory_order_acquire) != cloth_detail::TerminalReason::Running;
+            return terminal.load(std::memory_order_acquire) !=
+                   cloth_detail::TerminalReason::Running;
         }
 
         void request_stop() noexcept {

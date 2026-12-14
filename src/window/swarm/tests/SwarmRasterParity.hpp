@@ -10,7 +10,9 @@
 
 #include "window/swarm/SwarmMeshData.hpp"
 
-namespace hyprimate { struct SwarmSpriteSheet; }
+namespace hyprimate {
+    struct SwarmSpriteSheet;
+}
 
 namespace swarm_replay_test {
     struct Vertex {
@@ -21,7 +23,8 @@ namespace swarm_replay_test {
     using Meshes = hyprimate::SwarmMeshes<Vertex>;
 
     // Test-only offscreen reference for layer blends, surface filtering, and final piece
-    // projection. It uses the runtime atlas; the native compositor entry point needs compositor state.
+    // projection. It uses the runtime atlas; the native compositor entry point needs compositor
+    // state.
     class NativeRaster {
       public:
         NativeRaster();
@@ -49,4 +52,4 @@ namespace swarm_replay_test {
         std::unique_ptr<Impl> m_impl;
     };
 
-}
+}  // namespace swarm_replay_test

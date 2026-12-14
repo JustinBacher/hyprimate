@@ -6,8 +6,8 @@
 #include <stdexcept>
 #include <utility>
 
-#include "PaperTopology.hpp"
 #include "PaperMath.hpp"
+#include "PaperTopology.hpp"
 
 namespace hyprimate::paper {
     namespace {
@@ -306,7 +306,8 @@ namespace hyprimate::paper {
         std::sort(ids_.begin(), ids_.end());
         for (std::size_t i = 1; i < ids_.size(); ++i)
             if (ids_[i - 1].first == ids_[i].first)
-                topology_error<std::invalid_argument>("Paper topology has duplicate node identities");
+                topology_error<std::invalid_argument>(
+                    "Paper topology has duplicate node identities");
 
         face_offsets_.assign(nodes.size() + 1, 0);
         edge_scratch_.clear();
@@ -435,8 +436,10 @@ namespace hyprimate::paper {
             for (std::size_t i = 0; i < count; ++i) {
                 const auto &h = hinges[i];
                 if (bends && h.d == UINT32_MAX) continue;
-                std::uint32_t level = std::max(schedule_node_level_[h.a], schedule_node_level_[h.b]);
-                if (bends) level = std::max({level, schedule_node_level_[h.c], schedule_node_level_[h.d]});
+                std::uint32_t level =
+                    std::max(schedule_node_level_[h.a], schedule_node_level_[h.b]);
+                if (bends)
+                    level = std::max({level, schedule_node_level_[h.c], schedule_node_level_[h.d]});
                 ++level;
                 schedule_level_[i] = level;
                 schedule_node_level_[h.a] = schedule_node_level_[h.b] = level;
@@ -450,7 +453,8 @@ namespace hyprimate::paper {
             std::partial_sum(start.begin(), start.end(), start.begin());
             order.assign(start.back(), 0);
             for (std::size_t i = 0; i < count; ++i)
-                if (schedule_level_[i]) order[start[schedule_level_[i]]++] = static_cast<std::uint32_t>(i);
+                if (schedule_level_[i])
+                    order[start[schedule_level_[i]]++] = static_cast<std::uint32_t>(i);
         };
         build(strain_schedule_, false);
         build(bend_schedule_, true);
@@ -639,7 +643,8 @@ namespace hyprimate::paper {
     void Topology::adapt(const PaperParams &params, std::uint64_t tick) {
         if (!adjacency_valid_ || adjacency_nodes_ != nodes.size() ||
             face_edges_.size() != faces.size() || edge_faces_.size() != hinges.size())
-            topology_error<std::invalid_argument>("Paper topology requires rebuild before adaptation");
+            topology_error<std::invalid_argument>(
+                "Paper topology requires rebuild before adaptation");
         if (nodes.empty() || tick % 4 != 0) return;
         // Recently split patches must remain quiet for 32 ticks before inverse coarsening.
         unsigned collapsed = 0;

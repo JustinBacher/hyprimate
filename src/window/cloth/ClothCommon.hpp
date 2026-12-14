@@ -54,7 +54,8 @@ namespace hyprimate::cloth_detail {
     }
 
     inline cloth::Point to_point(Vec3 point) noexcept {
-        return {static_cast<float>(point.x), static_cast<float>(point.y), static_cast<float>(point.z)};
+        return {
+            static_cast<float>(point.x), static_cast<float>(point.y), static_cast<float>(point.z)};
     }
     inline std::size_t index(int column, int row) noexcept {
         return (static_cast<std::size_t>(row) * GRID) + column;
@@ -66,6 +67,7 @@ namespace hyprimate::cloth_detail {
         // A sewn hem carries extra inertia without turning the whole panel into a heavy rubber
         // membrane.
         return CLOTH_INV_MASS /
-               static_cast<float>(1 + (2 * smoothstep(.92, 1, static_cast<double>(row) / SHEET_CELLS)));
+               static_cast<float>(
+                   1 + (2 * smoothstep(.92, 1, static_cast<double>(row) / SHEET_CELLS)));
     }
 }  // namespace hyprimate::cloth_detail

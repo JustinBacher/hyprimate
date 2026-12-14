@@ -1,7 +1,7 @@
 #include <array>
 #include <bit>
-#include <cmath>
 #include <cinttypes>
+#include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <vector>
@@ -50,9 +50,7 @@ namespace {
 
     std::uint64_t frame_checksum(const SmokeFrame &frame) {
         std::uint64_t hash = 14695981039346656037ULL;
-        const auto WORD = [&](std::uint64_t value) {
-            hash = (hash ^ value) * 1099511628211ULL;
-        };
+        const auto WORD = [&](std::uint64_t value) { hash = (hash ^ value) * 1099511628211ULL; };
         const auto SCALAR = [&](double value) { WORD(std::bit_cast<std::uint64_t>(value)); };
         const auto VECTOR = [&](Vec2 value) {
             SCALAR(value.x);
@@ -128,16 +126,18 @@ namespace {
 
     void first_stepped_frame_after_interruption() {
         // Captured on the pre-move implementation to pin the first stepped frame.
-        constexpr std::array<std::uint64_t, 4> EXPECTED{
-            0x544c02da33bd23aeULL, 0xaeb4c989ca4ab933ULL,
-            0x49090b55cec0aa95ULL, 0x5bfebf119d23a3f5ULL};
+        constexpr std::array<std::uint64_t, 4> EXPECTED{0x544c02da33bd23aeULL,
+            0xaeb4c989ca4ab933ULL,
+            0x49090b55cec0aa95ULL,
+            0x5bfebf119d23a3f5ULL};
         const SmokeRoute EDGE{.edge = true, .direction = {.x = 0.6, .y = -0.8}, .reach = 900};
         std::size_t index = 0;
         for (const auto direction : {Transition::Open, Transition::Close}) {
             for (const auto route : {SmokeRoute{}, EDGE}) {
                 Smoke smoke;
                 smoke.seed(42);
-                const auto previous = direction == Transition::Open ? Transition::Close : Transition::Open;
+                const auto previous =
+                    direction == Transition::Open ? Transition::Close : Transition::Open;
                 smoke.begin(previous, 1.4, SIZE, EDGE);
                 for (int i = 0; i < 48; ++i) {
                     smoke.advance(SUBSTEP_SECONDS, SIZE);
@@ -150,7 +150,9 @@ namespace {
                 CHECK(frame.time > before.time);
                 const auto CHECKSUM = frame_checksum(frame);
                 (void)std::printf("first stepped interruption %s/%s: 0x%016" PRIx64 "\n",
-                    direction == Transition::Open ? "open" : "close", route.edge ? "edge" : "inside", CHECKSUM);
+                    direction == Transition::Open ? "open" : "close",
+                    route.edge ? "edge" : "inside",
+                    CHECKSUM);
                 CHECK(CHECKSUM == EXPECTED[index++]);
             }
         }
@@ -384,8 +386,10 @@ namespace {
 
     // Every edge, growth and shrinkage, including a fixed-centre resize with no translation.
     void resizing_unravels_without_inventing_translation() {
-        for (const Vec2 CHANGE : {Vec2{.x = 5, .y = 0}, Vec2{.x = -5, .y = 0},
-                 Vec2{.x = 0, .y = 5}, Vec2{.x = 0, .y = -5}}) {
+        for (const Vec2 CHANGE : {Vec2{.x = 5, .y = 0},
+                 Vec2{.x = -5, .y = 0},
+                 Vec2{.x = 0, .y = 5},
+                 Vec2{.x = 0, .y = -5}}) {
             for (const double ANCHOR : {-0.5, 0.0, 0.5}) {
                 Smoke smoke;
                 Vec2 size = SIZE;
@@ -446,7 +450,8 @@ namespace {
     }
 
     // Head centres sampled through one opening or closing at 120 Hz.
-    std::vector<Vec2> head_path(Transition direction, SmokeRoute route, double variation, std::uint64_t seed) {
+    std::vector<Vec2> head_path(
+        Transition direction, SmokeRoute route, double variation, std::uint64_t seed) {
         Smoke smoke;
         SmokeParams params;
         params.variation = variation;
@@ -486,7 +491,8 @@ namespace {
         const auto SECOND = head_path(Transition::Close, RIGHT, 0.0, 11);
         CHECK(std::abs(FIRST[2].y) < 1e-6);
         for (std::size_t i = 0; i < FIRST.size(); ++i) {
-            CHECK(std::abs(FIRST[i].x - SECOND[i].x) < 1e-9 && std::abs(FIRST[i].y - SECOND[i].y) < 1e-9);
+            CHECK(std::abs(FIRST[i].x - SECOND[i].x) < 1e-9 &&
+                  std::abs(FIRST[i].y - SECOND[i].y) < 1e-9);
         }
     }
 

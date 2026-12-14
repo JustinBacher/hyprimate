@@ -10,8 +10,8 @@
 
 #include <GLES3/gl32.h>
 
-#include "LavaRendererTestFixture.hpp"
 #include "Check.hpp"
+#include "LavaRendererTestFixture.hpp"
 
 namespace lava_renderer_tests {
     constexpr int WIDTH = 128;
@@ -70,41 +70,42 @@ namespace lava_renderer_tests {
             source, destination, output, fbo, width, height, progress, direction, material, planes);
     }
     namespace {
-    struct GlState {
-        GLint read_framebuffer = 0;
-        GLint draw_framebuffer = 0;
-        GLint active_texture = 0;
-        GLint program = 0;
-        GLint vertex_array = 0;
-        std::array<GLint, 4> viewport{};
-        std::array<GLint, 6> textures{};
-        std::array<GLint, 6> samplers{};
-        std::array<GLboolean, 5> caps{};
-        bool operator==(const GlState &) const = default;
-    };
+        struct GlState {
+            GLint read_framebuffer = 0;
+            GLint draw_framebuffer = 0;
+            GLint active_texture = 0;
+            GLint program = 0;
+            GLint vertex_array = 0;
+            std::array<GLint, 4> viewport{};
+            std::array<GLint, 6> textures{};
+            std::array<GLint, 6> samplers{};
+            std::array<GLboolean, 5> caps{};
+            bool operator==(const GlState &) const = default;
+        };
 
-    GlState gl_state() {
-        GlState state{};
-        glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &state.read_framebuffer);
-        glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &state.draw_framebuffer);
-        glGetIntegerv(GL_ACTIVE_TEXTURE, &state.active_texture);
-        glGetIntegerv(GL_CURRENT_PROGRAM, &state.program);
-        glGetIntegerv(GL_VERTEX_ARRAY_BINDING, &state.vertex_array);
-        glGetIntegerv(GL_VIEWPORT, state.viewport.data());
-        for (int unit = 0; unit != 6; ++unit) {
-            glActiveTexture(GL_TEXTURE0 + unit);
-            glGetIntegerv(GL_TEXTURE_BINDING_2D, &state.textures[static_cast<std::size_t>(unit)]);
-            glGetIntegerv(GL_SAMPLER_BINDING, &state.samplers[static_cast<std::size_t>(unit)]);
+        GlState gl_state() {
+            GlState state{};
+            glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &state.read_framebuffer);
+            glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &state.draw_framebuffer);
+            glGetIntegerv(GL_ACTIVE_TEXTURE, &state.active_texture);
+            glGetIntegerv(GL_CURRENT_PROGRAM, &state.program);
+            glGetIntegerv(GL_VERTEX_ARRAY_BINDING, &state.vertex_array);
+            glGetIntegerv(GL_VIEWPORT, state.viewport.data());
+            for (int unit = 0; unit != 6; ++unit) {
+                glActiveTexture(GL_TEXTURE0 + unit);
+                glGetIntegerv(
+                    GL_TEXTURE_BINDING_2D, &state.textures[static_cast<std::size_t>(unit)]);
+                glGetIntegerv(GL_SAMPLER_BINDING, &state.samplers[static_cast<std::size_t>(unit)]);
+            }
+            glActiveTexture(static_cast<GLenum>(state.active_texture));
+            constexpr std::array<GLenum, 5> CAPS{
+                GL_BLEND, GL_CULL_FACE, GL_DEPTH_TEST, GL_SCISSOR_TEST, GL_STENCIL_TEST};
+            for (std::size_t i = 0; i < CAPS.size(); ++i) {
+                state.caps[i] = glIsEnabled(CAPS[i]);
+            }
+            return state;
         }
-        glActiveTexture(static_cast<GLenum>(state.active_texture));
-        constexpr std::array<GLenum, 5> CAPS{
-            GL_BLEND, GL_CULL_FACE, GL_DEPTH_TEST, GL_SCISSOR_TEST, GL_STENCIL_TEST};
-        for (std::size_t i = 0; i < CAPS.size(); ++i) {
-            state.caps[i] = glIsEnabled(CAPS[i]);
-        }
-        return state;
-    }
-    }
+    }  // namespace
 
     void check_binding_restore(Renderer &renderer,
         GLuint source,
@@ -175,122 +176,123 @@ namespace lava_renderer_tests {
         glDeleteVertexArrays(1, &vao);
     }
     namespace {
-    GLuint float_texture(const std::array<float, 4> &pixel, GLenum internal_format) {
-        std::vector<float> pixels(static_cast<std::size_t>(WIDTH) * HEIGHT * 4);
-        for (std::size_t i = 0; i < pixels.size(); i += 4) {
-            std::ranges::copy(pixel, pixels.data() + i);
+        GLuint float_texture(const std::array<float, 4> &pixel, GLenum internal_format) {
+            std::vector<float> pixels(static_cast<std::size_t>(WIDTH) * HEIGHT * 4);
+            for (std::size_t i = 0; i < pixels.size(); i += 4) {
+                std::ranges::copy(pixel, pixels.data() + i);
+            }
+            GLuint texture = 0;
+            glGenTextures(1, &texture);
+            glBindTexture(GL_TEXTURE_2D, texture);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+            glTexImage2D(GL_TEXTURE_2D,
+                0,
+                static_cast<GLint>(internal_format),
+                WIDTH,
+                HEIGHT,
+                0,
+                GL_RGBA,
+                GL_FLOAT,
+                pixels.data());
+            return texture;
         }
-        GLuint texture = 0;
-        glGenTextures(1, &texture);
-        glBindTexture(GL_TEXTURE_2D, texture);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-        glTexImage2D(GL_TEXTURE_2D,
-            0,
-            static_cast<GLint>(internal_format),
-            WIDTH,
-            HEIGHT,
-            0,
-            GL_RGBA,
-            GL_FLOAT,
-            pixels.data());
-        return texture;
-    }
 
-    bool check_extended_range(Renderer &renderer, GLenum internal_format, const char *format_name) {
-        const std::array<float, 4> SOURCE_COLOR{0.75F, 1.10F, 1.45F, 1.F};
-        const std::array<float, 4> DESTINATION_COLOR{2.25F, 1.75F, 1.30F, 1.F};
-        const GLuint SOURCE = float_texture(SOURCE_COLOR, internal_format);
-        const GLuint DESTINATION = float_texture(DESTINATION_COLOR, internal_format);
-        GLuint output = 0;
-        glGenTextures(1, &output);
-        glBindTexture(GL_TEXTURE_2D, output);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-        glTexImage2D(GL_TEXTURE_2D,
-            0,
-            static_cast<GLint>(internal_format),
-            WIDTH,
-            HEIGHT,
-            0,
-            GL_RGBA,
-            GL_FLOAT,
-            nullptr);
-        const GLuint FBO = framebuffer_for(output);
-        if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) {
+        bool check_extended_range(
+            Renderer &renderer, GLenum internal_format, const char *format_name) {
+            const std::array<float, 4> SOURCE_COLOR{0.75F, 1.10F, 1.45F, 1.F};
+            const std::array<float, 4> DESTINATION_COLOR{2.25F, 1.75F, 1.30F, 1.F};
+            const GLuint SOURCE = float_texture(SOURCE_COLOR, internal_format);
+            const GLuint DESTINATION = float_texture(DESTINATION_COLOR, internal_format);
+            GLuint output = 0;
+            glGenTextures(1, &output);
+            glBindTexture(GL_TEXTURE_2D, output);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+            glTexImage2D(GL_TEXTURE_2D,
+                0,
+                static_cast<GLint>(internal_format),
+                WIDTH,
+                HEIGHT,
+                0,
+                GL_RGBA,
+                GL_FLOAT,
+                nullptr);
+            const GLuint FBO = framebuffer_for(output);
+            if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) {
+                glDeleteFramebuffers(1, &FBO);
+                glDeleteTextures(1, &output);
+                glDeleteTextures(1, &DESTINATION);
+                glDeleteTextures(1, &SOURCE);
+                return false;
+            }
+            const auto READ_FLOAT = [&] {
+                std::vector<float> pixels(static_cast<std::size_t>(WIDTH) * HEIGHT * 4);
+                glBindFramebuffer(GL_READ_FRAMEBUFFER, FBO);
+                glReadPixels(0, 0, WIDTH, HEIGHT, GL_RGBA, GL_FLOAT, pixels.data());
+                return pixels;
+            };
+            const Material MATERIAL = default_material(3);
+            CHECK(draw(renderer,
+                SOURCE,
+                DESTINATION,
+                output,
+                FBO,
+                WIDTH,
+                HEIGHT,
+                1.0,
+                Direction::Forward,
+                MATERIAL));
+            const std::vector<float> ENDPOINT = READ_FLOAT();
+            for (std::size_t i = 0; i < ENDPOINT.size(); i += 4) {
+                for (std::size_t channel = 0; channel < 4; ++channel) {
+                    CHECK(std::abs(ENDPOINT[i + channel] - DESTINATION_COLOR[channel]) < 0.003F);
+                }
+            }
+            CHECK(ENDPOINT[0] > 2.F);
+            CHECK(draw(renderer,
+                SOURCE,
+                DESTINATION,
+                output,
+                FBO,
+                WIDTH,
+                HEIGHT,
+                0.9999,
+                Direction::Forward,
+                MATERIAL));
+            const std::vector<float> NEAR_END = READ_FLOAT();
+            float maximum_error = 0.F;
+            for (std::size_t i = 0; i < NEAR_END.size(); i += 4) {
+                for (std::size_t channel = 0; channel < 3; ++channel) {
+                    maximum_error = std::max(maximum_error,
+                        std::abs(NEAR_END[i + channel] - DESTINATION_COLOR[channel]));
+                }
+            }
+            CHECK(maximum_error < 0.03F);
+            CHECK(NEAR_END[0] > 2.F);
+            std::printf("extended-range %s capture/output: supported near_end_max_error=%.5f\n",
+                format_name,
+                maximum_error);
             glDeleteFramebuffers(1, &FBO);
             glDeleteTextures(1, &output);
             glDeleteTextures(1, &DESTINATION);
             glDeleteTextures(1, &SOURCE);
-            return false;
+            return true;
         }
-        const auto READ_FLOAT = [&] {
-            std::vector<float> pixels(static_cast<std::size_t>(WIDTH) * HEIGHT * 4);
-            glBindFramebuffer(GL_READ_FRAMEBUFFER, FBO);
-            glReadPixels(0, 0, WIDTH, HEIGHT, GL_RGBA, GL_FLOAT, pixels.data());
-            return pixels;
-        };
-        const Material MATERIAL = default_material(3);
-        CHECK(draw(renderer,
-            SOURCE,
-            DESTINATION,
-            output,
-            FBO,
-            WIDTH,
-            HEIGHT,
-            1.0,
-            Direction::Forward,
-            MATERIAL));
-        const std::vector<float> ENDPOINT = READ_FLOAT();
-        for (std::size_t i = 0; i < ENDPOINT.size(); i += 4) {
-            for (std::size_t channel = 0; channel < 4; ++channel) {
-                CHECK(std::abs(ENDPOINT[i + channel] - DESTINATION_COLOR[channel]) < 0.003F);
+        void check_extended_formats(Renderer &renderer) {
+            if (check_extended_range(renderer, GL_RGBA16F, "RGBA16F")) {
+                return;
             }
-        }
-        CHECK(ENDPOINT[0] > 2.F);
-        CHECK(draw(renderer,
-            SOURCE,
-            DESTINATION,
-            output,
-            FBO,
-            WIDTH,
-            HEIGHT,
-            0.9999,
-            Direction::Forward,
-            MATERIAL));
-        const std::vector<float> NEAR_END = READ_FLOAT();
-        float maximum_error = 0.F;
-        for (std::size_t i = 0; i < NEAR_END.size(); i += 4) {
-            for (std::size_t channel = 0; channel < 3; ++channel) {
-                maximum_error = std::max(
-                    maximum_error, std::abs(NEAR_END[i + channel] - DESTINATION_COLOR[channel]));
+            if (check_extended_range(renderer, GL_RGBA32F, "RGBA32F")) {
+                return;
             }
+            std::puts(
+                "extended-range float capture/output: skipped (RGBA16F/RGBA32F color-renderable "
+                "unavailable)");
         }
-        CHECK(maximum_error < 0.03F);
-        CHECK(NEAR_END[0] > 2.F);
-        std::printf("extended-range %s capture/output: supported near_end_max_error=%.5f\n",
-            format_name,
-            maximum_error);
-        glDeleteFramebuffers(1, &FBO);
-        glDeleteTextures(1, &output);
-        glDeleteTextures(1, &DESTINATION);
-        glDeleteTextures(1, &SOURCE);
-        return true;
-    }
-    void check_extended_formats(Renderer &renderer) {
-        if (check_extended_range(renderer, GL_RGBA16F, "RGBA16F")) {
-            return;
-        }
-        if (check_extended_range(renderer, GL_RGBA32F, "RGBA32F")) {
-            return;
-        }
-        std::puts(
-            "extended-range float capture/output: skipped (RGBA16F/RGBA32F color-renderable "
-            "unavailable)");
-    }
-    }
+    }  // namespace
     void check_gl_contract(Renderer &renderer,
         GLuint source_texture,
         GLuint destination_texture,
@@ -525,4 +527,4 @@ namespace lava_renderer_tests {
             aliased_planes);
         check_extended_formats(renderer);
     }
-}
+}  // namespace lava_renderer_tests

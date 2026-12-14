@@ -2,16 +2,16 @@
 #include <cmath>
 #include <new>
 #include <ranges>
-#include <drm_fourcc.h>
 
+#include <drm_fourcc.h>
 #include <hyprland/src/debug/log/Logger.hpp>
 #include <hyprland/src/desktop/state/Fadeout.hpp>
 #include <hyprland/src/desktop/view/window/Window.hpp>
 #include <hyprland/src/desktop/view/window/WindowPresentation.hpp>
 #include <hyprland/src/render/Context.hpp>
 #include <hyprland/src/render/Framebuffer.hpp>
-#include <hyprland/src/render/scene/SceneSelection.hpp>
 #include <hyprland/src/render/Texture.hpp>
+#include <hyprland/src/render/scene/SceneSelection.hpp>
 #ifdef HYPRIMATE_HAS_SNAPSHOT_PAINT
 #include <hyprland/src/plugins/PluginSystem.hpp>
 #endif
@@ -21,28 +21,32 @@
 #include "CornerRadiiCompat.hpp"
 #include "HyprWindowPort.hpp"
 #include "StyleTypes.hpp"
-#include "window/WindowAnimations.hpp"
-#include "perf/SmokeEvidence.hpp"
-#include "perf/LiveProfiler.hpp"
 #include "compositors/hyprland/workspace/WorkspaceCaptureScope.hpp"
+#include "perf/LiveProfiler.hpp"
+#include "perf/SmokeEvidence.hpp"
+#include "window/WindowAnimations.hpp"
 
 using namespace hyprimate::animation::close_detail;
 
 namespace {
-bool supports_snapshot(Render::IFramebuffer &snapshot) {
-    const auto image = snapshot.getTexture();
-    if (!image || !snapshot.isAllocated() || snapshot.getMirrorTexture() ||
-        (snapshot.m_drmFormat != DRM_FORMAT_ABGR8888 && snapshot.m_drmFormat != DRM_FORMAT_ABGR16161616F) ||
-        !image->m_texID || image->m_transform != HYPRUTILS_TRANSFORM_NORMAL ||
-        image->m_type != Render::TEXTURE_RGBA || image->m_imageDescription.expired()) return false;
-    const auto &value = image->m_imageDescription->value();
-    using namespace NColorManagement;
-    const bool srgb = value.primariesNameSet ? value.primariesNamed == CM_PRIMARIES_SRGB :
-        value.primaries == getPrimaries(CM_PRIMARIES_SRGB);
-    return srgb && !value.icc.present &&
-        (value.transferFunction == CM_TRANSFER_FUNCTION_SRGB || value.transferFunction == CM_TRANSFER_FUNCTION_GAMMA22);
-}
-}
+    bool supports_snapshot(Render::IFramebuffer &snapshot) {
+        const auto image = snapshot.getTexture();
+        if (!image || !snapshot.isAllocated() || snapshot.getMirrorTexture() ||
+            (snapshot.m_drmFormat != DRM_FORMAT_ABGR8888 &&
+                snapshot.m_drmFormat != DRM_FORMAT_ABGR16161616F) ||
+            !image->m_texID || image->m_transform != HYPRUTILS_TRANSFORM_NORMAL ||
+            image->m_type != Render::TEXTURE_RGBA || image->m_imageDescription.expired())
+            return false;
+        const auto &value = image->m_imageDescription->value();
+        using namespace NColorManagement;
+        const bool srgb = value.primariesNameSet
+                              ? value.primariesNamed == CM_PRIMARIES_SRGB
+                              : value.primaries == getPrimaries(CM_PRIMARIES_SRGB);
+        return srgb && !value.icc.present &&
+               (value.transferFunction == CM_TRANSFER_FUNCTION_SRGB ||
+                   value.transferFunction == CM_TRANSFER_FUNCTION_GAMMA22);
+    }
+}  // namespace
 
 void CAnimationCloseRenderer::note_monitor_snapshot(
     const PHLWINDOW &window, const PHLMONITOR &monitor, Render::CRenderContext &ctx) {
@@ -62,26 +66,33 @@ void CAnimationCloseRenderer::note_monitor_snapshot(
         return;
     }
     const auto PENDING = pending_for(window);
-    if (!PENDING) { return; }
+    if (!PENDING) {
+        return;
+    }
     const auto EXPECTED = m_animations.pending_public_close(*PENDING);
-    if (!EXPECTED) { return; }
+    if (!EXPECTED) {
+        return;
+    }
     std::erase_if(m_snapshots, [&](const Snapshot &receipt) {
         return receipt.pending == *PENDING || receipt.producer.expired() ||
-            !m_animations.pending_public_close(receipt.pending);
+               !m_animations.pending_public_close(receipt.pending);
     });
     if (EXPECTED->drawn_worker_close && m_port.mapped_blur_required(PHLWINDOWREF{window})) return;
-    if (m_snapshots.size() >= 16) { return; }
+    if (m_snapshots.size() >= 16) {
+        return;
+    }
 
     // Stock makeSnapshotFB renders the monitor presentation (not workspace-neutral
     // coordinates) to outFB. As with its close-event observation, keep facts only.
     const auto OBSERVED = m_port.observe(PHLWINDOWREF{window});
     const auto &place = EXPECTED->place;
     if (!OBSERVED || !OBSERVED->mapped || OBSERVED->no_screen_share || OBSERVED->fullscreen ||
-        OBSERVED->monitor != m_port.monitor_identity(monitor) || OBSERVED->monitor != place.monitor ||
-        OBSERVED->workspace != place.workspace || OBSERVED->pinned != place.pinned ||
-        OBSERVED->scale != EXPECTED->scale || !same_box(OBSERVED->screen, place.screen) ||
-        !same_box(OBSERVED->body, place.body) || !same_box(OBSERVED->capture, place.capture) ||
-        OBSERVED->body.w < 5. || OBSERVED->body.h < 5.) { // renderWindow clamps the surface to 5x5.
+        OBSERVED->monitor != m_port.monitor_identity(monitor) ||
+        OBSERVED->monitor != place.monitor || OBSERVED->workspace != place.workspace ||
+        OBSERVED->pinned != place.pinned || OBSERVED->scale != EXPECTED->scale ||
+        !same_box(OBSERVED->screen, place.screen) || !same_box(OBSERVED->body, place.body) ||
+        !same_box(OBSERVED->capture, place.capture) || OBSERVED->body.w < 5. ||
+        OBSERVED->body.h < 5.) {  // renderWindow clamps the surface to 5x5.
         return;
     }
     const auto SOURCE = detail::source_device(*OBSERVED);
@@ -91,22 +102,27 @@ void CAnimationCloseRenderer::note_monitor_snapshot(
         !same_extent(ctx.m_data.outFB->m_size, EXTENT)) {
         return;
     }
-    m_snapshots.push_back({.pending = *PENDING, .producer = WP<Render::IFramebuffer>{ctx.m_data.outFB},
-        .monitor = monitor, .screen = OBSERVED->screen, .extent = EXTENT,
+    m_snapshots.push_back({.pending = *PENDING,
+        .producer = WP<Render::IFramebuffer>{ctx.m_data.outFB},
+        .monitor = monitor,
+        .screen = OBSERVED->screen,
+        .extent = EXTENT,
         .transform = static_cast<std::uint32_t>(monitor->m_transform)
 #ifdef HYPRIMATE_HAS_SNAPSHOT_PAINT
-        , .geometry = ctx.m_snapshotGeometry,
+            ,
+        .geometry = ctx.m_snapshotGeometry,
         .isolated = g_pPluginSystem && g_pPluginSystem->pluginCount() == 1 &&
-            g_pPluginSystem->getPluginByHandle(m_handle) && ctx.m_snapshotGeometry
+                    g_pPluginSystem->getPluginByHandle(m_handle) && ctx.m_snapshotGeometry
 #endif
     });
 }
 
-void CAnimationCloseRenderer::on_fadeout_created(
-    const PHLWINDOW &window, const SP<Desktop::CWindowFadeout> &created,
+void CAnimationCloseRenderer::on_fadeout_created(const PHLWINDOW &window,
+    const SP<Desktop::CWindowFadeout> &created,
     hyprimate::animation::Handle pending
 #ifdef HYPRIMATE_HAS_SNAPSHOT_PAINT
-    , const Desktop::SWindowSnapshotGeometry &geometry
+    ,
+    const Desktop::SWindowSnapshotGeometry &geometry
 #endif
 ) {
     using namespace hyprimate::animation;
@@ -126,13 +142,19 @@ void CAnimationCloseRenderer::on_fadeout_created(
         std::ranges::none_of(m_fadeout_receipts,
             [&](const FadeoutReceipt &receipt) { return receipt.fadeout == FADEOUT; })) {
         try {
-            m_fadeout_receipts.push_back({.owner = WINDOW_ID, .fadeout = FADEOUT,
-                .address = created.get(), .owner_address = window.get(),
-                .native = WP<Desktop::IFadeout>{created}, .window = PHLWINDOWREF{window}});
-            std::fprintf(stderr, "[hyprimate] native fadeout tracked owner=%llu fadeout=%llu address=%p owner_address=%p\n",
+            m_fadeout_receipts.push_back({.owner = WINDOW_ID,
+                .fadeout = FADEOUT,
+                .address = created.get(),
+                .owner_address = window.get(),
+                .native = WP<Desktop::IFadeout>{created},
+                .window = PHLWINDOWREF{window}});
+            std::fprintf(stderr,
+                "[hyprimate] native fadeout tracked owner=%llu fadeout=%llu address=%p "
+                "owner_address=%p\n",
                 static_cast<unsigned long long>(WINDOW_ID),
                 static_cast<unsigned long long>(FADEOUT),
-                static_cast<void *>(created.get()), static_cast<void *>(window.get()));
+                static_cast<void *>(created.get()),
+                static_cast<void *>(window.get()));
         } catch (const std::bad_alloc &) {
             // Diagnostic bookkeeping must not prevent the native association.
         }
@@ -143,15 +165,18 @@ void CAnimationCloseRenderer::on_fadeout_created(
     facts.now = Clock::now();
     const auto FADEOUT_MONITOR = created ? created->monitor().lock() : PHLMONITOR{};
     facts.window_rounding = hyprimate::hyprland::corner_radii(window->presentation().rounding()) *
-        (FADEOUT_MONITOR ? FADEOUT_MONITOR->m_scale : 1.0);
+                            (FADEOUT_MONITOR ? FADEOUT_MONITOR->m_scale : 1.0);
     facts.window_rounding_power = window->presentation().roundingPower();
     const auto IMAGE = created ? created->framebuffer(Render::eSceneMode::MONITOR) : nullptr;
     WP<Render::IFramebuffer> verified_producer;
     std::uint32_t verified_transform = 0;
     if (const auto EXPECTED = m_animations.pending_public_close(pending)) {
         const auto FOUND = std::ranges::find(m_snapshots, pending, &Snapshot::pending);
-        const auto SNAPSHOT = FOUND == m_snapshots.end() ? std::optional<Snapshot>{} : std::optional{*FOUND};
-        if (FOUND != m_snapshots.end()) { m_snapshots.erase(FOUND); }
+        const auto SNAPSHOT =
+            FOUND == m_snapshots.end() ? std::optional<Snapshot>{} : std::optional{*FOUND};
+        if (FOUND != m_snapshots.end()) {
+            m_snapshots.erase(FOUND);
+        }
         const auto MONITOR = created ? created->monitor().lock() : PHLMONITOR{};
         if (!SNAPSHOT || !MONITOR || SNAPSHOT->monitor.lock() != MONITOR ||
             !same_box(SNAPSHOT->screen, monitor_box(MONITOR)) ||
@@ -159,14 +184,17 @@ void CAnimationCloseRenderer::on_fadeout_created(
             SNAPSHOT->transform != EXPECTED->place.output_transform ||
             !same_extent(MONITOR->m_transformedSize, SNAPSHOT->extent) ||
             SNAPSHOT->producer.lock() != IMAGE || !usable_monitor_image(IMAGE, SNAPSHOT->extent) ||
-            !supports_snapshot(*IMAGE) ||
-            !m_port.session_unlocked() || facts.no_screen_share || facts.workspace != EXPECTED->place.workspace ||
+            !supports_snapshot(*IMAGE) || !m_port.session_unlocked() || facts.no_screen_share ||
+            facts.workspace != EXPECTED->place.workspace ||
             created->source().type != Desktop::eFadeoutSource::WINDOW ||
             !supported_close_effects(created->effects())) {
 #ifdef HYPRIMATE_DIAGNOSTICS
             if (hyprimate::smoke_evidence::enabled())
-                std::fprintf(stderr, "[hyprimate] close association rejected snapshot=%d monitor=%d image=%d\n",
-                    SNAPSHOT.has_value(), static_cast<bool>(MONITOR), static_cast<bool>(IMAGE));
+                std::fprintf(stderr,
+                    "[hyprimate] close association rejected snapshot=%d monitor=%d image=%d\n",
+                    SNAPSHOT.has_value(),
+                    static_cast<bool>(MONITOR),
+                    static_cast<bool>(IMAGE));
 #endif
             LOG(Log::WARN, "[hyprimate] shader close snapshot association denied");
             m_animations.interrupt_public_close(pending);
@@ -182,21 +210,30 @@ void CAnimationCloseRenderer::on_fadeout_created(
         // desktop backdrop from another plugin; until the host certifies that
         // provenance, grant exterior transparency only with no other plugin.
         const auto &place = EXPECTED->place;
-        const hyprimate::Box anchor{place.body.x - place.screen.x, place.body.y - place.screen.y,
-            place.body.w, place.body.h};
-        const hyprimate::Box observed_anchor{geometry.anchor.x, geometry.anchor.y, geometry.anchor.w, geometry.anchor.h};
-        const hyprimate::Box paint{geometry.paint.x, geometry.paint.y, geometry.paint.w, geometry.paint.h};
+        const hyprimate::Box anchor{place.body.x - place.screen.x,
+            place.body.y - place.screen.y,
+            place.body.w,
+            place.body.h};
+        const hyprimate::Box observed_anchor{
+            geometry.anchor.x, geometry.anchor.y, geometry.anchor.w, geometry.anchor.h};
+        const hyprimate::Box paint{
+            geometry.paint.x, geometry.paint.y, geometry.paint.w, geometry.paint.h};
         const auto native_paint = created->paintBox();
-        const hyprimate::Box native_bounds{native_paint.x, native_paint.y, native_paint.w, native_paint.h};
-        if (SNAPSHOT->isolated && SNAPSHOT->geometry == &geometry &&
-            g_pPluginSystem && g_pPluginSystem->pluginCount() == 1 &&
-            g_pPluginSystem->getPluginByHandle(m_handle) && same_box(anchor, observed_anchor) &&
-            same_box(paint, native_bounds) && hyprimate::is_usable(paint)) {
-            facts.snapshot_paint = m_port.certify_snapshot_paint(FADEOUT, IMAGE,
+        const hyprimate::Box native_bounds{
+            native_paint.x, native_paint.y, native_paint.w, native_paint.h};
+        if (SNAPSHOT->isolated && SNAPSHOT->geometry == &geometry && g_pPluginSystem &&
+            g_pPluginSystem->pluginCount() == 1 && g_pPluginSystem->getPluginByHandle(m_handle) &&
+            same_box(anchor, observed_anchor) && same_box(paint, native_bounds) &&
+            hyprimate::is_usable(paint)) {
+            facts.snapshot_paint = m_port.certify_snapshot_paint(FADEOUT,
+                IMAGE,
                 CloseSnapshotPaint{EXPECTED->source_device,
-                    {paint.x * EXPECTED->scale, paint.y * EXPECTED->scale,
-                        paint.w * EXPECTED->scale, paint.h * EXPECTED->scale}},
-                native_bounds, facts);
+                    {paint.x * EXPECTED->scale,
+                        paint.y * EXPECTED->scale,
+                        paint.w * EXPECTED->scale,
+                        paint.h * EXPECTED->scale}},
+                native_bounds,
+                facts);
         }
 #endif
         if (EXPECTED->window_lifecycle && EXPECTED->recenter_close && !facts.snapshot_paint) {
@@ -204,7 +241,9 @@ void CAnimationCloseRenderer::on_fadeout_created(
             presentation.x = facts.native_box.x + (facts.native_box.w - presentation.w) / 2;
             presentation.y = facts.native_box.y + (facts.native_box.h - presentation.h) / 2;
             if (!close_sampling_interior(EXPECTED->source_device, presentation)) {
-                LOG(Log::WARN, "[hyprimate] shader close declined: recentered snapshot exterior is not certified; "
+                LOG(Log::WARN,
+                    "[hyprimate] shader close declined: recentered snapshot exterior is not "
+                    "certified; "
                     "leaving normal compositor presentation");
             }
         }

@@ -7,15 +7,28 @@
 
 #ifdef HYPRIMATE_PAPER_CONTACT_METER
 #include "window/paper/tests/PaperContactMeter.hpp"
-#define PAPER_METER(category, amount) \
-    do { if (!contact_meter::debit(contact_meter::category, (amount))) return; } while (false)
-#define PAPER_METER_BOOL(category, amount) \
-    do { if (!contact_meter::debit(contact_meter::category, (amount))) return false; } while (false)
-#define PAPER_METER_CUT() do { if (contact_meter::receipt.cut) return; } while (false)
+#define PAPER_METER(category, amount)                                         \
+    do {                                                                      \
+        if (!contact_meter::debit(contact_meter::category, (amount))) return; \
+    } while (false)
+#define PAPER_METER_BOOL(category, amount)                                          \
+    do {                                                                            \
+        if (!contact_meter::debit(contact_meter::category, (amount))) return false; \
+    } while (false)
+#define PAPER_METER_CUT()                       \
+    do {                                        \
+        if (contact_meter::receipt.cut) return; \
+    } while (false)
 #else
-#define PAPER_METER(category, amount) do { } while (false)
-#define PAPER_METER_BOOL(category, amount) do { } while (false)
-#define PAPER_METER_CUT() do { } while (false)
+#define PAPER_METER(category, amount) \
+    do {                              \
+    } while (false)
+#define PAPER_METER_BOOL(category, amount) \
+    do {                                   \
+    } while (false)
+#define PAPER_METER_CUT() \
+    do {                  \
+    } while (false)
 #endif
 
 namespace hyprimate::paper {
@@ -160,7 +173,7 @@ namespace hyprimate::paper {
         // The vertex-pair loops are fixed by the feature kind, so each kind compiles
         // to straight-line code: a vertex against a face's three vertices, or an
         // edge's two against the other edge's two.
-        template<bool VF>
+        template <bool VF>
         bool swept_kind(const Topology &mesh,
             const std::array<std::uint32_t, 4> &index,
             double thickness,
@@ -168,10 +181,10 @@ namespace hyprimate::paper {
             Vec3 &normal,
             double &impact) {
             constexpr unsigned PAIRS = VF ? 3U : 4U;
-            constexpr std::array<unsigned, 4> FIRST = VF ? std::array<unsigned, 4>{0, 0, 0, 0}
-                                                         : std::array<unsigned, 4>{0, 0, 1, 1};
-            constexpr std::array<unsigned, 4> SECOND = VF ? std::array<unsigned, 4>{1, 2, 3, 3}
-                                                          : std::array<unsigned, 4>{2, 3, 2, 3};
+            constexpr std::array<unsigned, 4> FIRST =
+                VF ? std::array<unsigned, 4>{0, 0, 0, 0} : std::array<unsigned, 4>{0, 0, 1, 1};
+            constexpr std::array<unsigned, 4> SECOND =
+                VF ? std::array<unsigned, 4>{1, 2, 3, 3} : std::array<unsigned, 4>{2, 3, 2, 3};
             std::array<Vec3, 4> x{}, movement{}, start{};
             for (unsigned i = 0; i < 4; ++i) {
                 start[i] = mesh.nodes[index[i]].prev;
@@ -184,7 +197,8 @@ namespace hyprimate::paper {
                 const auto &ma = movement[FIRST[k]];
                 const auto &mb = movement[SECOND[k]];
                 relative_motion[k] = sub(ma, mb);
-                motion_span[k] = {std::abs(ma.x) + std::abs(mb.x), std::abs(ma.y) + std::abs(mb.y),
+                motion_span[k] = {std::abs(ma.x) + std::abs(mb.x),
+                    std::abs(ma.y) + std::abs(mb.y),
                     std::abs(ma.z) + std::abs(mb.z)};
             }
             double t = 0;
@@ -328,8 +342,9 @@ namespace hyprimate::paper {
     }
 
     void ContactSolver::broadphase(const Topology &mesh, double thickness) {
-        PAPER_METER(Bounds, mesh.nodes.size() + mesh.faces.size() + edges_.size() +
-                mesh.nodes.size() + mesh.faces.size());
+        PAPER_METER(Bounds,
+            mesh.nodes.size() + mesh.faces.size() + edges_.size() + mesh.nodes.size() +
+                mesh.faces.size());
         bounds_.clear();
         features_.clear();
         node_bounds_.resize(mesh.nodes.size());
@@ -396,8 +411,10 @@ namespace hyprimate::paper {
 #ifdef HYPRIMATE_PAPER_CONTACT_METER
             if (contact_meter::receipt.active && !contact_meter::receipt.cut) {
                 contact_meter::receipt.sweep = vf ? 1 : 2;
-                if (vf) ++contact_meter::receipt.vf_sweeps;
-                else ++contact_meter::receipt.ee_sweeps;
+                if (vf)
+                    ++contact_meter::receipt.vf_sweeps;
+                else
+                    ++contact_meter::receipt.ee_sweeps;
             }
 #endif
             PAPER_METER(Bounds, bounds_.size());
@@ -420,15 +437,15 @@ namespace hyprimate::paper {
             };
             sweep_keys_.resize(bounds_.size());
             for (std::uint32_t i = 0; i < bounds_.size(); ++i)
-                sweep_keys_[i] = {coordinate(bounds_[i].lo), coordinate(bounds_[i].hi),
-                    bounds_[i].face, i};
-            std::sort(sweep_keys_.begin(), sweep_keys_.end(),
-                [&](const SweepKey &a, const SweepKey &b) {
+                sweep_keys_[i] = {
+                    coordinate(bounds_[i].lo), coordinate(bounds_[i].hi), bounds_[i].face, i};
+            std::sort(
+                sweep_keys_.begin(), sweep_keys_.end(), [&](const SweepKey &a, const SweepKey &b) {
 #ifdef HYPRIMATE_PAPER_CONTACT_METER
-                if (contact_meter::receipt.active) ++contact_meter::receipt.comparisons;
+                    if (contact_meter::receipt.active) ++contact_meter::receipt.comparisons;
 #endif
-                return a.lo == b.lo ? a.face < b.face : a.lo < b.lo;
-            });
+                    return a.lo == b.lo ? a.face < b.face : a.lo < b.lo;
+                });
             sweep_sorted_.resize(bounds_.size());
             for (std::size_t i = 0; i < sweep_keys_.size(); ++i)
                 sweep_sorted_[i] = bounds_[sweep_keys_[i].source];
@@ -438,7 +455,9 @@ namespace hyprimate::paper {
             // The two axes the sweep does not order by; the sweep axis itself is already
             // settled by membership of the active list (earlier start, later end).
             const unsigned across[2] = {(axis + 1) % 3, (axis + 2) % 3};
-            const auto component = [](const Vec3 &p, unsigned k) { return k == 0 ? p.x : (k == 1 ? p.y : p.z); };
+            const auto component = [](const Vec3 &p, unsigned k) {
+                return k == 0 ? p.x : (k == 1 ? p.y : p.z);
+            };
             for (std::uint32_t i = 0; i < bounds_.size(); ++i) {
                 const auto &a = bounds_[i];
                 const double start = sweep_keys_[i].lo;
@@ -480,7 +499,8 @@ namespace hyprimate::paper {
                     }
                     const auto diagonal_for = [&](std::uint32_t id) -> const DiagonalBounds & {
                         if (!vf) return edge_diagonal_[id];
-                        return (id & vertex_bit) ? node_diagonal_[id & ~vertex_bit] : face_diagonal_[id];
+                        return (id & vertex_bit) ? node_diagonal_[id & ~vertex_bit]
+                                                 : face_diagonal_[id];
                     };
                     const auto &ad = diagonal_for(a.face);
                     const auto &bd = diagonal_for(entry.face);
@@ -493,7 +513,8 @@ namespace hyprimate::paper {
                         }
                     }
                     if (separated) continue;
-                    features_.push_back({vf ? 0U : 1U, feature[0], feature[1], feature[2], feature[3]});
+                    features_.push_back(
+                        {vf ? 0U : 1U, feature[0], feature[1], feature[2], feature[3]});
                 }
                 if (ended >= 8)
                     std::erase_if(scan, [start](const ActiveBox &box) { return box.hi < start; });
@@ -750,8 +771,11 @@ namespace hyprimate::paper {
         // Faces are public and can be replaced without changing their count or
         // storage, so compare the complete index sequence rather than an identity
         // or a hash. Elasticity callbacks cannot remesh during a solve.
-        const bool same_faces = edge_faces_valid_ && edge_faces_.size() == mesh.faces.size() &&
-            std::equal(edge_faces_.begin(), edge_faces_.end(), mesh.faces.begin(),
+        const bool same_faces =
+            edge_faces_valid_ && edge_faces_.size() == mesh.faces.size() &&
+            std::equal(edge_faces_.begin(),
+                edge_faces_.end(),
+                mesh.faces.begin(),
                 [](const auto &cached, const auto &face) { return cached == face.v; });
         if (!same_faces) {
             // A failed allocation must not leave a partially rebuilt cache valid.

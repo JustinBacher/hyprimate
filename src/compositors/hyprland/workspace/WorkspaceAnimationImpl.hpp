@@ -63,23 +63,23 @@
 #include <hyprutils/memory/UniquePtr.hpp>
 
 #include "compositors/hyprland/gl/CompositorContext.hpp"
-#include "gl/FramebufferAllocationState.hpp"
 #include "compositors/hyprland/gl/NativeResource.hpp"
 #include "compositors/hyprland/gl/RawGlBracket.hpp"
-#include "perf/LiveProfiler.hpp"
 #include "compositors/hyprland/perf/MonitorIdentity.hpp"
 #include "compositors/hyprland/shader/SceneShader.hpp"
 #include "compositors/hyprland/workspace/WorkspaceAnimation.hpp"
-#include "workspace/WorkspaceCallbackScope.hpp"
 #include "compositors/hyprland/workspace/WorkspaceCapture.hpp"
-#include "workspace/WorkspaceCapturePlan.hpp"
 #include "compositors/hyprland/workspace/WorkspaceFrame.hpp"
+#include "compositors/hyprland/workspace/WorkspaceNativeTiming.hpp"
+#include "compositors/hyprland/workspace/WorkspaceStyleList.hpp"
+#include "gl/FramebufferAllocationState.hpp"
+#include "perf/LiveProfiler.hpp"
+#include "workspace/WorkspaceCallbackScope.hpp"
+#include "workspace/WorkspaceCapturePlan.hpp"
 #include "workspace/WorkspaceHookLifetime.hpp"
 #include "workspace/WorkspaceIdentity.hpp"
-#include "compositors/hyprland/workspace/WorkspaceNativeTiming.hpp"
-#include "workspace/WorkspaceProfiling.hpp"
-#include "compositors/hyprland/workspace/WorkspaceStyleList.hpp"
 #include "workspace/WorkspacePackageScene.hpp"
+#include "workspace/WorkspaceProfiling.hpp"
 #include "workspace/WorkspaceTurn.hpp"
 
 namespace workspace_animation_detail {
@@ -362,9 +362,11 @@ class CWorkspaceAnimation::Impl : public std::enable_shared_from_this<Impl> {
             .layered = m_layered,
             .individual = m_individual_windows,
             .native_hud = replays_layers(),
-            .strict_boundaries = m_capture_profile == hyprimate::shader::WorkspaceCaptureProfile::WindowCoverage ||
+            .strict_boundaries =
+                m_capture_profile == hyprimate::shader::WorkspaceCaptureProfile::WindowCoverage ||
                 m_capture_profile == hyprimate::shader::WorkspaceCaptureProfile::SceneStack,
-            .verify_boundary_copies = m_capture_profile == hyprimate::shader::WorkspaceCaptureProfile::SceneStack};
+            .verify_boundary_copies =
+                m_capture_profile == hyprimate::shader::WorkspaceCaptureProfile::SceneStack};
     }
 
     using Composition = hyprimate::workspace::TurnComposition<PHLWORKSPACEREF>;

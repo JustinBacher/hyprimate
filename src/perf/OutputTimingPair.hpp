@@ -8,14 +8,21 @@ namespace hyprimate::perf {
       public:
         enum class Result { Ready, Empty, Stale, Unmatched, NonNormal, Context, Ignored };
 
-        [[nodiscard]] std::uint64_t monitor() const noexcept { return m_monitor; }
-        [[nodiscard]] std::uint64_t session() const noexcept { return m_session; }
+        [[nodiscard]] std::uint64_t monitor() const noexcept {
+            return m_monitor;
+        }
+        [[nodiscard]] std::uint64_t session() const noexcept {
+            return m_session;
+        }
         bool preempt() noexcept {
             if (!m_monitor) return false;
             clear();
             return true;
         }
-        void clear() noexcept { m_monitor = m_session = 0; m_normal = false; }
+        void clear() noexcept {
+            m_monitor = m_session = 0;
+            m_normal = false;
+        }
         void start(std::uint64_t monitor, std::uint64_t session) noexcept {
             m_monitor = monitor;
             m_session = session;
@@ -23,7 +30,10 @@ namespace hyprimate::perf {
         }
         Result begin(std::uint64_t monitor, std::uint64_t session, bool normal) noexcept {
             if (!m_monitor) return Result::Empty;
-            if (session != m_session) { clear(); return Result::Stale; }
+            if (session != m_session) {
+                clear();
+                return Result::Stale;
+            }
             if (monitor != m_monitor || !normal || m_normal) {
                 clear();
                 return Result::NonNormal;
@@ -36,8 +46,14 @@ namespace hyprimate::perf {
             // touching the pending interval (no completion, no drop).
             if (!monitor) return Result::Ignored;
             if (!m_monitor) return Result::Empty;
-            if (session != m_session) { clear(); return Result::Stale; }
-            if (monitor != m_monitor || !m_normal) { clear(); return Result::Unmatched; }
+            if (session != m_session) {
+                clear();
+                return Result::Stale;
+            }
+            if (monitor != m_monitor || !m_normal) {
+                clear();
+                return Result::Unmatched;
+            }
             return Result::Ready;
         }
         Result finish(bool context_valid) noexcept {
@@ -50,8 +66,9 @@ namespace hyprimate::perf {
             clear();
             return true;
         }
+
       private:
         std::uint64_t m_monitor = 0, m_session = 0;
         bool m_normal = false;
     };
-}
+}  // namespace hyprimate::perf

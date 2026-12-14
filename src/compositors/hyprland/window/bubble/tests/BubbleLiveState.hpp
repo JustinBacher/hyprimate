@@ -2,9 +2,9 @@
 
 #include <cstdint>
 
-#include "window/bubble/Bubble.hpp"
 #include "BubbleVestige.hpp"
 #include "window/WindowAnimationFacts.hpp"
+#include "window/bubble/Bubble.hpp"
 
 // A transition's hold on its impact clock. However the transition stops, the clock is marked:
 // cancel() when its droplets vanish (an aborted opening), otherwise ended, so pending beads never

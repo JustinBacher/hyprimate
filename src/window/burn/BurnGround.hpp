@@ -23,13 +23,19 @@ class CBurnGround {
         [[nodiscard]] float heat() const noexcept;
         [[nodiscard]] float movement_damage() const noexcept;
         [[nodiscard]] float movement_heat() const noexcept;
-        [[nodiscard]] bool active() const noexcept { return severity > 0 || m_coverage != 0; }
-        [[nodiscard]] bool movement_active() const noexcept { return m_movement.severity > 0; }
+        [[nodiscard]] bool active() const noexcept {
+            return severity > 0 || m_coverage != 0;
+        }
+        [[nodiscard]] bool movement_active() const noexcept {
+            return m_movement.severity > 0;
+        }
         [[nodiscard]] float visual_heat() const noexcept {
             // With severity at most one, these ages put heat below half an RGBA8 step.
             const float scorch = severity > 0 && (severity > 1 || age < 1.14) ? heat() : 0;
-            const float movement = movement_active() && (m_movement.severity > 1 || m_movement.age < .97F)
-                ? movement_heat() : 0;
+            const float movement =
+                movement_active() && (m_movement.severity > 1 || m_movement.age < .97F)
+                    ? movement_heat()
+                    : 0;
             return scorch > movement ? scorch : movement;
         }
 
@@ -73,7 +79,9 @@ class CBurnGround {
             if (y >= cell_bottom) cell_bottom = y + 1;
         }
         void clear_cell_bounds() noexcept {
-            cell_left = WIDTH; cell_top = HEIGHT; cell_right = cell_bottom = 0;
+            cell_left = WIDTH;
+            cell_top = HEIGHT;
+            cell_right = cell_bottom = 0;
         }
 #endif
         std::array<Particle, MAX_PARTICLES> particles{};
@@ -92,8 +100,10 @@ class CBurnGround {
         bool opening = true);
     // The continuation broker already authorized and resolved this packet to
     // exactly one output/scope. Do not discover or fan out destinations here.
-    void stamp_routed(const hyprimate::BurnFront &, const hyprimate::BurnParams &,
-        const hyprimate::animation::Step &, bool opening);
+    void stamp_routed(const hyprimate::BurnFront &,
+        const hyprimate::BurnParams &,
+        const hyprimate::animation::Step &,
+        bool opening);
     void release_routed(std::uint64_t seed, hyprimate::animation::WindowId window) noexcept;
     // Only a fresh output partition may establish its host-derived stream.
     [[nodiscard]] bool initialize_stream(std::uint64_t seed) noexcept;

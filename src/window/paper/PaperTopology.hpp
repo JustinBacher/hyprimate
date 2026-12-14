@@ -58,12 +58,14 @@ namespace hyprimate::paper {
         // hinges were edited since the last rebuild; callers then use natural order.
         // bend_schedule() omits boundary hinges, which have no bend to relax.
         [[nodiscard]] std::span<const std::uint32_t> strain_schedule() const noexcept {
-            return scheduled_hinges_ == hinges.size() ? std::span<const std::uint32_t>{strain_schedule_}
-                                                      : std::span<const std::uint32_t>{};
+            return scheduled_hinges_ == hinges.size()
+                       ? std::span<const std::uint32_t>{strain_schedule_}
+                       : std::span<const std::uint32_t>{};
         }
         [[nodiscard]] std::span<const std::uint32_t> bend_schedule() const noexcept {
-            return scheduled_hinges_ == hinges.size() ? std::span<const std::uint32_t>{bend_schedule_}
-                                                      : std::span<const std::uint32_t>{};
+            return scheduled_hinges_ == hinges.size()
+                       ? std::span<const std::uint32_t>{bend_schedule_}
+                       : std::span<const std::uint32_t>{};
         }
 
       private:
@@ -102,7 +104,8 @@ namespace hyprimate::paper {
             double score = 0;
             std::size_t target = 0, order = 0;
         };
-        std::vector<std::uint32_t> strain_schedule_, bend_schedule_, schedule_level_, schedule_node_level_;
+        std::vector<std::uint32_t> strain_schedule_, bend_schedule_, schedule_level_,
+            schedule_node_level_;
         std::size_t scheduled_hinges_ = SIZE_MAX;
         void schedule_hinges();
         std::vector<unsigned> distance_scratch_;

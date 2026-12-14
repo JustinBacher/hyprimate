@@ -3,13 +3,17 @@
 namespace hyprimate::workspace {
 
     enum class CaptureKind {
-        SourceIsolated, DestinationLive, DestinationTurnIsolated, DestinationIsolated,
+        SourceIsolated,
+        DestinationLive,
+        DestinationTurnIsolated,
+        DestinationIsolated,
         AuthoritativeRefreshIsolated
     };
 
     // Only the live destination stands in for a native output scene.
     constexpr bool blocks_surface_feedback(CaptureKind kind) {
-        return kind != CaptureKind::DestinationLive && kind != CaptureKind::AuthoritativeRefreshIsolated;
+        return kind != CaptureKind::DestinationLive &&
+               kind != CaptureKind::AuthoritativeRefreshIsolated;
     }
 
     constexpr bool uses_isolated_scene(CaptureKind kind) {
@@ -27,8 +31,11 @@ namespace hyprimate::workspace {
                    : kind;
     }
 
-    constexpr bool native_workspace_switch(bool offset_animating, bool alpha_animating,
-        bool gesture, bool participating, bool displaced) {
+    constexpr bool native_workspace_switch(bool offset_animating,
+        bool alpha_animating,
+        bool gesture,
+        bool participating,
+        bool displaced) {
         return offset_animating || alpha_animating || (gesture && participating && displaced);
     }
 

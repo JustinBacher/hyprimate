@@ -1,5 +1,3 @@
-#include "compositors/hyprland/shader/SceneShader.hpp"
-
 #include <algorithm>
 #include <array>
 #include <cstdint>
@@ -24,15 +22,16 @@
 #include "compositors/hyprland/shader/DisturbanceAtlas.hpp"
 #include "compositors/hyprland/shader/HyprShaderProgram.hpp"
 #include "compositors/hyprland/shader/HyprShaderTarget.hpp"
+#include "compositors/hyprland/shader/SceneShader.hpp"
 
 namespace hyprimate::shader {
     namespace {
-        using hyprland::ClipList;
-        using hyprland::Extent;
-        using hyprland::Image;
         using hyprland::alpha_format;
+        using hyprland::ClipList;
         using hyprland::direct_target;
+        using hyprland::Extent;
         using hyprland::extent;
+        using hyprland::Image;
         using hyprland::private_target;
         using hyprland::same_encoding;
 
@@ -40,16 +39,17 @@ namespace hyprimate::shader {
             error = message;
             return false;
         }
-    }
+    }  // namespace
     namespace {
         std::uint64_t scene_bytes(unsigned width, unsigned height, DRMFormat format) {
-            const bool wide = format == DRM_FORMAT_ABGR16161616F || format == DRM_FORMAT_XBGR16161616F ||
+            const bool wide =
+                format == DRM_FORMAT_ABGR16161616F || format == DRM_FORMAT_XBGR16161616F ||
                 format == DRM_FORMAT_ARGB16161616F || format == DRM_FORMAT_XRGB16161616F ||
                 format == DRM_FORMAT_ABGR16161616 || format == DRM_FORMAT_XBGR16161616 ||
                 format == DRM_FORMAT_ARGB16161616 || format == DRM_FORMAT_XRGB16161616;
             return std::uint64_t{width} * height * (wide ? 8U : 4U);
         }
-    }
+    }  // namespace
 
     class SceneProgram {
       public:
@@ -68,7 +68,8 @@ namespace hyprimate::shader {
     static std::shared_ptr<SceneProgram> retain_scene_program(
         Event event, std::shared_ptr<WindowProgram> program, std::string &error) {
         if (!program) return {};
-        if (std::ranges::any_of(program->program.package().bounds, [](float pad) { return pad != 0; })) {
+        if (std::ranges::any_of(
+                program->program.package().bounds, [](float pad) { return pad != 0; })) {
             fail(error, "scene shader bounds must fit the output");
             return {};
         }
@@ -84,29 +85,34 @@ namespace hyprimate::shader {
         return prepared;
     }
 
-    std::shared_ptr<SceneProgram> prepare_scene_program(Event event, const std::string &path,
-        const std::string &parameters, std::string &error) {
+    std::shared_ptr<SceneProgram> prepare_scene_program(
+        Event event, const std::string &path, const std::string &parameters, std::string &error) {
         if (event != Event::Workspace && event != Event::Wallpaper) {
             fail(error, "not a scene shader event");
             return {};
         }
-        return retain_scene_program(event, prepare_window_program(event, path, parameters, error), error);
+        return retain_scene_program(
+            event, prepare_window_program(event, path, parameters, error), error);
     }
 
-    std::shared_ptr<SceneProgram> prepare_workspace_program(Package package, Values values,
-        std::string &error) {
+    std::shared_ptr<SceneProgram> prepare_workspace_program(
+        Package package, Values values, std::string &error) {
         if (package.window_lifecycle) {
             fail(error, "window lifecycle requires the window selection route");
             return {};
         }
-        auto selection = prepare_window_selection_from_package(Event::Workspace, std::move(package),
-            std::move(values), WindowProgramOrigin::User, error);
+        auto selection = prepare_window_selection_from_package(Event::Workspace,
+            std::move(package),
+            std::move(values),
+            WindowProgramOrigin::User,
+            error);
         return retain_scene_program(Event::Workspace, std::move(selection.program), error);
     }
 
     struct SceneShader::Impl {
         explicit Impl(std::shared_ptr<SceneProgram> shader)
-            : program(std::move(shader)), receipt_id(next_compute_instance_id()) {}
+            : program(std::move(shader)), receipt_id(next_compute_instance_id()) {
+        }
         std::shared_ptr<SceneProgram> program;
         Instance instance;
         const std::uint64_t receipt_id;
@@ -118,13 +124,20 @@ namespace hyprimate::shader {
     };
 
     SceneShader::SceneShader(std::shared_ptr<SceneProgram> program)
-        : m_impl(std::make_unique<Impl>(std::move(program))) {}
+        : m_impl(std::make_unique<Impl>(std::move(program))) {
+    }
 
     SceneShader::~SceneShader() {
         if (scene_environment(*m_impl->program).used()) {
             const auto &stats = m_impl->instance.statistics();
-            LOG(Log::DEBUG, "[hyprimate] environment retire update={} draw={} upload_bytes={} allocated={} allocations={}",
-                stats.update_passes, stats.draws, stats.upload_bytes, stats.allocated_bytes, stats.allocations);
+            LOG(Log::DEBUG,
+                "[hyprimate] environment retire update={} draw={} upload_bytes={} allocated={} "
+                "allocations={}",
+                stats.update_passes,
+                stats.draws,
+                stats.upload_bytes,
+                stats.allocated_bytes,
+                stats.allocations);
         }
         const auto &owner = *m_impl->program->prepared->owner;
         if (m_impl->program->prepared->has_compute && m_impl->initialized_size)
@@ -133,12 +146,16 @@ namespace hyprimate::shader {
 #ifdef HYPRIMATE_COMPUTE_BENCH_ADAPTER
         if (m_impl->program->prepared->has_compute && m_impl->initialized_size)
             if (const auto iterations = m_impl->instance.benchmark_cpu_dispatches(); iterations > 0)
-                LOG(Log::DEBUG, "[hyprimate] compute benchmark cpu instance_id={} iterations={}",
-                    m_impl->receipt_id, iterations);
+                LOG(Log::DEBUG,
+                    "[hyprimate] compute benchmark cpu instance_id={} iterations={}",
+                    m_impl->receipt_id,
+                    iterations);
 #endif
         const gl::ScopedCompositorContext context{owner};
-        if (context) m_impl->instance.release();
-        else m_impl->instance.abandon();
+        if (context)
+            m_impl->instance.release();
+        else
+            m_impl->instance.abandon();
         gl::release_native(m_impl->black, owner);
         gl::release_native(m_impl->publication, owner);
     }
@@ -156,8 +173,12 @@ namespace hyprimate::shader {
         return m_impl->publication;
     }
 
-    bool SceneShader::render_workspace(Render::CRenderContext &ctx, std::span<const GLuint> views,
-        const Image &presentation, std::string &error, std::array<float, 2> view_mix, bool same_wallpaper,
+    bool SceneShader::render_workspace(Render::CRenderContext &ctx,
+        std::span<const GLuint> views,
+        const Image &presentation,
+        std::string &error,
+        std::array<float, 2> view_mix,
+        bool same_wallpaper,
         const WorkspaceSceneInputs *scene) {
         auto &state = *m_impl;
         auto &prepared = *state.program->prepared;
@@ -186,19 +207,27 @@ namespace hyprimate::shader {
 
         const Render::GL::CFramebufferBindingGuard bindings{g_pHyprRenderer->glBackend()};
         if (size != state.initialized_size) {
-            if (!state.instance.initialize(prepared.program, size->width, size->height, error, bytes))
+            if (!state.instance.initialize(
+                    prepared.program, size->width, size->height, error, bytes))
                 return false;
             state.initialized_size = size;
         }
         state.instance.advance(state.frame);
-        const Source source{.width = size->width, .height = size->height, .workspace_views = views,
-            .workspace_view_mix = view_mix, .workspace_same_wallpaper = same_wallpaper,
+        const Source source{.width = size->width,
+            .height = size->height,
+            .workspace_views = views,
+            .workspace_view_mix = view_mix,
+            .workspace_same_wallpaper = same_wallpaper,
             .workspace_scene = scene};
         return state.instance.render(source, *target, true, error);
     }
 
-    bool SceneShader::draw(Render::CRenderContext &ctx, const Image &source, const Image &destination,
-        std::string &error, bool authoritative, const EnvironmentInputs &environment) {
+    bool SceneShader::draw(Render::CRenderContext &ctx,
+        const Image &source,
+        const Image &destination,
+        std::string &error,
+        bool authoritative,
+        const EnvironmentInputs &environment) {
         auto &state = *m_impl;
         auto &prepared = *state.program->prepared;
         const auto monitor = ctx.m_data.pMonitor.lock();
@@ -217,13 +246,16 @@ namespace hyprimate::shader {
         const auto lease = [&](const Image &image) -> GLuint {
             const auto tex = image ? image->getTexture() : nullptr;
             return tex && tex->m_texID && tex->m_type == Render::TEXTURE_RGBA &&
-                tex->m_transform == HYPRUTILS_TRANSFORM_NORMAL && !image->getMirrorTexture() &&
-                tex->m_size == monitor->m_transformedSize ? tex->m_texID : 0;
+                           tex->m_transform == HYPRUTILS_TRANSFORM_NORMAL &&
+                           !image->getMirrorTexture() && tex->m_size == monitor->m_transformedSize
+                       ? tex->m_texID
+                       : 0;
         };
         const Render::GL::CFramebufferBindingGuard bindings{g_pHyprRenderer->glBackend()};
         const auto &request = scene_environment(*state.program);
         const auto atlas_bytes = request.interactions && !request.channel.empty()
-            ? DisturbanceAtlas::storage_capacity : 0U;
+                                     ? DisturbanceAtlas::storage_capacity
+                                     : 0U;
         const auto &input_encoding = workspace ? source : encoding;
         const auto format = alpha_format(input_encoding->m_drmFormat);
         const bool publish = request.publish;
@@ -263,24 +295,32 @@ namespace hyprimate::shader {
         const auto src = workspace ? lease(source) : black;
         const auto dst = workspace ? lease(destination) : black;
         if (!src || !dst) return fail(error, "invalid scene shader source lease");
-        const Source input{.texture = src, .width = workspace ? size->width : 1U,
-            .height = workspace ? size->height : 1U, .destination_texture = dst, .environment = environment};
+        const Source input{.texture = src,
+            .width = workspace ? size->width : 1U,
+            .height = workspace ? size->height : 1U,
+            .destination_texture = dst,
+            .environment = environment};
         if (live) state.instance.advance(state.frame);
         const Box box{0, 0, double(size->width), double(size->height)};
         constexpr std::array<float, 4> FULL{0, 0, 1, 1};
         const auto report = [&](bool direct) {
             if (!live || state.last_direct == direct) return;
             state.last_direct = direct;
-            LOG(Log::DEBUG, "[hyprimate] shader {} final={} width={} height={}",
-                workspace ? "workspace" : "wallpaper", direct ? "direct" : "pooled",
-                size->width, size->height);
+            LOG(Log::DEBUG,
+                "[hyprimate] shader {} final={} width={} height={}",
+                workspace ? "workspace" : "wallpaper",
+                direct ? "direct" : "pooled",
+                size->width,
+                size->height);
         };
         if (!publish && prepared.program.can_composite_direct()) {
             ClipList clips;
             bool submitted = false;
-            if (const auto target = direct_target(ctx, input_encoding, box, *size, FULL, clips, submitted)) {
+            if (const auto target =
+                    direct_target(ctx, input_encoding, box, *size, FULL, clips, submitted)) {
                 const bool drawn = state.instance.render(input, *target, live, error);
-                if (!drawn && submitted) LOG(Log::WARN, "[hyprimate] direct scene submission failed: {}", error);
+                if (!drawn && submitted)
+                    LOG(Log::WARN, "[hyprimate] direct scene submission failed: {}", error);
                 if (drawn && submitted) report(true);
                 return drawn || submitted;
             }
@@ -314,13 +354,15 @@ namespace hyprimate::shader {
             if (!state.instance.fits_ancillary(scene_ancillary, bytes))
                 return fail(error, "scene work buffer and simulation exceed the instance budget");
             const gl::FramebufferAllocationState allocation;
-            layer = monitor->resources()->getUnusedWorkBuffer(format,
-                input_encoding->imageDescription(), monitor->m_transformedSize);
-            if (ctx.sceneResources()) layer = ctx.sceneResources()->prepareWorkBuffer(std::move(layer));
+            layer = monitor->resources()->getUnusedWorkBuffer(
+                format, input_encoding->imageDescription(), monitor->m_transformedSize);
+            if (ctx.sceneResources())
+                layer = ctx.sceneResources()->prepareWorkBuffer(std::move(layer));
         }
         const auto target = private_target(layer, *size, FULL);
         if (!target || layer == encoding || layer == source || layer == destination ||
-            ((!publish || live) && !state.instance.render(input, *target, live, error))) return false;
+            ((!publish || live) && !state.instance.render(input, *target, live, error)))
+            return false;
         if (publish && layer != state.publication) {
             gl::release_native(state.publication, *prepared.owner);
             state.publication = layer;

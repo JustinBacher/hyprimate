@@ -6,8 +6,8 @@
 
 #include <hyprland/src/helpers/DeformableMesh.hpp>
 
-#include "window/swarm/SwarmMeshData.hpp"
 #include "window/swarm/Swarm.hpp"
+#include "window/swarm/SwarmMeshData.hpp"
 #include "window/swarm/SwarmSprite.hpp"
 #include "window/swarm/SwarmSurfaceBody.hpp"
 

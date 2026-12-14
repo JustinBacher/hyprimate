@@ -20,7 +20,8 @@ namespace {
             shader::SKY_FRAGMENT};
         for (const auto source : SOURCES) {
             if (!source.starts_with("#version 300 es\n") || !source.ends_with('\n') ||
-                source.find('\0') != std::string_view::npos || source.data()[source.size()] != '\0') {
+                source.find('\0') != std::string_view::npos ||
+                source.data()[source.size()] != '\0') {
                 return false;
             }
         }
@@ -270,8 +271,8 @@ namespace {
             for (std::size_t channel = 0; channel < result.size(); ++channel) {
                 result[channel] = image[channel];
                 if (channel < 3 && reconstruct) {
-                    result[channel] = std::max(0.0, result[channel] -
-                        background[channel] * (1.0 - image[3] / 255.0));
+                    result[channel] = std::max(
+                        0.0, result[channel] - background[channel] * (1.0 - image[3] / 255.0));
                 }
             }
             return result;
@@ -285,9 +286,12 @@ namespace {
                         const double blend = std::clamp<double>(mix, 0, 1);
                         Pixel expected{};
                         for (std::size_t channel = 0; channel < expected.size(); ++channel) {
-                            const double value = channel == 3 && opaque ? 255.0 :
-                                old[channel] * (1.0 - blend) + live[channel] * blend;
-                            expected[channel] = static_cast<std::uint8_t>(std::lround(value * 0.75));
+                            const double value =
+                                channel == 3 && opaque
+                                    ? 255.0
+                                    : old[channel] * (1.0 - blend) + live[channel] * blend;
+                            expected[channel] =
+                                static_cast<std::uint8_t>(std::lround(value * 0.75));
                         }
                         for (const GLuint program : {mesh, quad}) {
                             glUseProgram(program);
@@ -295,7 +299,8 @@ namespace {
                             integer(program, "previousReconstruct", previous);
                             scalar(program, "liveMix", mix);
                             scalar(program, "opacity", 0.75F);
-                            integer(program, program == mesh ? "opaqueCapture" : "forceOpaque", opaque);
+                            integer(
+                                program, program == mesh ? "opaqueCapture" : "forceOpaque", opaque);
                             glClearColor(0.02F, 0.04F, 0.06F, 0.08F);
                             glClear(GL_COLOR_BUFFER_BIT);
                             glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);

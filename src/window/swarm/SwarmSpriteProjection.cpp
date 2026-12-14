@@ -11,7 +11,7 @@ namespace hyprimate {
             1.06;  // core overshoots its tile slightly, so coverage is complete before lock 1
         // Geometry beyond logical desktop scale is not a meaningful sprite size.
         constexpr double MAX_SPRITE_SIZE = 1e9;
-    }
+    }  // namespace
 
     int walk_frame(double travel, double stride, int frames) noexcept {
         if (frames <= 1 || !(stride > 0.0) || !std::isfinite(travel)) {
@@ -41,11 +41,10 @@ namespace hyprimate {
 
         const double LOG_LOOSE = std::log(FIT) - std::log(REACH);
         const double COVER_VALUE = std::max(0.0, finite_or(cover.value, 0.0));
-        const double LOG_WHOLE = COVER_VALUE > 0.0
-                                     ? std::max(LOG_LOOSE,
-                                           std::log(COVER_MARGIN) + std::log(COVER_VALUE) -
-                                               std::log(CORE))
-                                     : LOG_LOOSE;
+        const double LOG_WHOLE =
+            COVER_VALUE > 0.0 ? std::max(LOG_LOOSE,
+                                    std::log(COVER_MARGIN) + std::log(COVER_VALUE) - std::log(CORE))
+                              : LOG_LOOSE;
         const double LOCK = std::clamp(finite_or(lock.value, 0.0), 0.0, 1.0);
         const double LOG_SIZE = std::lerp(LOG_LOOSE, LOG_WHOLE, LOCK);
         if (LOG_SIZE >= std::log(MAX_SPRITE_SIZE)) {

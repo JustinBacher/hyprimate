@@ -3,6 +3,7 @@
 #include <array>
 
 #include <GLES3/gl32.h>
+
 #include "workspace/WorkspaceTransition.hpp"
 #include "workspace/rotation/GapFill.hpp"
 

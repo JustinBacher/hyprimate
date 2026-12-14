@@ -1,11 +1,11 @@
 #pragma once
 
-#include <GLES3/gl3.h>
-
 #include <algorithm>
 #include <limits>
 #include <string>
 #include <string_view>
+
+#include <GLES3/gl3.h>
 
 namespace hyprimate::gl {
     inline std::string shader_log(GLuint name, bool program) {
@@ -26,10 +26,12 @@ namespace hyprimate::gl {
         return log;
     }
 
-    inline GLuint compile_shader(GLenum stage, std::string_view source, std::string& error) {
+    inline GLuint compile_shader(GLenum stage, std::string_view source, std::string &error) {
         constexpr GLenum compute_shader = 0x91B9;
-        const std::string_view label = stage == GL_VERTEX_SHADER ? "vertex" :
-            stage == GL_FRAGMENT_SHADER ? "fragment" : stage == compute_shader ? "compute" : "shader";
+        const std::string_view label = stage == GL_VERTEX_SHADER     ? "vertex"
+                                       : stage == GL_FRAGMENT_SHADER ? "fragment"
+                                       : stage == compute_shader     ? "compute"
+                                                                     : "shader";
         if (source.size() > static_cast<std::size_t>(std::numeric_limits<GLint>::max())) {
             error = std::string(label) + ": source too large";
             return 0;
@@ -39,7 +41,7 @@ namespace hyprimate::gl {
             error = std::string(label) + ": cannot create shader";
             return 0;
         }
-        const auto* body = source.data();
+        const auto *body = source.data();
         const auto bytes = static_cast<GLint>(source.size());
         glShaderSource(shader, 1, &body, &bytes);
         glCompileShader(shader);
@@ -50,4 +52,4 @@ namespace hyprimate::gl {
         glDeleteShader(shader);
         return 0;
     }
-}
+}  // namespace hyprimate::gl

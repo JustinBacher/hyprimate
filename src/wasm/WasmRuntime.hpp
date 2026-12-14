@@ -1,8 +1,5 @@
 #pragma once
 
-#include "hyprimate_window_worker_v3.h"
-#include "window/ContinuationFacts.hpp"
-
 #include <array>
 #include <cmath>
 #include <cstddef>
@@ -13,6 +10,9 @@
 #include <span>
 #include <string>
 #include <string_view>
+
+#include "hyprimate_window_worker_v3.h"
+#include "window/ContinuationFacts.hpp"
 
 namespace hyprimate::wasm {
     inline constexpr std::size_t MemoryBytes = std::size_t{32} * 1024 * 1024;
@@ -51,25 +51,61 @@ namespace hyprimate::wasm {
         std::uint64_t worker_fuel{};
     };
 
-    enum class Operation { Frame, Parameter, SetParameter, OutputInfo, Upload, UploadIndices,
-                           WindowObservation, WindowStepResult, WindowPoseResult, WindowStageOutput,
-                           WindowLastPromotedTick, WindowEdgeSides, WindowOutputLayout, WorkerJob, WorkerResult,
-                           WorkerPublication, WorkerSceneSerial, WorkerStageHandoff, WorkerReadHandoff, WorkerObstacles,
-                           ContinuationStageRecords, ContinuationRecordCount, ContinuationReadRecords,
-                           ContinuationFrameResult, ContinuationScreen, ContinuationOutput,
-                           ContinuationRecordInfo, ContinuationCanStage, ContinuationObserveGeometry,
-                           ContinuationNoticeCount, ContinuationReadNotices,
-                           ContinuationStageRecordsV2, ContinuationPublicationResult,
-                           ContinuationSourceToken, ContinuationStageRecordsV3,
-                           ContinuationStageRecordsV4, ContinuationPublicationResultV4,
-                           ContinuationAcknowledgeV4 };
-    enum class ImportProfile { Legacy, WindowLifecycleV1, WindowLifecycleEdgeSidesV1,
-                               WindowLifecycleHandoffV1, WindowLifecycleHandoffEdgeSidesV1,
-                               WindowWorkerV1, WindowWorkerResizeV2, WindowWorkerV3,
-                               WindowWorkerV3Obstacles, PaperOpenFiberProbe };
-    using Host = std::int32_t (*)(void*, Operation, std::uint32_t slot, std::span<std::byte>);
-    using WindowHost = std::int32_t (*)(void*, Operation, std::uint32_t slot, std::uint32_t offset,
-                                        std::span<std::byte>);
+    enum class Operation {
+        Frame,
+        Parameter,
+        SetParameter,
+        OutputInfo,
+        Upload,
+        UploadIndices,
+        WindowObservation,
+        WindowStepResult,
+        WindowPoseResult,
+        WindowStageOutput,
+        WindowLastPromotedTick,
+        WindowEdgeSides,
+        WindowOutputLayout,
+        WorkerJob,
+        WorkerResult,
+        WorkerPublication,
+        WorkerSceneSerial,
+        WorkerStageHandoff,
+        WorkerReadHandoff,
+        WorkerObstacles,
+        ContinuationStageRecords,
+        ContinuationRecordCount,
+        ContinuationReadRecords,
+        ContinuationFrameResult,
+        ContinuationScreen,
+        ContinuationOutput,
+        ContinuationRecordInfo,
+        ContinuationCanStage,
+        ContinuationObserveGeometry,
+        ContinuationNoticeCount,
+        ContinuationReadNotices,
+        ContinuationStageRecordsV2,
+        ContinuationPublicationResult,
+        ContinuationSourceToken,
+        ContinuationStageRecordsV3,
+        ContinuationStageRecordsV4,
+        ContinuationPublicationResultV4,
+        ContinuationAcknowledgeV4
+    };
+    enum class ImportProfile {
+        Legacy,
+        WindowLifecycleV1,
+        WindowLifecycleEdgeSidesV1,
+        WindowLifecycleHandoffV1,
+        WindowLifecycleHandoffEdgeSidesV1,
+        WindowWorkerV1,
+        WindowWorkerResizeV2,
+        WindowWorkerV3,
+        WindowWorkerV3Obstacles,
+        PaperOpenFiberProbe
+    };
+    using Host = std::int32_t (*)(void *, Operation, std::uint32_t slot, std::span<std::byte>);
+    using WindowHost = std::int32_t (*)(
+        void *, Operation, std::uint32_t slot, std::uint32_t offset, std::span<std::byte>);
     enum class ContinuationPhase { ProducerObserve, ProducerProject, ConsumerUpdate };
     struct ContinuationInvocation {
         ContinuationPhase phase;
@@ -77,7 +113,7 @@ namespace hyprimate::wasm {
         std::span<const std::uint16_t> strides;
         std::uint16_t max_draws = 0;
     };
-    using ReadRange = std::expected<void, std::string> (*)(void*, std::span<const std::byte>);
+    using ReadRange = std::expected<void, std::string> (*)(void *, std::span<const std::byte>);
 
     inline constexpr std::size_t WorkerMaxOutputs = 16;
     inline constexpr std::size_t WorkerMaxPacketBytes = 512 * 1024;
@@ -97,8 +133,14 @@ namespace hyprimate::wasm {
     };
     enum class WorkerStatus { Pending, Pose, Complete };
     struct WorkerPacket {
-        struct Continuation { std::uint32_t bytes{}; std::uint16_t records{}; std::uint64_t correlation{}; };
-        struct Output { std::uint32_t end{}, max_index{}; };
+        struct Continuation {
+            std::uint32_t bytes{};
+            std::uint16_t records{};
+            std::uint64_t correlation{};
+        };
+        struct Output {
+            std::uint32_t end{}, max_index{};
+        };
         HyprimateWindowPoseResultV1 pose{};
         std::array<Output, WorkerMaxOutputs> outputs{};
         std::uint32_t output_count{};
@@ -112,11 +154,12 @@ namespace hyprimate::wasm {
         for (std::size_t i = 0; i < HYPRIMATE_WINDOW_WORKER_MAX_OBSTACLES; ++i) {
             const auto &box = value.boxes[i];
             if (i >= value.count) {
-                for (double lane : box) if (lane != 0) return false;
-            } else if (!std::isfinite(box[0]) || !std::isfinite(box[1]) ||
-                !std::isfinite(box[2]) || !std::isfinite(box[3]) ||
-                std::abs(box[0]) > 1e9 || std::abs(box[1]) > 1e9 ||
-                box[2] < 1 || box[3] < 1 || box[2] > 1e7 || box[3] > 1e7) return false;
+                for (double lane : box)
+                    if (lane != 0) return false;
+            } else if (!std::isfinite(box[0]) || !std::isfinite(box[1]) || !std::isfinite(box[2]) ||
+                       !std::isfinite(box[3]) || std::abs(box[0]) > 1e9 || std::abs(box[1]) > 1e9 ||
+                       box[2] < 1 || box[3] < 1 || box[2] > 1e7 || box[3] > 1e7)
+                return false;
         }
         return true;
     }
@@ -139,7 +182,8 @@ namespace hyprimate::wasm {
         std::span<const std::shared_ptr<animation::PublicationReceipt>> publication_receipts;
     };
     // Reserve space for the host publication slot's receipt and pin metadata.
-    inline constexpr std::size_t WorkerMaxPayloadBytes = WorkerMaxPacketBytes - sizeof(WorkerPacket) - 64;
+    inline constexpr std::size_t WorkerMaxPayloadBytes =
+        WorkerMaxPacketBytes - sizeof(WorkerPacket) - 64;
     [[nodiscard]] bool valid_worker_output_specs(std::span<const WorkerOutputSpec> specs) noexcept;
 
     // A reservation may be acquired before enqueue and follows the store until
@@ -148,12 +192,15 @@ namespace hyprimate::wasm {
       public:
         StoreReservation() = default;
         ~StoreReservation();
-        StoreReservation(const StoreReservation&) = delete;
-        StoreReservation& operator=(const StoreReservation&) = delete;
-        StoreReservation(StoreReservation&& other) noexcept;
-        StoreReservation& operator=(StoreReservation&& other) noexcept;
+        StoreReservation(const StoreReservation &) = delete;
+        StoreReservation &operator=(const StoreReservation &) = delete;
+        StoreReservation(StoreReservation &&other) noexcept;
+        StoreReservation &operator=(StoreReservation &&other) noexcept;
         [[nodiscard]] static StoreReservation try_acquire();
-        [[nodiscard]] explicit operator bool() const noexcept { return held_; }
+        [[nodiscard]] explicit operator bool() const noexcept {
+            return held_;
+        }
+
       private:
         bool held_{};
         friend class Instance;
@@ -163,11 +210,12 @@ namespace hyprimate::wasm {
       public:
         Module();
         ~Module();
-        Module(const Module&) = delete;
-        Module& operator=(const Module&) = delete;
+        Module(const Module &) = delete;
+        Module &operator=(const Module &) = delete;
 
         [[nodiscard]] std::expected<void, std::string> prepare(std::span<const std::byte> bytes,
-            std::span<const std::string_view> exports, ImportProfile profile = ImportProfile::Legacy,
+            std::span<const std::string_view> exports,
+            ImportProfile profile = ImportProfile::Legacy,
             bool continuations = false);
 
         // nullopt means the module is unprepared or its memory has no declared
@@ -184,13 +232,15 @@ namespace hyprimate::wasm {
       public:
         Instance();
         ~Instance();
-        Instance(const Instance&) = delete;
-        Instance& operator=(const Instance&) = delete;
+        Instance(const Instance &) = delete;
+        Instance &operator=(const Instance &) = delete;
 
-        [[nodiscard]] std::expected<void, std::string> initialize(const Module& module);
+        [[nodiscard]] std::expected<void, std::string> initialize(const Module &module);
         // Fresh ordinary consumer Store, independent of any worker producer.
-        [[nodiscard]] std::expected<void, std::string> initialize_continuation(const Module& module);
-        [[nodiscard]] std::expected<void, std::string> initialize_worker(const Module& module, StoreReservation&& reservation);
+        [[nodiscard]] std::expected<void, std::string> initialize_continuation(
+            const Module &module);
+        [[nodiscard]] std::expected<void, std::string> initialize_worker(
+            const Module &module, StoreReservation &&reservation);
         // Exclusively owned by one lane. Pending retains the same invocation;
         // poll it again on that lane with the same borrowed objects. No borrowed
         // guest memory escapes. Errors fault the worker; explicit cancellation
@@ -204,10 +254,14 @@ namespace hyprimate::wasm {
         // too and must not be mutated, resized or destroyed meanwhile. The
         // owning lane caller retains all of them for that whole span.
         [[nodiscard]] std::expected<WorkerStatus, std::string> run_worker(
-            const HyprimateWindowWorkerJobV1& job, std::span<const HyprimateParameterV1> parameters,
-            std::span<const WorkerOutputSpec> output_specs, WorkerPacket& packet,
-            std::span<std::byte> storage, ExecutionStatistics* profile = nullptr,
-            std::uint64_t fuel_per_quantum = FuelPerTick, const WorkerExchange* exchange = nullptr);
+            const HyprimateWindowWorkerJobV1 &job,
+            std::span<const HyprimateParameterV1> parameters,
+            std::span<const WorkerOutputSpec> output_specs,
+            WorkerPacket &packet,
+            std::span<std::byte> storage,
+            ExecutionStatistics *profile = nullptr,
+            std::uint64_t fuel_per_quantum = FuelPerTick,
+            const WorkerExchange *exchange = nullptr);
         [[nodiscard]] bool worker_pending() const noexcept;
         [[nodiscard]] std::expected<void, std::string_view> cancel_worker() noexcept;
         // Private numerical probe only. A budget is granted once for the entire
@@ -219,29 +273,36 @@ namespace hyprimate::wasm {
         [[nodiscard]] std::expected<void, std::string> begin_paper_fiber_budget(
             std::uint64_t total_fuel, std::uint64_t yield_interval);
         [[nodiscard]] std::expected<void, std::string> start_paper_fiber(
-            std::size_t export_index, WindowHost host, void* context);
+            std::size_t export_index, WindowHost host, void *context);
         [[nodiscard]] std::expected<FiberPoll, std::string> poll_paper_fiber();
         [[nodiscard]] std::expected<void, std::string> cancel_paper_fiber();
         [[nodiscard]] std::expected<std::uint64_t, std::string> paper_fuel_consumed() const;
         [[nodiscard]] std::expected<void, std::string> begin_tick(std::uint64_t fuel = FuelPerTick);
-        [[nodiscard]] std::expected<void, std::string> run(std::size_t export_index, Host host, void* context,
-                                                           ExecutionStatistics* profile = nullptr);
-        [[nodiscard]] std::expected<void, std::string> run_window(std::size_t export_index, WindowHost host, void* context,
-                                                                  ExecutionStatistics* profile = nullptr);
+        [[nodiscard]] std::expected<void, std::string> run(std::size_t export_index,
+            Host host,
+            void *context,
+            ExecutionStatistics *profile = nullptr);
+        [[nodiscard]] std::expected<void, std::string> run_window(std::size_t export_index,
+            WindowHost host,
+            void *context,
+            ExecutionStatistics *profile = nullptr);
         // The selected phase grants only its continuation imports for this call.
         [[nodiscard]] std::expected<void, std::string> run_continuation(std::size_t export_index,
-            WindowHost host, void* context, const ContinuationInvocation &invocation,
-            ExecutionStatistics* profile = nullptr);
+            WindowHost host,
+            void *context,
+            const ContinuationInvocation &invocation,
+            ExecutionStatistics *profile = nullptr);
         // Borrow a subrange staged by the last successful window export, against current memory.
-        // The callback is synchronous; Store operations and guest calls are rejected until it returns.
-        // Staged bytes were already metered. A subsequent invocation or begin_tick invalidates them.
-        [[nodiscard]] std::expected<void, std::string> with_read_range(std::uint32_t offset, std::uint32_t size,
-                                                                       ReadRange read, void* context);
+        // The callback is synchronous; Store operations and guest calls are rejected until it
+        // returns. Staged bytes were already metered. A subsequent invocation or begin_tick
+        // invalidates them.
+        [[nodiscard]] std::expected<void, std::string> with_read_range(
+            std::uint32_t offset, std::uint32_t size, ReadRange read, void *context);
 
       private:
         struct Impl;
-        [[nodiscard]] std::expected<void, std::string> initialize_reserved(const Module&, StoreReservation&,
-                                                                           bool consumer_store = false);
+        [[nodiscard]] std::expected<void, std::string> initialize_reserved(
+            const Module &, StoreReservation &, bool consumer_store = false);
         std::unique_ptr<Impl> impl_;
     };
-}
+}  // namespace hyprimate::wasm

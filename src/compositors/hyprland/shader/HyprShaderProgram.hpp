@@ -1,11 +1,11 @@
 #pragma once
 
-#include <memory>
 #include <cstdint>
+#include <memory>
 #include <string>
 
-#include "compute/Compute.hpp"
 #include "compositors/hyprland/gl/CompositorContext.hpp"
+#include "compute/Compute.hpp"
 #include "shader/GlesRuntime.hpp"
 
 namespace hyprimate::shader {
@@ -16,7 +16,8 @@ namespace hyprimate::shader {
     class WindowProgram {
       public:
         explicit WindowProgram(WindowProgramOrigin origin = WindowProgramOrigin::User)
-            : origin(origin) {}
+            : origin(origin) {
+        }
         ~WindowProgram();
 
         const WindowProgramOrigin origin;
@@ -27,21 +28,25 @@ namespace hyprimate::shader {
         compute::Backend compute_backend = compute::Backend::Auto;
         bool has_compute = false;
 
-        void log_compute_instance_retirement(std::uint64_t instance_id, const compute::Statistics &stats,
+        void log_compute_instance_retirement(std::uint64_t instance_id,
+            const compute::Statistics &stats,
             const char *kind) const noexcept;
     };
     std::uint64_t next_compute_instance_id() noexcept;
 
-    std::shared_ptr<WindowProgram> prepare_window_program(Event event, const std::string &path,
-        const std::string &parameters, std::string &error);
+    std::shared_ptr<WindowProgram> prepare_window_program(
+        Event event, const std::string &path, const std::string &parameters, std::string &error);
     // Window profiles share a structural generation, while each selection keeps
     // its own immutable resolved parameter bank.
     struct WindowSelection {
         std::shared_ptr<WindowProgram> program;
         Values values;
     };
-    WindowSelection prepare_window_selection(Event event, const std::string &path,
-        const std::string &parameters, std::string &error);
-    WindowSelection prepare_window_selection_from_package(Event event, Package package, Values values,
-        WindowProgramOrigin origin, std::string &error);
+    WindowSelection prepare_window_selection(
+        Event event, const std::string &path, const std::string &parameters, std::string &error);
+    WindowSelection prepare_window_selection_from_package(Event event,
+        Package package,
+        Values values,
+        WindowProgramOrigin origin,
+        std::string &error);
 }  // namespace hyprimate::shader

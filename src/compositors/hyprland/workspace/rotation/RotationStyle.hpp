@@ -1,8 +1,8 @@
 #pragma once
 
+#include "compositors/hyprland/workspace/WorkspaceFrame.hpp"
 #include "config_settings_generated.hpp"
 #include "shared/StyleSettingsCache.hpp"
-#include "compositors/hyprland/workspace/WorkspaceFrame.hpp"
 #include "workspace/WorkspaceJourney.hpp"
 
 namespace hyprimate::workspace {

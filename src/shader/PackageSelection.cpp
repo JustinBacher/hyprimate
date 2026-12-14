@@ -1,7 +1,7 @@
-#include "shader/PackageSelection.hpp"
-
 #include <algorithm>
 #include <system_error>
+
+#include "shader/PackageSelection.hpp"
 
 namespace hyprimate::shader {
     namespace {
@@ -19,7 +19,7 @@ namespace hyprimate::shader {
             }
             return child != path.end();
         }
-    }
+    }  // namespace
 
     std::expected<std::string, std::string> resolve_package_selection(
         std::string_view selection, const std::filesystem::path &bundled_root) {
@@ -28,19 +28,26 @@ namespace hyprimate::shader {
         const auto name = selection.substr(prefix.size());
         const auto slash = name.find('/');
         const auto package = name.substr(0, slash);
-        const auto variant = slash == std::string_view::npos ? std::string_view{} : name.substr(slash + 1);
-        if (!valid_component(package) || (slash != std::string_view::npos && !valid_component(variant)))
+        const auto variant =
+            slash == std::string_view::npos ? std::string_view{} : name.substr(slash + 1);
+        if (!valid_component(package) ||
+            (slash != std::string_view::npos && !valid_component(variant)))
             return std::unexpected("invalid bundled shader selector: " + std::string(selection));
 
         std::error_code error;
         const auto root = std::filesystem::canonical(bundled_root, error);
-        if (error) return std::unexpected("bundled shader directory unavailable: " + bundled_root.string());
+        if (error)
+            return std::unexpected(
+                "bundled shader directory unavailable: " + bundled_root.string());
         const auto filename = variant.empty() ? "effect.json" : std::string(variant) + ".json";
-        const auto manifest = std::filesystem::canonical(root / std::string(package) / filename, error);
+        const auto manifest =
+            std::filesystem::canonical(root / std::string(package) / filename, error);
         if (error || !beneath(manifest, root))
-            return std::unexpected("bundled shader not found or outside its directory: " + std::string(selection));
+            return std::unexpected(
+                "bundled shader not found or outside its directory: " + std::string(selection));
         if (!std::filesystem::is_regular_file(manifest, error) || error)
-            return std::unexpected("bundled shader is not a regular file: " + std::string(selection));
+            return std::unexpected(
+                "bundled shader is not a regular file: " + std::string(selection));
         return manifest.string();
     }
 

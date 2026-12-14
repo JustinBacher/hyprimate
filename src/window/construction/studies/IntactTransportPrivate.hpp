@@ -37,4 +37,4 @@ namespace hyprimate::construction::studies::intact_transport_detail {
     inline double approach(double from, double to, double amount) noexcept {
         return from + std::clamp(to - from, -amount, amount);
     }
-}
+}  // namespace hyprimate::construction::studies::intact_transport_detail

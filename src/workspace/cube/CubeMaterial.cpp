@@ -56,7 +56,6 @@ void main() {
 }
 )";
 
-
         GLuint compile_shader(GLenum stage, const char *source) {
             const GLuint SHADER = glCreateShader(stage);
             if (SHADER == 0) {
@@ -134,22 +133,32 @@ void main() {
         }
         glBindVertexArray(m_vao);
         glBindBuffer(GL_ARRAY_BUFFER, m_buffer);
-        if (!gl::allocate_buffer(
-                GL_ARRAY_BUFFER, sizeof(detail::Vertex) * detail::MAX_VERTICES, nullptr, GL_STREAM_DRAW)) {
+        if (!gl::allocate_buffer(GL_ARRAY_BUFFER,
+                sizeof(detail::Vertex) * detail::MAX_VERTICES,
+                nullptr,
+                GL_STREAM_DRAW)) {
             release();
             return false;
         }
         constexpr std::array<GLint, 3> SIZES{3, 2, 3};
-        constexpr std::array<std::size_t, 3> OFFSETS{
-            offsetof(detail::Vertex, clip), offsetof(detail::Vertex, uv), offsetof(detail::Vertex, tint)};
+        constexpr std::array<std::size_t, 3> OFFSETS{offsetof(detail::Vertex, clip),
+            offsetof(detail::Vertex, uv),
+            offsetof(detail::Vertex, tint)};
         for (GLuint i = 0; i < SIZES.size(); ++i) {
             glEnableVertexAttribArray(i);
-            glVertexAttribPointer(
-                i, SIZES[i], GL_FLOAT, GL_FALSE, sizeof(detail::Vertex), attribute_offset(OFFSETS[i]));
+            glVertexAttribPointer(i,
+                SIZES[i],
+                GL_FLOAT,
+                GL_FALSE,
+                sizeof(detail::Vertex),
+                attribute_offset(OFFSETS[i]));
         }
         glEnableVertexAttribArray(3);
-        glVertexAttribIPointer(
-            3, 1, GL_INT, sizeof(detail::Vertex), attribute_offset(offsetof(detail::Vertex, chart)));
+        glVertexAttribIPointer(3,
+            1,
+            GL_INT,
+            sizeof(detail::Vertex),
+            attribute_offset(offsetof(detail::Vertex, chart)));
         glSamplerParameteri(m_sampler, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
         glSamplerParameteri(m_sampler, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
         glSamplerParameteri(m_sampler, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);

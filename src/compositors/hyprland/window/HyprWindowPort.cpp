@@ -35,8 +35,8 @@
 #include "StyleTypes.hpp"
 #include "WindowAnimationPass.hpp"
 #include "compositors/hyprland/gl/NativeResource.hpp"
-#include "window/WindowAnimations.hpp"
 #include "compositors/hyprland/window/bubble/BubbleWallpaper.hpp"
+#include "window/WindowAnimations.hpp"
 #include "workspace/WorkspaceCapturePolicy.hpp"
 
 using namespace hyprimate::animation;
@@ -387,7 +387,8 @@ std::optional<Observation> CHyprWindowPort::observe(const WindowRef &ref) const 
     result.workspace_offset = vec_of(PRESENTATION.workspaceOffset);
     result.floating_offset = vec_of(PRESENTATION.floatingOffset);
     result.scale = MONITOR->m_scale;
-    result.window_rounding = hyprimate::hyprland::corner_radii(WINDOW->presentation().rounding()) * MONITOR->m_scale;
+    result.window_rounding =
+        hyprimate::hyprland::corner_radii(WINDOW->presentation().rounding()) * MONITOR->m_scale;
     result.window_rounding_power = WINDOW->presentation().roundingPower();
     result.output_transform = static_cast<std::uint32_t>(MONITOR->m_transform);
     result.mapped = WINDOW->mapped();
@@ -572,8 +573,7 @@ void CHyprWindowPort::capture_backdrop(Handle handle,
     bounds = {left, top, right - left, bottom - top};
     queue_bubble_wallpaper(canvas.context(), wallpaper, source, bounds, pass, stock_frame);
 }
-bool CHyprWindowPort::bind_fadeout(
-    Handle handle, std::uint64_t fadeout, RetainedImage image) {
+bool CHyprWindowPort::bind_fadeout(Handle handle, std::uint64_t fadeout, RetainedImage image) {
     auto &cache = visual_cache(handle);
     // Fadeout creation can finish outside a render frame. Its framebuffer is a
     // Hyprland snapshot, so verify that compositor context before retaining it.
@@ -582,9 +582,8 @@ bool CHyprWindowPort::bind_fadeout(
         return false;
     }
     if (hyprimate::window::is_shader_backed_style(handle.style)) {
-        const auto found = std::ranges::find_if(m_fadeouts, [fadeout](const auto &item) {
-            return item.id == fadeout;
-        });
+        const auto found = std::ranges::find_if(
+            m_fadeouts, [fadeout](const auto &item) { return item.id == fadeout; });
         const auto native = found == m_fadeouts.end() ? nullptr : found->object.lock();
         if (!session_unlocked() || !native || native->done() || native->source().noScreenShare ||
             native->framebuffer(Render::eSceneMode::MONITOR) != image) {
@@ -700,10 +699,13 @@ std::span<const MonitorId> CHyprWindowPort::monitors_overlapping(const hyprimate
     return m_overlapping;
 }
 
-std::span<const hyprimate::Box> CHyprWindowPort::visible_outputs(hyprimate::Vec2 presentation_offset) {
+std::span<const hyprimate::Box> CHyprWindowPort::visible_outputs(
+    hyprimate::Vec2 presentation_offset) {
     m_visible_outputs.clear();
     for (const auto &monitor : State::monitorState()->monitors()) {
-        if (!monitor || !monitor->m_dpmsStatus) { continue; }
+        if (!monitor || !monitor->m_dpmsStatus) {
+            continue;
+        }
         auto box = box_of(monitor->logicalBox());
         box.x -= presentation_offset.x;
         box.y -= presentation_offset.y;

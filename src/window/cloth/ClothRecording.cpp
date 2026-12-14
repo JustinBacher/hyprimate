@@ -1,5 +1,3 @@
-#include "window/cloth/ClothRecording.hpp"
-
 #include <algorithm>
 #include <atomic>
 #include <cmath>
@@ -7,6 +5,7 @@
 #include <memory>
 
 #include "window/cloth/ClothPrivate.hpp"
+#include "window/cloth/ClothRecording.hpp"
 
 namespace hyprimate::cloth_detail {
     namespace {
@@ -47,8 +46,7 @@ namespace hyprimate::cloth_detail {
         const double TRAVEL = std::hypot(run.travel.x, run.travel.y);
         const double POSITION_LIMIT = 16 + TRAVEL + (GRAVITY * run.length * run.length) +
                                       (run.max_initial_speed * run.length);
-        const double VELOCITY_LIMIT = 50 + (8 * TRAVEL / run.length) +
-                                      (3 * GRAVITY * run.length) +
+        const double VELOCITY_LIMIT = 50 + (8 * TRAVEL / run.length) + (3 * GRAVITY * run.length) +
                                       (1.5 * run.max_initial_speed);
         const auto bounded = [](cloth::Point point, double limit) {
             return std::isfinite(point.x) && std::isfinite(point.y) && std::isfinite(point.z) &&

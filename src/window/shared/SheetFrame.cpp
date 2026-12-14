@@ -78,8 +78,9 @@ namespace hyprimate {
             return CACHED;
         }
 
-        // Back-to-front by mean world z, with non-finite depths last and the triangle index as tie-breaker.
-        // This yields a total order regardless of the input permutation or invalid sampled vertices.
+        // Back-to-front by mean world z, with non-finite depths last and the triangle index as
+        // tie-breaker. This yields a total order regardless of the input permutation or invalid
+        // sampled vertices.
         void sort_back_to_front(
             const SheetGrid &world, std::array<std::uint16_t, SHEET_TRIANGLES> &order) noexcept {
             const Topology &mesh = topology();
@@ -103,7 +104,8 @@ namespace hyprimate {
 
         void accumulate_normals(const SheetGrid &world, SheetGrid &normals) noexcept {
             for (const auto &corners : topology().triangles) {
-                const Vec3 normal = cross(world[corners[1]] - world[corners[0]], world[corners[2]] - world[corners[0]]);
+                const Vec3 normal = cross(
+                    world[corners[1]] - world[corners[0]], world[corners[2]] - world[corners[0]]);
                 for (const std::size_t vertex : corners) {
                     Vec3 &sum = normals[vertex];
                     sum = {.x = sum.x + normal.x, .y = sum.y + normal.y, .z = sum.z + normal.z};
@@ -111,7 +113,8 @@ namespace hyprimate {
             }
         }
 
-        bool back_facing(const std::array<Vec2, SHEET_GRID_VERTICES> &position, const Triangle &corners) noexcept {
+        bool back_facing(const std::array<Vec2, SHEET_GRID_VERTICES> &position,
+            const Triangle &corners) noexcept {
             const auto &a = position[corners[0]];
             const auto &b = position[corners[1]];
             const auto &c = position[corners[2]];
@@ -218,13 +221,15 @@ namespace hyprimate {
             back = SHADE_OF(normal, -1.0);
         }
 
-        // Perspective can reverse which side faces the eye even when the world normal's z sign does not.
+        // Perspective can reverse which side faces the eye even when the world normal's z sign does
+        // not.
         for (std::size_t triangle = 0; triangle < SHEET_TRIANGLES; ++triangle) {
             const auto &corners = mesh.triangles[triangle];
             const bool back = back_facing(out.position, corners);
             auto &shade = out.shade[triangle];
             std::ranges::transform(corners, shade.begin(), [&](std::size_t vertex) {
-                return static_cast<float>(back ? vertex_shade_back[vertex] : vertex_shade_front[vertex]);
+                return static_cast<float>(
+                    back ? vertex_shade_back[vertex] : vertex_shade_front[vertex]);
             });
         }
     }

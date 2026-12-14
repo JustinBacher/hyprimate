@@ -104,7 +104,9 @@ namespace hyprimate::construction::studies {
         bool start(Box body,
             std::span<const VisibleFace> visible,
             std::uint64_t seed,
-            double duration, double worker_size = 1, Box worker_body = {}) noexcept;
+            double duration,
+            double worker_size = 1,
+            Box worker_body = {}) noexcept;
         void advance(double elapsed, bool stalled = false) noexcept;
         void cancel() noexcept;
         [[nodiscard]] bool active() const noexcept {
@@ -137,7 +139,8 @@ namespace hyprimate::construction::studies {
         };
 
         void emit_crew(Frame &out) const noexcept;
-        bool emit_mesh(SourceView view, Frame &out, double crop_right, double crop_bottom) const noexcept;
+        bool emit_mesh(
+            SourceView view, Frame &out, double crop_right, double crop_bottom) const noexcept;
 
         Box m_body;
         std::array<Patch, MAX_VISIBLE_FACES> m_patches;

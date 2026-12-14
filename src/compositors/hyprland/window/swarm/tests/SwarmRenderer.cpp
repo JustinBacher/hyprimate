@@ -16,6 +16,9 @@
 #include <hyprland/src/render/types.hpp>
 #include <hyprutils/math/Box.hpp>
 
+#include "SwarmLiveState.hpp"
+#include "SwarmRenderer.hpp"
+#include "SwarmSurface.hpp"
 #include "compositors/hyprland/gl/CompositorContext.hpp"
 #include "compositors/hyprland/gl/NativeFramebuffer.hpp"
 #include "compositors/hyprland/gl/NativeResource.hpp"
@@ -23,9 +26,6 @@
 #include "shared/Core.hpp"
 #include "window/swarm/Swarm.hpp"
 #include "window/swarm/SwarmGeometry.hpp"
-#include "SwarmLiveState.hpp"
-#include "SwarmRenderer.hpp"
-#include "SwarmSurface.hpp"
 #include "window/swarm/SwarmSurfaceBody.hpp"
 
 using hyprimate::Vec2;
@@ -42,8 +42,11 @@ CSwarmSprites::SEntry &CSwarmSprites::entry(const std::string &creature) {
     SEntry &sprite_entry = m_entries[creature];
     if (!sprite_entry.tried) {
         try {
-            const bool baked = hyprimate::bake_swarm_atlas(creature, HYPRIMATE_SPRITE_DIR,
-                HYPRIMATE_EMBED_BUILTIN_SPRITES, sprite_entry.sheet, sprite_entry.pixels);
+            const bool baked = hyprimate::bake_swarm_atlas(creature,
+                HYPRIMATE_SPRITE_DIR,
+                HYPRIMATE_EMBED_BUILTIN_SPRITES,
+                sprite_entry.sheet,
+                sprite_entry.pixels);
             sprite_entry.tried = true;
             if (baked) return sprite_entry;
         } catch (const std::bad_alloc &) {
@@ -154,7 +157,9 @@ SP<Render::IFramebuffer> render_swarm_layer(Render::CRenderContext &ctx,
     };
     struct BlendRestore {
         const decltype(RESTORE_BLEND) &restore;
-        ~BlendRestore() { restore(); }
+        ~BlendRestore() {
+            restore();
+        }
     } blend_restore{RESTORE_BLEND};
 
     const Render::GL::CFramebufferBindingGuard BINDINGS{g_pHyprRenderer->glBackend()};

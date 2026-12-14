@@ -3,9 +3,9 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <limits>
 #include <numbers>
 #include <optional>
-#include <limits>
 #include <span>
 #include <utility>
 
@@ -60,8 +60,9 @@ namespace hyprimate::cloth_detail {
         // Running to continue; any other reason ends this call and is returned.
         // `stopped()` is polled between steps. Returns SolverFailure if the pocket diverges.
         template <class Publish, class Stopped>
-        TerminalReason advance_to(
-            const MovementTarget &target, Publish &&publish, Stopped &&stopped,
+        TerminalReason advance_to(const MovementTarget &target,
+            Publish &&publish,
+            Stopped &&stopped,
             unsigned step_budget = std::numeric_limits<unsigned>::max()) {
             const ClothMovementParams &movement = target.movement;
             m_settings.gravity = static_cast<float>(-GRAVITY * movement.gravity);
@@ -152,16 +153,16 @@ namespace hyprimate::cloth_detail {
                         const auto DESIRED = to_point(add(REST_POS, mul(OLD_OFFSET, INHERITED)));
                         if (pinned_row(j)) {
                             const float POS_X = m_pocket ? m_pocket->position(i) : DESIRED.x;
-                            velocity = (cloth::Point{POS_X, 0, 0} - position) / cloth::Solver::kTick;
+                            velocity =
+                                (cloth::Point{POS_X, 0, 0} - position) / cloth::Solver::kTick;
                         } else {
                             velocity += (DESIRED - position) *
                                         static_cast<float>(SPRING * RESPONSE * STEP_SECONDS);
                             const double DRIVE = std::min(SPEED, 3.0) * movement.strength;
                             // Alternating pressure excites long folds instead of inflating the
                             // entire sheet forward.
-                            const double PRESSURE = *pleat *
-                                                    (16 + (8 * movement.flutter * GUST)) *
-                                                    (.3 + (.7 * DOWN));
+                            const double PRESSURE =
+                                *pleat * (16 + (8 * movement.flutter * GUST)) * (.3 + (.7 * DOWN));
                             velocity.z +=
                                 static_cast<float>(RESPONSE * DRIVE * PRESSURE * STEP_SECONDS);
                         }

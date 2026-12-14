@@ -148,8 +148,10 @@ namespace hyprimate {
             const double azimuth =
                 2 * PI * (static_cast<double>(i) / m_grips.size() + (draw() - 0.5) * 0.28);
             auto &g = m_grips[i];
-            g.uv = {std::clamp(0.5 + 0.43 * paper::math::cos(azimuth) + 0.16 * (draw() - 0.5), 0.02, 0.98),
-                std::clamp(0.5 + 0.43 * paper::math::sin(azimuth) + 0.16 * (draw() - 0.5), 0.02, 0.98)};
+            g.uv = {std::clamp(
+                        0.5 + 0.43 * paper::math::cos(azimuth) + 0.16 * (draw() - 0.5), 0.02, 0.98),
+                std::clamp(
+                    0.5 + 0.43 * paper::math::sin(azimuth) + 0.16 * (draw() - 0.5), 0.02, 0.98)};
             g.start = static_cast<double>(i) * 0.045 + 0.12 * draw();
             g.angle = azimuth + (draw() - 0.5) * 0.7;
             g.lift = (i % 2 == 0 ? 1 : -1) * (0.55 + 0.45 * draw());
@@ -344,7 +346,9 @@ namespace hyprimate {
                                 (m_params.force_direction == PaperForce::Rotational ? 3.5 : 1.2);
             const double azimuth = g.angle + turn * g.lift;
             Vec3 packet = add(centre,
-                {radius * paper::math::cos(azimuth), radius * 0.8 * paper::math::sin(azimuth), radius * g.lift});
+                {radius * paper::math::cos(azimuth),
+                    radius * 0.8 * paper::math::sin(azimuth),
+                    radius * g.lift});
             if (m_params.force_direction == PaperForce::Directional) {
                 packet.x += 0.14 * load;
                 packet.z += 0.07 * g.lift;
@@ -353,9 +357,10 @@ namespace hyprimate {
             result = add(result, mul(sub(target, node.x), 1400 * influence * g.strength * load));
             // Local alternating normal loads seed buckling before in-plane compression
             // locks a perfectly planar state. They are forces, never rest-geometry noise.
-            const double wave = paper::math::sin((u * paper::math::cos(g.angle) + v * paper::math::sin(g.angle)) *
-                                             (12 + 30 * m_params.fold_density) +
-                                         g.angle);
+            const double wave =
+                paper::math::sin((u * paper::math::cos(g.angle) + v * paper::math::sin(g.angle)) *
+                                     (12 + 30 * m_params.fold_density) +
+                                 g.angle);
             result.z += 180 * influence * g.lift * wave * load * (1 - 0.75 * load);
         }
         return result;
@@ -427,7 +432,8 @@ namespace hyprimate {
             const double denominator = a.inv_mass * dot(qa, qa) + b.inv_mass * dot(qb, qb) +
                                        c.inv_mass * dot(qc, qc) + d.inv_mass * dot(qd, qd);
             if (denominator < 1e-12) return;
-            const double theta = paper::math::atan2(dot(mul(e, 1 / length), cross(n1, n2)), dot(n1, n2));
+            const double theta =
+                paper::math::atan2(dot(mul(e, 1 / length), cross(n1, n2)), dot(n1, n2));
             const double target = h.rest_angle + h.memory;
             // Creased hinges soften, concentrating deformation instead of rubber-sheet bending.
             const double stiffness =
@@ -498,10 +504,10 @@ namespace hyprimate {
         m_previous_angles.assign(
             m_topology.hinges.size(), std::numeric_limits<double>::quiet_NaN());
         const double time_scale = 1 / m_params.duration;
-        const double damping = closing
-                                   ? paper::math::exp(-m_step * time_scale * (3 + 12 * m_params.settling) /
-                                              (1 + (m_params.inertia - 0.45)))
-                                   : 0;
+        const double damping =
+            closing ? paper::math::exp(-m_step * time_scale * (3 + 12 * m_params.settling) /
+                                       (1 + (m_params.inertia - 0.45)))
+                    : 0;
         // While the sheet fades out, a few fewer elasticity sweeps are invisible. Fewer
         // relaxation iterations are not: they shift the folds by tens of pixels.
         const bool fading = closing && m_previous_fraction >= CLOSE_FADE_START;
@@ -575,7 +581,8 @@ namespace hyprimate {
                 double left_now = 0, left_before = 0, weight = 0;
                 for (const auto &g : m_grips) {
                     const double u = node.uv.x - g.uv.x, v = node.uv.y - g.uv.y;
-                    const double influence = paper::math::exp(-(u * u + v * v) / 0.055) * g.strength;
+                    const double influence =
+                        paper::math::exp(-(u * u + v * v) / 0.055) * g.strength;
                     double onset = g.start * (0.4 + 0.4 * m_params.crumpliness);
                     if (m_params.force_direction == PaperForce::Directional)
                         onset += 0.15 * (1 - g.uv.x);
@@ -668,8 +675,7 @@ namespace hyprimate {
             this,
             m_phase == Phase::Closing && m_previous_fraction >= CLOSE_FADE_START
                 ? paper::ContactSolver::Quality::Compact
-                : paper::ContactSolver::Quality::Standard
-        );
+                : paper::ContactSolver::Quality::Standard);
         for (std::size_t index = 0; index < m_topology.hinges.size(); ++index) {
             auto &h = m_topology.hinges[index];
             if (h.d == BOUNDARY) continue;
@@ -904,7 +910,8 @@ namespace hyprimate {
         if (!active()) return false;
         if (!std::isfinite(seconds) || seconds < 0 || seconds > STALL_WINDOW_SECONDS) {
             if (m_phase == Phase::Opening) {
-                if (!m_open_flatten_ticks && m_stall_total_ticks == 0 && open_rest() == OpenRest::Flat)
+                if (!m_open_flatten_ticks && m_stall_total_ticks == 0 &&
+                    open_rest() == OpenRest::Flat)
                     finish_open();
             } else {
                 m_fraction = 1;
@@ -933,7 +940,8 @@ namespace hyprimate {
             // pixels. The accumulator keeps its seconds, so only the interpolation weight changes.
             // The last ticks run at the normal step so the Close completes on the same tick.
             if (closing && (m_step == STEP || m_step == 2 * STEP))
-                m_step = m_fraction >= CLOSE_FADE_START && m_params.duration >= FADE_STEP_MIN_DURATION &&
+                m_step = m_fraction >= CLOSE_FADE_START &&
+                                 m_params.duration >= FADE_STEP_MIN_DURATION &&
                                  (1 - m_fraction) * m_params.duration >= 4 * STEP
                              ? 2 * STEP
                              : STEP;

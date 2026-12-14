@@ -8,15 +8,18 @@ namespace hyprimate::gl {
     class GotRedirect {
       public:
         using Pin = bool (*)(void *) noexcept;
-        explicit GotRedirect(Pin pin = nullptr) noexcept : m_pin(pin) {}
+        explicit GotRedirect(Pin pin = nullptr) noexcept : m_pin(pin) {
+        }
         ~GotRedirect();
         GotRedirect(const GotRedirect &) = delete;
         GotRedirect &operator=(const GotRedirect &) = delete;
-        [[nodiscard]] bool install(const char *symbol, void *hook, std::string &error,
-            void *expected = nullptr);
+        [[nodiscard]] bool install(
+            const char *symbol, void *hook, std::string &error, void *expected = nullptr);
         void reset() noexcept;
 #ifdef HYPRIMATE_GOT_REDIRECT_TESTING
-        [[nodiscard]] void **slot_for_testing() const noexcept { return m_slot; }
+        [[nodiscard]] void **slot_for_testing() const noexcept {
+            return m_slot;
+        }
 #endif
 
       private:
@@ -27,4 +30,4 @@ namespace hyprimate::gl {
         void *m_hold = nullptr;
         Pin m_pin = nullptr;
     };
-}
+}  // namespace hyprimate::gl

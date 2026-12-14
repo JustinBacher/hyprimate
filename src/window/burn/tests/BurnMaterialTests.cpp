@@ -20,11 +20,14 @@ namespace {
     unsigned diagnostic_counts[3]{};
 
     void capture_diagnostic(const char *, const char *stage, const char *) noexcept {
-        if (std::string_view{stage} == "vertex shader") ++diagnostic_counts[0];
-        else if (std::string_view{stage} == "fragment shader") ++diagnostic_counts[1];
-        else if (std::string_view{stage} == "program") ++diagnostic_counts[2];
+        if (std::string_view{stage} == "vertex shader")
+            ++diagnostic_counts[0];
+        else if (std::string_view{stage} == "fragment shader")
+            ++diagnostic_counts[1];
+        else if (std::string_view{stage} == "program")
+            ++diagnostic_counts[2];
     }
-}
+}  // namespace
 
 extern "C" void __real_glDeleteProgram(GLuint program);
 extern "C" void __wrap_glDeleteProgram(GLuint program) {
@@ -131,7 +134,8 @@ namespace {
             glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
             constexpr std::array<GLfloat, 4> clear{0, 0, 0, 0};
             glClearBufferfv(GL_COLOR, 0, clear.data());
-            const bool ok = resources.material().draw(simulation, placement(), image, output.framebuffer);
+            const bool ok =
+                resources.material().draw(simulation, placement(), image, output.framebuffer);
             CHECK(ok);
             if (ok) {
                 const auto pixels = read(output);
@@ -181,8 +185,8 @@ namespace {
             CHECK(sentinel != 0);
             observed_program_deletions = 0;
             observing_program_deletion = true;
-            CHECK(resources.accept(hyprimate::gl::detail::classify_context_owner(
-                owner, {display, alternate}, false)));
+            CHECK(resources.accept(
+                hyprimate::gl::detail::classify_context_owner(owner, {display, alternate}, false)));
             observing_program_deletion = false;
             CHECK(observed_program_deletions == 0);
             CHECK(resources.program() == 0);
@@ -224,9 +228,12 @@ in vec3 materialUV;
 out vec4 color;
 void main() { color = vec4(materialUV, 1.0); }
 )GLSL";
-        CHECK(hyprimate::gl::build_program(INVALID, fragment.c_str(), "Burn", capture_diagnostic) == 0);
-        CHECK(hyprimate::gl::build_program(vertex.c_str(), INVALID, "Burn", capture_diagnostic) == 0);
-        CHECK(hyprimate::gl::build_program(vertex.c_str(), MISMATCH, "Burn", capture_diagnostic) == 0);
+        CHECK(hyprimate::gl::build_program(INVALID, fragment.c_str(), "Burn", capture_diagnostic) ==
+              0);
+        CHECK(
+            hyprimate::gl::build_program(vertex.c_str(), INVALID, "Burn", capture_diagnostic) == 0);
+        CHECK(hyprimate::gl::build_program(vertex.c_str(), MISMATCH, "Burn", capture_diagnostic) ==
+              0);
         CHECK(diagnostic_counts[0] == 1 && diagnostic_counts[1] == 1 && diagnostic_counts[2] == 1);
         const GLuint program = hyprimate::gl::build_program(
             vertex.c_str(), fragment.c_str(), "Burn", capture_diagnostic);

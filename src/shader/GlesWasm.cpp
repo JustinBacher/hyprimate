@@ -1,9 +1,8 @@
-#include "GlesRuntimePrivate.hpp"
-
 #include <bit>
 #include <cmath>
 #include <cstring>
 
+#include "GlesRuntimePrivate.hpp"
 #include "hyprimate_wasm_v1.h"
 
 namespace hyprimate::shader {
@@ -18,43 +17,62 @@ namespace hyprimate::shader {
 
         std::uint32_t event_code(Event event) {
             switch (event) {
-                case Event::Open: return HYPRIMATE_OPEN;
-                case Event::Close: return HYPRIMATE_CLOSE;
-                case Event::Move: return HYPRIMATE_MOVE;
-                case Event::Resize: return HYPRIMATE_RESIZE;
-                case Event::Workspace: return HYPRIMATE_WORKSPACE;
-                case Event::Wallpaper: return HYPRIMATE_WALLPAPER;
+                case Event::Open:
+                    return HYPRIMATE_OPEN;
+                case Event::Close:
+                    return HYPRIMATE_CLOSE;
+                case Event::Move:
+                    return HYPRIMATE_MOVE;
+                case Event::Resize:
+                    return HYPRIMATE_RESIZE;
+                case Event::Workspace:
+                    return HYPRIMATE_WORKSPACE;
+                case Event::Wallpaper:
+                    return HYPRIMATE_WALLPAPER;
             }
             std::unreachable();
         }
 
         std::uint32_t type_code(ValueType type) {
             switch (type) {
-                case ValueType::Float: return HYPRIMATE_FLOAT;
-                case ValueType::Int: return HYPRIMATE_INT;
-                case ValueType::Bool: return HYPRIMATE_BOOL;
-                case ValueType::Vec2: return HYPRIMATE_VEC2;
-                case ValueType::Vec3: return HYPRIMATE_VEC3;
-                case ValueType::Vec4: return HYPRIMATE_VEC4;
+                case ValueType::Float:
+                    return HYPRIMATE_FLOAT;
+                case ValueType::Int:
+                    return HYPRIMATE_INT;
+                case ValueType::Bool:
+                    return HYPRIMATE_BOOL;
+                case ValueType::Vec2:
+                    return HYPRIMATE_VEC2;
+                case ValueType::Vec3:
+                    return HYPRIMATE_VEC3;
+                case ValueType::Vec4:
+                    return HYPRIMATE_VEC4;
             }
             std::unreachable();
         }
 
         std::uint32_t scalar_code(compute::Element type) {
             switch (type) {
-                case compute::Element::Float: return HYPRIMATE_F32;
-                case compute::Element::Int: return HYPRIMATE_I32;
-                case compute::Element::Uint: return HYPRIMATE_U32;
+                case compute::Element::Float:
+                    return HYPRIMATE_F32;
+                case compute::Element::Int:
+                    return HYPRIMATE_I32;
+                case compute::Element::Uint:
+                    return HYPRIMATE_U32;
             }
             std::unreachable();
         }
 
         unsigned lanes(ValueType type) {
             switch (type) {
-                case ValueType::Vec2: return 2;
-                case ValueType::Vec3: return 3;
-                case ValueType::Vec4: return 4;
-                default: return 1;
+                case ValueType::Vec2:
+                    return 2;
+                case ValueType::Vec3:
+                    return 3;
+                case ValueType::Vec4:
+                    return 4;
+                default:
+                    return 1;
             }
         }
 
@@ -80,8 +98,9 @@ namespace hyprimate::shader {
             Value result{.type = type};
             if (type == ValueType::Int || type == ValueType::Bool) {
                 result.integer = std::bit_cast<std::int32_t>(wire.words[0]);
-                if (type == ValueType::Bool ? (result.integer != 0 && result.integer != 1) :
-                        !in_range(result.integer)) return false;
+                if (type == ValueType::Bool ? (result.integer != 0 && result.integer != 1)
+                                            : !in_range(result.integer))
+                    return false;
             } else {
                 for (unsigned i = 0; i < n; ++i) {
                     result.numbers[i] = std::bit_cast<float>(wire.words[i]);
@@ -91,20 +110,23 @@ namespace hyprimate::shader {
             value = result;
             return true;
         }
-    } // namespace
-    HyprimateParameterV1 encode_window_parameter(const Value &value) { return encode(value); }
-    bool decode_window_parameter(const HyprimateParameterV1 &wire, const Parameter &parameter, Value &value) {
+    }  // namespace
+    HyprimateParameterV1 encode_window_parameter(const Value &value) {
+        return encode(value);
+    }
+    bool decode_window_parameter(
+        const HyprimateParameterV1 &wire, const Parameter &parameter, Value &value) {
         return decode(wire, parameter, value);
     }
-
 
     bool Instance::Impl::initialize_cpu(std::string &error) {
         auto prepared = std::make_unique<CpuState>();
         const bool worker = !continuation && owner->package.window_lifecycle &&
-            owner->package.window_lifecycle->worker_version;
+                            owner->package.window_lifecycle->worker_version;
         if (!worker) {
-            auto ready = continuation ? prepared->instance.initialize_continuation(*owner->cpu_module) :
-                prepared->instance.initialize(*owner->cpu_module);
+            auto ready = continuation
+                             ? prepared->instance.initialize_continuation(*owner->cpu_module)
+                             : prepared->instance.initialize(*owner->cpu_module);
             if (!ready) return fail(error, "WASM instance: " + ready.error());
         }
         prepared->values = owner->values;
@@ -119,8 +141,8 @@ namespace hyprimate::shader {
         return true;
     }
 
-    bool Instance::Impl::run_cpu(std::size_t index, unsigned iteration, const Timing &time,
-        std::string &error) {
+    bool Instance::Impl::run_cpu(
+        std::size_t index, unsigned iteration, const Timing &time, std::string &error) {
         const auto &pass = owner->package.passes[index];
         struct Call {
             Impl &self;
@@ -131,7 +153,9 @@ namespace hyprimate::shader {
             std::uint32_t uploaded = 0;
             wasm::Host fallback = nullptr;
         } call{*this, pass, time.frame, iteration, error};
-        const auto callback = [](void *opaque, wasm::Operation op, std::uint32_t slot,
+        const auto callback = [](void *opaque,
+                                  wasm::Operation op,
+                                  std::uint32_t slot,
                                   std::span<std::byte> data) -> std::int32_t {
             auto &call = *static_cast<Call *>(opaque);
             auto &self = call.self;
@@ -147,11 +171,28 @@ namespace hyprimate::shader {
                     if (f.fullscreen) flags |= HYPRIMATE_FULLSCREEN;
                     if (f.held) flags |= HYPRIMATE_HELD;
                     if (f.settling) flags |= HYPRIMATE_SETTLING;
-                    HyprimateFrameV1 wire{f.tick, f.seed, event_code(f.event), flags,
-                        call.pass.phase == Phase::Initialize ? HYPRIMATE_INITIALIZE : HYPRIMATE_UPDATE,
-                        call.iteration, call.pass.iterations,
-                        f.progress, f.elapsed, f.delta, f.duration, f.width, f.height, f.scale,
-                        f.direction, f.pointer_x, f.pointer_y, {}, {}, {}, 0};
+                    HyprimateFrameV1 wire{f.tick,
+                        f.seed,
+                        event_code(f.event),
+                        flags,
+                        call.pass.phase == Phase::Initialize ? HYPRIMATE_INITIALIZE
+                                                             : HYPRIMATE_UPDATE,
+                        call.iteration,
+                        call.pass.iterations,
+                        f.progress,
+                        f.elapsed,
+                        f.delta,
+                        f.duration,
+                        f.width,
+                        f.height,
+                        f.scale,
+                        f.direction,
+                        f.pointer_x,
+                        f.pointer_y,
+                        {},
+                        {},
+                        {},
+                        0};
                     std::ranges::copy(f.geometry, wire.geometry);
                     std::ranges::copy(f.previous_geometry, wire.previous_geometry);
                     std::ranges::copy(f.velocity, wire.velocity);
@@ -159,13 +200,15 @@ namespace hyprimate::shader {
                     return 0;
                 }
                 case wasm::Operation::Parameter: {
-                    if (slot >= self.cpu->values.size()) return reject("parameter index out of range");
+                    if (slot >= self.cpu->values.size())
+                        return reject("parameter index out of range");
                     const auto wire = encode(self.cpu->values[slot]);
                     std::memcpy(data.data(), &wire, sizeof wire);
                     return 0;
                 }
                 case wasm::Operation::SetParameter: {
-                    if (slot >= call.pass.cpu_parameters.size()) return reject("undeclared parameter write");
+                    if (slot >= call.pass.cpu_parameters.size())
+                        return reject("undeclared parameter write");
                     HyprimateParameterV1 wire{};
                     std::memcpy(&wire, data.data(), sizeof wire);
                     const auto i = call.pass.cpu_parameters[slot];
@@ -175,20 +218,29 @@ namespace hyprimate::shader {
                 }
                 case wasm::Operation::OutputInfo:
                 case wasm::Operation::Upload:
-                case wasm::Operation::UploadIndices: break;
-                default: return reject("operation unavailable to legacy WASM");
+                case wasm::Operation::UploadIndices:
+                    break;
+                default:
+                    return reject("operation unavailable to legacy WASM");
             }
             if (slot >= call.pass.outputs.size()) return reject("undeclared output slot");
             const auto ref = call.pass.outputs[slot];
             const bool is_field = ref.kind == ResourceKind::Field;
             const bool is_indices = ref.kind == ResourceKind::MeshIndices;
             const auto field_bytes = [&] { return self.field(ref).layout().logical_bytes; };
-            const auto bytes = is_indices ? self.owner->package.meshes[ref.index].index_stream->bytes() :
-                is_field ? field_bytes() : self.owner->package.buffers[ref.index].bytes;
+            const auto bytes = is_indices
+                                   ? self.owner->package.meshes[ref.index].index_stream->bytes()
+                               : is_field ? field_bytes()
+                                          : self.owner->package.buffers[ref.index].bytes;
             if (op == wasm::Operation::OutputInfo) {
-                HyprimateOutputV1 wire{is_indices ? HYPRIMATE_INDEX_STREAM :
-                        is_field ? HYPRIMATE_FIELD : HYPRIMATE_BUFFER,
-                    static_cast<std::uint32_t>(bytes), 0, 0, 0, 0};
+                HyprimateOutputV1 wire{is_indices ? HYPRIMATE_INDEX_STREAM
+                                       : is_field ? HYPRIMATE_FIELD
+                                                  : HYPRIMATE_BUFFER,
+                    static_cast<std::uint32_t>(bytes),
+                    0,
+                    0,
+                    0,
+                    0};
                 if (is_field) {
                     const auto desc = self.field(ref).descriptor();
                     wire.x = desc.domain.x;
@@ -222,14 +274,15 @@ namespace hyprimate::shader {
                     }
                     return true;
                 };
-                if (!(width == 2 ? valid_indices.template operator()<std::uint16_t>() :
-                                  valid_indices.template operator()<std::uint32_t>()))
+                if (!(width == 2 ? valid_indices.template operator()<std::uint16_t>()
+                                 : valid_indices.template operator()<std::uint32_t>()))
                     return reject("mesh index exceeds vertex count");
                 if (!data.empty()) {
-                    const auto previous = static_cast<GLuint>(integer(GL_COPY_WRITE_BUFFER_BINDING));
+                    const auto previous =
+                        static_cast<GLuint>(integer(GL_COPY_WRITE_BUFFER_BINDING));
                     glBindBuffer(GL_COPY_WRITE_BUFFER, self.vaos[ref.index].index_stream);
-                    glBufferSubData(GL_COPY_WRITE_BUFFER, 0,
-                        static_cast<GLsizeiptr>(data.size()), data.data());
+                    glBufferSubData(
+                        GL_COPY_WRITE_BUFFER, 0, static_cast<GLsizeiptr>(data.size()), data.data());
                     glBindBuffer(GL_COPY_WRITE_BUFFER, previous);
                     if (!gl_ok(call.error, "uploading WASM mesh indices")) return -1;
                 }
@@ -248,28 +301,34 @@ namespace hyprimate::shader {
             if (!is_field && self.continuation_state && self.continuation_state->updating)
                 for (const auto &mesh : self.owner->package.meshes)
                     for (const auto &attribute : mesh.attributes)
-                        if (attribute.buffer.kind == ResourceKind::Buffer && attribute.buffer.index == ref.index) {
+                        if (attribute.buffer.kind == ResourceKind::Buffer &&
+                            attribute.buffer.index == ref.index) {
                             if (attribute.divisor) {
                                 has_instance = true;
                                 if (!instance_stride) instance_stride = attribute.stride;
                                 if (!attribute.stride || instance_stride != attribute.stride)
                                     coherent_instances = false;
-                            } else has_vertex = true;
+                            } else
+                                has_vertex = true;
                         }
-            const bool instance_prefix = has_instance && !has_vertex && coherent_instances && instance_stride;
+            const bool instance_prefix =
+                has_instance && !has_vertex && coherent_instances && instance_stride;
             const bool vertex_prefix = has_vertex && !has_instance;
             if (vertex_prefix) {
-                if (data.size() > bytes)
-                    return reject("output prefix exceeds the buffer");
+                if (data.size() > bytes) return reject("output prefix exceeds the buffer");
                 auto &prefix = self.continuation_state->vertex_prefixes[ref.index];
-                if (data.size() == bytes) prefix.reset();
-                else prefix = data.size();
+                if (data.size() == bytes)
+                    prefix.reset();
+                else
+                    prefix = data.size();
             } else if (instance_prefix) {
                 if (data.size() > bytes || (data.size() != bytes && data.size() % instance_stride))
                     return reject("output prefix must be whole instances within the buffer");
                 auto &prefix = self.continuation_state->instance_prefixes[ref.index];
-                if (data.size() == bytes) prefix.reset();
-                else prefix = data.size() / instance_stride;
+                if (data.size() == bytes)
+                    prefix.reset();
+                else
+                    prefix = data.size() / instance_stride;
             } else if (data.size() != bytes) {
                 return reject("output must be uploaded in full exactly once");
             }
@@ -285,13 +344,17 @@ namespace hyprimate::shader {
                 if (!gl_ok(call.error, "uploading WASM field")) return -1;
                 const auto after = device.statistics();
                 self.compute_stats.upload_bytes += after.upload_bytes - before.upload_bytes;
-                self.compute_stats.update_barriers += after.update_barriers - before.update_barriers;
+                self.compute_stats.update_barriers +=
+                    after.update_barriers - before.update_barriers;
                 self.compute_stats.barriers += after.barriers - before.barriers;
             } else {
                 const auto previous = static_cast<GLuint>(integer(GL_COPY_WRITE_BUFFER_BINDING));
                 glBindBuffer(GL_COPY_WRITE_BUFFER, self.buffer(ref));
                 if (uploaded_bytes)
-                    glBufferSubData(GL_COPY_WRITE_BUFFER, 0, static_cast<GLsizeiptr>(uploaded_bytes), data.data());
+                    glBufferSubData(GL_COPY_WRITE_BUFFER,
+                        0,
+                        static_cast<GLsizeiptr>(uploaded_bytes),
+                        data.data());
                 glBindBuffer(GL_COPY_WRITE_BUFFER, previous);
                 if (!gl_ok(call.error, "uploading WASM buffer")) return -1;
             }
@@ -300,12 +363,18 @@ namespace hyprimate::shader {
             return 0;
         };
         call.fallback = callback;
-        const auto consumer_callback = [](void *opaque, wasm::Operation op, std::uint32_t slot,
-            std::uint32_t, std::span<std::byte> data) -> std::int32_t {
+        const auto consumer_callback = [](void *opaque,
+                                           wasm::Operation op,
+                                           std::uint32_t slot,
+                                           std::uint32_t,
+                                           std::span<std::byte> data) -> std::int32_t {
             auto &call = *static_cast<Call *>(opaque);
             auto &state = *call.self.continuation_state;
             const auto &decl = call.self.owner->package.continuations[*call.self.continuation];
-            const auto reject = [&](const char *message) { call.error = message; return -1; };
+            const auto reject = [&](const char *message) {
+                call.error = message;
+                return -1;
+            };
             if (op == wasm::Operation::ContinuationScreen) {
                 std::memcpy(data.data(), &state.screen, sizeof state.screen);
                 return 0;
@@ -314,7 +383,8 @@ namespace hyprimate::shader {
                 std::memcpy(data.data(), &state.output, sizeof state.output);
                 return 0;
             }
-            if (op == wasm::Operation::ContinuationRecordCount) return static_cast<std::int32_t>(state.records);
+            if (op == wasm::Operation::ContinuationRecordCount)
+                return static_cast<std::int32_t>(state.records);
             if (op == wasm::Operation::ContinuationNoticeCount) {
                 if (state.unread_records) return reject("notices precede unread records");
                 return static_cast<std::int32_t>(state.notices.size());
@@ -326,34 +396,49 @@ namespace hyprimate::shader {
                     return reject("continuation notice range exceeds intake");
                 std::memcpy(data.data(), state.notices.data() + slot, data.size());
                 for (std::size_t i = slot; i < slot + requested; ++i)
-                    if (!state.notice_read[i]) { state.notice_read[i] = true; --state.unread_notices; }
+                    if (!state.notice_read[i]) {
+                        state.notice_read[i] = true;
+                        --state.unread_notices;
+                    }
                 return 0;
             }
-            if (op == wasm::Operation::ContinuationReadRecords || op == wasm::Operation::ContinuationRecordInfo) {
+            if (op == wasm::Operation::ContinuationReadRecords ||
+                op == wasm::Operation::ContinuationRecordInfo) {
                 const auto stride = decl.limits.stride;
-                const auto requested = op == wasm::Operation::ContinuationRecordInfo ?
-                    data.size() / sizeof(HyprimateContinuationRecordInfoV1) : data.size() / stride;
+                const auto requested = op == wasm::Operation::ContinuationRecordInfo
+                                           ? data.size() / sizeof(HyprimateContinuationRecordInfoV1)
+                                           : data.size() / stride;
                 if (slot > state.records || requested > state.records - slot)
                     return reject("continuation record range exceeds intake");
                 std::size_t first = slot, remaining = requested, destination = 0;
                 for (const auto &input : state.inputs) {
                     const auto count = input.records.size() / stride;
-                    if (first >= count) { first -= count; continue; }
+                    if (first >= count) {
+                        first -= count;
+                        continue;
+                    }
                     const auto copied = std::min(remaining, count - first);
                     if (op == wasm::Operation::ContinuationRecordInfo) {
-                        const HyprimateContinuationRecordInfoV1 info{input.producer_token,
-                            input.progress, input.scope_tag, {0, 0}};
+                        const HyprimateContinuationRecordInfoV1 info{
+                            input.producer_token, input.progress, input.scope_tag, {0, 0}};
                         for (std::size_t i = 0; i < copied; ++i)
-                            std::memcpy(data.data() + (destination + i) * sizeof info, &info, sizeof info);
+                            std::memcpy(
+                                data.data() + (destination + i) * sizeof info, &info, sizeof info);
                     } else {
-                        std::memcpy(data.data() + destination * stride, input.records.data() + first * stride,
+                        std::memcpy(data.data() + destination * stride,
+                            input.records.data() + first * stride,
                             copied * stride);
                     }
-                    destination += copied; remaining -= copied; first = 0;
+                    destination += copied;
+                    remaining -= copied;
+                    first = 0;
                     if (!remaining) {
                         if (op == wasm::Operation::ContinuationReadRecords)
                             for (std::size_t i = slot; i < slot + requested; ++i)
-                                if (!state.record_read[i]) { state.record_read[i] = true; --state.unread_records; }
+                                if (!state.record_read[i]) {
+                                    state.record_read[i] = true;
+                                    --state.unread_records;
+                                }
                         return 0;
                     }
                 }
@@ -366,14 +451,16 @@ namespace hyprimate::shader {
                     return reject("duplicate or truncated continuation result");
                 HyprimateContinuationFrameResultV1 result{};
                 std::memcpy(&result, data.data(), sizeof result);
-                if (result.version != 1 || result.reserved || result.status > HYPRIMATE_CONTINUATION_COMPLETE ||
+                if (result.version != 1 || result.reserved ||
+                    result.status > HYPRIMATE_CONTINUATION_COMPLETE ||
                     result.draw_count > decl.max_draws || result.draw_count > state.draws.size() ||
-                    data.size() != sizeof result + result.draw_count * sizeof(HyprimateContinuationDrawV1))
+                    data.size() !=
+                        sizeof result + result.draw_count * sizeof(HyprimateContinuationDrawV1))
                     return reject("invalid continuation result header");
                 const auto valid_rect = [](const float *r) {
-                    return std::isfinite(r[0]) && std::isfinite(r[1]) &&
-                        std::isfinite(r[2]) && std::isfinite(r[3]) && r[2] >= 0 && r[3] >= 0 &&
-                        std::isfinite(r[0] + r[2]) && std::isfinite(r[1] + r[3]);
+                    return std::isfinite(r[0]) && std::isfinite(r[1]) && std::isfinite(r[2]) &&
+                           std::isfinite(r[3]) && r[2] >= 0 && r[3] >= 0 &&
+                           std::isfinite(r[0] + r[2]) && std::isfinite(r[1] + r[3]);
                 };
                 if (!valid_rect(result.footprint) ||
                     (result.draw_count && (result.footprint[2] <= 0 || result.footprint[3] <= 0)))
@@ -384,22 +471,31 @@ namespace hyprimate::shader {
                     if (draw.reserved || draw.placement > HYPRIMATE_CONTINUATION_POST_WINDOWS ||
                         !(decl.limits.placements & (std::uint64_t{1} << draw.placement)) ||
                         !draw.count || std::uint64_t{draw.first} + draw.count > INT32_MAX ||
-                        (draw.placement == HYPRIMATE_CONTINUATION_UNDER_OWNER ? !draw.producer_token : draw.producer_token != 0) ||
+                        (draw.placement == HYPRIMATE_CONTINUATION_UNDER_OWNER
+                                ? !draw.producer_token
+                                : draw.producer_token != 0) ||
                         !valid_rect(draw.clip) || draw.clip[2] <= 0 || draw.clip[3] <= 0)
                         return reject("invalid continuation draw");
-                    const auto slice = std::find_if(decl.slices.begin(), decl.slices.end(),
-                        [&](const auto &item) { return static_cast<unsigned>(item.placement) == draw.placement; });
+                    const auto slice =
+                        std::find_if(decl.slices.begin(), decl.slices.end(), [&](const auto &item) {
+                            return static_cast<unsigned>(item.placement) == draw.placement;
+                        });
                     if (slice != decl.slices.end())
                         for (unsigned p = slice->begin; p < slice->end; ++p) {
                             const auto &pass = call.self.owner->package.passes[p];
                             if (pass.mesh < 0) continue;
-                            const auto &mesh = call.self.owner->package.meshes[static_cast<unsigned>(pass.mesh)];
-                            const auto vertices = mesh_vertex_requirement(mesh, draw.first, draw.count);
+                            const auto &mesh =
+                                call.self.owner->package.meshes[static_cast<unsigned>(pass.mesh)];
+                            const auto vertices =
+                                mesh_vertex_requirement(mesh, draw.first, draw.count);
                             for (const auto &attribute : mesh.attributes) {
-                                if (attribute.divisor || attribute.buffer.kind != ResourceKind::Buffer) continue;
+                                if (attribute.divisor ||
+                                    attribute.buffer.kind != ResourceKind::Buffer)
+                                    continue;
                                 const auto &prefix = state.vertex_prefixes[attribute.buffer.index];
                                 if (prefix && vertex_attribute_bytes(attribute, vertices) > *prefix)
-                                    return reject("continuation draw exceeds the uploaded vertex prefix");
+                                    return reject(
+                                        "continuation draw exceeds the uploaded vertex prefix");
                             }
                         }
                     state.draws[i] = draw;
@@ -408,21 +504,30 @@ namespace hyprimate::shader {
                 state.result_written = true;
                 return 0;
             }
-            if (op == wasm::Operation::Frame) return reject("legacy frame unavailable to continuation");
+            if (op == wasm::Operation::Frame)
+                return reject("legacy frame unavailable to continuation");
             return call.fallback(opaque, op, slot, data);
         };
         std::expected<void, std::string> executed;
         if (continuation) {
             const auto stride = owner->package.continuations[*continuation].limits.stride;
             const wasm::ContinuationInvocation invocation{wasm::ContinuationPhase::ConsumerUpdate,
-                std::span(&stride, 1), static_cast<std::uint16_t>(owner->package.continuations[*continuation].max_draws)};
-            executed = pass.phase == Phase::Update ?
-                cpu->instance.run_continuation(owner->passes[index].cpu_function, consumer_callback, &call,
-                    invocation, wasm_profile ? &wasm_stats : nullptr) :
-                cpu->instance.run_window(owner->passes[index].cpu_function, consumer_callback, &call,
-                    wasm_profile ? &wasm_stats : nullptr);
+                std::span(&stride, 1),
+                static_cast<std::uint16_t>(owner->package.continuations[*continuation].max_draws)};
+            executed = pass.phase == Phase::Update
+                           ? cpu->instance.run_continuation(owner->passes[index].cpu_function,
+                                 consumer_callback,
+                                 &call,
+                                 invocation,
+                                 wasm_profile ? &wasm_stats : nullptr)
+                           : cpu->instance.run_window(owner->passes[index].cpu_function,
+                                 consumer_callback,
+                                 &call,
+                                 wasm_profile ? &wasm_stats : nullptr);
         } else {
-            executed = cpu->instance.run(owner->passes[index].cpu_function, callback, &call,
+            executed = cpu->instance.run(owner->passes[index].cpu_function,
+                callback,
+                &call,
                 wasm_profile ? &wasm_stats : nullptr);
         }
         if (!executed) {
@@ -433,9 +538,11 @@ namespace hyprimate::shader {
             return fail(error, pass.name + ": missing WASM output upload");
         for (const auto ref : pass.outputs) {
             if (ref.side != Side::Write) continue;
-            if (ref.kind == ResourceKind::Field) fields[ref.index].read ^= 1U;
-            else buffers[ref.index].read ^= 1U;
+            if (ref.kind == ResourceKind::Field)
+                fields[ref.index].read ^= 1U;
+            else
+                buffers[ref.index].read ^= 1U;
         }
         return true;
     }
-} // namespace hyprimate::shader
+}  // namespace hyprimate::shader

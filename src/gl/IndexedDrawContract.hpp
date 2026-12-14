@@ -18,4 +18,4 @@ namespace hyprimate::gl {
             return Decision::Elements;
         }
     };
-}
+}  // namespace hyprimate::gl

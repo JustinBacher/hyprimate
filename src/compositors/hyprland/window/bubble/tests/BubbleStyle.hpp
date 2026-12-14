@@ -8,11 +8,11 @@
 #include <hyprland/src/config/values/types/StringValue.hpp>
 #include <hyprland/src/plugins/PluginAPI.hpp>
 
-#include "hyprland_config_generated.hpp"
-#include "window/WindowStyle.hpp"
 #include "BubbleLiveState.hpp"
 #include "BubbleRenderer.hpp"
 #include "compositors/hyprland/window/HyprAnimationCanvas.hpp"
+#include "hyprland_config_generated.hpp"
+#include "window/WindowStyle.hpp"
 
 struct SBubblePrepared {
     hyprimate::BubbleMotionParams movement;

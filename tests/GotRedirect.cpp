@@ -1,14 +1,15 @@
-#include "GotRedirect.hpp"
-
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+
 #include <dlfcn.h>
 #include <elf.h>
 #include <link.h>
 #include <sys/mman.h>
 #include <unistd.h>
+
+#include "GotRedirect.hpp"
 
 namespace hyprimate::gl {
     namespace {
@@ -74,20 +75,46 @@ namespace hyprimate::gl {
             bool terminated = false;
             for (std::size_t i = 0; i < dynamic_count; ++i) {
                 const auto &d = dynamic[i];
-                if (d.d_tag == DT_NULL) { terminated = true; break; }
+                if (d.d_tag == DT_NULL) {
+                    terminated = true;
+                    break;
+                }
                 switch (d.d_tag) {
-                    case DT_SYMTAB: syms = d.d_un.d_ptr; break;
-                    case DT_SYMENT: syment = d.d_un.d_val; break;
-                    case DT_STRTAB: strings = d.d_un.d_ptr; break;
-                    case DT_STRSZ: strsize = d.d_un.d_val; break;
-                    case DT_RELA: rela = d.d_un.d_ptr; break;
-                    case DT_RELASZ: relasize = d.d_un.d_val; break;
-                    case DT_RELAENT: relaent = d.d_un.d_val; break;
-                    case DT_REL: unsupported_rel = d.d_un.d_ptr != 0; break;
-                    case DT_JMPREL: jump = d.d_un.d_ptr; break;
-                    case DT_PLTRELSZ: jumpsize = d.d_un.d_val; break;
-                    case DT_PLTREL: pltrel = d.d_un.d_val; break;
-                    default: break;
+                    case DT_SYMTAB:
+                        syms = d.d_un.d_ptr;
+                        break;
+                    case DT_SYMENT:
+                        syment = d.d_un.d_val;
+                        break;
+                    case DT_STRTAB:
+                        strings = d.d_un.d_ptr;
+                        break;
+                    case DT_STRSZ:
+                        strsize = d.d_un.d_val;
+                        break;
+                    case DT_RELA:
+                        rela = d.d_un.d_ptr;
+                        break;
+                    case DT_RELASZ:
+                        relasize = d.d_un.d_val;
+                        break;
+                    case DT_RELAENT:
+                        relaent = d.d_un.d_val;
+                        break;
+                    case DT_REL:
+                        unsupported_rel = d.d_un.d_ptr != 0;
+                        break;
+                    case DT_JMPREL:
+                        jump = d.d_un.d_ptr;
+                        break;
+                    case DT_PLTRELSZ:
+                        jumpsize = d.d_un.d_val;
+                        break;
+                    case DT_PLTREL:
+                        pltrel = d.d_un.d_val;
+                        break;
+                    default:
+                        break;
                 }
             }
             if (!terminated || !syms || !strings || !strsize || unsupported_rel ||
@@ -99,7 +126,10 @@ namespace hyprimate::gl {
             }
             const auto symbase = address(syms, sizeof(Elf64_Sym));
             const auto strbase = address(strings, strsize);
-            if (!symbase || !strbase) { search.error = "ELF symbol tables outside executable"; return 1; }
+            if (!symbase || !strbase) {
+                search.error = "ELF symbol tables outside executable";
+                return 1;
+            }
             const auto scan = [&](Elf64_Addr ptr, std::size_t bytes) {
                 if (!bytes) return true;
                 const auto table = address(ptr, bytes);
@@ -112,11 +142,16 @@ namespace hyprimate::gl {
                     const auto sym = symbase + index * sizeof(Elf64_Sym);
                     if (sym < symbase || !contains(*info, sym, sizeof(Elf64_Sym))) return false;
                     const auto name = reinterpret_cast<const Elf64_Sym *>(sym)->st_name;
-                    if (name >= strsize || !std::memchr(reinterpret_cast<const char *>(strbase) + name, 0, strsize - name))
+                    if (name >= strsize ||
+                        !std::memchr(
+                            reinterpret_cast<const char *>(strbase) + name, 0, strsize - name))
                         return false;
-                    if (std::strcmp(reinterpret_cast<const char *>(strbase) + name, search.symbol)) continue;
-                    const auto slot = static_cast<std::uintptr_t>(info->dlpi_addr + entries[i].r_offset);
-                    if (!contains(*info, slot, sizeof(void *)) || slot % alignof(void *) || search.slot)
+                    if (std::strcmp(reinterpret_cast<const char *>(strbase) + name, search.symbol))
+                        continue;
+                    const auto slot =
+                        static_cast<std::uintptr_t>(info->dlpi_addr + entries[i].r_offset);
+                    if (!contains(*info, slot, sizeof(void *)) || slot % alignof(void *) ||
+                        search.slot)
                         return false;
                     search.slot = reinterpret_cast<void **>(slot);
                 }
@@ -143,10 +178,10 @@ namespace hyprimate::gl {
             unsigned long begin = 0, end = 0;
             bool found = false;
             while (std::fgets(line, sizeof(line), maps)) {
-                if (std::sscanf(line, "%lx-%lx %4s", &begin, &end, mode) == 3 &&
-                    start >= begin && start + length <= end && addr + sizeof(void *) <= end) {
+                if (std::sscanf(line, "%lx-%lx %4s", &begin, &end, mode) == 3 && start >= begin &&
+                    start + length <= end && addr + sizeof(void *) <= end) {
                     prot = (mode[0] == 'r' ? PROT_READ : 0) | (mode[1] == 'w' ? PROT_WRITE : 0) |
-                        (mode[2] == 'x' ? PROT_EXEC : 0);
+                           (mode[2] == 'x' ? PROT_EXEC : 0);
                     found = true;
                     break;
                 }
@@ -158,14 +193,19 @@ namespace hyprimate::gl {
         bool pin_library(void *hook) noexcept {
             Dl_info info{};
             return dladdr(hook, &info) && info.dli_fname &&
-                dlopen(info.dli_fname, RTLD_NOW | RTLD_NODELETE) != nullptr;
+                   dlopen(info.dli_fname, RTLD_NOW | RTLD_NODELETE) != nullptr;
         }
+    }  // namespace
+
+    GotRedirect::~GotRedirect() {
+        reset();
     }
 
-    GotRedirect::~GotRedirect() { reset(); }
-
     bool GotRedirect::install(const char *symbol, void *hook, std::string &error, void *expected) {
-        if (m_slot || !symbol || !hook) { error = "invalid or already installed redirect"; return false; }
+        if (m_slot || !symbol || !hook) {
+            error = "invalid or already installed redirect";
+            return false;
+        }
 #if !defined(__x86_64__) || __SIZEOF_POINTER__ != 8
         error = "redirect requires ELF64 x86-64";
         return false;
@@ -177,7 +217,10 @@ namespace hyprimate::gl {
         }
         Search search{symbol};
         dl_iterate_phdr(find_slot, &search);
-        if (!search.slot) { error = search.error; return false; }
+        if (!search.slot) {
+            error = search.error;
+            return false;
+        }
         // Reserve a loader reference before publishing the hook. If NODELETE cannot later be
         // set, retaining this reference still prevents an unsafe dlclose.
         if (!m_pin) {
@@ -191,14 +234,18 @@ namespace hyprimate::gl {
         void *page = nullptr;
         std::size_t length = 0;
         int prot = 0;
-        if (!protection(search.slot, page, length, prot) || mprotect(page, length, prot | PROT_WRITE)) {
-            if (m_hold) { dlclose(m_hold); m_hold = nullptr; }
+        if (!protection(search.slot, page, length, prot) ||
+            mprotect(page, length, prot | PROT_WRITE)) {
+            if (m_hold) {
+                dlclose(m_hold);
+                m_hold = nullptr;
+            }
             error = "cannot make relocation page writable";
             return false;
         }
         void *previous = canonical;
-        const bool patched = __atomic_compare_exchange_n(search.slot, &previous, hook, false,
-            __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST);
+        const bool patched = __atomic_compare_exchange_n(
+            search.slot, &previous, hook, false, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST);
         if (patched) {
             m_slot = search.slot;
             m_original = canonical;
@@ -207,9 +254,12 @@ namespace hyprimate::gl {
         }
         const bool protected_again = mprotect(page, length, prot) == 0;
         if (!patched) {
-            if (m_hold) { dlclose(m_hold); m_hold = nullptr; }
-            error = protected_again ? "relocation is unresolved or owned by another patcher" :
-                "cannot restore relocation page protection";
+            if (m_hold) {
+                dlclose(m_hold);
+                m_hold = nullptr;
+            }
+            error = protected_again ? "relocation is unresolved or owned by another patcher"
+                                    : "cannot restore relocation page protection";
             return false;
         }
         if (!protected_again) {
@@ -223,7 +273,10 @@ namespace hyprimate::gl {
 
     void GotRedirect::reset() noexcept {
         if (!m_slot) {
-            if (m_hold) { dlclose(m_hold); m_hold = nullptr; }
+            if (m_hold) {
+                dlclose(m_hold);
+                m_hold = nullptr;
+            }
             return;
         }
         void *page = nullptr;
@@ -232,20 +285,25 @@ namespace hyprimate::gl {
         bool restored = false;
         if (protection(m_slot, page, length, prot) && !mprotect(page, length, prot | PROT_WRITE)) {
             void *expected = m_hook;
-            restored = __atomic_compare_exchange_n(m_slot, &expected, m_original, false,
-                __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST);
+            restored = __atomic_compare_exchange_n(
+                m_slot, &expected, m_original, false, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST);
             if (mprotect(page, length, m_protection))
-                std::fprintf(stderr, "[hyprimate] indexed-mesh: could not restore GOT page protection\n");
+                std::fprintf(
+                    stderr, "[hyprimate] indexed-mesh: could not restore GOT page protection\n");
         }
         if (!restored) {
             const bool pinned = m_pin ? m_pin(m_hook) : pin_library(m_hook);
-            std::fprintf(stderr, "[hyprimate] indexed-mesh: redirect retained; library pin %s\n",
+            std::fprintf(stderr,
+                "[hyprimate] indexed-mesh: redirect retained; library pin %s\n",
                 pinned ? "succeeded" : (m_hold ? "retained by loader reference" : "FAILED"));
             return;
         }
         m_slot = nullptr;
         m_original = nullptr;
         m_hook = nullptr;
-        if (m_hold) { dlclose(m_hold); m_hold = nullptr; }
+        if (m_hold) {
+            dlclose(m_hold);
+            m_hold = nullptr;
+        }
     }
-}
+}  // namespace hyprimate::gl

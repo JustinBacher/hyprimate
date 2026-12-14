@@ -3,8 +3,8 @@
 #include <array>
 #include <string>
 
-#include "config_settings_generated.hpp"
 #include "compositors/hyprland/window/shared/PackageWindowStyle.hpp"
+#include "config_settings_generated.hpp"
 
 struct SShaderModule : SPackageWindowBackend {
     using ResourceData = SPackageWindowBackend::ResourceData;
@@ -22,10 +22,16 @@ struct SShaderModule : SPackageWindowBackend {
     }
 
     static std::array<Request, EVENT_COUNT> requests(const auto &config) {
-        return {Request{config.open.effect, config.open.effectParameters, config.open.effectDuration},
-            Request{config.close.effect, config.close.effectParameters, config.close.effectDuration},
-            Request{config.move.shared.effect, config.move.shared.effectParameters, config.move.shared.effectDuration},
-            Request{config.resize.shared.effect, config.resize.shared.effectParameters, config.resize.shared.effectDuration}};
+        return {
+            Request{config.open.effect, config.open.effectParameters, config.open.effectDuration},
+            Request{
+                config.close.effect, config.close.effectParameters, config.close.effectDuration},
+            Request{config.move.shared.effect,
+                config.move.shared.effectParameters,
+                config.move.shared.effectDuration},
+            Request{config.resize.shared.effect,
+                config.resize.shared.effectParameters,
+                config.resize.shared.effectDuration}};
     }
     // Explicit requests claim the event even when preparation or execution fails.
     static std::array<bool, EVENT_COUNT> event_overrides(const ResourceData &resources) noexcept {
@@ -36,6 +42,6 @@ struct SShaderModule : SPackageWindowBackend {
         }
         return overrides;
     }
-    static std::array<std::string, EVENT_COUNT> refresh(ResourceData &resources,
-        std::array<Request, EVENT_COUNT> requests, bool force);
+    static std::array<std::string, EVENT_COUNT> refresh(
+        ResourceData &resources, std::array<Request, EVENT_COUNT> requests, bool force);
 };

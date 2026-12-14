@@ -34,6 +34,7 @@ namespace hyprimate::shader {
         // Run before output damage is sampled; true requires a full-output redraw.
         bool privacy_changed(const PHLMONITOR &monitor);
         void clear();
+
       private:
         class Impl;
         std::unique_ptr<Impl> m_impl;

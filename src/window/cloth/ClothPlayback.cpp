@@ -1,5 +1,3 @@
-#include "window/cloth/ClothFlutter.hpp"
-
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -10,19 +8,20 @@
 #include <thread>
 
 #include "shared/Core.hpp"
+#include "window/cloth/ClothFlutter.hpp"
 #include "window/cloth/ClothPlayback.hpp"
 #include "window/cloth/ClothPrivate.hpp"
 #include "window/shared/SheetFrame.hpp"
 
 namespace hyprimate {
     namespace {
+        using cloth_detail::add;
         using cloth_detail::FALLBACK_LENGTH;
         using cloth_detail::GRID;
-        using cloth_detail::STEP_SECONDS;
-        using cloth_detail::add;
         using cloth_detail::lerp;
         using cloth_detail::mul;
         using cloth_detail::rest_grid;
+        using cloth_detail::STEP_SECONDS;
         using cloth_detail::sub;
 
     }  // namespace
@@ -45,8 +44,10 @@ namespace hyprimate {
             playback.newest = 1 - playback.newest;
             playback.b() = run.snapshots.at(START_INDEX);
         } else if (CONSUMED > 1) {
-            playback.a() = run.snapshots.at((index + Run::OUTPUT_CAPACITY - 2) % Run::OUTPUT_CAPACITY);
-            playback.b() = run.snapshots.at((index + Run::OUTPUT_CAPACITY - 1) % Run::OUTPUT_CAPACITY);
+            playback.a() =
+                run.snapshots.at((index + Run::OUTPUT_CAPACITY - 2) % Run::OUTPUT_CAPACITY);
+            playback.b() =
+                run.snapshots.at((index + Run::OUTPUT_CAPACITY - 1) % Run::OUTPUT_CAPACITY);
         }
         run.output_read_index = index;
         run.output_tail.store(tail, std::memory_order_release);
@@ -211,7 +212,8 @@ namespace hyprimate {
         for (auto &position : world) {
             // Worker checkpoints retain binary32 samples; use the identical
             // sampled pose for native and package projection.
-            position = {static_cast<float>(position.x), static_cast<float>(position.y),
+            position = {static_cast<float>(position.x),
+                static_cast<float>(position.y),
                 static_cast<float>(position.z)};
             position = {
                 .x = position.x * WIDTH,

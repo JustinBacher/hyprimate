@@ -22,8 +22,11 @@ namespace {
         bool baked = false;
     };
 
-    bool parameter(const shader::Package &package, shader::Values &values,
-        std::string_view name, shader::Value value, std::string &error) {
+    bool parameter(const shader::Package &package,
+        shader::Values &values,
+        std::string_view name,
+        shader::Value value,
+        std::string &error) {
         const auto it = std::ranges::find(package.parameters, name, &shader::Parameter::name);
         if (it == package.parameters.end() || it->initial.type != value.type) {
             error = "Swarm package is missing parameter " + std::string(name);
@@ -57,31 +60,47 @@ namespace {
     }
 
     template <class Settings>
-    bool prepare(SPackageWindowBackend::ResourceData &resources, shader::Event event,
-        const Settings &settings, double duration, std::map<std::string, Atlas> &atlases,
+    bool prepare(SPackageWindowBackend::ResourceData &resources,
+        shader::Event event,
+        const Settings &settings,
+        double duration,
+        std::map<std::string, Atlas> &atlases,
         std::string &error) {
         const auto [entry, inserted] = atlases.try_emplace(settings.sprite);
         auto &atlas = entry->second;
         if (inserted)
-            atlas.baked = hyprimate::bake_swarm_atlas(settings.sprite, HYPRIMATE_SPRITE_DIR,
-                HYPRIMATE_EMBED_BUILTIN_SPRITES, atlas.sheet, atlas.pixels);
+            atlas.baked = hyprimate::bake_swarm_atlas(settings.sprite,
+                HYPRIMATE_SPRITE_DIR,
+                HYPRIMATE_EMBED_BUILTIN_SPRITES,
+                atlas.sheet,
+                atlas.pixels);
         if (!atlas.baked || atlas.sheet.frames.size() != 8) {
             error = "cannot load Swarm sprite: " + settings.sprite;
             return false;
         }
         auto path = shader::resolve_package_selection("bundled:wasm-swarm");
-        if (!path) { error = path.error(); return false; }
+        if (!path) {
+            error = path.error();
+            return false;
+        }
         auto package = shader::load_package(*path);
-        if (!package) { error = package.error(); return false; }
+        if (!package) {
+            error = package.error();
+            return false;
+        }
         auto values = shader::parameter_values(*package);
-        if (!values) { error = values.error(); return false; }
+        if (!values) {
+            error = values.error();
+            return false;
+        }
         const auto texture = std::ranges::find_if(package->textures,
             [](const shader::Texture &candidate) { return candidate.name == "atlas"; });
         if (texture == package->textures.end()) {
             error = "Swarm package is missing atlas";
             return false;
         }
-        constexpr unsigned width = (8 + hyprimate::swarm_geometry::SHAPE_CELLS) * hyprimate::swarm_geometry::CELL_PX;
+        constexpr unsigned width =
+            (8 + hyprimate::swarm_geometry::SHAPE_CELLS) * hyprimate::swarm_geometry::CELL_PX;
         constexpr unsigned height = hyprimate::swarm_geometry::CELL_PX;
         texture->image_width = width;
         texture->image_height = height;
@@ -92,10 +111,12 @@ namespace {
         };
         if (!set("count", integer(settings.count)) || !set("speed", real(settings.speed)) ||
             !set("stagger", real(settings.stagger)) || !set("cohesion", real(settings.cohesion)) ||
-            !set("separation", real(settings.separation)) || !set("responsiveness", real(settings.agility)) ||
+            !set("separation", real(settings.separation)) ||
+            !set("responsiveness", real(settings.agility)) ||
             !set("settling", real(settings.settling)) || !set("wander", real(settings.wander)) ||
             !set("variation", real(settings.variation)) ||
-            !set("sprite_core_share", exact(atlas.sheet.core_share))) return false;
+            !set("sprite_core_share", exact(atlas.sheet.core_share)))
+            return false;
         if constexpr (requires { settings.loneWindowSides; }) {
             const auto sides = swarm_sides(settings.loneWindowSides);
             int bits = 0;
@@ -111,7 +132,8 @@ namespace {
             const auto &frame = atlas.sheet.frames[i];
             const std::array components{frame.centre.x, frame.centre.y, frame.core, frame.reach};
             for (std::size_t j = 0; j < fields.size(); ++j)
-                if (!set("sprite_frame_" + std::to_string(i) + "_" + fields[j], exact(components[j])))
+                if (!set("sprite_frame_" + std::to_string(i) + "_" + fields[j],
+                        exact(components[j])))
                     return false;
         }
         const auto live_parameters = SSwarmModule::live_parameter_mask(*package);
@@ -124,20 +146,21 @@ namespace {
             error,
             live_parameters);
     }
-}
+}  // namespace
 
-std::array<std::string, SSwarmModule::EVENT_COUNT> SSwarmModule::refresh(Resources &resources,
-    const hyprimate::config::SSwarmSettings &settings, bool force) {
+std::array<std::string, SSwarmModule::EVENT_COUNT> SSwarmModule::refresh(
+    Resources &resources, const hyprimate::config::SSwarmSettings &settings, bool force) {
     std::array<std::string, EVENT_COUNT> errors;
     if (!force && resources.swarm_settings && *resources.swarm_settings == settings) return errors;
     std::map<std::string, Atlas> atlases;
-    const auto update = [&](std::size_t index, shader::Event event, const auto &options, double duration) {
-        if (duration == 0) {
-            resources.prepared[index] = {.selected = true};
-        } else if (!prepare(resources, event, options, duration, atlases, errors[index])) {
-            resources.prepared[index] = {.selected = true, .request_valid = false};
-        }
-    };
+    const auto update =
+        [&](std::size_t index, shader::Event event, const auto &options, double duration) {
+            if (duration == 0) {
+                resources.prepared[index] = {.selected = true};
+            } else if (!prepare(resources, event, options, duration, atlases, errors[index])) {
+                resources.prepared[index] = {.selected = true, .request_valid = false};
+            }
+        };
     update(0, shader::Event::Open, settings.open, settings.open.duration);
     update(1, shader::Event::Close, settings.close, settings.close.duration);
     // Movement has no fixed duration; the guest controls natural settling.

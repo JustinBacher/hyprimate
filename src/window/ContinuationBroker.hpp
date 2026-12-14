@@ -30,8 +30,11 @@ namespace hyprimate::animation {
         // simulator: failed execution/presentation must retire that scope.
         bool abandon_stock_submission(const SubmissionWitness &) noexcept;
         bool acquire_submission(const SubmissionWitness &, Admission);
-        bool reserve_producer(ProducerKey, std::uint8_t declaration, PublicationKind,
-            const ContinuationLimits &, std::span<const RecordLane>);
+        bool reserve_producer(ProducerKey,
+            std::uint8_t declaration,
+            PublicationKind,
+            const ContinuationLimits &,
+            std::span<const RecordLane>);
         // Each declaration retains at most MAX_SAMPLES_PER_PRODUCER approved
         // samples until every destination commits or is invalidated. A full
         // queue refuses new reservations; callers must not relabel a sample.
@@ -39,31 +42,49 @@ namespace hyprimate::animation {
         std::optional<bool> producer_ready(ProducerKey, std::uint8_t declaration) const noexcept;
         // Distinguishes bounded accepted-sample exhaustion from a pending stage.
         std::optional<bool> producer_full(ProducerKey, std::uint8_t declaration) const noexcept;
-        bool reserve_sample(ProducerKey, std::uint8_t declarations, OwnerRevision, ProducerSample,
+        bool reserve_sample(ProducerKey,
+            std::uint8_t declarations,
+            OwnerRevision,
+            ProducerSample,
             std::uint64_t token) noexcept;
         void cancel_sample(ProducerKey, std::uint64_t token) noexcept;
         // Record the native final-body receipt against the exact live reservation.
-        bool prove_reserved_owner(ProducerKey, std::uint64_t token,
-            const SubmissionWitness &, ScopeKey) noexcept;
-        std::optional<StagedContinuation> adopt_reserved(ProducerKey, std::uint8_t declaration,
-            std::uint64_t token, std::uint16_t count, ReservedBlock &&input, ReservedBlock &recycled);
+        bool prove_reserved_owner(
+            ProducerKey, std::uint64_t token, const SubmissionWitness &, ScopeKey) noexcept;
+        std::optional<StagedContinuation> adopt_reserved(ProducerKey,
+            std::uint8_t declaration,
+            std::uint64_t token,
+            std::uint16_t count,
+            ReservedBlock &&input,
+            ReservedBlock &recycled);
         bool reserve_scope(const ScopedContinuation &, const ContinuationLimits &);
-        std::optional<StagedContinuation> stage_records(ProducerKey, std::uint8_t declaration, OwnerRevision,
-            ProducerSample, std::uint16_t count, std::span<const std::byte>);
+        std::optional<StagedContinuation> stage_records(ProducerKey,
+            std::uint8_t declaration,
+            OwnerRevision,
+            ProducerSample,
+            std::uint16_t count,
+            std::span<const std::byte>);
         // `recycled` must be distinct and unowned. On every valid call the
         // input is consumed and recycled receives one pre-reserved block,
         // including on validation failure; acceptance still requires a receipt.
-        std::optional<StagedContinuation> adopt_staged(ProducerKey, std::uint8_t declaration, OwnerRevision,
-            ProducerSample, std::uint16_t count, ReservedBlock &&input, ReservedBlock &recycled);
+        std::optional<StagedContinuation> adopt_staged(ProducerKey,
+            std::uint8_t declaration,
+            OwnerRevision,
+            ProducerSample,
+            std::uint16_t count,
+            ReservedBlock &&input,
+            ReservedBlock &recycled);
         // Rejecting a private draw releases its reservation without publishing;
         // the revision remains consumed and cannot be replayed.
         bool discard_staged(const StagedContinuation &);
         bool revoke_staged(const StagedContinuation &);
         // Bind a claimed guest correlation to an unapproved staged packet.
         bool bind_publication_receipt(const StagedContinuation &,
-            std::shared_ptr<PublicationReceipt>, std::uint64_t correlation) noexcept;
+            std::shared_ptr<PublicationReceipt>,
+            std::uint64_t correlation) noexcept;
         // Rebind a private, unapproved first-close observation without moving its bytes.
-        bool rebind_staged(const StagedContinuation &, ProducerSample from, ProducerSample to) noexcept;
+        bool rebind_staged(
+            const StagedContinuation &, ProducerSample from, ProducerSample to) noexcept;
         bool accept_owner(const OwnerDrawReceipt &);
         // Stock proof is the owner's live real animation draw in this exact
         // frame, not a native fence or an authorisation to retime a sample.
@@ -83,8 +104,11 @@ namespace hyprimate::animation {
         void expire(std::chrono::steady_clock::time_point now);
         bool seal_collection(const SubmissionWitness &);
         std::optional<ScreenTick> begin_output_tick(const ScopedContinuation &,
-            const SubmissionWitness &, std::chrono::steady_clock::time_point, bool visible);
-        [[nodiscard]] bool scope_needs_tick(const ScopedContinuation &, const SubmissionWitness &) const noexcept;
+            const SubmissionWitness &,
+            std::chrono::steady_clock::time_point,
+            bool visible);
+        [[nodiscard]] bool scope_needs_tick(
+            const ScopedContinuation &, const SubmissionWitness &) const noexcept;
         [[nodiscard]] bool retained_work(const ScopedContinuation &) const noexcept;
         // The scope has committed material, nothing in flight or queued, and that material stopped
         // running: with no further input it can never produce another frame.
@@ -97,15 +121,18 @@ namespace hyprimate::animation {
         std::optional<ProducerNotice> notice(const ScreenTick &, std::size_t) const;
         // Called after the native paint fence authorizes the exact scene write,
         // before drawing so a partial failure still leaves cleanup debt.
-        bool note_screen_paint(const ScopedContinuation &, ScreenRevision, const SubmissionWitness &) noexcept;
+        bool note_screen_paint(
+            const ScopedContinuation &, ScreenRevision, const SubmissionWitness &) noexcept;
         bool stage_screen(const ScreenTick &, const ScreenMaterial &);
-        bool account_placement(const ScreenTick &, const SubmissionWitness &,
-            std::uint64_t placement, PlacementResult);
+        bool account_placement(const ScreenTick &,
+            const SubmissionWitness &,
+            std::uint64_t placement,
+            PlacementResult);
         bool accept_screen_draw(const ScreenTick &, const SubmissionWitness &);
         // A mutated consumer that cannot be rolled back must be retired.
         bool reject_screen(const ScreenTick &, const SubmissionWitness &);
-        std::optional<CommittedScreen> replay(const ScopedContinuation &,
-            const SubmissionWitness &) const;
+        std::optional<CommittedScreen> replay(
+            const ScopedContinuation &, const SubmissionWitness &) const;
         // Fence results certify native submission; stock results carry only
         // ordinary-render execution and presentation evidence.
         bool composed(const CompositionReceipt &);
@@ -137,9 +164,10 @@ namespace hyprimate::animation {
         bool forget_monitor(std::uint64_t monitor);
         void retire_generation(std::uint64_t);
         void shutdown();
+
       private:
         bool accept_owner_receipt(const OwnerDrawReceipt &, bool stock);
         struct Impl;
         std::unique_ptr<Impl> m;
     };
-} // namespace hyprimate::animation
+}  // namespace hyprimate::animation

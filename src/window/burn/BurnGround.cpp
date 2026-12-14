@@ -91,8 +91,8 @@ CBurnGround::Area *CBurnGround::area_for(const animation::Step &step) {
     return &**slot;
 }
 CBurnGround::Owner &CBurnGround::closing_owner(std::uint64_t seed) noexcept {
-    const auto found = std::find_if(m_owners.begin(), m_owners.end(),
-        [seed](const Owner &item) { return item.seed == seed; });
+    const auto found = std::find_if(
+        m_owners.begin(), m_owners.end(), [seed](const Owner &item) { return item.seed == seed; });
     if (found != m_owners.end() && seed) return *found;
     auto &fresh = m_owners[m_next_owner++ % m_owners.size()];
     fresh = {seed, 1};
@@ -108,7 +108,8 @@ void CBurnGround::release_routed(std::uint64_t seed, animation::WindowId window)
     cancel_owner(seed, window);
 }
 bool CBurnGround::initialize_stream(std::uint64_t seed) noexcept {
-    if (!seed || std::ranges::any_of(m_areas, [](const auto &area) { return bool(area); })) return false;
+    if (!seed || std::ranges::any_of(m_areas, [](const auto &area) { return bool(area); }))
+        return false;
     m_rng = seed;
     return true;
 }
@@ -276,22 +277,22 @@ void CBurnGround::tick(const ScreenFacts &screen) {
 #else
         for (auto &cell : area->cells) {
 #endif
-            if (cell.severity > 0) {
-                cell.age += ELAPSED;
-                if (cell.age >= cell.lifetime + cell.healing) {
-                    cell.age = cell.lifetime = cell.healing = 0;
-                    cell.severity = 0;
+                if (cell.severity > 0) {
+                    cell.age += ELAPSED;
+                    if (cell.age >= cell.lifetime + cell.healing) {
+                        cell.age = cell.lifetime = cell.healing = 0;
+                        cell.severity = 0;
+                    }
+                }
+                if (cell.m_coverage != 0) {
+                    auto &movement = cell.m_movement;
+                    movement.age += static_cast<float>(ELAPSED);
+                    if (movement.age >= movement.lifetime + movement.healing) {
+                        cell.m_coverage = cell.m_regrown = 0;
+                        movement = {};
+                    }
                 }
             }
-            if (cell.m_coverage != 0) {
-                auto &movement = cell.m_movement;
-                movement.age += static_cast<float>(ELAPSED);
-                if (movement.age >= movement.lifetime + movement.healing) {
-                    cell.m_coverage = cell.m_regrown = 0;
-                    movement = {};
-                }
-            }
-        }
         for (std::size_t index = area->particle_count; index > 0; --index) {
             auto &particle = area->particles[index - 1];
             const double OLD_AGE = particle.age;

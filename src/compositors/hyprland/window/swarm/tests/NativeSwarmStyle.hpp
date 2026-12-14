@@ -26,8 +26,8 @@ struct SNativeSwarmPrepared {
 };
 
 struct SNativeSwarmResources : hyprimate::animation::ResourcesBase<SSwarmStyle,
-                             hyprimate::config::SSwarmSettings,
-                             SNativeSwarmPrepared> {
+                                   hyprimate::config::SSwarmSettings,
+                                   SNativeSwarmPrepared> {
     SP<CSwarmSprites> sprites = makeShared<CSwarmSprites>();
     AnimationPool animations;
 };

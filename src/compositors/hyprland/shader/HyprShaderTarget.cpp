@@ -1,10 +1,10 @@
-#include "compositors/hyprland/shader/HyprShaderTarget.hpp"
-
 #include <cmath>
 
 #include <hyprland/src/output/Monitor.hpp>
 #include <hyprland/src/render/OpenGL.hpp>
 #include <hyprland/src/render/gl/GLFramebuffer.hpp>
+
+#include "compositors/hyprland/shader/HyprShaderTarget.hpp"
 
 namespace hyprimate::shader::hyprland {
     namespace {
@@ -13,7 +13,7 @@ namespace hyprimate::shader::hyprland {
             return image ? dynamic_cast<Render::GL::CGLFramebuffer *>(image.get()) : nullptr;
         }
 
-    }
+    }  // namespace
     bool encloses(const Box &outer, const Box &inner) noexcept {
         constexpr double EPS = 1e-4;
         return inner.x >= outer.x - EPS && inner.y >= outer.y - EPS &&
@@ -36,20 +36,27 @@ namespace hyprimate::shader::hyprland {
         return left && right && left->value() == right->value();
     }
 
-    std::optional<Target> direct_target(Render::CRenderContext &ctx, const Image &encoding,
-        const Box &box, Extent size, const std::array<float, 4> &domain, ClipList &clips,
+    std::optional<Target> direct_target(Render::CRenderContext &ctx,
+        const Image &encoding,
+        const Box &box,
+        Extent size,
+        const std::array<float, 4> &domain,
+        ClipList &clips,
         bool &submitted) {
         const auto &data = ctx.m_data;
         const auto monitor = data.pMonitor.lock();
         const auto &target = data.currentFB;
         auto *fb = gl_framebuffer(target);
         if (!monitor || !fb || !target->isAllocated() || target->getMirrorTexture() ||
-            !same_encoding(target, encoding) || monitor->m_transform != WL_OUTPUT_TRANSFORM_NORMAL ||
-            (data.projectionType != Render::RPT_MONITOR && data.projectionType != Render::RPT_OUTPUT) ||
+            !same_encoding(target, encoding) ||
+            monitor->m_transform != WL_OUTPUT_TRANSFORM_NORMAL ||
+            (data.projectionType != Render::RPT_MONITOR &&
+                data.projectionType != Render::RPT_OUTPUT) ||
             monitor->m_transformedSize != target->m_size ||
             (data.renderModif.enabled && !data.renderModif.modifs.empty()) ||
             box.x != std::floor(box.x) || box.y != std::floor(box.y) ||
-            !encloses(Box{0, 0, target->m_size.x, target->m_size.y}, box)) return std::nullopt;
+            !encloses(Box{0, 0, target->m_size.x, target->m_size.y}, box))
+            return std::nullopt;
         const auto id = fb->getFBID();
         const auto texture = target->getTexture();
         if (!id || !texture || !texture->m_texID) return std::nullopt;
@@ -63,22 +70,33 @@ namespace hyprimate::shader::hyprland {
             ++count;
         });
         if (count > clips.size()) return std::nullopt;
-        return Target{.framebuffer = id, .texture = texture->m_texID,
-            .width = size.width, .height = size.height, .domain = domain,
-            .origin_x = static_cast<GLint>(box.x), .origin_y = static_cast<GLint>(box.y),
-            .clips = std::span(clips).first(count), .composite = true, .submitted = &submitted};
+        return Target{.framebuffer = id,
+            .texture = texture->m_texID,
+            .width = size.width,
+            .height = size.height,
+            .domain = domain,
+            .origin_x = static_cast<GLint>(box.x),
+            .origin_y = static_cast<GLint>(box.y),
+            .clips = std::span(clips).first(count),
+            .composite = true,
+            .submitted = &submitted};
     }
 
-    std::optional<Target> private_target(const Image &layer, Extent size,
-        const std::array<float, 4> &domain, bool blur_mask) {
+    std::optional<Target> private_target(
+        const Image &layer, Extent size, const std::array<float, 4> &domain, bool blur_mask) {
         auto *fb = gl_framebuffer(layer);
         if (!fb || !layer->isAllocated() || layer->getMirrorTexture()) return std::nullopt;
         const auto tex = layer->getTexture();
         const auto id = fb->getFBID();
         if (!id || !tex || !tex->m_texID || tex->m_type != Render::TEXTURE_RGBA ||
-            tex->m_size != Vector2D(double(size.width), double(size.height))) return std::nullopt;
-        return Target{.framebuffer = id, .texture = tex->m_texID,
-            .width = size.width, .height = size.height, .domain = domain,
-            .clear_before_render = true, .blur_mask = blur_mask};
+            tex->m_size != Vector2D(double(size.width), double(size.height)))
+            return std::nullopt;
+        return Target{.framebuffer = id,
+            .texture = tex->m_texID,
+            .width = size.width,
+            .height = size.height,
+            .domain = domain,
+            .clear_before_render = true,
+            .blur_mask = blur_mask};
     }
 }  // namespace hyprimate::shader::hyprland

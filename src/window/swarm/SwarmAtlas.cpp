@@ -44,11 +44,11 @@ namespace hyprimate {
                     const double end = start + ((i + 1) * extent) / FRAME_PX;
                     const auto lo = static_cast<unsigned>(std::floor(begin));
                     const auto hi = static_cast<unsigned>(std::ceil(end) - 1.0);
-                    taps[i] = lo == hi ? Taps{lo, hi, end - begin, 0.0} :
-                        Taps{lo, hi, lo + 1.0 - begin, end - hi};
+                    taps[i] = lo == hi ? Taps{lo, hi, end - begin, 0.0}
+                                       : Taps{lo, hi, lo + 1.0 - begin, end - hi};
                 } else {
-                    const double centre = std::clamp(start + ((i + 0.5) * extent) / FRAME_PX - 0.5,
-                        first, last);
+                    const double centre =
+                        std::clamp(start + ((i + 0.5) * extent) / FRAME_PX - 0.5, first, last);
                     const auto lo = static_cast<unsigned>(centre);
                     const double fraction = centre - lo;
                     taps[i] = {lo, lo + (fraction > 0.0 ? 1U : 0U), 1.0 - fraction, fraction};
@@ -61,13 +61,17 @@ namespace hyprimate {
             return (static_cast<std::size_t>(y) * WIDTH + x) * CHANNELS;
         }
 
-        void resample(const SwarmSpriteImage &source, const Taps &xs, const Taps &ys,
-            double sample_area, std::uint8_t *dest) {
+        void resample(const SwarmSpriteImage &source,
+            const Taps &xs,
+            const Taps &ys,
+            double sample_area,
+            std::uint8_t *dest) {
             double alpha = 0.0;
             std::array<double, ALPHA> rgb{};
             for (unsigned y = ys.first; y <= ys.last; ++y) {
                 const double row_weight = ys.weight(y);
-                const auto *pixel = source.pixels.data() +
+                const auto *pixel =
+                    source.pixels.data() +
                     (static_cast<std::size_t>(y) * source.width + xs.first) * CHANNELS;
                 for (unsigned x = xs.first; x <= xs.last; ++x, pixel += CHANNELS) {
                     if (!pixel[ALPHA]) continue;
@@ -81,8 +85,8 @@ namespace hyprimate {
             dest[ALPHA] = static_cast<std::uint8_t>(std::lround(alpha / sample_area));
             if (dest[ALPHA]) {
                 for (int c = 0; c < ALPHA; ++c)
-                    dest[c] = static_cast<std::uint8_t>(std::min<long>(dest[ALPHA],
-                        std::lround(rgb[c] / (255.0 * sample_area))));
+                    dest[c] = static_cast<std::uint8_t>(
+                        std::min<long>(dest[ALPHA], std::lround(rgb[c] / (255.0 * sample_area))));
             }
         }
 
@@ -109,16 +113,20 @@ namespace hyprimate {
             constexpr int AREA = SAMPLES * SAMPLES;
             return static_cast<std::uint8_t>((255 * covered + AREA / 2) / AREA);
         }
-    }
+    }  // namespace
 
-    bool bake_swarm_atlas(std::string_view creature, std::string_view directory, bool allow_embedded,
-        SwarmSpriteSheet &sheet, std::vector<std::uint8_t> &pixels) {
+    bool bake_swarm_atlas(std::string_view creature,
+        std::string_view directory,
+        bool allow_embedded,
+        SwarmSpriteSheet &sheet,
+        std::vector<std::uint8_t> &pixels) {
         const auto source = load_swarm_sprite_png(creature, directory, allow_embedded);
         if (!source) return false;
 
         const double frame_w = static_cast<double>(source->width) / COLUMNS;
         const double frame_h = static_cast<double>(source->height) / ROWS;
-        const double sample_area = std::max(1.0, frame_w / FRAME_PX) * std::max(1.0, frame_h / FRAME_PX);
+        const double sample_area =
+            std::max(1.0, frame_w / FRAME_PX) * std::max(1.0, frame_h / FRAME_PX);
         pixels.assign(static_cast<std::size_t>(WIDTH) * CELL_PX * CHANNELS, 0);
         sheet.frames.resize(FRAMES);
         sheet.core_share = 1.0;
@@ -133,14 +141,16 @@ namespace hyprimate {
                 const int k = row * COLUMNS + column;
                 const auto &xs = columns[column];
                 for (int y = 0; y < FRAME_PX; ++y) {
-                    auto *dest = pixels.data() + atlas_offset(k * CELL_PX + GUTTER_PX, y + GUTTER_PX);
+                    auto *dest =
+                        pixels.data() + atlas_offset(k * CELL_PX + GUTTER_PX, y + GUTTER_PX);
                     for (int x = 0; x < FRAME_PX; ++x, dest += CHANNELS) {
                         resample(*source, xs[x], ys[y], sample_area, dest);
                         alpha[y * FRAME_PX + x] = dest[ALPHA];
                     }
                 }
                 const auto &frame = sheet.frames[k] = measure_sprite(alpha, FRAME_PX);
-                sheet.core_share = std::min(sheet.core_share, frame.reach > 0.0 ? frame.core / frame.reach : 0.0);
+                sheet.core_share =
+                    std::min(sheet.core_share, frame.reach > 0.0 ? frame.core / frame.reach : 0.0);
             }
         }
 
@@ -157,4 +167,4 @@ namespace hyprimate {
         sheet.stride = 1.0;
         return true;
     }
-}
+}  // namespace hyprimate

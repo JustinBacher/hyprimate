@@ -22,8 +22,10 @@ namespace hyprimate::gl {
             if (m_texture) {
                 const Current current;
                 switch (m_owner.classify_current(current)) {
-                    case ContextOwnerState::current: return m_texture;
-                    case ContextOwnerState::unavailable: return nullptr;
+                    case ContextOwnerState::current:
+                        return m_texture;
+                    case ContextOwnerState::unavailable:
+                        return nullptr;
                     case ContextOwnerState::replaced:
                         if (!retire(m_texture, current)) return nullptr;
                         m_texture.reset();

@@ -498,8 +498,7 @@ namespace {
         const Image WHITE(WIDTH * HEIGHT, Pixel{255, 255, 255, 255});
         const auto TEXTURE = upload(WHITE);
         const Target SHADOW_OUTPUT(SHADOW_CANVAS_WIDTH, SHADOW_CANVAS_HEIGHT);
-        const std::array CASES{
-            std::array{96.0, 72.0, 0.18, -0.12, 0.025, -0.015},
+        const std::array CASES{std::array{96.0, 72.0, 0.18, -0.12, 0.025, -0.015},
             std::array{112.0, 64.0, 0.36, 0.14, -0.035, 0.01},
             std::array{80.0, 88.0, 0.56, -0.22, 0.015, 0.04}};
         for (const auto &test : CASES) {
@@ -982,7 +981,6 @@ void main() {
         glDeleteProgram(program);
     }
 }  // namespace
-
 
 // NOLINTNEXTLINE(misc-const-correctness): standard hosted main signature.
 int main(int argc, char **argv) {

@@ -98,12 +98,10 @@ namespace hyprimate::gl {
         GLint attached_type = GL_NONE;
         glGetFramebufferAttachmentParameteriv(
             GL_DRAW_FRAMEBUFFER, attachment, GL_FRAMEBUFFER_ATTACHMENT_OBJECT_NAME, &attached);
-        glGetFramebufferAttachmentParameteriv(GL_DRAW_FRAMEBUFFER,
-            attachment,
-            GL_FRAMEBUFFER_ATTACHMENT_OBJECT_TYPE,
-            &attached_type);
+        glGetFramebufferAttachmentParameteriv(
+            GL_DRAW_FRAMEBUFFER, attachment, GL_FRAMEBUFFER_ATTACHMENT_OBJECT_TYPE, &attached_type);
         return static_cast<GLuint>(attached) == name &&
-            static_cast<GLenum>(attached_type) == object_type;
+               static_cast<GLenum>(attached_type) == object_type;
     }
 
     // Construction writes one output and must not publish a texture routed elsewhere.

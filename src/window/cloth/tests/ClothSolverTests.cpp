@@ -59,17 +59,20 @@ namespace {
         const ClothMovementParams params{};
         MovementStepper whole(start, velocity, initial, params, 0);
         MovementStepper sliced(start, velocity, initial, params, 0);
-        const auto publish = [](double, std::span<const Point>, std::span<const Point>, Vec3, Vec3) {
-            return TerminalReason::Running;
-        };
+        const auto publish =
+            [](double, std::span<const Point>, std::span<const Point>, Vec3, Vec3) {
+                return TerminalReason::Running;
+            };
         const auto stopped = [] { return false; };
         const std::array targets{
             MovementTarget{.time = 5 * STEP_SECONDS, .box = {60, 80, 680, 380}, .movement = params},
-            MovementTarget{.time = 9 * STEP_SECONDS, .box = {90, 110, 650, 350}, .movement = params},
+            MovementTarget{
+                .time = 9 * STEP_SECONDS, .box = {90, 110, 650, 350}, .movement = params},
         };
         for (const auto &target : targets) {
             CHECK(whole.advance_to(target, publish, stopped) == TerminalReason::Running);
-            for (unsigned attempt = 0; attempt < 8 && sliced.previous().time != target.time; ++attempt)
+            for (unsigned attempt = 0; attempt < 8 && sliced.previous().time != target.time;
+                ++attempt)
                 CHECK(sliced.advance_to(target, publish, stopped, 2) == TerminalReason::Running);
             CHECK(sliced.previous().time == target.time);
         }

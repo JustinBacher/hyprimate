@@ -60,8 +60,10 @@ namespace hyprimate {
         }
         if (target.indexed) {
             for (std::size_t i = 0; i < projected.size(); ++i) {
-                window[i] = {
-                    .x = projected[i].x, .y = projected[i].y, .u = projected[i].u, .v = projected[i].v};
+                window[i] = {.x = projected[i].x,
+                    .y = projected[i].y,
+                    .u = projected[i].u,
+                    .v = projected[i].v};
             }
         }
         const auto fill = [&]<bool SHADED, bool INDEXED>() {

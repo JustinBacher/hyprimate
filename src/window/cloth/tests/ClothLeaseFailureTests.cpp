@@ -339,10 +339,8 @@ extern "C" int pthread_cond_timedwait(
     return WAIT != nullptr ? WAIT(condition, mutex, limit) : EINVAL;
 }
 
-extern "C" int pthread_cond_clockwait(pthread_cond_t *condition,
-    pthread_mutex_t *mutex,
-    clockid_t clock,
-    const timespec *limit) {
+extern "C" int pthread_cond_clockwait(
+    pthread_cond_t *condition, pthread_mutex_t *mutex, clockid_t clock, const timespec *limit) {
     using Wait = int (*)(pthread_cond_t *, pthread_mutex_t *, clockid_t, const timespec *);
     static const auto WAIT = std::bit_cast<Wait>(dlsym(RTLD_NEXT, "pthread_cond_clockwait"));
     note_reaper_wait();
@@ -594,9 +592,10 @@ namespace {
     bool worker_failure_diagnostic(WorkerFault fault) {
         const StderrCapture CAPTURE;
         const bool RECORDING = fault == WorkerFault::Recording;
-        const std::string_view EXPECTED = RECORDING
-            ? RECORDING_FAILURE_DIAGNOSTIC
-            : "hyprimate: cloth worker operation=move seed=123 recorded=0: solver failure\n";
+        const std::string_view EXPECTED =
+            RECORDING
+                ? RECORDING_FAILURE_DIAGNOSTIC
+                : "hyprimate: cloth worker operation=move seed=123 recorded=0: solver failure\n";
         ClothFlutter cloth;
         if (!start_failed_worker(cloth, fault) || !CAPTURE.matches("")) {
             return false;
@@ -644,7 +643,8 @@ namespace {
         {
             const ClothPhysics PHYSICS;
             if (fail_before_stop) {
-                prepared = start_failed_worker(cloth, WorkerFault::Recording) && CAPTURE.matches("");
+                prepared =
+                    start_failed_worker(cloth, WorkerFault::Recording) && CAPTURE.matches("");
             } else {
                 ClothPhysics::pause_workers_for_testing(true);
                 start(cloth, Startup::Transition);
@@ -782,8 +782,7 @@ namespace {
             }
         }
         const auto LIMIT = std::chrono::steady_clock::now() + std::chrono::seconds(10);
-        while (lease && run->recorded.load(std::memory_order_acquire) < 1 &&
-               !run->finished() &&
+        while (lease && run->recorded.load(std::memory_order_acquire) < 1 && !run->finished() &&
                std::chrono::steady_clock::now() < LIMIT) {
             std::this_thread::sleep_for(std::chrono::milliseconds(1));
         }
@@ -914,7 +913,8 @@ int main() {
         passed = false;
     }
     if (!superseded_playback_does_not_claim_failure(true)) {
-        std::fputs("retained cloth playback did not claim the superseded original's failure\n", stderr);
+        std::fputs(
+            "retained cloth playback did not claim the superseded original's failure\n", stderr);
         passed = false;
     }
     if (!invalid_sample_preserves_published_prefix()) {

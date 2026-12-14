@@ -2,7 +2,6 @@
 #include <vector>
 
 #include <hyprland/src/desktop/DesktopTypes.hpp>
-
 #include <hyprland/src/desktop/state/WindowFadeout.hpp>
 #include <hyprland/src/plugins/PluginAPI.hpp>
 #include <hyprland/src/render/Renderer.hpp>
@@ -16,9 +15,11 @@ namespace {
     // headers.
 #ifdef HYPRIMATE_HAS_SNAPSHOT_PAINT
     constexpr const char *CREATE_SIGNATURE =
-        "Desktop::CWindowFadeout::create(Hyprutils::Memory::CSharedPointer<Desktop::View::CWindow>, "
+        "Desktop::CWindowFadeout::create(Hyprutils::Memory::CSharedPointer<Desktop::View::CWindow>,"
+        " "
         "Hyprutils::Memory::CSharedPointer<Render::IFramebuffer>, float, "
-        "Desktop::SWindowSnapshotGeometry const&, Hyprutils::Memory::CSharedPointer<Render::IFramebuffer>)";
+        "Desktop::SWindowSnapshotGeometry const&, "
+        "Hyprutils::Memory::CSharedPointer<Render::IFramebuffer>)";
 #else
     constexpr const char *CREATE_SIGNATURE =
         "Desktop::CWindowFadeout::create(Hyprutils::Memory::CSharedPointer<Desktop::View::CWindow>,"
@@ -38,8 +39,10 @@ namespace {
     constexpr const char *RENDER_NAME = "renderFadeouts";
 
 #ifdef HYPRIMATE_HAS_SNAPSHOT_PAINT
-    using CreateFn = SP<Desktop::CWindowFadeout> (*)(
-        PHLWINDOW, SP<Render::IFramebuffer>, float, const Desktop::SWindowSnapshotGeometry &,
+    using CreateFn = SP<Desktop::CWindowFadeout> (*)(PHLWINDOW,
+        SP<Render::IFramebuffer>,
+        float,
+        const Desktop::SWindowSnapshotGeometry &,
         SP<Render::IFramebuffer>);
 #else
     using CreateFn = SP<Desktop::CWindowFadeout> (*)(
@@ -162,8 +165,10 @@ bool CAnimationCloseRenderer::install(std::string &error) {
     const void *render_address =
         exact_symbol(HyprlandAPI::findFunctionsByName(m_handle, RENDER_NAME), RENDER_SIGNATURE);
     if ((create_address == nullptr) || (render_address == nullptr)) {
-        LOG(Log::WARN, "[hyprimate] close hook signatures unavailable: create={} render={}",
-            create_address != nullptr, render_address != nullptr);
+        LOG(Log::WARN,
+            "[hyprimate] close hook signatures unavailable: create={} render={}",
+            create_address != nullptr,
+            render_address != nullptr);
         error = "close symbols not found by exact signature";
         return false;
     }

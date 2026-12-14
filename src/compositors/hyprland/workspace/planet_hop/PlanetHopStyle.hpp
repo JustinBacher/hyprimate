@@ -4,11 +4,11 @@
 #include <string_view>
 #include <utility>
 
-#include "config_settings_generated.hpp"
-#include "shared/StyleSettingsCache.hpp"
 #include "compositors/hyprland/workspace/WorkspaceFrame.hpp"
 #include "compositors/hyprland/workspace/planet_hop/PlanetCurves.hpp"
 #include "compositors/hyprland/workspace/planet_hop/PlanetPackageScene.hpp"
+#include "config_settings_generated.hpp"
+#include "shared/StyleSettingsCache.hpp"
 #include "workspace/WorkspaceTransition.hpp"
 #include "workspace/planet_hop/PlanetPackage.hpp"
 #include "workspace/planet_hop/PlanetScene.hpp"
@@ -37,7 +37,8 @@ namespace hyprimate::workspace {
         };
         // The automatic bundle derives its configured assets from these options.
         static auto prepare_bundled_package(shader::Package package,
-            const config::SWorkspaceSettings &settings, std::string_view parameters) {
+            const config::SWorkspaceSettings &settings,
+            std::string_view parameters) {
             return planet_hop::prepare_bundled_package(std::move(package), settings, parameters);
         }
         static const auto &options(const config::SWorkspaceSettings &settings) {
@@ -59,10 +60,18 @@ namespace hyprimate::workspace {
                 using Layout = planet_hop::Layout;
                 using ConfigLayout = config::PlanetHopPlanetLayout;
                 switch (value.planetLayout) {
-                    case ConfigLayout::Focused: scene.planet_layout = Layout::Focused; break;
-                    case ConfigLayout::Monitor: scene.planet_layout = Layout::Monitor; break;
-                    case ConfigLayout::All: scene.planet_layout = Layout::All; break;
-                    case ConfigLayout::SolarSystem: scene.planet_layout = Layout::SolarSystem; break;
+                    case ConfigLayout::Focused:
+                        scene.planet_layout = Layout::Focused;
+                        break;
+                    case ConfigLayout::Monitor:
+                        scene.planet_layout = Layout::Monitor;
+                        break;
+                    case ConfigLayout::All:
+                        scene.planet_layout = Layout::All;
+                        break;
+                    case ConfigLayout::SolarSystem:
+                        scene.planet_layout = Layout::SolarSystem;
+                        break;
                 }
                 scene.planet_size = value.planetSize;
                 scene.solar_vertical_spread = value.solarVerticalSpread;
@@ -118,10 +127,14 @@ namespace hyprimate::workspace {
             return scene == shader::WorkspaceScene::PlanetHop &&
                    uses_native_hud(resources) == live_layers;
         }
-        static bool prepare_package_scene(const Resources &resources, WorkspacePackageScene &storage,
-            const WorkspaceFrame &frame, double progress, GLuint live_output, GLuint live_current) {
-            return PlanetPackageScene::prepare(storage, frame, resources.settings.prepared,
-                progress, live_output, live_current);
+        static bool prepare_package_scene(const Resources &resources,
+            WorkspacePackageScene &storage,
+            const WorkspaceFrame &frame,
+            double progress,
+            GLuint live_output,
+            GLuint live_current) {
+            return PlanetPackageScene::prepare(
+                storage, frame, resources.settings.prepared, progress, live_output, live_current);
         }
     };
 }  // namespace hyprimate::workspace

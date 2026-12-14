@@ -1,6 +1,5 @@
 #pragma once
 
-#include "GlesWorkerAdvance.hpp"
 #include <algorithm>
 #include <array>
 #include <chrono>
@@ -12,17 +11,18 @@
 #include <string_view>
 #include <utility>
 #include <vector>
+
+#include "GlesWorkerAdvance.hpp"
 #ifdef HYPRIMATE_SMOKE_DIAGNOSTICS
 #include <cstdlib>
 #include <ctime>
 #endif
 
 #include "../compute/Compute.hpp"
-#include "GlesState.hpp"
-#include "PresentationTracker.hpp"
 #include "../wasm/WasmRuntime.hpp"
 #include "../wasm/WindowWorker.hpp"
-
+#include "GlesState.hpp"
+#include "PresentationTracker.hpp"
 
 #ifdef HYPRIMATE_COMPUTE_BENCH_ADAPTER
 #include "compute/tests/NestedCpuAdapter.hpp"
@@ -43,20 +43,25 @@ namespace hyprimate::shader::gles_detail {
     }
     inline double smoke_thread_cpu_ms() noexcept {
         timespec value{};
-        return clock_gettime(CLOCK_THREAD_CPUTIME_ID, &value) == 0 ?
-            double(value.tv_sec) * 1000.0 + double(value.tv_nsec) / 1'000'000.0 : 0;
+        return clock_gettime(CLOCK_THREAD_CPUTIME_ID, &value) == 0
+                   ? double(value.tv_sec) * 1000.0 + double(value.tv_nsec) / 1'000'000.0
+                   : 0;
     }
     struct SmokeHostTimer {
         double *wall, *cpu;
         std::chrono::steady_clock::time_point start{};
         double cpu_start = 0;
         SmokeHostTimer(double *w, double *c) : wall(w), cpu(c) {
-            if (wall) { start = std::chrono::steady_clock::now(); cpu_start = smoke_thread_cpu_ms(); }
+            if (wall) {
+                start = std::chrono::steady_clock::now();
+                cpu_start = smoke_thread_cpu_ms();
+            }
         }
         ~SmokeHostTimer() {
             if (wall) {
                 *wall += std::chrono::duration<double, std::milli>(
-                    std::chrono::steady_clock::now() - start).count();
+                    std::chrono::steady_clock::now() - start)
+                             .count();
                 *cpu += smoke_thread_cpu_ms() - cpu_start;
             }
         }
@@ -107,11 +112,9 @@ namespace hyprimate::shader::gles_detail {
             return {size.width, size.height};
         }
         return {
-            std::max(1U, static_cast<unsigned>(
-                            std::ceil(capture.width * double{size.scale[0]}))) +
+            std::max(1U, static_cast<unsigned>(std::ceil(capture.width * double{size.scale[0]}))) +
                 size.padding[0],
-            std::max(1U, static_cast<unsigned>(
-                            std::ceil(capture.height * double{size.scale[1]}))) +
+            std::max(1U, static_cast<unsigned>(std::ceil(capture.height * double{size.scale[1]}))) +
                 size.padding[1]};
     }
 
@@ -172,16 +175,16 @@ namespace hyprimate::shader::gles_detail {
     // Highest vertex referenced by a draw, exclusive. Indexed meshes use the
     // actual indices in the drawn range; an index stream's values are not
     // host-readable, so its declared vertex count is the safe bound.
-    inline std::uint64_t mesh_vertex_requirement(const Mesh &mesh, std::uint64_t first,
-        std::uint64_t count) noexcept {
+    inline std::uint64_t mesh_vertex_requirement(
+        const Mesh &mesh, std::uint64_t first, std::uint64_t count) noexcept {
         if (!count) return 0;
         if (mesh.index_stream) return mesh.count;
         if (!mesh.indices.empty()) {
             std::uint64_t highest = 0;
             const auto end = std::min<std::uint64_t>(first + count, mesh.indices.size());
             for (std::uint64_t i = first; i < end; ++i)
-                highest = std::max<std::uint64_t>(highest,
-                    std::uint64_t{mesh.indices[static_cast<std::size_t>(i)]} + 1);
+                highest = std::max<std::uint64_t>(
+                    highest, std::uint64_t{mesh.indices[static_cast<std::size_t>(i)]} + 1);
             return highest;
         }
         return first + count;
@@ -189,17 +192,17 @@ namespace hyprimate::shader::gles_detail {
 
     // Bytes an attribute reads through its last drawn vertex, saturating on
     // overflow. A zero stride is tightly packed, as in GL.
-    inline std::uint64_t vertex_attribute_bytes(const Attribute &attribute,
-        std::uint64_t vertices) noexcept {
+    inline std::uint64_t vertex_attribute_bytes(
+        const Attribute &attribute, std::uint64_t vertices) noexcept {
         if (!vertices) return 0;
         constexpr std::uint64_t limit = ~std::uint64_t{0};
         const std::uint64_t component_bytes = std::uint64_t{attribute.components} * sizeof(GLfloat);
-        const std::uint64_t stride = attribute.stride ? attribute.stride :
-            std::max<std::uint64_t>(component_bytes, 1);
+        const std::uint64_t stride =
+            attribute.stride ? attribute.stride : std::max<std::uint64_t>(component_bytes, 1);
         const std::uint64_t rows = vertices - 1;
         std::uint64_t required = attribute.offset;
-        const std::uint64_t span = stride && rows > (limit - required) / stride ? limit :
-            rows * stride;
+        const std::uint64_t span =
+            stride && rows > (limit - required) / stride ? limit : rows * stride;
         required = span > limit - required ? limit : required + span;
         return component_bytes > limit - required ? limit : required + component_bytes;
     }
@@ -245,10 +248,28 @@ namespace hyprimate::shader::gles_detail {
         SnapshotBacking,
         SnapshotCropOrigin,
         SnapshotRect,
-        WindowBody, WindowGoalBody, WindowCursor, WindowCursorValid, DragVelocity, DragVelocityValid,
-        LowerSceneAvailable, LowerSceneUV, WindowRounding, WindowRadii, WindowRoundingPower,
-        SceneProjection, SceneInverse, SceneFrom, SceneTo, SceneCamera, SceneOrigin, SceneOptions,
-        ItemTransform, ItemGeometry, ItemMaterial, ItemTint,
+        WindowBody,
+        WindowGoalBody,
+        WindowCursor,
+        WindowCursorValid,
+        DragVelocity,
+        DragVelocityValid,
+        LowerSceneAvailable,
+        LowerSceneUV,
+        WindowRounding,
+        WindowRadii,
+        WindowRoundingPower,
+        SceneProjection,
+        SceneInverse,
+        SceneFrom,
+        SceneTo,
+        SceneCamera,
+        SceneOrigin,
+        SceneOptions,
+        ItemTransform,
+        ItemGeometry,
+        ItemMaterial,
+        ItemTint,
         UniformCount
     };
 
@@ -264,12 +285,22 @@ namespace hyprimate::shader::gles_detail {
 
     inline void set_value(GLint location, const Value &value) {
         switch (value.type) {
-            case ValueType::Float: glUniform1f(location, value.numbers[0]); break;
+            case ValueType::Float:
+                glUniform1f(location, value.numbers[0]);
+                break;
             case ValueType::Int:
-            case ValueType::Bool: glUniform1i(location, value.integer); break;
-            case ValueType::Vec2: glUniform2fv(location, 1, value.numbers.data()); break;
-            case ValueType::Vec3: glUniform3fv(location, 1, value.numbers.data()); break;
-            case ValueType::Vec4: glUniform4fv(location, 1, value.numbers.data()); break;
+            case ValueType::Bool:
+                glUniform1i(location, value.integer);
+                break;
+            case ValueType::Vec2:
+                glUniform2fv(location, 1, value.numbers.data());
+                break;
+            case ValueType::Vec3:
+                glUniform3fv(location, 1, value.numbers.data());
+                break;
+            case ValueType::Vec4:
+                glUniform4fv(location, 1, value.numbers.data());
+                break;
         }
     }
 
@@ -401,14 +432,18 @@ namespace hyprimate::shader {
         bool direct() const noexcept;
         explicit Impl(Package spec, const Values &resolved_values, std::shared_ptr<void> owner);
         ~Impl();
-        bool prepare(const Values &values, GlResolver resolver,
-            compute::GlResolver compute_resolver, compute::Backend backend, std::string &error);
+        bool prepare(const Values &values,
+            GlResolver resolver,
+            compute::GlResolver compute_resolver,
+            compute::Backend backend,
+            std::string &error);
         bool preflight_formats(std::string &error);
         bool upload(std::string &error);
     };
 
     HyprimateParameterV1 encode_window_parameter(const Value &value);
-    bool decode_window_parameter(const HyprimateParameterV1 &wire, const Parameter &parameter, Value &value);
+    bool decode_window_parameter(
+        const HyprimateParameterV1 &wire, const Parameter &parameter, Value &value);
     struct WorkerWindowState {
         struct Receipt {
             std::uint64_t serial = 0;
@@ -428,7 +463,7 @@ namespace hyprimate::shader {
         struct MotionBacklog {
             std::array<MotionAdvance, 3> records;
             std::size_t head = 0, count = 0;
-            std::uint32_t held = 0; // Last source-authorized observation, not last offer.
+            std::uint32_t held = 0;  // Last source-authorized observation, not last offer.
 
             MotionAdvance &at(std::size_t offset) noexcept {
                 return records[(head + offset) % records.size()];
@@ -437,7 +472,9 @@ namespace hyprimate::shader {
                 head = (head + 1) % records.size();
                 --count;
             }
-            void clear() noexcept { head = count = held = 0; }
+            void clear() noexcept {
+                head = count = held = 0;
+            }
         };
         // 32 queued jobs, four outputs, a running job and a held consumer pin.
         std::array<Receipt, 64> receipts{};
@@ -452,13 +489,15 @@ namespace hyprimate::shader {
         bool restore_checkpoint = false;
         HyprimateWindowObservationV1 pending{};
         Frame frame{};
-        std::uint64_t serial = 0, committed_serial = 0, accepted_serial = 0, seen_serial = 0, authorized_tick = 0;
+        std::uint64_t serial = 0, committed_serial = 0, accepted_serial = 0, seen_serial = 0,
+                      authorized_tick = 0;
         std::optional<OpenPreparation> open_preparation;
         MotionBacklog motion_backlog;
         gles_detail::WorkerAdvanceBacklog open_backlog;
         std::chrono::steady_clock::time_point progress{};
         bool overload_reported = false;
-        bool pending_authorization = false, completed = false, open_ready = false, closing_requested = false;
+        bool pending_authorization = false, completed = false, open_ready = false,
+             closing_requested = false;
         PresentationTracker presentation;
     };
     static_assert(sizeof(WorkerWindowState) <= wasm::WindowWorkerAdapterBytes,
@@ -467,7 +506,7 @@ namespace hyprimate::shader {
         inline constexpr std::size_t window_worker_staging_bytes() noexcept {
             return wasm::WindowWorkerStagingBytes;
         }
-    }
+    }  // namespace gles_detail
     struct WindowState {
         struct Range {
             std::uint32_t offset = 0, bytes = 0;
@@ -491,9 +530,9 @@ namespace hyprimate::shader {
         const HyprimateWindowOutputLayoutV1 *output_layout = nullptr;
         bool output_layout_valid = false;
         ContinuationIngress *continuation_ingress = nullptr;
-        std::array<std::shared_ptr<animation::PublicationReceipt>, 8>
-            publication_receipts{};
-        animation::PublicationKind continuation_kind = animation::PublicationKind::AcceptedOwnerDraw;
+        std::array<std::shared_ptr<animation::PublicationReceipt>, 8> publication_receipts{};
+        animation::PublicationKind continuation_kind =
+            animation::PublicationKind::AcceptedOwnerDraw;
         std::uint64_t accepted_tick = 0;
         std::unique_ptr<WorkerWindowState> worker;
         std::uint32_t edge_sides = 0;
@@ -516,7 +555,8 @@ namespace hyprimate::shader {
         bool defer_pair_promotion = false;
         bool pair_stateful_update = false;
         void promote_window_owner();
-        bool budget_fits(std::uint64_t owned, std::uint64_t assets, std::uint64_t ancillary) const noexcept;
+        bool budget_fits(
+            std::uint64_t owned, std::uint64_t assets, std::uint64_t ancillary) const noexcept;
         std::shared_ptr<Program::Impl> owner;
         std::optional<unsigned> continuation;
         struct ContinuationState {
@@ -540,7 +580,8 @@ namespace hyprimate::shader {
                 vertex_prefixes.fill(std::nullopt);
                 instance_prefixes.fill(std::nullopt);
             }
-            bool updating = false, result_written = false, candidate = false, selected_has_mesh_output = false;
+            bool updating = false, result_written = false, candidate = false,
+                 selected_has_mesh_output = false;
         };
         std::unique_ptr<ContinuationState> continuation_state;
         gles_detail::Extent capture;
@@ -583,16 +624,23 @@ namespace hyprimate::shader {
         };
         std::optional<RetiredWindowRaster> retired_window;
         bool initialize_cpu(std::string &error);
-        bool run_cpu(std::size_t index, unsigned iteration,
-            const gles_detail::Timing &time, std::string &error);
-        bool cpu_phase_pass(std::size_t index, Phase phase,
-            const gles_detail::Timing &time, std::string &error);
-        bool run_window_cpu(std::size_t index, const HyprimateWindowObservationV1 &observation,
-            HyprimateWindowStepResultV1 *step, HyprimateWindowPoseResultV1 *pose,
-            std::string &error, std::uint64_t required_parameters = 0);
+        bool run_cpu(std::size_t index,
+            unsigned iteration,
+            const gles_detail::Timing &time,
+            std::string &error);
+        bool cpu_phase_pass(
+            std::size_t index, Phase phase, const gles_detail::Timing &time, std::string &error);
+        bool run_window_cpu(std::size_t index,
+            const HyprimateWindowObservationV1 &observation,
+            HyprimateWindowStepResultV1 *step,
+            HyprimateWindowPoseResultV1 *pose,
+            std::string &error,
+            std::uint64_t required_parameters = 0);
         bool upload_window(std::string &error);
-        bool stage_window_pose(const HyprimateWindowObservationV1 &input, const Frame &frame,
-            const HyprimateWindowPoseResultV1 &pose, std::string &error);
+        bool stage_window_pose(const HyprimateWindowObservationV1 &input,
+            const Frame &frame,
+            const HyprimateWindowPoseResultV1 &pose,
+            std::string &error);
         bool window_worker_owner_authorized(std::uint64_t expected_tick) const noexcept;
         void commit_window_worker() noexcept;
         void cancel_window_worker() noexcept;
@@ -630,21 +678,34 @@ namespace hyprimate::shader {
         compute::Field &field(Ref ref);
         GLuint buffer(Ref ref) const;
         void configure_mesh(unsigned index, bool create);
-        static void attach_outputs(gles_detail::DrawFramebuffer &fbo, const Pass &pass,
+        static void attach_outputs(gles_detail::DrawFramebuffer &fbo,
+            const Pass &pass,
             const std::array<gles_detail::TexturePair, MAX_TEXTURES> &storage);
-        bool prepare_framebuffer(gles_detail::DrawFramebuffer &fbo, const Pass &pass,
-            const std::array<gles_detail::TexturePair, MAX_TEXTURES> &storage, GLuint depth, std::string &error);
-        bool clear_texture(gles_detail::PrepareState &saved, GLuint name,
-            gles_detail::PixelFormat format, gles_detail::Extent size, std::string &error);
+        bool prepare_framebuffer(gles_detail::DrawFramebuffer &fbo,
+            const Pass &pass,
+            const std::array<gles_detail::TexturePair, MAX_TEXTURES> &storage,
+            GLuint depth,
+            std::string &error);
+        bool clear_texture(gles_detail::PrepareState &saved,
+            GLuint name,
+            gles_detail::PixelFormat format,
+            gles_detail::Extent size,
+            std::string &error);
         bool allocate(std::string &error);
         bool allocate_first_owner(gles_detail::Extent extent, std::string &error);
-        bool resize_window_raster(gles_detail::Extent extent, std::string &error,
-            std::uint64_t scratch_bytes = 0, gles_detail::Extent depth_size = {});
+        bool resize_window_raster(gles_detail::Extent extent,
+            std::string &error,
+            std::uint64_t scratch_bytes = 0,
+            gles_detail::Extent depth_size = {});
         bool prepare_window_depth(gles_detail::Extent size, std::string &error);
-        bool prepare_output_depth(gles_detail::Extent size, std::uint64_t ancillary, std::uint32_t groups, std::string &error);
+        bool prepare_output_depth(gles_detail::Extent size,
+            std::uint64_t ancillary,
+            std::uint32_t groups,
+            std::string &error);
 #ifdef HYPRIMATE_SMOKE_DIAGNOSTICS
         bool diagnostic_copy_textures(const Impl &source, std::string &error);
-        bool diagnostic_read_texture(unsigned index, DiagnosticTextureImage &image, std::string &error) const;
+        bool diagnostic_read_texture(
+            unsigned index, DiagnosticTextureImage &image, std::string &error) const;
 #endif
         std::uint64_t owned_budget_bytes() const noexcept {
             return stats.allocated_bytes - retired_raster_bytes - retired_depth_bytes +
@@ -652,7 +713,10 @@ namespace hyprimate::shader {
         }
         bool owns_texture(GLuint name) const;
         bool validate_target(const Source &source, const Target &target, std::string &error) const;
-        static void submit_mesh(const Mesh *mesh, unsigned count, unsigned instances, bool instanced,
+        static void submit_mesh(const Mesh *mesh,
+            unsigned count,
+            unsigned instances,
+            bool instanced,
             unsigned first = 0);
         bool draw(std::size_t index,
             unsigned iteration,
@@ -663,8 +727,11 @@ namespace hyprimate::shader {
             unsigned &active_blocks,
             bool &clear_final,
             std::string &error);
-        bool dispatch_compute(std::size_t pass_index, unsigned iteration,
-            const gles_detail::Timing &time, compute::Batch &batch, std::string &error);
+        bool dispatch_compute(std::size_t pass_index,
+            unsigned iteration,
+            const gles_detail::Timing &time,
+            compute::Batch &batch,
+            std::string &error);
         std::optional<std::pair<std::size_t, std::size_t>> phase_range(Phase phase) const;
         bool phase(Phase phase,
             const gles_detail::Timing &frame,
@@ -676,4 +743,4 @@ namespace hyprimate::shader {
             std::string &error,
             std::size_t start_index = 0);
     };
-} // namespace hyprimate::shader
+}  // namespace hyprimate::shader

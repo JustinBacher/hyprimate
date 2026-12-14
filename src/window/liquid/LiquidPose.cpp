@@ -8,8 +8,8 @@
 #include <span>
 
 #include "shared/Core.hpp"
-#include "window/liquid/LiquidPose.hpp"
 #include "window/liquid/EdgeTransition.hpp"
+#include "window/liquid/LiquidPose.hpp"
 
 namespace hyprimate {
 
@@ -283,12 +283,15 @@ namespace hyprimate {
 
     Box liquid_render_extents(
         const LiquidPose &pose, const Box &logical_box, LiquidPoseGrid &grid) {
-        return liquid_render_extents(pose, logical_box, grid,
-            liquid_mesh_geometry(pose, logical_box), nullptr);
+        return liquid_render_extents(
+            pose, logical_box, grid, liquid_mesh_geometry(pose, logical_box), nullptr);
     }
 
-    Box liquid_render_extents(const LiquidPose &pose, const Box &logical_box, LiquidPoseGrid &grid,
-        const LiquidMeshGeometry &geometry, Box *surface) {
+    Box liquid_render_extents(const LiquidPose &pose,
+        const Box &logical_box,
+        LiquidPoseGrid &grid,
+        const LiquidMeshGeometry &geometry,
+        Box *surface) {
         const Vec2 SIZE{.x = logical_box.w, .y = logical_box.h};
         refresh_liquid_pose_grid(pose, SIZE, grid);
 
@@ -336,7 +339,6 @@ namespace hyprimate {
         }
         return extents;
     }
-
 
     namespace {
 

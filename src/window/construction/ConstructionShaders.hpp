@@ -4,7 +4,7 @@
 
 namespace hyprimate::construction_shader {
 
-inline constexpr auto VERTEX = std::to_array(R"GLSL(#version 300 es
+    inline constexpr auto VERTEX = std::to_array(R"GLSL(#version 300 es
 precision highp float;
 precision highp int;
 
@@ -74,7 +74,7 @@ void main() {
 }
 )GLSL");
 
-inline constexpr auto FRAGMENT = std::to_array(R"GLSL(#version 300 es
+    inline constexpr auto FRAGMENT = std::to_array(R"GLSL(#version 300 es
 precision highp float;
 precision highp int;
 precision highp sampler2D;

@@ -1,15 +1,16 @@
 #include <cmath>
-#include <hyprland/src/render/pass/RectPassElement.hpp>
+
 #include <hyprland/src/output/MonitorResources.hpp>
 #include <hyprland/src/render/OpenGL.hpp>
 #include <hyprland/src/render/Renderer.hpp>
 #include <hyprland/src/render/pass/ClearPassElement.hpp>
+#include <hyprland/src/render/pass/RectPassElement.hpp>
 
-#include "HyprAnimationCanvas.hpp"
 #include "CornerRadiiCompat.hpp"
+#include "HyprAnimationCanvas.hpp"
 #include "compositors/hyprland/gl/NativeFramebuffer.hpp"
-#include "shader/PresentationTracker.hpp"
 #include "compositors/hyprland/workspace/WorkspaceCaptureScope.hpp"
+#include "shader/PresentationTracker.hpp"
 
 using namespace hyprimate::animation;
 
@@ -29,8 +30,9 @@ PassKind CHyprAnimationCanvas::pass() const {
 bool CHyprAnimationCanvas::captures_pixels() const {
     // Both workspace scopes target retained framebuffers. DestinationLive still
     // uses PassKind::Live for normal animation bookkeeping, not privacy authority.
-    return hyprimate::shader::PresentationTracker::capture_target(
-        context().m_renderingCapture, context().m_renderingSnapshot, context().readOnlyEffects(),
+    return hyprimate::shader::PresentationTracker::capture_target(context().m_renderingCapture,
+        context().m_renderingSnapshot,
+        context().readOnlyEffects(),
         WorkspaceCaptureScope::for_context(context()) != nullptr,
         WorkspaceCaptureScope::is_destination_live(context()));
 }
@@ -58,9 +60,13 @@ bool CHyprAnimationCanvas::workspace_switch() const {
 }
 
 CHyprAnimationCanvas::Image CHyprAnimationCanvas::mapped_shape(const CBox &source_box,
-    const CBox &shape_box, Vector2D backing_size, hyprimate::CornerRadii rounding, float rounding_power) {
+    const CBox &shape_box,
+    Vector2D backing_size,
+    hyprimate::CornerRadii rounding,
+    float rounding_power) {
     if (source_box.empty() || shape_box.empty() || backing_size.x <= 0 || backing_size.y <= 0 ||
-        !std::isfinite(rounding_power) || rounding_power < 1 || !rounding.valid()) return nullptr;
+        !std::isfinite(rounding_power) || rounding_power < 1 || !rounding.valid())
+        return nullptr;
     auto image = hyprimate::gl::get_work_buffer(context(), backing_size);
     if (!image || image == context().m_data.currentFB) return nullptr;
     const Render::GL::CFramebufferBindingGuard bindings{g_pHyprRenderer->glBackend()};
@@ -74,16 +80,18 @@ CHyprAnimationCanvas::Image CHyprAnimationCanvas::mapped_shape(const CBox &sourc
         Render::SRenderModifData::RMOD_TYPE_TRANSLATE, Vector2D{-source_box.x, -source_box.y});
     g_pHyprRenderer->setProjectionType(context(), Render::RPT_EXPORT);
     g_pHyprRenderer->draw(context(), CClearPassElement::SClearData{CHyprColor(0, 0, 0, 1)});
-    g_pHyprRenderer->draw(context(), CRectPassElement::SRectData{.box = shape_box,
-        .color = CHyprColor(1, 1, 1, 1),
-        .round = hyprimate::hyprland::native_corner_radii<decltype(CRectPassElement::SRectData::round)>(rounding),
-        .roundingPower = rounding_power},
+    g_pHyprRenderer->draw(context(),
+        CRectPassElement::SRectData{.box = shape_box,
+            .color = CHyprColor(1, 1, 1, 1),
+            .round = hyprimate::hyprland::native_corner_radii<
+                decltype(CRectPassElement::SRectData::round)>(rounding),
+            .roundingPower = rounding_power},
         CRegion{0, 0, backing_size.x, backing_size.y});
     return image;
 }
 
-bool CHyprAnimationCanvas::copy_native_layer(const Image &target, const Image &source,
-    const CBox &source_box, const CBox &output_box) {
+bool CHyprAnimationCanvas::copy_native_layer(
+    const Image &target, const Image &source, const CBox &source_box, const CBox &output_box) {
     if (!target || !source || !source->getTexture() || target == source) return false;
     const Render::GL::CFramebufferBindingGuard bindings{g_pHyprRenderer->glBackend()};
     const auto state = context().saveDrawState();

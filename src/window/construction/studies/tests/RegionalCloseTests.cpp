@@ -475,7 +475,8 @@ namespace {
             }
             CHECK(saw_flash);
             for (const auto &v : frame.source_vertices())
-                CHECK(std::isfinite(v.position.x) && std::isfinite(v.position.y) && std::isfinite(v.position.z));
+                CHECK(std::isfinite(v.position.x) && std::isfinite(v.position.y) &&
+                      std::isfinite(v.position.z));
         }
     }
 

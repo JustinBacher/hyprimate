@@ -2,8 +2,8 @@
 
 #include <hyprutils/math/Vector2D.hpp>
 
-#include "shared/Core.hpp"
 #include "AnimationCloseRenderer.hpp"
+#include "shared/Core.hpp"
 
 namespace hyprimate::animation::close_detail {
     bool capture_or_replay(const Render::CRenderContext &ctx);

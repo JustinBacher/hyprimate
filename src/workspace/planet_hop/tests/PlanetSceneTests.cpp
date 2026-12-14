@@ -20,14 +20,14 @@ namespace planet_scene_layout_tests {
     void named_solar_cells_are_local_stable_and_disjoint();
     void distant_planets_keep_stable_coordinates_and_framing();
     void placements_survive_recreation_and_resolve_collisions();
-}
+}  // namespace planet_scene_layout_tests
 
 namespace planet_scene_surface_tests {
     void geometry_has_native_endpoints();
     void projection_is_spherical_and_aspect_correct();
     void angular_bend_is_convex_and_stable();
     void angular_bend_normals_match_tangents_and_rotation();
-}
+}  // namespace planet_scene_surface_tests
 
 namespace {
     constexpr std::array<float, 9> IDENTITY{1, 0, 0, 0, 1, 0, 0, 0, 1};
@@ -159,9 +159,6 @@ namespace {
         CHECK(NO_ROTATION.source_rotation == IDENTITY);
         CHECK(NO_ROTATION.destination_rotation == IDENTITY);
     }
-
-
-
 
     void named_and_special_direction_matches_navigation() {
         SceneOptions options;

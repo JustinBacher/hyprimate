@@ -19,9 +19,9 @@ namespace offscreen_device {
     inline void require_renderer(std::string_view actual, std::string_view required) {
         if (!required.empty() && actual != required &&
             !(actual.starts_with(required) && actual.size() > required.size() + 1 &&
-              actual[required.size()] == '/'))
+                actual[required.size()] == '/'))
             throw std::runtime_error("GL renderer mismatch: expected " + std::string(required) +
-                ", got " + std::string(actual));
+                                     ", got " + std::string(actual));
     }
 
     inline void require_owned_pci(std::string_view pci, const Roots &roots = {}) {
@@ -40,7 +40,10 @@ namespace offscreen_device {
         while (std::getline(information, line)) {
             constexpr std::string_view label = "Device Minor:";
             if (!std::string_view(line).starts_with(label)) continue;
-            if (found_minor) { ambiguous_minor = true; continue; }
+            if (found_minor) {
+                ambiguous_minor = true;
+                continue;
+            }
             found_minor = true;
             const auto first = line.find_first_not_of(" \t", label.size());
             if (first == std::string::npos) continue;
@@ -52,32 +55,44 @@ namespace offscreen_device {
         if (ambiguous_minor) nvidia_device.clear();
         std::error_code error;
         std::filesystem::directory_iterator it(roots.fds, error), end;
-        if (error) throw std::runtime_error("cannot inspect owned device descriptors: " + error.message());
+        if (error)
+            throw std::runtime_error("cannot inspect owned device descriptors: " + error.message());
         for (; it != end; it.increment(error)) {
-            if (error) throw std::runtime_error("cannot inspect owned device descriptors: " + error.message());
+            if (error)
+                throw std::runtime_error(
+                    "cannot inspect owned device descriptors: " + error.message());
             const auto target = std::filesystem::read_symlink(it->path(), error);
-            if (error) { error.clear(); continue; }
+            if (error) {
+                error.clear();
+                continue;
+            }
             const auto device = target.string();
             bool matches = !nvidia_device.empty() && device == nvidia_device;
             constexpr std::string_view drm_prefix = "/dev/dri/";
             if (std::string_view(device).starts_with(drm_prefix)) {
                 const auto name = std::string_view(device).substr(drm_prefix.size());
-                const auto digits = name.starts_with("renderD") ? name.substr(7) :
-                    name.starts_with("card") ? name.substr(4) : std::string_view{};
-                if (!digits.empty() && digits.find_first_not_of("0123456789") == std::string_view::npos) {
-                    const auto canonical = std::filesystem::canonical(
-                        roots.drm / std::string(name) / "device", error);
+                const auto digits = name.starts_with("renderD") ? name.substr(7)
+                                    : name.starts_with("card")  ? name.substr(4)
+                                                                : std::string_view{};
+                if (!digits.empty() &&
+                    digits.find_first_not_of("0123456789") == std::string_view::npos) {
+                    const auto canonical =
+                        std::filesystem::canonical(roots.drm / std::string(name) / "device", error);
                     if (!error && canonical.filename() == address) matches = true;
                     error.clear();
                 }
             }
             if (matches) {
-                std::fprintf(stderr, "owned PCI %s: fd %s -> %s\n", address.c_str(),
-                    it->path().filename().c_str(), device.c_str());
+                std::fprintf(stderr,
+                    "owned PCI %s: fd %s -> %s\n",
+                    address.c_str(),
+                    it->path().filename().c_str(),
+                    device.c_str());
                 return;
             }
         }
-        if (error) throw std::runtime_error("cannot inspect owned device descriptors: " + error.message());
+        if (error)
+            throw std::runtime_error("cannot inspect owned device descriptors: " + error.message());
         throw std::runtime_error("no owned DRM or NVIDIA device descriptor for PCI " + address);
     }
-}
+}  // namespace offscreen_device

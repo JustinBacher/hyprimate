@@ -43,9 +43,14 @@ namespace hyprimate::workspace::test::capture_plan_tests {
         CHECK(!window_plane_capture_allowed({.required = true, .special_request = true}));
         // Once the special surface and both monitor-wide effects have settled, Lava resumes.
         CHECK(window_plane_capture_allowed({.required = true}));
-        CHECK(window_plane_capture_allowed(
-            {.required = false, .active_special = true, .special_rendering = true, .dim_value = 1.F,
-                .dim_goal = 1.F, .blur_value = 1.F, .blur_goal = 1.F, .special_request = true}));
+        CHECK(window_plane_capture_allowed({.required = false,
+            .active_special = true,
+            .special_rendering = true,
+            .dim_value = 1.F,
+            .dim_goal = 1.F,
+            .blur_value = 1.F,
+            .blur_goal = 1.F,
+            .special_request = true}));
     }
 
     inline CaptureWindowFacts window(CapturePixelBounds bounds) {
@@ -105,8 +110,9 @@ namespace hyprimate::workspace::test::capture_plan_tests {
         CHECK(stack.port.capture_scene.native_window_draws == 2);
         const auto STACK_LAYOUT = capture_plane_layout(stack.port.capture_scene.features);
         CHECK(STACK_LAYOUT.separate_windows && !STACK_LAYOUT.separate_top_backdrop);
-        CHECK((stack.port.capture_scene.boundaries == std::vector<CapturePlane>{
-            CapturePlane::Wallpaper, CapturePlane::Bottom, CapturePlane::Windows}));
+        CHECK((stack.port.capture_scene.boundaries ==
+               std::vector<CapturePlane>{
+                   CapturePlane::Wallpaper, CapturePlane::Bottom, CapturePlane::Windows}));
     }
 
     inline void popup_selection_and_hud() {
@@ -437,28 +443,31 @@ namespace hyprimate::workspace::test::capture_plan_tests {
         CHECK(inactive.port.capture_scene.native_window_draws == 1);
     }
 
-
     inline void view_receipts_require_ordered_complete_boundaries() {
         constexpr auto WALL = CaptureBoundary::Wallpaper;
         constexpr auto PRE = CaptureBoundary::BeforeWindows;
         constexpr auto POST = CaptureBoundary::AfterWindows;
-        constexpr CaptureCompletionFacts COMPLETE{.native_captured = true, .wallpaper_captured = true};
-        for (const auto &sequence : {std::array{WALL, PRE, POST}, std::array{WALL, POST, PRE},
-                 std::array{WALL, PRE, PRE}, std::array{PRE, WALL, POST}}) {
+        constexpr CaptureCompletionFacts COMPLETE{
+            .native_captured = true, .wallpaper_captured = true};
+        for (const auto &sequence : {std::array{WALL, PRE, POST},
+                 std::array{WALL, POST, PRE},
+                 std::array{WALL, PRE, PRE},
+                 std::array{PRE, WALL, POST}}) {
             CaptureSession session({.wallpaper = true, .layered = true, .strict_boundaries = true});
-            for (const auto boundary : sequence)
-                session.boundary(boundary);
+            for (const auto boundary : sequence) session.boundary(boundary);
             CHECK(session.complete(COMPLETE) == (sequence == std::array{WALL, PRE, POST}));
         }
 
         const auto observed_boundaries = [&] {
-            CaptureSession session({.wallpaper = true, .layered = true,
-                .strict_boundaries = true, .verify_boundary_copies = true});
+            CaptureSession session({.wallpaper = true,
+                .layered = true,
+                .strict_boundaries = true,
+                .verify_boundary_copies = true});
             for (const auto boundary : {WALL, PRE, POST}) session.boundary(boundary);
             return session;
         };
         auto correct = observed_boundaries();
-        CHECK(!correct.complete(COMPLETE)); // Stage notifications cannot authorize sampling.
+        CHECK(!correct.complete(COMPLETE));  // Stage notifications cannot authorize sampling.
         correct.copied(WALL, true);
         correct.copied(PRE, true);
         CHECK(!correct.complete(COMPLETE));

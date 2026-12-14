@@ -55,8 +55,8 @@ namespace {
         rule.side_parameter = 2;
         shader::Values values(3);
         const Box body{200, 100, 300, 200};
-        EdgeInput input{body, with_shadow(body), {0, 0, 1000, 800},
-            {40, 30, 900, 700}, {}, Edge::Right, true};
+        EdgeInput input{
+            body, with_shadow(body), {0, 0, 1000, 800}, {40, 30, 900, 700}, {}, Edge::Right, true};
         CHECK(!resolve_package_edge_frame(rule, values, input, true));
         CHECK(!resolve_package_edge_frame(rule, values, input, false));
         rule.fallback_parameter = 1;
@@ -66,23 +66,34 @@ namespace {
             for (int edge = 0; edge != 4; ++edge) {
                 values[1].integer = edge;
                 const auto frame = resolve_package_edge_frame(rule, values, input, true);
-                const auto native = resolve_edge_frame(body, input.capture, area, {},
-                    package_edge(static_cast<shader::WindowEdge>(edge)), true);
+                const auto native = resolve_edge_frame(body,
+                    input.capture,
+                    area,
+                    {},
+                    package_edge(static_cast<shader::WindowEdge>(edge)),
+                    true);
                 CHECK(frame && native && frame->edge == native->edge &&
-                    frame->edge_distance == native->edge_distance);
-                const std::array<Edge, 4> expected_edges{Edge::Top, Edge::Bottom, Edge::Left, Edge::Right};
+                      frame->edge_distance == native->edge_distance);
+                const std::array<Edge, 4> expected_edges{
+                    Edge::Top, Edge::Bottom, Edge::Left, Edge::Right};
                 const std::array<double, 4> expected_screen{200, 600, 350, 650};
                 const std::array<double, 4> expected_work{170, 530, 310, 590};
-                CHECK(frame && frame->edge == expected_edges[edge] &&
+                CHECK(
+                    frame && frame->edge == expected_edges[edge] &&
                     frame->edge_distance == (bounds ? expected_work[edge] : expected_screen[edge]));
                 for (int side = 0; side != 7; ++side) {
                     values[2].integer = side;
                     const auto close = resolve_package_edge_frame(rule, values, input, false);
-                    const auto expected = resolve_close_edge_frame(body, input.capture, area, {},
+                    const auto expected = resolve_close_edge_frame(body,
+                        input.capture,
+                        area,
+                        {},
                         package_edge(static_cast<shader::WindowEdge>(edge)),
-                        package_close_side(static_cast<shader::WindowCloseSide>(side)), input.origin, true);
+                        package_close_side(static_cast<shader::WindowCloseSide>(side)),
+                        input.origin,
+                        true);
                     CHECK(close && expected && close->edge == expected->edge &&
-                        close->edge_distance == expected->edge_distance);
+                          close->edge_distance == expected->edge_distance);
                 }
             }
         }
@@ -103,8 +114,10 @@ namespace {
         values[2].integer = 0;
         const auto open_contact = resolve_package_edge_frame(rule, values, input, true);
         const auto close_contact = resolve_package_edge_frame(rule, values, input, false);
-        CHECK(open_contact && open_contact->edge == Edge::Left && open_contact->edge_distance == 350.0);
-        CHECK(close_contact && close_contact->edge == Edge::Left && close_contact->edge_distance == 350.0);
+        CHECK(open_contact && open_contact->edge == Edge::Left &&
+              open_contact->edge_distance == 350.0);
+        CHECK(close_contact && close_contact->edge == Edge::Left &&
+              close_contact->edge_distance == 350.0);
         values[2].integer = 1;
         const auto nearest = resolve_package_edge_frame(rule, values, input, false);
         CHECK(nearest && nearest->edge == Edge::Top && nearest->edge_distance == 200.0);
@@ -1160,12 +1173,11 @@ namespace {
         // Both positive and negative endpoints can overflow their sum even though their
         // midpoint and difference are representable. The close starts at full spread, where
         // an infinite midpoint multiplied by zero would still contaminate the map.
-        for (const auto &[T0, T1, CENTRE] :
-            std::array<std::array<double, 3>, 3>{{
-                {1e308, 1.1e308, 1.05e308},
-                {-1.1e308, -1e308, -1.05e308},
-                {0.0, std::numeric_limits<double>::denorm_min(), 0.0},
-            }}) {
+        for (const auto &[T0, T1, CENTRE] : std::array<std::array<double, 3>, 3>{{
+                 {1e308, 1.1e308, 1.05e308},
+                 {-1.1e308, -1e308, -1.05e308},
+                 {0.0, std::numeric_limits<double>::denorm_min(), 0.0},
+             }}) {
             EdgeFrame frame = QUARTER;
             frame.body_t0 = T0;
             frame.body_t1 = T1;

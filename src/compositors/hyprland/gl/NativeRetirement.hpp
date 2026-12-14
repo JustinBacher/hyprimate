@@ -5,6 +5,7 @@
 #include <utility>
 
 #include <hyprland/src/helpers/memory/Memory.hpp>
+
 #include "gl/ContextOwnerState.hpp"
 
 namespace hyprimate::gl {
@@ -35,7 +36,8 @@ namespace hyprimate::gl {
         // Only the CPU-uploaded sheet shade uses this: its name is detached in a verified
         // replacement context before either the cache or any consumer can release it.
         template <class Context, class Disarm>
-        bool disarm_replaced(const SP<T> &resource, const Context &current, Disarm disarm) noexcept {
+        bool disarm_replaced(
+            const SP<T> &resource, const Context &current, Disarm disarm) noexcept {
             const auto it = m_entries.find(resource.get());
             if (it == m_entries.end() || it->second.disarmed ||
                 it->second.owner.classify_current(current) != ContextOwnerState::replaced)

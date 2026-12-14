@@ -22,10 +22,9 @@ namespace hyprimate::animation::detail {
     }
 
     Box source_device(const Observation &observation) {
-        const Vec2 OFFSET{observation.workspace_offset.x + observation.floating_offset.x -
-                observation.screen.x,
-            observation.workspace_offset.y + observation.floating_offset.y -
-                observation.screen.y};
+        const Vec2 OFFSET{
+            observation.workspace_offset.x + observation.floating_offset.x - observation.screen.x,
+            observation.workspace_offset.y + observation.floating_offset.y - observation.screen.y};
         const auto SOURCE = translated(observation.capture, OFFSET);
         return {SOURCE.x * observation.scale,
             SOURCE.y * observation.scale,
@@ -65,8 +64,12 @@ namespace hyprimate::animation::detail {
             .output_transform = observation.output_transform};
     }
 
-    Step dying_step(const Place &place, Box source_device, double captured_scale,
-        bool public_owned, MonitorId monitor, double elapsed) {
+    Step dying_step(const Place &place,
+        Box source_device,
+        double captured_scale,
+        bool public_owned,
+        MonitorId monitor,
+        double elapsed) {
         auto screen = place.screen;
         if (public_owned) {
             // The model uses unoffset geometry; the snapshot includes workspace/floating offsets.
@@ -131,10 +134,10 @@ namespace hyprimate::animation::detail {
         constexpr double limit = std::numeric_limits<int>::max() / 4.0;
         const auto fits = [scale](double value) {
             return std::isfinite(value) && std::abs(value) <= limit &&
-                std::abs(value * scale) <= limit;
+                   std::abs(value * scale) <= limit;
         };
-        return std::isfinite(scale) && scale > 0 && box.w > 0 && box.h > 0 &&
-            fits(box.x) && fits(box.y) && fits(box.w) && fits(box.h) &&
-            fits(box.x + box.w) && fits(box.y + box.h);
+        return std::isfinite(scale) && scale > 0 && box.w > 0 && box.h > 0 && fits(box.x) &&
+               fits(box.y) && fits(box.w) && fits(box.h) && fits(box.x + box.w) &&
+               fits(box.y + box.h);
     }
 }  // namespace hyprimate::animation::detail

@@ -1,8 +1,8 @@
 #pragma once
 
 #include <algorithm>
-#include <ranges>
 #include <cstdint>
+#include <ranges>
 #include <string_view>
 #include <vector>
 
@@ -72,8 +72,8 @@ namespace hyprimate::shader::gles_detail {
                 window_rectangles |= ext == "GL_EXT_window_rectangles";
                 clip_control |= ext == "GL_EXT_clip_control";
                 depth_clamp |= ext == "GL_EXT_depth_clamp" || ext == "GL_NV_depth_clamp";
-                clip_distances |= ext == "GL_EXT_clip_cull_distance" ||
-                                  ext == "GL_APPLE_clip_distance";
+                clip_distances |=
+                    ext == "GL_EXT_clip_cull_distance" || ext == "GL_APPLE_clip_distance";
             }
         }
 
@@ -142,21 +142,27 @@ namespace hyprimate::shader::gles_detail {
             viewport_indexed = reinterpret_cast<ViewportIndexed>(proc("glViewportIndexedfv"));
             scissor_indexed = reinterpret_cast<ScissorIndexed>(proc("glScissorIndexed"));
             depth_range_indexed = reinterpret_cast<DepthRangeIndexed>(proc("glDepthRangeIndexedf"));
-            scissor_enable = share_enable ? enable_slot : reinterpret_cast<Enable>(proc("glEnablei"));
-            scissor_disable = share_enable ? disable_slot : reinterpret_cast<Enable>(proc("glDisablei"));
-            scissor_enabled = share_enable ? enabled_slot : reinterpret_cast<IsEnabled>(proc("glIsEnabledi"));
-            return get_float_indexed && get_integer_indexed && viewport_indexed && scissor_indexed &&
-                   depth_range_indexed && scissor_enable && scissor_disable && scissor_enabled;
+            scissor_enable =
+                share_enable ? enable_slot : reinterpret_cast<Enable>(proc("glEnablei"));
+            scissor_disable =
+                share_enable ? disable_slot : reinterpret_cast<Enable>(proc("glDisablei"));
+            scissor_enabled =
+                share_enable ? enabled_slot : reinterpret_cast<IsEnabled>(proc("glIsEnabledi"));
+            return get_float_indexed && get_integer_indexed && viewport_indexed &&
+                   scissor_indexed && depth_range_indexed && scissor_enable && scissor_disable &&
+                   scissor_enabled;
         }
 
         bool configure(const Limits &limits, GlResolver resolve) {
             if ((limits.indexed_core || limits.indexed_ext || limits.indexed_oes) &&
                 !(limits.indexed_core && load(resolve, "")) &&
                 !(limits.indexed_ext && load(resolve, "EXT")) &&
-                !(limits.indexed_oes && load(resolve, "OES"))) return false;
+                !(limits.indexed_oes && load(resolve, "OES")))
+                return false;
             if ((limits.viewport_oes || limits.viewport_nv) &&
                 !(limits.viewport_oes && load_viewport(resolve, "OES", indexed())) &&
-                !(limits.viewport_nv && load_viewport(resolve, "NV", false))) return false;
+                !(limits.viewport_nv && load_viewport(resolve, "NV", false)))
+                return false;
             sample_mask = limits.sample_mask;
             if (limits.clip_distances) {
                 const auto count = integer(MAX_CLIP_DISTANCES);
@@ -174,15 +180,18 @@ namespace hyprimate::shader::gles_detail {
             }
             if (limits.viewport_oes || limits.viewport_nv || limits.clip_distances) {
                 std::string error;
-                if (!gl_ok(error, "querying indexed viewport and clip-distance state")) return false;
+                if (!gl_ok(error, "querying indexed viewport and clip-distance state"))
+                    return false;
             }
             return true;
         }
 
         void viewport(GLint x, GLint y, GLsizei width, GLsizei height) const {
             if (viewport_indexed) {
-                const std::array<GLfloat, 4> value{static_cast<GLfloat>(x), static_cast<GLfloat>(y),
-                    static_cast<GLfloat>(width), static_cast<GLfloat>(height)};
+                const std::array<GLfloat, 4> value{static_cast<GLfloat>(x),
+                    static_cast<GLfloat>(y),
+                    static_cast<GLfloat>(width),
+                    static_cast<GLfloat>(height)};
                 viewport_indexed(0, value.data());
             } else {
                 glViewport(x, y, width, height);
@@ -190,23 +199,29 @@ namespace hyprimate::shader::gles_detail {
         }
 
         void scissor_box(GLint x, GLint y, GLsizei width, GLsizei height) const {
-            if (scissor_indexed) scissor_indexed(0, x, y, width, height);
-            else glScissor(x, y, width, height);
+            if (scissor_indexed)
+                scissor_indexed(0, x, y, width, height);
+            else
+                glScissor(x, y, width, height);
         }
 
         bool scissor_test() const {
-            return (scissor_enabled ? scissor_enabled(GL_SCISSOR_TEST, 0) :
-                glIsEnabled(GL_SCISSOR_TEST)) != GL_FALSE;
+            return (scissor_enabled ? scissor_enabled(GL_SCISSOR_TEST, 0)
+                                    : glIsEnabled(GL_SCISSOR_TEST)) != GL_FALSE;
         }
 
         void scissor_test(bool enabled) const {
-            if (scissor_enabled) (enabled ? scissor_enable : scissor_disable)(GL_SCISSOR_TEST, 0);
-            else enable(GL_SCISSOR_TEST, enabled);
+            if (scissor_enabled)
+                (enabled ? scissor_enable : scissor_disable)(GL_SCISSOR_TEST, 0);
+            else
+                enable(GL_SCISSOR_TEST, enabled);
         }
 
         void depth_range(GLfloat near_value, GLfloat far_value) const {
-            if (depth_range_indexed) depth_range_indexed(0, near_value, far_value);
-            else glDepthRangef(near_value, far_value);
+            if (depth_range_indexed)
+                depth_range_indexed(0, near_value, far_value);
+            else
+                glDepthRangef(near_value, far_value);
         }
 
         bool indexed() const {
@@ -246,8 +261,10 @@ namespace hyprimate::shader::gles_detail {
             // Advanced KHR/core equations use the single setter. Separate setters
             // only accept the basic equations, even if both arguments are equal.
             if (rgb == alpha) {
-                if (indexed()) equation_single(i, rgb);
-                else glBlendEquation(rgb);
+                if (indexed())
+                    equation_single(i, rgb);
+                else
+                    glBlendEquation(rgb);
             } else if (indexed()) {
                 equation_slot(i, rgb, alpha);
             } else {
@@ -271,13 +288,26 @@ namespace hyprimate::shader::gles_detail {
             // return the affected slots to the guard's source-over baseline.
             GLenum src = GL_ONE, dst = GL_ONE_MINUS_SRC_ALPHA;
             switch (mode) {
-                case BlendMode::Additive: src = GL_ONE; dst = GL_ONE; break;
-                case BlendMode::DestinationIn: src = GL_ZERO; dst = GL_SRC_ALPHA; break;
-                case BlendMode::SourceIn: src = GL_DST_ALPHA; dst = GL_ZERO; break;
-                case BlendMode::DestinationOver: src = GL_ONE_MINUS_DST_ALPHA; dst = GL_ONE; break;
-                case BlendMode::Maximum: // GL_MAX ignores the current factors.
+                case BlendMode::Additive:
+                    src = GL_ONE;
+                    dst = GL_ONE;
+                    break;
+                case BlendMode::DestinationIn:
+                    src = GL_ZERO;
+                    dst = GL_SRC_ALPHA;
+                    break;
+                case BlendMode::SourceIn:
+                    src = GL_DST_ALPHA;
+                    dst = GL_ZERO;
+                    break;
+                case BlendMode::DestinationOver:
+                    src = GL_ONE_MINUS_DST_ALPHA;
+                    dst = GL_ONE;
+                    break;
+                case BlendMode::Maximum:  // GL_MAX ignores the current factors.
                 case BlendMode::None:
-                case BlendMode::Premultiplied: break;
+                case BlendMode::Premultiplied:
+                    break;
             }
             const auto active = indexed() ? count : 1U;
             for (unsigned i = 0; i < active; ++i) factors(i, src, dst, src, dst);
@@ -469,10 +499,13 @@ namespace hyprimate::shader::gles_detail {
             glLineWidth(1);
         }
 
-        void invalidate_samplers() noexcept { known_samplers = 0; }
+        void invalidate_samplers() noexcept {
+            known_samplers = 0;
+        }
         void bind_sampler(unsigned unit, GLuint sampler) {
             const auto bit = std::uint32_t{1} << unit;
-            if (!(known_samplers & bit) || static_cast<GLuint>(units[unit].current_sampler) != sampler) {
+            if (!(known_samplers & bit) ||
+                static_cast<GLuint>(units[unit].current_sampler) != sampler) {
                 glBindSampler(unit, sampler);
                 units[unit].current_sampler = static_cast<GLint>(sampler);
                 known_samplers |= bit;
@@ -490,7 +523,8 @@ namespace hyprimate::shader::gles_detail {
             glLineWidth(line_width);
             if (state.viewport_indexed) {
                 state.viewport_indexed(0, indexed_viewport.data());
-                state.scissor_box(indexed_scissor[0], indexed_scissor[1], indexed_scissor[2], indexed_scissor[3]);
+                state.scissor_box(
+                    indexed_scissor[0], indexed_scissor[1], indexed_scissor[2], indexed_scissor[3]);
             } else {
                 glViewport(viewport[0], viewport[1], viewport[2], viewport[3]);
                 glScissor(scissor[0], scissor[1], scissor[2], scissor[3]);
@@ -540,8 +574,8 @@ namespace hyprimate::shader::gles_detail {
         IndexedColor::ColorMask mask;
         GLuint zero_framebuffer = 0;
 
-        explicit PrepareState(const IndexedColor &api) : scissor(api.scissor_test()),
-            color(api), mask(api.mask(0)) {
+        explicit PrepareState(const IndexedColor &api)
+            : scissor(api.scissor_test()), color(api), mask(api.mask(0)) {
             color.scissor_test(false);
             glDisable(GL_RASTERIZER_DISCARD);
             color.color_mask(0, FULL_MASK);

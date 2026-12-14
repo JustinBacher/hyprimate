@@ -1,12 +1,11 @@
-#include "GpuTimer.hpp"
-
-#include "gl/EglContext.hpp"
-
 #include <array>
 #include <cstring>
 
-#include <GLES3/gl3.h>
 #include <GLES2/gl2ext.h>
+#include <GLES3/gl3.h>
+
+#include "GpuTimer.hpp"
+#include "gl/EglContext.hpp"
 
 namespace hyprimate::perf {
     namespace {
@@ -45,8 +44,7 @@ namespace hyprimate::perf {
             if (!list) return false;
             const auto length = std::strlen(name);
             for (const char *p = list; (p = std::strstr(p, name)); p += length)
-                if ((p == list || p[-1] == ' ') && (p[length] == ' ' || !p[length]))
-                    return true;
+                if ((p == list || p[-1] == ' ') && (p[length] == ' ' || !p[length])) return true;
             return false;
         }
 
@@ -90,8 +88,7 @@ namespace hyprimate::perf {
                 // The compositor is GLES3; the lifetime witness also needs GLES3 sync objects.
                 if (version && std::strstr(version, "OpenGL ES 3.") &&
                     extension(extensions, "GL_EXT_disjoint_timer_query")) {
-#define LOAD(member, type, name) \
-    context.member = reinterpret_cast<type>(eglGetProcAddress(name))
+#define LOAD(member, type, name) context.member = reinterpret_cast<type>(eglGetProcAddress(name))
                     LOAD(gen, PFNGLGENQUERIESEXTPROC, "glGenQueriesEXT");
                     LOAD(erase, PFNGLDELETEQUERIESEXTPROC, "glDeleteQueriesEXT");
                     LOAD(begin, PFNGLBEGINQUERYEXTPROC, "glBeginQueryEXT");
@@ -131,7 +128,6 @@ namespace hyprimate::perf {
             return true;
         }
 
-
         void retire_abandoned(Context &context) noexcept {
             GLint active = 0;
             context.target(GL_TIME_ELAPSED_EXT, GL_CURRENT_QUERY_EXT, &active);
@@ -168,7 +164,10 @@ namespace hyprimate::perf {
         void poll(Context &context, std::uint64_t session) noexcept {
             if (foreign_query(context)) return;
             if (disjoint(context, session)) return;
-            struct Ready { Slot *slot; GLuint64 ns; };
+            struct Ready {
+                Slot *slot;
+                GLuint64 ns;
+            };
             std::array<Ready, QUERIES> ready{};
             unsigned count = 0;
             for (auto &slot : context.slots) {
@@ -191,7 +190,8 @@ namespace hyprimate::perf {
             if (disjoint(context, session)) return;
             for (unsigned i = 0; i < count; ++i) {
                 gpu_sample(ready[i].slot->key, ready[i].slot->session, ready[i].ns);
-                frame_gpu_finish(ready[i].slot->frame_token, ready[i].slot->session, true, ready[i].ns);
+                frame_gpu_finish(
+                    ready[i].slot->frame_token, ready[i].slot->session, true, ready[i].ns);
                 ready[i].slot->stage = Stage::Free;
             }
         }

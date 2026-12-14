@@ -6,7 +6,6 @@
 #include <vector>
 
 #include <EGL/egl.h>
-
 #include <GLES3/gl32.h>
 
 namespace hyprimate::gl {
@@ -80,11 +79,9 @@ namespace hyprimate::gl {
         glDeleteFramebuffers(count, framebuffers);
     }
 
-
     inline void delete_framebuffer(GLuint framebuffer) {
         delete_framebuffers(1, &framebuffer);
     }
-
 
     // Compositor-independent implementation, exercised by the real GLES tests.
     // Shadow::sync updates host caches after matching raw state is installed;
@@ -105,9 +102,10 @@ namespace hyprimate::gl {
             m_has_indexed_state = m_indexed_core;
             if (!m_has_indexed_state) {
                 const auto *raw_extensions = glGetString(GL_EXTENSIONS);
-                const std::string_view extensions = raw_extensions == nullptr
-                    ? std::string_view{}
-                    : std::string_view{reinterpret_cast<const char *>(raw_extensions)};
+                const std::string_view extensions =
+                    raw_extensions == nullptr
+                        ? std::string_view{}
+                        : std::string_view{reinterpret_cast<const char *>(raw_extensions)};
                 if (has_extension(extensions, "GL_EXT_draw_buffers_indexed")) {
                     static const SIndexedApi EXT = [] {
                         SIndexedApi api;
@@ -153,7 +151,8 @@ namespace hyprimate::gl {
             m_prior.blend = glIsEnabled(GL_BLEND) != GL_FALSE;
             glGetIntegerv(GL_CURRENT_PROGRAM, &m_program);
             if (m_program != 0) {
-                glGetProgramiv(static_cast<GLuint>(m_program), GL_DELETE_STATUS, &m_program_deleted);
+                glGetProgramiv(
+                    static_cast<GLuint>(m_program), GL_DELETE_STATUS, &m_program_deleted);
             }
             glGetIntegerv(GL_VERTEX_ARRAY_BINDING, &m_vertex_array);
             glGetIntegerv(GL_SCISSOR_BOX, m_scissor_box.data());
@@ -276,13 +275,19 @@ namespace hyprimate::gl {
             for (GLint index = 0; index < m_indexed_count; ++index) {
                 const auto &saved = indexed_state(static_cast<std::size_t>(index));
                 const auto DRAW_BUFFER = static_cast<GLuint>(index);
-                m_indexed_api.color_mask(DRAW_BUFFER, saved.color_mask[0], saved.color_mask[1],
-                    saved.color_mask[2], saved.color_mask[3]);
-                m_indexed_api.factors(DRAW_BUFFER, static_cast<GLenum>(saved.src_rgb),
-                    static_cast<GLenum>(saved.dst_rgb), static_cast<GLenum>(saved.src_alpha),
+                m_indexed_api.color_mask(DRAW_BUFFER,
+                    saved.color_mask[0],
+                    saved.color_mask[1],
+                    saved.color_mask[2],
+                    saved.color_mask[3]);
+                m_indexed_api.factors(DRAW_BUFFER,
+                    static_cast<GLenum>(saved.src_rgb),
+                    static_cast<GLenum>(saved.dst_rgb),
+                    static_cast<GLenum>(saved.src_alpha),
                     static_cast<GLenum>(saved.dst_alpha));
                 if (ordinary_equation(saved.equation_rgb)) {
-                    m_indexed_api.equation(DRAW_BUFFER, static_cast<GLenum>(saved.equation_rgb),
+                    m_indexed_api.equation(DRAW_BUFFER,
+                        static_cast<GLenum>(saved.equation_rgb),
                         static_cast<GLenum>(saved.equation_alpha));
                 } else if (m_indexed_core && saved.equation_rgb != m_equation_rgb) {
                     // The global setter already restored matching advanced slots.
@@ -432,8 +437,8 @@ namespace hyprimate::gl {
                     eglGetProcAddress(ext ? "glBlendFuncSeparateiEXT" : "glBlendFuncSeparateiOES"));
                 equation = reinterpret_cast<decltype(equation)>(eglGetProcAddress(
                     ext ? "glBlendEquationSeparateiEXT" : "glBlendEquationSeparateiOES"));
-                equation_single = reinterpret_cast<decltype(equation_single)>(eglGetProcAddress(
-                    ext ? "glBlendEquationiEXT" : "glBlendEquationiOES"));
+                equation_single = reinterpret_cast<decltype(equation_single)>(
+                    eglGetProcAddress(ext ? "glBlendEquationiEXT" : "glBlendEquationiOES"));
             }
 
             [[nodiscard]] bool valid() const {
@@ -463,7 +468,6 @@ namespace hyprimate::gl {
                        ? m_indexed_states[index]
                        : m_indexed_overflow[index - m_indexed_states.size()];
         }
-
 
         static constexpr std::size_t MAX_INDEXED_DRAW_BUFFERS = 16;
 

@@ -89,7 +89,9 @@ namespace hyprimate::construction::studies {
     bool RegionalClose::start(Box body,
         std::span<const VisibleFace> visible,
         std::uint64_t seed,
-        double duration, double worker_size, Box worker_body) noexcept {
+        double duration,
+        double worker_size,
+        Box worker_body) noexcept {
         cancel();
         if (!valid(body) || visible.empty() || visible.size() > MAX_VISIBLE_FACES ||
             !std::isfinite(duration) || duration <= 0)

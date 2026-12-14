@@ -545,8 +545,7 @@ namespace hyprimate::construction::studies {
             const auto include_distance = [&](Vec2 point) {
                 const Vec2 delta = destination - point;
                 const double distance = length(delta);
-                if (!std::isfinite(delta.x) || !std::isfinite(delta.y) ||
-                    !std::isfinite(distance))
+                if (!std::isfinite(delta.x) || !std::isfinite(delta.y) || !std::isfinite(distance))
                     return false;
                 haul_distance = std::max(haul_distance, distance);
                 return true;
@@ -554,16 +553,16 @@ namespace hyprimate::construction::studies {
             if (!include_distance(origin) || !include_distance(landing)) return;
             for (std::size_t i = 0; i < m_count; ++i) {
                 const auto &p = m_packs[i];
-                if ((p.job == Job::Carry || p.job == Job::Fit) &&
-                    !include_distance(p.position))
+                if ((p.job == Job::Carry || p.job == Job::Fit) && !include_distance(p.position))
                     return;
             }
-            const double reach = std::max(HAUL_SPEED / FOLLOW_RATE,
-                2 * haul_distance / (FOLLOW_RATE * LONG_HAUL_SECONDS));
+            const double reach = std::max(
+                HAUL_SPEED / FOLLOW_RATE, 2 * haul_distance / (FOLLOW_RATE * LONG_HAUL_SECONDS));
             if (!std::isfinite(reach)) return;
         }
         // Keep the last publishable pose when this retarget cannot be represented. The
-        // publication boundary sees the body mismatch and interrupts rather than retargeting natively.
+        // publication boundary sees the body mismatch and interrupts rather than retargeting
+        // natively.
         m_body = body;
         if (!active()) {
             if (!translated) return;

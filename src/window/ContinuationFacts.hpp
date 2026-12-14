@@ -2,8 +2,8 @@
 
 #include <array>
 #include <chrono>
-#include <cstddef>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <mutex>
 #include <optional>
@@ -36,7 +36,7 @@ namespace hyprimate::animation {
     enum class ScopeKind : std::uint8_t { Regular, Special, Pinned };
     struct ScopeKey {
         ScopeKind kind = ScopeKind::Regular;
-        std::uint64_t workspace = 0; // Workspace incarnation; zero only for Pinned.
+        std::uint64_t workspace = 0;  // Workspace incarnation; zero only for Pinned.
         bool operator==(const ScopeKey &) const = default;
     };
     struct ScopedContinuation {
@@ -75,18 +75,19 @@ namespace hyprimate::animation {
     };
     // A current-output observation must be wholly contained and must not
     // overlap any other output, including mirrored or overlapping layouts.
-    inline bool current_output_footprint(const Box &box, const SubmissionWitness &w,
+    inline bool current_output_footprint(const Box &box,
+        const SubmissionWitness &w,
         std::span<const std::uint64_t> overlaps) noexcept {
         return is_usable(box) && std::isfinite(box.x) && std::isfinite(box.y) &&
-            std::isfinite(box.x + box.w) && std::isfinite(box.y + box.h) &&
-            std::isfinite(w.logical_x) && std::isfinite(w.logical_y) &&
-            std::isfinite(w.logical_width) && std::isfinite(w.logical_height) &&
-            w.logical_width > 0 && w.logical_height > 0 &&
-            std::isfinite(w.logical_x + w.logical_width) && std::isfinite(w.logical_y + w.logical_height) &&
-            box.x >= w.logical_x && box.y >= w.logical_y &&
-            box.x + box.w <= w.logical_x + w.logical_width &&
-            box.y + box.h <= w.logical_y + w.logical_height &&
-            overlaps.size() == 1 && overlaps.front() == w.output.monitor;
+               std::isfinite(box.x + box.w) && std::isfinite(box.y + box.h) &&
+               std::isfinite(w.logical_x) && std::isfinite(w.logical_y) &&
+               std::isfinite(w.logical_width) && std::isfinite(w.logical_height) &&
+               w.logical_width > 0 && w.logical_height > 0 &&
+               std::isfinite(w.logical_x + w.logical_width) &&
+               std::isfinite(w.logical_y + w.logical_height) && box.x >= w.logical_x &&
+               box.y >= w.logical_y && box.x + box.w <= w.logical_x + w.logical_width &&
+               box.y + box.h <= w.logical_y + w.logical_height && overlaps.size() == 1 &&
+               overlaps.front() == w.output.monitor;
     }
     // Fence receipts certify native composition and exclusion. Stock receipts
     // certify ordinary-render execution/presentation only, not exclusion or
@@ -95,7 +96,7 @@ namespace hyprimate::animation {
         SubmissionWitness witness;
         // Zero is a synchronous result; nullopt awaits an exact native queue ID.
         std::optional<std::uint64_t> commit_id;
-        EraseRevision clean_erase{}; // Full clean scene and final/backing repair, or zero.
+        EraseRevision clean_erase{};  // Full clean scene and final/backing repair, or zero.
         ContinuationEvidence evidence = ContinuationEvidence::Fence;
     };
     struct CommitReceipt {
@@ -160,7 +161,8 @@ namespace hyprimate::animation {
             std::lock_guard lock(m_mutex);
             for (std::size_t i = 0; i < m_count; ++i) {
                 auto &entry = m_fifo[(m_head + i) % m_fifo.size()];
-                if (entry.result == PublicationResult::Pending) entry.result = PublicationResult::Revoked;
+                if (entry.result == PublicationResult::Pending)
+                    entry.result = PublicationResult::Revoked;
             }
             if (m_pending) {
                 m_terminal = {m_pending, PublicationResult::Revoked};
@@ -183,12 +185,14 @@ namespace hyprimate::animation {
         bool acknowledge(std::uint64_t id) noexcept {
             std::lock_guard lock(m_mutex);
             if (!id || !m_count || m_fifo[m_head].id != id ||
-                m_fifo[m_head].result == PublicationResult::Pending) return false;
+                m_fifo[m_head].result == PublicationResult::Pending)
+                return false;
             m_fifo[m_head] = {};
             m_head = (m_head + 1) % m_fifo.size();
             --m_count;
             return true;
         }
+
       private:
         mutable std::mutex m_mutex;
         std::uint64_t m_last_id = 0, m_pending = 0;
@@ -202,11 +206,13 @@ namespace hyprimate::animation {
       public:
         ReservedBlock() = default;
         ReservedBlock(std::vector<std::byte> &&storage, std::size_t used) noexcept
-            : m_storage(std::move(storage)), m_used(used) {}
+            : m_storage(std::move(storage)), m_used(used) {
+        }
         ReservedBlock(const ReservedBlock &) = delete;
         ReservedBlock &operator=(const ReservedBlock &) = delete;
         ReservedBlock(ReservedBlock &&other) noexcept
-            : m_storage(std::move(other.m_storage)), m_used(std::exchange(other.m_used, 0)) {}
+            : m_storage(std::move(other.m_storage)), m_used(std::exchange(other.m_used, 0)) {
+        }
         ReservedBlock &operator=(ReservedBlock &&other) noexcept {
             if (this != &other) {
                 m_storage = std::move(other.m_storage);
@@ -214,18 +220,27 @@ namespace hyprimate::animation {
             }
             return *this;
         }
-        [[nodiscard]] explicit operator bool() const noexcept { return m_storage.capacity() != 0; }
-        [[nodiscard]] std::size_t capacity() const noexcept { return m_storage.capacity(); }
-        [[nodiscard]] std::size_t storage_size() const noexcept { return m_storage.size(); }
-        [[nodiscard]] std::size_t used() const noexcept { return m_used; }
+        [[nodiscard]] explicit operator bool() const noexcept {
+            return m_storage.capacity() != 0;
+        }
+        [[nodiscard]] std::size_t capacity() const noexcept {
+            return m_storage.capacity();
+        }
+        [[nodiscard]] std::size_t storage_size() const noexcept {
+            return m_storage.size();
+        }
+        [[nodiscard]] std::size_t used() const noexcept {
+            return m_used;
+        }
         [[nodiscard]] std::span<const std::byte> bytes() const noexcept {
-            return m_used <= m_storage.size() ? std::span<const std::byte>{m_storage.data(), m_used} :
-                std::span<const std::byte>{};
+            return m_used <= m_storage.size() ? std::span<const std::byte>{m_storage.data(), m_used}
+                                              : std::span<const std::byte>{};
         }
         [[nodiscard]] std::vector<std::byte> release() && noexcept {
             m_used = 0;
             return std::move(m_storage);
         }
+
       private:
         friend class ContinuationBroker;
         std::vector<std::byte> m_storage;
@@ -244,7 +259,11 @@ namespace hyprimate::animation {
         // Only the verified fadeout may bind it to that later frame.
         std::uint64_t first_close_fadeout = 0;
     };
-    enum class OwnerDrawProof : std::uint8_t { FinalMappedBody, FinalRetainedComposite, StockLiveDraw };
+    enum class OwnerDrawProof : std::uint8_t {
+        FinalMappedBody,
+        FinalRetainedComposite,
+        StockLiveDraw
+    };
     struct OwnerDrawReceipt {
         StagedContinuation staged;
         SubmissionWitness witness;
@@ -273,7 +292,12 @@ namespace hyprimate::animation {
         std::uint64_t event_seed = 0;
         bool event_seed_certified = false;
     };
-    enum class ProducerNoticeKind : std::uint8_t { Progress, Completed, Interrupted, OwnerDetached };
+    enum class ProducerNoticeKind : std::uint8_t {
+        Progress,
+        Completed,
+        Interrupted,
+        OwnerDetached
+    };
     struct ProducerNotice {
         ProducerKey producer;
         std::uint8_t declaration = 0;
@@ -316,10 +340,11 @@ namespace hyprimate::animation {
         std::size_t bytes = 0;
     };
     using ContinuationPacketBytes = std::span<const std::byte>;
-    using ContinuationPacketReader = bool (*)(void *, std::span<const ContinuationPacketBytes>) noexcept;
+    using ContinuationPacketReader = bool (*)(
+        void *, std::span<const ContinuationPacketBytes>) noexcept;
     struct ScreenMaterial {
-        std::uint64_t placements = 0; // Bounded host-declared placement bits, not native handles.
-        Box footprint{};              // Clipped by the broker to the physical output.
+        std::uint64_t placements = 0;  // Bounded host-declared placement bits, not native handles.
+        Box footprint{};  // Clipped by the broker to the physical output.
         bool running = false;
     };
     enum class PlacementResult : std::uint8_t { Composited, Skipped };
@@ -332,6 +357,6 @@ namespace hyprimate::animation {
     struct EraseDebt {
         OutputEpoch output;
         EraseRevision revision;
-        Box footprint; // Conservative bounding union; repair still requires full damage.
+        Box footprint;  // Conservative bounding union; repair still requires full damage.
     };
-} // namespace hyprimate::animation
+}  // namespace hyprimate::animation

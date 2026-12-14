@@ -9,10 +9,9 @@
 #include <hyprland/src/render/Context.hpp>
 #include <hyprland/src/render/Framebuffer.hpp>
 
-#include "window/WindowAnimationFacts.hpp"
 #include "compositors/hyprland/window/bubble/BubbleWallpaper.hpp"
+#include "window/WindowAnimationFacts.hpp"
 class IHyprContinuationBinding;
-
 
 class CHyprAnimationCanvas {
   public:
@@ -40,24 +39,44 @@ class CHyprAnimationCanvas {
         m_scene_provider = provider;
         m_scene_owner = owner;
     }
-    [[nodiscard]] IHyprContinuationBinding *lower_scene_provider() const { return m_scene_provider; }
-    [[nodiscard]] const PHLWINDOWREF &lower_scene_owner() const { return m_scene_owner; }
-    void allow_direct() { m_allow_direct = true; }
-    [[nodiscard]] bool direct_allowed() const { return m_allow_direct; }
-    void direct_presented() { m_direct_presented = true; }
-    [[nodiscard]] bool presented_directly() const { return m_direct_presented; }
+    [[nodiscard]] IHyprContinuationBinding *lower_scene_provider() const {
+        return m_scene_provider;
+    }
+    [[nodiscard]] const PHLWINDOWREF &lower_scene_owner() const {
+        return m_scene_owner;
+    }
+    void allow_direct() {
+        m_allow_direct = true;
+    }
+    [[nodiscard]] bool direct_allowed() const {
+        return m_allow_direct;
+    }
+    void direct_presented() {
+        m_direct_presented = true;
+    }
+    [[nodiscard]] bool presented_directly() const {
+        return m_direct_presented;
+    }
     static hyprimate::Vec2 image_size(const Image &image);
     [[nodiscard]] static bool same_image(const Image &left, const Image &right) {
         return left == right;
     }
-    [[nodiscard]] Image mapped_shape(const CBox &source_box, const CBox &shape_box,
-        Vector2D backing_size, hyprimate::CornerRadii rounding, float rounding_power);
-    void request_mapped_blur(const CBox &source, const CBox &shape, Vector2D backing,
-        hyprimate::CornerRadii rounding, float power) {
+    [[nodiscard]] Image mapped_shape(const CBox &source_box,
+        const CBox &shape_box,
+        Vector2D backing_size,
+        hyprimate::CornerRadii rounding,
+        float rounding_power);
+    void request_mapped_blur(const CBox &source,
+        const CBox &shape,
+        Vector2D backing,
+        hyprimate::CornerRadii rounding,
+        float power) {
         m_blur_request = {source, shape, backing, rounding, power};
         m_pair_requested = true;
     }
-    [[nodiscard]] bool mapped_blur_requested() const { return m_pair_requested; }
+    [[nodiscard]] bool mapped_blur_requested() const {
+        return m_pair_requested;
+    }
     bool prepare_mapped_blur(std::optional<CBox> isolated_source = {}) {
         auto r = m_blur_request;
         if (isolated_source) {
@@ -68,12 +87,20 @@ class CHyprAnimationCanvas {
         m_pair_shape = mapped_shape(r.source, r.shape, r.backing, r.rounding, r.power);
         return static_cast<bool>(m_pair_shape);
     }
-    [[nodiscard]] const Image &mapped_blur_shape() const { return m_pair_shape; }
-    [[nodiscard]] Image &matte_layer() { return m_matte_layer; }
-    [[nodiscard]] unsigned &paired_event() { return m_paired_event; }
-    [[nodiscard]] std::uint64_t &paired_tick() { return m_paired_tick; }
-    bool copy_native_layer(const Image &target, const Image &source,
-        const CBox &source_box, const CBox &output_box);
+    [[nodiscard]] const Image &mapped_blur_shape() const {
+        return m_pair_shape;
+    }
+    [[nodiscard]] Image &matte_layer() {
+        return m_matte_layer;
+    }
+    [[nodiscard]] unsigned &paired_event() {
+        return m_paired_event;
+    }
+    [[nodiscard]] std::uint64_t &paired_tick() {
+        return m_paired_tick;
+    }
+    bool copy_native_layer(
+        const Image &target, const Image &source, const CBox &source_box, const CBox &output_box);
 
     [[nodiscard]] Render::CRenderContext &context() const {
         return *m_context;

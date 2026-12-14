@@ -48,8 +48,8 @@ namespace hyprimate::construction::studies {
         return origin + u * (local.x / source.w) + v * (local.y / source.h);
     }
 
-    IntactTransport::IntactTransport(IntactTransportKind kind, std::uint64_t seed,
-        double worker_size) noexcept
+    IntactTransport::IntactTransport(
+        IntactTransportKind kind, std::uint64_t seed, double worker_size) noexcept
         : m_kind(kind), m_seed(seed), m_worker_size(worker_size) {
     }
 
@@ -76,7 +76,8 @@ namespace hyprimate::construction::studies {
             body, origin(body) + (Vec2{body.w, body.h} - u - v) * .5 - Vec2{0, lift}, u, v, lift};
     }
 
-    bool IntactTransport::step(const animation::Step &step, std::span<const Box> outputs,
+    bool IntactTransport::step(const animation::Step &step,
+        std::span<const Box> outputs,
         std::optional<Box> owner) noexcept {
         const Box previous = m_face.source;
         const Box body = m_face.source = usable(step.body) ? step.body : Box{};
@@ -155,7 +156,8 @@ namespace hyprimate::construction::studies {
         m_active = true;
 
         const double sample = step.motion ? step.motion->sample_seconds : 0;
-        const double interval = step.motion ? (sample > 0 && sample <= STALL_SECONDS ? sample : 0) : dt;
+        const double interval =
+            step.motion ? (sample > 0 && sample <= STALL_SECONDS ? sample : 0) : dt;
         const double max_speed = m_kind == IntactTransportKind::Crane ? 2400 : 1200;
         const double distance = length(shift);
         const Vec2 velocity = interval > 0 && distance > 0
@@ -176,8 +178,15 @@ namespace hyprimate::construction::studies {
             if (fresh || (work && (moved || resized) && m_crew_count < MAX_BEARERS))
                 place_crew(apron);
             advance_crew(dt, velocity, work, regrab, resized);
-        } else if (!advance_crane(dt, apron, outputs, owner.has_value(), velocity, work, fresh,
-                       pickup_started, resized)) {
+        } else if (!advance_crane(dt,
+                       apron,
+                       outputs,
+                       owner.has_value(),
+                       velocity,
+                       work,
+                       fresh,
+                       pickup_started,
+                       resized)) {
             reset();
             pose_face(0, 0);
             return false;

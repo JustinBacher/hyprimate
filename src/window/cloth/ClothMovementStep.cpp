@@ -1,7 +1,7 @@
-#include "window/cloth/ClothMovementStep.hpp"
-
 #include <cmath>
 #include <numbers>
+
+#include "window/cloth/ClothMovementStep.hpp"
 
 namespace hyprimate::cloth_detail {
     namespace {

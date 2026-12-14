@@ -5,7 +5,6 @@
 
 namespace hyprimate {
 
-
     double bubble_hole_azimuth(const BubbleHole &hole, Vec3 point, bool spherical) {
         if (!spherical) {
             return std::atan2(point.y - hole.centre.y, point.x - hole.centre.x);
@@ -25,6 +24,5 @@ namespace hyprimate {
         }
         return hole.radius * factor;
     }
-
 
 }  // namespace hyprimate

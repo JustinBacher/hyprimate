@@ -1,20 +1,21 @@
-#include "LiveProfiler.hpp"
-
 #include <algorithm>
 #include <array>
-#include <utility>
 #include <atomic>
 #include <bitset>
 #include <cmath>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
-#include <cstdio>
 #include <limits>
 #include <memory>
 #include <mutex>
 #include <sstream>
+#include <utility>
+
 #include <time.h>
 #include <unistd.h>
+
+#include "LiveProfiler.hpp"
 
 namespace hyprimate::perf {
     namespace {
@@ -22,14 +23,17 @@ namespace hyprimate::perf {
         constexpr std::size_t MONITORS = 16;
         constexpr std::size_t SAMPLES = 512;
         constexpr std::uint64_t MEMORY_INTERVAL = 250'000'000;
-        constexpr std::array<std::string_view, 5> PHASES{"setup", "update", "draw", "worker", "capture"};
+        constexpr std::array<std::string_view, 5> PHASES{
+            "setup", "update", "draw", "worker", "capture"};
 
         std::uint64_t clock_ns(clockid_t clock) noexcept {
             timespec value{};
             if (clock_gettime(clock, &value) != 0) return 0;
             return static_cast<std::uint64_t>(value.tv_sec) * 1'000'000'000ULL + value.tv_nsec;
         }
-        std::uint64_t now() noexcept { return clock_ns(CLOCK_MONOTONIC); }
+        std::uint64_t now() noexcept {
+            return clock_ns(CLOCK_MONOTONIC);
+        }
         struct Memory {
             std::uint64_t rss = 0;
             std::uint64_t virtual_bytes = 0;
@@ -44,7 +48,8 @@ namespace hyprimate::perf {
             const long page = sysconf(_SC_PAGESIZE);
             if (!valid || page <= 0) return {};
             return {resident * static_cast<std::uint64_t>(page),
-                total * static_cast<std::uint64_t>(page), true};
+                total * static_cast<std::uint64_t>(page),
+                true};
         }
         struct Series {
             std::array<double, SAMPLES> values{};
@@ -79,7 +84,8 @@ namespace hyprimate::perf {
             std::uint64_t rss_min = std::numeric_limits<std::uint64_t>::max(), rss_max = 0;
             std::uint64_t known_cpu_peak = 0, known_gpu_peak = 0, resource_samples = 0;
             double worker_dropped_seconds = 0;
-            std::uint64_t worker_overload_events = 0, worker_stretch_timeouts = 0, worker_clipped_poses = 0;
+            std::uint64_t worker_overload_events = 0, worker_stretch_timeouts = 0,
+                          worker_clipped_poses = 0;
         };
         struct Monitor {
             std::uint64_t id = 0, frame = 0;
@@ -97,9 +103,10 @@ namespace hyprimate::perf {
             bool closed = false, cpu_valid = true, gpu_valid = true, cpu_recorded = false;
         };
         struct OutputFrame {
-            std::uint64_t end_monotonic_ns = 0, wall_ns = 0, thread_cpu_ns = 0, terminal_finish_wall_ns = 0;
-            std::uint64_t start_monotonic_ns = 0, total_wall_ns = 0,
-                total_thread_cpu_ns = 0, initial_finish_wall_ns = 0;
+            std::uint64_t end_monotonic_ns = 0, wall_ns = 0, thread_cpu_ns = 0,
+                          terminal_finish_wall_ns = 0;
+            std::uint64_t start_monotonic_ns = 0, total_wall_ns = 0, total_thread_cpu_ns = 0,
+                          initial_finish_wall_ns = 0;
         };
         struct OutputTiming {
             std::uint64_t id = 0;
@@ -159,7 +166,8 @@ namespace hyprimate::perf {
             for (std::size_t i = 0; i < data.row_count; ++i) {
                 const auto &row = data.rows[i];
                 if (row.domain == key.domain && key.style == row.style.data() &&
-                    key.operation == row.operation.data()) return i;
+                    key.operation == row.operation.data())
+                    return i;
             }
             if (data.row_count == ROWS) {
                 ++data.dropped_rows;
@@ -174,7 +182,8 @@ namespace hyprimate::perf {
         }
         Monitor *monitor_for(State &data, std::uint64_t id) noexcept {
             if (!id) return nullptr;
-            for (auto &monitor : data.monitors) if (monitor.id == id) return &monitor;
+            for (auto &monitor : data.monitors)
+                if (monitor.id == id) return &monitor;
             for (auto &monitor : data.monitors) {
                 if (monitor.id) continue;
                 monitor.id = id;
@@ -222,7 +231,8 @@ namespace hyprimate::perf {
             state->memory_time = 0;
             if (!running) state->stopped = state->started;
             const auto next_token = (token.load(std::memory_order_relaxed) & ~std::uint64_t{1}) + 2;
-            token.store(next_token | static_cast<std::uint64_t>(running), std::memory_order_release);
+            token.store(
+                next_token | static_cast<std::uint64_t>(running), std::memory_order_release);
         }
         void observe_memory(Row &row, const Memory &memory) noexcept {
             if (!memory.valid) return;
@@ -239,7 +249,8 @@ namespace hyprimate::perf {
             return out;
         }
         void series_json(std::ostream &out, const Series &series) {
-            const auto count = static_cast<std::size_t>(std::min<std::uint64_t>(series.count, SAMPLES));
+            const auto count =
+                static_cast<std::size_t>(std::min<std::uint64_t>(series.count, SAMPLES));
             out << "{\"samples\":" << series.count << ",\"retained_samples\":" << count;
             if (count) {
                 auto values = series.values;
@@ -253,8 +264,12 @@ namespace hyprimate::perf {
         }
     }  // namespace
 
-    bool enabled() noexcept { return (token.load(std::memory_order_acquire) & 1U) != 0; }
-    std::uint64_t generation() noexcept { return token.load(std::memory_order_acquire); }
+    bool enabled() noexcept {
+        return (token.load(std::memory_order_acquire) & 1U) != 0;
+    }
+    std::uint64_t generation() noexcept {
+        return token.load(std::memory_order_acquire);
+    }
 
     void start() {
         std::lock_guard lock(mutex);
@@ -272,22 +287,33 @@ namespace hyprimate::perf {
         std::lock_guard lock(mutex);
         replace_state(enabled());
     }
-    void output_sample(std::uint64_t session, std::uint64_t id,
-        std::uint64_t wall, std::uint64_t cpu, std::uint64_t finish,
-        std::uint64_t start, std::uint64_t total_wall, std::uint64_t total_cpu,
+    void output_sample(std::uint64_t session,
+        std::uint64_t id,
+        std::uint64_t wall,
+        std::uint64_t cpu,
+        std::uint64_t finish,
+        std::uint64_t start,
+        std::uint64_t total_wall,
+        std::uint64_t total_cpu,
         std::uint64_t initial_finish) noexcept {
         const auto stamp = start + total_wall;
         std::lock_guard lock(mutex);
         if (!current(session) || !id) return;
         OutputTiming *slot = nullptr;
         for (auto &entry : state->output_timing) {
-            if (entry.id == id) { slot = &entry; break; }
+            if (entry.id == id) {
+                slot = &entry;
+                break;
+            }
             if (!entry.id && !slot) slot = &entry;
         }
-        if (!slot) { ++state->dropped_monitors; return; }
+        if (!slot) {
+            ++state->dropped_monitors;
+            return;
+        }
         slot->id = id;
-        slot->frames[slot->wall.count % SAMPLES] =
-            {stamp, wall, cpu, finish, start, total_wall, total_cpu, initial_finish};
+        slot->frames[slot->wall.count % SAMPLES] = {
+            stamp, wall, cpu, finish, start, total_wall, total_cpu, initial_finish};
         slot->wall.add(static_cast<double>(wall) / 1e6);
         slot->cpu.add(static_cast<double>(cpu) / 1e6);
         slot->finish.add(static_cast<double>(finish) / 1e6);
@@ -300,7 +326,8 @@ namespace hyprimate::perf {
         if (inside_output != active) ++output_epoch;
         inside_output = active;
     }
-    OutsideOutputScope::OutsideOutputScope(std::uint64_t monitor, std::string_view operation) noexcept
+    OutsideOutputScope::OutsideOutputScope(
+        std::uint64_t monitor, std::string_view operation) noexcept
         : m_operation(operation), m_monitor(monitor) {
         if (!monitor || !enabled() || !output_timing_enabled() || inside_output) return;
         m_counted = true;
@@ -318,13 +345,13 @@ namespace hyprimate::perf {
         const auto cpu = clock_ns(CLOCK_THREAD_CPUTIME_ID);
         std::lock_guard lock(mutex);
         if (!current(m_session)) return;
-        if (m_epoch != output_epoch || inside_output || !m_wall || !m_cpu ||
-            wall < m_wall || cpu < m_cpu || state->outside_count == SAMPLES) {
+        if (m_epoch != output_epoch || inside_output || !m_wall || !m_cpu || wall < m_wall ||
+            cpu < m_cpu || state->outside_count == SAMPLES) {
             ++state->outside_dropped;
             return;
         }
-        state->outside_intervals[state->outside_count++] =
-            {m_operation, m_monitor, m_wall, wall, cpu - m_cpu};
+        state->outside_intervals[state->outside_count++] = {
+            m_operation, m_monitor, m_wall, wall, cpu - m_cpu};
     }
     CpuScope::CpuScope(Key key, Phase phase) noexcept : m_key(key), m_phase(phase) {
         m_generation = token.load(std::memory_order_acquire);
@@ -359,15 +386,21 @@ namespace hyprimate::perf {
         if (row == ROWS) return;
         FrameAggregate *empty = nullptr, *found = nullptr;
         for (auto &aggregate : state->frame_aggregates) {
-            if (!aggregate.token) { if (!empty) empty = &aggregate; continue; }
-            if (!aggregate.closed && aggregate.monitor == id &&
-                aggregate.frame == monitor->frame && aggregate.row == row) {
+            if (!aggregate.token) {
+                if (!empty) empty = &aggregate;
+                continue;
+            }
+            if (!aggregate.closed && aggregate.monitor == id && aggregate.frame == monitor->frame &&
+                aggregate.row == row) {
                 found = &aggregate;
                 break;
             }
         }
         if (!found) {
-            if (!empty) { ++state->dropped_frame_aggregates; return; }
+            if (!empty) {
+                ++state->dropped_frame_aggregates;
+                return;
+            }
             found = empty;
             found->token = ++state->next_frame_token;
             if (!found->token) found->token = ++state->next_frame_token;
@@ -386,8 +419,10 @@ namespace hyprimate::perf {
         if (!current(m_session)) return;
         auto *aggregate = aggregate_for(*state, m_token);
         if (!aggregate) return;
-        if (m_cpu && cpu >= m_cpu) aggregate->cpu_ns += cpu - m_cpu;
-        else aggregate->cpu_valid = false;
+        if (m_cpu && cpu >= m_cpu)
+            aggregate->cpu_ns += cpu - m_cpu;
+        else
+            aggregate->cpu_valid = false;
         --aggregate->active;
         finish_aggregate(*state, *aggregate);
     }
@@ -400,8 +435,8 @@ namespace hyprimate::perf {
             ++aggregate->gpu_pending;
         }
     }
-    void frame_gpu_finish(std::uint64_t id, std::uint64_t session,
-        bool valid, std::uint64_t elapsed_ns) noexcept {
+    void frame_gpu_finish(
+        std::uint64_t id, std::uint64_t session, bool valid, std::uint64_t elapsed_ns) noexcept {
         if (!id) return;
         std::lock_guard lock(mutex);
         if (!current(session)) return;
@@ -446,7 +481,8 @@ namespace hyprimate::perf {
         if (index == ROWS || !monitor || !monitor->open || monitor->drawn[index]) return;
         auto &row = state->rows[index];
         ++row.draws;
-        if (row.draws == 1) row.first_draw_monotonic_ns = stamp;
+        if (row.draws == 1)
+            row.first_draw_monotonic_ns = stamp;
         else if (stamp && row.first_draw_monotonic_ns)
             row.first_draw_monotonic_ns = std::min(row.first_draw_monotonic_ns, stamp);
         row.last_draw_monotonic_ns = std::max(row.last_draw_monotonic_ns, stamp);
@@ -460,7 +496,8 @@ namespace hyprimate::perf {
         monitor->draw_frame[index] = monitor->frame;
         monitor->drawn.set(index);
     }
-    void present(std::uint64_t id, std::uint64_t stamp, bool presented, double refresh_hz) noexcept {
+    void present(
+        std::uint64_t id, std::uint64_t stamp, bool presented, double refresh_hz) noexcept {
         if (!enabled()) return;
         const auto arrival = now();
         std::lock_guard lock(mutex);
@@ -479,10 +516,14 @@ namespace hyprimate::perf {
             return;
         }
         const double interval = monitor->present_time && stamp > monitor->present_time
-                                    ? static_cast<double>(stamp - monitor->present_time) / 1e6 : 0;
-        const double callback_interval = monitor->callback_time && arrival > monitor->callback_time
-                                    ? static_cast<double>(arrival - monitor->callback_time) / 1e6 : 0;
-        const double hz = std::isfinite(refresh_hz) && refresh_hz > 0 ? refresh_hz : monitor->refresh;
+                                    ? static_cast<double>(stamp - monitor->present_time) / 1e6
+                                    : 0;
+        const double callback_interval =
+            monitor->callback_time && arrival > monitor->callback_time
+                ? static_cast<double>(arrival - monitor->callback_time) / 1e6
+                : 0;
+        const double hz =
+            std::isfinite(refresh_hz) && refresh_hz > 0 ? refresh_hz : monitor->refresh;
         for (std::size_t i = 0; i < state->row_count; ++i) {
             if (!mask[i]) continue;
             auto &row = state->rows[i];
@@ -509,7 +550,8 @@ namespace hyprimate::perf {
         std::lock_guard lock(mutex);
         if (!state) return;
         close_aggregates(*state, id, false);
-        for (auto &monitor : state->monitors) if (monitor.id == id) monitor = {};
+        for (auto &monitor : state->monitors)
+            if (monitor.id == id) monitor = {};
     }
     void sample_memory(std::uint64_t id) noexcept {
         if (!enabled()) return;
@@ -531,8 +573,8 @@ namespace hyprimate::perf {
     void resource_sample(Key key, std::uint64_t cpu_bytes, std::uint64_t gpu_bytes) noexcept {
         resource_sample(key, cpu_bytes, gpu_bytes, token.load(std::memory_order_acquire));
     }
-    void resource_sample(Key key, std::uint64_t cpu_bytes, std::uint64_t gpu_bytes,
-        std::uint64_t session) noexcept {
+    void resource_sample(
+        Key key, std::uint64_t cpu_bytes, std::uint64_t gpu_bytes, std::uint64_t session) noexcept {
         if ((session & 1U) == 0) return;
         std::lock_guard lock(mutex);
         if (!current(session)) return;
@@ -543,8 +585,11 @@ namespace hyprimate::perf {
         row.known_gpu_peak = std::max(row.known_gpu_peak, gpu_bytes);
         ++row.resource_samples;
     }
-    void worker_overload(Key key, double dropped_seconds, std::uint64_t overload_events,
-        std::uint64_t stretch_timeouts, std::uint64_t clipped_poses) noexcept {
+    void worker_overload(Key key,
+        double dropped_seconds,
+        std::uint64_t overload_events,
+        std::uint64_t stretch_timeouts,
+        std::uint64_t clipped_poses) noexcept {
         if (!enabled() || (!overload_events && !stretch_timeouts && !clipped_poses)) return;
         std::lock_guard lock(mutex);
         if (!enabled() || !state) return;
@@ -582,12 +627,14 @@ namespace hyprimate::perf {
         if (!state) return "{\"schema_version\":1,\"enabled\":false,\"styles\":[]}";
         if (enabled()) {
             state->current = process_memory();
-            if (state->current.valid) state->rss_peak = std::max(state->rss_peak, state->current.rss);
+            if (state->current.valid)
+                state->rss_peak = std::max(state->rss_peak, state->current.rss);
         }
         const bool running = enabled();
         const auto session = generation();
         const auto &data = *state;
-        constexpr std::array<std::string_view, 4> GPU_STATUSES{"no_context", "unsupported", "available", "disjoint"};
+        constexpr std::array<std::string_view, 4> GPU_STATUSES{
+            "no_context", "unsupported", "available", "disjoint"};
         std::ostringstream out;
         out.precision(9);
         out << "{\"schema_version\":1,\"enabled\":" << (running ? "true" : "false")
@@ -603,11 +650,14 @@ namespace hyprimate::perf {
             << ",\"rejected_presentation_events\":" << data.rejected_presentations
             << ",\"output_timing\":{\"enabled\":"
             << (std::getenv("HYPRIMATE_OUTPUT_TIMING") &&
-                std::strcmp(std::getenv("HYPRIMATE_OUTPUT_TIMING"), "1") == 0 ? "true" : "false")
-            << ",\"normal_render_begin_required\":true,\"drops\":{\"preempted\":" << data.output_drops[0]
-            << ",\"unmatched\":" << data.output_drops[1] << ",\"non_normal\":" << data.output_drops[2]
-            << ",\"context\":" << data.output_drops[3] << ",\"clock\":" << data.output_drops[4]
-            << ",\"removed\":" << data.output_drops[5] << "},\"monitors\":[";
+                           std::strcmp(std::getenv("HYPRIMATE_OUTPUT_TIMING"), "1") == 0
+                       ? "true"
+                       : "false")
+            << ",\"normal_render_begin_required\":true,\"drops\":{\"preempted\":"
+            << data.output_drops[0] << ",\"unmatched\":" << data.output_drops[1]
+            << ",\"non_normal\":" << data.output_drops[2] << ",\"context\":" << data.output_drops[3]
+            << ",\"clock\":" << data.output_drops[4] << ",\"removed\":" << data.output_drops[5]
+            << "},\"monitors\":[";
         bool first_output = true;
         for (const auto &entry : data.output_timing) {
             if (!entry.id) continue;
@@ -619,7 +669,8 @@ namespace hyprimate::perf {
             series_json(out, entry.cpu);
             out << ",\"terminal_finish_wall\":";
             series_json(out, entry.finish);
-            const auto count = static_cast<std::size_t>(std::min<std::uint64_t>(entry.wall.count, SAMPLES));
+            const auto count =
+                static_cast<std::size_t>(std::min<std::uint64_t>(entry.wall.count, SAMPLES));
             auto frames = entry.frames;
             std::sort(frames.begin(), frames.begin() + count, [](const auto &a, const auto &b) {
                 return a.end_monotonic_ns < b.end_monotonic_ns;
@@ -643,43 +694,63 @@ namespace hyprimate::perf {
         for (std::size_t i = 0; i < data.outside_count; ++i) {
             if (i) out << ',';
             const auto &sample = data.outside_intervals[i];
-            out << "{\"monitor\":" << sample.monitor << ",\"operation\":" << quoted(sample.operation)
+            out << "{\"monitor\":" << sample.monitor
+                << ",\"operation\":" << quoted(sample.operation)
                 << ",\"start_monotonic_ns\":" << sample.start
                 << ",\"end_monotonic_ns\":" << sample.end
                 << ",\"wall_ns\":" << sample.end - sample.start
                 << ",\"thread_cpu_ns\":" << sample.cpu << '}';
         }
         out << "]}"
-            << ",\"notes\":[\"CPU is calling-thread CPU time; wall time includes waits. Scope samples are not whole-frame times.\","
-               "\"Frame submission CPU sums explicitly attributed live window draw scopes per output frame; it excludes update, worker, capture and other compositor work.\","
-               "\"Output wall_ns retains the legacy post-initial-drain span; total_wall_ns additionally includes context acquisition, initial glFinish and context restoration. Outside-output event/retirement intervals are reported separately, never added to percentiles.\","
-               "\"Output timing excludes earlier renderMonitor work including direct scanout, and later output commit, compositor frame scheduling and presentation. It includes other compositor work and is neither full-frame nor GPU-only or style-isolated; both finishes perturb execution.\","
-               "\"Frame GPU query sums combine non-overlapping attributed query durations, not elapsed frame GPU duration; incomplete frames are omitted.\","
-               "\"Percentiles cover the most recent retained samples; means, maxima and counts cover the session.\","
-               "\"First draw timestamps are CLOCK_MONOTONIC observations at the style's live draw receipt boundary, not GPU completion or presentation.\","
-               "\"Presentation cadence is output-wide while a style is drawn, not exact per-image scanout attribution. Concurrent styles share output observations.\","
-               "\"Untimestamped backend presentations have callback-arrival intervals only; those are not hardware presentation timestamps.\","
-               "\"GPU capture scopes are inclusive: nested window work inside workspace captures is charged to the outer workspace scope, with nested samples skipped.\","
-               "\"Late intervals exceed 1.5 refresh periods; missed refreshes are estimates, especially with VRR or nested backends.\","
-               "\"RSS and virtual memory belong to the entire compositor. RSS during a style is correlation, not style-owned heap usage.\","
-               "\"Known resource peaks are lower-bound samples of one animation, not total style heap, simultaneous instances, or physical VRAM residency.\","
-               "\"GPU results are asynchronous and may be pending at stop; zero samples means unmeasured, never zero cost.\"]"
+            << ",\"notes\":[\"CPU is calling-thread CPU time; wall time includes waits. Scope "
+               "samples are not whole-frame times.\","
+               "\"Frame submission CPU sums explicitly attributed live window draw scopes per "
+               "output frame; it excludes update, worker, capture and other compositor work.\","
+               "\"Output wall_ns retains the legacy post-initial-drain span; total_wall_ns "
+               "additionally includes context acquisition, initial glFinish and context "
+               "restoration. Outside-output event/retirement intervals are reported separately, "
+               "never added to percentiles.\","
+               "\"Output timing excludes earlier renderMonitor work including direct scanout, and "
+               "later output commit, compositor frame scheduling and presentation. It includes "
+               "other compositor work and is neither full-frame nor GPU-only or style-isolated; "
+               "both finishes perturb execution.\","
+               "\"Frame GPU query sums combine non-overlapping attributed query durations, not "
+               "elapsed frame GPU duration; incomplete frames are omitted.\","
+               "\"Percentiles cover the most recent retained samples; means, maxima and counts "
+               "cover the session.\","
+               "\"First draw timestamps are CLOCK_MONOTONIC observations at the style's live draw "
+               "receipt boundary, not GPU completion or presentation.\","
+               "\"Presentation cadence is output-wide while a style is drawn, not exact per-image "
+               "scanout attribution. Concurrent styles share output observations.\","
+               "\"Untimestamped backend presentations have callback-arrival intervals only; those "
+               "are not hardware presentation timestamps.\","
+               "\"GPU capture scopes are inclusive: nested window work inside workspace captures "
+               "is charged to the outer workspace scope, with nested samples skipped.\","
+               "\"Late intervals exceed 1.5 refresh periods; missed refreshes are estimates, "
+               "especially with VRR or nested backends.\","
+               "\"RSS and virtual memory belong to the entire compositor. RSS during a style is "
+               "correlation, not style-owned heap usage.\","
+               "\"Known resource peaks are lower-bound samples of one animation, not total style "
+               "heap, simultaneous instances, or physical VRAM residency.\","
+               "\"GPU results are asynchronous and may be pending at stop; zero samples means "
+               "unmeasured, never zero cost.\"]"
             << ",\"memory\":{\"available\":" << (data.current.valid ? "true" : "false")
             << ",\"baseline_rss_bytes\":" << data.baseline.rss
             << ",\"current_rss_bytes\":" << data.current.rss
-            << ",\"peak_sampled_rss_bytes\":" << data.rss_peak
-            << ",\"rss_delta_bytes\":" << static_cast<std::int64_t>(data.current.rss) - static_cast<std::int64_t>(data.baseline.rss)
+            << ",\"peak_sampled_rss_bytes\":" << data.rss_peak << ",\"rss_delta_bytes\":"
+            << static_cast<std::int64_t>(data.current.rss) -
+                   static_cast<std::int64_t>(data.baseline.rss)
             << ",\"virtual_bytes\":" << data.current.virtual_bytes
             << ",\"collector_storage_bytes\":" << sizeof(State)
             << ",\"sampling_interval_ms\":250},\"styles\":[";
         for (std::size_t i = 0; i < data.row_count; ++i) {
             if (i) out << ',';
             const auto &row = data.rows[i];
-            const auto domain = row.domain == Domain::Window ? "window" :
-                row.domain == Domain::Workspace ? "workspace" : "wallpaper";
-            out << "{\"domain\":" << quoted(domain)
-                << ",\"style\":" << quoted(row.style.data()) << ",\"operation\":" << quoted(row.operation.data())
-                << ",\"cpu\":{";
+            const auto domain = row.domain == Domain::Window      ? "window"
+                                : row.domain == Domain::Workspace ? "workspace"
+                                                                  : "wallpaper";
+            out << "{\"domain\":" << quoted(domain) << ",\"style\":" << quoted(row.style.data())
+                << ",\"operation\":" << quoted(row.operation.data()) << ",\"cpu\":{";
             for (std::size_t p = 0; p < PHASES.size(); ++p) {
                 if (p) out << ',';
                 out << quoted(PHASES[p]) << ":{\"thread_cpu\":";
@@ -702,11 +773,15 @@ namespace hyprimate::perf {
             out << ",\"presentation_callback_intervals\":";
             series_json(out, row.presentation_callback_intervals);
             out << ",\"drawn_frames\":" << row.draws << ",\"first_draw_monotonic_ns\":";
-            if (row.first_draw_monotonic_ns) out << row.first_draw_monotonic_ns;
-            else out << "null";
+            if (row.first_draw_monotonic_ns)
+                out << row.first_draw_monotonic_ns;
+            else
+                out << "null";
             out << ",\"last_draw_monotonic_ns\":";
-            if (row.last_draw_monotonic_ns) out << row.last_draw_monotonic_ns;
-            else out << "null";
+            if (row.last_draw_monotonic_ns)
+                out << row.last_draw_monotonic_ns;
+            else
+                out << "null";
             out << ",\"presentation_events\":" << row.presentations
                 << ",\"untimestamped_presentation_events\":" << row.untimestamped_presentations
                 << ",\"late_draw_intervals\":" << row.late_draws
@@ -716,17 +791,20 @@ namespace hyprimate::perf {
             for (std::size_t late = 0; late < row.late_record_count; ++late)
                 out << (late ? "," : "") << "{\"presentation\":" << row.late_records[late].first
                     << ",\"interval_ms\":" << row.late_records[late].second << '}';
-            out << ']'
-                << ",\"worker_dropped_seconds\":" << row.worker_dropped_seconds
+            out << ']' << ",\"worker_dropped_seconds\":" << row.worker_dropped_seconds
                 << ",\"worker_overload_events\":" << row.worker_overload_events
                 << ",\"worker_stretch_timeouts\":" << row.worker_stretch_timeouts
                 << ",\"worker_clipped_poses\":" << row.worker_clipped_poses
                 << ",\"memory\":{\"process_rss_observed_min_bytes\":";
-            if (row.rss_min == std::numeric_limits<std::uint64_t>::max()) out << "null";
-            else out << row.rss_min;
+            if (row.rss_min == std::numeric_limits<std::uint64_t>::max())
+                out << "null";
+            else
+                out << row.rss_min;
             out << ",\"process_rss_observed_max_bytes\":";
-            if (row.rss_min == std::numeric_limits<std::uint64_t>::max()) out << "null";
-            else out << row.rss_max;
+            if (row.rss_min == std::numeric_limits<std::uint64_t>::max())
+                out << "null";
+            else
+                out << row.rss_max;
             out << ",\"resource_samples\":" << row.resource_samples
                 << ",\"known_cpu_resource_peak_bytes\":" << row.known_cpu_peak
                 << ",\"known_gpu_resource_peak_bytes\":" << row.known_gpu_peak << "}}";
