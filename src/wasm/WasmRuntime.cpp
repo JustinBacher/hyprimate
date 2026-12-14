@@ -69,8 +69,10 @@ namespace hyprimate::wasm {
         constexpr std::string_view ContinuationV3ImportModule = "hyprimate_continuation_v3";
         constexpr std::string_view ContinuationV4ImportModule = "hyprimate_continuation_v4";
         constexpr std::string_view MathImportModule = "hyprimate_math_v1";
+#ifdef HYPRIMATE_PAPER_OPEN_FIBER_PROBE
         // The private fiber witness advances four 1/240s solver steps per call.
         constexpr std::size_t PaperProbeMathCallsPerInvocation = 4 * WorkerMathCallsPerQuantum;
+#endif
 
         struct Reservations {
             std::mutex mutex;
@@ -198,13 +200,20 @@ namespace hyprimate::wasm {
             return value;
         }
 
+#ifdef HYPRIMATE_PAPER_OPEN_FIBER_PROBE
         Engine &paper_probe_engine() {
             static Engine value;
             return value;
         }
+#endif
 
         Engine &engine_for(ImportProfile profile) {
-            return profile == ImportProfile::PaperOpenFiberProbe ? paper_probe_engine() : engine();
+#ifdef HYPRIMATE_PAPER_OPEN_FIBER_PROBE
+            if (profile == ImportProfile::PaperOpenFiberProbe) return paper_probe_engine();
+#else
+            (void)profile;
+#endif
+            return engine();
         }
 
         std::mutex &compiler_mutex() {
@@ -553,18 +562,23 @@ namespace hyprimate::wasm {
             // Consumer CPU passes use the bounded ordinary upload/parameter API;
             // the active host callback still rejects it in producer-only phases.
             if (continuations && spec.legacy && spec.operation != Operation::Frame) return true;
-            if (spec.math != MathOperation::None)
-                return lifecycle_profile(profile) || worker_profile(profile) ||
-                       profile == ImportProfile::PaperOpenFiberProbe;
+            if (spec.math != MathOperation::None) {
+#ifdef HYPRIMATE_PAPER_OPEN_FIBER_PROBE
+                if (profile == ImportProfile::PaperOpenFiberProbe) return true;
+#endif
+                return lifecycle_profile(profile) || worker_profile(profile);
+            }
             if (spec.module == WorkerV3ImportModule) {
                 if (spec.operation == Operation::WorkerObstacles)
                     return profile == ImportProfile::WindowWorkerV3Obstacles;
                 if (worker_v3_profile(profile)) return true;
                 return handoff_profile(profile) && spec.operation == Operation::WorkerStageHandoff;
             }
+#ifdef HYPRIMATE_PAPER_OPEN_FIBER_PROBE
             if (profile == ImportProfile::PaperOpenFiberProbe)
                 return spec.operation == Operation::WindowObservation ||
                        spec.operation == Operation::WindowStageOutput;
+#endif
             if (worker_profile(profile))
                 return spec.operation == Operation::Parameter ||
                        spec.operation == Operation::OutputInfo ||
@@ -810,21 +824,30 @@ namespace hyprimate::wasm {
             std::size_t nresults) noexcept {
             const auto &binding = *static_cast<const CallbackBinding *>(environment);
             auto &state = *binding.state;
-            if (!state.tick_active || !state.busy ||
-                (!lifecycle_profile(state.import_profile) &&
-                    !worker_profile(state.import_profile) &&
-                    state.import_profile != ImportProfile::PaperOpenFiberProbe))
+            bool math_admitted =
+                lifecycle_profile(state.import_profile) || worker_profile(state.import_profile);
+#ifdef HYPRIMATE_PAPER_OPEN_FIBER_PROBE
+            math_admitted =
+                math_admitted || state.import_profile == ImportProfile::PaperOpenFiberProbe;
+#endif
+            if (!state.tick_active || !state.busy || !math_admitted)
                 return callback_trap(
-                    "Math callback requires an active lifecycle, worker, or Paper probe call");
+#ifdef HYPRIMATE_PAPER_OPEN_FIBER_PROBE
+                    "Math callback requires an active lifecycle, worker, or Paper probe call"
+#else
+                    "Math callback requires an active lifecycle or worker call"
+#endif
+                );
             const bool batch = binding.spec->math == MathOperation::Batch;
             if (!args || (!batch && !results) || nargs != binding.spec->arity ||
                 nresults != (batch ? 0U : 1U))
                 return callback_trap("Invalid math callback arguments");
-            std::size_t limit = state.import_profile == ImportProfile::PaperOpenFiberProbe
-                                    ? PaperProbeMathCallsPerInvocation
-                                : lifecycle_profile(state.import_profile)
-                                    ? LifecycleMathCallsPerTick
-                                    : WorkerMathCallsPerQuantum;
+            std::size_t limit = lifecycle_profile(state.import_profile) ? LifecycleMathCallsPerTick
+                                                                        : WorkerMathCallsPerQuantum;
+#ifdef HYPRIMATE_PAPER_OPEN_FIBER_PROBE
+            if (state.import_profile == ImportProfile::PaperOpenFiberProbe)
+                limit = PaperProbeMathCallsPerInvocation;
+#endif
 #ifdef WASMTIME_FEATURE_ASYNC
             if (worker_profile(state.import_profile)) limit *= MaxWorkerQuanta;
 #endif
@@ -1274,7 +1297,11 @@ namespace hyprimate::wasm {
             return std::unexpected("Module size must be between 1 byte and 512 KiB");
         if (exports.empty()) return std::unexpected("At least one entry-point export is required");
         if (profile != ImportProfile::Legacy && !lifecycle_profile(profile) &&
-            !worker_profile(profile) && profile != ImportProfile::PaperOpenFiberProbe)
+            !worker_profile(profile)
+#ifdef HYPRIMATE_PAPER_OPEN_FIBER_PROBE
+            && profile != ImportProfile::PaperOpenFiberProbe
+#endif
+        )
             return std::unexpected("Unknown WebAssembly import profile");
         if (continuations && !lifecycle_profile(profile) && !worker_v3_profile(profile))
             return std::unexpected("Continuations require a window lifecycle or v3 worker profile");
@@ -1284,7 +1311,11 @@ namespace hyprimate::wasm {
         // Worker quanta require async yields; no supported non-async v51 SDK is
         // known locally, so this branch is inactive on supported routes. Legacy
         // and lifecycle synchronous profiles remain available without async.
-        if (worker_profile(profile) || profile == ImportProfile::PaperOpenFiberProbe)
+        if (worker_profile(profile)
+#ifdef HYPRIMATE_PAPER_OPEN_FIBER_PROBE
+            || profile == ImportProfile::PaperOpenFiberProbe
+#endif
+        )
             return std::unexpected("Worker profiles require Wasmtime async support");
 #endif
         const auto scan_error = scan_module(bytes);
@@ -1411,6 +1442,7 @@ namespace hyprimate::wasm {
             wasm_trap_t *trap{};
             wasmtime_error_t *error{};
 #ifdef WASMTIME_FEATURE_ASYNC
+#ifdef HYPRIMATE_PAPER_OPEN_FIBER_PROBE
             if (module.impl_->profile == ImportProfile::PaperOpenFiberProbe) {
                 auto *future = wasmtime_linker_instantiate_async(
                     linker.get(), context, module.impl_->module, &instance, &trap, &error);
@@ -1423,6 +1455,7 @@ namespace hyprimate::wasm {
                     return std::unexpected("Unexpected yield during instantiation");
                 }
             } else
+#endif
 #endif
                 error = wasmtime_linker_instantiate(
                     linker.get(), context, module.impl_->module, &instance, &trap);
@@ -1470,6 +1503,7 @@ namespace hyprimate::wasm {
         }
     }
 
+#ifdef HYPRIMATE_PAPER_OPEN_FIBER_PROBE
     std::expected<void, std::string> Instance::begin_paper_fiber_budget(
         std::uint64_t total_fuel, std::uint64_t yield_interval) {
         if (!impl_ || !impl_->initialized ||
@@ -1618,13 +1652,16 @@ namespace hyprimate::wasm {
         if (remaining > impl_->fiber_budget) return std::unexpected("Invalid Paper fuel balance");
         return impl_->fiber_budget - remaining;
     }
+#endif
 
     std::expected<void, std::string> Instance::begin_tick(std::uint64_t fuel) {
         if (!impl_ || !impl_->initialized) return std::unexpected("Instance is not initialized");
         if (worker_profile(impl_->state.import_profile) && !impl_->state.consumer_store)
             return std::unexpected("Worker ticks are managed by run_worker");
+#ifdef HYPRIMATE_PAPER_OPEN_FIBER_PROBE
         if (impl_->state.import_profile == ImportProfile::PaperOpenFiberProbe)
             return std::unexpected("Paper probe ticks are managed by its fiber budget");
+#endif
         if (impl_->state.busy) return std::unexpected("Instance Store is already in use");
         if (!fuel || fuel > MaxWorkerFuelPerQuantum)
             return std::unexpected("Invalid lifecycle fuel quantum");
@@ -2472,9 +2509,12 @@ namespace hyprimate::wasm {
         if (!impl_ || !impl_->initialized) return std::unexpected("Instance is not initialized");
         auto &state = impl_->state;
         if (state.busy) return std::unexpected("Instance Store is already in use");
-        if ((!lifecycle_profile(state.import_profile) &&
-                state.import_profile != ImportProfile::PaperOpenFiberProbe) ||
-            !state.readable)
+        bool window_read_profile = lifecycle_profile(state.import_profile);
+#ifdef HYPRIMATE_PAPER_OPEN_FIBER_PROBE
+        window_read_profile =
+            window_read_profile || (state.import_profile == ImportProfile::PaperOpenFiberProbe);
+#endif
+        if (!window_read_profile || !state.readable)
             return std::unexpected("No successfully completed window execution is available");
         if (!read) return std::unexpected("Read callback must not be null");
         const auto memory_size = wasmtime_memory_data_size(state.context, &state.memory);

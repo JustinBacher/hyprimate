@@ -65,10 +65,13 @@ if(BUILD_TESTING)
                 src/window/paper/PaperInteraction.cpp
             LINK_OPTIONS -Wl,--strip-all)
         add_custom_target(paper-crumple-wasi-guest DEPENDS "${paper_crumple_wasi}")
+        # This oracle replay uses ImportProfile::PaperOpenFiberProbe, which exists only in the
+        # BUILD_TESTING probe runtime, so it links that archive only and never shader-wasm
+        # (or shader-gles, which would pull shader-wasm in).
         add_executable(paper-crumple-wasi-replay src/window/paper/tests/PaperCrumpleWasiReplay.cpp)
         add_dependencies(paper-crumple-wasi-replay paper-crumple-wasi-guest)
         target_link_libraries(paper-crumple-wasi-replay PRIVATE
-            shader-wasm paper-oracle)
+            shader-wasm-paper-probe paper-oracle)
         target_include_directories(paper-crumple-wasi-replay PRIVATE
             "${CMAKE_CURRENT_SOURCE_DIR}/sdk/include")
         add_test(NAME paper-crumple-wasi-replay

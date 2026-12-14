@@ -67,6 +67,24 @@ target_include_directories(shader-wasm SYSTEM PRIVATE "${WASMTIME_INCLUDE_DIR}")
 target_link_libraries(shader-wasm PRIVATE hyprimate-plugin-options Wasmtime::Wasmtime ${CMAKE_DL_LIBS} Threads::Threads)
 
 if(BUILD_TESTING)
+    # Test-only second compilation of the Wasm runtime with
+    # HYPRIMATE_PAPER_OPEN_FIBER_PROBE=1. Probe executables link either
+    # shader-wasm or this archive, never both. The WindowWorker witness and
+    # receipt-marker properties are mirrored for the runtime translation unit
+    # (WasmRuntime.cpp only; WindowWorker.cpp is not compiled here).
+    add_library(shader-wasm-paper-probe STATIC src/wasm/WasmRuntime.cpp)
+    target_compile_definitions(shader-wasm-paper-probe PUBLIC HYPRIMATE_PAPER_OPEN_FIBER_PROBE=1)
+    if(HYPRIMATE_CONTINUATION_WITNESS)
+        target_compile_definitions(shader-wasm-paper-probe PRIVATE HYPRIMATE_WORKER_WITNESS_HOLD=1 HYPRIMATE_WORKER_TIMING_TRACE=1)
+    endif()
+    if(HYPRIMATE_WORKER_RECEIPT_MARKER)
+        target_sources(shader-wasm-paper-probe PRIVATE src/diagnostics/WorkerReceiptMarker.cpp)
+        target_compile_definitions(shader-wasm-paper-probe PRIVATE HYPRIMATE_WORKER_RECEIPT_MARKER=1)
+    endif()
+    target_include_directories(shader-wasm-paper-probe PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src ${CMAKE_CURRENT_SOURCE_DIR}/sdk/include)
+    target_include_directories(shader-wasm-paper-probe SYSTEM PRIVATE "${WASMTIME_INCLUDE_DIR}")
+    target_link_libraries(shader-wasm-paper-probe PRIVATE hyprimate-plugin-options Wasmtime::Wasmtime ${CMAKE_DL_LIBS} Threads::Threads)
+
     # The CI container lacks the Arch lld package; the pinned WASI SDK carries wasm-ld.
     # clang stays on PATH: SDK clang codegen emits memset/memcpy calls the freestanding
     # guest link cannot resolve.
@@ -88,7 +106,7 @@ if(BUILD_TESTING)
     add_custom_target(shader-wasm-test-guest DEPENDS "${wasm_test_guest}")
     add_executable(shader-wasm-runtime-tests src/wasm/tests/RuntimeTests.cpp)
     add_dependencies(shader-wasm-runtime-tests shader-wasm-test-guest)
-    target_link_libraries(shader-wasm-runtime-tests PRIVATE shader-wasm)
+    target_link_libraries(shader-wasm-runtime-tests PRIVATE shader-wasm-paper-probe)
     target_include_directories(shader-wasm-runtime-tests PRIVATE
         "${CMAKE_CURRENT_SOURCE_DIR}/sdk/include" "${CMAKE_CURRENT_SOURCE_DIR}/tests")
     target_include_directories(shader-wasm-runtime-tests SYSTEM PRIVATE "${WASMTIME_INCLUDE_DIR}")

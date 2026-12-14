@@ -1413,7 +1413,10 @@ namespace {
 #endif
 
         // Scalar math is available to lifecycle and worker profiles and the private Paper probe,
-        // with exact f64 signatures.
+        // with exact f64 signatures. This executable links only the
+        // BUILD_TESTING shader-wasm-paper-probe runtime, which accepts
+        // PaperOpenFiberProbe, while the production shader-wasm runtime reserves
+        // that profile and rejects it in Module::prepare.
         for (const auto field : {"sin", "cos", "exp", "expm1", "atan2", "hypot", "hypot3", "pow"}) {
             const auto arity = field == std::string_view("hypot3") ? 3U
                                : field == std::string_view("atan2") ||

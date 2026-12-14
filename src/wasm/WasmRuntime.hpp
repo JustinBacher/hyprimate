@@ -101,7 +101,11 @@ namespace hyprimate::wasm {
         WindowWorkerResizeV2,
         WindowWorkerV3,
         WindowWorkerV3Obstacles,
+#ifdef HYPRIMATE_PAPER_OPEN_FIBER_PROBE
+        // Only in the BUILD_TESTING probe runtime; production rejects unknown
+        // profiles in Module::prepare.
         PaperOpenFiberProbe
+#endif
     };
     using Host = std::int32_t (*)(void *, Operation, std::uint32_t slot, std::span<std::byte>);
     using WindowHost = std::int32_t (*)(
@@ -264,11 +268,13 @@ namespace hyprimate::wasm {
             const WorkerExchange *exchange = nullptr);
         [[nodiscard]] bool worker_pending() const noexcept;
         [[nodiscard]] std::expected<void, std::string_view> cancel_worker() noexcept;
-        // Private numerical probe only. A budget is granted once for the entire
-        // activation; pending polls never refill it. The callback context must
-        // outlive the future, which must be polled, cancelled and destroyed on
-        // its starting thread. Each live Wasmtime fiber also uses the SDK's
-        // default 2 MiB native stack, separate from bounded guest linear memory.
+#ifdef HYPRIMATE_PAPER_OPEN_FIBER_PROBE
+        // Private numerical probe only.
+        // A budget is granted once for the entire activation; pending polls never
+        // refill it. The callback context must outlive the future, which must be
+        // polled, cancelled and destroyed on its starting thread. Each live
+        // Wasmtime fiber also uses the SDK's default 2 MiB native stack, separate
+        // from bounded guest linear memory.
         enum class FiberPoll { Pending, Returned, FuelExhausted };
         [[nodiscard]] std::expected<void, std::string> begin_paper_fiber_budget(
             std::uint64_t total_fuel, std::uint64_t yield_interval);
@@ -277,6 +283,7 @@ namespace hyprimate::wasm {
         [[nodiscard]] std::expected<FiberPoll, std::string> poll_paper_fiber();
         [[nodiscard]] std::expected<void, std::string> cancel_paper_fiber();
         [[nodiscard]] std::expected<std::uint64_t, std::string> paper_fuel_consumed() const;
+#endif
         [[nodiscard]] std::expected<void, std::string> begin_tick(std::uint64_t fuel = FuelPerTick);
         [[nodiscard]] std::expected<void, std::string> run(std::size_t export_index,
             Host host,
