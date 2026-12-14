@@ -214,7 +214,7 @@ CHyprStockContinuationOutput::CHyprStockContinuationOutput(void *plugin,
     CHyprWindowPort &port,
     ContinuationBroker &broker,
     hyprimate::shader::ShaderWallpaper &wallpaper)
-    : CHyprContinuationOutput(plugin, port, broker), m_wallpaper(wallpaper) {
+    : CHyprContinuationBase(plugin, port, broker), m_wallpaper(wallpaper) {
 }
 
 CHyprStockContinuationOutput::~CHyprStockContinuationOutput() {
@@ -226,7 +226,11 @@ void CHyprStockContinuationOutput::shutdown() noexcept {
     remove_capture_hooks();
     m_alive.reset();
     hyprimate::hyprland::remove_queued_pass(CONTINUATION_PASS);
-    CHyprContinuationOutput::shutdown();
+    if (!m->installed) return;
+    revoke_producers();
+    CHyprStockContinuationOutput::invalidate({});
+    finish_revoke();
+    m->installed = false;
 }
 
 bool CHyprStockContinuationOutput::install() noexcept {
@@ -452,7 +456,7 @@ const CHyprStockContinuationOutput::Footprint *CHyprStockContinuationOutput::foo
 
 void CHyprStockContinuationOutput::frame(
     const PHLMONITOR &monitor, const FrameStamp &stamp) noexcept {
-    CHyprContinuationOutput::frame(monitor, stamp);
+    CHyprContinuationBase::frame(monitor, stamp);
     if (!m->installed || !monitor) return;
     if (copying_or_mirrored(monitor)) {
         for (std::size_t i = 0; i < m->scopes.size(); ++i) {
@@ -1447,11 +1451,6 @@ bool CHyprStockContinuationOutput::promote_layer(
     return false;
 }
 
-void CHyprStockContinuationOutput::release_layer(
-    const hyprimate::shader::ContinuationLayer &layer) noexcept {
-    m->layer_pool.release(layer);
-}
-
 bool CHyprStockContinuationOutput::begin_paint(const SubmissionWitness &w,
     std::uint64_t token,
     const hyprimate::shader::ContinuationLayer &layer) noexcept {
@@ -1483,7 +1482,7 @@ bool CHyprStockContinuationOutput::begin_paint(const SubmissionWitness &w,
         if (!committed || committed->revision != layer.revision) return false;
     }
     const auto &clip = layer.geometry.clip;
-    if (!Impl::LayerPool::independent_image(*ctx, slot->image)) {
+    if (!hyprimate::hyprland::ContinuationLayerPool::independent_image(*ctx, slot->image)) {
         STOCK_DENY("begin_paint: framebuffer aliasing or encoding mismatch");
         return false;
     }
@@ -1517,7 +1516,7 @@ bool CHyprStockContinuationOutput::begin_paint(const SubmissionWitness &w,
         *ctx, slot->image->getTexture(), hyprimate::hyprland::continuation_paint_box(layer), data);
     const bool ok = glGetError() == GL_NO_ERROR && find(w) == out && out->active &&
                     m_draw_context == ctx && live_route(*out, *ctx) &&
-                    Impl::LayerPool::matches(*slot, w.output, layer);
+                    hyprimate::hyprland::ContinuationLayerPool::matches(*slot, w.output, layer);
     if (ok) {
         out->executed = true;
         if (auto *foot = footprint(w.output.monitor, true)) {

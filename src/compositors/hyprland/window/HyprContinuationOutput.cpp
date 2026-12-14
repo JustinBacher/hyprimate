@@ -1,6 +1,18 @@
 #include "ContinuationPaintBox.hpp"
 #include "HyprContinuationOutputImpl.hpp"
 
+#if defined(HYPRIMATE_HAS_CONTINUATION_FENCE)
+#include <dlfcn.h>
+#include <hyprland/src/desktop/state/WindowState.hpp>
+#include <hyprland/src/desktop/view/window/WindowEffectsController.hpp>
+#include <hyprland/src/render/ContinuationFence.hpp>
+#include <hyprland/src/render/transformer/TransformerList.hpp>
+
+#include "AnimationTransformer.hpp"
+
+static_assert(HYPRLAND_CONTINUATION_FENCE_ABI >= 2 && HYPRLAND_CONTINUATION_FENCE_ABI <= 3);
+#endif
+
 using namespace hyprimate::animation;
 
 #if defined(HYPRIMATE_CONTINUATION_WITNESS) && defined(HYPRIMATE_HAS_CONTINUATION_FENCE)
@@ -62,13 +74,403 @@ namespace {
 #endif
 
 #if defined(HYPRIMATE_HAS_CONTINUATION_FENCE)
-void CHyprContinuationOutput::Impl::event(const Event &event) {
+struct CHyprFenceContinuationOutput::Fence {
+    Shared &shared;
+    using LayerPool = Shared::LayerPool;
+    std::uint64_t next_identity = 0;
+    bool revoking = false;
+#ifdef HYPRIMATE_CONTINUATION_WITNESS
+    const LayerPool::Slot *body_scratch = nullptr;
+#endif
+
+    using Native = Render::Continuation::SSubmission;
+    using Event = Render::Continuation::SEvent;
+    using API = Render::Continuation::SAPI;
+    struct Output {
+        using CommitMode = Render::Continuation::eCommitMode;
+        bool used = false, active = false, composed = false;
+        bool full_damage = false;
+        CommitMode commit_mode = CommitMode::NONE;
+        PHLMONITORREF monitor;
+        Native native{};
+        SubmissionWitness witness{};
+        std::array<std::uint64_t, 7> stable{};
+        EraseRevision cleanup{};
+        std::uint64_t detach_cleanup = 0;
+        WindowId detached_window = 0;
+        Native detach_submission{};
+    };
+    std::array<Output, ContinuationBroker::MAX_AGGREGATES> outputs{};
+    const API *api = nullptr;
+#if defined(HYPRIMATE_HAS_SCENE_CAPTURE_FENCE) && defined(HYPRIMATE_CONTINUATION_WITNESS)
+    struct SceneCrop {
+        GLuint texture = 0;
+        hyprimate::gl::CompositorContextOwner gl_owner;
+        Native submission{};
+        PHLWINDOWREF owner;
+        Observation observation{};
+        hyprimate::Box physical{};
+        std::uint64_t bytes = 0;
+        void clear() noexcept {
+            if (texture) {
+                const hyprimate::gl::ScopedCompositorContext context{gl_owner};
+                if (context) glDeleteTextures(1, &texture);
+            }
+            texture = 0;
+            submission = {};
+            owner = {};
+            observation = {};
+            physical = {};
+            bytes = 0;
+        }
+        ~SceneCrop() {
+            clear();
+        }
+    } scene_crop;
+
+    void capture_scene(const Event &event) {
+        scene_crop.clear();
+        if (!event.context || !event.owner || !event.admitted || !api || !api->validateScene ||
+            !shared.port.session_unlocked() || event.submission.scale != 1 ||
+            event.submission.transform != 0)
+            return;
+        const auto observation = shared.port.observe(event.owner);
+        const auto monitor = event.monitor.lock();
+        auto &ctx = *event.context;
+        const auto image = ctx.m_data.mainFB;
+        auto *framebuffer =
+            image ? dynamic_cast<Render::GL::CGLFramebuffer *>(image.get()) : nullptr;
+        if (!observation || !monitor || !observation->mapped || observation->hidden ||
+            observation->no_screen_share || !observation->workspace_visible ||
+            observation->workspace_moving || !hyprimate::is_usable(observation->capture) ||
+            !framebuffer || !image->isAllocated() || !image->getTexture() ||
+            ctx.m_data.currentFB != image ||
+            (image->m_drmFormat != DRM_FORMAT_ABGR8888 &&
+                image->m_drmFormat != DRM_FORMAT_XBGR8888 &&
+                image->m_drmFormat != DRM_FORMAT_ABGR16161616F &&
+                image->m_drmFormat != DRM_FORMAT_XBGR16161616F))
+            return;
+        const auto &r = observation->capture;
+        const double x = std::floor(r.x + observation->workspace_offset.x +
+                                    observation->floating_offset.x - observation->screen.x);
+        const double y = std::floor(r.y + observation->workspace_offset.y +
+                                    observation->floating_offset.y - observation->screen.y);
+        const double right = std::ceil(r.x + r.w + observation->workspace_offset.x +
+                                       observation->floating_offset.x - observation->screen.x);
+        const double bottom = std::ceil(r.y + r.h + observation->workspace_offset.y +
+                                        observation->floating_offset.y - observation->screen.y);
+        if (!std::isfinite(x) || !std::isfinite(y) || !std::isfinite(right) ||
+            !std::isfinite(bottom) || x < 0 || y < 0 || right > event.submission.width ||
+            bottom > event.submission.height || right <= x || bottom <= y || right - x > 8192 ||
+            bottom - y > 8192)
+            return;
+        const bool wide = image->m_drmFormat == DRM_FORMAT_ABGR16161616F ||
+                          image->m_drmFormat == DRM_FORMAT_XBGR16161616F;
+        const auto width = static_cast<unsigned>(right - x),
+                   height = static_cast<unsigned>(bottom - y);
+        const std::uint64_t bytes = std::uint64_t{width} * height * (wide ? 8 : 4);
+        if (bytes > 32U * 1024U * 1024U || !scene_crop.gl_owner.ensure_current()) return;
+        GLint texture_binding = 0, read_binding = 0;
+        glGetIntegerv(GL_TEXTURE_BINDING_2D, &texture_binding);
+        glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &read_binding);
+        GLuint texture = 0;
+        glGenTextures(1, &texture);
+        glBindTexture(GL_TEXTURE_2D, texture);
+        glTexStorage2D(GL_TEXTURE_2D, 1, wide ? GL_RGBA16F : GL_RGBA8, width, height);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, framebuffer->getFBID());
+        GLint read_buffer = 0;
+        glGetIntegerv(GL_READ_BUFFER, &read_buffer);
+        glReadBuffer(GL_COLOR_ATTACHMENT0);
+        glCopyTexSubImage2D(
+            GL_TEXTURE_2D, 0, 0, 0, static_cast<GLint>(x), static_cast<GLint>(y), width, height);
+        glReadBuffer(static_cast<GLenum>(read_buffer));
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, static_cast<GLuint>(read_binding));
+        glBindTexture(GL_TEXTURE_2D, static_cast<GLuint>(texture_binding));
+        if (!texture || glGetError() != GL_NO_ERROR) {
+            if (texture) glDeleteTextures(1, &texture);
+            return;
+        }
+        scene_crop.texture = texture;
+        scene_crop.submission = event.submission;
+        scene_crop.owner = event.owner;
+        scene_crop.observation = *observation;
+        scene_crop.physical = {x, y, right - x, bottom - y};
+        scene_crop.bytes = bytes;
+    }
+#endif
+    Render::CRenderContext *callback_context = nullptr;
+    const Event *callback_event = nullptr;
+    Render::CRenderContext *plan_context = nullptr;
+    Output *plan_output = nullptr;
+    bool planning = false;
+    hyprimate::shader::ContinuationPlanStage plan_stage{};
+    std::optional<CommitReceipt> result_authority;
+#ifdef HYPRIMATE_CONTINUATION_WITNESS
+    struct BodyAttempt {
+        SubmissionWitness witness{};
+        ScopedContinuation scope{};
+        ScreenRevision revision{};
+        ProducerKey producer{};
+        WindowId window = 0;
+        std::uint64_t producer_token = 0, placement_token = 0;
+        const Event *event = nullptr;
+        bool paint_reserved = false, accepted = false;
+    } body;
+
+    bool real_route(const Output &out, Render::CRenderContext &ctx) const noexcept {
+        const auto monitor = out.monitor.lock();
+        const auto &n = out.native;
+        const auto identity = [](const auto &p) {
+            return reinterpret_cast<std::uintptr_t>(p.get());
+        };
+        return monitor && ctx.active() && ctx.m_mode == Render::RENDER_MODE_NORMAL &&
+               ctx.m_swapchainAcquired && !ctx.readOnlyEffects() && !ctx.m_renderingSnapshot &&
+               !ctx.m_renderingCapture && !ctx.m_gl.fakeFrame && !ctx.m_gl.applyFinalShader &&
+               !ctx.m_data.renderingTransformedSource && ctx.m_data.mouseZoomFactor == 1.F &&
+               ctx.m_data.pMonitor.lock() == monitor &&
+               &Render::IHyprRenderer::currentPass(ctx) == &ctx.m_pass &&
+               reinterpret_cast<std::uintptr_t>(&ctx) == n.context &&
+               reinterpret_cast<std::uintptr_t>(&ctx.m_pass) == n.pass &&
+               identity(ctx.m_currentBuffer) == n.buffer &&
+               identity(ctx.m_currentRenderbuffer) == n.renderbuffer &&
+               identity(monitor->m_output) == n.output && monitor->m_output &&
+               identity(monitor->m_output->swapchain) == n.swapchain &&
+               identity(monitor->resources()) == n.resources &&
+               identity(ctx.sceneResources()) == n.scene &&
+               identity(Render::GL::g_pHyprOpenGL) == n.backend &&
+               identity(ctx.m_data.mainFB) == n.mainFB && ctx.m_data.mainFB &&
+               identity(ctx.m_data.mainFB->getTexture()) == n.mainColor &&
+               identity(ctx.m_data.outFB) == n.outFB && ctx.m_data.outFB &&
+               identity(ctx.m_data.outFB->getTexture()) == n.outColor &&
+               identity(monitor->m_activeWorkspace) == n.workspace &&
+               identity(monitor->m_activeSpecialWorkspace) == n.specialWorkspace &&
+               reinterpret_cast<std::uintptr_t>(eglGetCurrentContext()) == n.eglContext &&
+               reinterpret_cast<std::uintptr_t>(eglGetCurrentDisplay()) == n.eglDisplay &&
+               monitor->m_transformedSize.x == n.width &&
+               monitor->m_transformedSize.y == n.height && monitor->m_scale == n.scale &&
+               static_cast<unsigned>(monitor->m_transform) == n.transform &&
+               monitor->m_position.x == out.witness.logical_x &&
+               monitor->m_position.y == out.witness.logical_y &&
+               monitor->m_size.x == out.witness.logical_width &&
+               monitor->m_size.y == out.witness.logical_height;
+    }
+    bool body_owner(const Output &out, const Event &event) const noexcept {
+        if (body.witness != out.witness || body.scope.key.output != out.witness.output ||
+            body.scope.key.prepared_generation != body.producer.prepared_generation ||
+            !body.window || !body.producer_token ||
+            shared.port.identity(event.owner) != body.window)
+            return false;
+        std::size_t index = 0;
+        for (; index < shared.scopes.size(); ++index)
+            if (shared.scopes[index] && *shared.scopes[index] == body.scope) break;
+        if (index == shared.scopes.size() || !shared.ticks[index] ||
+            shared.ticks[index]->submission != out.witness.serial ||
+            shared.ticks[index]->revision != body.revision)
+            return false;
+        std::size_t matching = 0;
+        for (const auto &owner : shared.owners)
+            if (owner.used && owner.scopes[index] && owner.producer == body.producer &&
+                owner.window == body.window && owner.native_token == body.producer_token &&
+                body.scope.key.declaration < owner.accepted.size() &&
+                owner.accepted[body.scope.key.declaration].valid)
+                ++matching;
+        if (matching != 1 || !shared.port.session_unlocked()) return false;
+        const auto current = shared.port.observe(event.owner);
+        if (!current || current->window != body.window || !current->mapped || current->hidden ||
+            current->no_screen_share || !current->workspace_visible || current->workspace_moving ||
+            current->monitor != out.witness.output.monitor)
+            return false;
+        const ScopeKey scope =
+            current->pinned
+                ? ScopeKey{ScopeKind::Pinned, 0}
+                : ScopeKey{current->workspace == out.witness.special_workspace ? ScopeKind::Special
+                                                                               : ScopeKind::Regular,
+                      current->workspace};
+        return scope == body.scope.scope &&
+               (scope.kind == ScopeKind::Pinned ||
+                   (scope.workspace &&
+                       scope.workspace == (scope.kind == ScopeKind::Special
+                                                  ? out.witness.special_workspace
+                                                  : out.witness.regular_workspace)));
+    }
+#endif
+
+    Output *find_native(const Native &native, const PHLMONITOR &monitor) noexcept {
+        for (auto &output : outputs)
+            if (output.used && output.monitor.lock() == monitor && output.native == native)
+                return &output;
+        return nullptr;
+    }
+    Output *find_epoch(OutputEpoch epoch) noexcept {
+        for (auto &output : outputs)
+            if (output.used && output.witness.output == epoch) return &output;
+        return nullptr;
+    }
+    Output *active(const SubmissionWitness &w) noexcept {
+        auto *out = find_epoch(w.output);
+        return shared.installed && out && out->active && out->witness == w ? out : nullptr;
+    }
+    Render::CRenderContext *context_for(const Output &out) const noexcept {
+        if (planning && plan_output == &out) return plan_context;
+        if (callback_event && callback_context && callback_event->submission == out.native)
+            return callback_context;
+        return nullptr;
+    }
+    bool layer_route(const Output &out, Render::CRenderContext &ctx) const noexcept {
+        const auto &native = out.native;
+        const auto &scene = ctx.m_data.mainFB;
+        return shared.port.session_unlocked() && ctx.active() &&
+               reinterpret_cast<std::uintptr_t>(&ctx) == native.context &&
+               reinterpret_cast<std::uintptr_t>(&ctx.m_pass) == native.pass &&
+               reinterpret_cast<std::uintptr_t>(scene.get()) == native.mainFB && scene &&
+               reinterpret_cast<std::uintptr_t>(scene->getTexture().get()) == native.mainColor &&
+               reinterpret_cast<std::uintptr_t>(ctx.m_data.outFB.get()) == native.outFB &&
+               reinterpret_cast<std::uintptr_t>(ctx.m_currentRenderbuffer.get()) ==
+                   native.renderbuffer &&
+               reinterpret_cast<std::uintptr_t>(eglGetCurrentContext()) == native.eglContext &&
+               reinterpret_cast<std::uintptr_t>(eglGetCurrentDisplay()) == native.eglDisplay;
+    }
+#ifdef HYPRIMATE_CONTINUATION_WITNESS
+    bool body_route(SubmissionWitness w, Render::CRenderContext &ctx) noexcept {
+        const auto *out = active(w);
+        if (!out || !real_route(*out, ctx)) return false;
+        const auto monitor = out->monitor;
+        std::uint64_t incarnation = 0, exclusion = 0;
+        // The native policy query can synchronously dispatch REVOKED.
+        if (!api->routeEligible(shared.plugin, monitor, &incarnation, &exclusion) ||
+            incarnation != w.output.incarnation || exclusion != w.exclusion_epoch)
+            return false;
+        out = active(w);
+        return out && real_route(*out, ctx);
+    }
+    Render::CRenderContext *body_plan_context(const Output &out) const noexcept {
+        return planning && !callback_event && plan_output == &out &&
+                       plan_stage == hyprimate::shader::ContinuationPlanStage::PostWindows
+                   ? plan_context
+                   : nullptr;
+    }
+    bool body_dispatch(const Output &out) const noexcept {
+        return body.event && callback_event == body.event && callback_context &&
+               callback_context == body.event->context &&
+               body.event->kind == Render::Continuation::eEvent::BODY && body.event->admitted &&
+               !body.event->token && body.event->submission == out.native &&
+               body.witness == out.witness;
+    }
+    Render::CRenderContext *body_target_context(SubmissionWitness w,
+        ScopedContinuation scope,
+        ScreenRevision revision,
+        std::uint64_t placement) noexcept {
+        const auto context = [&](const Output &out) -> Render::CRenderContext * {
+            if (!placement) return body_plan_context(out);
+            if (body_dispatch(out) && !body.accepted && body.scope == scope &&
+                body.revision == revision && body.placement_token == placement &&
+                body_owner(out, *body.event))
+                return callback_context;
+            if (callback_event && callback_context &&
+                callback_event->kind == Render::Continuation::eEvent::DRAW &&
+                callback_event->submission == out.native && callback_event->token == placement)
+                return callback_context;
+            return nullptr;
+        };
+        const auto *out = active(w);
+        auto *ctx = out ? context(*out) : nullptr;
+        if (!ctx || !body_route(w, *ctx)) return nullptr;
+        out = active(w);
+        return out && context(*out) == ctx ? ctx : nullptr;
+    }
+    bool body_records(const ScreenTick &t) noexcept {
+        if (!body_scratch || !body_scratch->lease.lease || body_scratch->scope != t.continuation ||
+            body_scratch->lease.revision != t.revision || !plan_output)
+            return false;
+        const auto &w = plan_output->witness;
+        return w.output == t.continuation.key.output && w.serial == t.submission &&
+               active(w) == plan_output && body_plan_context(*plan_output);
+    }
+#endif
+    void revoke_admission(Output &out) noexcept {
+        const auto w = out.witness;
+        out.detach_cleanup = 0;
+        out.detached_window = 0;
+        out.detach_submission = {};
+        shared.broker.revoke_exclusion(w);
+#ifdef HYPRIMATE_CONTINUATION_WITNESS
+        if (body.witness.output == w.output) body = {};
+#endif
+        out.active = false;
+        out.full_damage = false;
+        shared.discard_layers(w.output);
+        for (std::size_t i = 0; i < shared.scopes.size(); ++i) {
+            if (!shared.scopes[i] || shared.scopes[i]->key.output != w.output) continue;
+            shared.clear_scope(i);
+        }
+        for (auto &sample : shared.observations.worker_samples)
+            if (sample.token && sample.stamp.monitor == w.output.monitor)
+                shared.observations.cancel_sample(sample);
+        for (auto &item : shared.observations.pending) {
+            if (!item.used || item.stamp.monitor != w.output.monitor) continue;
+            shared.broker.revoke_staged(item.staged);
+            item = {};
+        }
+        if (result_authority && result_authority->witness == w) result_authority.reset();
+        if (shared.callbacks) shared.callbacks->on_revoked(w);
+    }
+    std::uint64_t identity() noexcept {
+        if (next_identity == std::numeric_limits<std::uint64_t>::max()) return 0;
+        return ++next_identity;
+    }
+    static void observe(void *data, const Event &event) noexcept {
+        auto &self = *static_cast<Fence *>(data);
+        auto *old_context = self.callback_context;
+        const auto *old_event = self.callback_event;
+        self.callback_context = event.context;
+        self.callback_event = &event;
+        try {
+            self.event(event);
+        } catch (...) {
+            self.invalidate_all();
+        }
+        self.callback_context = old_context;
+        self.callback_event = old_event;
+    }
+    void invalidate_all() noexcept {
+        if (revoking) return;
+        revoking = true;
+        if (shared.installed && api) api->invalidate(shared.plugin, {});
+        for (auto &output : outputs)
+            if (output.used) revoke_admission(output);
+        revoking = false;
+    }
+    void event(const Event &event);
+
+    explicit Fence(Shared &state) : shared(state) {
+        using Query = const API *(*)(std::uint32_t, std::size_t) noexcept;
+        auto symbol = dlsym(RTLD_DEFAULT, "hyprland_continuation_fence");
+        Query query = nullptr;
+        static_assert(sizeof(query) == sizeof(symbol));
+        std::memcpy(&query, &symbol, sizeof(query));
+        if (query) {
+            const auto candidate = query(HYPRLAND_CONTINUATION_FENCE_ABI, sizeof(API));
+            if (candidate && candidate->abi == HYPRLAND_CONTINUATION_FENCE_ABI &&
+                candidate->size == sizeof(API) && candidate->subscribe && candidate->unsubscribe &&
+                candidate->invalidate && candidate->queue && candidate->paint &&
+                candidate->stageOwner && candidate->tagTransformer && candidate->routeEligible &&
+                candidate->acceptBody && candidate->requestFullDamage)
+                api = candidate;
+        }
+    }
+};
+
+void CHyprFenceContinuationOutput::Fence::event(const Event &event) {
     using E = Render::Continuation::eEvent;
     using R = Render::Continuation::eResult;
     using Mode = Render::Continuation::eCommitMode;
     const auto monitor = event.monitor.lock();
     if (!monitor) return;
-    const auto monitor_id = port.monitor_identity(monitor);
+    const auto monitor_id = shared.port.monitor_identity(monitor);
     if (!monitor_id) return;
     const OutputEpoch epoch{monitor_id, event.submission.incarnation};
 #if defined(HYPRIMATE_HAS_SCENE_CAPTURE_FENCE) && defined(HYPRIMATE_CONTINUATION_WITNESS)
@@ -88,7 +490,7 @@ void CHyprContinuationOutput::Impl::event(const Event &event) {
             !event.submission.outFB)
             return;
         const Frame *frame = nullptr;
-        for (const auto &item : frames)
+        for (const auto &item : shared.frames)
             if (item.monitor.lock() == monitor) {
                 frame = &item;
                 break;
@@ -98,17 +500,17 @@ void CHyprContinuationOutput::Impl::event(const Event &event) {
             if (!old.used || old.witness.output.monitor != monitor_id ||
                 old.witness.output.incarnation >= epoch.incarnation)
                 continue;
-            broker.revoke_output(old.witness.output);
-            for (auto &sample : observations.worker_samples)
+            shared.broker.revoke_output(old.witness.output);
+            for (auto &sample : shared.observations.worker_samples)
                 if (sample.token && sample.stamp.monitor == monitor_id)
-                    observations.cancel_sample(sample);
-            for (auto &item : observations.pending)
+                    shared.observations.cancel_sample(sample);
+            for (auto &item : shared.observations.pending)
                 if (item.used && item.owner_proven && item.stamp.monitor == monitor_id) {
-                    broker.revoke_staged(item.staged);
+                    shared.broker.revoke_staged(item.staged);
                     item = {};
                 }
             if (old.active) revoke_admission(old);
-            if (!old.composed && !broker.erase_debt(old.witness.output)) old = {};
+            if (!old.composed && !shared.broker.erase_debt(old.witness.output)) old = {};
         }
         auto *output = find_epoch(epoch);
         bool created = false;
@@ -139,8 +541,8 @@ void CHyprContinuationOutput::Impl::event(const Event &event) {
             .swapchain = output->stable[1],
             .buffer = identity(),
             .renderbuffer = identity(),
-            .regular_workspace = port.workspace_identity(monitor->m_activeWorkspace),
-            .special_workspace = port.workspace_identity(monitor->m_activeSpecialWorkspace),
+            .regular_workspace = shared.port.workspace_identity(monitor->m_activeWorkspace),
+            .special_workspace = shared.port.workspace_identity(monitor->m_activeSpecialWorkspace),
             .scene_resources = output->stable[2],
             .context = output->stable[3],
             .backend = output->stable[4],
@@ -159,7 +561,7 @@ void CHyprContinuationOutput::Impl::event(const Event &event) {
             .transform = static_cast<std::uint8_t>(native.transform),
             .time = frame->stamp.now,
         };
-        if (!broker.acquire_submission(witness,
+        if (!shared.broker.acquire_submission(witness,
                 {.collect = event.admitted,
                     .full_repair = event.fullRepair,
                     .fence_available = true})) {
@@ -170,45 +572,46 @@ void CHyprContinuationOutput::Impl::event(const Event &event) {
         output->witness = witness;
         output->active = true;
         output->commit_mode = Mode::NONE;
-        const bool work = event.admitted && std::ranges::any_of(scopes, [&](const auto &scope) {
-            return scope && broker.scope_needs_tick(*scope, witness);
-        });
+        const bool work =
+            event.admitted && std::ranges::any_of(shared.scopes, [&](const auto &scope) {
+                return scope && shared.broker.scope_needs_tick(*scope, witness);
+            });
         output->full_damage =
-            work && event.context && api->requestFullDamage(plugin, *event.context, native);
+            work && event.context && api->requestFullDamage(shared.plugin, *event.context, native);
         if (work && !output->full_damage) {
             revoke_admission(*output);
-            api->invalidate(plugin, event.monitor);
+            api->invalidate(shared.plugin, event.monitor);
             return;
         }
-        if (callbacks) {
+        if (shared.callbacks) {
             const auto admitted = Admission{.collect = event.admitted,
                 .full_repair = event.fullRepair,
                 .fence_available = true};
-            callbacks->on_acquired(witness, admitted);
+            shared.callbacks->on_acquired(witness, admitted);
         }
-        if (!installed || !output->active || output->witness != witness) return;
+        if (!shared.installed || !output->active || output->witness != witness) return;
 
         if (!event.admitted) return;
-        for (auto &item : observations.pending) {
+        for (auto &item : shared.observations.pending) {
             if (!item.used || !item.approved || item.sample.model_frame != witness.model_frame ||
                 item.stamp.monitor != monitor_id ||
                 item.staged.kind != PublicationKind::ApprovedPrepaintObservation)
                 continue;
-            if (observations.refuse_sealed(item)) continue;
+            if (shared.observations.refuse_sealed(item)) continue;
             const auto same_box = [](const hyprimate::Box &a, const hyprimate::Box &b) {
                 return a.x == b.x && a.y == b.y && a.w == b.w && a.h == b.h;
             };
             ScopeKey scope{};
-            bool valid = port.session_unlocked();
+            bool valid = shared.port.session_unlocked();
             bool security_revoked = !valid;
             if (item.retained) {
-                const auto now = port.continuation_close_facts(item.fadeout.fadeout);
-                const auto privacy = port.owner_privacy(item.window);
+                const auto now = shared.port.continuation_close_facts(item.fadeout.fadeout);
+                const auto privacy = shared.port.owner_privacy(item.window);
                 security_revoked |= privacy.state == OwnerPrivacyState::Unknown ||
                                     privacy.protected_owner || (now && now->no_screen_share);
 #ifdef HYPRIMATE_DIAGNOSTICS
                 if (valid && now && now->alive && now->image_available && now->no_screen_share) {
-                    const auto *decl = declaration(
+                    const auto *decl = shared.declaration(
                         item.staged.producer.prepared_generation, item.staged.declaration);
                     if (decl && decl->observation_scope ==
                                     hyprimate::shader::ContinuationObservationScope::CurrentOutput)
@@ -222,7 +625,7 @@ void CHyprContinuationOutput::Impl::event(const Event &event) {
                     *now->continuation_owner == *before.continuation_owner &&
                     now->continuation_owner->unambiguous &&
                     now->continuation_owner->window == item.window &&
-                    close_producer(*now->continuation_owner, item.staged.producer) &&
+                    shared.close_producer(*now->continuation_owner, item.staged.producer) &&
                     now->monitor == before.monitor && now->workspace == before.workspace &&
                     now->workspace_bound == before.workspace_bound && now->scale == before.scale &&
                     now->blurred == before.blurred && now->pre_blur == before.pre_blur &&
@@ -232,11 +635,11 @@ void CHyprContinuationOutput::Impl::event(const Event &event) {
                     now->image_size.y == before.image_size.y;
                 if (valid) scope = now->continuation_owner->scope;
             } else {
-                const auto now = port.observe_id(item.window);
+                const auto now = shared.port.observe_id(item.window);
                 security_revoked |= now && now->no_screen_share;
 #ifdef HYPRIMATE_DIAGNOSTICS
                 if (valid && now && now->mapped && !now->hidden && now->no_screen_share) {
-                    const auto *decl = declaration(
+                    const auto *decl = shared.declaration(
                         item.staged.producer.prepared_generation, item.staged.declaration);
                     if (decl && decl->observation_scope ==
                                     hyprimate::shader::ContinuationObservationScope::CurrentOutput)
@@ -266,9 +669,9 @@ void CHyprContinuationOutput::Impl::event(const Event &event) {
             }
             if (!valid) {
                 if (security_revoked || item.geometry.completed)
-                    broker.revoke_producer(item.staged.producer);
+                    shared.broker.revoke_producer(item.staged.producer);
                 else
-                    broker.discard_staged(item.staged);
+                    shared.broker.discard_staged(item.staged);
                 item = {};
                 continue;
             }
@@ -277,20 +680,21 @@ void CHyprContinuationOutput::Impl::event(const Event &event) {
                 (scope.kind == ScopeKind::Special &&
                     scope.workspace != witness.special_workspace) ||
                 (scope.kind != ScopeKind::Pinned && !scope.workspace)) {
-                broker.discard_staged(item.staged);
-                if (item.geometry.completed) broker.revoke_producer(item.staged.producer);
+                shared.broker.discard_staged(item.staged);
+                if (item.geometry.completed) shared.broker.revoke_producer(item.staged.producer);
                 item = {};
                 continue;
             }
 
-            const auto *decl =
-                declaration(item.staged.producer.prepared_generation, item.staged.declaration);
+            const auto *decl = shared.declaration(
+                item.staged.producer.prepared_generation, item.staged.declaration);
             const bool current_only =
                 decl && decl->observation_scope ==
                             hyprimate::shader::ContinuationObservationScope::CurrentOutput;
             const auto overlaps =
-                current_only ? port.monitors_overlapping(item.geometry.footprint)
-                             : decltype(port.monitors_overlapping(item.geometry.footprint)){};
+                current_only
+                    ? shared.port.monitors_overlapping(item.geometry.footprint)
+                    : decltype(shared.port.monitors_overlapping(item.geometry.footprint)){};
             if (current_only &&
                 !current_output_footprint(item.geometry.footprint, witness, overlaps)) {
 #ifdef HYPRIMATE_DIAGNOSTICS
@@ -303,8 +707,8 @@ void CHyprContinuationOutput::Impl::event(const Event &event) {
                 else
                     SCOPED_RECEIPT("scoped observation denied reason=output");
 #endif
-                broker.discard_staged(item.staged);
-                if (item.geometry.completed) broker.revoke_producer(item.staged.producer);
+                shared.broker.discard_staged(item.staged);
+                if (item.geometry.completed) shared.broker.revoke_producer(item.staged.producer);
                 item = {};
                 continue;
             }
@@ -312,14 +716,16 @@ void CHyprContinuationOutput::Impl::event(const Event &event) {
             std::array<ObservationRoute, ContinuationBroker::MAX_AGGREGATES> routes{};
             std::size_t count = 0;
             bool ready = true;
-            for (const auto destination : port.monitors_overlapping(item.geometry.footprint)) {
+            for (const auto destination :
+                shared.port.monitors_overlapping(item.geometry.footprint)) {
                 Output *target = nullptr;
                 for (auto &candidate : outputs) {
                     if (!candidate.used || candidate.witness.output.monitor != destination ||
                         !candidate.monitor)
                         continue;
                     std::uint64_t incarnation = 0, exclusion = 0;
-                    if (api->routeEligible(plugin, candidate.monitor, &incarnation, &exclusion) &&
+                    if (api->routeEligible(
+                            shared.plugin, candidate.monitor, &incarnation, &exclusion) &&
                         candidate.witness.output.incarnation == incarnation &&
                         candidate.witness.exclusion_epoch == exclusion)
                         target = &candidate;
@@ -345,10 +751,11 @@ void CHyprContinuationOutput::Impl::event(const Event &event) {
                     ready = false;
                     break;
                 }
-                if (current_only && !reserve_scope({{item.staged.producer.prepared_generation,
-                                                        item.staged.declaration,
-                                                        target->witness.output},
-                                        destination_scope})) {
+                if (current_only &&
+                    !shared.reserve_scope({{item.staged.producer.prepared_generation,
+                                               item.staged.declaration,
+                                               target->witness.output},
+                        destination_scope})) {
                     ready = false;
                     break;
                 }
@@ -358,29 +765,29 @@ void CHyprContinuationOutput::Impl::event(const Event &event) {
                     witness.time + std::chrono::seconds(2)};
             }
             if (ready && count &&
-                broker.accept_observation({item.staged,
+                shared.broker.accept_observation({item.staged,
                     witness,
                     scope,
                     {routes.data(), count},
                     item.progress,
                     item.geometry.event_seed,
                     true})) {
-                auto *last = accepted(item);
-                if (!last || (current_only && !observations.remember(item,
+                auto *last = shared.accepted(item);
+                if (!last || (current_only && !shared.observations.remember(item,
                                                   {{item.staged.producer.prepared_generation,
                                                        item.staged.declaration,
                                                        witness.output},
                                                       scope},
                                                   witness))) {
-                    broker.revoke_producer(item.staged.producer);
+                    shared.broker.revoke_producer(item.staged.producer);
                     if (current_only)
-                        retire_scope({{item.staged.producer.prepared_generation,
-                                          item.staged.declaration,
-                                          witness.output},
+                        shared.retire_scope({{item.staged.producer.prepared_generation,
+                                                 item.staged.declaration,
+                                                 witness.output},
                             scope});
                 } else {
                     for (std::size_t i = 0; i < count; ++i)
-                        remember_scope(item.staged.producer,
+                        shared.remember_scope(item.staged.producer,
                             item.staged.declaration,
                             routes[i].output,
                             routes[i].scope);
@@ -388,14 +795,14 @@ void CHyprContinuationOutput::Impl::event(const Event &event) {
                         item.staged.revision, item.geometry.event_seed, item.progress, true, false};
                     const auto kind = item.geometry.completed ? ProducerNoticeKind::Completed
                                                               : ProducerNoticeKind::Progress;
-                    const bool notified = broker.publish_notice({item.staged.producer,
+                    const bool notified = shared.broker.publish_notice({item.staged.producer,
                         item.staged.declaration,
                         item.staged.revision,
                         kind,
                         item.progress,
                         item.geometry.event_seed});
                     last->finished = notified && item.geometry.completed;
-                    if (!notified) broker.revoke_producer(item.staged.producer);
+                    if (!notified) shared.broker.revoke_producer(item.staged.producer);
 #ifdef HYPRIMATE_DIAGNOSTICS
                     if (current_only && notified)
                         std::fprintf(stderr,
@@ -407,8 +814,8 @@ void CHyprContinuationOutput::Impl::event(const Event &event) {
                 }
                 item = {};
             } else {
-                broker.discard_staged(item.staged);
-                if (item.geometry.completed) broker.revoke_producer(item.staged.producer);
+                shared.broker.discard_staged(item.staged);
+                if (item.geometry.completed) shared.broker.revoke_producer(item.staged.producer);
                 item = {};
             }
         }
@@ -426,31 +833,31 @@ void CHyprContinuationOutput::Impl::event(const Event &event) {
 #endif
 #if defined(HYPRLAND_CONTINUATION_OWNER_DETACH) && defined(HYPRIMATE_CONTINUATION_WITNESS)
     if (event.kind == E::OWNER_DETACHED) {
-        const auto window = port.identity(event.owner);
-        const bool known = window && std::ranges::any_of(owners, [&](const auto &owner) {
+        const auto window = shared.port.identity(event.owner);
+        const bool known = window && std::ranges::any_of(shared.owners, [&](const auto &owner) {
             if (!owner.used || owner.window != window) return false;
-            for (std::size_t i = 0; i < scopes.size(); ++i)
-                if (owner.scopes[i] && scopes[i] &&
-                    scopes[i]->key.output == output->witness.output &&
-                    scopes[i]->key.declaration < owner.accepted.size() &&
-                    owner.accepted[scopes[i]->key.declaration].valid)
+            for (std::size_t i = 0; i < shared.scopes.size(); ++i)
+                if (owner.scopes[i] && shared.scopes[i] &&
+                    shared.scopes[i]->key.output == output->witness.output &&
+                    shared.scopes[i]->key.declaration < owner.accepted.size() &&
+                    owner.accepted[shared.scopes[i]->key.declaration].valid)
                     return true;
             return false;
         });
-        if (!continuation_witness.body_witness() || !known || !event.cleanupSerial ||
-            event.oldSubmission != event.submission || !port.session_unlocked() ||
-            !broker.begin_owner_detach(output->witness, event.cleanupSerial)) {
+        if (!shared.continuation_witness.body_witness() || !known || !event.cleanupSerial ||
+            event.oldSubmission != event.submission || !shared.port.session_unlocked() ||
+            !shared.broker.begin_owner_detach(output->witness, event.cleanupSerial)) {
             revoke_admission(*output);
             return;
         }
         output->detach_cleanup = event.cleanupSerial;
         output->detached_window = window;
         output->detach_submission = event.submission;
-        for (auto &sample : observations.worker_samples)
-            if (sample.token && sample.window == window) observations.cancel_sample(sample);
-        for (auto &item : observations.pending)
+        for (auto &sample : shared.observations.worker_samples)
+            if (sample.token && sample.window == window) shared.observations.cancel_sample(sample);
+        for (auto &item : shared.observations.pending)
             if (item.used && item.window == window) {
-                broker.revoke_staged(item.staged);
+                shared.broker.revoke_staged(item.staged);
                 item = {};
             }
         return;
@@ -463,17 +870,17 @@ void CHyprContinuationOutput::Impl::event(const Event &event) {
 #endif
     if (event.kind == E::REVOKED) {
         revoke_admission(*output);
-    } else if (event.kind == E::BODY && output->active && callbacks && event.owner) {
+    } else if (event.kind == E::BODY && output->active && shared.callbacks && event.owner) {
         const auto witness = output->witness;
-        const auto window = port.identity(event.owner);
+        const auto window = shared.port.identity(event.owner);
 #ifdef HYPRIMATE_CONTINUATION_WITNESS
-        if (continuation_witness.body_witness()) {
+        if (shared.continuation_witness.body_witness()) {
             if (body.witness != witness || !body.placement_token || body.accepted || body.event ||
                 !window || !event.admitted || event.token || !event.damage ||
                 event.damage->empty() || !event.context || !body_route(witness, *event.context))
                 return;
             if (window != body.window) {
-                continuation_witness.body_denied(witness.output.monitor,
+                shared.continuation_witness.body_denied(witness.output.monitor,
                     witness.output.incarnation,
                     witness.serial,
                     witness.exclusion_epoch,
@@ -483,13 +890,13 @@ void CHyprContinuationOutput::Impl::event(const Event &event) {
             if (active(witness) != output || body.witness != witness || !body_owner(*output, event))
                 return;
             body.event = &event;
-            callbacks->on_body(witness, window);
+            shared.callbacks->on_body(witness, window);
             if (body.event == &event) body.event = nullptr;
             return;
         }
 #endif
-        if (window) callbacks->on_body(witness, window);
-    } else if (event.kind == E::DRAW && output->active && callbacks && event.damage) {
+        if (window) shared.callbacks->on_body(witness, window);
+    } else if (event.kind == E::DRAW && output->active && shared.callbacks && event.damage) {
         std::array<hyprimate::Box, 64> rectangles{};
         std::size_t count = 0;
         bool overflow = false;
@@ -504,26 +911,26 @@ void CHyprContinuationOutput::Impl::event(const Event &event) {
                 double(rect.y2 - rect.y1)};
         });
         if (overflow) {
-            api->invalidate(plugin, event.monitor);
+            api->invalidate(shared.plugin, event.monitor);
             return;
         }
         const auto witness = output->witness;
-        callbacks->on_draw(witness, event.token, {rectangles.data(), count});
+        shared.callbacks->on_draw(witness, event.token, {rectangles.data(), count});
     } else if (event.kind == E::OWNER_ACCEPTED && output->active && event.admitted &&
                event.damage && !event.damage->empty()) {
         const auto owner = event.owner.lock();
-        for (auto &sample : observations.worker_samples) {
+        for (auto &sample : shared.observations.worker_samples) {
             if (!sample.token || sample.kind != PublicationKind::AcceptedOwnerDraw ||
                 sample.token != event.token || !owner ||
-                sample.window != port.identity(event.owner) || !sample.approved ||
+                sample.window != shared.port.identity(event.owner) || !sample.approved ||
                 !sample.geometry.owner_requested ||
                 sample.sample.model_frame != output->witness.model_frame ||
                 sample.stamp.monitor != output->witness.output.monitor ||
                 Clock::now() >= sample.expires)
                 continue;
-            const auto current = port.observe(event.owner);
+            const auto current = shared.port.observe(event.owner);
             const auto &before = sample.observation;
-            if (!current || !port.session_unlocked() || current->no_screen_share ||
+            if (!current || !shared.port.session_unlocked() || current->no_screen_share ||
                 !current->mapped || current->hidden || !current->workspace_visible ||
                 current->workspace_moving || current->monitor != before.monitor ||
                 current->workspace != before.workspace || current->pinned != before.pinned ||
@@ -534,7 +941,7 @@ void CHyprContinuationOutput::Impl::event(const Event &event) {
                 current->workspace_offset.y != before.workspace_offset.y ||
                 current->floating_offset.x != before.floating_offset.x ||
                 current->floating_offset.y != before.floating_offset.y) {
-                observations.cancel_sample(sample);
+                shared.observations.cancel_sample(sample);
                 continue;
             }
             const auto scope =
@@ -543,11 +950,11 @@ void CHyprContinuationOutput::Impl::event(const Event &event) {
                                                ? ScopeKind::Special
                                                : ScopeKind::Regular,
                                       current->workspace};
-            if (broker.prove_reserved_owner(
+            if (shared.broker.prove_reserved_owner(
                     sample.reservation.producer, sample.token, output->witness, scope)) {
                 sample.owner_proof = output->witness;
                 sample.owner_scope = scope;
-                continuation_witness.worker_proof(sample.token,
+                shared.continuation_witness.worker_proof(sample.token,
                     sample.window,
                     sample.sample.model_frame,
                     sample.reservation.revision.value,
@@ -557,18 +964,18 @@ void CHyprContinuationOutput::Impl::event(const Event &event) {
                     output->witness.exclusion_epoch);
             }
         }
-        for (auto &item : observations.pending) {
+        for (auto &item : shared.observations.pending) {
             if (!item.used || item.staged.kind != PublicationKind::AcceptedOwnerDraw ||
                 item.native_token != event.token || !owner ||
-                item.window != port.identity(event.owner) ||
+                item.window != shared.port.identity(event.owner) ||
                 ((!item.owner_proven && item.sample.model_frame != output->witness.model_frame) ||
                     (item.owner_proven && (item.proof_output != output->witness.output ||
                                               Clock::now() >= item.expires))))
                 continue;
-            const auto current = port.observe(event.owner);
+            const auto current = shared.port.observe(event.owner);
             const auto &before = item.observation;
             if (!item.approved || !item.geometry.owner_requested || !current ||
-                !port.session_unlocked() || current->no_screen_share || !current->mapped ||
+                !shared.port.session_unlocked() || current->no_screen_share || !current->mapped ||
                 current->hidden || !current->workspace_visible ||
                 current->monitor != output->witness.output.monitor ||
                 current->workspace != before.workspace || current->pinned != before.pinned ||
@@ -579,10 +986,10 @@ void CHyprContinuationOutput::Impl::event(const Event &event) {
                 current->workspace_offset.y != before.workspace_offset.y ||
                 current->floating_offset.x != before.floating_offset.x ||
                 current->floating_offset.y != before.floating_offset.y) {
-                if (!port.session_unlocked() || (current && current->no_screen_share))
-                    broker.revoke_producer(item.staged.producer);
+                if (!shared.port.session_unlocked() || (current && current->no_screen_share))
+                    shared.broker.revoke_producer(item.staged.producer);
                 else
-                    broker.discard_staged(item.staged);
+                    shared.broker.discard_staged(item.staged);
                 item = {};
                 continue;
             }
@@ -593,7 +1000,7 @@ void CHyprContinuationOutput::Impl::event(const Event &event) {
                                                : ScopeKind::Regular,
                                       current->workspace};
             if (item.owner_proven && item.proof_scope != scope) {
-                broker.discard_staged(item.staged);
+                shared.broker.discard_staged(item.staged);
                 item = {};
                 continue;
             }
@@ -607,47 +1014,47 @@ void CHyprContinuationOutput::Impl::event(const Event &event) {
                     scope.workspace == (scope.kind == ScopeKind::Special ? w.special_workspace
                                                                          : w.regular_workspace));
 #ifdef HYPRIMATE_CONTINUATION_WITNESS
-            if (continuation_witness.body_witness()) {
-                prune_body_reservations();
+            if (shared.continuation_witness.body_witness()) {
+                shared.prune_body_reservations();
                 // The private BODY partition may contain several event epochs
                 // only when all of them belong to the same native owner.
                 bool selected_other = false;
-                for (std::size_t i = 0; i < scopes.size(); ++i) {
-                    if (!scopes[i] || *scopes[i] != partition) continue;
-                    selected_other = std::ranges::any_of(owners, [&](const auto &entry) {
+                for (std::size_t i = 0; i < shared.scopes.size(); ++i) {
+                    if (!shared.scopes[i] || *shared.scopes[i] != partition) continue;
+                    selected_other = std::ranges::any_of(shared.owners, [&](const auto &entry) {
                         return entry.used && entry.scopes[i] && entry.window != item.window;
                     });
                     break;
                 }
                 if (selected_other) {
-                    broker.discard_staged(item.staged);
+                    shared.broker.discard_staged(item.staged);
                     item = {};
                     continue;
                 }
             }
 #endif
-            if (visible && reserve_scope(partition) &&
-                broker.accept_owner({item.staged,
+            if (visible && shared.reserve_scope(partition) &&
+                shared.broker.accept_owner({item.staged,
                     w,
                     scope,
                     OwnerDrawProof::FinalMappedBody,
                     item.progress,
                     item.geometry.event_seed,
                     true})) {
-                if (auto *last = accepted(item)) {
+                if (auto *last = shared.accepted(item)) {
                     *last = {
                         item.staged.revision, item.geometry.event_seed, item.progress, true, false};
-                    remember_scope(item.staged.producer,
+                    shared.remember_scope(item.staged.producer,
                         item.staged.declaration,
                         output->witness.output,
                         scope);
-                    const bool notified = broker.publish_notice({item.staged.producer,
+                    const bool notified = shared.broker.publish_notice({item.staged.producer,
                         item.staged.declaration,
                         item.staged.revision,
                         ProducerNoticeKind::Progress,
                         item.progress,
                         item.geometry.event_seed});
-                    if (!notified) broker.revoke_producer(item.staged.producer);
+                    if (!notified) shared.broker.revoke_producer(item.staged.producer);
 #ifdef HYPRIMATE_DIAGNOSTICS
                     if (notified)
                         std::fprintf(stderr,
@@ -661,7 +1068,7 @@ void CHyprContinuationOutput::Impl::event(const Event &event) {
                             unsigned(item.staged.declaration));
 #endif
                     if (notified)
-                        continuation_witness.body_publication(w.output.monitor,
+                        shared.continuation_witness.body_publication(w.output.monitor,
                             w.output.incarnation,
                             w.serial,
                             w.exclusion_epoch,
@@ -673,50 +1080,50 @@ void CHyprContinuationOutput::Impl::event(const Event &event) {
                             scope.workspace,
                             unsigned(scope.kind));
                 } else
-                    broker.revoke_producer(item.staged.producer);
+                    shared.broker.revoke_producer(item.staged.producer);
             } else {
-                broker.discard_staged(item.staged);
+                shared.broker.discard_staged(item.staged);
             }
             item = {};
         }
     } else if (event.kind == E::COMPOSED && output->active) {
         if (event.commitID ||
             (event.commitMode != Mode::SYNCHRONOUS && event.commitMode != Mode::ASYNCHRONOUS) ||
-            (event.admitted && (!validate_observations(output->witness) ||
-                                   !broker.seal_collection(output->witness)))) {
+            (event.admitted && (!shared.validate_observations(output->witness) ||
+                                   !shared.broker.seal_collection(output->witness)))) {
             revoke_admission(*output);
-            api->invalidate(plugin, event.monitor);
+            api->invalidate(shared.plugin, event.monitor);
             return;
         }
         const CompositionReceipt receipt{output->witness,
             event.commitMode == Mode::SYNCHRONOUS ? std::optional<std::uint64_t>{0} : std::nullopt,
             {}};
-        output->composed = broker.composed(receipt);
+        output->composed = shared.broker.composed(receipt);
         output->active = false;
         if (!output->composed) {
             revoke_admission(*output);
-            api->invalidate(plugin, event.monitor);
+            api->invalidate(shared.plugin, event.monitor);
             return;
         }
         output->commit_mode = event.commitMode;
-        if (callbacks) callbacks->on_composed(receipt);
+        if (shared.callbacks) shared.callbacks->on_composed(receipt);
     } else if (event.kind == E::QUEUED && output->composed &&
                output->commit_mode == Mode::ASYNCHRONOUS &&
                event.commitMode == Mode::ASYNCHRONOUS) {
-        if (broker.commit_queued(output->witness, event.commitID) && callbacks)
-            callbacks->on_queued(output->witness, event.commitID);
+        if (shared.broker.commit_queued(output->witness, event.commitID) && shared.callbacks)
+            shared.callbacks->on_queued(output->witness, event.commitID);
     } else if (event.kind == E::RESULT &&
                (event.result == R::COMMITTED || event.result == R::FAILED ||
                    event.result == R::REJECTED)) {
         const auto w = output->witness;
         if (event.commitMode == Mode::NONE) {
             if (event.commitID || event.result == R::COMMITTED ||
-                (output->composed && !broker.cancel_unassociated(w)))
+                (output->composed && !shared.broker.cancel_unassociated(w)))
                 return;
             output->composed = false;
             output->commit_mode = Mode::NONE;
             revoke_admission(*output);
-            if (broker.erase_debt(w.output)) api->invalidate(plugin, event.monitor);
+            if (shared.broker.erase_debt(w.output)) api->invalidate(shared.plugin, event.monitor);
             return;
         }
         if (!output->composed || output->commit_mode != event.commitMode ||
@@ -726,21 +1133,21 @@ void CHyprContinuationOutput::Impl::event(const Event &event) {
 #ifdef HYPRIMATE_CONTINUATION_WITNESS
         if (body.witness == w) body = {};
 #endif
-        const bool observations_valid = !receipt.success || validate_observations(w);
-        if (!broker.commit_result(receipt)) return;
+        const bool observations_valid = !receipt.success || shared.validate_observations(w);
+        if (!shared.broker.commit_result(receipt)) return;
         if (!observations_valid) {
             output->composed = false;
             output->commit_mode = Mode::NONE;
             revoke_admission(*output);
-            api->invalidate(plugin, event.monitor);
+            api->invalidate(shared.plugin, event.monitor);
             return;
         }
         output->composed = false;
         output->commit_mode = Mode::NONE;
         if (receipt.success) result_authority = receipt;
-        if (callbacks) callbacks->on_result(receipt);
+        if (shared.callbacks) shared.callbacks->on_result(receipt);
         result_authority.reset();
-        for (auto &tick : ticks)
+        for (auto &tick : shared.ticks)
             if (tick && tick->continuation.key.output == w.output && tick->submission == w.serial)
                 tick.reset();
     } else if (event.kind == E::CLEANUP_TRANSFERRED || event.kind == E::CLEANUP_COMPLETED) {
@@ -749,31 +1156,31 @@ void CHyprContinuationOutput::Impl::event(const Event &event) {
         if (output->detach_cleanup) {
             if (event.kind == E::CLEANUP_TRANSFERRED) return;
             std::uint64_t incarnation = 0, exclusion = 0;
-            const auto debt = broker.erase_debt(old);
+            const auto debt = shared.broker.erase_debt(old);
             if (event.cleanupSerial != output->detach_cleanup ||
                 event.oldSubmission != output->detach_submission || old != output->witness.output ||
                 event.result != R::COMMITTED || !event.fullRepair || !debt ||
-                !port.session_unlocked() ||
-                !broker.acknowledge_native_cleanup({old,
+                !shared.port.session_unlocked() ||
+                !shared.broker.acknowledge_native_cleanup({old,
                     debt->revision,
                     output->witness,
                     event.cleanupSerial,
                     NativeCleanupKind::Completed}) ||
-                !api->routeEligible(plugin, event.monitor, &incarnation, &exclusion) ||
+                !api->routeEligible(shared.plugin, event.monitor, &incarnation, &exclusion) ||
                 incarnation != old.incarnation || exclusion != output->witness.exclusion_epoch ||
-                !broker.finish_owner_detach(output->witness, event.cleanupSerial)) {
+                !shared.broker.finish_owner_detach(output->witness, event.cleanupSerial)) {
                 revoke_admission(*output);
                 return;
             }
             bool notified = true;
-            for (auto &owner : owners)
+            for (auto &owner : shared.owners)
                 if (owner.used && owner.window == output->detached_window)
                     for (std::size_t declaration = 0; declaration < owner.accepted.size();
                         ++declaration) {
                         auto &last = owner.accepted[declaration];
                         if (!last.valid) continue;
                         if (last.pending_interrupt) {
-                            last.finished = broker.publish_notice({owner.producer,
+                            last.finished = shared.broker.publish_notice({owner.producer,
                                 static_cast<std::uint8_t>(declaration),
                                 last.revision,
                                 ProducerNoticeKind::Interrupted,
@@ -782,7 +1189,7 @@ void CHyprContinuationOutput::Impl::event(const Event &event) {
                             last.pending_interrupt = false;
                             notified &= last.finished;
                         }
-                        const bool detached = broker.publish_notice({owner.producer,
+                        const bool detached = shared.broker.publish_notice({owner.producer,
                             static_cast<std::uint8_t>(declaration),
                             last.revision,
                             ProducerNoticeKind::OwnerDetached,
@@ -802,7 +1209,7 @@ void CHyprContinuationOutput::Impl::event(const Event &event) {
 #endif
                     }
             if (notified)
-                for (auto &owner : owners)
+                for (auto &owner : shared.owners)
                     if (owner.used && owner.window == output->detached_window)
                         owner.detached = true;
             output->detach_cleanup = 0;
@@ -812,8 +1219,8 @@ void CHyprContinuationOutput::Impl::event(const Event &event) {
             return;
         }
 #endif
-        if (const auto debt = broker.erase_debt(old); debt && event.cleanupSerial) {
-            const bool acknowledged = broker.acknowledge_native_cleanup({old,
+        if (const auto debt = shared.broker.erase_debt(old); debt && event.cleanupSerial) {
+            const bool acknowledged = shared.broker.acknowledge_native_cleanup({old,
                 debt->revision,
                 output->witness,
                 event.cleanupSerial,
@@ -826,7 +1233,7 @@ void CHyprContinuationOutput::Impl::event(const Event &event) {
                     "debt_remaining=%u completed=%u\n",
                     static_cast<unsigned long long>(old.monitor),
                     static_cast<unsigned long long>(old.incarnation),
-                    unsigned(broker.erase_debt(old).has_value()),
+                    unsigned(shared.broker.erase_debt(old).has_value()),
                     unsigned(event.kind == E::CLEANUP_COMPLETED));
 #else
             (void)acknowledged;
@@ -834,42 +1241,68 @@ void CHyprContinuationOutput::Impl::event(const Event &event) {
         }
     }
 }
-#endif
 
-CHyprContinuationOutput::CHyprContinuationOutput(
+CHyprFenceContinuationOutput::CHyprFenceContinuationOutput(
     void *plugin, CHyprWindowPort &port, ContinuationBroker &broker)
-    : m(std::make_unique<Impl>(plugin, port, broker)) {
+    : CHyprContinuationBase(plugin, port, broker), m_fence(std::make_unique<Fence>(*m)) {
 }
-CHyprContinuationOutput::~CHyprContinuationOutput() = default;
-bool CHyprContinuationOutput::capable() const noexcept {
-#if defined(HYPRIMATE_HAS_CONTINUATION_FENCE)
-    return m->api != nullptr;
-#else
-    return false;
-#endif
+
+CHyprFenceContinuationOutput::~CHyprFenceContinuationOutput() {
+    shutdown();
 }
-void CHyprContinuationOutput::set_callbacks(
-    hyprimate::shader::ContinuationCallbacks *callbacks) noexcept {
-    if (!callbacks || !m->installed) m->callbacks = callbacks;
+
+bool CHyprFenceContinuationOutput::capable() const noexcept {
+    return m_fence->api != nullptr;
 }
-bool CHyprContinuationOutput::installed() const noexcept {
-    return m->installed;
+
+bool CHyprFenceContinuationOutput::install() noexcept {
+    if (m->installed || !m->callbacks || !m_fence->api ||
+        !m_fence->api->subscribe(m->plugin, m_fence.get(), &Fence::observe))
+        return false;
+    m->installed = true;
+    // Every existing plugin transformer must become native-owned before any
+    // detached work is admitted. Partial tagging is rolled back by unsubscribe.
+    for (const auto &window : Desktop::windowState()->windows()) {
+        if (!window) continue;
+        auto *transformer = window->effects().transformers()->get<CAnimationTransformer>();
+        if (transformer &&
+            !m_fence->api->tagTransformer(m->plugin, PHLWINDOWREF{window}, transformer)) {
+            shutdown();
+            return false;
+        }
+    }
+    return true;
 }
-std::optional<CHyprContinuationOutput::LowerSceneCrop> CHyprContinuationOutput::lower_scene(
-    Render::CRenderContext &ctx,
+void CHyprFenceContinuationOutput::shutdown() noexcept {
+    if (!m->installed) return;
+    revoke_producers();
+    CHyprFenceContinuationOutput::invalidate({});
+    finish_revoke();
+    if (m->installed) m_fence->api->unsubscribe(m->plugin);
+    m->installed = false;
+}
+
+bool CHyprFenceContinuationOutput::defer_interrupt(WindowId window) const noexcept {
+    return std::ranges::any_of(m_fence->outputs, [&](const auto &output) {
+        return output.detach_cleanup && output.detached_window == window;
+    });
+}
+
+std::optional<CHyprFenceContinuationOutput::LowerSceneCrop>
+CHyprFenceContinuationOutput::lower_scene(Render::CRenderContext &ctx,
     const PHLWINDOWREF &owner,
     const hyprimate::Box &rect,
     const SP<Render::IFramebuffer> &target) noexcept {
 #if defined(HYPRIMATE_HAS_SCENE_CAPTURE_FENCE) && defined(HYPRIMATE_CONTINUATION_WITNESS)
-    auto &crop = m->scene_crop;
-    if (!m->installed || !m->api || !m->api->validateScene || !crop.texture || !owner ||
+    auto &crop = m_fence->scene_crop;
+    if (!m->installed || !m_fence->api || !m_fence->api->validateScene || !crop.texture || !owner ||
         crop.owner != owner || !hyprimate::is_usable(rect) || !m->port.session_unlocked() ||
         !ctx.m_data.mainFB || !target ||
         !hyprimate::shader::hyprland::same_encoding(ctx.m_data.mainFB, target) ||
         !crop.gl_owner.ensure_current())
         return std::nullopt;
     const auto submission = crop.submission;
-    if (!m->api->validateScene(m->plugin, ctx, submission, owner) || !crop.texture ||
+    if (!m_fence->api->validateScene(m->plugin, ctx, submission, owner) || !crop.texture ||
         crop.submission != submission || crop.owner != owner)
         return std::nullopt;
     const auto observation = m->port.observe(owner);
@@ -897,10 +1330,489 @@ std::optional<CHyprContinuationOutput::LowerSceneCrop> CHyprContinuationOutput::
     return std::nullopt;
 #endif
 }
-bool CHyprContinuationOutput::body_witness() const noexcept {
-    return m->continuation_witness.body_witness();
+
+void CHyprFenceContinuationOutput::plan(const PHLMONITOR &monitor,
+    Render::CRenderContext &ctx,
+    hyprimate::shader::ContinuationPlanStage stage) noexcept {
+    if (!m->installed || !m->callbacks || m_fence->planning || m_fence->callback_event || !monitor)
+        return;
+    if (stage != hyprimate::shader::ContinuationPlanStage::PostWallpaper &&
+        stage != hyprimate::shader::ContinuationPlanStage::PostWindows)
+        return;
+    for (auto &out : m_fence->outputs) {
+        if (!out.used || !out.active || out.monitor.lock() != monitor ||
+            out.native.context != reinterpret_cast<std::uintptr_t>(&ctx) ||
+            out.native.pass != reinterpret_cast<std::uintptr_t>(&ctx.m_pass))
+            continue;
+        const auto witness = out.witness;
+#ifdef HYPRIMATE_CONTINUATION_WITNESS
+        if (body_witness() &&
+            (stage != hyprimate::shader::ContinuationPlanStage::PostWindows ||
+                !m_fence->body_route(witness, ctx) || m_fence->active(witness) != &out))
+            return;
+#endif
+        m_fence->planning = true;
+        m_fence->plan_context = &ctx;
+        m_fence->plan_output = &out;
+        m_fence->plan_stage = stage;
+        m->callbacks->on_plan(witness, stage);
+        m_fence->planning = false;
+        m_fence->plan_context = nullptr;
+        m_fence->plan_output = nullptr;
+        return;
+    }
 }
-bool CHyprContinuationOutput::detached_scope(const ScopedContinuation &scope) const noexcept {
+
+void CHyprFenceContinuationOutput::invalidate(const PHLMONITORREF &monitor) noexcept {
+    for (auto &output : m_fence->outputs) {
+        if (!output.used || (monitor && output.monitor != monitor)) continue;
+        m_fence->revoke_admission(output);
+    }
+    if (m->installed && m_fence->api) m_fence->api->invalidate(m->plugin, monitor);
+}
+
+void CHyprFenceContinuationOutput::remove_monitor(const PHLMONITOR &monitor) noexcept {
+    if (!m->installed || !monitor) return;
+    const auto id = m->port.monitor_identity(monitor);
+    invalidate(PHLMONITORREF{monitor});
+    for (auto &sample : m->observations.worker_samples)
+        if (sample.token && sample.stamp.monitor == id) m->observations.cancel_sample(sample);
+    for (auto &item : m->observations.pending)
+        if (item.used && item.stamp.monitor == id) {
+            m->broker.revoke_staged(item.staged);
+            item = {};
+        }
+    for (auto &frame : m->frames)
+        if (frame.stamp.monitor == id) frame = {};
+    m->observations.remove_monitor(id, m->retire_observation_scope());
+    for (auto &out : m_fence->outputs)
+        if (out.used && out.witness.output.monitor == id)
+            m->broker.revoke_output(out.witness.output);
+    // A removed monitor is no longer admissible. Keep any outstanding
+    // matching commit or dirty backing debt until native retirement.
+    if (m->broker.forget_monitor(id))
+        for (auto &out : m_fence->outputs)
+            if (out.used && out.witness.output.monitor == id) out = {};
+}
+
+bool CHyprFenceContinuationOutput::needs_frame(MonitorId monitor) const noexcept {
+    if (m->observations.sealed_on_monitor(monitor)) return true;
+    for (const auto &output : m_fence->outputs)
+        if (output.used && output.witness.output.monitor == monitor &&
+            m->broker.needs_frame(output.witness.output))
+            return true;
+    return false;
+}
+
+std::size_t CHyprFenceContinuationOutput::ready_scopes(
+    const SubmissionWitness &w, std::span<ReadyScope> scopes) const noexcept {
+    const auto *out = m_fence->active(w);
+    if (!out || !m_fence->planning || m_fence->plan_output != out) return scopes.size() + 1;
+    std::size_t count = 0;
+    for (const auto &scope : m->scopes) {
+        if (!scope || !m->broker.scope_needs_tick(*scope, w)) continue;
+        const auto *generation = m->generation(scope->key.prepared_generation);
+        if (!out->full_damage || !generation || count == scopes.size()) return scopes.size() + 1;
+        scopes[count++] = {*scope, generation->program};
+    }
+    return count;
+}
+
+std::optional<ScreenRevision> CHyprFenceContinuationOutput::committed_revision(
+    const ScopedContinuation &scope, const CommitReceipt &result) const noexcept {
+    if (!m_fence->result_authority || m_fence->result_authority->witness != result.witness ||
+        m_fence->result_authority->commit_id != result.commit_id || !result.success)
+        return std::nullopt;
+    return m->broker.committed_revision(scope, result);
+}
+
+void CHyprFenceContinuationOutput::require_clean(const SubmissionWitness &w) noexcept {
+    auto *out = m_fence->find_epoch(w.output);
+    if (m->installed && out && out->witness == w && m->broker.erase_debt(w.output))
+        m_fence->api->invalidate(m->plugin, out->monitor);
+}
+
+bool CHyprFenceContinuationOutput::tag_transformer(
+    const PHLWINDOWREF &window, Render::IWindowTransformer *transformer) noexcept {
+    return !m->installed || m_fence->api->tagTransformer(m->plugin, window, transformer);
+}
+
+void CHyprFenceContinuationOutput::stage_owner(
+    Handle handle, const PHLWINDOWREF &window, Render::CRenderContext &ctx) noexcept {
+    if (!m->installed || !window) return;
+    const auto id = m->port.identity(window);
+    if (!id) return;
+    for (const auto &entry : m->observations.pending) {
+        if (entry.used && entry.approved && entry.geometry.owner_requested &&
+            entry.handle == handle && entry.window == id &&
+            entry.staged.kind == PublicationKind::AcceptedOwnerDraw &&
+            m_fence->api->stageOwner(m->plugin, ctx, window, entry.native_token))
+            return;
+    }
+    for (const auto &entry : m->observations.worker_samples) {
+        if (entry.token && !entry.claimed && !entry.owner_proof && entry.approved &&
+            entry.geometry.owner_requested && entry.handle == handle && entry.window == id &&
+            entry.kind == PublicationKind::AcceptedOwnerDraw && Clock::now() < entry.expires &&
+            m_fence->api->stageOwner(m->plugin, ctx, window, entry.token))
+            return;
+    }
+}
+
+std::optional<std::size_t> CHyprFenceContinuationOutput::resolve_body_tokens(
+    const SubmissionWitness &w, WindowId window, std::span<std::uint64_t> tokens) const noexcept {
+#ifdef HYPRIMATE_CONTINUATION_WITNESS
+    if (m->continuation_witness.body_witness()) {
+        const auto *out = m_fence->active(w);
+        const auto &body = m_fence->body;
+        if (!out || !m_fence->body_dispatch(*out) || body.window != window ||
+            !body.producer_token || tokens.empty() || !m_fence->body_owner(*out, *body.event))
+            return std::nullopt;
+        std::size_t index = 0, count = 0;
+        for (; index < m->scopes.size(); ++index)
+            if (m->scopes[index] && *m->scopes[index] == body.scope) break;
+        if (index == m->scopes.size()) return std::nullopt;
+        for (const auto &owner : m->owners) {
+            if (!owner.used || !owner.scopes[index] || owner.window != window ||
+                !owner.native_token)
+                continue;
+            if (count == tokens.size()) return std::nullopt;
+            tokens[count++] = owner.native_token;
+        }
+        return count;
+    }
+#endif
+    const auto *out = m_fence->find_epoch(w.output);
+    if (!m->installed || !out || !out->active || out->witness != w || !window) return std::nullopt;
+    std::size_t count = 0;
+    for (const auto &owner : m->owners) {
+        if (!owner.used || owner.window != window) continue;
+        bool visible = false;
+        for (std::size_t i = 0; i < m->scopes.size(); ++i) {
+            if (!owner.scopes[i] || !m->scopes[i] || m->scopes[i]->key.output != w.output) continue;
+            const auto scope = m->scopes[i]->scope;
+            visible |=
+                scope.kind == ScopeKind::Pinned ||
+                (scope.kind == ScopeKind::Regular && scope.workspace == w.regular_workspace) ||
+                (scope.kind == ScopeKind::Special && scope.workspace == w.special_workspace);
+        }
+        if (!visible) continue;
+        if (std::find(tokens.begin(), tokens.begin() + count, owner.native_token) !=
+            tokens.begin() + count)
+            continue;
+        if (count == tokens.size()) return std::nullopt;
+        tokens[count++] = owner.native_token;
+    }
+    return count;
+}
+
+std::optional<hyprimate::shader::ContinuationOutputFacts>
+CHyprFenceContinuationOutput::output_facts(
+    const ScopedContinuation &scope, const SubmissionWitness &w) const noexcept {
+    const auto *out = m_fence->find_epoch(w.output);
+    if (!m->installed || !out || !out->active || out->witness != w ||
+        scope.key.output != w.output ||
+        !m->declaration(scope.key.prepared_generation, scope.key.declaration))
+        return std::nullopt;
+    std::size_t index = 0;
+    for (; index < m->scopes.size(); ++index)
+        if (m->scopes[index] && *m->scopes[index] == scope) break;
+    if (index == m->scopes.size()) return std::nullopt;
+    std::uint64_t seed = scope.key.prepared_generation ^
+                         (w.output.monitor * 0x9e3779b97f4a7c15ULL) ^
+                         (w.output.incarnation * 0xbf58476d1ce4e5b9ULL) ^ scope.scope.workspace ^
+                         (std::uint64_t(index + 1) << 32);
+    if (!seed) seed = 1;
+    return hyprimate::shader::ContinuationOutputFacts{
+        {w.logical_x, w.logical_y, w.logical_width, w.logical_height},
+        w.scale,
+        scope.scope.kind == ScopeKind::Regular ? static_cast<std::uint32_t>(index + 1) : 0U,
+        scope.scope.kind == ScopeKind::Special ? static_cast<std::uint32_t>(index + 1) : 0U,
+        seed};
+}
+
+bool CHyprFenceContinuationOutput::stage_screen(
+    const ScreenTick &t, const ScreenMaterial &s) noexcept {
+#ifdef HYPRIMATE_CONTINUATION_WITNESS
+    if (m->continuation_witness.body_witness()) {
+        const auto under = std::uint64_t{1} << static_cast<unsigned>(
+                               hyprimate::shader::ContinuationPlacement::UnderOwner);
+        const auto post = std::uint64_t{1} << static_cast<unsigned>(
+                              hyprimate::shader::ContinuationPlacement::PostWindows);
+        if (s.placements & ~(under | post)) return false;
+    }
+#endif
+    const auto *out = m_fence->find_epoch(t.continuation.key.output);
+    return m->installed && out && out->active && out->full_damage &&
+           out->witness.serial == t.submission && m->broker.stage_screen(t, s);
+}
+
+bool CHyprFenceContinuationOutput::queue(const SubmissionWitness &w,
+    hyprimate::shader::ContinuationPlanStage stage,
+    std::uint64_t token) noexcept {
+#ifdef HYPRIMATE_CONTINUATION_WITNESS
+    if (body_witness() &&
+        (stage != hyprimate::shader::ContinuationPlanStage::PostWindows || !m_fence->plan_context ||
+            !m_fence->body_route(w, *m_fence->plan_context)))
+        return false;
+#endif
+    const auto *out = m_fence->active(w);
+    return token && out && m_fence->planning && m_fence->plan_stage == stage &&
+           m_fence->plan_output == out && m_fence->plan_context && !m->layer_pool.rendering() &&
+           m_fence->api->queue(m->plugin, *m_fence->plan_context, out->native, token);
+}
+
+bool CHyprFenceContinuationOutput::accept_body(
+    const SubmissionWitness &w, WindowId window) noexcept {
+#ifdef HYPRIMATE_CONTINUATION_WITNESS
+    if (m->continuation_witness.body_witness()) {
+        auto *out = m_fence->active(w);
+        auto &body = m_fence->body;
+        if (!out || !m_fence->body_dispatch(*out) || !body.paint_reserved || body.accepted ||
+            body.window != window || !m_fence->body_owner(*out, *body.event) ||
+            !m_fence->body_route(w, *m_fence->callback_context) || m_fence->active(w) != out ||
+            !m_fence->body_dispatch(*out) ||
+            !m_fence->api->acceptBody(
+                m->plugin, *m_fence->callback_context, out->native, body.event->owner) ||
+            m_fence->active(w) != out || !m_fence->body_dispatch(*out))
+            return false;
+        body.accepted = true;
+        m->continuation_witness.body_accepted(w.output.monitor,
+            w.output.incarnation,
+            w.serial,
+            w.exclusion_epoch,
+            window,
+            body.producer_token,
+            body.placement_token,
+            body.revision.value,
+            body.scope.key.prepared_generation,
+            unsigned(body.scope.key.declaration));
+        return true;
+    }
+#endif
+    const auto *out = m_fence->find_epoch(w.output);
+    return m->installed && out && out->active && out->witness == w && m_fence->callback_context &&
+           m_fence->callback_event &&
+           m_fence->callback_event->kind == Render::Continuation::eEvent::BODY &&
+           m->port.identity(m_fence->callback_event->owner) == window &&
+           m_fence->api->acceptBody(
+               m->plugin, *m_fence->callback_context, out->native, m_fence->callback_event->owner);
+}
+
+std::optional<hyprimate::shader::ContinuationLayer> CHyprFenceContinuationOutput::acquire_layer(
+    const SubmissionWitness &w,
+    const ScopedContinuation &scope,
+    ScreenRevision revision,
+    std::uint64_t placement,
+    std::uint32_t width,
+    std::uint32_t height,
+    const hyprimate::shader::ContinuationGeometry &geometry) noexcept {
+    auto *out = m_fence->active(w);
+    auto *ctx = out ? m_fence->context_for(*out) : nullptr;
+#ifdef HYPRIMATE_CONTINUATION_WITNESS
+    if (body_witness()) ctx = m_fence->body_target_context(w, scope, revision, placement);
+#endif
+    if (!ctx || m_fence->active(w) != out || !m_fence->layer_route(*out, *ctx) ||
+        !m->current_tick(w, scope, revision))
+        return std::nullopt;
+    const auto result = m->layer_pool.acquire(
+        w, scope, revision, placement, width, height, geometry, ctx->m_data.mainFB);
+    if (result.failure) return std::nullopt;
+    return result.layer;
+}
+
+bool CHyprFenceContinuationOutput::with_layer_target(const SubmissionWitness &w,
+    const hyprimate::shader::ContinuationLayer &layer,
+    hyprimate::shader::ContinuationRender render,
+    void *data) noexcept {
+    auto *out = m_fence->active(w);
+    auto *ctx = out ? m_fence->context_for(*out) : nullptr;
+    if (!ctx || !render) return false;
+    const auto authorize = [&](const ScopedContinuation &scope) {
+#ifdef HYPRIMATE_CONTINUATION_WITNESS
+        if (body_witness() &&
+            m_fence->body_target_context(w, scope, layer.revision, layer.placement) != ctx)
+            return false;
+#endif
+        return m_fence->active(w) == out && m_fence->context_for(*out) == ctx &&
+               m_fence->layer_route(*out, *ctx) && m->current_tick(w, scope, layer.revision);
+    };
+    return !m->layer_pool.with_target(
+        w,
+        *ctx,
+        layer,
+        out->native.renderbuffer,
+        authorize,
+        [](const auto &) { return false; },
+        [&](const Shared::LayerPool::Slot &slot,
+            const hyprimate::shader::ContinuationTarget &target) {
+#ifdef HYPRIMATE_CONTINUATION_WITNESS
+            if (body_witness() && !layer.placement) m_fence->body_scratch = &slot;
+#else
+            (void)slot;
+#endif
+            const bool ok = render(data, target);
+#ifdef HYPRIMATE_CONTINUATION_WITNESS
+            m_fence->body_scratch = nullptr;
+#endif
+            return ok;
+        });
+}
+
+bool CHyprFenceContinuationOutput::promote_layer(
+    const SubmissionWitness &w, const hyprimate::shader::ContinuationLayer &layer) noexcept {
+    if (!m->installed || !m_fence->result_authority || m_fence->result_authority->witness != w ||
+        !m_fence->result_authority->success)
+        return false;
+    return m->layer_pool.promote(w, layer, [&](const ScopedContinuation &scope) {
+        const auto revision = m->broker.committed_revision(scope, *m_fence->result_authority);
+        return revision && *revision == layer.revision;
+    });
+}
+
+bool CHyprFenceContinuationOutput::begin_paint(const SubmissionWitness &w,
+    std::uint64_t token,
+    const hyprimate::shader::ContinuationLayer &layer) noexcept {
+    auto *out = m_fence->active(w);
+    auto *ctx = out ? m_fence->context_for(*out) : nullptr;
+    if (!ctx || !m_fence->layer_route(*out, *ctx) || !m->validate_observations(w) ||
+        m_fence->active(w) != out || m_fence->context_for(*out) != ctx ||
+        !m_fence->layer_route(*out, *ctx))
+        return false;
+    const auto *event = m_fence->callback_event;
+#ifdef HYPRIMATE_CONTINUATION_WITNESS
+    if (m->continuation_witness.body_witness() && event &&
+        event->kind == Render::Continuation::eEvent::BODY) {
+        auto &body = m_fence->body;
+        if (!event->damage ||
+            m_fence->body_target_context(w, body.scope, layer.revision, token) != ctx || !token ||
+            token != layer.placement ||
+            layer.state != hyprimate::shader::ContinuationLayerState::Candidate ||
+            w.transform != 0 || m->layer_pool.rendering() ||
+            ctx->m_data.currentFB != ctx->m_data.mainFB ||
+            (ctx->m_data.projectionType != Render::RPT_MONITOR &&
+                ctx->m_data.projectionType != Render::RPT_OUTPUT) ||
+            (ctx->m_data.renderModif.enabled && !ctx->m_data.renderModif.modifs.empty()))
+            return false;
+        const auto *slot = m->layer_pool.paint_slot(w, token, layer);
+        if (!slot || slot->scope != body.scope ||
+            !Shared::LayerPool::independent_image(*ctx, slot->image, out->native.renderbuffer))
+            return false;
+        const auto texture = slot->image->getTexture();
+        const auto &scene = ctx->m_data.mainFB;
+        const auto scene_color = scene->getTexture();
+        auto *main_fb = dynamic_cast<Render::GL::CGLFramebuffer *>(scene.get());
+        GLint binding = 0;
+        glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &binding);
+        if (!main_fb || !main_fb->isAllocated() || !main_fb->getFBID() ||
+            static_cast<GLuint>(binding) != main_fb->getFBID() ||
+            glCheckFramebufferStatus(GL_DRAW_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE ||
+            !hyprimate::gl::framebuffer_attachment_is(
+                GL_COLOR_ATTACHMENT0, scene_color->m_texID, GL_TEXTURE) ||
+            !hyprimate::gl::framebuffer_has_single_draw_buffer(GL_COLOR_ATTACHMENT0))
+            return false;
+        const auto &clip = layer.geometry.clip;
+        auto damage = event->damage->copy().intersect(clip.x, clip.y, clip.width, clip.height);
+        if (!ctx->m_data.clipBox.empty()) damage.intersect(CRegion{ctx->m_data.clipBox});
+        if (damage.empty()) return false;
+        if (!m_fence->api->paint(m->plugin, *ctx, out->native) || m_fence->active(w) != out ||
+            !m_fence->body_dispatch(*out) || !Shared::LayerPool::matches(*slot, w.output, layer))
+            return false;
+        if (!m->broker.note_screen_paint(slot->scope, layer.revision, w)) {
+            m_fence->api->invalidate(m->plugin, out->monitor);
+            return false;
+        }
+        body.paint_reserved = true;
+        m->continuation_witness.body_reserved(w.output.monitor,
+            w.output.incarnation,
+            w.serial,
+            w.exclusion_epoch,
+            body.window,
+            body.producer_token,
+            token,
+            layer.revision.value,
+            body.scope.key.prepared_generation,
+            unsigned(body.scope.key.declaration));
+        bool drawn = false;
+        try {
+            const CBodyDrawState saved{*ctx};
+            ctx->m_data.currentWindow.reset();
+            ctx->m_data.surface.reset();
+            Render::GL::CHyprOpenGLShared::STextureRenderData data{};
+            data.damage = &damage;
+            data.allowDim = false;
+            data.allowCustomUV = false;
+            const hyprimate::gl::NativeMeshSamplers samplers;
+            Render::GL::g_pHyprOpenGL->renderTexture(
+                *ctx, texture, hyprimate::hyprland::continuation_paint_box(layer), data);
+            drawn = true;
+        } catch (...) {
+        }
+        const bool ok = drawn && glGetError() == GL_NO_ERROR && m_fence->active(w) == out &&
+                        m_fence->body_dispatch(*out) && m_fence->real_route(*out, *ctx) &&
+                        Shared::LayerPool::matches(*slot, w.output, layer);
+        if (!ok && m->installed) m_fence->api->invalidate(m->plugin, out->monitor);
+        return ok;
+    }
+#endif
+    // This witness profile accepts only queued PostWindows DRAW receipts.
+    if (!event || event->kind != Render::Continuation::eEvent::DRAW || !event->damage ||
+        event->token != token || !token || w.transform != 0 || m->layer_pool.rendering() ||
+        ctx->m_data.currentFB != ctx->m_data.mainFB ||
+        (ctx->m_data.projectionType != Render::RPT_MONITOR &&
+            ctx->m_data.projectionType != Render::RPT_OUTPUT) ||
+        (ctx->m_data.renderModif.enabled && !ctx->m_data.renderModif.modifs.empty()))
+        return false;
+#ifdef HYPRIMATE_CONTINUATION_WITNESS
+    if (body_witness() && (!m_fence->body_route(w, *ctx) || m_fence->active(w) != out))
+        return false;
+#endif
+    const auto *slot = m->layer_pool.paint_slot(w, token, layer);
+    if (!slot || !Shared::LayerPool::independent_image(*ctx, slot->image, out->native.renderbuffer))
+        return false;
+    if (layer.state == hyprimate::shader::ContinuationLayerState::Candidate) {
+        if (!m->current_tick(w, slot->scope, layer.revision)) return false;
+    } else {
+        const auto committed = m->broker.replay(slot->scope, w);
+        if (!committed || committed->revision != layer.revision) return false;
+    }
+    const auto &clip = layer.geometry.clip;
+    auto damage = event->damage->copy().intersect(clip.x, clip.y, clip.width, clip.height);
+    if (!ctx->m_data.clipBox.empty()) damage.intersect(CRegion{ctx->m_data.clipBox});
+    if (damage.empty()) return false;
+    if (!m_fence->api->paint(m->plugin, *ctx, out->native) || m_fence->active(w) != out ||
+        m_fence->callback_event != event || m_fence->context_for(*out) != ctx ||
+        !m_fence->layer_route(*out, *ctx) || !Shared::LayerPool::matches(*slot, w.output, layer))
+        return false;
+    if (!m->broker.note_screen_paint(slot->scope, layer.revision, w)) {
+        m_fence->api->invalidate(m->plugin, out->monitor);
+        return false;
+    }
+    Render::GL::CHyprOpenGLShared::STextureRenderData data{};
+    data.damage = &damage;
+    data.a = 1.F;
+    const hyprimate::gl::NativeMeshSamplers samplers;
+    Render::GL::g_pHyprOpenGL->renderTexture(
+        *ctx, slot->image->getTexture(), hyprimate::hyprland::continuation_paint_box(layer), data);
+    const bool ok = glGetError() == GL_NO_ERROR && m_fence->active(w) == out &&
+                    m_fence->layer_route(*out, *ctx) &&
+                    Shared::LayerPool::matches(*slot, w.output, layer);
+    if (!ok && m->installed) m_fence->api->invalidate(m->plugin, out->monitor);
+    return ok;
+}
+
+#ifdef HYPRIMATE_CONTINUATION_WITNESS
+bool CHyprFenceContinuationOutput::allow_tick(const SubmissionWitness &w) noexcept {
+    if (!body_witness()) return true;
+    const auto *out = m_fence->active(w);
+    return out && m_fence->body_plan_context(*out);
+}
+
+void CHyprFenceContinuationOutput::scope_retiring(const ScopedContinuation &scope) noexcept {
+    if (m_fence->body.scope == scope) m_fence->body = {};
+}
+
+bool CHyprFenceContinuationOutput::detached_scope(const ScopedContinuation &scope) const noexcept {
+    if (!m->installed) return false;
     for (std::size_t i = 0; i < m->scopes.size(); ++i)
         if (m->scopes[i] && *m->scopes[i] == scope) {
             bool found = false;
@@ -913,13 +1825,14 @@ bool CHyprContinuationOutput::detached_scope(const ScopedContinuation &scope) co
         }
     return false;
 }
-bool CHyprContinuationOutput::plan_body(
+
+bool CHyprFenceContinuationOutput::plan_body(
     const SubmissionWitness &w, const ScopedContinuation &scope, std::uint64_t placement) noexcept {
-#if defined(HYPRIMATE_CONTINUATION_WITNESS) && defined(HYPRIMATE_HAS_CONTINUATION_FENCE)
-    auto *out = m->active(w);
+    auto *out = m_fence->active(w);
     if (!m->continuation_witness.body_witness() || !out || !out->full_damage || !placement ||
-        !m->planning || m->body_plan_context(*out) != m->plan_context || !m->plan_context ||
-        !m->real_route(*out, *m->plan_context) || m->body.event || scope.key.output != w.output)
+        !m_fence->planning || m_fence->body_plan_context(*out) != m_fence->plan_context ||
+        !m_fence->plan_context || !m_fence->real_route(*out, *m_fence->plan_context) ||
+        m_fence->body.event || scope.key.output != w.output)
         return false;
     std::size_t index = 0;
     for (; index < m->scopes.size(); ++index)
@@ -928,7 +1841,7 @@ bool CHyprContinuationOutput::plan_body(
     const auto &tick = *m->ticks[index];
     if (tick.submission != w.serial || tick.continuation != scope || !tick.revision.value)
         return false;
-    const Impl::OwnerBinding *selected = nullptr;
+    const Shared::OwnerBinding *selected = nullptr;
     for (const auto &owner : m->owners) {
         if (!owner.used || !owner.scopes[index] || !owner.window || !owner.native_token ||
             owner.producer.prepared_generation != scope.key.prepared_generation ||
@@ -955,7 +1868,7 @@ bool CHyprContinuationOutput::plan_body(
             notice->scope != scope.scope)
             return false;
     }
-    m->body = {.witness = w,
+    m_fence->body = {.witness = w,
         .scope = scope,
         .revision = tick.revision,
         .producer = selected->producer,
@@ -975,49 +1888,124 @@ bool CHyprContinuationOutput::plan_body(
         scope.scope.workspace,
         unsigned(scope.scope.kind));
     return true;
-#else
-    (void)w;
-    (void)scope;
-    (void)placement;
-    return false;
-#endif
 }
 
-bool CHyprContinuationOutput::install() noexcept {
-#if defined(HYPRIMATE_HAS_CONTINUATION_FENCE)
-    if (m->installed || !m->callbacks || !m->api ||
-        !m->api->subscribe(m->plugin, m.get(), &Impl::observe))
-        return false;
-    m->installed = true;
-    // Every existing plugin transformer must become native-owned before any
-    // detached work is admitted. Partial tagging is rolled back by unsubscribe.
-    for (const auto &window : Desktop::windowState()->windows()) {
-        if (!window) continue;
-        auto *transformer = window->effects().transformers()->get<CAnimationTransformer>();
-        if (transformer && !m->api->tagTransformer(m->plugin, PHLWINDOWREF{window}, transformer)) {
-            shutdown();
+std::optional<ContinuationPacket> CHyprFenceContinuationOutput::packet(
+    const ScreenTick &t, std::size_t i) const noexcept {
+    if (body_witness() && !m_fence->body_records(t)) return std::nullopt;
+    return CHyprContinuationBase::packet(t, i);
+}
+
+bool CHyprFenceContinuationOutput::with_packet_bytes(
+    const ScreenTick &t, ContinuationPacketReader reader, void *data) const noexcept {
+    if (body_witness()) {
+        if (!m_fence->body_records(t)) return false;
+        const auto witness = m_fence->plan_output->witness;
+        if (!m_fence->body_route(witness, *m_fence->plan_context) || !m_fence->body_records(t))
             return false;
-        }
     }
-    return true;
-#else
+    return CHyprContinuationBase::with_packet_bytes(t, reader, data);
+}
+
+std::optional<ProducerNotice> CHyprFenceContinuationOutput::notice(
+    const ScreenTick &t, std::size_t i) const noexcept {
+    if (body_witness() && !m_fence->body_records(t)) return std::nullopt;
+    return CHyprContinuationBase::notice(t, i);
+}
+
+bool CHyprFenceContinuationOutput::account_placement(const ScreenTick &t,
+    const SubmissionWitness &w,
+    std::uint64_t placement,
+    PlacementResult result) noexcept {
+    if (m->continuation_witness.body_witness()) {
+        const auto *out = m_fence->active(w);
+        const auto &body = m_fence->body;
+        const auto under = std::uint64_t{1} << static_cast<unsigned>(
+                               hyprimate::shader::ContinuationPlacement::UnderOwner);
+        const auto post = std::uint64_t{1} << static_cast<unsigned>(
+                              hyprimate::shader::ContinuationPlacement::PostWindows);
+        const bool skipped_detached =
+            out && placement == under && result == PlacementResult::Skipped &&
+            m_fence->body_plan_context(*out) && detached_scope(t.continuation);
+        if (!out ||
+            (placement == under && !skipped_detached &&
+                (!m_fence->body_dispatch(*out) || !body.accepted || body.scope != t.continuation ||
+                    body.revision != t.revision)) ||
+            (placement == post &&
+                (!m_fence->callback_event || !m_fence->callback_context ||
+                    m_fence->callback_event->kind != Render::Continuation::eEvent::DRAW ||
+                    m_fence->callback_event->submission != out->native)) ||
+            (placement != under && placement != post) ||
+            !m->broker.account_placement(t, w, placement, result))
+            return false;
+        if (placement != under || skipped_detached) return true;
+        m->continuation_witness.body_placed(w.output.monitor,
+            w.output.incarnation,
+            w.serial,
+            w.exclusion_epoch,
+            body.window,
+            body.producer_token,
+            body.placement_token,
+            body.revision.value,
+            body.scope.key.prepared_generation,
+            unsigned(body.scope.key.declaration));
+        return true;
+    }
+    return CHyprContinuationBase::account_placement(t, w, placement, result);
+}
+
+bool CHyprFenceContinuationOutput::accept_screen_draw(
+    const ScreenTick &t, const SubmissionWitness &w) noexcept {
+    if (body_witness()) {
+        const auto *out = m_fence->active(w);
+        if (!out || !m_fence->context_for(*out)) return false;
+    }
+    return CHyprContinuationBase::accept_screen_draw(t, w);
+}
+#endif
+#endif
+
+CHyprContinuationBase::CHyprContinuationBase(
+    void *plugin, CHyprWindowPort &port, ContinuationBroker &broker)
+    : m(std::make_unique<Shared>(*this, plugin, port, broker)) {
+}
+
+CHyprContinuationBase::~CHyprContinuationBase() = default;
+void CHyprContinuationBase::set_callbacks(
+    hyprimate::shader::ContinuationCallbacks *callbacks) noexcept {
+    if (!callbacks || !m->installed) m->callbacks = callbacks;
+}
+bool CHyprContinuationBase::installed() const noexcept {
+    return m->installed;
+}
+
+std::optional<CHyprContinuationBase::LowerSceneCrop> CHyprContinuationBase::lower_scene(
+    Render::CRenderContext &,
+    const PHLWINDOWREF &,
+    const hyprimate::Box &,
+    const SP<Render::IFramebuffer> &) noexcept {
+    return std::nullopt;
+}
+
+bool CHyprContinuationBase::plan_body(
+    const SubmissionWitness &, const ScopedContinuation &, std::uint64_t) noexcept {
     return false;
-#endif
 }
-void CHyprContinuationOutput::shutdown() noexcept {
-    if (!m->installed) return;
-    revoke_all();
-#if defined(HYPRIMATE_HAS_CONTINUATION_FENCE)
-    if (m->installed && m->api) m->api->unsubscribe(m->plugin);
-#endif
-    m->installed = false;
+
+std::optional<ScreenRevision> CHyprContinuationBase::committed_revision(
+    const ScopedContinuation &, const CommitReceipt &) const noexcept {
+    return std::nullopt;
 }
-bool CHyprContinuationOutput::retained_handle_active(
-    Handle handle, WindowId window) const noexcept {
+
+bool CHyprContinuationBase::body_witness() const noexcept {
+    return m->continuation_witness.body_witness();
+}
+
+bool CHyprContinuationBase::retained_handle_active(Handle handle, WindowId window) const noexcept {
     return m->observations.retained_handle_active(handle, window);
 }
 
-void CHyprContinuationOutput::revoke_handle(Handle handle) noexcept {
+void CHyprContinuationBase::revoke_handle(Handle handle) noexcept {
     m->observations.revoke_handle(
         handle, m->retire_observation_scope(), m->notify_observation_revoked());
     for (auto &sample : m->observations.worker_samples)
@@ -1034,7 +2022,7 @@ void CHyprContinuationOutput::revoke_handle(Handle handle) noexcept {
     m->prune_body_reservations();
 #endif
 }
-void CHyprContinuationOutput::interrupt_handle(Handle handle) noexcept {
+void CHyprContinuationBase::interrupt_handle(Handle handle) noexcept {
     for (auto &sample : m->observations.worker_samples)
         if (sample.token && sample.handle == handle) m->observations.cancel_sample(sample);
     for (auto &owner : m->owners) {
@@ -1043,14 +2031,10 @@ void CHyprContinuationOutput::interrupt_handle(Handle handle) noexcept {
         for (std::size_t declaration = 0; declaration < owner.accepted.size(); ++declaration) {
             auto &last = owner.accepted[declaration];
             if (!last.valid || last.finished) continue;
-#if defined(HYPRIMATE_HAS_CONTINUATION_FENCE)
-            if (std::ranges::any_of(m->outputs, [&](const auto &output) {
-                    return output.detach_cleanup && output.detached_window == owner.window;
-                })) {
+            if (defer_interrupt(owner.window)) {
                 last.pending_interrupt = true;
                 continue;
             }
-#endif
             last.finished = m->broker.publish_notice({owner.producer,
                 static_cast<std::uint8_t>(declaration),
                 last.revision,
@@ -1079,7 +2063,13 @@ void CHyprContinuationOutput::interrupt_handle(Handle handle) noexcept {
     }
 #endif
 }
-void CHyprContinuationOutput::revoke_all() noexcept {
+void CHyprContinuationBase::revoke_all() noexcept {
+    revoke_producers();
+    invalidate();
+    finish_revoke();
+}
+
+void CHyprContinuationBase::revoke_producers() noexcept {
     for (auto &sample : m->observations.worker_samples) m->observations.cancel_sample(sample);
     for (auto &owner : m->owners) {
         if (owner.used) m->broker.revoke_producer(owner.producer);
@@ -1089,14 +2079,16 @@ void CHyprContinuationOutput::revoke_all() noexcept {
         if (entry.used) m->broker.discard_staged(entry.staged);
         entry = {};
     }
-    invalidate();
+}
+
+void CHyprContinuationBase::finish_revoke() noexcept {
     for (std::size_t i = 0; i < m->scopes.size(); ++i) m->clear_scope(i);
     for (auto &generation : m->generations) {
         if (generation.id) m->broker.retire_generation(generation.id);
         generation = {};
     }
 }
-void CHyprContinuationOutput::retire_generation(std::uint64_t generation) noexcept {
+void CHyprContinuationBase::retire_generation(std::uint64_t generation) noexcept {
     if (!generation) return;
     for (auto &sample : m->observations.worker_samples)
         if (sample.token && sample.reservation.producer.prepared_generation == generation)
@@ -1117,7 +2109,7 @@ void CHyprContinuationOutput::retire_generation(std::uint64_t generation) noexce
         if (entry.id == generation) entry = {};
     invalidate();
 }
-void CHyprContinuationOutput::frame(const PHLMONITOR &monitor, const FrameStamp &stamp) noexcept {
+void CHyprContinuationBase::frame(const PHLMONITOR &monitor, const FrameStamp &stamp) noexcept {
     if (!monitor || !stamp.monitor || !stamp.frame) return;
     m->observations.revalidate_sealed(monitor,
         stamp,
@@ -1136,142 +2128,17 @@ void CHyprContinuationOutput::frame(const PHLMONITOR &monitor, const FrameStamp 
         }
     }
 }
-void CHyprContinuationOutput::plan(const PHLMONITOR &monitor,
-    Render::CRenderContext &ctx,
-    hyprimate::shader::ContinuationPlanStage stage) noexcept {
-#if defined(HYPRIMATE_HAS_CONTINUATION_FENCE)
-    if (!m->installed || !m->callbacks || m->planning || m->callback_event || !monitor) return;
-    if (stage != hyprimate::shader::ContinuationPlanStage::PostWallpaper &&
-        stage != hyprimate::shader::ContinuationPlanStage::PostWindows)
-        return;
-    for (auto &out : m->outputs) {
-        if (!out.used || !out.active || out.monitor.lock() != monitor ||
-            out.native.context != reinterpret_cast<std::uintptr_t>(&ctx) ||
-            out.native.pass != reinterpret_cast<std::uintptr_t>(&ctx.m_pass))
-            continue;
-        const auto witness = out.witness;
-#ifdef HYPRIMATE_CONTINUATION_WITNESS
-        if (body_witness() && (stage != hyprimate::shader::ContinuationPlanStage::PostWindows ||
-                                  !m->body_route(witness, ctx) || m->active(witness) != &out))
-            return;
-#endif
-        m->planning = true;
-        m->plan_context = &ctx;
-        m->plan_output = &out;
-        m->plan_stage = stage;
-        m->callbacks->on_plan(witness, stage);
-        m->planning = false;
-        m->plan_context = nullptr;
-        m->plan_output = nullptr;
-        return;
-    }
-#else
-    (void)monitor;
-    (void)ctx;
-    (void)stage;
-#endif
-}
-void CHyprContinuationOutput::invalidate(const PHLMONITORREF &monitor) noexcept {
-#if defined(HYPRIMATE_HAS_CONTINUATION_FENCE)
-    for (auto &output : m->outputs) {
-        if (!output.used || (monitor && output.monitor != monitor)) continue;
-        m->revoke_admission(output);
-    }
-    if (m->installed && m->api) m->api->invalidate(m->plugin, monitor);
-#else
-    (void)monitor;
-#endif
-}
-void CHyprContinuationOutput::remove_monitor(const PHLMONITOR &monitor) noexcept {
-#if defined(HYPRIMATE_HAS_CONTINUATION_FENCE)
-    if (!m->installed || !monitor) return;
-    const auto id = m->port.monitor_identity(monitor);
-    invalidate(PHLMONITORREF{monitor});
-    for (auto &sample : m->observations.worker_samples)
-        if (sample.token && sample.stamp.monitor == id) m->observations.cancel_sample(sample);
-    for (auto &item : m->observations.pending)
-        if (item.used && item.stamp.monitor == id) {
-            m->broker.revoke_staged(item.staged);
-            item = {};
-        }
-    for (auto &frame : m->frames)
-        if (frame.stamp.monitor == id) frame = {};
-    m->observations.remove_monitor(id, m->retire_observation_scope());
-    for (auto &out : m->outputs)
-        if (out.used && out.witness.output.monitor == id)
-            m->broker.revoke_output(out.witness.output);
-    // A removed monitor is no longer admissible. Keep any outstanding
-    // matching commit or dirty backing debt until native retirement.
-    if (m->broker.forget_monitor(id))
-        for (auto &out : m->outputs)
-            if (out.used && out.witness.output.monitor == id) out = {};
-#else
-    (void)monitor;
-#endif
-}
-bool CHyprContinuationOutput::needs_frame(MonitorId monitor) const noexcept {
-#if defined(HYPRIMATE_HAS_CONTINUATION_FENCE)
-    if (m->observations.sealed_on_monitor(monitor)) return true;
-    for (const auto &output : m->outputs)
-        if (output.used && output.witness.output.monitor == monitor &&
-            m->broker.needs_frame(output.witness.output))
-            return true;
-#else
-    (void)monitor;
-#endif
-    return false;
-}
-std::size_t CHyprContinuationOutput::ready_scopes(
-    const SubmissionWitness &w, std::span<ReadyScope> scopes) const noexcept {
-#if defined(HYPRIMATE_HAS_CONTINUATION_FENCE)
-    const auto *out = m->active(w);
-    if (!out || !m->planning || m->plan_output != out) return scopes.size() + 1;
-    std::size_t count = 0;
-    for (const auto &scope : m->scopes) {
-        if (!scope || !m->broker.scope_needs_tick(*scope, w)) continue;
-        const auto *generation = m->generation(scope->key.prepared_generation);
-        if (!out->full_damage || !generation || count == scopes.size()) return scopes.size() + 1;
-        scopes[count++] = {*scope, generation->program};
-    }
-    return count;
-#else
-    (void)w;
-    (void)scopes;
-    return 0;
-#endif
-}
-bool CHyprContinuationOutput::retained_work(const ScopedContinuation &scope) const noexcept {
+
+bool CHyprContinuationBase::retained_work(const ScopedContinuation &scope) const noexcept {
     return m->installed && m->broker.retained_work(scope);
 }
 #ifdef HYPRIMATE_DIAGNOSTICS
-void CHyprContinuationOutput::report_sealed_complete(
-    const ScopedContinuation &scope) const noexcept {
+void CHyprContinuationBase::report_sealed_complete(const ScopedContinuation &scope) const noexcept {
     m->observations.report_sealed_retired(scope, "complete");
 }
 #endif
-std::optional<ScreenRevision> CHyprContinuationOutput::committed_revision(
-    const ScopedContinuation &scope, const CommitReceipt &result) const noexcept {
-#if defined(HYPRIMATE_HAS_CONTINUATION_FENCE)
-    if (!m->result_authority || m->result_authority->witness != result.witness ||
-        m->result_authority->commit_id != result.commit_id || !result.success)
-        return std::nullopt;
-    return m->broker.committed_revision(scope, result);
-#else
-    (void)scope;
-    (void)result;
-    return std::nullopt;
-#endif
-}
-void CHyprContinuationOutput::require_clean(const SubmissionWitness &w) noexcept {
-#if defined(HYPRIMATE_HAS_CONTINUATION_FENCE)
-    auto *out = m->find_epoch(w.output);
-    if (m->installed && out && out->witness == w && m->broker.erase_debt(w.output))
-        m->api->invalidate(m->plugin, out->monitor);
-#else
-    (void)w;
-#endif
-}
-std::optional<hyprimate::shader::ContinuationReservation> CHyprContinuationOutput::prepare_advance(
+
+std::optional<hyprimate::shader::ContinuationReservation> CHyprContinuationBase::prepare_advance(
     Handle handle,
     const std::shared_ptr<hyprimate::shader::WindowProgram> &program,
     PublicationKind kind,
@@ -1372,7 +2239,7 @@ std::optional<hyprimate::shader::ContinuationReservation> CHyprContinuationOutpu
         return denied("exception");
     }
 }
-hyprimate::shader::WorkerSampleReservation CHyprContinuationOutput::reserve_worker_sample(
+hyprimate::shader::WorkerSampleReservation CHyprContinuationBase::reserve_worker_sample(
     Handle handle,
     const std::shared_ptr<hyprimate::shader::WindowProgram> &program,
     PublicationKind kind,
@@ -1434,7 +2301,7 @@ hyprimate::shader::WorkerSampleReservation CHyprContinuationOutput::reserve_work
         token, window, sample.model_frame, reservation->revision.value, source_frame->monitor);
     return {token, reservation->declarations};
 }
-std::optional<hyprimate::shader::WorkerSampleClaim> CHyprContinuationOutput::take_worker_sample(
+std::optional<hyprimate::shader::WorkerSampleClaim> CHyprContinuationBase::take_worker_sample(
     Handle handle, std::uint64_t token, ProducerSample current) noexcept {
     for (auto &entry : m->observations.worker_samples) {
         if (!token || entry.token != token || entry.handle != handle) continue;
@@ -1464,14 +2331,14 @@ std::optional<hyprimate::shader::WorkerSampleClaim> CHyprContinuationOutput::tak
     }
     return std::nullopt;
 }
-void CHyprContinuationOutput::cancel_worker_sample(Handle handle, std::uint64_t token) noexcept {
+void CHyprContinuationBase::cancel_worker_sample(Handle handle, std::uint64_t token) noexcept {
     for (auto &entry : m->observations.worker_samples)
         if (token && entry.token == token && entry.handle == handle) {
             m->observations.cancel_sample(entry);
             return;
         }
 }
-bool CHyprContinuationOutput::reserve_producer(
+bool CHyprContinuationBase::reserve_producer(
     Handle handle, ProducerKey key, std::uint8_t declaration) noexcept {
     const auto *decl = m->declaration(key.prepared_generation, declaration);
     if (!m->installed || !decl || key.handle_index != handle.index ||
@@ -1527,10 +2394,10 @@ bool CHyprContinuationOutput::reserve_producer(
     if (created) *owner = {true, handle, key, token};
     return true;
 }
-bool CHyprContinuationOutput::reserve_scope(const ScopedContinuation &scope) noexcept {
+bool CHyprContinuationBase::reserve_scope(const ScopedContinuation &scope) noexcept {
     return m->reserve_scope(scope);
 }
-std::optional<StagedContinuation> CHyprContinuationOutput::stage_records(Handle handle,
+std::optional<StagedContinuation> CHyprContinuationBase::stage_records(Handle handle,
     ProducerKey key,
     std::uint8_t declaration,
     OwnerRevision revision,
@@ -1564,7 +2431,7 @@ std::optional<StagedContinuation> CHyprContinuationOutput::stage_records(Handle 
     }
     return std::nullopt;
 }
-std::optional<StagedContinuation> CHyprContinuationOutput::adopt_staged(Handle handle,
+std::optional<StagedContinuation> CHyprContinuationBase::adopt_staged(Handle handle,
     ProducerKey key,
     std::uint8_t declaration,
     OwnerRevision revision,
@@ -1585,7 +2452,7 @@ std::optional<StagedContinuation> CHyprContinuationOutput::adopt_staged(Handle h
         recycled = std::move(input);
         return std::nullopt;
     }
-    Impl::ObservationRegistry::WorkerSample *source = nullptr;
+    Shared::ObservationRegistry::WorkerSample *source = nullptr;
     if (token) {
         for (auto &entry : m->observations.worker_samples)
             if (entry.token == token && entry.handle == handle) {
@@ -1655,7 +2522,7 @@ std::optional<StagedContinuation> CHyprContinuationOutput::adopt_staged(Handle h
     }
     return std::nullopt;
 }
-bool CHyprContinuationOutput::remember_staged(Handle handle,
+bool CHyprContinuationBase::remember_staged(Handle handle,
     const StagedContinuation &staged,
     const ProducerSample &sample,
     WindowId window,
@@ -1741,25 +2608,25 @@ bool CHyprContinuationOutput::remember_staged(Handle handle,
         }
     return false;
 }
-void CHyprContinuationOutput::approve_observation(Handle handle,
+void CHyprContinuationBase::approve_observation(Handle handle,
     const Observation &observation,
     const FrameStamp &stamp,
     const ContinuationObservationGeometry &geometry) noexcept {
     m->observations.approve_observation(m->installed, handle, observation, stamp, geometry);
 }
-void CHyprContinuationOutput::approve_close_observation(Handle handle,
+void CHyprContinuationBase::approve_close_observation(Handle handle,
     const FadeoutFacts &facts,
     const FrameStamp &stamp,
     const ContinuationObservationGeometry &geometry) noexcept {
     m->observations.approve_close_observation(
         m->installed, handle, facts, stamp, geometry, m->close_producer_matches());
 }
-std::optional<ContinuationCloseIdentity> CHyprContinuationOutput::close_identity(
+std::optional<ContinuationCloseIdentity> CHyprContinuationBase::close_identity(
     Handle handle, WindowId window, ScopeKey scope) const noexcept {
     if (!m->installed || !window ||
         (scope.kind == ScopeKind::Pinned ? scope.workspace != 0 : !scope.workspace))
         return std::nullopt;
-    const Impl::OwnerBinding *selected = nullptr;
+    const Shared::OwnerBinding *selected = nullptr;
     for (const auto &owner : m->owners) {
         if (!owner.used || owner.handle != handle) continue;
         if (!selected || owner.event_epoch > selected->event_epoch) selected = &owner;
@@ -1774,72 +2641,32 @@ std::optional<ContinuationCloseIdentity> CHyprContinuationOutput::close_identity
         return std::nullopt;
     return ContinuationCloseIdentity{scope, selected->producer, window, true};
 }
-bool CHyprContinuationOutput::tag_transformer(
-    const PHLWINDOWREF &window, Render::IWindowTransformer *transformer) noexcept {
-#if defined(HYPRIMATE_HAS_CONTINUATION_FENCE)
-    return !m->installed || m->api->tagTransformer(m->plugin, window, transformer);
-#else
-    (void)window;
-    (void)transformer;
-    return true;
-#endif
-}
-void CHyprContinuationOutput::stage_owner(
-    Handle handle, const PHLWINDOWREF &window, Render::CRenderContext &ctx) noexcept {
-#if defined(HYPRIMATE_HAS_CONTINUATION_FENCE)
-    if (!m->installed || !window) return;
-    const auto id = m->port.identity(window);
-    if (!id) return;
-    for (const auto &entry : m->observations.pending) {
-        if (entry.used && entry.approved && entry.geometry.owner_requested &&
-            entry.handle == handle && entry.window == id &&
-            entry.staged.kind == PublicationKind::AcceptedOwnerDraw &&
-            m->api->stageOwner(m->plugin, ctx, window, entry.native_token))
-            return;
-    }
-    for (const auto &entry : m->observations.worker_samples) {
-        if (entry.token && !entry.claimed && !entry.owner_proof && entry.approved &&
-            entry.geometry.owner_requested && entry.handle == handle && entry.window == id &&
-            entry.kind == PublicationKind::AcceptedOwnerDraw && Clock::now() < entry.expires &&
-            m->api->stageOwner(m->plugin, ctx, window, entry.token))
-            return;
-    }
-#else
-    (void)handle;
-    (void)window;
-    (void)ctx;
-#endif
-}
 
-bool CHyprContinuationOutput::discard_staged(const StagedContinuation &staged) noexcept {
+bool CHyprContinuationBase::discard_staged(const StagedContinuation &staged) noexcept {
     for (auto &item : m->observations.pending)
         if (item.used && item.staged == staged) item = {};
     return m->broker.discard_staged(staged);
 }
-bool CHyprContinuationOutput::bind_publication_receipt(const StagedContinuation &staged,
+bool CHyprContinuationBase::bind_publication_receipt(const StagedContinuation &staged,
     std::shared_ptr<PublicationReceipt> receipt,
     std::uint64_t correlation) noexcept {
     return m->installed &&
            m->broker.bind_publication_receipt(staged, std::move(receipt), correlation);
 }
-bool CHyprContinuationOutput::publish_notice(const ProducerNotice &notice) noexcept {
+bool CHyprContinuationBase::publish_notice(const ProducerNotice &notice) noexcept {
     return m->installed && m->broker.publish_notice(notice);
 }
-bool CHyprContinuationOutput::seal_collection(const SubmissionWitness &w) noexcept {
+bool CHyprContinuationBase::seal_collection(const SubmissionWitness &w) noexcept {
     return m->installed && m->validate_observations(w) && m->broker.seal_collection(w);
 }
-std::optional<ScreenTick> CHyprContinuationOutput::begin_output_tick(
-    const ScopedContinuation &scope,
+std::optional<ScreenTick> CHyprContinuationBase::begin_output_tick(const ScopedContinuation &scope,
     const SubmissionWitness &w,
     Clock::time_point now,
     bool visible) noexcept {
     if (!m->installed) return std::nullopt;
     if (!m->validate_observations(w)) return std::nullopt;
 #if defined(HYPRIMATE_CONTINUATION_WITNESS) && defined(HYPRIMATE_HAS_CONTINUATION_FENCE)
-    if (body_witness()) {
-        const auto *out = m->active(w);
-        if (!out || !m->body_plan_context(*out)) return std::nullopt;
-    }
+    if (!allow_tick(w)) return std::nullopt;
 #endif
     for (std::size_t i = 0; i < m->scopes.size(); ++i) {
         if (!m->scopes[i] || *m->scopes[i] != scope) continue;
@@ -1860,7 +2687,7 @@ std::optional<ScreenTick> CHyprContinuationOutput::begin_output_tick(
 #endif
         if (tick) {
             m->ticks[i] = *tick;
-#ifdef HYPRIMATE_CONTINUATION_WITNESS
+#if defined(HYPRIMATE_CONTINUATION_WITNESS) && defined(HYPRIMATE_HAS_CONTINUATION_FENCE)
             if (body_witness()) m->body_started[i] = true;
 #endif
         }
@@ -1868,7 +2695,7 @@ std::optional<ScreenTick> CHyprContinuationOutput::begin_output_tick(
     }
     return std::nullopt;
 }
-std::optional<std::uint64_t> CHyprContinuationOutput::resolve_producer_token(
+std::optional<std::uint64_t> CHyprContinuationBase::resolve_producer_token(
     const ScopedContinuation &scope, ProducerKey key) const noexcept {
     if (!m->installed || scope.key.prepared_generation != key.prepared_generation ||
         !m->declaration(key.prepared_generation, scope.key.declaration))
@@ -1880,93 +2707,9 @@ std::optional<std::uint64_t> CHyprContinuationOutput::resolve_producer_token(
                     return owner.native_token;
     return std::nullopt;
 }
-std::optional<std::size_t> CHyprContinuationOutput::resolve_body_tokens(
-    const SubmissionWitness &w, WindowId window, std::span<std::uint64_t> tokens) const noexcept {
-#if defined(HYPRIMATE_HAS_CONTINUATION_FENCE)
-#ifdef HYPRIMATE_CONTINUATION_WITNESS
-    if (m->continuation_witness.body_witness()) {
-        const auto *out = m->active(w);
-        const auto &body = m->body;
-        if (!out || !m->body_dispatch(*out) || body.window != window || !body.producer_token ||
-            tokens.empty() || !m->body_owner(*out, *body.event))
-            return std::nullopt;
-        std::size_t index = 0, count = 0;
-        for (; index < m->scopes.size(); ++index)
-            if (m->scopes[index] && *m->scopes[index] == body.scope) break;
-        if (index == m->scopes.size()) return std::nullopt;
-        for (const auto &owner : m->owners) {
-            if (!owner.used || !owner.scopes[index] || owner.window != window ||
-                !owner.native_token)
-                continue;
-            if (count == tokens.size()) return std::nullopt;
-            tokens[count++] = owner.native_token;
-        }
-        return count;
-    }
-#endif
-    const auto *out = m->find_epoch(w.output);
-    if (!m->installed || !out || !out->active || out->witness != w || !window) return std::nullopt;
-    std::size_t count = 0;
-    for (const auto &owner : m->owners) {
-        if (!owner.used || owner.window != window) continue;
-        bool visible = false;
-        for (std::size_t i = 0; i < m->scopes.size(); ++i) {
-            if (!owner.scopes[i] || !m->scopes[i] || m->scopes[i]->key.output != w.output) continue;
-            const auto scope = m->scopes[i]->scope;
-            visible |=
-                scope.kind == ScopeKind::Pinned ||
-                (scope.kind == ScopeKind::Regular && scope.workspace == w.regular_workspace) ||
-                (scope.kind == ScopeKind::Special && scope.workspace == w.special_workspace);
-        }
-        if (!visible) continue;
-        if (std::find(tokens.begin(), tokens.begin() + count, owner.native_token) !=
-            tokens.begin() + count)
-            continue;
-        if (count == tokens.size()) return std::nullopt;
-        tokens[count++] = owner.native_token;
-    }
-    return count;
-#else
-    (void)w;
-    (void)window;
-    (void)tokens;
-    return std::nullopt;
-#endif
-}
-std::optional<hyprimate::shader::ContinuationOutputFacts> CHyprContinuationOutput::output_facts(
-    const ScopedContinuation &scope, const SubmissionWitness &w) const noexcept {
-#if defined(HYPRIMATE_HAS_CONTINUATION_FENCE)
-    const auto *out = m->find_epoch(w.output);
-    if (!m->installed || !out || !out->active || out->witness != w ||
-        scope.key.output != w.output ||
-        !m->declaration(scope.key.prepared_generation, scope.key.declaration))
-        return std::nullopt;
-    std::size_t index = 0;
-    for (; index < m->scopes.size(); ++index)
-        if (m->scopes[index] && *m->scopes[index] == scope) break;
-    if (index == m->scopes.size()) return std::nullopt;
-    std::uint64_t seed = scope.key.prepared_generation ^
-                         (w.output.monitor * 0x9e3779b97f4a7c15ULL) ^
-                         (w.output.incarnation * 0xbf58476d1ce4e5b9ULL) ^ scope.scope.workspace ^
-                         (std::uint64_t(index + 1) << 32);
-    if (!seed) seed = 1;
-    return hyprimate::shader::ContinuationOutputFacts{
-        {w.logical_x, w.logical_y, w.logical_width, w.logical_height},
-        w.scale,
-        scope.scope.kind == ScopeKind::Regular ? static_cast<std::uint32_t>(index + 1) : 0U,
-        scope.scope.kind == ScopeKind::Special ? static_cast<std::uint32_t>(index + 1) : 0U,
-        seed};
-#else
-    (void)scope;
-    (void)w;
-    return std::nullopt;
-#endif
-}
-std::optional<ContinuationPacket> CHyprContinuationOutput::packet(
+
+std::optional<ContinuationPacket> CHyprContinuationBase::packet(
     const ScreenTick &t, std::size_t i) const noexcept {
-#if defined(HYPRIMATE_CONTINUATION_WITNESS) && defined(HYPRIMATE_HAS_CONTINUATION_FENCE)
-    if (body_witness() && !m->body_records(t)) return std::nullopt;
-#endif
     auto packet = m->installed ? m->broker.packet(t, i) : std::nullopt;
 #ifdef HYPRIMATE_DIAGNOSTICS
     if (packet)
@@ -1987,22 +2730,12 @@ std::optional<ContinuationPacket> CHyprContinuationOutput::packet(
 #endif
     return packet;
 }
-bool CHyprContinuationOutput::with_packet_bytes(
+bool CHyprContinuationBase::with_packet_bytes(
     const ScreenTick &t, ContinuationPacketReader reader, void *data) const noexcept {
-#if defined(HYPRIMATE_CONTINUATION_WITNESS) && defined(HYPRIMATE_HAS_CONTINUATION_FENCE)
-    if (body_witness()) {
-        if (!m->body_records(t)) return false;
-        const auto witness = m->plan_output->witness;
-        if (!m->body_route(witness, *m->plan_context) || !m->body_records(t)) return false;
-    }
-#endif
     return m->installed && m->broker.with_packet_bytes(t, reader, data);
 }
-std::optional<ProducerNotice> CHyprContinuationOutput::notice(
+std::optional<ProducerNotice> CHyprContinuationBase::notice(
     const ScreenTick &t, std::size_t i) const noexcept {
-#if defined(HYPRIMATE_CONTINUATION_WITNESS) && defined(HYPRIMATE_HAS_CONTINUATION_FENCE)
-    if (body_witness() && !m->body_records(t)) return std::nullopt;
-#endif
     auto notice = m->installed ? m->broker.notice(t, i) : std::nullopt;
 #ifdef HYPRIMATE_DIAGNOSTICS
     if (notice && notice->kind == ProducerNoticeKind::OwnerDetached) {
@@ -2023,79 +2756,18 @@ std::optional<ProducerNotice> CHyprContinuationOutput::notice(
 #endif
     return notice;
 }
-bool CHyprContinuationOutput::stage_screen(const ScreenTick &t, const ScreenMaterial &s) noexcept {
-#if defined(HYPRIMATE_HAS_CONTINUATION_FENCE)
-#ifdef HYPRIMATE_CONTINUATION_WITNESS
-    if (m->continuation_witness.body_witness()) {
-        const auto under = std::uint64_t{1} << static_cast<unsigned>(
-                               hyprimate::shader::ContinuationPlacement::UnderOwner);
-        const auto post = std::uint64_t{1} << static_cast<unsigned>(
-                              hyprimate::shader::ContinuationPlacement::PostWindows);
-        if (s.placements & ~(under | post)) return false;
-    }
-#endif
-    const auto *out = m->find_epoch(t.continuation.key.output);
-    return m->installed && out && out->active && out->full_damage &&
-           out->witness.serial == t.submission && m->broker.stage_screen(t, s);
-#else
-    (void)t;
-    (void)s;
-    return false;
-#endif
-}
-bool CHyprContinuationOutput::account_placement(const ScreenTick &t,
+bool CHyprContinuationBase::account_placement(const ScreenTick &t,
     const SubmissionWitness &w,
     std::uint64_t placement,
     PlacementResult result) noexcept {
-#if defined(HYPRIMATE_CONTINUATION_WITNESS) && defined(HYPRIMATE_HAS_CONTINUATION_FENCE)
-    if (m->continuation_witness.body_witness()) {
-        const auto *out = m->active(w);
-        const auto &body = m->body;
-        const auto under = std::uint64_t{1} << static_cast<unsigned>(
-                               hyprimate::shader::ContinuationPlacement::UnderOwner);
-        const auto post = std::uint64_t{1} << static_cast<unsigned>(
-                              hyprimate::shader::ContinuationPlacement::PostWindows);
-        const bool skipped_detached = out && placement == under &&
-                                      result == PlacementResult::Skipped &&
-                                      m->body_plan_context(*out) && detached_scope(t.continuation);
-        if (!out ||
-            (placement == under && !skipped_detached &&
-                (!m->body_dispatch(*out) || !body.accepted || body.scope != t.continuation ||
-                    body.revision != t.revision)) ||
-            (placement == post &&
-                (!m->callback_event || !m->callback_context ||
-                    m->callback_event->kind != Render::Continuation::eEvent::DRAW ||
-                    m->callback_event->submission != out->native)) ||
-            (placement != under && placement != post) ||
-            !m->broker.account_placement(t, w, placement, result))
-            return false;
-        if (placement != under || skipped_detached) return true;
-        m->continuation_witness.body_placed(w.output.monitor,
-            w.output.incarnation,
-            w.serial,
-            w.exclusion_epoch,
-            body.window,
-            body.producer_token,
-            body.placement_token,
-            body.revision.value,
-            body.scope.key.prepared_generation,
-            unsigned(body.scope.key.declaration));
-        return true;
-    }
-#endif
     return m->installed && m->broker.account_placement(t, w, placement, result);
 }
-bool CHyprContinuationOutput::accept_screen_draw(
+bool CHyprContinuationBase::accept_screen_draw(
     const ScreenTick &t, const SubmissionWitness &w) noexcept {
-#if defined(HYPRIMATE_CONTINUATION_WITNESS) && defined(HYPRIMATE_HAS_CONTINUATION_FENCE)
-    if (body_witness()) {
-        const auto *out = m->active(w);
-        if (!out || !m->context_for(*out)) return false;
-    }
-#endif
     return m->installed && m->broker.accept_screen_draw(t, w);
 }
-bool CHyprContinuationOutput::reject_screen(
+
+bool CHyprContinuationBase::reject_screen(
     const ScreenTick &t, const SubmissionWitness &w) noexcept {
     if (!m->installed || !m->broker.reject_screen(t, w)) return false;
     for (auto &tick : m->ticks)
@@ -2104,327 +2776,44 @@ bool CHyprContinuationOutput::reject_screen(
             tick.reset();
     return true;
 }
-std::optional<CommittedScreen> CHyprContinuationOutput::replay(
+std::optional<CommittedScreen> CHyprContinuationBase::replay(
     const ScopedContinuation &scope, const SubmissionWitness &w) const noexcept {
     return m->installed && !body_witness() ? m->broker.replay(scope, w) : std::nullopt;
 }
-void CHyprContinuationOutput::retire_scope(const ScopedContinuation &scope) noexcept {
+void CHyprContinuationBase::retire_scope(const ScopedContinuation &scope) noexcept {
     m->retire_scope(scope);
-}
-bool CHyprContinuationOutput::queue(const SubmissionWitness &w,
-    hyprimate::shader::ContinuationPlanStage stage,
-    std::uint64_t token) noexcept {
-#if defined(HYPRIMATE_HAS_CONTINUATION_FENCE)
-    if (body_witness() && (stage != hyprimate::shader::ContinuationPlanStage::PostWindows ||
-                              !m->plan_context || !m->body_route(w, *m->plan_context)))
-        return false;
-    const auto *out = m->active(w);
-    return token && out && m->planning && m->plan_stage == stage && m->plan_output == out &&
-           m->plan_context && !m->layer_pool.rendering() &&
-           m->api->queue(m->plugin, *m->plan_context, out->native, token);
-#else
-    (void)w;
-    (void)stage;
-    (void)token;
-    return false;
-#endif
-}
-bool CHyprContinuationOutput::accept_body(const SubmissionWitness &w, WindowId window) noexcept {
-#if defined(HYPRIMATE_HAS_CONTINUATION_FENCE)
-#ifdef HYPRIMATE_CONTINUATION_WITNESS
-    if (m->continuation_witness.body_witness()) {
-        auto *out = m->active(w);
-        auto &body = m->body;
-        if (!out || !m->body_dispatch(*out) || !body.paint_reserved || body.accepted ||
-            body.window != window || !m->body_owner(*out, *body.event) ||
-            !m->body_route(w, *m->callback_context) || m->active(w) != out ||
-            !m->body_dispatch(*out) ||
-            !m->api->acceptBody(m->plugin, *m->callback_context, out->native, body.event->owner) ||
-            m->active(w) != out || !m->body_dispatch(*out))
-            return false;
-        body.accepted = true;
-        m->continuation_witness.body_accepted(w.output.monitor,
-            w.output.incarnation,
-            w.serial,
-            w.exclusion_epoch,
-            window,
-            body.producer_token,
-            body.placement_token,
-            body.revision.value,
-            body.scope.key.prepared_generation,
-            unsigned(body.scope.key.declaration));
-        return true;
-    }
-#endif
-    const auto *out = m->find_epoch(w.output);
-    return m->installed && out && out->active && out->witness == w && m->callback_context &&
-           m->callback_event && m->callback_event->kind == Render::Continuation::eEvent::BODY &&
-           m->port.identity(m->callback_event->owner) == window &&
-           m->api->acceptBody(
-               m->plugin, *m->callback_context, out->native, m->callback_event->owner);
-#else
-    (void)w;
-    (void)window;
-    return false;
-#endif
 }
 
 // The source-free fence provides no independently authorized wallpaper image.
-bool CHyprContinuationOutput::with_post_wallpaper(const SubmissionWitness &,
+bool CHyprContinuationBase::with_post_wallpaper(const SubmissionWitness &,
     const hyprimate::shader::PostWallpaperRequest &,
     hyprimate::shader::PostWallpaperRender,
     void *) noexcept {
     return false;
 }
-bool CHyprContinuationOutput::with_original_wallpaper(const SubmissionWitness &,
+bool CHyprContinuationBase::with_original_wallpaper(const SubmissionWitness &,
     const hyprimate::shader::OriginalWallpaperRequest &,
     hyprimate::shader::OriginalWallpaperRender,
     void *) noexcept {
     return false;
 }
-bool CHyprContinuationOutput::validate_original_wallpaper(const SubmissionWitness &,
+bool CHyprContinuationBase::validate_original_wallpaper(const SubmissionWitness &,
     const hyprimate::shader::OriginalWallpaperRequest &,
     const hyprimate::shader::OriginalWallpaperEvidence &) noexcept {
     return false;
 }
-bool CHyprContinuationOutput::original_wallpaper_identity_still_authorized(
-    const SubmissionWitness &,
+bool CHyprContinuationBase::original_wallpaper_identity_still_authorized(const SubmissionWitness &,
     const hyprimate::shader::OriginalWallpaperRequest &,
     const hyprimate::shader::OriginalWallpaperEvidence &) noexcept {
     return false;
 }
-std::optional<hyprimate::shader::ContinuationLayer> CHyprContinuationOutput::acquire_layer(
-    const SubmissionWitness &w,
-    const ScopedContinuation &scope,
-    ScreenRevision revision,
-    std::uint64_t placement,
-    std::uint32_t width,
-    std::uint32_t height,
-    const hyprimate::shader::ContinuationGeometry &geometry) noexcept {
-#if defined(HYPRIMATE_HAS_CONTINUATION_FENCE)
-    auto *out = m->active(w);
-    auto *ctx = out ? m->context_for(*out) : nullptr;
-#ifdef HYPRIMATE_CONTINUATION_WITNESS
-    if (body_witness()) ctx = m->body_target_context(w, scope, revision, placement);
-#endif
-    if (!ctx || m->active(w) != out || !m->layer_route(*out, *ctx) ||
-        !m->current_tick(w, scope, revision))
-        return std::nullopt;
-    const auto result = m->layer_pool.acquire(
-        w, scope, revision, placement, width, height, geometry, ctx->m_data.mainFB);
-    if (result.failure) return std::nullopt;
-    return result.layer;
-#else
-    (void)w;
-    (void)scope;
-    (void)revision;
-    (void)placement;
-    (void)width;
-    (void)height;
-    (void)geometry;
-    return std::nullopt;
-#endif
-}
-bool CHyprContinuationOutput::with_layer_target(const SubmissionWitness &w,
-    const hyprimate::shader::ContinuationLayer &layer,
-    hyprimate::shader::ContinuationRender render,
-    void *data) noexcept {
-#if defined(HYPRIMATE_HAS_CONTINUATION_FENCE)
-    auto *out = m->active(w);
-    auto *ctx = out ? m->context_for(*out) : nullptr;
-    if (!ctx || !render) return false;
-    const auto authorize = [&](const ScopedContinuation &scope) {
-#ifdef HYPRIMATE_CONTINUATION_WITNESS
-        if (body_witness() &&
-            m->body_target_context(w, scope, layer.revision, layer.placement) != ctx)
-            return false;
-#endif
-        return m->active(w) == out && m->context_for(*out) == ctx && m->layer_route(*out, *ctx) &&
-               m->current_tick(w, scope, layer.revision);
-    };
-    return !m->layer_pool.with_target(
-        w,
-        *ctx,
-        layer,
-        out->native.renderbuffer,
-        authorize,
-        [](const auto &) { return false; },
-        [&](const Impl::LayerPool::Slot &slot,
-            const hyprimate::shader::ContinuationTarget &target) {
-#ifdef HYPRIMATE_CONTINUATION_WITNESS
-            if (body_witness() && !layer.placement) m->body_scratch = &slot;
-#else
-            (void)slot;
-#endif
-            const bool ok = render(data, target);
-#ifdef HYPRIMATE_CONTINUATION_WITNESS
-            m->body_scratch = nullptr;
-#endif
-            return ok;
-        });
-#else
-    (void)w;
-    (void)layer;
-    (void)render;
-    (void)data;
-    return false;
-#endif
-}
-bool CHyprContinuationOutput::promote_layer(
-    const SubmissionWitness &w, const hyprimate::shader::ContinuationLayer &layer) noexcept {
-#if defined(HYPRIMATE_HAS_CONTINUATION_FENCE)
-    if (!m->installed || !m->result_authority || m->result_authority->witness != w ||
-        !m->result_authority->success)
-        return false;
-    return m->layer_pool.promote(w, layer, [&](const ScopedContinuation &scope) {
-        const auto revision = m->broker.committed_revision(scope, *m->result_authority);
-        return revision && *revision == layer.revision;
-    });
-#else
-    (void)w;
-    (void)layer;
-    return false;
-#endif
-}
-void CHyprContinuationOutput::release_layer(
+
+void CHyprContinuationBase::release_layer(
     const hyprimate::shader::ContinuationLayer &layer) noexcept {
     m->layer_pool.release(layer);
 }
-bool CHyprContinuationOutput::begin_paint(const SubmissionWitness &w,
-    std::uint64_t token,
-    const hyprimate::shader::ContinuationLayer &layer) noexcept {
-#if defined(HYPRIMATE_HAS_CONTINUATION_FENCE)
-    auto *out = m->active(w);
-    auto *ctx = out ? m->context_for(*out) : nullptr;
-    if (!ctx || !m->layer_route(*out, *ctx) || !m->validate_observations(w) ||
-        m->active(w) != out || m->context_for(*out) != ctx || !m->layer_route(*out, *ctx))
-        return false;
-    const auto *event = m->callback_event;
-#ifdef HYPRIMATE_CONTINUATION_WITNESS
-    if (m->continuation_witness.body_witness() && event &&
-        event->kind == Render::Continuation::eEvent::BODY) {
-        auto &body = m->body;
-        if (!event->damage || m->body_target_context(w, body.scope, layer.revision, token) != ctx ||
-            !token || token != layer.placement ||
-            layer.state != hyprimate::shader::ContinuationLayerState::Candidate ||
-            w.transform != 0 || m->layer_pool.rendering() ||
-            ctx->m_data.currentFB != ctx->m_data.mainFB ||
-            (ctx->m_data.projectionType != Render::RPT_MONITOR &&
-                ctx->m_data.projectionType != Render::RPT_OUTPUT) ||
-            (ctx->m_data.renderModif.enabled && !ctx->m_data.renderModif.modifs.empty()))
-            return false;
-        const auto *slot = m->layer_pool.paint_slot(w, token, layer);
-        if (!slot || slot->scope != body.scope ||
-            !Impl::LayerPool::independent_image(*ctx, slot->image, out->native.renderbuffer))
-            return false;
-        const auto texture = slot->image->getTexture();
-        const auto &scene = ctx->m_data.mainFB;
-        const auto scene_color = scene->getTexture();
-        auto *main_fb = dynamic_cast<Render::GL::CGLFramebuffer *>(scene.get());
-        GLint binding = 0;
-        glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &binding);
-        if (!main_fb || !main_fb->isAllocated() || !main_fb->getFBID() ||
-            static_cast<GLuint>(binding) != main_fb->getFBID() ||
-            glCheckFramebufferStatus(GL_DRAW_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE ||
-            !hyprimate::gl::framebuffer_attachment_is(
-                GL_COLOR_ATTACHMENT0, scene_color->m_texID, GL_TEXTURE) ||
-            !hyprimate::gl::framebuffer_has_single_draw_buffer(GL_COLOR_ATTACHMENT0))
-            return false;
-        const auto &clip = layer.geometry.clip;
-        auto damage = event->damage->copy().intersect(clip.x, clip.y, clip.width, clip.height);
-        if (!ctx->m_data.clipBox.empty()) damage.intersect(CRegion{ctx->m_data.clipBox});
-        if (damage.empty()) return false;
-        if (!m->api->paint(m->plugin, *ctx, out->native) || m->active(w) != out ||
-            !m->body_dispatch(*out) || !Impl::LayerPool::matches(*slot, w.output, layer))
-            return false;
-        if (!m->broker.note_screen_paint(slot->scope, layer.revision, w)) {
-            m->api->invalidate(m->plugin, out->monitor);
-            return false;
-        }
-        body.paint_reserved = true;
-        m->continuation_witness.body_reserved(w.output.monitor,
-            w.output.incarnation,
-            w.serial,
-            w.exclusion_epoch,
-            body.window,
-            body.producer_token,
-            token,
-            layer.revision.value,
-            body.scope.key.prepared_generation,
-            unsigned(body.scope.key.declaration));
-        bool drawn = false;
-        try {
-            const CBodyDrawState saved{*ctx};
-            ctx->m_data.currentWindow.reset();
-            ctx->m_data.surface.reset();
-            Render::GL::CHyprOpenGLImpl::STextureRenderData data{};
-            data.damage = &damage;
-            data.allowDim = false;
-            data.allowCustomUV = false;
-            const hyprimate::gl::NativeMeshSamplers samplers;
-            Render::GL::g_pHyprOpenGL->renderTexture(
-                *ctx, texture, hyprimate::hyprland::continuation_paint_box(layer), data);
-            drawn = true;
-        } catch (...) {
-        }
-        const bool ok = drawn && glGetError() == GL_NO_ERROR && m->active(w) == out &&
-                        m->body_dispatch(*out) && m->real_route(*out, *ctx) &&
-                        Impl::LayerPool::matches(*slot, w.output, layer);
-        if (!ok && m->installed) m->api->invalidate(m->plugin, out->monitor);
-        return ok;
-    }
-#endif
-    // This witness profile accepts only queued PostWindows DRAW receipts.
-    if (!event || event->kind != Render::Continuation::eEvent::DRAW || !event->damage ||
-        event->token != token || !token || w.transform != 0 || m->layer_pool.rendering() ||
-        ctx->m_data.currentFB != ctx->m_data.mainFB ||
-        (ctx->m_data.projectionType != Render::RPT_MONITOR &&
-            ctx->m_data.projectionType != Render::RPT_OUTPUT) ||
-        (ctx->m_data.renderModif.enabled && !ctx->m_data.renderModif.modifs.empty()))
-        return false;
-#ifdef HYPRIMATE_CONTINUATION_WITNESS
-    if (body_witness() && (!m->body_route(w, *ctx) || m->active(w) != out)) return false;
-#endif
-    const auto *slot = m->layer_pool.paint_slot(w, token, layer);
-    if (!slot || !Impl::LayerPool::independent_image(*ctx, slot->image, out->native.renderbuffer))
-        return false;
-    if (layer.state == hyprimate::shader::ContinuationLayerState::Candidate) {
-        if (!m->current_tick(w, slot->scope, layer.revision)) return false;
-    } else {
-        const auto committed = m->broker.replay(slot->scope, w);
-        if (!committed || committed->revision != layer.revision) return false;
-    }
-    const auto &clip = layer.geometry.clip;
-    auto damage = event->damage->copy().intersect(clip.x, clip.y, clip.width, clip.height);
-    if (!ctx->m_data.clipBox.empty()) damage.intersect(CRegion{ctx->m_data.clipBox});
-    if (damage.empty()) return false;
-    if (!m->api->paint(m->plugin, *ctx, out->native) || m->active(w) != out ||
-        m->callback_event != event || m->context_for(*out) != ctx || !m->layer_route(*out, *ctx) ||
-        !Impl::LayerPool::matches(*slot, w.output, layer))
-        return false;
-    if (!m->broker.note_screen_paint(slot->scope, layer.revision, w)) {
-        m->api->invalidate(m->plugin, out->monitor);
-        return false;
-    }
-    Render::GL::CHyprOpenGLImpl::STextureRenderData data{};
-    data.damage = &damage;
-    data.a = 1.F;
-    const hyprimate::gl::NativeMeshSamplers samplers;
-    Render::GL::g_pHyprOpenGL->renderTexture(
-        *ctx, slot->image->getTexture(), hyprimate::hyprland::continuation_paint_box(layer), data);
-    const bool ok = glGetError() == GL_NO_ERROR && m->active(w) == out &&
-                    m->layer_route(*out, *ctx) && Impl::LayerPool::matches(*slot, w.output, layer);
-    if (!ok && m->installed) m->api->invalidate(m->plugin, out->monitor);
-    return ok;
-#else
-    (void)w;
-    (void)token;
-    (void)layer;
-    return false;
-#endif
-}
 
-std::optional<FrameStamp> CHyprContinuationOutput::last_stamp(MonitorId monitor) const noexcept {
+std::optional<FrameStamp> CHyprContinuationBase::last_stamp(MonitorId monitor) const noexcept {
     if (!m->installed || !monitor) return std::nullopt;
     for (const auto &frame : m->frames)
         if (frame.monitor && frame.stamp.monitor == monitor && frame.stamp.frame)

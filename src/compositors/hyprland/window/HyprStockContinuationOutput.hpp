@@ -36,7 +36,7 @@ namespace hyprimate::shader {
 // Stock owner draws do not prove contributor privacy across the wake lifetime
 // or capture exclusion of its composited pixels, so owner records are denied.
 // Observation continuations use the separate capture and privacy safeguards.
-class CHyprStockContinuationOutput final : public CHyprContinuationOutput {
+class CHyprStockContinuationOutput final : public CHyprContinuationBase {
   public:
     CHyprStockContinuationOutput(void *plugin,
         CHyprWindowPort &port,
@@ -44,6 +44,9 @@ class CHyprStockContinuationOutput final : public CHyprContinuationOutput {
         hyprimate::shader::ShaderWallpaper &wallpaper);
     ~CHyprStockContinuationOutput() override;
 
+    [[nodiscard]] bool capable() const noexcept override {
+        return true;
+    }
     [[nodiscard]] bool install() noexcept override;
     void shutdown() noexcept override;
     [[nodiscard]] bool stock_profile() const noexcept override {
@@ -66,10 +69,6 @@ class CHyprStockContinuationOutput final : public CHyprContinuationOutput {
     void require_clean(const hyprimate::animation::SubmissionWitness &) noexcept override {
     }
 
-    void owner_live_draw(hyprimate::animation::Handle,
-        const PHLWINDOWREF &,
-        Render::CRenderContext &) noexcept override {
-    }
     void stage_owner(hyprimate::animation::Handle,
         const PHLWINDOWREF &,
         Render::CRenderContext &) noexcept override {
@@ -121,7 +120,6 @@ class CHyprStockContinuationOutput final : public CHyprContinuationOutput {
         void *) noexcept override;
     bool promote_layer(const hyprimate::animation::SubmissionWitness &,
         const hyprimate::shader::ContinuationLayer &) noexcept override;
-    void release_layer(const hyprimate::shader::ContinuationLayer &) noexcept override;
     bool begin_paint(const hyprimate::animation::SubmissionWitness &,
         std::uint64_t,
         const hyprimate::shader::ContinuationLayer &) noexcept override;
@@ -134,11 +132,6 @@ class CHyprStockContinuationOutput final : public CHyprContinuationOutput {
         hyprimate::animation::WindowId,
         std::span<std::uint64_t>) const noexcept override {
         return std::nullopt;
-    }
-    [[nodiscard]] bool plan_body(const hyprimate::animation::SubmissionWitness &,
-        const hyprimate::animation::ScopedContinuation &,
-        std::uint64_t) noexcept override {
-        return false;
     }
 
     // Entry point of the plugin-owned pass element. Returns whether the draw ran.

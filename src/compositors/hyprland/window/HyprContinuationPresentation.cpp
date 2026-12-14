@@ -55,7 +55,7 @@ namespace {
 }  // namespace
 
 CHyprContinuationPresentation::Scope::Scope(
-    CHyprContinuationOutput &output, ScopedContinuation scope, std::shared_ptr<WindowProgram> p)
+    CHyprContinuationBase &output, ScopedContinuation scope, std::shared_ptr<WindowProgram> p)
     : id(scope), program(std::move(p)), consumer(output, scope) {
 }
 
@@ -69,8 +69,7 @@ struct CHyprContinuationPresentation::Dispatch {
     }
 };
 
-CHyprContinuationPresentation::CHyprContinuationPresentation(
-    CHyprContinuationOutput &output) noexcept
+CHyprContinuationPresentation::CHyprContinuationPresentation(CHyprContinuationBase &output) noexcept
     : m_output(output) {
     m_output.set_callbacks(this);
 }
@@ -240,7 +239,7 @@ void CHyprContinuationPresentation::on_plan(
     else
         submission->post_windows_planned = true;
     submission->phase = Phase::Planned;
-    std::array<CHyprContinuationOutput::ReadyScope, MAX_SCOPES> ready{};
+    std::array<CHyprContinuationBase::ReadyScope, MAX_SCOPES> ready{};
     const auto count = m_output.ready_scopes(w, ready);
 
     const bool body = m_output.body_witness();

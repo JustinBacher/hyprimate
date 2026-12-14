@@ -7,13 +7,13 @@
 #include "shader/ContinuationHost.hpp"
 #include "window/ContinuationBroker.hpp"
 
-class CHyprContinuationOutput;
+class CHyprContinuationBase;
 
 // Compositor-thread driver for the private source-free continuation witness.
 // The output owns callback registration and must outlive this driver.
 class CHyprContinuationPresentation final : public hyprimate::shader::ContinuationCallbacks {
   public:
-    explicit CHyprContinuationPresentation(CHyprContinuationOutput &) noexcept;
+    explicit CHyprContinuationPresentation(CHyprContinuationBase &) noexcept;
     ~CHyprContinuationPresentation() override;
 
     bool supports(const hyprimate::shader::ContinuationDeclaration &) const noexcept override;
@@ -44,7 +44,7 @@ class CHyprContinuationPresentation final : public hyprimate::shader::Continuati
             hyprimate::shader::ContinuationPlacement::PostWindows;
         bool attempted = false, composed = false, drawn = false, post_drawn = false, drop = false;
         bool reported_draw = false, reported_commit = false;
-        Scope(CHyprContinuationOutput &,
+        Scope(CHyprContinuationBase &,
             hyprimate::animation::ScopedContinuation,
             std::shared_ptr<hyprimate::shader::WindowProgram>);
     };
@@ -65,7 +65,7 @@ class CHyprContinuationPresentation final : public hyprimate::shader::Continuati
     void drain() noexcept;
 
     static constexpr auto MAX_SCOPES = hyprimate::animation::ContinuationBroker::MAX_AGGREGATES;
-    CHyprContinuationOutput &m_output;
+    CHyprContinuationBase &m_output;
     std::array<std::unique_ptr<Scope>, MAX_SCOPES> m_scopes{};
     std::array<Submission, MAX_SCOPES> m_submissions{};
     std::uint64_t m_next_token = 0;

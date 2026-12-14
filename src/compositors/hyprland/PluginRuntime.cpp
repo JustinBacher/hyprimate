@@ -121,7 +121,7 @@ class CPluginRuntime::Impl {
     CHyprWindowPort m_port;
     hyprimate::shader::ShaderWallpaper m_wallpaper{m_port};
     std::unique_ptr<hyprimate::animation::ContinuationBroker> m_continuation_broker;
-    std::unique_ptr<CHyprContinuationOutput> m_continuation;
+    std::unique_ptr<CHyprContinuationBase> m_continuation;
     std::unique_ptr<CHyprContinuationPresentation> m_continuation_presentation;
     HyprWindowAnimations m_animations{m_port, m_resources, initial_seed()};
     HANDLE m_handle;
@@ -166,11 +166,11 @@ void CPluginRuntime::Impl::initialize() {
         std::fprintf(stderr, "[hyprimate] smoke-evidence ready\n");
 #endif
     m_continuation_broker = std::make_unique<hyprimate::animation::ContinuationBroker>();
-#ifdef HYPRIMATE_CONTINUATION_WITNESS
+#if defined(HYPRIMATE_CONTINUATION_WITNESS) && defined(HYPRIMATE_HAS_CONTINUATION_FENCE)
     // The private fence host is a parity control; stock hosts are chosen below when it is
     // unavailable.
     m_continuation =
-        std::make_unique<CHyprContinuationOutput>(m_handle, m_port, *m_continuation_broker);
+        std::make_unique<CHyprFenceContinuationOutput>(m_handle, m_port, *m_continuation_broker);
     m_port.bind_continuation(m_continuation.get());
 #endif
     hyprimate::config::registerConfigValues(m_handle, m_values);
@@ -263,7 +263,7 @@ void CPluginRuntime::Impl::initialize() {
         }
     }
     bool continuation_installed = false;
-#ifdef HYPRIMATE_CONTINUATION_WITNESS
+#if defined(HYPRIMATE_CONTINUATION_WITNESS) && defined(HYPRIMATE_HAS_CONTINUATION_FENCE)
     m_continuation_presentation = std::make_unique<CHyprContinuationPresentation>(*m_continuation);
     continuation_installed = m_continuation->install();
     std::fprintf(stderr,
