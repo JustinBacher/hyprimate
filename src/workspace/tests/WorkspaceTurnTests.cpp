@@ -1448,6 +1448,105 @@ namespace {
         CHECK(draw() == Presentation::Displayed && sample.progress == .0625);
     }
 
+    // L-05: queued_sample() must expose the exact sample draw_queued() commits
+    // without consuming the ticket or advancing the presentation tick; a
+    // superseded or otherwise stale ticket must not stage a sample.
+    void queued_sample_is_exact_and_nonconsuming() {
+        Fixture fixture;
+        using Turn = decltype(fixture.turn);
+        using Presentation = Turn::Presentation;
+        const auto current = [&] { return &fixture.turn; };
+        const auto prepare = [] { return true; };
+
+        fixture.start();
+        fixture.frame(fixture.b, .2, false);
+        const auto ticket = fixture.turn.queue(true, prepare);
+        CHECK(ticket && ticket->ticket != 0 && ticket->revision == fixture.turn.revision());
+        if (!ticket) {
+            return;
+        }
+        const auto staged = fixture.turn.queued_sample(*ticket);
+        const auto restaged = fixture.turn.queued_sample(*ticket);
+        CHECK(staged && restaged && *staged == *restaged);
+        if (!staged) {
+            return;
+        }
+        CHECK(staged->tick == 1 && staged->generation != 0);
+        CHECK(!fixture.turn.queued_sample({}));
+        CHECK(!fixture.turn.queued_sample(
+            {.ticket = ticket->ticket, .revision = ticket->revision + 1}));
+        CHECK(!fixture.turn.queued_sample(
+            {.ticket = ticket->ticket + 1, .revision = ticket->revision}));
+
+        Turn::PresentationSample drawn{};
+        int draws = 0;
+        const auto draw = [&](const auto &sample, const auto &may_present) {
+            ++draws;
+            drawn = sample;
+            return may_present();
+        };
+        CHECK(Turn::draw_queued(ticket, current, draw) == Presentation::FirstDisplay);
+        CHECK(draws == 1 && drawn == *staged);
+        CHECK(fixture.turn.presented_once());
+        CHECK(!fixture.turn.queued_sample(*ticket));
+        CHECK(Turn::draw_queued(ticket, current, draw) == Presentation::Skipped);
+        CHECK(draws == 1);
+
+        const auto next_ticket = fixture.turn.queue(true, prepare);
+        CHECK(next_ticket);
+        if (!next_ticket) {
+            return;
+        }
+        const auto next_staged = fixture.turn.queued_sample(*next_ticket);
+        const auto next_restaged = fixture.turn.queued_sample(*next_ticket);
+        CHECK(next_staged && next_restaged && *next_staged == *next_restaged);
+        if (!next_staged) {
+            return;
+        }
+        // Two stagings and one successful commit advance the tick exactly once.
+        CHECK(next_staged->tick == staged->tick + 1);
+        CHECK(next_staged->generation == staged->generation &&
+              next_staged->progress == staged->progress &&
+              next_staged->elapsed == staged->elapsed && next_staged->delta == staged->delta &&
+              next_staged->duration == staged->duration &&
+              next_staged->direction == staged->direction);
+
+        const auto replacement = fixture.turn.queue(true, prepare);
+        CHECK(replacement && replacement->ticket != next_ticket->ticket);
+        CHECK(!fixture.turn.queued_sample(*next_ticket));
+        if (replacement) {
+            const auto replacement_staged = fixture.turn.queued_sample(*replacement);
+            CHECK(replacement_staged && replacement_staged->tick == staged->tick + 1);
+        }
+
+        // A draw that reports failure is cancelled, never presented.
+        Fixture failed;
+        failed.start();
+        failed.frame(failed.b, .2, false);
+        const auto failed_ticket = failed.turn.queue(true, prepare);
+        CHECK(failed_ticket);
+        const auto failed_staged =
+            failed_ticket ? failed.turn.queued_sample(*failed_ticket) : std::nullopt;
+        CHECK(failed_staged && failed_staged->tick == 1);
+        int failed_draws = 0;
+        const auto failed_result = Turn::draw_queued(
+            failed_ticket,
+            [&] { return &failed.turn; },
+            [&](const auto &sample, const auto &may_present) {
+                ++failed_draws;
+                CHECK(failed_staged && sample == *failed_staged);
+                CHECK(may_present());
+                return false;
+            });
+        CHECK(failed_result == Presentation::Cancelled);
+        CHECK(failed_result != Presentation::FirstDisplay &&
+              failed_result != Presentation::Displayed);
+        CHECK(failed_draws == 1 && !failed.turn.presented_once() && !failed.turn.active());
+        if (failed_ticket) {
+            CHECK(!failed.turn.queued_sample(*failed_ticket));
+        }
+    }
+
 }  // namespace
 
 int main() {
@@ -1482,6 +1581,7 @@ int main() {
     queued_ticket_is_claimed_before_callbacks();
     package_presentation_preserves_reversal_and_rejects_stale_tickets();
     package_presentation_restarts_for_a_queued_pair();
+    queued_sample_is_exact_and_nonconsuming();
     blend_handoff_and_failures();
     inactive_source_guards();
     queue_and_hud_order();
