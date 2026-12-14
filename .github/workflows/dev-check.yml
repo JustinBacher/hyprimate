@@ -21,7 +21,7 @@ jobs:
     container: archlinux:base-devel
     steps:
       - name: Install dependencies
-        run: pacman -Syu --noconfirm git clang python
+        run: pacman -Syu --noconfirm git cmake clang python
       - uses: actions/checkout@v7
       - run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
       - name: Format ratchet
@@ -85,10 +85,10 @@ jobs:
         run: |
           SDK_CACHE="$HOME/.cache/hyprimate-sdks"
           for d in "$SDK_CACHE"/wasi-sdk-*; do
-            [ -x "$d/bin/clang++" ] && echo "WASI_SDK_PATH=$d" >> "$GITHUB_ENV" && break
+            if [ -x "$d/bin/clang++" ]; then echo "WASI_SDK_PATH=$d" >> "$GITHUB_ENV"; break; fi
           done
           for d in "$SDK_CACHE"/wasmtime-*; do
-            [ -f "$d/include/wasmtime.h" ] && echo "WASMTIME_ROOT=$d" >> "$GITHUB_ENV" && break
+            if [ -f "$d/include/wasmtime.h" ]; then echo "WASMTIME_ROOT=$d" >> "$GITHUB_ENV"; break; fi
           done
       - run: python3 tools/dev.py doctor --for check
       - run: python3 tools/dev.py check --skip-format
@@ -148,10 +148,10 @@ jobs:
         run: |
           SDK_CACHE="$HOME/.cache/hyprimate-sdks"
           for d in "$SDK_CACHE"/wasi-sdk-*; do
-            [ -x "$d/bin/clang++" ] && echo "WASI_SDK_PATH=$d" >> "$GITHUB_ENV" && break
+            if [ -x "$d/bin/clang++" ]; then echo "WASI_SDK_PATH=$d" >> "$GITHUB_ENV"; break; fi
           done
           for d in "$SDK_CACHE"/wasmtime-*; do
-            [ -f "$d/include/wasmtime.h" ] && echo "WASMTIME_ROOT=$d" >> "$GITHUB_ENV" && break
+            if [ -f "$d/include/wasmtime.h" ]; then echo "WASMTIME_ROOT=$d" >> "$GITHUB_ENV"; break; fi
           done
       - name: Build and install production plugin (hyprpm path)
         run: |
@@ -226,10 +226,10 @@ jobs:
         run: |
           SDK_CACHE="$HOME/.cache/hyprimate-sdks"
           for d in "$SDK_CACHE"/wasi-sdk-*; do
-            [ -x "$d/bin/clang++" ] && echo "WASI_SDK_PATH=$d" >> "$GITHUB_ENV" && break
+            if [ -x "$d/bin/clang++" ]; then echo "WASI_SDK_PATH=$d" >> "$GITHUB_ENV"; break; fi
           done
           for d in "$SDK_CACHE"/wasmtime-*; do
-            [ -f "$d/include/wasmtime.h" ] && echo "WASMTIME_ROOT=$d" >> "$GITHUB_ENV" && break
+            if [ -f "$d/include/wasmtime.h" ]; then echo "WASMTIME_ROOT=$d" >> "$GITHUB_ENV"; break; fi
           done
       - run: python3 tools/dev.py sanitize ${{ matrix.kind }}
       - name: Populate WASM SDK cache

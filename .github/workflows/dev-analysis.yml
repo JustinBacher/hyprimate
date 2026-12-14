@@ -43,10 +43,16 @@ jobs:
         run: |
           SDK_CACHE="$HOME/.cache/hyprimate-sdks"
           for d in "$SDK_CACHE"/wasi-sdk-*; do
-            [ -x "$d/bin/clang++" ] && echo "WASI_SDK_PATH=$d" >> "$GITHUB_ENV" && break
+            if [ -x "$d/bin/clang++" ]; then
+              echo "WASI_SDK_PATH=$d" >> "$GITHUB_ENV"
+              break
+            fi
           done
           for d in "$SDK_CACHE"/wasmtime-*; do
-            [ -f "$d/include/wasmtime.h" ] && echo "WASMTIME_ROOT=$d" >> "$GITHUB_ENV" && break
+            if [ -f "$d/include/wasmtime.h" ]; then
+              echo "WASMTIME_ROOT=$d" >> "$GITHUB_ENV"
+              break
+            fi
           done
       - run: python3 tools/dev.py ${{ matrix.command }}
       - name: Populate WASM SDK cache
