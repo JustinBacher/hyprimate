@@ -7,6 +7,8 @@
 #include <vector>
 
 #include "ContinuationBroker.hpp"
+#include "WindowAnimationClock.hpp"
+#include "window/PublicationReceipt.hpp"
 
 namespace hyprimate::animation {
     namespace {
@@ -24,15 +26,15 @@ namespace hyprimate::animation {
                    (scope.kind == ScopeKind::Special && scope.workspace == w.special_workspace);
         }
         bool valid_witness(const SubmissionWitness &w) {
-            const bool common =
-                w.output.monitor && w.output.incarnation && w.serial && w.model_frame &&
-                w.regular_workspace && w.width && w.height && w.transform <= 7 &&
-                std::isfinite(w.logical_x) && std::isfinite(w.logical_y) &&
-                std::isfinite(w.logical_width) && std::isfinite(w.logical_height) &&
-                std::isfinite(w.logical_x + w.logical_width) &&
-                std::isfinite(w.logical_y + w.logical_height) && std::isfinite(w.scale) &&
-                w.scale > 0 && w.logical_width > 0 && w.logical_height > 0 &&
-                w.time != std::chrono::steady_clock::time_point{};
+            const bool common = w.output.monitor && w.output.incarnation && w.serial &&
+                                w.model_frame && w.regular_workspace && w.width && w.height &&
+                                w.transform <= 7 && std::isfinite(w.logical_x) &&
+                                std::isfinite(w.logical_y) && std::isfinite(w.logical_width) &&
+                                std::isfinite(w.logical_height) &&
+                                std::isfinite(w.logical_x + w.logical_width) &&
+                                std::isfinite(w.logical_y + w.logical_height) &&
+                                std::isfinite(w.scale) && w.scale > 0 && w.logical_width > 0 &&
+                                w.logical_height > 0 && w.time != Clock::time_point{};
             if (!common) return false;
             if (w.evidence == ContinuationEvidence::Stock)
                 return w.stock_token && !w.exclusion_epoch && !w.physical_output && !w.swapchain &&
@@ -108,7 +110,7 @@ namespace hyprimate::animation {
             std::optional<SubmissionWitness> owner_proof;
             ScopeKey owner_proof_scope{};
             std::uint64_t owner_proof_token = 0;
-            std::chrono::steady_clock::time_point stage_deadline{};
+            Clock::time_point stage_deadline{};
             float progress = 0;
             std::vector<std::byte> storage;
             std::shared_ptr<PublicationReceipt> receipt;
@@ -138,7 +140,7 @@ namespace hyprimate::animation {
             std::uint16_t producer = 0;
             std::uint8_t sample = 0;
             std::uint64_t exclusion_epoch = 0;
-            std::chrono::steady_clock::time_point expires{};
+            Clock::time_point expires{};
         };
         struct Bank {
             std::array<PacketRef, N> producers{};
@@ -172,8 +174,8 @@ namespace hyprimate::animation {
             bool stepped = false, retired = false, visible = false;
             bool paint_started = false;
             std::uint64_t last_frame = 0, next_revision = 0, sealed_submission = 0, accounted = 0;
-            std::chrono::steady_clock::time_point last_time{};
-            std::array<std::chrono::steady_clock::time_point, STALL_LIMIT> stalls{};
+            Clock::time_point last_time{};
+            std::array<Clock::time_point, STALL_LIMIT> stalls{};
             std::size_t stall_count = 0;
             ScreenTick tick{};
             ScreenMaterial candidate{};
@@ -205,17 +207,61 @@ namespace hyprimate::animation {
             std::array<std::uint64_t, A> repair_versions{}, last_repair_versions{};
             Box debt{};
         };
-        std::array<Producer, N> producers{};
+        // Lazily allocated, stable producer slots: an idle broker owns only
+        // these pointers and the active index, never MAX_PRODUCERS heavy
+        // Producer objects. The active index stays in slot order, matching
+        // the former fixed-array scan order.
+        std::array<std::unique_ptr<Producer>, N> producer_slots{};
+        std::array<std::uint16_t, N> active_producers{};
+        std::size_t active_producer_count = 0;
         std::array<std::unique_ptr<Aggregate>, A> aggregates{};
         std::array<Output, A> outputs{};
         std::size_t reserved = 0;
         std::uint64_t last_producer_incarnation = 0;
         bool stopped = false;
+        // Single injectable deadline domain; the shared Clock is the default.
+        std::function<Clock::time_point()> now_fn;
+        Clock::time_point now() const {
+            return now_fn ? now_fn() : Clock::now();
+        }
 
         Producer *producer(ProducerKey key, std::uint8_t declaration) {
-            for (auto &p : producers)
-                if (p.used && p.key == key && p.declaration == declaration) return &p;
+            for (std::size_t i = 0; i < active_producer_count; ++i) {
+                auto *p = producer_slots[active_producers[i]].get();
+                if (p->used && p->key == key && p->declaration == declaration) return p;
+            }
             return nullptr;
+        }
+        std::size_t producer_index(const Producer &target) const {
+            for (std::size_t i = 0; i < active_producer_count; ++i)
+                if (producer_slots[active_producers[i]].get() == &target)
+                    return active_producers[i];
+            return N;
+        }
+        void activate_producer(std::uint16_t slot) {
+            std::size_t position = 0;
+            while (position < active_producer_count && active_producers[position] < slot)
+                ++position;
+            for (std::size_t i = active_producer_count; i > position; --i)
+                active_producers[i] = active_producers[i - 1];
+            active_producers[position] = slot;
+            ++active_producer_count;
+        }
+        void deactivate_producer(std::uint16_t slot) {
+            for (std::size_t i = 0; i < active_producer_count; ++i)
+                if (active_producers[i] == slot) {
+                    for (std::size_t j = i + 1; j < active_producer_count; ++j)
+                        active_producers[j - 1] = active_producers[j];
+                    --active_producer_count;
+                    return;
+                }
+        }
+        void free_producer(std::uint16_t slot) {
+            auto &held = producer_slots[slot];
+            if (!held) return;
+            reserved -= held->storage_capacity();
+            deactivate_producer(slot);
+            held.reset();
         }
         bool valid_stage(const Producer *p,
             OwnerRevision revision,
@@ -249,7 +295,7 @@ namespace hyprimate::animation {
             }
             return true;
         }
-        static StagedContinuation finish_stage(Producer &p,
+        StagedContinuation finish_stage(Producer &p,
             OwnerRevision revision,
             ProducerSample sample,
             std::uint16_t count,
@@ -258,15 +304,17 @@ namespace hyprimate::animation {
             p.sample = sample;
             p.records = count;
             p.bytes = bytes;
-            p.stage_deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+            p.stage_deadline = now() + std::chrono::seconds(2);
             p.staged = true;
             p.accepted = false;
             return {p.key, p.declaration, revision, p.kind};
         }
         bool producer_exists(ProducerKey key) const {
-            return std::any_of(producers.begin(), producers.end(), [&](const auto &p) {
-                return p.used && p.key == key;
-            });
+            for (std::size_t i = 0; i < active_producer_count; ++i) {
+                const auto *p = producer_slots[active_producers[i]].get();
+                if (p->used && p->key == key) return true;
+            }
+            return false;
         }
         Aggregate *aggregate(const ScopedContinuation &id) const {
             for (auto &a : aggregates)
@@ -300,10 +348,14 @@ namespace hyprimate::animation {
         }
         void release(Bank &b) {
             for (std::size_t i = 0; i < b.count; ++i) {
-                auto &p = producers[b.producers[i].producer];
-                auto &sample = p.samples[b.producers[i].sample];
+                const auto &ref = b.producers[i];
+                auto *held = ref.producer < producer_slots.size()
+                                 ? producer_slots[ref.producer].get()
+                                 : nullptr;
+                if (!held) continue;
+                auto &sample = held->samples[ref.sample];
                 if (sample.references) --sample.references;
-                if (p.references) --p.references;
+                if (held->references) --held->references;
             }
             b.count = b.records = b.bytes = b.notice_count = 0;
             b.progress_notices.reset();
@@ -356,9 +408,9 @@ namespace hyprimate::animation {
             Producer &p,
             Producer::Sample &sample,
             std::uint64_t epoch,
-            std::chrono::steady_clock::time_point expires) {
+            Clock::time_point expires) {
             auto &b = a.collecting();
-            const auto i = static_cast<std::size_t>(&p - producers.data());
+            const auto i = producer_index(p);
             const auto slot = static_cast<std::size_t>(&sample - p.samples.data());
             b.producers[b.count++] = {
                 static_cast<std::uint16_t>(i), static_cast<std::uint8_t>(slot), epoch, expires};
@@ -378,7 +430,9 @@ namespace hyprimate::animation {
             return sample;
         }
     };
-    ContinuationBroker::ContinuationBroker() : m(std::make_unique<Impl>()) {
+    ContinuationBroker::ContinuationBroker(std::function<Clock::time_point()> now)
+        : m(std::make_unique<Impl>()) {
+        m->now_fn = std::move(now);
         m->reserved = sizeof(Impl);
     }
     ContinuationBroker::~ContinuationBroker() = default;
@@ -449,8 +503,8 @@ namespace hyprimate::animation {
     }
     bool ContinuationBroker::abandon_stock_submission(const SubmissionWitness &w) noexcept {
         auto *o = m->output(w.output);
-        if (w.evidence != ContinuationEvidence::Stock || !o || !m->submission_admitted(w) ||
-            o->tick_started)
+        if (m->stopped || w.evidence != ContinuationEvidence::Stock || !o ||
+            !m->submission_admitted(w) || o->tick_started)
             return false;
         o->admitted = false;
         o->collect = false;
@@ -480,37 +534,35 @@ namespace hyprimate::animation {
                 return false;
             seen[lane.offset / 4] = true;
         }
-        for (auto &p : m->producers)
-            if (!p.used) {
-                try {
-                    p.storage.resize(limits.packet_bytes);
-                    for (auto &sample : p.samples) sample.storage.resize(limits.packet_bytes);
-                } catch (...) {
-                    p = {};
-                    return false;
-                }
-                if (std::any_of(p.samples.begin(), p.samples.end(), [&](const auto &sample) {
-                        return sample.storage.capacity() != p.storage.capacity();
-                    })) {
-                    p = {};
-                    return false;
-                }
-                if (p.storage_capacity() > ADAPTER_BYTES - m->reserved) {
-                    p = {};
-                    return false;
-                }
-                p.used = true;
-                p.key = key;
-                p.declaration = declaration;
-                p.kind = kind;
-                p.limits = limits;
-                p.lane_count = lanes.size();
-                std::copy(lanes.begin(), lanes.end(), p.lanes.begin());
-                m->reserved += p.storage_capacity();
-                m->last_producer_incarnation =
-                    std::max(m->last_producer_incarnation, key.incarnation);
-                return true;
+        for (std::size_t slot = 0; slot < m->producer_slots.size(); ++slot) {
+            if (m->producer_slots[slot]) continue;
+            std::unique_ptr<Impl::Producer> allocated;
+            try {
+                allocated = std::make_unique<Impl::Producer>();
+                allocated->storage.resize(limits.packet_bytes);
+                for (auto &sample : allocated->samples) sample.storage.resize(limits.packet_bytes);
+            } catch (...) {
+                return false;
             }
+            auto &p = *allocated;
+            if (std::any_of(p.samples.begin(), p.samples.end(), [&](const auto &sample) {
+                    return sample.storage.capacity() != p.storage.capacity();
+                }))
+                return false;
+            if (p.storage_capacity() > ADAPTER_BYTES - m->reserved) return false;
+            p.used = true;
+            p.key = key;
+            p.declaration = declaration;
+            p.kind = kind;
+            p.limits = limits;
+            p.lane_count = lanes.size();
+            std::copy(lanes.begin(), lanes.end(), p.lanes.begin());
+            m->reserved += p.storage_capacity();
+            m->last_producer_incarnation = std::max(m->last_producer_incarnation, key.incarnation);
+            m->producer_slots[slot] = std::move(allocated);
+            m->activate_producer(static_cast<std::uint16_t>(slot));
+            return true;
+        }
         return false;
     }
     std::optional<bool> ContinuationBroker::producer_ready(
@@ -539,7 +591,7 @@ namespace hyprimate::animation {
                     p->reservation_token || revision.value <= p->last_revision)
                     return false;
             }
-        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+        const auto deadline = m->now() + std::chrono::seconds(2);
         for (std::size_t i = 0; i < MAX_DECLARATIONS; ++i)
             if (declarations & (1U << i)) {
                 auto *p = m->producer(key, static_cast<std::uint8_t>(i));
@@ -554,35 +606,41 @@ namespace hyprimate::animation {
     }
     bool ContinuationBroker::prove_reserved_owner(
         ProducerKey key, std::uint64_t token, const SubmissionWitness &w, ScopeKey scope) noexcept {
-        if (w.evidence != ContinuationEvidence::Fence || !token || !m->admitted(w) ||
+        if (m->stopped || w.evidence != ContinuationEvidence::Fence || !token || !m->admitted(w) ||
             !valid_scope(scope) || !visible_scope(scope, w))
             return false;
         bool found = false;
-        for (auto &p : m->producers)
+        for (std::size_t i = 0; i < m->active_producer_count; ++i) {
+            auto &p = *m->producer_slots[m->active_producers[i]];
             if (p.used && p.key == key && p.reservation_token == token) {
                 if (p.kind != PublicationKind::AcceptedOwnerDraw ||
                     p.reservation_sample.model_frame != w.model_frame || p.owner_proof ||
-                    std::chrono::steady_clock::now() >= p.stage_deadline)
+                    w.time >= p.stage_deadline)
                     return false;
                 found = true;
             }
+        }
         if (!found) return false;
-        for (auto &p : m->producers)
+        for (std::size_t i = 0; i < m->active_producer_count; ++i) {
+            auto &p = *m->producer_slots[m->active_producers[i]];
             if (p.used && p.key == key && p.reservation_token == token) {
                 p.owner_proof = w;
                 p.owner_proof_scope = scope;
                 p.owner_proof_token = token;
             }
+        }
         return true;
     }
     void ContinuationBroker::cancel_sample(ProducerKey key, std::uint64_t token) noexcept {
-        if (!token) return;
-        for (auto &p : m->producers)
+        if (!token || m->stopped) return;
+        for (std::size_t i = 0; i < m->active_producer_count; ++i) {
+            auto &p = *m->producer_slots[m->active_producers[i]];
             if (p.used && p.key == key && p.reservation_token == token) {
                 p.reservation_token = 0;
                 p.owner_proof.reset();
                 p.owner_proof_token = 0;
             }
+        }
     }
     std::optional<StagedContinuation> ContinuationBroker::adopt_reserved(ProducerKey key,
         std::uint8_t declaration,
@@ -591,8 +649,8 @@ namespace hyprimate::animation {
         ReservedBlock &&input,
         ReservedBlock &recycled) {
         auto *p = m->producer(key, declaration);
-        if (!p || !token || p->reservation_token != token ||
-            std::chrono::steady_clock::now() > p->stage_deadline) {
+        if (m->stopped || !p || !token || p->reservation_token != token ||
+            m->now() > p->stage_deadline) {
             if (&input != &recycled && !recycled && !recycled.used()) recycled = std::move(input);
             return std::nullopt;
         }
@@ -613,8 +671,7 @@ namespace hyprimate::animation {
             p->last_revision != staged.revision.value ||
             p->sample.model_frame != from.model_frame || !from.first_close_fadeout ||
             p->sample.first_close_fadeout != from.first_close_fadeout || to.first_close_fadeout ||
-            !from.model_frame || to.model_frame <= from.model_frame ||
-            std::chrono::steady_clock::now() > p->stage_deadline)
+            !from.model_frame || to.model_frame <= from.model_frame || m->now() > p->stage_deadline)
             return false;
         p->sample = to;
         return true;
@@ -650,7 +707,7 @@ namespace hyprimate::animation {
         auto *p = m->producer(key, declaration);
         if (!m->valid_stage(p, rev, sample, count, bytes)) return std::nullopt;
         std::copy(bytes.begin(), bytes.end(), p->storage.begin());
-        return Impl::finish_stage(*p, rev, sample, count, bytes.size());
+        return m->finish_stage(*p, rev, sample, count, bytes.size());
     }
     std::optional<StagedContinuation> ContinuationBroker::adopt_staged(ProducerKey key,
         std::uint8_t declaration,
@@ -671,14 +728,15 @@ namespace hyprimate::animation {
         // transfers the worker bytes without copying or changing the budget.
         p->storage.swap(recycled.m_storage);
         recycled.m_used = 0;
-        return Impl::finish_stage(*p, rev, sample, count, bytes.size());
+        return m->finish_stage(*p, rev, sample, count, bytes.size());
     }
     bool ContinuationBroker::bind_publication_receipt(const StagedContinuation &staged,
         std::shared_ptr<PublicationReceipt> receipt,
         std::uint64_t correlation) noexcept {
         auto *p = m->producer(staged.producer, staged.declaration);
-        if (!p || !p->staged || p->accepted || p->last_revision != staged.revision.value ||
-            p->kind != staged.kind || p->receipt || !receipt || !correlation)
+        if (m->stopped || !p || !p->staged || p->accepted ||
+            p->last_revision != staged.revision.value || p->kind != staged.kind || p->receipt ||
+            !receipt || !correlation)
             return false;
         p->receipt = std::move(receipt);
         p->correlation = correlation;
@@ -686,8 +744,8 @@ namespace hyprimate::animation {
     }
     bool ContinuationBroker::discard_staged(const StagedContinuation &staged) {
         auto *p = m->producer(staged.producer, staged.declaration);
-        if (!p || !p->staged || p->accepted || p->last_revision != staged.revision.value ||
-            p->kind != staged.kind)
+        if (m->stopped || !p || !p->staged || p->accepted ||
+            p->last_revision != staged.revision.value || p->kind != staged.kind)
             return false;
         p->finish_publication(PublicationResult::Rejected);
         p->staged = false;
@@ -697,8 +755,8 @@ namespace hyprimate::animation {
     }
     bool ContinuationBroker::revoke_staged(const StagedContinuation &staged) {
         auto *p = m->producer(staged.producer, staged.declaration);
-        if (!p || !p->staged || p->accepted || p->last_revision != staged.revision.value ||
-            p->kind != staged.kind)
+        if (m->stopped || !p || !p->staged || p->accepted ||
+            p->last_revision != staged.revision.value || p->kind != staged.kind)
             return false;
         p->finish_publication(PublicationResult::Revoked);
         p->staged = false;
@@ -714,7 +772,8 @@ namespace hyprimate::animation {
     }
     bool ContinuationBroker::accept_owner_receipt(const OwnerDrawReceipt &r, bool stock) {
         auto *p = m->producer(r.staged.producer, r.staged.declaration);
-        if (!p || !p->staged || p->accepted || r.staged.revision.value != p->last_revision ||
+        if (m->stopped || !p || !p->staged || p->accepted ||
+            r.staged.revision.value != p->last_revision ||
             r.staged.kind != PublicationKind::AcceptedOwnerDraw || p->kind != r.staged.kind ||
             (stock ? (r.witness.evidence != ContinuationEvidence::Stock ||
                          r.proof != OwnerDrawProof::StockLiveDraw ||
@@ -733,14 +792,13 @@ namespace hyprimate::animation {
                     r.witness.serial <= p->owner_proof->serial)) ||
             !valid_scope(r.scope) || !visible_scope(r.scope, r.witness) ||
             !std::isfinite(r.progress) || r.progress < 0 || r.progress > 1 ||
-            std::chrono::steady_clock::now() > p->stage_deadline)
+            r.witness.time > p->stage_deadline)
             return false;
         ScopedContinuation id{
             {p->key.prepared_generation, p->declaration, r.witness.output}, r.scope};
         auto *a = m->aggregate(id);
         if (!a || a->limits != p->limits || !p->has_free_sample() || !m->room(*a, *p) ||
-            (p->owner_proof &&
-                std::chrono::steady_clock::now() >= p->owner_proof->time + std::chrono::seconds(2)))
+            (p->owner_proof && r.witness.time >= p->owner_proof->time + std::chrono::seconds(2)))
             return false;
         p->progress = r.progress;
         p->accepted_revision = r.staged.revision.value;
@@ -759,7 +817,7 @@ namespace hyprimate::animation {
     }
     bool ContinuationBroker::seal_observation(ProducerKey key, std::uint8_t declaration) noexcept {
         auto *p = m->producer(key, declaration);
-        if (!p || p->kind != PublicationKind::ApprovedPrepaintObservation ||
+        if (m->stopped || !p || p->kind != PublicationKind::ApprovedPrepaintObservation ||
             !p->accepted_seed_known)
             return false;
         p->observation_sealed = true;
@@ -772,14 +830,13 @@ namespace hyprimate::animation {
     }
     bool ContinuationBroker::accept_observation(const ObservationApproval &r) {
         auto *p = m->producer(r.staged.producer, r.staged.declaration);
-        const auto NOW = std::chrono::steady_clock::now();
-        if (!p || p->observation_sealed || !p->staged || p->accepted ||
+        if (m->stopped || !p || p->observation_sealed || !p->staged || p->accepted ||
             p->kind != PublicationKind::ApprovedPrepaintObservation || r.staged.kind != p->kind ||
             r.staged.revision.value != p->last_revision || !m->admitted(r.witness) ||
             r.witness.model_frame != p->sample.model_frame || !valid_scope(r.scope) ||
             !visible_scope(r.scope, r.witness) || !std::isfinite(r.progress) || r.progress < 0 ||
-            r.progress > 1 || NOW > p->stage_deadline || r.routes.empty() || r.routes.size() > A ||
-            !p->has_free_sample())
+            r.progress > 1 || r.witness.time > p->stage_deadline || r.routes.empty() ||
+            r.routes.size() > A || !p->has_free_sample())
             return false;
         if (r.witness.evidence == ContinuationEvidence::Stock &&
             (r.routes.size() != 1 || r.routes.front().output != r.witness.output ||
@@ -795,7 +852,7 @@ namespace hyprimate::animation {
                 (r.scope.kind == ScopeKind::Special &&
                     route.scope.workspace != r.scope.workspace) ||
                 !visible_scope(route.scope, o->witness) || route.expires <= r.witness.time ||
-                route.expires <= NOW || route.expires - r.witness.time > std::chrono::seconds(2))
+                route.expires - r.witness.time > std::chrono::seconds(2))
                 return false;
             ScopedContinuation id{
                 {p->key.prepared_generation, p->declaration, route.output}, route.scope};
@@ -822,13 +879,13 @@ namespace hyprimate::animation {
     bool ContinuationBroker::publish_notice(ProducerNotice n) {
         auto *p = m->producer(n.producer, n.declaration);
         const bool DETACHED = n.kind == ProducerNoticeKind::OwnerDetached;
-        if (!p || (p->finished && !DETACHED) || (DETACHED && p->detached) ||
+        if (m->stopped || !p || (p->finished && !DETACHED) || (DETACHED && p->detached) ||
             !p->accepted_seed_known || !n.revision.value ||
             n.revision.value != p->accepted_revision || n.event_seed != p->accepted_seed ||
             !std::isfinite(n.progress) || n.progress < 0 || n.progress > 1 ||
             n.kind > ProducerNoticeKind::OwnerDetached)
             return false;
-        const auto index = static_cast<std::size_t>(p - m->producers.data());
+        const auto index = m->producer_index(*p);
         const bool TERMINAL =
             n.kind == ProducerNoticeKind::Completed || n.kind == ProducerNoticeKind::Interrupted;
         for (auto &a : m->aggregates)
@@ -861,8 +918,10 @@ namespace hyprimate::animation {
         }
         return sent;
     }
-    void ContinuationBroker::expire(std::chrono::steady_clock::time_point now) {
-        for (auto &p : m->producers) {
+    void ContinuationBroker::expire(Clock::time_point now) {
+        if (m->stopped) return;
+        for (std::size_t i = 0; i < m->active_producer_count; ++i) {
+            auto &p = *m->producer_slots[m->active_producers[i]];
             if (!p.used || now <= p.stage_deadline) continue;
             p.reservation_token = 0;
             p.owner_proof.reset();
@@ -882,7 +941,7 @@ namespace hyprimate::animation {
         m->invalidate_members(expired);
     }
     bool ContinuationBroker::seal_collection(const SubmissionWitness &w) {
-        if (!m->admitted(w)) return false;
+        if (m->stopped || !m->admitted(w)) return false;
         expire(w.time);
         for (auto &a : m->aggregates)
             if (a && a->id.key.output == w.output && !a->retired) {
@@ -911,8 +970,9 @@ namespace hyprimate::animation {
     }
     std::optional<ScreenTick> ContinuationBroker::begin_output_tick(const ScopedContinuation &id,
         const SubmissionWitness &w,
-        std::chrono::steady_clock::time_point now,
+        Clock::time_point now,
         bool visible) {
+        if (m->stopped) return std::nullopt;
         expire(w.time);
         auto *a = m->aggregate(id);
         if (!a || a->retired || !m->admitted(w) || w.output != id.key.output || a->in_flight ||
@@ -929,32 +989,20 @@ namespace hyprimate::animation {
                     return std::nullopt;
                 }
             }
-        const double elapsed =
-            a->stepped ? std::chrono::duration<double>(now - a->last_time).count() : 0;
-        if (!std::isfinite(elapsed) || elapsed < 0 || elapsed > STALL_WINDOW_SECONDS) {
+        const auto elapsed = detail::step_clock(a->stepped,
+            a->last_time,
+            a->last_frame,
+            a->stall_count,
+            a->stalls,
+            FrameStamp{w.output.monitor, w.model_frame, now});
+        if (!elapsed) {
             m->invalidate(*a);
             return std::nullopt;
-        }
-        if (elapsed > STALL_SECONDS) {
-            std::size_t kept = 0;
-            for (std::size_t i = 0; i < a->stall_count; ++i)
-                if (std::chrono::duration<double>(now - a->stalls[i]).count() <=
-                    STALL_WINDOW_SECONDS)
-                    a->stalls[kept++] = a->stalls[i];
-            a->stall_count = kept;
-            a->stalls[a->stall_count++] = now;
-            if (a->stall_count == a->stalls.size()) {
-                m->invalidate(*a);
-                return std::nullopt;
-            }
         }
         if (a->sealed_ready) {
             std::swap(a->inflight_index, a->sealed_index);
             a->sealed_ready = false;
         }
-        a->stepped = true;
-        a->last_frame = w.model_frame;
-        a->last_time = now;
         a->in_flight = true;
         m->output(w.output)->tick_started = true;
         a->staged = a->accepted = a->paint_started = false;
@@ -964,7 +1012,7 @@ namespace hyprimate::animation {
             ScreenRevision{++a->next_revision},
             w.serial,
             now,
-            elapsed,
+            *elapsed,
             a->inflight().count,
             a->inflight().notice_count,
             visible};
@@ -991,7 +1039,11 @@ namespace hyprimate::animation {
         auto *a = m->aggregate(t.continuation);
         if (!a || !m->tick_matches(*a, t) || i >= a->inflight().count) return std::nullopt;
         const auto &ref = a->inflight().producers[i];
-        const auto &p = m->producers[ref.producer];
+        const auto *held = ref.producer < m->producer_slots.size()
+                               ? m->producer_slots[ref.producer].get()
+                               : nullptr;
+        if (!held) return std::nullopt;
+        const auto &p = *held;
         const auto &sample = p.samples[ref.sample];
         return ContinuationPacket{
             p.key, OwnerRevision{sample.revision}, sample.progress, sample.records, sample.bytes};
@@ -1001,7 +1053,11 @@ namespace hyprimate::animation {
         auto *a = m->aggregate(t.continuation);
         if (!a || !m->tick_matches(*a, t) || i >= a->inflight().count) return {};
         const auto &ref = a->inflight().producers[i];
-        const auto &sample = m->producers[ref.producer].samples[ref.sample];
+        const auto *held = ref.producer < m->producer_slots.size()
+                               ? m->producer_slots[ref.producer].get()
+                               : nullptr;
+        if (!held) return {};
+        const auto &sample = held->samples[ref.sample];
         return {sample.storage.data(), sample.bytes};
     }
     bool ContinuationBroker::with_packet_bytes(
@@ -1015,7 +1071,11 @@ namespace hyprimate::animation {
         std::array<ContinuationPacketBytes, N> packets;
         for (std::size_t i = 0; i < t.packets; ++i) {
             const auto &ref = a->inflight().producers[i];
-            const auto &sample = m->producers[ref.producer].samples[ref.sample];
+            const auto *held = ref.producer < m->producer_slots.size()
+                                   ? m->producer_slots[ref.producer].get()
+                                   : nullptr;
+            if (!held) return false;
+            const auto &sample = held->samples[ref.sample];
             packets[i] = {sample.storage.data(), sample.bytes};
         }
         return read(context, {packets.data(), t.packets});
@@ -1029,9 +1089,9 @@ namespace hyprimate::animation {
     bool ContinuationBroker::stage_screen(const ScreenTick &t, const ScreenMaterial &material) {
         auto *a = m->aggregate(t.continuation);
         auto *o = m->output(t.continuation.key.output);
-        if (!a || !o || !m->tick_matches(*a, t) || a->staged || !m->admitted(o->witness) ||
-            o->witness.serial != t.submission || (material.placements & ~a->limits.placements) ||
-            (!a->visible && material.placements))
+        if (m->stopped || !a || !o || !m->tick_matches(*a, t) || a->staged ||
+            !m->admitted(o->witness) || o->witness.serial != t.submission ||
+            (material.placements & ~a->limits.placements) || (!a->visible && material.placements))
             return false;
         a->candidate = material;
         a->candidate.footprint = clipped(material.footprint, o->witness);
@@ -1043,7 +1103,7 @@ namespace hyprimate::animation {
         ScreenRevision revision,
         const SubmissionWitness &w) noexcept {
         auto *a = m->aggregate(scope);
-        if (!a || a->retired || scope.key.output != w.output || !m->admitted(w) ||
+        if (m->stopped || !a || a->retired || scope.key.output != w.output || !m->admitted(w) ||
             !visible_scope(scope.scope, w))
             return false;
         if (!a->in_flight) {
@@ -1064,7 +1124,7 @@ namespace hyprimate::animation {
         std::uint64_t placement,
         PlacementResult result) {
         auto *a = m->aggregate(t.continuation);
-        if (!a || !m->tick_matches(*a, t) || !a->staged || !m->admitted(w) ||
+        if (m->stopped || !a || !m->tick_matches(*a, t) || !a->staged || !m->admitted(w) ||
             w.serial != t.submission || w.output != t.continuation.key.output || !placement ||
             (placement & (placement - 1)) || !(a->candidate.placements & placement) ||
             (a->accounted & placement) ||
@@ -1076,8 +1136,8 @@ namespace hyprimate::animation {
     }
     bool ContinuationBroker::accept_screen_draw(const ScreenTick &t, const SubmissionWitness &w) {
         auto *a = m->aggregate(t.continuation);
-        if (!a || !m->tick_matches(*a, t) || !a->staged || a->accepted || !m->admitted(w) ||
-            w.output != t.continuation.key.output || w.serial != t.submission ||
+        if (m->stopped || !a || !m->tick_matches(*a, t) || !a->staged || a->accepted ||
+            !m->admitted(w) || w.output != t.continuation.key.output || w.serial != t.submission ||
             a->accounted != a->candidate.placements)
             return false;
         a->accepted = true;
@@ -1085,7 +1145,7 @@ namespace hyprimate::animation {
     }
     bool ContinuationBroker::reject_screen(const ScreenTick &t, const SubmissionWitness &w) {
         auto *a = m->aggregate(t.continuation);
-        if (!a || !m->tick_matches(*a, t) || !m->admitted(w) ||
+        if (m->stopped || !a || !m->tick_matches(*a, t) || !m->admitted(w) ||
             w.output != t.continuation.key.output || w.serial != t.submission)
             return false;
         m->invalidate(*a);
@@ -1101,7 +1161,8 @@ namespace hyprimate::animation {
     }
     bool ContinuationBroker::composed(const CompositionReceipt &r) {
         auto *o = m->output(r.witness.output);
-        if (!o || !m->submission_admitted(r.witness) || r.evidence != r.witness.evidence ||
+        if (m->stopped || !o || !m->submission_admitted(r.witness) ||
+            r.evidence != r.witness.evidence ||
             (r.evidence == ContinuationEvidence::Stock && r.clean_erase.value) ||
             (r.clean_erase.value &&
                 (r.clean_erase.value != o->debt_version ||
@@ -1115,13 +1176,14 @@ namespace hyprimate::animation {
     }
     bool ContinuationBroker::commit_queued(const SubmissionWitness &w, std::uint64_t commit_id) {
         auto *o = m->output(w.output);
-        if (!o || !o->composed || o->witness != w || !commit_id || o->commit_id) return false;
+        if (m->stopped || !o || !o->composed || o->witness != w || !commit_id || o->commit_id)
+            return false;
         o->commit_id = commit_id;
         return true;
     }
     bool ContinuationBroker::cancel_unassociated(const SubmissionWitness &w) {
         auto *o = m->output(w.output);
-        if (!o || o->witness != w || !o->composed || o->commit_id) return false;
+        if (m->stopped || !o || o->witness != w || !o->composed || o->commit_id) return false;
         m->revoke_submissions(*o);
         o->composed = false;
         o->clean = {};
@@ -1129,8 +1191,8 @@ namespace hyprimate::animation {
     }
     bool ContinuationBroker::commit_result(const CommitReceipt &r) {
         auto *o = m->output(r.witness.output);
-        if (!o || !o->composed || o->witness != r.witness || r.evidence != r.witness.evidence ||
-            !o->commit_id || r.commit_id != *o->commit_id)
+        if (m->stopped || !o || !o->composed || o->witness != r.witness ||
+            r.evidence != r.witness.evidence || !o->commit_id || r.commit_id != *o->commit_id)
             return false;
         for (auto &a : m->aggregates)
             if (a && a->id.key.output == r.witness.output && a->in_flight &&
@@ -1172,8 +1234,8 @@ namespace hyprimate::animation {
     bool ContinuationBroker::acknowledge_native_cleanup(const NativeCleanupReceipt &r) {
         auto *old = m->output(r.old_output);
         auto *repair = m->output(r.repair_witness.output);
-        if (r.repair_witness.evidence != ContinuationEvidence::Fence || !old || !repair ||
-            old->witness.evidence != ContinuationEvidence::Fence || !r.cleanup_serial ||
+        if (m->stopped || r.repair_witness.evidence != ContinuationEvidence::Fence || !old ||
+            !repair || old->witness.evidence != ContinuationEvidence::Fence || !r.cleanup_serial ||
             !r.erase.value || !is_usable(old->debt) || old->debt_version != r.erase.value ||
             old->debt_version == std::numeric_limits<std::uint64_t>::max() ||
             ((old->composed || old->admitted) && !(old == repair && old->full_repair)) ||
@@ -1210,13 +1272,16 @@ namespace hyprimate::animation {
         return false;
     }
     void ContinuationBroker::retire_scope(const ScopedContinuation &id) {
-        for (auto &p : m->producers)
+        if (m->stopped) return;
+        for (std::size_t i = 0; i < m->active_producer_count; ++i) {
+            auto &p = *m->producer_slots[m->active_producers[i]];
             if (p.owner_proof && p.key.prepared_generation == id.key.prepared_generation &&
                 p.declaration == id.key.declaration && p.owner_proof->output == id.key.output &&
                 p.owner_proof_scope == id.scope) {
                 p.owner_proof.reset();
                 p.owner_proof_token = 0;
             }
+        }
         for (auto &a : m->aggregates)
             if (a && a->id == id) {
                 m->invalidate(*a);
@@ -1226,33 +1291,37 @@ namespace hyprimate::animation {
             }
         // Completed producer identities cannot be recycled while any mixed
         // partition still contains their derived state.
-        for (auto &p : m->producers)
-            if (p.used && p.finished && !p.references) {
-                const auto index = static_cast<std::size_t>(&p - m->producers.data());
-                const bool retained = std::any_of(m->aggregates.begin(),
-                    m->aggregates.end(),
-                    [index](const auto &a) { return a && a->members.test(index); });
-                if (!retained) {
-                    m->reserved -= p.storage_capacity();
-                    p = {};
-                }
-            }
+        const auto active = m->active_producers;
+        const std::size_t count = m->active_producer_count;
+        for (std::size_t i = 0; i < count; ++i) {
+            const auto slot = active[i];
+            const auto *held = m->producer_slots[slot].get();
+            if (!held || !held->used || !held->finished || held->references) continue;
+            const bool retained = std::any_of(m->aggregates.begin(),
+                m->aggregates.end(),
+                [slot](const auto &a) { return a && a->members.test(slot); });
+            if (!retained) m->free_producer(slot);
+        }
     }
     void ContinuationBroker::revoke_producer(ProducerKey key) {
-        for (auto &p : m->producers)
-            if (p.used && p.key == key) {
-                p.finish_publication(PublicationResult::Revoked);
-                const auto index = static_cast<std::size_t>(&p - m->producers.data());
-                for (auto &a : m->aggregates)
-                    if (a && a->members.test(index)) m->invalidate(*a);
-                m->reserved -= p.storage_capacity();
-                p = {};
-            }
+        if (m->stopped) return;
+        const auto active = m->active_producers;
+        const std::size_t count = m->active_producer_count;
+        for (std::size_t i = 0; i < count; ++i) {
+            const auto slot = active[i];
+            auto *held = m->producer_slots[slot].get();
+            if (!held || !held->used || held->key != key) continue;
+            held->finish_publication(PublicationResult::Revoked);
+            for (auto &a : m->aggregates)
+                if (a && a->members.test(slot)) m->invalidate(*a);
+            m->free_producer(slot);
+        }
     }
     bool ContinuationBroker::begin_owner_detach(const SubmissionWitness &w, std::uint64_t serial) {
         auto *o = m->output(w.output);
-        if (w.evidence != ContinuationEvidence::Fence || !o || o->witness != w || !serial ||
-            o->revoked || o->admitted || o->composed || o->detach_cleanup || !is_usable(o->debt))
+        if (m->stopped || w.evidence != ContinuationEvidence::Fence || !o || o->witness != w ||
+            !serial || o->revoked || o->admitted || o->composed || o->detach_cleanup ||
+            !is_usable(o->debt))
             return false;
         for (const auto &a : m->aggregates)
             if (a && a->id.key.output == w.output && a->in_flight) return false;
@@ -1262,7 +1331,7 @@ namespace hyprimate::animation {
     }
     bool ContinuationBroker::finish_owner_detach(const SubmissionWitness &w, std::uint64_t serial) {
         auto *o = m->output(w.output);
-        if (w.evidence != ContinuationEvidence::Fence || !o || !serial ||
+        if (m->stopped || w.evidence != ContinuationEvidence::Fence || !o || !serial ||
             o->detach_cleanup != serial || !o->last_repair || *o->last_repair != w ||
             o->witness != w || o->revoked || w.exclusion_epoch <= o->detach_epoch ||
             is_usable(o->debt))
@@ -1277,29 +1346,35 @@ namespace hyprimate::animation {
     }
     bool ContinuationBroker::revoke_exclusion(const SubmissionWitness &w) {
         auto *o = m->output(w.output);
-        if (w.evidence != ContinuationEvidence::Fence || !o || o->witness != w || o->revoked)
+        if (m->stopped || w.evidence != ContinuationEvidence::Fence || !o || o->witness != w ||
+            o->revoked)
             return false;
-        for (auto &p : m->producers)
+        for (std::size_t i = 0; i < m->active_producer_count; ++i) {
+            auto &p = *m->producer_slots[m->active_producers[i]];
             if (p.owner_proof && p.owner_proof->output == w.output) {
                 p.owner_proof.reset();
                 p.owner_proof_token = 0;
             }
+        }
         m->revoke_submissions(*o);
         return true;
     }
     void ContinuationBroker::revoke_output(OutputEpoch id) {
         auto *o = m->output(id);
-        if (!o) return;
-        for (auto &p : m->producers)
+        if (m->stopped || !o) return;
+        for (std::size_t i = 0; i < m->active_producer_count; ++i) {
+            auto &p = *m->producer_slots[m->active_producers[i]];
             if (p.owner_proof && p.owner_proof->output == id) {
                 p.owner_proof.reset();
                 p.owner_proof_token = 0;
             }
+        }
         m->revoke_submissions(*o);
         o->revoked = true;
         // Retain the incarnation and debt until a native clean/transfer receipt.
     }
     bool ContinuationBroker::forget_monitor(std::uint64_t monitor) {
+        if (m->stopped) return false;
         bool found = false;
         for (const auto &o : m->outputs)
             if (o.used && o.witness.output.monitor == monitor) {
@@ -1312,8 +1387,14 @@ namespace hyprimate::animation {
         return true;
     }
     void ContinuationBroker::retire_generation(std::uint64_t generation) {
-        for (auto &p : m->producers)
-            if (p.used && p.key.prepared_generation == generation) revoke_producer(p.key);
+        if (m->stopped) return;
+        const auto active = m->active_producers;
+        const std::size_t count = m->active_producer_count;
+        for (std::size_t i = 0; i < count; ++i) {
+            const auto *held = m->producer_slots[active[i]].get();
+            if (held && held->used && held->key.prepared_generation == generation)
+                revoke_producer(held->key);
+        }
         for (auto &a : m->aggregates)
             if (a && a->id.key.prepared_generation == generation) {
                 m->invalidate(*a);
@@ -1329,12 +1410,15 @@ namespace hyprimate::animation {
                 a.reset();
                 m->reserved -= sizeof(Impl::Aggregate);
             }
-        for (auto &p : m->producers)
-            if (p.used) {
-                p.finish_publication(PublicationResult::Revoked);
-                m->reserved -= p.storage_capacity();
-                p = {};
-            }
+        const auto active = m->active_producers;
+        const std::size_t count = m->active_producer_count;
+        for (std::size_t i = 0; i < count; ++i) {
+            const auto slot = active[i];
+            auto *held = m->producer_slots[slot].get();
+            if (!held || !held->used) continue;
+            held->finish_publication(PublicationResult::Revoked);
+            m->free_producer(slot);
+        }
         for (auto &o : m->outputs) o.admitted = false;
         m->stopped = true;
     }

@@ -8,6 +8,7 @@
 #include "GlesRuntimePrivate.hpp"
 #include "diagnostics/ClothResizeTrace.hpp"
 #include "window/ContinuationBroker.hpp"
+#include "window/PublicationReceipt.hpp"
 
 namespace hyprimate::shader {
     using namespace gles_detail;

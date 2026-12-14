@@ -1,5 +1,6 @@
 #pragma once
 
+#include <functional>
 #include <memory>
 #include <optional>
 #include <span>
@@ -8,7 +9,11 @@
 
 namespace hyprimate::animation {
     // All calls are compositor-thread only. Host callbacks must not retain spans
-    // returned by packet_bytes across any broker mutation.
+    // returned by packet_bytes across any broker mutation. Every deadline uses
+    // one explicit time domain: the injected clock (shared Clock by default)
+    // stamps reservations, while witness/route times and expire()/tick times
+    // supplied by the host are compared in that same domain. After shutdown()
+    // every mutator fails closed and cannot resurrect broker state.
     class ContinuationBroker {
       public:
         static constexpr std::size_t MAX_DECLARATIONS = 8, MAX_PRODUCERS = 256;
@@ -18,7 +23,7 @@ namespace hyprimate::animation {
         static constexpr std::size_t MAX_PACKET_BYTES = 64 * 1024;
         static constexpr std::size_t MAX_TICK_RECORDS = 1024, MAX_TICK_BYTES = 256 * 1024;
         static constexpr std::size_t ADAPTER_BYTES = 16 * 1024 * 1024, MAX_LANES = 64;
-        ContinuationBroker();
+        explicit ContinuationBroker(std::function<Clock::time_point()> now = {});
         ~ContinuationBroker();
         ContinuationBroker(const ContinuationBroker &) = delete;
         ContinuationBroker &operator=(const ContinuationBroker &) = delete;
@@ -100,13 +105,11 @@ namespace hyprimate::animation {
         // batch commits. Callers must handle backpressure without dropping it.
         // Revocation never depends on publishing a notice.
         bool publish_notice(ProducerNotice);
-        // Expires unbound packets and deferred routes using the host clock.
-        void expire(std::chrono::steady_clock::time_point now);
+        // Expires unbound packets and deferred routes at the explicit host time.
+        void expire(Clock::time_point now);
         bool seal_collection(const SubmissionWitness &);
-        std::optional<ScreenTick> begin_output_tick(const ScopedContinuation &,
-            const SubmissionWitness &,
-            std::chrono::steady_clock::time_point,
-            bool visible);
+        std::optional<ScreenTick> begin_output_tick(
+            const ScopedContinuation &, const SubmissionWitness &, Clock::time_point, bool visible);
         [[nodiscard]] bool scope_needs_tick(
             const ScopedContinuation &, const SubmissionWitness &) const noexcept;
         [[nodiscard]] bool retained_work(const ScopedContinuation &) const noexcept;

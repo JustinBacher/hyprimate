@@ -15,6 +15,7 @@
 #include "diagnostics/WorkerReceiptMarker.hpp"
 #include "wasm/WindowWorker.hpp"
 #include "wasm/WindowWorkerTiming.hpp"
+#include "window/PublicationReceipt.hpp"
 
 #ifdef HYPRIMATE_WORKER_WITNESS_HOLD
 #include <string>

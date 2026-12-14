@@ -12,6 +12,7 @@
 
 #include "shader/GlesWorkerAdvance.hpp"
 #include "wasm/WindowWorker.hpp"
+#include "window/PublicationReceipt.hpp"
 
 using namespace hyprimate::wasm;
 namespace animation = hyprimate::animation;

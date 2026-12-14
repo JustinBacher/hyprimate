@@ -5,12 +5,12 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
-#include <mutex>
 #include <optional>
 #include <span>
 #include <utility>
 #include <vector>
 
+#include "WindowAnimationFacts.hpp"
 #include "shared/Core.hpp"
 
 namespace hyprimate::animation {
@@ -67,7 +67,7 @@ namespace hyprimate::animation {
         double logical_x = 0, logical_y = 0, logical_width = 0, logical_height = 0, scale = 0;
         std::uint32_t width = 0, height = 0;
         std::uint8_t transform = 0;
-        std::chrono::steady_clock::time_point time{};
+        Clock::time_point time{};
         // Stock tokens are host-issued and never substitute for native identities.
         ContinuationEvidence evidence = ContinuationEvidence::Fence;
         std::uint64_t stock_token = 0;
@@ -119,87 +119,7 @@ namespace hyprimate::animation {
         NativeCleanupKind kind = NativeCleanupKind::Completed;
     };
     enum class PublicationKind : std::uint8_t { AcceptedOwnerDraw, ApprovedPrepaintObservation };
-    enum class PublicationResult : std::uint32_t { Pending, Accepted, Rejected, Expired, Revoked };
-    struct PublicationSnapshot {
-        std::uint64_t id = 0;
-        PublicationResult result = PublicationResult::Pending;
-    };
-    // One receipt per producer declaration, shared across worker and compositor.
-    // V4 retains up to eight outstanding correlations until explicitly acknowledged.
-    class PublicationReceipt {
-      public:
-        bool begin(std::uint64_t id) noexcept {
-            std::lock_guard lock(m_mutex);
-            if (!id || id <= m_last_id || m_pending) return false;
-            m_last_id = m_pending = id;
-            return true;
-        }
-        bool begin_fifo(std::uint64_t id) noexcept {
-            std::lock_guard lock(m_mutex);
-            if (!id || id <= m_last_id || m_pending || m_count == m_fifo.size()) return false;
-            m_last_id = id;
-            m_fifo[(m_head + m_count++) % m_fifo.size()] = {id, PublicationResult::Pending};
-            return true;
-        }
-        bool finish(std::uint64_t id, PublicationResult result) noexcept {
-            std::lock_guard lock(m_mutex);
-            if (!id || result == PublicationResult::Pending) return false;
-            for (std::size_t i = 0; i < m_count; ++i) {
-                auto &entry = m_fifo[(m_head + i) % m_fifo.size()];
-                if (entry.id == id) {
-                    if (entry.result != PublicationResult::Pending) return false;
-                    entry.result = result;
-                    return true;
-                }
-            }
-            if (id != m_pending) return false;
-            m_terminal = {id, result};
-            m_pending = 0;
-            return true;
-        }
-        void revoke_pending() noexcept {
-            std::lock_guard lock(m_mutex);
-            for (std::size_t i = 0; i < m_count; ++i) {
-                auto &entry = m_fifo[(m_head + i) % m_fifo.size()];
-                if (entry.result == PublicationResult::Pending)
-                    entry.result = PublicationResult::Revoked;
-            }
-            if (m_pending) {
-                m_terminal = {m_pending, PublicationResult::Revoked};
-                m_pending = 0;
-            }
-        }
-        bool ready() const noexcept {
-            std::lock_guard lock(m_mutex);
-            return m_pending == 0 && m_count < m_fifo.size();
-        }
-        PublicationSnapshot snapshot() const noexcept {
-            std::lock_guard lock(m_mutex);
-            return m_terminal;
-        }
-        PublicationSnapshot fifo_snapshot() const noexcept {
-            std::lock_guard lock(m_mutex);
-            if (!m_count || m_fifo[m_head].result == PublicationResult::Pending) return {};
-            return m_fifo[m_head];
-        }
-        bool acknowledge(std::uint64_t id) noexcept {
-            std::lock_guard lock(m_mutex);
-            if (!id || !m_count || m_fifo[m_head].id != id ||
-                m_fifo[m_head].result == PublicationResult::Pending)
-                return false;
-            m_fifo[m_head] = {};
-            m_head = (m_head + 1) % m_fifo.size();
-            --m_count;
-            return true;
-        }
-
-      private:
-        mutable std::mutex m_mutex;
-        std::uint64_t m_last_id = 0, m_pending = 0;
-        PublicationSnapshot m_terminal{};
-        std::array<PublicationSnapshot, 8> m_fifo{};
-        std::size_t m_head = 0, m_count = 0;
-    };
+    class PublicationReceipt;
     // An exclusive, host-owned, pre-sized packet allocation. This is a
     // resource transfer, not publication authority or a borrowed guest span.
     class ReservedBlock {
@@ -280,7 +200,7 @@ namespace hyprimate::animation {
         std::uint64_t exclusion_epoch = 0;
         // A positive host liveness/overlap/scope check, not supplied by the guest.
         ScopeKey scope;
-        std::chrono::steady_clock::time_point expires{};
+        Clock::time_point expires{};
     };
     struct ObservationApproval {
         StagedContinuation staged;
@@ -327,7 +247,7 @@ namespace hyprimate::animation {
         ScopedContinuation continuation;
         ScreenRevision revision;
         std::uint64_t submission = 0;
-        std::chrono::steady_clock::time_point time;
+        Clock::time_point time;
         double elapsed = 0;
         std::size_t packets = 0, notices = 0;
         bool visible = false;
@@ -350,7 +270,7 @@ namespace hyprimate::animation {
     enum class PlacementResult : std::uint8_t { Composited, Skipped };
     struct CommittedScreen {
         ScreenRevision revision;
-        std::chrono::steady_clock::time_point time;
+        Clock::time_point time;
         ScreenMaterial material;
         ContinuationEvidence evidence = ContinuationEvidence::Fence;
     };

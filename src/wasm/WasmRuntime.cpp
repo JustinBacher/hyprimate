@@ -18,6 +18,7 @@
 #include <wasmtime.h>
 
 #include "../window/ContinuationFacts.hpp"
+#include "../window/PublicationReceipt.hpp"
 #include "WasmRuntime.hpp"
 #include "hyprimate_continuation_v1.h"
 

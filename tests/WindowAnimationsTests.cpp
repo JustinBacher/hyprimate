@@ -14,6 +14,7 @@
 #include "FakeWindowPort.hpp"
 #include "config_settings_generated.hpp"
 #include "window/CloseBatch.hpp"
+#include "window/PublicationReceipt.hpp"
 #include "window/WindowAnimations.hpp"
 
 using namespace hyprimate;
@@ -7086,6 +7087,10 @@ namespace {
         static constexpr Admission REPAIR{false, true, true};
         FakeWindowPort port;
         ContinuationBroker broker;
+        ContinuationFixture() = default;
+        explicit ContinuationFixture(std::function<Clock::time_point()> now)
+            : broker(std::move(now)) {
+        }
         ContinuationLimits limits{.stride = 4,
             .packet_records = 4,
             .tick_records = 16,
@@ -7359,6 +7364,193 @@ namespace {
         expired.broker.expire(std::chrono::steady_clock::now() + std::chrono::seconds(3));
         CHECK(deadline->snapshot().id == 1 &&
               deadline->snapshot().result == PublicationResult::Expired);
+    }
+
+    // M-02 regression: staged and queued lifetimes must use the broker's
+    // injected clock (here a year ahead of the real Clock domain), never a
+    // mixed real-clock reading, and shutdown() must refuse late mutations.
+    // Every time below is constructed explicitly; nothing sleeps.
+    void continuation_injected_clock_exact_deadline_and_post_shutdown_refusal() {
+        const auto staged_at = Clock::now() + std::chrono::hours(24 * 365);
+        const auto deadline = staged_at + std::chrono::seconds(2);
+        const auto just_past = std::chrono::milliseconds(1);
+        {
+            auto injected_now = staged_at;
+            ContinuationFixture f{[&] { return injected_now; }};
+            CHECK(f.broker.reserve_producer(
+                f.producer, 0, PublicationKind::AcceptedOwnerDraw, f.limits, f.lanes));
+            auto w = f.submission(1, 1);
+            w.time = staged_at;
+            auto receipt = std::make_shared<PublicationReceipt>();
+            CHECK(receipt->begin(1));
+            const auto staged = f.stage(f.producer, w);
+            CHECK(staged);
+            if (!staged) return;
+            CHECK(f.broker.bind_publication_receipt(*staged, receipt, 1));
+            CHECK(f.broker.acquire_submission(w, f.PAINT));
+            CHECK(f.broker.reserve_scope(f.aggregate, f.limits));
+            // A deadline stamped from the real clock would already be past
+            // at real now + 3s; the injected deadline is a year ahead of it.
+            f.broker.expire(Clock::now() + std::chrono::seconds(3));
+            CHECK(receipt->snapshot().id == 0);
+            f.broker.expire(deadline);
+            CHECK(receipt->snapshot().id == 0 &&
+                  receipt->snapshot().result == PublicationResult::Pending);
+            f.broker.expire(deadline + just_past);
+            CHECK(receipt->snapshot().id == 1 &&
+                  receipt->snapshot().result == PublicationResult::Expired);
+            CHECK(!f.broker.accept_owner({*staged, w, f.scope, OwnerDrawProof::FinalMappedBody}));
+
+            // Restaging reads the injected clock again: the new lifetime
+            // ends 2s after the advanced reading, not at the first deadline.
+            injected_now = staged_at + std::chrono::seconds(10);
+            const auto restaged_deadline = injected_now + std::chrono::seconds(2);
+            auto second_receipt = std::make_shared<PublicationReceipt>();
+            CHECK(second_receipt->begin(1));
+            const auto restaged = f.stage(f.producer, w, 2);
+            CHECK(restaged);
+            if (!restaged) return;
+            CHECK(f.broker.bind_publication_receipt(*restaged, second_receipt, 1));
+            f.broker.expire(deadline + just_past);
+            CHECK(second_receipt->snapshot().id == 0);
+            f.broker.expire(restaged_deadline);
+            CHECK(second_receipt->snapshot().id == 0);
+            f.broker.expire(restaged_deadline + just_past);
+            CHECK(second_receipt->snapshot().id == 1 &&
+                  second_receipt->snapshot().result == PublicationResult::Expired);
+        }
+        {
+            // A witnessed time at exactly the deadline still accepts.
+            auto injected_now = staged_at;
+            ContinuationFixture f{[&] { return injected_now; }};
+            CHECK(f.broker.reserve_producer(
+                f.producer, 0, PublicationKind::AcceptedOwnerDraw, f.limits, f.lanes));
+            auto w = f.submission(1, 1);
+            w.time = deadline;
+            const auto staged = f.stage(f.producer, w);
+            CHECK(staged);
+            if (!staged) return;
+            CHECK(f.broker.acquire_submission(w, f.PAINT));
+            CHECK(f.broker.reserve_scope(f.aggregate, f.limits));
+            CHECK(f.broker.accept_owner({*staged, w, f.scope, OwnerDrawProof::FinalMappedBody}));
+        }
+        {
+            // A witnessed time just past the deadline refuses acceptance
+            // without expiring the staged packet; expiry then settles it.
+            auto injected_now = staged_at;
+            ContinuationFixture f{[&] { return injected_now; }};
+            CHECK(f.broker.reserve_producer(
+                f.producer, 0, PublicationKind::AcceptedOwnerDraw, f.limits, f.lanes));
+            auto w = f.submission(1, 1);
+            w.time = deadline + just_past;
+            auto receipt = std::make_shared<PublicationReceipt>();
+            CHECK(receipt->begin(1));
+            const auto staged = f.stage(f.producer, w);
+            CHECK(staged);
+            if (!staged) return;
+            CHECK(f.broker.bind_publication_receipt(*staged, receipt, 1));
+            CHECK(f.broker.acquire_submission(w, f.PAINT));
+            CHECK(f.broker.reserve_scope(f.aggregate, f.limits));
+            CHECK(!f.broker.accept_owner({*staged, w, f.scope, OwnerDrawProof::FinalMappedBody}));
+            CHECK(receipt->snapshot().id == 0);
+            f.broker.expire(w.time);
+            CHECK(receipt->snapshot().id == 1 &&
+                  receipt->snapshot().result == PublicationResult::Expired);
+        }
+        {
+            // The queued (accepted) sample expires from its explicit
+            // witnessed accept time, not from the stage deadline: witnessed
+            // at staged_at + 1s, it outlives the stage deadline and expires
+            // exactly 2s after the witnessed time.
+            auto injected_now = staged_at;
+            ContinuationFixture f{[&] { return injected_now; }};
+            CHECK(f.broker.reserve_producer(
+                f.producer, 0, PublicationKind::AcceptedOwnerDraw, f.limits, f.lanes));
+            auto w = f.submission(1, 1);
+            const auto witnessed_at = staged_at + std::chrono::seconds(1);
+            w.time = witnessed_at;
+            const auto staged = f.stage(f.producer, w);
+            CHECK(staged);
+            if (!staged) return;
+            CHECK(f.broker.acquire_submission(w, f.PAINT));
+            CHECK(f.broker.reserve_scope(f.aggregate, f.limits));
+            CHECK(f.broker.accept_owner({*staged, w, f.scope, OwnerDrawProof::FinalMappedBody}));
+            CHECK(f.broker.seal_collection(w));
+            CHECK(f.broker.retained_work(f.aggregate));
+            const auto queued_deadline = witnessed_at + std::chrono::seconds(2);
+            f.broker.expire(deadline + just_past);
+            CHECK(f.broker.retained_work(f.aggregate));
+            f.broker.expire(queued_deadline);
+            CHECK(f.broker.retained_work(f.aggregate));
+            f.broker.expire(queued_deadline + just_past);
+            CHECK(!f.broker.retained_work(f.aggregate));
+        }
+        {
+            // After shutdown(), a late queued commit and its result are
+            // refused on both outputs (both succeeded before shutdown()).
+            auto injected_now = staged_at;
+            ContinuationFixture f{[&] { return injected_now; }};
+            auto queued = f.submission(1, 1);
+            queued.time = staged_at;
+            auto late = f.submission(2, 1);
+            late.time = staged_at;
+            CHECK(f.broker.acquire_submission(queued, f.PAINT));
+            CHECK(f.broker.acquire_submission(late, f.PAINT));
+            CHECK(f.broker.composed({queued, std::nullopt, {}}));
+            CHECK(f.broker.composed({late, std::nullopt, {}}));
+            CHECK(f.broker.commit_queued(queued, 77));
+            f.broker.shutdown();
+            CHECK(!f.broker.commit_result({queued, 77, true}));
+            CHECK(!f.broker.commit_queued(late, 78));
+            CHECK(!f.broker.commit_result({late, 78, true}));
+        }
+        // Both twins reach the exact state where begin_owner_detach succeeds;
+        // only the shut-down twin must refuse the late call.
+        const auto prepare_detach = [&](ContinuationFixture &f, SubmissionWitness &detached) {
+            CHECK(f.broker.reserve_producer(
+                f.producer, 0, PublicationKind::AcceptedOwnerDraw, f.limits, f.lanes));
+            auto w1 = f.submission(1, 1);
+            w1.time = staged_at;
+            const auto staged = f.stage(f.producer, w1);
+            CHECK(staged);
+            if (!staged) return false;
+            CHECK(f.broker.acquire_submission(w1, f.PAINT));
+            CHECK(f.broker.reserve_scope(f.aggregate, f.limits));
+            CHECK(f.broker.accept_owner(
+                {*staged, w1, f.scope, OwnerDrawProof::FinalMappedBody, .5F, 17, true}));
+            CHECK(f.broker.seal_collection(w1));
+            CHECK(f.complete(w1));
+            detached = f.submission(1, 2);
+            detached.time = staged_at;
+            CHECK(f.broker.acquire_submission(detached, f.PAINT));
+            const auto tick = f.broker.begin_output_tick(f.aggregate, detached, f.port.now, true);
+            CHECK(tick);
+            if (!tick) return false;
+            CHECK(f.paint(*tick, detached));
+            const auto queued = f.stage(f.producer, detached, 2);
+            CHECK(queued);
+            if (!queued) return false;
+            CHECK(f.broker.accept_owner(
+                {*queued, detached, f.scope, OwnerDrawProof::FinalMappedBody, .75F, 18, true}));
+            CHECK(f.broker.seal_collection(detached));
+            CHECK(f.complete(detached));
+            return true;
+        };
+        {
+            auto injected_now = staged_at;
+            ContinuationFixture control{[&] { return injected_now; }};
+            SubmissionWitness detached{};
+            CHECK(prepare_detach(control, detached));
+            CHECK(control.broker.begin_owner_detach(detached, 91));
+        }
+        {
+            auto injected_now = staged_at;
+            ContinuationFixture late{[&] { return injected_now; }};
+            SubmissionWitness detached{};
+            CHECK(prepare_detach(late, detached));
+            late.broker.shutdown();
+            CHECK(!late.broker.begin_owner_detach(detached, 91));
+        }
     }
     void continuation_fifo_receipts_preserve_terminal_order() {
         PublicationReceipt receipt;
@@ -9886,6 +10078,7 @@ int main() try {
     continuation_stock_evidence_cannot_claim_fence_receipts();
     continuation_stock_delayed_present_cannot_settle_successor();
     continuation_publication_receipts_follow_broker_outcomes();
+    continuation_injected_clock_exact_deadline_and_post_shutdown_refusal();
     continuation_fifo_receipts_preserve_terminal_order();
     continuation_unassociated_async_failure_discards_pending_state();
     continuation_mixed_revocation_and_failed_commit();
