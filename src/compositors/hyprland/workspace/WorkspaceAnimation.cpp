@@ -1098,12 +1098,17 @@ bool CWorkspaceAnimation::Impl::install(std::string &error) {
     };
     // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): Hyprland exposes symbol
     // addresses as void pointers.
-    m_begin_render = reinterpret_cast<hyprimate::workspace::BeginRender>(
+    const auto BEGIN_RENDER = reinterpret_cast<hyprimate::workspace::BeginRender>(
         m_hook_bridge.resolve_exact(m_handle, BEGIN_RENDER_NAME, BEGIN_RENDER_SIGNATURE));
-    if (m_begin_render == nullptr) {
+    if (BEGIN_RENDER == nullptr) {
         error = "workspace beginRender symbol not found by exact signature";
         return false;
     }
+    if (!g_pHyprRenderer) {
+        error = "workspace renderer unavailable for scene capture";
+        return false;
+    }
+    m_scene_capturer.emplace(BEGIN_RENDER);
     if (!m_hook_bridge.install(m_handle, SPECS, this, error)) {
         shutdown();
         return false;
@@ -1232,6 +1237,7 @@ void CWorkspaceAnimation::Impl::shutdown() {
 
 void CWorkspaceAnimation::Impl::finish_shutdown() {
     m_hook_bridge.deactivate(this);
+    m_scene_capturer.reset();
     ++m_lifecycle;
     m_turns.clear();
     m_effect_program.reset();
@@ -1248,7 +1254,6 @@ void CWorkspaceAnimation::Impl::finish_shutdown() {
         hyprimate::workspace::WORKSPACE_NATIVE_HUD_BLUR_PASS_NAME);
     hyprimate::hyprland::remove_queued_pass(hyprimate::workspace::WORKSPACE_PRESENTATION_PASS_NAME);
     clear();
-    m_begin_render = nullptr;
 }
 
 bool CWorkspaceAnimation::Impl::latched_shader_turn(const std::shared_ptr<MonitorState> &entry) {
@@ -1541,15 +1546,15 @@ bool CWorkspaceAnimation::Impl::capture(MonitorState &entry,
     const ScopedCapture CAPTURE_SCOPE{m_capture_depth};
     const bool READY = !prepare_capture || prepare_capture(monitor);
     const bool CAPTURED =
-        READY && hyprimate::workspace::capture_workspace(*g_pHyprRenderer,
-                     m_begin_render,
-                     monitor,
-                     target,
-                     RESOURCES,
-                     capture_kind,
-                     DRAW,
-                     &data,
-                     [](void *opaque) { return static_cast<DrawData *>(opaque)->allowed(); });
+        READY && g_pHyprRenderer && m_scene_capturer &&
+        m_scene_capturer->capture(*g_pHyprRenderer,
+            monitor,
+            target,
+            RESOURCES,
+            capture_kind,
+            DRAW,
+            &data,
+            [](void *opaque) { return static_cast<DrawData *>(opaque)->allowed(); });
     // Capture markers are restored by scope guards, also on exceptions.
     release_floating_tail(entry, frame);
     const bool COMPLETE =

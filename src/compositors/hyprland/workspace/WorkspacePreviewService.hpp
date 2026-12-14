@@ -9,7 +9,7 @@
 // typed facts and callbacks in WorkspacePreviewBorrows (the native format and
 // copy helpers and the scene-safety gate of the workspace animation) and, per
 // capture, in CaptureRequest (the inventory gate, the original render and
-// beginRender entry points, the profile key, and the entry-owned scratch
+// scene-capture entry point, the profile key, and the entry-owned scratch
 // presentation target, scene resources, capture depth and profile-preview
 // list). Callers keep those borrows alive for the duration of a call, as the
 // inline InventoryPort helpers did before this extraction. The nested scene
@@ -95,7 +95,7 @@ namespace hyprimate::workspace {
             PHLMONITOR port_monitor;
             SP<Render::IFramebuffer> presentation;
             SP<Render::CSceneResources> source_resources;
-            BeginRender begin_render = nullptr;
+            WorkspaceSceneCapturer *scene_capturer = nullptr;
             WorkspacePreviewRenderFn original = nullptr;
             perf::Key profile_key{
                 .domain = perf::Domain::Workspace, .style = {}, .operation = "transition"};
@@ -318,9 +318,8 @@ namespace hyprimate::workspace {
             };
             const auto IMAGE = preview_target(OWNER, request.plan.side);
             const bool CAPTURED =
-                IMAGE && data.original && ALLOWED() &&
-                capture_workspace(*g_pHyprRenderer,
-                    request.begin_render,
+                IMAGE && data.original && ALLOWED() && g_pHyprRenderer && request.scene_capturer &&
+                request.scene_capturer->capture(*g_pHyprRenderer,
                     OWNER,
                     scratch,
                     resources,

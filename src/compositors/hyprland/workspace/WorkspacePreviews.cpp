@@ -201,7 +201,7 @@ SP<Render::IFramebuffer> CWorkspaceAnimation::Impl::capture_preview(const Invent
         .presentation = port.entry ? port.entry->presentation : SP<Render::IFramebuffer>{},
         .source_resources =
             port.entry ? port.entry->source_resources : SP<Render::CSceneResources>{},
-        .begin_render = m_begin_render,
+        .scene_capturer = m_scene_capturer ? &*m_scene_capturer : nullptr,
         .original = render_original(),
         .profile_key = profile_key(),
         .capture_depth = &m_capture_depth,

@@ -32,11 +32,11 @@ namespace hyprimate::workspace {
     // scene resources for the resources. Both must outlive the call.
     class WorkspaceSceneCapturer {
       public:
-        WorkspaceSceneCapturer(Render::IHyprRenderer &renderer, BeginRender begin)
-            : m_renderer(renderer), m_begin(begin) {
+        explicit WorkspaceSceneCapturer(BeginRender begin) : m_begin(begin) {
         }
 
-        [[nodiscard]] bool capture(const PHLMONITOR &monitor,
+        [[nodiscard]] bool capture(Render::IHyprRenderer &renderer,
+            const PHLMONITOR &monitor,
             SP<Render::IFramebuffer> target,
             const SP<Render::CSceneResources> &resources,
             CaptureKind kind,
@@ -45,19 +45,7 @@ namespace hyprimate::workspace {
             CaptureAuthorize authorize = nullptr) const;
 
       private:
-        Render::IHyprRenderer &m_renderer;
         BeginRender m_begin;
     };
-
-    // Delegates to WorkspaceSceneCapturer; retained for existing callers.
-    bool capture_workspace(Render::IHyprRenderer &renderer,
-        BeginRender begin,
-        const PHLMONITOR &monitor,
-        SP<Render::IFramebuffer> target,
-        const SP<Render::CSceneResources> &resources,
-        CaptureKind kind,
-        CaptureDraw draw,
-        void *userdata,
-        CaptureAuthorize authorize = nullptr);
 
 }  // namespace hyprimate::workspace

@@ -706,7 +706,7 @@ class CWorkspaceAnimation::Impl : public std::enable_shared_from_this<Impl> {
     hyprimate::config::WorkspaceStyle m_style_kind{};
     hyprimate::animation::StyleResources<hyprimate::workspace::WorkspaceStyles> m_styles;
     hyprimate::workspace::CompositionIdentities<PHLWINDOW, PHLWINDOWREF> m_window_identities;
-    hyprimate::workspace::BeginRender m_begin_render = nullptr;
+    std::optional<hyprimate::workspace::WorkspaceSceneCapturer> m_scene_capturer;
     hyprimate::workspace::WorkspaceCaptureBank m_capture_bank;
     hyprimate::workspace::WorkspaceSafetyOracle m_safety;
     InputMethodWatcher m_input_method_watcher;

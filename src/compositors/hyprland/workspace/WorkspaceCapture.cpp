@@ -17,7 +17,8 @@ namespace hyprimate::workspace {
     // The capturer borrows target and resources for this pass only. It
     // allocates no storage and extends no borrow beyond the call; the
     // caller keeps both alive (bank-charged slot / monitor resources).
-    bool WorkspaceSceneCapturer::capture(const PHLMONITOR &monitor,
+    bool WorkspaceSceneCapturer::capture(Render::IHyprRenderer &renderer,
+        const PHLMONITOR &monitor,
         SP<Render::IFramebuffer> target,
         const SP<Render::CSceneResources> &resources,
         CaptureKind kind,
@@ -32,11 +33,11 @@ namespace hyprimate::workspace {
             (uses_isolated_scene(kind) && !resources->isolated()) ||
             (kind == CaptureKind::DestinationLive &&
                 (!monitor->resources() || resources != monitor->resources()->sceneResources())) ||
-            m_renderer.context().active()) {
+            renderer.context().active()) {
             return false;
         }
-        const auto BACKEND = m_renderer.glBackend();
-        if (m_renderer.type() != Render::IHyprRenderer::RT_GL || !BACKEND) {
+        const auto BACKEND = renderer.glBackend();
+        if (renderer.type() != Render::IHyprRenderer::RT_GL || !BACKEND) {
             return false;
         }
         // Mutation hooks can run outside a rendering session. Restore the caller's
@@ -60,7 +61,7 @@ namespace hyprimate::workspace {
         // session to abort: a reentrant caller may already own the context.
         {
             const gl::FramebufferAllocationState ALLOCATION;
-            if (!m_begin(&m_renderer,
+            if (!m_begin(&renderer,
                     monitor,
                     damage,
                     Render::RENDER_MODE_FULL_FAKE,
@@ -73,7 +74,7 @@ namespace hyprimate::workspace {
             }
         }
 
-        auto &context = m_renderer.context();
+        auto &context = renderer.context();
         const WorkspaceCaptureScope capture{context, kind, *target, *options.sceneResources};
         const auto OWNS = [&] { return capture.owns(context); };
         return run_capture_pass(
@@ -82,16 +83,16 @@ namespace hyprimate::workspace {
                 // DestinationLive delivers surface feedback once for this output;
                 // FULL_FAKE transfers sampled buffers to the next normal submission.
                 context.m_blockSurfaceFeedback = blocks_surface_feedback(kind);
-                m_renderer.draw(context, CClearPassElement::SClearData{CHyprColor(0, 0, 0, 0)});
-                m_renderer.startRenderPass(context);
+                renderer.draw(context, CClearPassElement::SClearData{CHyprColor(0, 0, 0, 0)});
+                renderer.startRenderPass(context);
                 draw(userdata, context);
                 return authorize == nullptr || authorize(userdata);
             },
             [&] {
-                m_renderer.endRender();
+                renderer.endRender();
                 return !context.active();
             },
-            [&] { m_renderer.abortRender(); });
+            [&] { renderer.abortRender(); });
     } catch (const std::exception &error) {
         LOG(Log::WARN,
             "[hyprimate] workspace capture failed kind={} monitor={}: {}",
@@ -105,19 +106,6 @@ namespace hyprimate::workspace {
             static_cast<int>(kind),
             monitor ? monitor->m_id : -1);
         return false;
-    }
-
-    bool capture_workspace(Render::IHyprRenderer &renderer,
-        BeginRender begin,
-        const PHLMONITOR &monitor,
-        SP<Render::IFramebuffer> target,
-        const SP<Render::CSceneResources> &resources,
-        CaptureKind kind,
-        CaptureDraw draw,
-        void *userdata,
-        CaptureAuthorize authorize) {
-        return WorkspaceSceneCapturer{renderer, begin}.capture(
-            monitor, std::move(target), resources, kind, draw, userdata, authorize);
     }
 
 }  // namespace hyprimate::workspace
