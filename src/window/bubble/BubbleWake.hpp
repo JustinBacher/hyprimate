@@ -154,7 +154,7 @@ namespace hyprimate {
                         from = ARC + node.cut;
                     }
                 }
-                CLOSE(first, item.count - 1, from, arcs.back() - item.head);
+                CLOSE(first, item.count - 1, from, arcs[item.count - 1] - item.head);
                 base += item.count;
             }
             std::array<BubbleMicro, K_BUBBLE_WAKE_BUBBLES> bubbles{};
