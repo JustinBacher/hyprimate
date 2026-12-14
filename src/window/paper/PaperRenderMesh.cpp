@@ -140,6 +140,9 @@ bool CPaperRenderMesh::build(const hyprimate::PaperSurface &surface)
     for (const auto &FACE : surface.faces)
         for (const auto v : FACE.vertex)
             if (v >= surface.points.size()) return false;
+    for (const auto &FACE : surface.faces)
+        for (const auto CREASE : FACE.crease)
+            if (!std::isfinite(CREASE)) return false;
     for (const auto &POINT : surface.points)
         if (!finite(POINT.position) || !finite(POINT.uv)) return false;
     bool changed =

@@ -469,8 +469,6 @@ namespace hyprimate::paper {
                 auto &scan = vf && !vertex ? active_vertices_ : active_;
 #ifdef HYPRIMATE_PAPER_CONTACT_METER
                 PAPER_METER(Prune, active_.size() + active_vertices_.size());
-                for (auto *list : {&active_, &active_vertices_})
-                    std::erase_if(*list, [start](const ActiveBox &box) { return box.hi < start; });
                 PAPER_METER(Candidate, active_.size() + active_vertices_.size());
 #endif
                 std::size_t ended = 0;

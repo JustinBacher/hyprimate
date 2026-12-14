@@ -78,7 +78,7 @@ namespace hyprimate::workspace::cube::detail {
 
       private:
         void push(const Vertex &vertex) {
-            m_vertices[m_size++] = vertex;
+            if (m_size < m_vertices.size()) m_vertices[m_size++] = vertex;
         }
 
         // Only the populated prefix is uploaded; no per-frame heap or buffer allocation.
