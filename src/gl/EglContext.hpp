@@ -32,6 +32,9 @@ namespace hyprimate::gl {
             if (target != m_previous &&
                 eglMakeCurrent(target.display, EGL_NO_SURFACE, EGL_NO_SURFACE, target.context) !=
                     EGL_TRUE) {
+                // EGL_BAD_CONTEXT proves the target is gone; other failures (for example
+                // EGL_BAD_ACCESS while another thread owns it) are temporary.
+                m_error = eglGetError();
                 return;  // EGL leaves the previous binding intact on failure (including
                          // EGL_BAD_ACCESS).
             }
@@ -58,6 +61,10 @@ namespace hyprimate::gl {
         [[nodiscard]] explicit operator bool() const noexcept {
             return m_entered;
         }
+        // Failure of the entering eglMakeCurrent, or EGL_SUCCESS when no bind was attempted.
+        [[nodiscard]] EGLint error() const noexcept {
+            return m_error;
+        }
         ScopedEglContext(const ScopedEglContext &) = delete;
         ScopedEglContext &operator=(const ScopedEglContext &) = delete;
 
@@ -65,6 +72,7 @@ namespace hyprimate::gl {
         EglContextId m_previous;
         EGLSurface m_draw = EGL_NO_SURFACE;
         EGLSurface m_read = EGL_NO_SURFACE;
+        EGLint m_error = EGL_SUCCESS;
         bool m_entered = false;
     };
 }  // namespace hyprimate::gl

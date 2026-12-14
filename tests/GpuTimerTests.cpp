@@ -1,6 +1,7 @@
 // Build this executable with src/perf/GpuTimer.cpp, EGL and GLESv2, not
 // hyprimate-core: this recording sink isolates session attribution while all
 // query execution, availability, nesting and context handling use real GLES.
+#include <array>
 #include <chrono>
 #include <cstdio>
 #include <semaphore>
@@ -19,6 +20,7 @@ namespace {
     unsigned drops = 0;
     unsigned stale = 0;
     unsigned disjoint_reads = 0;
+    bool force_disjoint_read = false;
     hyprimate::perf::GpuStatus status = hyprimate::perf::GpuStatus::NoContext;
     constexpr hyprimate::perf::Key KEY{hyprimate::perf::Domain::Window, "test", "draw"};
     int failures = 0;
@@ -73,12 +75,20 @@ namespace hyprimate::perf {
     }
 }  // namespace hyprimate::perf
 
-// Link this test with -Wl,--wrap=glGetIntegerv. Only observe the real GL
-// invocation; never replace its state or synthesize query results.
+// Link this test with -Wl,--wrap=glGetIntegerv. The wrapper counts disjoint
+// reads and, only while force_disjoint_read is armed, reports one disjoint
+// flag value so the Disjoint-preservation regression is deterministic; query
+// execution and results always come from the real driver.
 extern "C" void __real_glGetIntegerv(GLenum pname, GLint *value);
 extern "C" void __wrap_glGetIntegerv(GLenum pname, GLint *value) {
-    if (pname == GL_GPU_DISJOINT_EXT) ++disjoint_reads;
     __real_glGetIntegerv(pname, value);
+    if (pname == GL_GPU_DISJOINT_EXT) {
+        ++disjoint_reads;
+        if (force_disjoint_read) {
+            force_disjoint_read = false;
+            *value = 1;
+        }
+    }
 }
 
 int main() {
@@ -230,6 +240,81 @@ int main() {
         CHECK(eglGetCurrentContext() == original);
         CHECK(eglGetCurrentSurface(EGL_DRAW) == surface);
         CHECK(eglDestroyContext(display, alternate));
+    }
+    // Disjoint regression: one forced disjoint read must stay latched for this
+    // generation; the next scope's discovery must not overwrite it with
+    // Available, while the following generation reports afresh.
+    {
+        const auto before_disjoint = samples;
+        force_disjoint_read = true;
+        draw();
+        CHECK(status == GpuStatus::Disjoint);
+        CHECK(!force_disjoint_read);
+        draw();
+        CHECK(status == GpuStatus::Disjoint);
+        drain(before_disjoint + 2);
+        ++session;
+        status = GpuStatus::NoContext;
+        draw();
+        CHECK(status == GpuStatus::Available || status == GpuStatus::Disjoint);
+        drain(samples + 1);
+    }
+    // Lost-context regression: fill every bounded slot, destroy the alternates
+    // without release_gpu, and a fresh context must reclaim a proven-dead slot
+    // (EGL_BAD_CONTEXT, or a recycled handle whose witness is lost) instead of
+    // dropping scopes forever. release_gpu must reclaim the same way.
+    {
+        EGLint lost_config_id = 0, lost_count = 0;
+        EGLConfig lost_config{};
+        CHECK(eglQueryContext(display, original, EGL_CONFIG_ID, &lost_config_id));
+        const EGLint lost_filter[]{EGL_CONFIG_ID, lost_config_id, EGL_NONE};
+        CHECK(
+            eglChooseConfig(display, lost_filter, &lost_config, 1, &lost_count) && lost_count == 1);
+        const EGLint lost_attributes[]{EGL_CONTEXT_CLIENT_VERSION, 3, EGL_NONE};
+        std::array<EGLContext, 3> alternates{EGL_NO_CONTEXT, EGL_NO_CONTEXT, EGL_NO_CONTEXT};
+        for (auto &alternate_context : alternates) {
+            alternate_context =
+                eglCreateContext(display, lost_config, EGL_NO_CONTEXT, lost_attributes);
+            CHECK(alternate_context != EGL_NO_CONTEXT);
+            if (alternate_context == EGL_NO_CONTEXT) continue;
+            CHECK(eglMakeCurrent(display, EGL_NO_SURFACE, EGL_NO_SURFACE, alternate_context));
+            draw();
+        }
+        // Original plus three alternates now occupy all four bounded slots.
+        CHECK(eglMakeCurrent(display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT));
+        for (const auto alternate_context : alternates) {
+            if (alternate_context == EGL_NO_CONTEXT) continue;
+            CHECK(eglDestroyContext(display, alternate_context));
+        }
+        const EGLContext replacement =
+            eglCreateContext(display, lost_config, EGL_NO_CONTEXT, lost_attributes);
+        CHECK(replacement != EGL_NO_CONTEXT);
+        if (replacement != EGL_NO_CONTEXT) {
+            CHECK(eglMakeCurrent(display, EGL_NO_SURFACE, EGL_NO_SURFACE, replacement));
+            const auto before_replacement = samples;
+            draw();
+            drain(before_replacement + 1);
+            CHECK(eglMakeCurrent(display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT));
+            CHECK(eglDestroyContext(display, replacement));
+        }
+        CHECK(eglMakeCurrent(display, surface, surface, original));
+        // release_gpu reclaims the remaining dead slots the same way: afterwards
+        // two fresh contexts in sequence must both get slots and deliver samples.
+        release_gpu();
+        for (unsigned i = 0; i < 2; ++i) {
+            const EGLContext fresh =
+                eglCreateContext(display, lost_config, EGL_NO_CONTEXT, lost_attributes);
+            CHECK(fresh != EGL_NO_CONTEXT);
+            if (fresh == EGL_NO_CONTEXT) continue;
+            CHECK(eglMakeCurrent(display, EGL_NO_SURFACE, EGL_NO_SURFACE, fresh));
+            const auto before_fresh = samples;
+            draw();
+            drain(before_fresh + 1);
+            CHECK(eglMakeCurrent(display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT));
+            CHECK(eglDestroyContext(display, fresh));
+        }
+        CHECK(eglMakeCurrent(display, surface, surface, original));
+        CHECK(eglGetCurrentContext() == original);
     }
     collecting = false;
     poll_gpu();

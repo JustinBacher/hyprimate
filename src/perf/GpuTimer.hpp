@@ -28,6 +28,7 @@ namespace hyprimate::perf {
     // Call before compositor context destruction, including backend replacement. Restores
     // the caller binding and retires only objects whose owning context can be verified.
     // Temporarily unavailable contexts retain their bounded slots for a later retry;
-    // destroyed contexts that cannot be rebound can continue occupying those slots.
+    // EGL_BAD_CONTEXT proves the owner destroyed, so its slot is reclaimed without GL
+    // calls (query names may have died with the context).
     void release_gpu() noexcept;
 }  // namespace hyprimate::perf

@@ -5,6 +5,7 @@
 #include <GLES2/gl2ext.h>
 #include <GLES3/gl3.h>
 
+#include "GpuStopwatch.hpp"
 #include "GpuTimer.hpp"
 #include "gl/EglContext.hpp"
 
@@ -37,9 +38,20 @@ namespace hyprimate::perf {
             PFNGLGETQUERYOBJECTUIVEXTPROC available = nullptr;
             PFNGLGETQUERYOBJECTUI64VEXTPROC result = nullptr;
             std::array<Slot, QUERIES> slots{};
+            // Last generation this context reported Available/Unsupported for. Reporting
+            // once per context and generation keeps per-scope status writes (and their
+            // profiler lock) off the draw path.
+            std::uint64_t reported_session = 0;
         };
         std::array<Context, CONTEXTS> contexts;
         std::uint64_t next_token = 0;
+        // Disjoint reporting is latched per profiler generation: once a disjoint event is
+        // reported for a generation, later scopes in that generation must not overwrite it
+        // with Available/NoContext/Unsupported. The epoch additionally lets the diagnostic
+        // stopwatch discard samples spanning a disjoint event.
+        std::uint64_t disjoint_generation = 0;
+        bool disjoint_reported = false;
+        std::uint64_t disjoint_epoch = 0;
 
         bool extension(const char *list, const char *name) noexcept {
             if (!list) return false;
@@ -47,6 +59,22 @@ namespace hyprimate::perf {
             for (const char *p = list; (p = std::strstr(p, name)); p += length)
                 if ((p == list || p[-1] == ' ') && (p[length] == ' ' || !p[length])) return true;
             return false;
+        }
+
+        void bump_disjoint_epoch() noexcept {
+            ++disjoint_epoch;
+            if (!disjoint_epoch) ++disjoint_epoch;
+        }
+
+        void report_status(std::uint64_t session, GpuStatus value) noexcept {
+            if (value == GpuStatus::Disjoint) {
+                disjoint_generation = session;
+                disjoint_reported = true;
+                bump_disjoint_epoch();
+            } else if (disjoint_reported && session == disjoint_generation) {
+                return;  // Preserve Disjoint for the affected generation.
+            }
+            gpu_status(session, value);
         }
 
         void forget(Context &context) noexcept {
@@ -59,10 +87,29 @@ namespace hyprimate::perf {
             context = {};
         }
 
+        // Reclaim a slot only when its context is proven gone: binding it fails with
+        // EGL_BAD_CONTEXT, or it binds but its lifetime witness is no longer a sync there.
+        // Temporary failures (another thread owns the context) retain the slot and its
+        // query names untouched.
+        bool reclaim_dead(Context &context) noexcept {
+            if (!context.owner.valid()) return true;
+            const gl::ScopedEglContext enter(context.owner);
+            if (!enter) {
+                if (enter.error() != EGL_BAD_CONTEXT) return false;
+                forget(context);
+                return true;
+            }
+            if (context.witness && !glIsSync(context.witness)) {
+                forget(context);
+                return true;
+            }
+            return false;
+        }
+
         Context *current(std::uint64_t session) noexcept {
             const gl::EglContextId id{eglGetCurrentDisplay(), eglGetCurrentContext()};
             if (!id.valid() || eglQueryAPI() != EGL_OPENGL_ES_API) {
-                gpu_status(session, GpuStatus::NoContext);
+                report_status(session, GpuStatus::NoContext);
                 return nullptr;
             }
             Context *empty = nullptr;
@@ -72,6 +119,15 @@ namespace hyprimate::perf {
                     forget(context);
                 }
                 if (!context.owner.valid() && !empty) empty = &context;
+            }
+            if (!empty) {
+                for (auto &context : contexts) {
+                    if (!context.owner.valid() || context.owner == id) continue;
+                    if (reclaim_dead(context)) {
+                        empty = &context;
+                        break;
+                    }
+                }
             }
             if (!empty) {
                 gpu_dropped(session);
@@ -109,7 +165,11 @@ namespace hyprimate::perf {
                     }
                 }
             }
-            gpu_status(session, context.supported ? GpuStatus::Available : GpuStatus::Unsupported);
+            if (context.reported_session != session) {
+                context.reported_session = session;
+                report_status(
+                    session, context.supported ? GpuStatus::Available : GpuStatus::Unsupported);
+            }
             return context.supported;
         }
 
@@ -117,7 +177,7 @@ namespace hyprimate::perf {
             GLint value = 0;
             glGetIntegerv(GL_GPU_DISJOINT_EXT, &value);
             if (!value) return false;
-            gpu_status(session, GpuStatus::Disjoint);
+            report_status(session, GpuStatus::Disjoint);
             for (auto &slot : context.slots) {
                 if (slot.stage == Stage::Active) slot.invalid = true;
                 if (slot.stage == Stage::Pending) {
@@ -152,6 +212,7 @@ namespace hyprimate::perf {
                     return false;
             // A caller may consume the read-to-clear disjoint flag while its query
             // runs. Our outstanding epoch can no longer be certified afterwards.
+            bump_disjoint_epoch();
             for (auto &slot : context.slots) {
                 if (slot.stage == Stage::Active) slot.invalid = true;
                 if (slot.stage != Stage::Pending) continue;
@@ -277,6 +338,7 @@ namespace hyprimate::perf {
     void poll_gpu() noexcept {
         // Do not discover contexts merely because a disabled frame hook ran.
         const gl::EglContextId id{eglGetCurrentDisplay(), eglGetCurrentContext()};
+        if (!id.valid() || eglQueryAPI() != EGL_OPENGL_ES_API) return;
         for (auto &context : contexts) {
             if (!context.owner.valid() || context.owner != id || !context.supported) continue;
             if (!glIsSync(context.witness)) {
@@ -289,15 +351,23 @@ namespace hyprimate::perf {
         }
     }
 
+    std::uint64_t gpu_disjoint_epoch() noexcept {
+        return disjoint_epoch;
+    }
+
     void release_gpu() noexcept {
         for (auto &context : contexts) {
             if (!context.owner.valid()) continue;
             const gl::ScopedEglContext enter(context.owner);
             // Binding may fail temporarily (for example, another thread owns the
-            // context). Retain bounded state for a later cleanup attempt. Destroyed
-            // contexts can consequently occupy a slot until their owner is current
-            // again and its lifetime witness can be checked.
-            if (!enter) continue;
+            // context). Retain bounded state for a later cleanup attempt; never
+            // delete live query names on a temporary failure. EGL_BAD_CONTEXT
+            // proves the owner was destroyed, so its slot is reclaimed here
+            // without touching GL names that died with the context.
+            if (!enter) {
+                if (enter.error() == EGL_BAD_CONTEXT) forget(context);
+                continue;
+            }
             if (context.witness && glIsSync(context.witness)) {
                 GLint active = 0;
                 context.target(GL_TIME_ELAPSED_EXT, GL_CURRENT_QUERY_EXT, &active);
