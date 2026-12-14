@@ -54,7 +54,11 @@ namespace hyprimate {
 
     double BubbleMotion::gauss() noexcept {
         // Irwin–Hall: close enough to normal for size spreads, and bounded.
-        return (draw01() + draw01() + draw01() + draw01() - 2) * std::sqrt(3.0);
+        double sum = draw01();
+        sum += draw01();
+        sum += draw01();
+        sum += draw01();
+        return (sum - 2) * std::sqrt(3.0);
     }
 
     double BubbleMotion::reference() const noexcept {

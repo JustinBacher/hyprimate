@@ -267,7 +267,11 @@ void CBurnGround::stamp_movement(Area &area,
                                                                : -12 - GRAVITY * .055 / DRAG)},
                         .flutter = (4 + STRENGTH * .045) * (.5 + DRAW()),
                         .drag = DRAG,
-                        .spin = (DRAW() < .5 ? -1 : 1) * (1.5 + DRAW() * 5),
+                        .spin =
+                            [&] {
+                                const double DIRECTION = DRAW() < .5 ? -1 : 1;
+                                return DIRECTION * (1.5 + DRAW() * 5);
+                            }(),
                         .edge = SIDE};
                     const double SOURCE_NORMAL = EDGE.vertical ? SOURCE.x : SOURCE.y;
                     const double SOURCE_TANGENT = EDGE.vertical ? SOURCE.y : SOURCE.x;

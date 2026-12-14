@@ -677,6 +677,19 @@ namespace {
         CHECK(!bubble.stirred() && bubble.frame(SIZE).window.motion.still());
     }
 
+    void seeded_motion_sets_first_microbubble_size() {
+        BubbleMotion motion;
+        // This seed gives a zero initial birth threshold and separates the first two births.
+        motion.seed(0xE8EA9F60838B9397ULL);
+        motion.drive({.x = 64, .y = 0});
+        motion.advance(TIME_STEP, SIZE, BODY, {.strength = .65, .microbubbles = 1});
+        std::array<BubbleMicro, 2> micro{};
+        CHECK(motion.microbubbles(micro) == 1);
+        // Pin the rendered radius and downstream appearance sample to the shipped stream.
+        CHECK(std::abs(micro.front().radius - 3.196374534726992) < 1e-12);
+        CHECK(std::abs(micro.front().seed - .9295340685764947) < 1e-12);
+    }
+
     void deterministic_motion() {
         Bubble first_bubble;
         Bubble bubble;
@@ -837,6 +850,7 @@ int main() {
     close_inherits_the_deformation();
     opening_hands_over_to_movement();
     wake_dries_and_ends();
+    seeded_motion_sets_first_microbubble_size();
     deterministic_motion();
     rounds_up_while_moving_and_spreads_back();
     pillow_and_ellipse_keep_the_windows_proportions();

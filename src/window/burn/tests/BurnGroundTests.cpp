@@ -177,6 +177,20 @@ int main() {
         CHECK(field.particle_count <= CBurnGround::MAX_PARTICLES);
     }
     {
+        CBurnGround ground;
+        // This stream starts with a zero draw, so the first eligible strip sheds paper.
+        CHECK(ground.initialize_stream(0x61C8864680B583EBULL));
+        ground.tick(screen(0));
+        move(ground, {170, 100, 160, 350}, {260, 100, 160, 350}, debris_settings(), 73);
+        const auto LIVE = particles(area(ground));
+        CHECK(!LIVE.empty());
+        if (!LIVE.empty()) {
+            CHECK(LIVE.front().kind == Particle::Kind::Paper);
+            // Shipped WASI uses the direction sample before the angular speed sample.
+            CHECK(std::abs(LIVE.front().spin - 4.1197529582747565) < 1e-12);
+        }
+    }
+    {
         // Paper sources lie in the wallpaper revealed by the trailing edge, not
         // in the current client box. With no wind they fly away from that edge.
         const BurnParams debris = debris_settings();
