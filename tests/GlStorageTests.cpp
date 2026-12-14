@@ -2,6 +2,7 @@
 
 #include "Check.hpp"
 #include "GlHarness.hpp"
+#include "gl/FramebufferAllocationState.hpp"
 #include "gl/Storage.hpp"
 
 int main() {
@@ -143,6 +144,39 @@ int main() {
         CHECK(actual == (pass == 0 ? PIXELS : UPDATED));
         CHECK(glGetError() == GL_NO_ERROR);
     }
+    // A queued error is not carried into the next owned GL operation.
+    glBlendFunc(0x1234, 0x5678);
+    CHECK(hyprimate::gl::clear_preexisting_gl_errors());
+    CHECK(glGetError() == GL_NO_ERROR);
+    // A saved binding may go stale while its scope is alive. Restores must never
+    // rebind a deleted name: fall back to 0, and keep a saved zero as zero.
+    GLuint stale_buffer = 0;
+    glGenBuffers(1, &stale_buffer);
+    glBindBuffer(GL_PIXEL_UNPACK_BUFFER, stale_buffer);
+    {
+        const hyprimate::gl::ClientPixelUnpack unpack;
+        glDeleteBuffers(1, &stale_buffer);
+    }
+    GLint restored = 0;
+    glGetIntegerv(GL_PIXEL_UNPACK_BUFFER_BINDING, &restored);
+    CHECK(restored == 0);
+    CHECK(glGetError() == GL_NO_ERROR);
+    {
+        // Nothing is bound: the saved zero must also restore cleanly.
+        const hyprimate::gl::ClientPixelUnpack unpack;
+    }
+    glGetIntegerv(GL_PIXEL_UNPACK_BUFFER_BINDING, &restored);
+    CHECK(restored == 0);
+    CHECK(glGetError() == GL_NO_ERROR);
+    glGenBuffers(1, &stale_buffer);
+    glBindBuffer(GL_PIXEL_UNPACK_BUFFER, stale_buffer);
+    {
+        const hyprimate::gl::FramebufferAllocationState allocation;
+        glDeleteBuffers(1, &stale_buffer);
+    }
+    glGetIntegerv(GL_PIXEL_UNPACK_BUFFER_BINDING, &restored);
+    CHECK(restored == 0);
+    CHECK(glGetError() == GL_NO_ERROR);
     // A hostile sampler overrides a texture's clamp mode. Native mesh draws must
     // sample using the texture parameters while preserving both source and ICC samplers.
     constexpr auto VERTEX = R"(#version 300 es

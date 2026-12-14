@@ -52,4 +52,40 @@ namespace hyprimate::gl {
         glDeleteShader(shader);
         return 0;
     }
+    inline GLuint compile_raster_program(
+        std::string_view vertex, std::string_view fragment, std::string &error) {
+        struct Shader {
+            GLuint name = 0;
+            ~Shader() {
+                if (name) glDeleteShader(name);
+            }
+        };
+        const Shader vs{compile_shader(GL_VERTEX_SHADER, vertex, error)};
+        if (!vs.name) return 0;
+        const Shader fs{compile_shader(GL_FRAGMENT_SHADER, fragment, error)};
+        if (!fs.name) return 0;
+        const auto program = glCreateProgram();
+        if (!program) {
+            error = "link: cannot create program";
+            return 0;
+        }
+        glAttachShader(program, vs.name);
+        glAttachShader(program, fs.name);
+        glLinkProgram(program);
+        GLint linked = GL_FALSE;
+        glGetProgramiv(program, GL_LINK_STATUS, &linked);
+        if (linked == GL_TRUE) {
+            glDetachShader(program, vs.name);
+            glDetachShader(program, fs.name);
+            return program;
+        }
+        struct FailedProgram {
+            GLuint name;
+            ~FailedProgram() {
+                glDeleteProgram(name);
+            }
+        } cleanup{program};
+        error = "link: " + shader_log(program, true);
+        return 0;
+    }
 }  // namespace hyprimate::gl

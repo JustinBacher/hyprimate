@@ -5,9 +5,10 @@
 #include <limits>
 #include <optional>
 
-#include <GLES3/gl32.h>
+#include <GLES3/gl3.h>
 
-#include "gl/RawGlState.hpp"
+#include "gl/GlScopes.hpp"
+#include "gl/Storage.hpp"
 
 namespace hyprimate::gl {
     // Geometry for isolating one native close snapshot rectangle. The crop is
@@ -79,30 +80,6 @@ namespace hyprimate::gl {
     }
 
     namespace detail {
-        // Establishes the error baseline for one scoped operation: discards
-        // errors queued before the operation begins (by definition not errors
-        // of this operation) so a later glGetError measures only this
-        // operation. Bounded like the diagnostics snapshot drain: a context
-        // that keeps reporting errors never yields a baseline, so the caller
-        // fails closed instead of spinning. This is not a global swallow --
-        // errors raised by the operation itself are queued after this drain
-        // and are still observed by the caller's post-operation check.
-        inline bool clear_preexisting_gl_errors() {
-            int remaining = 16;
-            while (remaining > 0 && glGetError() != GL_NO_ERROR) --remaining;
-            return remaining > 0;
-        }
-
-        // The enclosing caller restores the compositor's own bindings itself,
-        // so the nested clear must not update any host shadow to the temporary
-        // destination.
-        struct SCloseCropNoShadow {
-            void forget_framebuffer(GLuint) const {
-            }
-            void sync(const SRawGlShadowState &) const {
-            }
-        };
-
         struct CloseCropBindings {
             GLint read = 0, draw = 0;
             bool scissor = false;
@@ -138,7 +115,7 @@ namespace hyprimate::gl {
     // are restored on every path.
     [[nodiscard]] inline bool blit_close_crop(
         GLuint source_fbo, GLuint draw_fbo, const CloseCropPlan &plan) {
-        if (!detail::clear_preexisting_gl_errors()) return false;
+        if (!clear_preexisting_gl_errors()) return false;
         const GLint source_width = plan.source_right - plan.source_left;
         const GLint source_height = plan.source_bottom - plan.source_top;
         if (source_fbo == 0 || draw_fbo == 0 || plan.width <= 0 || plan.height <= 0 ||
@@ -158,13 +135,9 @@ namespace hyprimate::gl {
         glGetIntegerv(GL_READ_BUFFER, &read_buffer);
         bool success = true;
         if (plan.clear_first) {
-            detail::SCloseCropNoShadow shadow;
             {
-                const CRawGlState<1, detail::SCloseCropNoShadow> clear_guard{
-                    {.viewport_width = plan.width,
-                        .viewport_height = plan.height,
-                        .framebuffer = draw_fbo},
-                    shadow};
+                const ColorMaskScope mask_scope;
+                if (!mask_scope) return false;
                 constexpr GLfloat transparent[4]{};
                 glClearBufferfv(GL_COLOR, 0, transparent);
             }

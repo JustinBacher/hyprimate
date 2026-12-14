@@ -2,7 +2,7 @@
 #include <cstdint>
 #include <string_view>
 
-#include <GLES2/gl2ext.h>
+#include <GLES3/gl32.h>
 
 #include "Check.hpp"
 #include "GlHarness.hpp"
@@ -583,11 +583,11 @@ namespace {
             return;
         }
         (void)std::fprintf(stderr, "[run] advanced equation: GL_KHR_blend_equation_advanced\n");
-        glBlendEquation(GL_MULTIPLY_KHR);
+        glBlendEquation(GL_MULTIPLY);
         const GLenum SET_ERROR = glGetError();
         CHECK(SET_ERROR == GL_NO_ERROR);
-        CHECK(integer(GL_BLEND_EQUATION_RGB) == GL_MULTIPLY_KHR);
-        CHECK(integer(GL_BLEND_EQUATION_ALPHA) == GL_MULTIPLY_KHR);
+        CHECK(integer(GL_BLEND_EQUATION_RGB) == GL_MULTIPLY);
+        CHECK(integer(GL_BLEND_EQUATION_ALPHA) == GL_MULTIPLY);
         if (SET_ERROR != GL_NO_ERROR) {
             glBlendEquation(GL_FUNC_ADD);
             return;
@@ -598,7 +598,7 @@ namespace {
         if (INDEXED) {
             GLint slot_zero = 0;
             glGetIntegeri_v(GL_BLEND_EQUATION_RGB, 0, &slot_zero);
-            CHECK(slot_zero == GL_MULTIPLY_KHR);
+            CHECK(slot_zero == GL_MULTIPLY);
             CHECK(glGetError() == GL_NO_ERROR);
         }
         SShadow shadow;
@@ -606,12 +606,12 @@ namespace {
             const Guard GUARD{{}, shadow};
         }
         CHECK(glGetError() == GL_NO_ERROR);
-        CHECK(integer(GL_BLEND_EQUATION_RGB) == GL_MULTIPLY_KHR);
-        CHECK(integer(GL_BLEND_EQUATION_ALPHA) == GL_MULTIPLY_KHR);
+        CHECK(integer(GL_BLEND_EQUATION_RGB) == GL_MULTIPLY);
+        CHECK(integer(GL_BLEND_EQUATION_ALPHA) == GL_MULTIPLY);
         if (INDEXED) {
             GLint slot_zero = 0;
             glGetIntegeri_v(GL_BLEND_EQUATION_RGB, 0, &slot_zero);
-            CHECK(slot_zero == GL_MULTIPLY_KHR);
+            CHECK(slot_zero == GL_MULTIPLY);
             CHECK(glGetError() == GL_NO_ERROR);
         }
         glBlendEquation(GL_FUNC_ADD);
@@ -636,7 +636,7 @@ namespace {
         if (equation == nullptr) {
             return;
         }
-        glBlendEquation(GL_MULTIPLY_KHR);
+        glBlendEquation(GL_MULTIPLY);
         const GLenum GLOBAL_ERROR = glGetError();
         CHECK(GLOBAL_ERROR == GL_NO_ERROR);
         equation(0, GL_FUNC_SUBTRACT, GL_FUNC_REVERSE_SUBTRACT);
@@ -648,7 +648,7 @@ namespace {
         }
         const auto check_equations = [] {
             constexpr std::array<std::array<GLint, 2>, 2> EXPECTED{
-                {{GL_FUNC_SUBTRACT, GL_FUNC_REVERSE_SUBTRACT}, {GL_MULTIPLY_KHR, GL_MULTIPLY_KHR}}};
+                {{GL_FUNC_SUBTRACT, GL_FUNC_REVERSE_SUBTRACT}, {GL_MULTIPLY, GL_MULTIPLY}}};
             for (GLuint index = 0; index < 2; ++index) {
                 GLint rgb = 0;
                 GLint alpha = 0;

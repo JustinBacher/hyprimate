@@ -1,7 +1,9 @@
 #pragma once
 
-#include "gl/GlProgram.hpp"
+#include <cstdio>
+
 #include "gl/RawGlState.hpp"
+#include "gl/ShaderCompile.hpp"
 
 namespace hyprimate::gl {
     // One pass per verified context owner. The owner must reset it before switching contexts.
@@ -30,20 +32,23 @@ namespace hyprimate::gl {
         }
 
       private:
-        bool initialize() noexcept {
-            m_program = build_program(R"(#version 300 es
+        bool initialize() {
+            constexpr std::string_view vertex = R"(#version 300 es
 void main() {
     vec2 p = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2));
     gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);
 }
-)",
-                R"(#version 300 es
+)";
+            constexpr std::string_view fragment = R"(#version 300 es
 precision highp float;
 uniform highp sampler2D hypr_color;
 layout(location = 0) out vec4 matte;
 void main() { matte = vec4(texelFetch(hypr_color, ivec2(gl_FragCoord.xy), 0).a); }
-)",
-                "hyprimate alpha matte");
+)";
+            std::string error;
+            m_program = compile_raster_program(vertex, fragment, error);
+            if (!m_program && !error.empty())
+                std::fprintf(stderr, "hyprimate: alpha matte %s\n", error.c_str());
             if (m_program) {
                 const GLint sampler = glGetUniformLocation(m_program, "hypr_color");
                 if (sampler >= 0) {

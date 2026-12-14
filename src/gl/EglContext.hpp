@@ -12,9 +12,10 @@ namespace hyprimate::gl {
         [[nodiscard]] bool valid() const noexcept {
             return display != EGL_NO_DISPLAY && context != EGL_NO_CONTEXT;
         }
+        // A thread bound to another client API cannot carry this GLES context.
         [[nodiscard]] bool current() const noexcept {
-            return valid() && eglGetCurrentContext() == context &&
-                   eglGetCurrentDisplay() == display;
+            return valid() && eglQueryAPI() == EGL_OPENGL_ES_API &&
+                   eglGetCurrentContext() == context && eglGetCurrentDisplay() == display;
         }
         bool operator==(const EglContextId &) const = default;
     };

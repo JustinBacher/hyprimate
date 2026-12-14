@@ -6,6 +6,17 @@
 #include <GLES3/gl3.h>
 
 namespace hyprimate::gl {
+    // Establishes the error baseline for one scoped operation: discards errors
+    // queued before the operation begins (by definition not errors of this
+    // operation) so a later glGetError measures only this operation. Bounded: a
+    // context that keeps reporting errors never yields a baseline, so the caller
+    // fails closed instead of spinning.
+    [[nodiscard]] inline bool clear_preexisting_gl_errors() {
+        int remaining = 16;
+        while (remaining > 0 && glGetError() != GL_NO_ERROR) --remaining;
+        return remaining > 0;
+    }
+
     // Initialization uploads provide tightly packed CPU data, not offsets into the
     // compositor's pixel-unpack buffer. Preserve its state even on a failed allocation.
     class ClientPixelUnpack {
@@ -22,7 +33,11 @@ namespace hyprimate::gl {
             for (std::size_t i = 0; i < FIELDS.size(); ++i) {
                 glPixelStorei(FIELDS[i], m_saved[i]);
             }
-            glBindBuffer(GL_PIXEL_UNPACK_BUFFER, static_cast<GLuint>(m_buffer));
+            // The saved buffer may be deleted while the scope is alive; never
+            // rebind a stale name, fall back to 0.
+            const auto SAVED = static_cast<GLuint>(m_buffer);
+            glBindBuffer(
+                GL_PIXEL_UNPACK_BUFFER, SAVED != 0 && glIsBuffer(SAVED) == GL_TRUE ? SAVED : 0);
         }
         ClientPixelUnpack(const ClientPixelUnpack &) = delete;
         ClientPixelUnpack &operator=(const ClientPixelUnpack &) = delete;
@@ -141,7 +156,10 @@ namespace hyprimate::gl {
             GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, texture, 0);
         const bool complete =
             glCheckFramebufferStatus(GL_DRAW_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
-        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, static_cast<GLuint>(previous));
+        // The caller's binding may already be stale; never rebind a deleted name.
+        const auto PREVIOUS = static_cast<GLuint>(previous);
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER,
+            PREVIOUS != 0 && glIsFramebuffer(PREVIOUS) == GL_TRUE ? PREVIOUS : 0);
         glDeleteFramebuffers(1, &probe);
         return complete;
     }

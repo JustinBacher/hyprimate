@@ -1,0 +1,256 @@
+#pragma once
+
+#include <string>
+#include <string_view>
+
+#include <EGL/egl.h>
+#include <GLES3/gl3.h>
+
+#include "gl/EglContext.hpp"
+
+namespace hyprimate::gl {
+    // GL_SAMPLE_MASK is ES 3.1+ and absent from the strict ES 3.0 header.
+    inline constexpr GLenum SAMPLE_MASK = 0x8E51;
+
+    // Injected procedure resolver, compatible with eglGetProcAddress.
+    // A null return means the entry point is unavailable (fail-closed).
+    using ProcResolver = void *(*)(const char *);
+
+    inline void *default_proc_address(const char *name) {
+        return reinterpret_cast<void *>(eglGetProcAddress(name));
+    }
+
+    // Presence of the per-draw-buffer indexed entry points, by path.
+    struct SIndexedCaps {
+        bool core = false;  // ES 3.2 core names ("glEnablei", ...)
+        bool ext = false;  // GL_EXT_draw_buffers_indexed advertised
+        bool oes = false;  // GL_OES_draw_buffers_indexed advertised
+        [[nodiscard]] bool any() const noexcept {
+            return core || ext || oes;
+        }
+        bool operator==(const SIndexedCaps &) const noexcept = default;
+    };
+
+    struct SViewportCaps {
+        bool oes = false;  // GL_OES_viewport_array advertised
+        bool nv = false;  // GL_NV_viewport_array advertised
+        [[nodiscard]] bool any() const noexcept {
+            return oes || nv;
+        }
+    };
+
+    // Per-draw-buffer indexed blend/color-mask entry points. One table serves
+    // every state guard (raw-GL brackets and the shader runtime); the compute
+    // raster consumer shares the same suffix-driven loading so it can adopt
+    // this table later without duplicating resolution logic.
+    struct SIndexedEntryPoints {
+        using Enable = void(GL_APIENTRYP)(GLenum, GLuint);
+        using IsEnabled = GLboolean(GL_APIENTRYP)(GLenum, GLuint);
+        using Mask = void(GL_APIENTRYP)(GLuint, GLboolean, GLboolean, GLboolean, GLboolean);
+        using Equation = void(GL_APIENTRYP)(GLuint, GLenum, GLenum);
+        using EquationSingle = void(GL_APIENTRYP)(GLuint, GLenum);
+        using Factors = void(GL_APIENTRYP)(GLuint, GLenum, GLenum, GLenum, GLenum);
+        Enable enable_slot = nullptr, disable_slot = nullptr;
+        IsEnabled enabled_slot = nullptr;
+        Mask mask_slot = nullptr;
+        Equation equation_slot = nullptr;
+        EquationSingle equation_single = nullptr;
+        Factors factors_slot = nullptr;
+
+        [[nodiscard]] bool valid() const noexcept {
+            return enable_slot != nullptr && disable_slot != nullptr && enabled_slot != nullptr &&
+                   mask_slot != nullptr && equation_slot != nullptr && equation_single != nullptr &&
+                   factors_slot != nullptr;
+        }
+        void clear() noexcept {
+            *this = SIndexedEntryPoints{};
+        }
+    };
+
+    // Per-draw-buffer indexed viewport/scissor/depth entry points.
+    struct SViewportEntryPoints {
+        using GetFloatIndexed = void(GL_APIENTRYP)(GLenum, GLuint, GLfloat *);
+        using GetIntegerIndexed = void(GL_APIENTRYP)(GLenum, GLuint, GLint *);
+        using ViewportIndexed = void(GL_APIENTRYP)(GLuint, const GLfloat *);
+        using ScissorIndexed = void(GL_APIENTRYP)(GLuint, GLint, GLint, GLsizei, GLsizei);
+        using DepthRangeIndexed = void(GL_APIENTRYP)(GLuint, GLfloat, GLfloat);
+        GetFloatIndexed get_float_indexed = nullptr;
+        GetIntegerIndexed get_integer_indexed = nullptr;
+        ViewportIndexed viewport_indexed = nullptr;
+        ScissorIndexed scissor_indexed = nullptr;
+        DepthRangeIndexed depth_range_indexed = nullptr;
+        SIndexedEntryPoints::Enable scissor_enable = nullptr, scissor_disable = nullptr;
+        SIndexedEntryPoints::IsEnabled scissor_enabled = nullptr;
+
+        [[nodiscard]] bool valid() const noexcept {
+            return get_float_indexed != nullptr && get_integer_indexed != nullptr &&
+                   viewport_indexed != nullptr && scissor_indexed != nullptr &&
+                   depth_range_indexed != nullptr && scissor_enable != nullptr &&
+                   scissor_disable != nullptr && scissor_enabled != nullptr;
+        }
+        void clear() noexcept {
+            *this = SViewportEntryPoints{};
+        }
+    };
+
+    // Load one suffix path; true only when every entry point resolved.
+    template <typename Resolve>
+    bool load_indexed(SIndexedEntryPoints &table, Resolve resolve, const char *suffix) {
+        if (resolve == nullptr) {
+            return false;
+        }
+        const auto proc = [&](const char *name) {
+            return resolve((std::string(name) + suffix).c_str());
+        };
+        table.enable_slot = reinterpret_cast<SIndexedEntryPoints::Enable>(proc("glEnablei"));
+        table.disable_slot = reinterpret_cast<SIndexedEntryPoints::Enable>(proc("glDisablei"));
+        table.enabled_slot = reinterpret_cast<SIndexedEntryPoints::IsEnabled>(proc("glIsEnabledi"));
+        table.mask_slot = reinterpret_cast<SIndexedEntryPoints::Mask>(proc("glColorMaski"));
+        table.equation_slot =
+            reinterpret_cast<SIndexedEntryPoints::Equation>(proc("glBlendEquationSeparatei"));
+        table.equation_single =
+            reinterpret_cast<SIndexedEntryPoints::EquationSingle>(proc("glBlendEquationi"));
+        table.factors_slot =
+            reinterpret_cast<SIndexedEntryPoints::Factors>(proc("glBlendFuncSeparatei"));
+        return table.valid();
+    }
+
+    // Load the viewport path. When `shared` is given, the scissor enable trio
+    // is taken from the indexed table instead of resolving suffixed names.
+    template <typename Resolve>
+    bool load_viewport(SViewportEntryPoints &table,
+        Resolve resolve,
+        const char *suffix,
+        const SIndexedEntryPoints *shared) {
+        if (resolve == nullptr) {
+            return false;
+        }
+        const auto proc = [&](const char *name) {
+            return resolve((std::string(name) + suffix).c_str());
+        };
+        table.get_float_indexed =
+            reinterpret_cast<SViewportEntryPoints::GetFloatIndexed>(proc("glGetFloati_v"));
+        table.get_integer_indexed = &glGetIntegeri_v;
+        table.viewport_indexed =
+            reinterpret_cast<SViewportEntryPoints::ViewportIndexed>(proc("glViewportIndexedfv"));
+        table.scissor_indexed =
+            reinterpret_cast<SViewportEntryPoints::ScissorIndexed>(proc("glScissorIndexed"));
+        table.depth_range_indexed =
+            reinterpret_cast<SViewportEntryPoints::DepthRangeIndexed>(proc("glDepthRangeIndexedf"));
+        if (shared != nullptr) {
+            table.scissor_enable = shared->enable_slot;
+            table.scissor_disable = shared->disable_slot;
+            table.scissor_enabled = shared->enabled_slot;
+        } else {
+            table.scissor_enable = reinterpret_cast<SIndexedEntryPoints::Enable>(proc("glEnablei"));
+            table.scissor_disable =
+                reinterpret_cast<SIndexedEntryPoints::Enable>(proc("glDisablei"));
+            table.scissor_enabled =
+                reinterpret_cast<SIndexedEntryPoints::IsEnabled>(proc("glIsEnabledi"));
+        }
+        return table.valid();
+    }
+
+    // Resolve by precedence core, then EXT, then OES. With no capability
+    // advertised the table stays empty and resolution succeeds vacuously;
+    // with any capability advertised, failure to load a complete path is
+    // fail-closed (cleared table, false).
+    template <typename Resolve>
+    bool resolve_indexed(SIndexedEntryPoints &table, SIndexedCaps caps, Resolve resolve) {
+        table.clear();
+        if (!caps.any()) {
+            return true;
+        }
+        if (resolve == nullptr) {
+            return false;
+        }
+        if (caps.core && load_indexed(table, resolve, "")) {
+            return true;
+        }
+        if (caps.ext && load_indexed(table, resolve, "EXT")) {
+            return true;
+        }
+        if (caps.oes && load_indexed(table, resolve, "OES")) {
+            return true;
+        }
+        table.clear();
+        return false;
+    }
+
+    template <typename Resolve>
+    bool resolve_viewport(SViewportEntryPoints &table,
+        SViewportCaps caps,
+        const SIndexedEntryPoints *shared,
+        Resolve resolve) {
+        table.clear();
+        if (!caps.any()) {
+            return true;
+        }
+        if (resolve == nullptr) {
+            return false;
+        }
+        if (caps.oes && load_viewport(table, resolve, "OES", shared)) {
+            return true;
+        }
+        if (caps.nv && load_viewport(table, resolve, "NV", nullptr)) {
+            return true;
+        }
+        table.clear();
+        return false;
+    }
+
+    [[nodiscard]] inline bool has_extension(std::string_view extensions, std::string_view wanted) {
+        std::size_t pos = 0;
+        while (pos < extensions.size()) {
+            const auto end = extensions.find(' ', pos);
+            const auto length = end == std::string_view::npos ? extensions.size() - pos : end - pos;
+            if (extensions.substr(pos, length) == wanted) {
+                return true;
+            }
+            if (end == std::string_view::npos) {
+                break;
+            }
+            pos = end + 1;
+        }
+        return false;
+    }
+
+    [[nodiscard]] inline SIndexedCaps indexed_capabilities(
+        GLint major, GLint minor, std::string_view extensions) {
+        SIndexedCaps caps;
+        caps.core = major > 3 || (major == 3 && minor >= 2);
+        caps.ext = has_extension(extensions, "GL_EXT_draw_buffers_indexed");
+        caps.oes = has_extension(extensions, "GL_OES_draw_buffers_indexed");
+        return caps;
+    }
+
+    struct RawGlCapabilities {
+        EglContextId owner;
+        SIndexedCaps indexed;
+        SIndexedEntryPoints entry_points;
+        GLint draw_buffers = 0;
+        bool sample_mask = false;
+    };
+
+    // One snapshot for the current EGL display/context, shared by all raw scopes.
+    [[nodiscard]] inline const RawGlCapabilities &current_raw_gl_capabilities() {
+        static thread_local RawGlCapabilities cache;
+        const EglContextId owner{eglGetCurrentDisplay(), eglGetCurrentContext()};
+        if (owner == cache.owner) return cache;
+        cache = {};
+        cache.owner = owner;
+        if (!owner.valid() || eglQueryAPI() != EGL_OPENGL_ES_API) return cache;
+        GLint major = 0, minor = 0;
+        glGetIntegerv(GL_MAJOR_VERSION, &major);
+        glGetIntegerv(GL_MINOR_VERSION, &minor);
+        const auto *raw = glGetString(GL_EXTENSIONS);
+        const std::string_view extensions = raw ? reinterpret_cast<const char *>(raw) : "";
+        cache.indexed = indexed_capabilities(major, minor, extensions);
+        cache.sample_mask = major > 3 || (major == 3 && minor >= 1);
+        if (cache.indexed.any()) {
+            glGetIntegerv(GL_MAX_DRAW_BUFFERS, &cache.draw_buffers);
+            resolve_indexed(cache.entry_points, cache.indexed, &default_proc_address);
+        }
+        return cache;
+    }
+}  // namespace hyprimate::gl

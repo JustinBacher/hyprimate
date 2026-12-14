@@ -6,7 +6,9 @@
 #include <vector>
 
 #include <EGL/egl.h>
-#include <GLES3/gl32.h>
+#include <GLES3/gl3.h>
+
+#include "GlExtensionTable.hpp"
 
 namespace hyprimate::gl {
     // Requested starting state for raw material work, not the caller's saved state.
@@ -90,48 +92,20 @@ namespace hyprimate::gl {
     template <std::size_t Units, typename Shadow>
     class CRawGlState {
       public:
-        explicit CRawGlState(const SShadowedState &known, Shadow &shadow)
+        explicit CRawGlState(
+            const SShadowedState &known, Shadow &shadow, ProcResolver resolve = nullptr)
             : m_shadow(shadow),
               m_framebuffer_registration(this, &CRawGlState::invalidate_saved_framebuffer) {
-            GLint major_version = 0;
-            GLint minor_version = 0;
-            glGetIntegerv(GL_MAJOR_VERSION, &major_version);
-            glGetIntegerv(GL_MINOR_VERSION, &minor_version);
-            m_has_sample_mask = major_version > 3 || minor_version >= 1;
-            m_indexed_core = major_version > 3 || (major_version == 3 && minor_version >= 2);
-            m_has_indexed_state = m_indexed_core;
-            if (!m_has_indexed_state) {
-                const auto *raw_extensions = glGetString(GL_EXTENSIONS);
-                const std::string_view extensions =
-                    raw_extensions == nullptr
-                        ? std::string_view{}
-                        : std::string_view{reinterpret_cast<const char *>(raw_extensions)};
-                if (has_extension(extensions, "GL_EXT_draw_buffers_indexed")) {
-                    static const SIndexedApi EXT = [] {
-                        SIndexedApi api;
-                        api.load(true);
-                        return api;
-                    }();
-                    if (EXT.valid()) {
-                        m_indexed_api = EXT;
-                        m_has_indexed_state = true;
-                    }
-                }
-                if (!m_has_indexed_state &&
-                    has_extension(extensions, "GL_OES_draw_buffers_indexed")) {
-                    static const SIndexedApi OES = [] {
-                        SIndexedApi api;
-                        api.load(false);
-                        return api;
-                    }();
-                    if (OES.valid()) {
-                        m_indexed_api = OES;
-                        m_has_indexed_state = true;
-                    }
-                }
-            }
+            const auto &caps = current_raw_gl_capabilities();
+            m_has_sample_mask = caps.sample_mask;
+            m_indexed_core = caps.indexed.core;
+            if (resolve && caps.indexed.any())
+                resolve_indexed(m_indexed_api, caps.indexed, resolve);
+            else
+                m_indexed_api = caps.entry_points;
+            m_has_indexed_state = m_indexed_api.valid();
             if (m_has_indexed_state) {
-                glGetIntegerv(GL_MAX_DRAW_BUFFERS, &m_indexed_count);
+                m_indexed_count = caps.draw_buffers;
                 if (m_indexed_count > static_cast<GLint>(m_indexed_states.size())) {
                     m_indexed_overflow.resize(
                         static_cast<std::size_t>(m_indexed_count) - m_indexed_states.size());
@@ -166,8 +140,8 @@ namespace hyprimate::gl {
             }
             // The compositor also supports GLES 3.0; sample masks were added in 3.1.
             if (m_has_sample_mask) {
-                m_sample_mask = glIsEnabled(GL_SAMPLE_MASK) != GL_FALSE;
-                glDisable(GL_SAMPLE_MASK);
+                m_sample_mask = glIsEnabled(SAMPLE_MASK) != GL_FALSE;
+                glDisable(SAMPLE_MASK);
             }
             for (std::size_t unit = 0; unit < Units; ++unit) {
                 glActiveTexture(GL_TEXTURE0 + static_cast<GLenum>(unit));
@@ -186,7 +160,7 @@ namespace hyprimate::gl {
                     for (std::size_t channel = 0; channel < mask.size(); ++channel) {
                         saved.color_mask[channel] = mask[channel] != 0;
                     }
-                    saved.blend = m_indexed_api.is_enabled(GL_BLEND, DRAW_BUFFER) != GL_FALSE;
+                    saved.blend = m_indexed_api.enabled_slot(GL_BLEND, DRAW_BUFFER) != GL_FALSE;
                     glGetIntegeri_v(GL_BLEND_SRC_RGB, DRAW_BUFFER, &saved.src_rgb);
                     glGetIntegeri_v(GL_BLEND_DST_RGB, DRAW_BUFFER, &saved.dst_rgb);
                     glGetIntegeri_v(GL_BLEND_SRC_ALPHA, DRAW_BUFFER, &saved.src_alpha);
@@ -268,25 +242,25 @@ namespace hyprimate::gl {
                 set_enabled(CAPS[i], m_caps[i]);
             }
             if (m_has_sample_mask) {
-                set_enabled(GL_SAMPLE_MASK, m_sample_mask);
+                set_enabled(SAMPLE_MASK, m_sample_mask);
             }
             glDepthRangef(m_depth_range[0], m_depth_range[1]);
             glColorMask(m_mask[0], m_mask[1], m_mask[2], m_mask[3]);
             for (GLint index = 0; index < m_indexed_count; ++index) {
                 const auto &saved = indexed_state(static_cast<std::size_t>(index));
                 const auto DRAW_BUFFER = static_cast<GLuint>(index);
-                m_indexed_api.color_mask(DRAW_BUFFER,
+                m_indexed_api.mask_slot(DRAW_BUFFER,
                     saved.color_mask[0],
                     saved.color_mask[1],
                     saved.color_mask[2],
                     saved.color_mask[3]);
-                m_indexed_api.factors(DRAW_BUFFER,
+                m_indexed_api.factors_slot(DRAW_BUFFER,
                     static_cast<GLenum>(saved.src_rgb),
                     static_cast<GLenum>(saved.dst_rgb),
                     static_cast<GLenum>(saved.src_alpha),
                     static_cast<GLenum>(saved.dst_alpha));
                 if (ordinary_equation(saved.equation_rgb)) {
-                    m_indexed_api.equation(DRAW_BUFFER,
+                    m_indexed_api.equation_slot(DRAW_BUFFER,
                         static_cast<GLenum>(saved.equation_rgb),
                         static_cast<GLenum>(saved.equation_alpha));
                 } else if (m_indexed_core && saved.equation_rgb != m_equation_rgb) {
@@ -295,9 +269,9 @@ namespace hyprimate::gl {
                         DRAW_BUFFER, static_cast<GLenum>(saved.equation_rgb));
                 }
                 if (saved.blend) {
-                    m_indexed_api.enable(GL_BLEND, DRAW_BUFFER);
+                    m_indexed_api.enable_slot(GL_BLEND, DRAW_BUFFER);
                 } else {
-                    m_indexed_api.disable(GL_BLEND, DRAW_BUFFER);
+                    m_indexed_api.disable_slot(GL_BLEND, DRAW_BUFFER);
                 }
             }
             glScissor(m_scissor_box[0], m_scissor_box[1], m_scissor_box[2], m_scissor_box[3]);
@@ -361,9 +335,9 @@ namespace hyprimate::gl {
             }
             for (GLint index = 0; index < m_indexed_count; ++index) {
                 if (enabled) {
-                    m_indexed_api.enable(GL_BLEND, static_cast<GLuint>(index));
+                    m_indexed_api.enable_slot(GL_BLEND, static_cast<GLuint>(index));
                 } else {
-                    m_indexed_api.disable(GL_BLEND, static_cast<GLuint>(index));
+                    m_indexed_api.disable_slot(GL_BLEND, static_cast<GLuint>(index));
                 }
             }
         }
@@ -390,63 +364,12 @@ namespace hyprimate::gl {
             m_shadow.sync(state);
         }
 
-        static bool has_extension(std::string_view extensions, std::string_view wanted) {
-            std::size_t pos = 0;
-            while (pos < extensions.size()) {
-                const auto end = extensions.find(' ', pos);
-                const auto length =
-                    end == std::string_view::npos ? extensions.size() - pos : end - pos;
-                if (extensions.substr(pos, length) == wanted) {
-                    return true;
-                }
-                if (end == std::string_view::npos) {
-                    break;
-                }
-                pos = end + 1;
-            }
-            return false;
-        }
-
         // Advanced blend equations are valid only for the non-separate setters. Saved
         // advanced RGB/alpha equations are equal; ordinary equations may differ.
         static bool ordinary_equation(GLint equation) {
             return equation == GL_FUNC_ADD || equation == GL_FUNC_SUBTRACT ||
                    equation == GL_FUNC_REVERSE_SUBTRACT || equation == GL_MIN || equation == GL_MAX;
         }
-
-        // Dispatch is selected from the current context's version or advertised extensions.
-        struct SIndexedApi {
-            decltype(&glEnablei) enable = &glEnablei;
-            decltype(&glDisablei) disable = &glDisablei;
-            decltype(&glIsEnabledi) is_enabled = &glIsEnabledi;
-            decltype(&glColorMaski) color_mask = &glColorMaski;
-            decltype(&glBlendFuncSeparatei) factors = &glBlendFuncSeparatei;
-            decltype(&glBlendEquationSeparatei) equation = &glBlendEquationSeparatei;
-            decltype(&glBlendEquationi) equation_single = &glBlendEquationi;
-
-            void load(bool ext) {
-                enable = reinterpret_cast<decltype(enable)>(
-                    eglGetProcAddress(ext ? "glEnableiEXT" : "glEnableiOES"));
-                disable = reinterpret_cast<decltype(disable)>(
-                    eglGetProcAddress(ext ? "glDisableiEXT" : "glDisableiOES"));
-                is_enabled = reinterpret_cast<decltype(is_enabled)>(
-                    eglGetProcAddress(ext ? "glIsEnablediEXT" : "glIsEnablediOES"));
-                color_mask = reinterpret_cast<decltype(color_mask)>(
-                    eglGetProcAddress(ext ? "glColorMaskiEXT" : "glColorMaskiOES"));
-                factors = reinterpret_cast<decltype(factors)>(
-                    eglGetProcAddress(ext ? "glBlendFuncSeparateiEXT" : "glBlendFuncSeparateiOES"));
-                equation = reinterpret_cast<decltype(equation)>(eglGetProcAddress(
-                    ext ? "glBlendEquationSeparateiEXT" : "glBlendEquationSeparateiOES"));
-                equation_single = reinterpret_cast<decltype(equation_single)>(
-                    eglGetProcAddress(ext ? "glBlendEquationiEXT" : "glBlendEquationiOES"));
-            }
-
-            [[nodiscard]] bool valid() const {
-                return enable != nullptr && disable != nullptr && is_enabled != nullptr &&
-                       color_mask != nullptr && factors != nullptr && equation != nullptr &&
-                       equation_single != nullptr;
-            }
-        };
 
         struct SUnit {
             GLint texture_2d = 0;
@@ -473,7 +396,7 @@ namespace hyprimate::gl {
 
         Shadow &m_shadow;
         SRawGlShadowState m_prior;
-        SIndexedApi m_indexed_api;
+        SIndexedEntryPoints m_indexed_api;
         std::array<SIndexedState, MAX_INDEXED_DRAW_BUFFERS> m_indexed_states{};
         std::vector<SIndexedState> m_indexed_overflow;
         GLint m_indexed_count = 0;
