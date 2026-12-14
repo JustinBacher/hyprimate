@@ -2,7 +2,6 @@
 
 #include <cstdint>
 #include <optional>
-#include <utility>
 #include <vector>
 
 #include <hyprland/src/desktop/DesktopTypes.hpp>
@@ -12,8 +11,6 @@
 
 #include "window/WindowAnimationFacts.hpp"
 #include "compositors/hyprland/window/bubble/BubbleWallpaper.hpp"
-#include "compositors/hyprland/window/shared/SheetRenderer.hpp"
-#include "compositors/hyprland/window/shared/SolidFill.hpp"
 class IHyprContinuationBinding;
 
 
@@ -24,24 +21,19 @@ class CHyprAnimationCanvas {
     using Vertex = SMeshRenderVertex;
 
     struct Resources {
-        CSheetShade shade;
-        CSolidFill solid;
         struct WorkspaceSwitch {
             PHLMONITORREF monitor;
             bool active = false;
         };
         std::vector<WorkspaceSwitch> workspace_switches;
     };
-    CHyprAnimationCanvas(Render::CRenderContext &ctx, Resources &resources,
-        bool blur_mask = false, double mask_rounding = 0, double mask_rounding_power = 2)
-        : m_context(&ctx), m_resources(&resources), m_blur_mask(blur_mask),
-          m_mask_rounding(mask_rounding), m_mask_rounding_power(mask_rounding_power) {
+    CHyprAnimationCanvas(Render::CRenderContext &ctx, Resources &resources)
+        : m_context(&ctx), m_resources(&resources) {
     }
     [[nodiscard]] hyprimate::animation::PassKind pass() const;
     [[nodiscard]] bool captures_pixels() const;
     [[nodiscard]] static bool exports_output(const Render::CRenderContext &);
     [[nodiscard]] bool workspace_switch() const;
-    [[nodiscard]] bool blur_mask() const { return m_blur_mask; }
     // Optional private fixture provider; owner and provider are borrowed only
     // for this synchronous transformer call.
     void set_lower_scene_provider(IHyprContinuationBinding *provider, const PHLWINDOWREF &owner) {
@@ -50,21 +42,14 @@ class CHyprAnimationCanvas {
     }
     [[nodiscard]] IHyprContinuationBinding *lower_scene_provider() const { return m_scene_provider; }
     [[nodiscard]] const PHLWINDOWREF &lower_scene_owner() const { return m_scene_owner; }
-    [[nodiscard]] double mask_rounding() const { return m_mask_rounding; }
-    [[nodiscard]] double mask_rounding_power() const { return m_mask_rounding_power; }
     void allow_direct() { m_allow_direct = true; }
     [[nodiscard]] bool direct_allowed() const { return m_allow_direct; }
     void direct_presented() { m_direct_presented = true; }
     [[nodiscard]] bool presented_directly() const { return m_direct_presented; }
-    // True when mesh generators should emit indexed window meshes for this process.
-    [[nodiscard]] static bool indexed_meshes();
-    bool submit_mesh(const hyprimate::animation::Mesh<Vertex> &mesh,
-        const hyprimate::animation::Draw<CHyprAnimationCanvas> &draw);
     static hyprimate::Vec2 image_size(const Image &image);
     [[nodiscard]] static bool same_image(const Image &left, const Image &right) {
         return left == right;
     }
-    [[nodiscard]] Backdrop capture_wallpaper(const CBox &source, const CBox &bounds);
     [[nodiscard]] Image mapped_shape(const CBox &source_box, const CBox &shape_box,
         Vector2D backing_size, hyprimate::CornerRadii rounding, float rounding_power);
     void request_mapped_blur(const CBox &source, const CBox &shape, Vector2D backing,
@@ -117,8 +102,5 @@ class CHyprAnimationCanvas {
     bool m_pair_requested = false;
     std::uint64_t m_paired_tick = 0;
     unsigned m_paired_event = 0;
-    bool m_blur_mask = false;
-    double m_mask_rounding = 0;
-    double m_mask_rounding_power = 2;
     bool m_allow_direct = false, m_direct_presented = false;
 };

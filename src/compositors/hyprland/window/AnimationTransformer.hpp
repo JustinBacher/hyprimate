@@ -2,7 +2,6 @@
 
 #include <array>
 #include <optional>
-#include <string>
 #ifdef HYPRIMATE_DIAGNOSTICS
 #include <atomic>
 #include <memory>
@@ -49,15 +48,6 @@ class CAnimationTransformer final : public Render::IWindowTransformer {
     [[nodiscard]] CBox sourceBoxForOutput(
         const CBox &output_box, const CBox &input_box) const override;
     void preWindowRender(Render::CRenderContext &ctx, CSurfacePassElement::SRenderData *) override;
-    // Backdrop effects can sample in the parent pass, then put only their
-    // finished window-owned paint into the nested window source.
-    static void prepare_window_underlay(const PHLWINDOW &, Render::CRenderContext &);
-    struct UnderlayTarget {
-        SP<Render::IFramebuffer> image;
-        CBox box;
-    };
-    [[nodiscard]] std::optional<UnderlayTarget> window_underlay_target(
-        Render::CRenderContext &, const SP<Render::IFramebuffer> &parent_target);
     [[nodiscard]] hyprimate::animation::Handle handle() const noexcept {
         return m_handle;
     }
@@ -88,8 +78,6 @@ class CAnimationTransformer final : public Render::IWindowTransformer {
         Render::CRenderContext *context = nullptr;
         CContentSourcePass *passes = nullptr;
         CContentSourcePass *receipt = nullptr;
-        CContentSourcePass *underlay_pass = nullptr;
-        bool includes_underlay = false;
         bool requires_blur = false;
         std::optional<BlurShape> shape;
         std::uint64_t serial = 0;
@@ -138,8 +126,6 @@ class CAnimationTransformer final : public Render::IWindowTransformer {
     void stock_best_effort_draw(
         const PHLMONITOR &monitor, std::uint64_t serial, std::uint64_t frame);
 #endif
-    Render::CRenderContext *m_underlay_context = nullptr;
-    std::string m_underlay_pass_name;
 #ifdef HYPRIMATE_DIAGNOSTICS
     // Shared with the inert diagnostics stage (weakly) so its active()
     // never borrows this object after detach/destruction.

@@ -5,7 +5,6 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
-#include <exception>
 #include <functional>
 #include <initializer_list>
 #include <limits>
@@ -1238,7 +1237,6 @@ namespace {
               m_out_fb(ctx.m_data.outFB),
               m_turn(turn),
               m_entry(entry),
-              m_effect_required(entry->effect_required),
               m_revision(turn->revision()),
               m_lifecycle(entry->port.owner->m_lifecycle),
               m_composition(entry->port.owner->composition_id(m_monitor)),
@@ -1256,8 +1254,7 @@ namespace {
             using Turn = hyprimate::workspace::WorkspaceTurn<CWorkspaceAnimation::Impl::TurnPort>;
             const auto CURRENT = [&]() -> Turn * {
                 auto *owner = active();
-                if (!owner || owner->m_style_draw_depth != 0 ||
-                    !same_output_submission(ctx, m_monitor, m_output_serial) ||
+                if (!owner || !same_output_submission(ctx, m_monitor, m_output_serial) ||
                     output_submission.native_queued || output_submission.replacement != m_ticket ||
                     !Turn::queue_context({.monitor = ctx.m_data.pMonitor.lock() == m_monitor,
                         .capture_depth = owner->m_capture_depth,
@@ -1267,79 +1264,6 @@ namespace {
                     return nullptr;
                 }
                 return owner->turn(m_monitor);
-            };
-            std::string_view style_name;
-            const auto RENDER = [&](double progress, Direction direction) {
-                if (m_effect_required) return false;
-                if (owner_pin && owner_pin->m_capture_profile !=
-                    hyprimate::shader::WorkspaceCaptureProfile::Legacy) {
-                    return false;  // A different native style cannot use the authored capture layout.
-                }
-                // A preview owner can move or disappear after prepare_inventory(), even
-                // if the two endpoints of this turn and the global sharing rules still match.
-                const bool has_previews = m_frame.neighbors && !m_frame.neighbors->empty();
-                const auto previews_current = [&] {
-                    if (!has_previews) {
-                        return true;
-                    }
-                    const auto *current = CURRENT();
-                    return current && current->previews_current(active()->m_inventory_revision,
-                                          CWorkspaceAnimation::Impl::InventoryPort::owns);
-                };
-                if (!previews_current()) {
-                    return false;
-                }
-                auto *owner = active();
-                if (!owner || owner != owner_pin.get()) {
-                    return false;
-                }
-                ++owner->m_style_draw_depth;
-                bool drawn = false;
-                {
-                    const hyprimate::workspace::CallbackExit unwind{
-                        [&]() noexcept { --owner->m_style_draw_depth; }};
-                    try {
-                        owner->m_styles.for_each([&]<class Style>(auto &resources) {
-                            if constexpr (requires { Style::draw(resources, ctx, m_frame, progress,
-                                              direction, m_matching_wallpaper); }) {
-                                if (Style::KIND == owner->m_style_kind && owner->style_ready(resources)) {
-                                    style_name = Style::NAME;
-                                    const hyprimate::perf::Key KEY{
-                                        hyprimate::perf::Domain::Workspace, Style::NAME, "transition"};
-                                    const hyprimate::workspace::ProfileCpuScope CPU{
-                                        KEY, hyprimate::perf::Phase::Draw};
-                                    const hyprimate::workspace::ProfileAttribution ATTRIBUTION{KEY};
-                                    const hyprimate::perf::GpuScope GPU{KEY};
-                                    drawn = Style::draw(resources, ctx, m_frame, progress,
-                                        direction, m_matching_wallpaper);
-                                }
-                            }
-                        });
-                    } catch (const std::exception &error) {
-                        LOG(Log::ERR,
-                            "[hyprimate] workspace style draw failed monitor={} style={}: {}",
-                            m_monitor->m_name,
-                            style_name,
-                            error.what());
-                    } catch (...) {
-                        LOG(Log::ERR,
-                            "[hyprimate] workspace style draw failed monitor={} style={}: unknown "
-                            "exception",
-                            m_monitor->m_name,
-                            style_name);
-                    }
-                }
-                if (owner->m_style_draw_depth == 0) {
-                    if (std::exchange(owner->m_release_pending, false)) {
-                        owner->release_styles();
-                    }
-                    if (auto pending = std::exchange(owner->m_deferred_settings, std::nullopt)) {
-                        if (active() == owner) {
-                            owner->configure(pending->first, pending->second);
-                        }
-                    }
-                }
-                return drawn && previews_current();
             };
             const auto DISPLAY = [&] {
                 if (!hyprimate::gl::native_current(m_frame.presentation)) {
@@ -1357,7 +1281,9 @@ namespace {
             const auto *slot = owner_pin ? owner_pin->state_slot(m_monitor) : nullptr;
             const auto entry = slot && (*slot)->effect_program && !(*slot)->effect_declined
                                    ? *slot : nullptr;
-            const auto EFFECT = [&](const Turn::PresentationSample &sample) {
+            const auto EFFECT = [&](const Turn::PresentationSample &sample,
+                                    const auto &may_present) {
+                if (!entry) return false;
                 using hyprimate::shader::WorkspaceCaptureProfile;
                 using hyprimate::shader::WorkspaceView;
                 using hyprimate::shader::workspace_view_index;
@@ -1370,7 +1296,8 @@ namespace {
                 }
                 const auto *turn = CURRENT();
                 if (!turn || owner_pin->state(m_monitor) != entry.get() ||
-                    owner_pin->m_capture_profile != profile) return false;
+                    owner_pin->m_capture_profile != profile)
+                    return false;
                 const auto revision = turn->revision();
                 const auto exact = [&](const auto &capture, const auto &stamp, const auto &role) {
                     return workspace_on_output(role.workspace.lock(), m_monitor) &&
@@ -1419,11 +1346,16 @@ namespace {
                             m_frame.source_view.mix);
                         destination_view = stack_view_capture(entry->destination_frame, entry->destination_blend,
                             m_frame.destination_view.mix);
-                    if (owner_pin->m_package_item_scene &&
-                        (!owner_pin->prepare_frame(*entry, TurnKind::SourceIsolated, source_view,
-                            m_frame.source_view.mix) ||
-                         !owner_pin->prepare_frame(*entry, TurnKind::DestinationLive, destination_view,
-                            m_frame.destination_view.mix))) return false;
+                        if (owner_pin->m_package_item_scene &&
+                            (!owner_pin->prepare_frame(*entry,
+                                 TurnKind::SourceIsolated,
+                                 source_view,
+                                 m_frame.source_view.mix) ||
+                                !owner_pin->prepare_frame(*entry,
+                                    TurnKind::DestinationLive,
+                                    destination_view,
+                                    m_frame.destination_view.mix)))
+                            return false;
                     }
                     views = hyprimate::workspace::lease_workspace_views(source_view,
                         destination_view, entry->presentation, m_monitor->m_transformedSize, profile,
@@ -1442,11 +1374,13 @@ namespace {
                         destination != entry->destination || source == destination ||
                         !m_frame.source.shader_readable || !m_frame.destination.shader_readable ||
                         !hyprimate::gl::native_current(source) ||
-                        !hyprimate::gl::native_current(destination)) return false;
+                        !hyprimate::gl::native_current(destination))
+                        return false;
                     const auto src = source->getTexture(), dst = destination->getTexture();
                     if (!src || !dst || src->m_type != Render::TEXTURE_RGBA ||
                         dst->m_type != Render::TEXTURE_RGBA || !src->m_texID ||
-                        !dst->m_texID || src->m_texID == dst->m_texID) return false;
+                        !dst->m_texID || src->m_texID == dst->m_texID)
+                        return false;
                     source_texture = src->m_texID;
                     destination_texture = dst->m_texID;
                 }
@@ -1520,14 +1454,16 @@ namespace {
                         const auto rechecked = hyprimate::workspace::lease_workspace_views(source_view,
                             destination_view, entry->presentation, m_monitor->m_transformedSize, profile,
                             ctx.m_data.outFB, ctx.m_data.currentFB, owner_pin->m_package_item_scene);
-                        drawn = authorized() && rechecked == views &&
-                            (!m_live_layers || (live_layer_context(ctx) && g_pHyprRenderer &&
-                                g_pHyprRenderer->glBackend())) && DISPLAY();
+                        drawn = may_present() && authorized() && rechecked == views &&
+                                (!m_live_layers || (live_layer_context(ctx) && g_pHyprRenderer &&
+                                                       g_pHyprRenderer->glBackend())) &&
+                                DISPLAY();
                     }
                     authored_drawn = drawn;
                     if (drawn && profile == WorkspaceCaptureProfile::SceneStack && authorized()) {
                         if (entry->source_blend.stale) entry->source_blend.published = true;
-                        if (entry->destination_blend.stale) entry->destination_blend.published = true;
+                        if (entry->destination_blend.stale)
+                            entry->destination_blend.published = true;
                         if (hyprimate::perf::enabled()) {
                             const auto monotonic_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(
                                 Clock::now().time_since_epoch()).count();
@@ -1557,6 +1493,7 @@ namespace {
                         send(m_monitor->m_activeSpecialWorkspace, m_feedback.special);
                     }
                 } else {
+                    if (!may_present()) return false;
                     const OpaqueEndpointSamples endpoints{{source_texture, destination_texture}};
                     drawn = entry->effect->draw(ctx, m_frame.source.composite, m_frame.destination.composite, error);
                 }
@@ -1569,12 +1506,9 @@ namespace {
                     return false;
                 }
                 entry->effect_declined = false;
-                style_name = "shader";
                 return true;
             };
-            const auto result = entry
-                                    ? Turn::draw_queued(m_ticket, CURRENT, RENDER, DISPLAY, EFFECT)
-                                    : Turn::draw_queued(m_ticket, CURRENT, RENDER, DISPLAY);
+            const auto result = Turn::draw_queued(m_ticket, CURRENT, EFFECT);
             if (result == Turn::Presentation::Displayed ||
                 result == Turn::Presentation::FirstDisplay) {
                 if (authored_drawn && m_live_layers) {
@@ -1583,18 +1517,17 @@ namespace {
                 if (hyprimate::perf::enabled()) {
                     const auto MONITOR = hyprimate::perf::monitor_identity(m_monitor);
                     if (MONITOR != 0) {
-                        hyprimate::perf::touch(
-                            style_name == "shader" ? EFFECT_PROFILE : m_key, MONITOR);
+                        hyprimate::perf::touch(EFFECT_PROFILE, MONITOR);
                     }
                 }
             }
             if (result == Turn::Presentation::FirstDisplay) {
                 LOG(Log::DEBUG,
-                    "[hyprimate] workspace presented monitor={} source={} destination={} style={}",
+                    "[hyprimate] workspace presented monitor={} source={} destination={} "
+                    "style=shader",
                     m_monitor->m_name,
                     m_frame.source.identity,
-                    m_frame.destination.identity,
-                    style_name);
+                    m_frame.destination.identity);
                 if (auto *owner = active(); owner && owner->state(m_monitor)) {
                     owner->state(m_monitor)->last = Clock::now();
                 }
@@ -1745,7 +1678,6 @@ namespace {
         SP<Render::IFramebuffer> m_out_fb;
         std::weak_ptr<Turn> m_turn;
         std::weak_ptr<CWorkspaceAnimation::Impl::MonitorState> m_entry;
-        const bool m_effect_required;
         std::uint64_t m_revision;
         std::uint64_t m_lifecycle;
         std::int64_t m_composition;
@@ -1929,14 +1861,6 @@ void CWorkspaceAnimation::Impl::on_render_stage(const Event::SRenderStageEvent &
             });
             m_ready_monitors.push_back({event.monitor, event.monitor->m_output});
         }
-        if (m_capture_depth == 0 && m_style_warm_pending && m_turns.enabled()) {
-            m_style_warm_pending = false;
-            if (!initialize_selected_style()) {
-                LOG(Log::DEBUG,
-                    "[hyprimate] workspace selected-style-prewarm failed style={}",
-                    static_cast<std::uint64_t>(m_style_kind));
-            }
-        }
         if (const auto *active_turn = turn(event.monitor);
             active_turn == nullptr || !active_turn->active()) {
             restore_scanout(event.monitor);
@@ -2005,7 +1929,6 @@ void CWorkspaceAnimation::Impl::finish_shutdown() {
     ++m_lifecycle;
     m_turns.clear();
     m_effect_program.reset();
-    m_deferred_settings.reset();
     m_wallpaper_listener.reset();
     m_lock_listener.reset();
     m_inventory_listeners = {};
@@ -2038,12 +1961,6 @@ void CWorkspaceAnimation::Impl::finish_shutdown() {
     hyprimate::hyprland::remove_queued_pass(WORKSPACE_NATIVE_HUD_BLUR_PASS);
     hyprimate::hyprland::remove_queued_pass(WORKSPACE_PRESENTATION_PASS);
     clear();
-    m_style_warm_pending = false;
-    if (m_style_draw_depth) {
-        m_release_pending = true;
-    } else {
-        release_styles();
-    }
     m_begin_render = nullptr;
 }
 
@@ -2864,13 +2781,9 @@ bool CWorkspaceAnimation::Impl::needs_native_prime(const PHLMONITOR &monitor, bo
 }
 
 void CWorkspaceAnimation::Impl::prime_outputs() const {
-    bool warm = m_style_warm_pending;
     for (const auto &monitor : State::monitorState()->monitors()) {
-        // Shader preparation needs a native POST even on an already primed
-        // output. One output suffices for the selected renderer.
-        if (needs_native_prime(monitor, true) || (warm && ready(monitor))) {
+        if (needs_native_prime(monitor, true)) {
             damage(monitor);
-            warm = false;
         }
     }
 }
@@ -2902,8 +2815,7 @@ void CWorkspaceAnimation::Impl::restore_scanout(const PHLMONITOR &monitor) {
 }
 
 void CWorkspaceAnimation::Impl::pre_checks(const PHLMONITOR &monitor) {
-    if (needs_native_prime(monitor, m_admit_turns && m_turns.enabled()) ||
-        (m_style_warm_pending && m_turns.enabled() && ready(monitor))) {
+    if (needs_native_prime(monitor, m_admit_turns && m_turns.enabled())) {
         // A scanout frame returns before RENDER_POST. Force one ordinary native
         // frame, not a capture, to establish safe render-resource readiness.
         inhibit_scanout(monitor);
@@ -2986,12 +2898,12 @@ std::uint64_t CWorkspaceAnimation::Impl::queue(
     if (!same_output_submission(ctx, monitor, output_serial) || output_submission.native_queued ||
         output_submission.replacement)
         return 0;
-    if (m_style_draw_depth != 0 || !hyprimate::workspace::WorkspaceTurn<TurnPort>::queue_context(
-                                       {.monitor = monitor != nullptr,
-                                           .capture_depth = m_capture_depth,
-                                           .capture = ctx.m_renderingCapture,
-                                           .snapshot = ctx.m_renderingSnapshot,
-                                           .read_only = ctx.readOnlyEffects()})) {
+    if (!hyprimate::workspace::WorkspaceTurn<TurnPort>::queue_context(
+            {.monitor = monitor != nullptr,
+                .capture_depth = m_capture_depth,
+                .capture = ctx.m_renderingCapture,
+                .snapshot = ctx.m_renderingSnapshot,
+                .read_only = ctx.readOnlyEffects()})) {
         return false;
     }
     const auto keep_alive = shared_from_this();

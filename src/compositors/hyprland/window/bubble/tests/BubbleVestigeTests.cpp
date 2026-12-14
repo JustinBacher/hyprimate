@@ -8,8 +8,8 @@
 #include <hyprland/src/helpers/Color.hpp>
 #include <hyprland/src/helpers/cm/ColorManagement.hpp>
 
+#include "BubbleStyle.hpp"
 #include "Check.hpp"
-#include "compositors/hyprland/window/bubble/BubbleStyle.hpp"
 
 // Hyprland headers initialize these host globals before main, although this fixture never
 // uses color management or logging.
@@ -44,8 +44,7 @@ namespace {
     constexpr MonitorId OTHER_MONITOR = 2;
 
     struct ScreenDriver {
-        SSharedStyleResources shared;
-        SBubbleResources resources{shared};
+        SBubbleResources resources;
         Clock::time_point now = Clock::now();
         std::array<int, 3> final_repaints{};
         std::array<int, 3> scanout_rechecks{};

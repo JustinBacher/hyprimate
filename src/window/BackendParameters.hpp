@@ -1,12 +1,9 @@
 #pragma once
 
-// Parameter mapping for the backend migration contract: existing
-// `window.options.<style>.*` / `workspace.options.<style>.*` values are mapped
-// onto the bundled package's declared parameters by name. Names a package
-// does not declare are ignored and unmapped parameters keep their package
-// defaults, so existing user configs keep working unchanged when a style is
-// switched to the package backend. Explicit `effect_parameters` JSON wins
-// over mapped values for the names it sets.
+// Map existing window.options.<style>.* and workspace.options.<style>.*
+// settings to declared bundled package parameters by name. Undeclared names
+// are ignored, and unmapped parameters keep their package defaults. Explicit
+// effect_parameters JSON wins for the names it sets.
 
 #include <algorithm>
 #include <array>
@@ -97,9 +94,8 @@ namespace hyprimate::backend {
     // Builds the final parameter JSON for a backend-driven package request:
     // package defaults, then explicit effect_parameters, then mapped
     // existing-config values for names the explicit JSON did not set.
-    // Returns nullopt when the package cannot even be loaded; callers then
-    // pass the explicit JSON through and let normal preparation fail (and
-    // fall back to native) with its own error.
+    // Returns nullopt if the package cannot be resolved or loaded, or the explicit
+    // JSON is invalid. The caller leaves the original request parameters unchanged.
     inline std::optional<std::string> mapped_parameters_json(std::string_view selector,
         const NamedValues &mapped, std::string_view explicit_json) {
         const auto resolved = shader::resolve_package_selection(selector);
@@ -187,8 +183,7 @@ namespace hyprimate::backend {
     }
 
     // Existing-config values for the bundled package of `style`/`which`.
-    // Only names the bundled packages declare are listed; anything else in
-    // the config keeps its native meaning and is ignored here.
+    // Only names declared by the bundled packages are listed.
     inline NamedValues window_parameters(const config::SConfig &config, config::Style style,
         Case which) {
         using namespace config;
@@ -484,30 +479,7 @@ namespace hyprimate::backend {
         return out;
     }
 
-
-    // Package-only styles always request their bundled package.
-    inline Backend window_backend([[maybe_unused]] const config::SConfig &config, config::Style style,
-        [[maybe_unused]] Case which) {
-        using namespace config;
-        switch (style) {
-            case Style::Liquid:
-            case Style::Paper:
-            case Style::Burn:
-            case Style::Cloth:
-            case Style::Bubble:
-            case Style::Construction:
-            case Style::Smoke:
-                return Backend::Package;
-            case Style::Swarm:
-            case Style::Shader:
-                // Swarm is package-backed already; Shader is the package
-                // route itself. Neither takes an opt-in backend flag.
-                return Backend::Native;
-        }
-        return Backend::Native;
-    }
-
-    // Duration for a backend-driven package request: the style's own
+    // Duration for a bundled package request: the style's own
     // per-case duration when it has one, else the case's effect duration.
     inline double window_backend_duration_ms(const config::SConfig &config, config::Style style,
         Case which, double fallback_ms) {
@@ -549,7 +521,7 @@ namespace hyprimate::backend {
         return duration > 0.0 && std::isfinite(duration) ? duration : fallback_ms;
     }
 
-    // Duration for a backend-driven workspace package request.
+    // Duration for a bundled workspace package request.
     inline double workspace_backend_duration_ms(
         const config::SWorkspaceSettings &settings) {
         using namespace config;

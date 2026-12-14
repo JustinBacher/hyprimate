@@ -221,8 +221,6 @@ namespace hyprimate::animation {
         FrameId frame,
         std::uint64_t fadeout,
         P::Canvas &canvas,
-        const Mesh<typename P::Canvas::Vertex> &mesh,
-        const Draw<typename P::Canvas> &draw,
         const TailDraw &tail) {
         typename P::Canvas;
         typename P::RetainedImage;
@@ -233,11 +231,6 @@ namespace hyprimate::animation {
         { std::as_const(canvas).workspace_switch() } -> std::same_as<bool>;
         { std::as_const(canvas).image_size(image) } -> std::same_as<Vec2>;
         { P::Canvas::same_image(image, image) } -> std::same_as<bool>;
-        { canvas.submit_mesh(mesh, draw) } -> std::same_as<bool>;
-        requires std::same_as<decltype(port.visual_cache(handle).buffers),
-            MeshBuffers<typename P::Canvas::Vertex>>;
-        requires std::same_as<decltype(port.visual_cache(handle).scratch_buffers),
-            MeshBuffers<typename P::Canvas::Vertex>>;
         { constant.identity(window) } -> std::same_as<WindowId>;
         { constant.window_alive(window) } -> std::same_as<bool>;
         { constant.observe(window) } -> std::same_as<std::optional<Observation>>;
@@ -274,5 +267,18 @@ namespace hyprimate::animation {
         { port.forget_window_reference(window_id) } -> std::same_as<void>;
         { constant.monitor_facts(monitor) } -> std::same_as<std::optional<ScreenFacts>>;
         { port.monitors_overlapping(box) } -> std::same_as<std::span<const MonitorId>>;
+    };
+
+    template <class P>
+    concept MeshWindowPort = WindowPort<P> && requires(P &port,
+                                                  Handle handle,
+                                                  P::Canvas &canvas,
+                                                  const Mesh<typename P::Canvas::Vertex> &mesh,
+                                                  const Draw<typename P::Canvas> &draw) {
+        { canvas.submit_mesh(mesh, draw) } -> std::same_as<bool>;
+        requires std::same_as<decltype(port.visual_cache(handle).buffers),
+            MeshBuffers<typename P::Canvas::Vertex>>;
+        requires std::same_as<decltype(port.visual_cache(handle).scratch_buffers),
+            MeshBuffers<typename P::Canvas::Vertex>>;
     };
 }  // namespace hyprimate::animation

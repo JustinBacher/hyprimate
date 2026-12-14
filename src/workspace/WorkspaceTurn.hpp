@@ -10,7 +10,6 @@
 #include <span>
 #include <string>
 #include <string_view>
-#include <type_traits>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -85,13 +84,6 @@ namespace hyprimate::workspace {
     constexpr bool staged_mutation_current(const StagedMutationFacts &facts) {
         return facts.ready && facts.same_lifecycle && facts.same_turn && facts.same_revision;
     }
-    inline bool configured_transition_available(
-        bool settings_enabled, bool external_effect, double built_in_duration, bool effect_required) {
-        return settings_enabled &&
-               (external_effect || (!effect_required && std::isfinite(built_in_duration) &&
-                   built_in_duration > 0));
-    }
-
     // The automatic Planet package replaces the same built-in journey. Explicit
     // authored packages retain the standard stall limit, even when selecting it.
     constexpr double configured_frame_gap(double style_gap, bool authored, bool automatic_planet) {
@@ -429,13 +421,10 @@ namespace hyprimate::workspace {
             double duration;
             Direction direction;
         };
-        // The built-in style writes offscreen. An optional alternate display may
-        // submit directly, but may decline only before changing the output.
-        // Renderer calls can replace the turn; re-resolve before using it again.
-        template <class Resolve, class Render, class Display, class Alternate = std::nullptr_t>
-        static Presentation draw_queued(
-            std::uint64_t ticket, Resolve resolve, Render render, Display display,
-            Alternate alternate = nullptr) {
+        // Draw once. The callback must recheck authorization before submitting output;
+        // re-resolve after it returns to avoid updating a replacement turn.
+        template <class Resolve, class Draw>
+        static Presentation draw_queued(std::uint64_t ticket, Resolve resolve, Draw draw) {
             auto *turn = ticket ? resolve() : nullptr;
             if (!turn || turn->m_queued != ticket || !turn->drawable()) {
                 return Presentation::Skipped;
@@ -473,58 +462,32 @@ namespace hyprimate::workspace {
             if (!turn) {
                 return result;
             }
-            bool displayed = false;
-            if constexpr (!std::is_same_v<Alternate, std::nullptr_t>) {
-                try {
-                    displayed = alternate(PresentationSample{
-                        .generation = turn->m_generation,
-                        .tick = turn->m_presented_frames + 1,
-                        .progress = turn->progress(),
-                        .elapsed = turn->m_elapsed,
-                        .delta = turn->m_elapsed - turn->m_presented_elapsed,
-                        .duration = turn->m_pair_duration,
-                        .direction = turn->direction()});
-                } catch (...) {
-                    // As with display(), never replay a submission that may have
-                    // touched the output.
-                    if (auto *current = CURRENT()) {
-                        current->cancel("workspace-display");
-                        return Presentation::Cancelled;
-                    }
-                    return result;
+            bool displayed;
+            try {
+                displayed = draw(PresentationSample{.generation = turn->m_generation,
+                                     .tick = turn->m_presented_frames + 1,
+                                     .progress = turn->progress(),
+                                     .elapsed = turn->m_elapsed,
+                                     .delta = turn->m_elapsed - turn->m_presented_elapsed,
+                                     .duration = turn->m_pair_duration,
+                                     .direction = turn->direction()},
+                    [&] { return ALLOWED(CURRENT()) != nullptr; });
+            } catch (...) {
+                // A failed callback may already have submitted output. Never replay it.
+                if (auto *current = CURRENT()) {
+                    current->cancel("workspace-display");
+                    return Presentation::Cancelled;
                 }
-                if (!displayed && !(turn = ALLOWED(CURRENT()))) {
-                    return result;
-                }
+                return result;
             }
             if (!displayed) {
-                bool rendered = false;
-                try {
-                    rendered = render(turn->progress(), turn->direction());
-                } catch (...) {
-                    // Re-resolve below: the throwing callback may have installed a newer turn.
-                }
-                turn = ALLOWED(CURRENT());
-                if (!turn) {
-                    return result;
-                }
-                if (!rendered) {
-                    turn->presented(false);
+                if (auto *current = ALLOWED(CURRENT())) {
+                    current->presented(false);
                     return Presentation::Cancelled;
                 }
-                try {
-                    displayed = display();
-                } catch (...) {
-                    // Submission may already have touched the output; never replay it.
-                    displayed = false;
-                }
+                return result;
             }
-            turn = CURRENT();
-            if (turn != nullptr) {
-                if (!displayed) {
-                    turn->cancel("workspace-display");
-                    return Presentation::Cancelled;
-                }
+            if ((turn = CURRENT())) {
                 turn->m_drawing = 0;
                 result =
                     turn->presented_once() ? Presentation::Displayed : Presentation::FirstDisplay;

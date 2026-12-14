@@ -6,25 +6,20 @@
 #include "config_settings_generated.hpp"
 #include "compositors/hyprland/window/shared/PackageWindowStyle.hpp"
 
-struct SSharedStyleResources;
-
 struct SShaderModule : SPackageWindowBackend {
     using ResourceData = SPackageWindowBackend::ResourceData;
     using Request = SPackageWindowRequest;
     struct Resources : ResourceData {
         using AnimationPool = hyprimate::CSlotPool<hyprimate::animation::Slot<State>>;
-        Resources() = default;
-        explicit Resources(SSharedStyleResources &) {}
         AnimationPool animations;
     };
 
     static constexpr auto KIND = hyprimate::config::Style::Shader;
     static constexpr bool SUPPORTS_OUTPUT_GEOMETRY_CHANGES = true;
 
-    static bool strict_open_request(const State &state) noexcept {
-        return !state.banks[static_cast<std::size_t>(hyprimate::shader::Event::Open)].allow_native_fallback;
+    static constexpr bool strict_open_request(const State &) noexcept {
+        return true;
     }
-
 
     static std::array<Request, EVENT_COUNT> requests(const auto &config) {
         return {Request{config.open.effect, config.open.effectParameters, config.open.effectDuration},
@@ -33,14 +28,12 @@ struct SShaderModule : SPackageWindowBackend {
             Request{config.resize.shared.effect, config.resize.shared.effectParameters, config.resize.shared.effectDuration}};
     }
     // Explicit requests claim the event even when preparation or execution fails.
-    // Automatic migration requests retain the native compatibility fallback.
     static std::array<bool, EVENT_COUNT> event_overrides(const ResourceData &resources) noexcept {
         std::array<bool, EVENT_COUNT> overrides{};
-        for (std::size_t i = 0; i < overrides.size(); ++i)
-            overrides[i] = resources.prepared[i].selected &&
-                (resources.prepared[i].allow_native_fallback
-                    ? resources.prepared[i].program != nullptr && !resources.backend_faulted[i]
-                    : resources.prepared[i].program != nullptr || !resources.prepared[i].request_valid);
+        for (std::size_t i = 0; i < overrides.size(); ++i) {
+            const auto &selection = resources.prepared[i];
+            overrides[i] = selection.selected && (selection.program || !selection.request_valid);
+        }
         return overrides;
     }
     static std::array<std::string, EVENT_COUNT> refresh(ResourceData &resources,

@@ -701,7 +701,6 @@ namespace hyprimate::shader {
         }
         const auto &mapped_shape = draw.canvas->mapped_blur_shape();
         const bool mapped_pair = draw.canvas->mapped_blur_requested();
-        if (draw.canvas->blur_mask()) return fail(error, "native adapter cannot accept a posed pair");
         const auto &lifecycle = m_impl->program->program.package().window_lifecycle;
         const auto worker_version = lifecycle ? lifecycle->worker_version.value_or(0) : 0;
         const bool profile = uses_window_lifecycle();

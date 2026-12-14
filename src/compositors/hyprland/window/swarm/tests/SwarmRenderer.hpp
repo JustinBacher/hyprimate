@@ -12,8 +12,8 @@
 
 #include "compositors/hyprland/gl/CompositorContext.hpp"
 #include "window/swarm/SwarmAtlas.hpp"
-#include "compositors/hyprland/window/swarm/SwarmLiveState.hpp"
-#include "compositors/hyprland/window/swarm/SwarmSurface.hpp"
+#include "SwarmLiveState.hpp"
+#include "SwarmSurface.hpp"
 
 // Creature sheets resampled into an atlas of walking frames, a solid tile and a disc for
 // detached-piece rounding. Only alpha is used. Each sheet is decoded and measured once.

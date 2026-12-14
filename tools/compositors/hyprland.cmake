@@ -79,18 +79,13 @@ add_library(hyprimate SHARED
     src/compositors/hyprland/window/HyprWindowPort.cpp
     src/compositors/hyprland/window/HyprWindowVisuals.cpp
     src/compositors/hyprland/window/HyprAnimationCanvas.cpp
-    src/compositors/hyprland/window/HyprglassCompat.cpp
     src/compositors/hyprland/window/WindowAnimationPass.cpp
     src/compositors/hyprland/window/StyleContract.cpp
     src/compositors/hyprland/window/NativeFadeoutPass.cpp
     src/compositors/hyprland/gl/CompositorContext.cpp
     src/gl/GlProgram.cpp
     src/compositors/hyprland/gl/NativeFramebuffer.cpp
-    src/compositors/hyprland/gl/IndexedMesh.cpp
-    src/gl/GotRedirect.cpp
     src/compositors/hyprland/gl/NativeResource.cpp
-    src/compositors/hyprland/window/shared/SheetRenderer.cpp
-    src/compositors/hyprland/window/shared/SolidFill.cpp
     src/compositors/hyprland/window/shared/PackageWindowStyle.cpp
     src/compositors/hyprland/window/bubble/BubbleWallpaper.cpp
     src/compositors/hyprland/window/swarm/SwarmLiveStyle.cpp
@@ -150,7 +145,6 @@ target_link_libraries(hyprimate PRIVATE
     shader-gles
     planet-package
     swarm-sprite-assets
-    ${CMAKE_DL_LIBS}
 )
 # Internal static libraries must not interpose on symbols in the compositor process.
 target_link_options(hyprimate PRIVATE -Wl,--exclude-libs,ALL)
@@ -210,8 +204,8 @@ if(BUILD_TESTING)
     pkg_check_modules(BUBBLE_TEST_PIXMAN REQUIRED IMPORTED_TARGET pixman-1)
     add_executable(bubble-vestige-tests
         src/compositors/hyprland/window/bubble/tests/BubbleVestigeTests.cpp
-        src/compositors/hyprland/window/bubble/BubbleLiveStyle.cpp
-        src/compositors/hyprland/window/bubble/BubbleVestige.cpp)
+        src/compositors/hyprland/window/bubble/tests/BubbleLiveStyle.cpp
+        src/compositors/hyprland/window/bubble/tests/BubbleVestige.cpp)
     add_dependencies(bubble-vestige-tests generate-config generate-hyprland-config)
     target_include_directories(bubble-vestige-tests PRIVATE ${CONFIG_GENERATED_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/tests)
     target_compile_options(bubble-vestige-tests PRIVATE -ffunction-sections -fdata-sections)
@@ -219,12 +213,12 @@ if(BUILD_TESTING)
     target_link_libraries(bubble-vestige-tests PRIVATE hyprimate-core PkgConfig::HYPRLAND PkgConfig::BUBBLE_TEST_PIXMAN)
     add_test(NAME bubble-vestige-tests COMMAND bubble-vestige-tests)
 
-    # Private compositor pass using the shipped native renderer and package runtime.
+    # Private compositor pass using the retired native renderer and package runtime.
     add_library(swarm-native-pass-probe SHARED EXCLUDE_FROM_ALL
         src/compositors/hyprland/window/swarm/tests/SwarmNativePassProbe.cpp
         src/compositors/hyprland/window/swarm/tests/NativeSwarmStyle.cpp
-        src/compositors/hyprland/window/swarm/SwarmRenderer.cpp
-        src/compositors/hyprland/window/swarm/SwarmSurface.cpp
+        src/compositors/hyprland/window/swarm/tests/SwarmRenderer.cpp
+        src/compositors/hyprland/window/swarm/tests/SwarmSurface.cpp
         src/window/swarm/tests/SwarmAcceptanceFixture.cpp
         src/compositors/hyprland/window/swarm/tests/SwarmHostSelectionProbe.cpp)
     set_target_properties(swarm-native-pass-probe PROPERTIES PREFIX "")

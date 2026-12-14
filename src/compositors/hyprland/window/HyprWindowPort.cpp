@@ -542,58 +542,35 @@ void CHyprWindowPort::capture_backdrop(Handle handle,
     Canvas &canvas,
     bool stock_lower_scene,
     FrameId stock_frame) {
-    if (canvas.pass() == PassKind::Inert) {
-        return;
-    }
-    if (m_module == nullptr) {
+    const auto pass = canvas.pass();
+    if (!stock_lower_scene || !stock_frame || pass != PassKind::Live || canvas.captures_pixels() ||
+        CHyprAnimationCanvas::exports_output(canvas.context()) || !m_module) {
         return;
     }
     const auto OBSERVATION = observe(window);
-    if (!OBSERVATION) {
+    if (!OBSERVATION || OBSERVATION->scale != 1) {
         return;
     }
-    if (stock_lower_scene && (canvas.pass() != PassKind::Live || canvas.captures_pixels() ||
-                                 CHyprAnimationCanvas::exports_output(canvas.context())))
-        return;
-    auto &cache = visual_cache(handle);
-    auto &slot =
-        canvas.pass() == PassKind::WorkspaceSource ? cache.scratch_backdrop : cache.backdrop;
-    if (!slot) {
-        slot = makeShared<SBubbleWallpaper>();
+    auto &wallpaper = visual_cache(handle).backdrop;
+    if (!wallpaper) {
+        wallpaper = makeShared<SBubbleWallpaper>();
     }
+    const Vector2D offset{
+        OBSERVATION->workspace_offset.x + OBSERVATION->floating_offset.x - OBSERVATION->screen.x,
+        OBSERVATION->workspace_offset.y + OBSERVATION->floating_offset.y - OBSERVATION->screen.y};
     auto source = host_box(OBSERVATION->capture);
-    source
-        .translate(Vector2D{OBSERVATION->workspace_offset.x + OBSERVATION->floating_offset.x -
-                                OBSERVATION->screen.x,
-            OBSERVATION->workspace_offset.y + OBSERVATION->floating_offset.y -
-                OBSERVATION->screen.y})
-        .scale(OBSERVATION->scale);
+    source.translate(offset);
     auto bounds = host_box(m_module->extents(handle, OBSERVATION->capture));
     bounds.x -= 8.0;
     bounds.y -= 8.0;
     bounds.w += 16.0;
     bounds.h += 16.0;
-    bounds
-        .translate(Vector2D{OBSERVATION->workspace_offset.x + OBSERVATION->floating_offset.x -
-                                OBSERVATION->screen.x,
-            OBSERVATION->workspace_offset.y + OBSERVATION->floating_offset.y -
-                OBSERVATION->screen.y})
-        .scale(OBSERVATION->scale);
-    if (stock_lower_scene) {
-        if (OBSERVATION->scale != 1) return;
-        const double left = std::min(bounds.x, source.x), top = std::min(bounds.y, source.y);
-        const double right = std::max(bounds.x + bounds.w, source.x + source.w);
-        const double bottom = std::max(bounds.y + bounds.h, source.y + source.h);
-        bounds = {left, top, right - left, bottom - top};
-    }
-    queue_bubble_wallpaper(canvas.context(),
-        slot,
-        source,
-        true,
-        bounds,
-        canvas.pass(),
-        stock_lower_scene,
-        stock_frame);
+    bounds.translate(offset);
+    const double left = std::min(bounds.x, source.x), top = std::min(bounds.y, source.y);
+    const double right = std::max(bounds.x + bounds.w, source.x + source.w);
+    const double bottom = std::max(bounds.y + bounds.h, source.y + source.h);
+    bounds = {left, top, right - left, bottom - top};
+    queue_bubble_wallpaper(canvas.context(), wallpaper, source, bounds, pass, stock_frame);
 }
 bool CHyprWindowPort::bind_fadeout(
     Handle handle, std::uint64_t fadeout, RetainedImage image) {

@@ -49,8 +49,11 @@ namespace {
             const auto result = turn.draw_queued(
                 ticket,
                 [&] { return &turn; },
-                [&](double p, Direction d) { return style.draw(p, d, matching); },
-                [&] {
+                [&](const auto &sample, const auto &may_present) {
+                    if (!style.draw(sample.progress, sample.direction, matching) ||
+                        !may_present()) {
+                        return false;
+                    }
                     ++displays;
                     return true;
                 });
@@ -172,11 +175,6 @@ namespace {
         CHECK(direction_between({}, 1, false, false) == Direction::Forward);
         CHECK(direction_between(2, 1, false, true) == Direction::Forward);
         CHECK(direction_between(1, 2, true, false) == Direction::Backward);
-        CHECK(configured_transition_available(true, true, 0.0, true));
-        CHECK(configured_transition_available(true, false, 0.6, false));
-        CHECK(!configured_transition_available(true, false, 0.6, true));
-        CHECK(!configured_transition_available(true, false, 0.0, false));
-        CHECK(!configured_transition_available(false, true, 0.6, true));
         // A shader-only admitted pair survives loss of new-transition availability.
         CHECK(preserve_latched_shader_pair(
             {.active = true, .has_program = true, .usable = true}));
@@ -249,7 +247,6 @@ namespace {
         CHECK(ACTIVE->drawable());
         ACTIVE->presented(true);
 
-        CHECK(!configured_transition_available(true, false, 0.0, false));
         CHECK(preserve_latched_shader_pair(
             {.active = ACTIVE->active(), .has_program = true, .usable = true}));
         // configure_style retains the registry duration while the latched entry exists.
@@ -357,8 +354,8 @@ namespace {
         CHECK(fixture.turn.draw_queued(
                   discarded,
                   [&] { return &fixture.turn; },
-                  [](double, Direction) { return true; },
-                  [] { return true; }) == decltype(fixture.turn)::Presentation::Skipped);
+                  [](const auto &, const auto &) { return true; }) ==
+              decltype(fixture.turn)::Presentation::Skipped);
     }
 
     void reversal_rebases_the_clock_before_the_first_return_frame() {
@@ -630,15 +627,15 @@ namespace {
         const auto current = [&] { return &fixture.turn; };
         using Turn = decltype(fixture.turn);
         int renders = 0;
-        const auto render = [&](double, Direction) {
-            ++renders;
-            return true;
-        };
         const auto display = [&] {
             ++fixture.displays;
             return true;
         };
-        CHECK(Turn::draw_queued(ticket, current, render, display) == Turn::Presentation::Cancelled);
+        const auto draw = [&](const auto &, const auto &may_present) {
+            ++renders;
+            return may_present() && display();
+        };
+        CHECK(Turn::draw_queued(ticket, current, draw) == Turn::Presentation::Cancelled);
         CHECK(renders == 0 && fixture.displays == 0);
         CHECK(!fixture.turn.presented_once());
 
@@ -646,23 +643,21 @@ namespace {
         fixture.start();
         fixture.frame(fixture.b, 0.0);
         const auto replacement = fixture.turn.queue(true, [] { return true; });
-        CHECK(Turn::draw_queued(ticket, current, render, display) == Turn::Presentation::Skipped);
+        CHECK(Turn::draw_queued(ticket, current, draw) == Turn::Presentation::Skipped);
         CHECK(renders == 0 && fixture.displays == 0);
-        CHECK(Turn::draw_queued(replacement, current, render, display) ==
-              Turn::Presentation::FirstDisplay);
+        CHECK(Turn::draw_queued(replacement, current, draw) == Turn::Presentation::FirstDisplay);
         CHECK(renders == 1 && fixture.displays == 1);
 
         const auto next = fixture.turn.queue(true, [] { return true; });
-        const auto change_policy = [&](double, Direction) {
+        const auto change_policy = [&](const auto &, const auto &may_present) {
             fixture.port.safety_facts.locked = true;
-            return true;
+            return may_present() && display();
         };
-        CHECK(Turn::draw_queued(next, current, change_policy, display) ==
-              Turn::Presentation::Cancelled);
+        CHECK(Turn::draw_queued(next, current, change_policy) == Turn::Presentation::Cancelled);
         CHECK(fixture.displays == 1);
     }
 
-    void replacement_during_style_draw_cannot_present_the_old_frame() {
+    void replacement_during_package_draw_cannot_present_the_old_frame() {
         Fixture fixture;
         WorkspaceTurns<int, FakeWorkspacePort> turns;
         const auto queue = [&] {
@@ -675,22 +670,21 @@ namespace {
         const auto ticket = queue();
         CHECK(ticket);
         std::uint64_t replacement = 0;
-        const auto replace = [&](double, Direction) {
-            turns.remove(1);
-            replacement = queue();  // Same monitor and endpoints, different turn.
-            return true;
-        };
         using Turn = decltype(fixture.turn);
         const auto current = [&] { return turns.find(1); };
-        const auto display = [&] {
+        const auto draw = [&](const auto &, const auto &may_present) {
+            if (!may_present()) return false;
             ++fixture.displays;
             return true;
         };
-        CHECK(Turn::draw_queued(ticket, current, replace, display) == Turn::Presentation::Skipped);
+        const auto replace = [&](const auto &sample, const auto &may_present) {
+            turns.remove(1);
+            replacement = queue();  // Same monitor and endpoints, different turn.
+            return draw(sample, may_present);
+        };
+        CHECK(Turn::draw_queued(ticket, current, replace) == Turn::Presentation::Skipped);
         CHECK(fixture.displays == 0);
-        CHECK(Turn::draw_queued(
-                  replacement, current, [](double, Direction) { return true; }, display) ==
-              Turn::Presentation::FirstDisplay);
+        CHECK(Turn::draw_queued(replacement, current, draw) == Turn::Presentation::FirstDisplay);
         CHECK(fixture.displays == 1);
     }
 
@@ -719,11 +713,9 @@ namespace {
         CHECK(decltype(fixture.turn)::draw_queued(
                   ticket,
                   [&] { return &fixture.turn; },
-                  [&](double, Direction) {
+                  [&](const auto &, const auto &may_present) {
                       fixture.turn.cancel();
-                      return true;
-                  },
-                  [&] {
+                      if (!may_present()) return false;
                       ++fixture.displays;
                       return true;
                   }) == decltype(fixture.turn)::Presentation::Skipped);
@@ -741,8 +733,8 @@ namespace {
         CHECK(decltype(fixture.turn)::draw_queued(
                   inner_ticket,
                   [&] { return &fixture.turn; },
-                  [](double, Direction) { return true; },
-                  [&] {
+                  [&](const auto &, const auto &may_present) {
+                      if (!may_present()) return false;
                       ++fixture.displays;
                       return true;
                   }) == decltype(fixture.turn)::Presentation::Displayed);
@@ -851,8 +843,8 @@ namespace {
         CHECK(Turn::Presentation::Skipped == Turn::draw_queued(
                                                  queued,
                                                  [&] { return retained.get(); },
-                                                 [](double, Direction) { return true; },
-                                                 [&] {
+                                                 [&](const auto &, const auto &may_present) {
+                                                     if (!may_present()) return false;
                                                      ++displays;
                                                      return true;
                                                  }));
@@ -1261,87 +1253,69 @@ namespace {
         using Turn = decltype(fixture.turn);
         using Presentation = Turn::Presentation;
         const auto current = [&] { return &fixture.turn; };
-        const auto render = [](double, Direction) { return true; };
-        const auto display = [&] {
+        const auto draw = [&](const auto &, const auto &may_present) {
+            if (!may_present()) return false;
             ++fixture.displays;
             return true;
         };
         fixture.start();
         fixture.present();
         auto ticket = fixture.turn.queue(true, [] { return true; });
-        int nested_renders = 0;
+        int nested_submissions = 0;
         const auto nested = [&] {
-            return Turn::draw_queued(
-                ticket,
-                current,
-                [&](double, Direction) {
-                    ++nested_renders;
-                    return true;
-                },
-                display);
+            return Turn::draw_queued(ticket, current, [&](const auto &, const auto &may_present) {
+                if (!may_present()) return false;
+                ++nested_submissions;
+                return true;
+            });
         };
-        CHECK(Turn::draw_queued(
-                  ticket,
-                  current,
-                  [&](double, Direction) {
-                      CHECK(nested() == Presentation::Skipped);
-                      return true;
-                  },
-                  [&] {
-                      CHECK(nested() == Presentation::Skipped);
-                      return display();
-                  }) == Presentation::Displayed);
-        CHECK(fixture.displays == 1 && nested_renders == 0);
+        CHECK(Turn::draw_queued(ticket, current, [&](const auto &, const auto &may_present) {
+            CHECK(nested() == Presentation::Skipped);
+            if (!may_present()) return false;
+            CHECK(nested() == Presentation::Skipped);
+            ++fixture.displays;
+            return true;
+        }) == Presentation::Displayed);
+        CHECK(fixture.displays == 1 && nested_submissions == 0);
         CHECK(nested() == Presentation::Skipped);
 
         ticket = fixture.turn.queue(true, [] { return true; });
-        CHECK(Turn::draw_queued(
-                  ticket,
-                  current,
-                  [&](double, Direction) {
-                      CHECK(nested() == Presentation::Skipped);
-                      return false;
-                  },
-                  display) == Presentation::Cancelled);
-        CHECK(fixture.displays == 1 && nested_renders == 0);
+        CHECK(Turn::draw_queued(ticket, current, [&](const auto &, const auto &) {
+            CHECK(nested() == Presentation::Skipped);
+            return false;
+        }) == Presentation::Cancelled);
+        CHECK(fixture.displays == 1 && nested_submissions == 0);
         fixture.start();
         fixture.present();
 
         ticket = fixture.turn.queue(true, [] { return true; });
-        CHECK(Turn::draw_queued(
-                  ticket, current, [](double, Direction) -> bool { throw 1; }, display) ==
-              Presentation::Cancelled);
+        CHECK(Turn::draw_queued(ticket, current, [](const auto &, const auto &) -> bool {
+            throw 1;
+        }) == Presentation::Cancelled);
         CHECK(!fixture.turn.active() && fixture.displays == 1);
         fixture.start();
         fixture.present();
         ticket = fixture.turn.queue(true, [] { return true; });
         std::uint64_t replacement = 0;
-        CHECK(Turn::draw_queued(
-                  ticket,
-                  current,
-                  [&](double, Direction) -> bool {
-                      replacement = fixture.turn.queue(true, [] { return true; });
-                      throw 1;
-                  },
-                  display) == Presentation::Skipped);
+        CHECK(Turn::draw_queued(ticket, current, [&](const auto &, const auto &) -> bool {
+            replacement = fixture.turn.queue(true, [] { return true; });
+            throw 1;
+        }) == Presentation::Skipped);
         CHECK(replacement && fixture.turn.active());
-        CHECK(Turn::draw_queued(replacement, current, render, display) == Presentation::Displayed);
+        CHECK(Turn::draw_queued(replacement, current, draw) == Presentation::Displayed);
         CHECK(fixture.displays == 2);
 
         ticket = fixture.turn.queue(true, [] { return true; });
-        auto result = Presentation::Skipped;
-        try {
-            result = Turn::draw_queued(ticket, current, render, [&]() -> bool {
-                display();
-                throw 1;
-            });
-        } catch (int) {
-        }
-        CHECK(result == Presentation::Cancelled && !fixture.turn.active());
+        CHECK(Turn::draw_queued(
+                  ticket, current, [&](const auto &sample, const auto &may_present) -> bool {
+                      if (!draw(sample, may_present)) return false;
+                      throw 1;
+                  }) == Presentation::Cancelled);
+        CHECK(!fixture.turn.active());
         CHECK(nested() == Presentation::Skipped && fixture.displays == 3);
     }
 
-    void alternate_presentation_preserves_reversal_and_fallback() {
+    void package_presentation_preserves_reversal_and_rejects_stale_tickets() {
         Fixture fixture;
         using Turn = decltype(fixture.turn);
         using Presentation = Turn::Presentation;
@@ -1349,91 +1323,55 @@ namespace {
         const auto current = [&] { return &fixture.turn; };
         const auto prepare = [] { return true; };
         Turn::PresentationSample sample{};
-        bool accept = true;
-        int renders = 0, alternate_calls = 0;
-        const auto draw = [&] {
-            return Turn::draw_queued(
-                fixture.turn.queue(true, prepare),
-                current,
-                [&](double progress, Direction direction) {
-                    ++renders;
-                    CHECK(progress == sample.progress && direction == sample.direction);
-                    return true;
-                },
-                [&] {
-                    ++fixture.displays;
-                    return true;
-                },
-                [&](const auto &frame) {
-                    ++alternate_calls;
-                    sample = frame;
-                    return accept;
-                });
+        int draws = 0;
+        const auto draw = [&](const auto &frame, const auto &may_present) {
+            ++draws;
+            sample = frame;
+            return may_present();
         };
         fixture.frame(fixture.b, .2, false);
-        CHECK(draw() == Presentation::FirstDisplay);
+        CHECK(Turn::draw_queued(fixture.turn.queue(true, prepare), current, draw) ==
+              Presentation::FirstDisplay);
         const auto generation = sample.generation;
         CHECK(generation != 0 && sample.tick == 1 && sample.elapsed == 0 && sample.delta == 0);
         CHECK(sample.progress == 0 && sample.duration == 1 && sample.direction == Direction::Forward);
-        CHECK(renders == 0 && fixture.displays == 0);
         fixture.frame(fixture.b, .25, false);
-        CHECK(draw() == Presentation::Displayed && sample.progress == .25);
+        CHECK(Turn::draw_queued(fixture.turn.queue(true, prepare), current, draw) ==
+              Presentation::Displayed);
+        CHECK(sample.progress == .25);
         fixture.turn.begin(fixture.b, fixture.a, 1.0, LINEAR);
         fixture.frame(fixture.a, .20, false);
-        accept = false;
-        CHECK(draw() == Presentation::Displayed);
+        CHECK(Turn::draw_queued(fixture.turn.queue(true, prepare), current, draw) ==
+              Presentation::Displayed);
         CHECK(sample.generation == generation && sample.tick == 3);
         CHECK(sample.direction == Direction::Forward && sample.progress < .25);
         CHECK(std::abs(sample.elapsed - .45) < 1e-12 && std::abs(sample.delta - .20) < 1e-12);
-        CHECK(renders == 1 && fixture.displays == 1);
 
-        // A revoked alternate may not fall through to built-in presentation.
         const auto ticket = fixture.turn.queue(true, prepare);
-        CHECK(Turn::draw_queued(
-                  ticket, current,
-                  [&](double, Direction) {
-                      ++renders;
-                      return true;
-                  },
-                  [&] {
-                      ++fixture.displays;
-                      return true;
-                  },
-                  [&](const auto &) {
-                      fixture.turn.invalidate_callbacks();
-                      return false;
-                  }) == Presentation::Skipped);
-        CHECK(renders == 1 && fixture.displays == 1);
+        CHECK(Turn::draw_queued(ticket, current, [&](const auto &frame, const auto &may_present) {
+            fixture.turn.invalidate_callbacks();
+            if (!may_present()) return false;
+            return draw(frame, may_present);
+        }) == Presentation::Skipped);
 
         const auto unsafe = fixture.turn.queue(true, prepare);
         fixture.port.safety_facts.locked = true;
-        CHECK(Turn::draw_queued(
-                  unsafe,
-                  current,
-                  [](double, Direction) { return false; },
-                  [] { return false; },
-                  [&](const auto &) {
-                      ++alternate_calls;
-                      return true;
-                  }) == Presentation::Cancelled);
-        CHECK(alternate_calls == 3);
+        CHECK(Turn::draw_queued(unsafe, current, draw) == Presentation::Cancelled);
+        CHECK(draws == 3);
     }
 
-    void alternate_presentation_restarts_for_a_queued_pair() {
+    void package_presentation_restarts_for_a_queued_pair() {
         Fixture fixture;
         using Turn = decltype(fixture.turn);
         using Presentation = Turn::Presentation;
         const auto current = [&] { return &fixture.turn; };
         Turn::PresentationSample sample{};
         const auto draw = [&] {
-            return Turn::draw_queued(
-                fixture.turn.queue(true, [] { return true; }),
+            return Turn::draw_queued(fixture.turn.queue(true, [] { return true; }),
                 current,
-                [](double, Direction) { return false; },
-                [] { return false; },
-                [&](const auto &frame) {
+                [&](const auto &frame, const auto &may_present) {
                     sample = frame;
-                    return true;
+                    return may_present();
                 });
         };
         fixture.start();
@@ -1485,12 +1423,12 @@ int main() {
     wallpaper_identity_matching();
     drawing_and_fallback();
     queued_presentation_obeys_current_policy();
-    replacement_during_style_draw_cannot_present_the_old_frame();
+    replacement_during_package_draw_cannot_present_the_old_frame();
     callback_invalidation_does_not_resurrect_work();
     capture_and_curve_callbacks_cannot_revive_cancelled_turns();
     queued_ticket_is_claimed_before_callbacks();
-    alternate_presentation_preserves_reversal_and_fallback();
-    alternate_presentation_restarts_for_a_queued_pair();
+    package_presentation_preserves_reversal_and_rejects_stale_tickets();
+    package_presentation_restarts_for_a_queued_pair();
     blend_handoff_and_failures();
     inactive_source_guards();
     queue_and_hud_order();

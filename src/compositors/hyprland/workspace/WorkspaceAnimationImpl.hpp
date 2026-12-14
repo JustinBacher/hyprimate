@@ -230,7 +230,6 @@ class CWorkspaceAnimation::Impl : public std::enable_shared_from_this<Impl> {
         }
         void latch_effect() {
             effect_program = port.owner->m_effect_program;
-            effect_required = port.owner->m_effect_required;
             base_duration = port.owner->m_turns.duration();
             curve = port.owner->m_turns.curve();
             effect.reset();
@@ -243,7 +242,6 @@ class CWorkspaceAnimation::Impl : public std::enable_shared_from_this<Impl> {
         SP<Render::IFramebuffer> destination;
         // One simulation per presented endpoint pair, including reversals.
         std::shared_ptr<hyprimate::shader::SceneProgram> effect_program;
-        bool effect_required = false;
         bool effect_declined = false;
         double base_duration = 0.0;
         hyprimate::workspace::Transition::Curve curve;
@@ -463,18 +461,6 @@ class CWorkspaceAnimation::Impl : public std::enable_shared_from_this<Impl> {
     void restore_scanout(const PHLMONITOR &monitor = {});
     bool needs_native_prime(const PHLMONITOR &monitor, bool enabled) const;
     void prime_outputs() const;
-    bool initialize_selected_style();
-    template <class Resources>
-    static bool style_ready(const Resources &resources) {
-        if constexpr (requires { resources.renderer.ready(); }) {
-            return resources.renderer.ready();
-        } else if constexpr (requires { resources.ready; }) {
-            return resources.ready;
-        } else {
-            return false;
-        }
-    }
-
     static void *original(CFunctionHook *hook) {
         return hook != nullptr ? hook->m_original : nullptr;
     }
@@ -561,10 +547,6 @@ class CWorkspaceAnimation::Impl : public std::enable_shared_from_this<Impl> {
     hyprimate::workspace::WorkspaceHookLifetime m_hook_lifetime;
     std::uint64_t m_lifecycle = 0;
     std::uint64_t m_gesture_revision = 0;
-    int m_style_draw_depth = 0;
-    bool m_release_pending = false;
-    std::optional<std::pair<hyprimate::config::SWorkspaceSettings, bool>> m_deferred_settings;
-    void release_styles();
     bool m_uses_wallpaper = false;
     bool m_native_direction = false;
     bool m_layered = false;
@@ -606,7 +588,6 @@ class CWorkspaceAnimation::Impl : public std::enable_shared_from_this<Impl> {
     std::pair<std::string, std::string> m_effect_request;
     double m_max_frame_gap = hyprimate::STALL_SECONDS;
     bool m_effect_style_bundle = false;
-    bool m_effect_required = false;
     bool m_admit_turns = false;
     std::optional<std::string> m_invalid_curve;
     CHyprSignalListener m_lock_listener;
@@ -630,7 +611,6 @@ class CWorkspaceAnimation::Impl : public std::enable_shared_from_this<Impl> {
     hyprimate::workspace::CompositionPlacements m_placements;
     hyprimate::config::WorkspaceStyle m_style_kind{};
     hyprimate::animation::StyleResources<hyprimate::workspace::WorkspaceStyles> m_styles;
-    bool m_style_warm_pending = false;
     hyprimate::workspace::CompositionIdentities<PHLWINDOW, PHLWINDOWREF> m_window_identities;
     hyprimate::workspace::BeginRender m_begin_render = nullptr;
 

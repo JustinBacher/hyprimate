@@ -32,10 +32,10 @@
 #include "shared/Core.hpp"
 #include "window/swarm/Swarm.hpp"
 #include "window/swarm/SwarmGeometry.hpp"
-#include "compositors/hyprland/window/swarm/SwarmLiveState.hpp"
-#include "compositors/hyprland/window/swarm/SwarmRenderer.hpp"
+#include "SwarmLiveState.hpp"
+#include "SwarmRenderer.hpp"
 #include "window/swarm/SwarmSpriteLoader.hpp"
-#include "compositors/hyprland/window/swarm/SwarmSurface.hpp"
+#include "SwarmSurface.hpp"
 #include "window/swarm/SwarmSurfaceBody.hpp"
 
 using hyprimate::Vec2;

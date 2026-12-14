@@ -10,10 +10,9 @@
 
 #include "hyprland_config_generated.hpp"
 #include "window/WindowStyle.hpp"
-#include "compositors/hyprland/window/bubble/BubbleLiveState.hpp"
-#include "compositors/hyprland/window/bubble/BubbleRenderer.hpp"
+#include "BubbleLiveState.hpp"
+#include "BubbleRenderer.hpp"
 #include "compositors/hyprland/window/HyprAnimationCanvas.hpp"
-#include "compositors/hyprland/window/shared/SheetResources.hpp"
 
 struct SBubblePrepared {
     hyprimate::BubbleMotionParams movement;
@@ -25,8 +24,6 @@ struct SBubblePrepared {
 struct SBubbleResources : hyprimate::animation::ResourcesBase<SBubbleStyle,
                               hyprimate::config::SBubbleSettings,
                               SBubblePrepared> {
-    explicit SBubbleResources([[maybe_unused]] SSharedStyleResources &shared) {
-    }
     SP<CBubbleRenderer> renderer = makeShared<CBubbleRenderer>();
     SP<CBubbleRenderer> scratch_renderer = makeShared<CBubbleRenderer>();
     CBubbleVestige vestige;

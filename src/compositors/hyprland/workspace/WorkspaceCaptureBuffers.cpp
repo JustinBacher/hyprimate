@@ -366,11 +366,7 @@ bool CWorkspaceAnimation::Impl::ensure_buffers(MonitorState &entry, const PHLMON
         }
         entry.source_blur_charged = CHARGED;
     }
-    const bool READY = initialize_selected_style();
-    if (!READY) {
-        entry.port.diagnostic("style-initialize");
-    }
-    return READY;
+    return true;
 }
 
 void CWorkspaceAnimation::Impl::release_floating_tail(

@@ -2,7 +2,7 @@
 #include <cmath>
 #include <utility>
 
-#include "compositors/hyprland/window/bubble/BubbleStyle.hpp"
+#include "BubbleStyle.hpp"
 
 namespace {
     hyprimate::BubbleShape bubble_shape(hyprimate::config::Shape shape) {

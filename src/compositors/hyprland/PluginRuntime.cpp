@@ -30,10 +30,10 @@
 #include <hyprland/src/state/MonitorState.hpp>
 
 #include "PluginRuntime.hpp"
-#include "hyprland_config_generated.hpp"
+#include "compositors/hyprland/RenderPassCleanup.hpp"
 #include "compositors/hyprland/gl/CompositorContext.hpp"
-#include "compositors/hyprland/gl/IndexedMesh.hpp"
 #include "compositors/hyprland/gl/NativeResource.hpp"
+#include "hyprland_config_generated.hpp"
 #include "perf/LiveProfiler.hpp"
 #ifdef HYPRIMATE_DIAGNOSTICS
 #include "perf/GpuStopwatch.hpp"
@@ -42,20 +42,16 @@
 #include "compositors/hyprland/shader/ShaderWallpaper.hpp"
 #include "compositors/hyprland/shader/WindowRenderer.hpp"
 #include "compositors/hyprland/window/AnimationCloseRenderer.hpp"
-#include "compositors/hyprland/window/AnimationTransformer.hpp"
 #include "compositors/hyprland/window/HyprAnimationCanvas.hpp"
 #include "compositors/hyprland/window/HyprContinuationOutput.hpp"
 #include "compositors/hyprland/window/HyprContinuationPresentation.hpp"
 #include "compositors/hyprland/window/HyprStockContinuationOutput.hpp"
 #include "compositors/hyprland/window/HyprWindowPort.hpp"
-#include "compositors/hyprland/window/HyprglassCompat.hpp"
 #include "compositors/hyprland/window/StyleTypes.hpp"
-#include "compositors/hyprland/window/shared/SheetResources.hpp"
 #include "compositors/hyprland/workspace/WorkspaceAnimation.hpp"
 #include "perf/SmokeEvidence.hpp"
 #include "window/BackendParameters.hpp"
 #include "window/ContinuationBroker.hpp"
-#include "window/Profiling.hpp"
 #include "window/WindowAnimations.hpp"
 
 namespace {
@@ -67,8 +63,7 @@ namespace {
         return (std::uint64_t{entropy()} << 32U) | entropy();
     }
 
-    // Explicit effect paths win. Otherwise package-only styles always use
-    // their bundled packages; migration styles retain their per-case switch.
+    // Explicit paths win; otherwise use the selected style's bundled package for the case.
     std::array<PackageRouteModule::Request, PackageRouteModule::EVENT_COUNT> backend_shader_requests(
         const hyprimate::config::SConfig &config, hyprimate::backend::MappedParametersCache &cache) {
         using namespace hyprimate::backend;
@@ -79,15 +74,12 @@ namespace {
         constexpr std::array CASES{Case::Open, Case::Close, Case::Move, Case::Resize};
         for (std::size_t i = 0; i < CASES.size(); ++i) {
             if (!requests[i].path.empty()) continue;
-            if (window_backend(config, config.style, CASES[i]) != Backend::Package) continue;
             const auto selector = bundled_package_selector(config.style, CASES[i]);
             if (!selector) continue;
             requests[i].path = std::string{*selector};
-            requests[i].allow_native_fallback = allows_native_fallback(config.style);
             // Bundled cases only: an unchanged selector/mapped/explicit key
             // reuses the cached JSON instead of reopening the manifest.
-            // A load failure keeps the explicit JSON (native fallback for
-            // migration styles) and is not cached.
+            // A load failure leaves the explicit JSON unchanged and is not cached.
             if (auto mapped_json = mapped_parameters_json_cached(cache, CASES[i], *selector,
                     window_parameters(config, config.style, CASES[i]), requests[i].parameters))
                 requests[i].parameters = std::move(*mapped_json);
@@ -117,7 +109,6 @@ class CPluginRuntime::Impl {
     void apply_animation_policy(
         const std::array<std::optional<hyprimate::config::Style>, PackageRouteModule::EVENT_COUNT> &styles);
     void update_inert();
-    void warm_style();
     void configure_workspace(bool force = false);
     void configure_wallpaper(bool force = false);
     void reload();
@@ -127,8 +118,7 @@ class CPluginRuntime::Impl {
     bool needs_frame(hyprimate::animation::MonitorId monitor) const;
     void notify(const std::string &text) const;
 
-    SSharedStyleResources m_shared;
-    hyprimate::animation::StyleResources<ProductionStyles> m_resources{m_shared};
+    hyprimate::animation::StyleResources<ProductionStyles> m_resources;
     CHyprWindowPort m_port;
     std::unique_ptr<hyprimate::animation::ContinuationBroker> m_continuation_broker;
     std::unique_ptr<CHyprContinuationOutput> m_continuation;
@@ -140,12 +130,9 @@ class CPluginRuntime::Impl {
     CConfigValue<Config::INTEGER> m_wobble{"decoration:wobble:enabled"};
     bool m_inert = false;
     bool m_close_available = false;
-    bool m_warm_pending = true;
-    std::optional<decltype(m_config.style)> m_warmed_style;
     hyprimate::animation::FrameId m_frame = 0;
     std::vector<PHLMONITORREF> m_inhibited;
     std::unique_ptr<CAnimationCloseRenderer> m_close;
-    std::unique_ptr<CHyprglassCompat> m_glass;
     std::unique_ptr<CWorkspaceAnimation> m_workspace;
     hyprimate::shader::ShaderWallpaper m_wallpaper{m_port};
     std::optional<hyprimate::config::SWallpaperSettings> m_wallpaper_request;
@@ -157,11 +144,9 @@ class CPluginRuntime::Impl {
     std::optional<BackendRequestKey> m_backend_request;
     hyprimate::backend::MappedParametersCache m_mapped_cache;
     std::set<std::string> m_backend_warnings;
-    std::array<bool, 4> m_seen_shader_faults{};
     std::unique_ptr<hyprimate::perf::RuntimeProfiler> m_profiler;
     CHyprSignalListener m_open, m_close_event, m_destroy, m_pre_checks, m_pre, m_stage;
     CHyprSignalListener m_reload, m_config_refresh, m_monitor_layout, m_monitor_removed;
-    std::optional<hyprimate::gl::IndexedMeshRedirect> m_indexed_mesh;
 };
 
 CPluginRuntime::Impl::Impl(HANDLE handle) : m_handle(handle) {
@@ -207,7 +192,6 @@ void CPluginRuntime::Impl::initialize() {
     if (!m_workspace->install(error)) {
         notify("[hyprimate] workspace transitions unavailable: " + error);
     }
-    m_glass = std::make_unique<CHyprglassCompat>(m_handle);
     configure_workspace();
     configure_wallpaper();
     configure();
@@ -298,13 +282,6 @@ void CPluginRuntime::Impl::initialize() {
     }
     m_profiler = std::make_unique<hyprimate::perf::RuntimeProfiler>(m_handle, m_port,
         [this](std::uint64_t monitor) { m_animations.profile_frame_presented(monitor); });
-    m_indexed_mesh.emplace();
-    if (hyprimate::gl::indexed_mesh_mode() != hyprimate::gl::IndexedMeshMode::Off) {
-        std::string indexed_error;
-        if (!m_indexed_mesh->install(indexed_error)) {
-            std::fprintf(stderr, "[hyprimate] indexed mesh unavailable: %s\n", indexed_error.c_str());
-        }
-    }
 }
 
 CPluginRuntime::Impl::~Impl() { shutdown(); }
@@ -338,11 +315,10 @@ void CPluginRuntime::Impl::shutdown() {
         }
     }
 #endif
-    m_indexed_mesh.reset();
     m_profiler.reset();
     if (m_workspace) m_workspace->shutdown();
     m_wallpaper.shutdown();
-    m_glass.reset();
+    hyprimate::hyprland::remove_queued_pass("hyprimate-window-source");
     m_animations.detach_transformers();
     m_animations.end_all();
     hyprimate::shader::release_window_alpha_matte();
@@ -390,7 +366,6 @@ void CPluginRuntime::Impl::apply_animation_policy(
 
 void CPluginRuntime::Impl::configure(bool refresh_effects) {
     if (m_continuation && (!m_config.enabled || m_inert)) m_continuation->revoke_all();
-    m_warm_pending = !m_warmed_style || *m_warmed_style != m_config.style;
     constexpr std::array EVENT_NAMES{"open: ", "close: ", "move: ", "resize: "};
     // A forced reload invalidates cached mapped JSON so manifests are
     // re-read once; failures were never cached, so nothing stale survives.
@@ -422,15 +397,12 @@ void CPluginRuntime::Impl::configure(bool refresh_effects) {
                         std::fprintf(stderr, "[hyprimate] external effect %s%s\n",
                             EVENT_NAMES[index], errors[index].c_str());
 #endif
-                    // Only automatic bundled migration requests retain the
-                    // compatibility fallback. An explicit path owns its event.
-                    const bool legacy = shader_requests[index].allow_native_fallback;
-                    const std::string warning_key = std::string{legacy ? "implicit:" : "explicit:"} +
-                        EVENT_NAMES[index] + errors[index];
+                    const std::string warning_key = std::string{EVENT_NAMES[index]} + errors[index];
                     if (m_backend_warnings.insert(warning_key).second) {
-                        LOG(Log::WARN, "[hyprimate] package backend for {} unavailable, {}: {}",
-                            EVENT_NAMES[index], legacy ? "using the native renderer" :
-                                "leaving normal compositor presentation",
+                        LOG(Log::WARN,
+                            "[hyprimate] package backend for {} unavailable, leaving normal "
+                            "compositor presentation: {}",
+                            EVENT_NAMES[index],
                             errors[index]);
                         notify(std::string{"[hyprimate] external effect "} +
                             EVENT_NAMES[index] + errors[index]);
@@ -441,27 +413,7 @@ void CPluginRuntime::Impl::configure(bool refresh_effects) {
             m_animations.template update_settings<Style>(Style::settings(m_config));
         }
     });
-    // Refresh may have cleared faults (changed/forced request); sync to the
-    // post-refresh state so render_pre does not reconfigure a second time.
-    m_seen_shader_faults = m_resources.template get<PackageRouteModule>().backend_faulted;
     apply_animation_policy(event_styles());
-}
-
-void CPluginRuntime::Impl::warm_style() {
-    bool complete = true;
-    m_resources.for_each([&]<class Style>(auto &resources) {
-        if constexpr (requires { Style::warm(resources); }) {
-            if (m_config.style == Style::KIND) {
-                const hyprimate::perf::CpuScope PROFILE{
-                    hyprimate::animation::profile_key(Style::KIND), hyprimate::perf::Phase::Setup};
-                complete = Style::warm(resources);
-            }
-        }
-    });
-    if (complete) {
-        m_warmed_style = m_config.style;
-        m_warm_pending = false;
-    }
 }
 
 void CPluginRuntime::Impl::configure_workspace(bool force) {
@@ -502,11 +454,7 @@ void CPluginRuntime::Impl::reload() {
 
 void CPluginRuntime::Impl::render_pre(const PHLMONITOR &monitor) {
     if (m_profiler) m_profiler->output_pre(monitor);
-    m_glass->refresh();
     hyprimate::gl::collect_native_resources();
-    if (m_warm_pending) {
-        warm_style();
-    }
     restore_scanout();
     if (monitor) {
         if (!m_config.duringWorkspaceSwitch) {
@@ -519,14 +467,6 @@ void CPluginRuntime::Impl::render_pre(const PHLMONITOR &monitor) {
             hyprimate::smoke_evidence::prepare(stamp.monitor, stamp.frame);
 #endif
         if (m_continuation) m_continuation->frame(monitor, stamp);
-        // A faulted package backend disables itself for that case; update
-        // only the effective event policy once (no refresh/parse on this
-        // frame) so following windows use the native renderer.
-        if (m_resources.template get<PackageRouteModule>().backend_faulted != m_seen_shader_faults) {
-            apply_animation_policy(event_styles());
-            m_seen_shader_faults =
-                m_resources.template get<PackageRouteModule>().backend_faulted;
-        }
         m_animations.frame(stamp);
     }
     m_workspace->on_render_pre(monitor);
@@ -590,9 +530,6 @@ void CPluginRuntime::Impl::render_stage(const Event::SRenderStageEvent &event) {
             CHyprAnimationCanvas canvas{ctx, m_port.canvas_resources()};
             m_animations.before_window(m_port.identity(PHLWINDOWREF{WINDOW}), canvas, MONITOR, m_frame);
             if (m_continuation) m_continuation->before_window(event.monitor, ctx, WINDOW);
-            if (m_glass->available()) {
-                CAnimationTransformer::prepare_window_underlay(WINDOW, ctx);
-            }
         }
     } else if (event.stage == RENDER_POST_WINDOWS && event.context) {
         CHyprAnimationCanvas canvas{event.context->get(), m_port.canvas_resources()};

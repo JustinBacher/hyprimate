@@ -648,8 +648,6 @@ EGL_PLATFORM=surfaceless build/planet-renderer-tests --profile 2560 1440 120
 python3 tests/nested/shader_evidence.py build/shader-window-evidence --plugin build/hyprimate.so
 python3 tests/nested/wallpaper_evidence.py build/shader-wallpaper-evidence --plugin build/hyprimate.so
 python3 tests/nested/environment_evidence.py build/shader-environment-evidence --plugin build/hyprimate.so
-# A/B indexed versus expanded native window mesh, with a private parent and selected device.
-tests/nested/indexed_mesh_bench.sh --style cloth --rounds 3 --seconds 20 --windows 1 --private-kwin /dev/dri/renderD128 --out /tmp/hyprimate-indexed-bench
 ```
 
 * [Paper investigation](paper-crumpling-investigation.md) records historical native and prototype timings, memory, nested clips and limitations. For example an intermediate 1280×720 physically crumpled pose measured 0.142 ms CPU submission / 0.195 ms GPU query per draw for one window on RTX 2070 SUPER, excluding simulation, capture, final host composite and vsync; it is not a current end-to-end frame time. The investigation also records a 433 ms displayed hold missed by endpoint checks.

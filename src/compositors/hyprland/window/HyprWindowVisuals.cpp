@@ -38,13 +38,12 @@ void CHyprWindowPort::release_visuals(Handle handle) {
     std::erase_if(m_visuals, [handle](const auto &item) { return item.handle == handle; });
 }
 const CHyprWindowPort::Backdrop *CHyprWindowPort::backdrop(Handle handle, PassKind pass) const {
-    const auto *cache = find_visuals(handle);
-    if (cache == nullptr || pass == PassKind::Inert) {
+    if (pass != PassKind::Live) {
         return nullptr;
     }
-    const auto &slot =
-        pass == PassKind::WorkspaceSource ? cache->scratch_backdrop : cache->backdrop;
-    return slot && slot->owner.ensure_current() ? &slot : nullptr;
+    const auto *cache = find_visuals(handle);
+    return cache && cache->backdrop && cache->backdrop->owner.ensure_current() ? &cache->backdrop
+                                                                               : nullptr;
 }
 void CHyprWindowPort::retain_mapped_image(Handle handle,
     const Canvas::Image &image,

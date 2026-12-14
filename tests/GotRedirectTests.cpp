@@ -1,11 +1,12 @@
 #include <cstdint>
 #include <string>
+
 #include <sys/mman.h>
 #include <sys/types.h>
 #include <unistd.h>
 
 #include "Check.hpp"
-#include "gl/GotRedirect.hpp"
+#include "GotRedirect.hpp"
 #include "gl/IndexedDrawContract.hpp"
 
 namespace {

@@ -113,11 +113,10 @@ namespace {
     void trace_failure(SPackageWindowState &state, shader::Event event, std::string_view reason) noexcept {
         state.failed = true;
         try {
-            const bool instance_only = !state.banks[static_cast<std::size_t>(event)].allow_native_fallback ||
-                (event == shader::Event::Close && state.renderer &&
-                    state.renderer->requests_retained_close_recenter());
-            LOG(Log::WARN, "[hyprimate] shader {} {}: {}", EVENT_NAMES[static_cast<std::size_t>(event)],
-                instance_only ? "instance fault" : "using native fallback", reason);
+            LOG(Log::WARN,
+                "[hyprimate] shader {} instance fault: {}",
+                EVENT_NAMES[static_cast<std::size_t>(event)],
+                reason);
         } catch (const std::bad_alloc &) {}
     }
 
@@ -408,11 +407,7 @@ SPackageWindowBackend::State SPackageWindowBackend::start(const ResourceData &, 
 }
 
 bool SPackageWindowBackend::open(State &state, const Place &place, ResourceData &resources, Effects &effects) {
-    // Keep the compositor fade live for native fallback.
-    if (!begin(state, place, resources.prepared, EVENTS[OPEN])) {
-        if (resources.prepared[OPEN].program) note_backend_fault(resources, EVENTS[OPEN], state.banks[OPEN]);
-        return false;
-    }
+    if (!begin(state, place, resources.prepared, EVENTS[OPEN])) return false;
 #ifdef HYPRIMATE_DIAGNOSTICS
     trace_package_window_event("open", state.seed);
 #endif
@@ -628,11 +623,7 @@ bool SPackageWindowBackend::close_uses_native_blur(const State &state) noexcept 
 bool SPackageWindowBackend::begin_motion(
     State &state, const Place &place, ResourceData &resources, MotionKind kind) {
     const auto INDEX = motion_index(kind);
-    if (!state.renderer) {
-        const bool begun = begin(state, place, resources.prepared, EVENTS[INDEX]);
-        if (!begun && resources.prepared[INDEX].program) note_backend_fault(resources, EVENTS[INDEX], state.banks[INDEX]);
-        return begun;
-    }
+    if (!state.renderer) return begin(state, place, resources.prepared, EVENTS[INDEX]);
     if (uses_window_lifecycle(state) && state.banks[INDEX].program == resources.prepared[INDEX].program &&
         state.banks[INDEX].program == state.banks[static_cast<std::size_t>(state.event)].program &&
         active_duration(state.banks[INDEX])) {
@@ -690,10 +681,8 @@ CloseStart SPackageWindowBackend::close(State &state, const Place &place, Resour
         const auto accepted_transform = state.accepted_worker_transform;
         if (handoff.bytes.empty()) return CloseStart::Declined;
         if (!begin(state, place, resources.prepared, EVENTS[CLOSE]) ||
-            !state.renderer->set_window_handoff(std::move(handoff))) {
-            if (resources.prepared[CLOSE].program) note_backend_fault(resources, EVENTS[CLOSE], state.banks[CLOSE]);
+            !state.renderer->set_window_handoff(std::move(handoff)))
             return CloseStart::Declined;
-        }
         state.close_bridge = std::move(predecessor);
         state.accepted_worker_serial = accepted_serial;
         state.accepted_worker_source = accepted_source;
@@ -704,11 +693,8 @@ CloseStart SPackageWindowBackend::close(State &state, const Place &place, Resour
         state.previous_event = static_cast<std::uint32_t>(previous);
         return CloseStart::Owned;
     }
-    if (!begin(state, place, resources.prepared, EVENTS[CLOSE])) {
-        if (resources.prepared[CLOSE].program) note_backend_fault(resources, EVENTS[CLOSE], state.banks[CLOSE]);
-        return CloseStart::Declined;
-    }
-    return CloseStart::Owned;
+    return begin(state, place, resources.prepared, EVENTS[CLOSE]) ? CloseStart::Owned
+                                                                  : CloseStart::Declined;
 }
 
 bool SPackageWindowBackend::bind_close_source(State &state, const Box &source,
@@ -1563,7 +1549,7 @@ namespace {
 bool SPackageWindowBackend::draw(State &state, const Draw<CHyprAnimationCanvas> &draw, ResourceData &) {
     if (!state.renderer || state.failed || !draw.canvas ||
         (draw.canvas->pass() == PassKind::Inert && !uses_window_lifecycle(state))) return false;
-    const bool live = draw.real_pass && !draw.canvas->captures_pixels() && !draw.canvas->blur_mask();
+    const bool live = draw.real_pass && !draw.canvas->captures_pixels();
 #ifdef HYPRIMATE_DIAGNOSTICS
     const bool capture_evidence = smoke_evidence::enabled() && draw.canvas->captures_pixels() &&
         draw.canvas->workspace_switch();
@@ -1654,31 +1640,11 @@ bool SPackageWindowBackend::draw(State &state, const Draw<CHyprAnimationCanvas> 
     return false;
 }
 
-void SPackageWindowBackend::note_backend_fault(ResourceData &resources, shader::Event event,
-    const Selection &selection) noexcept {
-    const auto index = static_cast<std::size_t>(event);
-    if (index >= EVENT_COUNT || resources.backend_faulted[index] || !selection.allow_native_fallback ||
-        selection.request_generation != resources.prepared[index].request_generation) return;
-    // The trusted Swarm package has no native counterpart in production.
-    if (selection.program && (selection.program->origin == shader::WindowProgramOrigin::TrustedSwarm ||
-        (event == shader::Event::Close && selection.program->program.package().requests_retained_close_recenter())))
-        return;
-    resources.backend_faulted[index] = true;
-    if (!resources.backend_warned[index]) {
-        resources.backend_warned[index] = true;
-        try {
-            LOG(Log::WARN, "[hyprimate] shader {} package backend faulted; falling back to the native renderer",
-                EVENT_NAMES[index]);
-        } catch (...) {}
-    }
-}
-
-void SPackageWindowBackend::end(State &state, ResourceData &resources, End) noexcept {
-    // A failed opt-in instance must not blacklist its package for siblings or future closes.
-    if (state.failed && retained_close_recenter(state) == hyprimate::animation::RetainedCloseRecenter::None)
-        note_backend_fault(resources, state.event, state.banks[static_cast<std::size_t>(state.event)]);
+void SPackageWindowBackend::end(State &state, ResourceData &, End) noexcept {
+#ifdef HYPRIMATE_DIAGNOSTICS
     const auto seed = state.seed;
     const bool retired = bool(state.renderer) || bool(state.close_bridge);
+#endif
     state.renderer.reset();
     state.close_bridge.reset();
 #ifdef HYPRIMATE_DIAGNOSTICS

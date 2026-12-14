@@ -91,13 +91,24 @@ namespace {
 #include "perf/SmokeEvidence.hpp"
 #include "window/Profiling.hpp"
 #include "window/WindowAnimations.hpp"
-#include "compositors/hyprland/window/shared/SheetRenderer.hpp"
 #include "compositors/hyprland/workspace/WorkspaceCaptureScope.hpp"
 
 using namespace hyprimate::animation;
 
 namespace {
     const std::string WINDOW_ANIMATION_PASS = "hyprimate-window-animation";
+
+    const std::vector<SMeshRenderVertex> &sheet_canvas_quad() {
+        static const std::vector<SMeshRenderVertex> QUAD{
+            {.x = 0.F, .y = 0.F, .u = 0.F, .v = 0.F},
+            {.x = 0.F, .y = 1.F, .u = 0.F, .v = 1.F},
+            {.x = 1.F, .y = 0.F, .u = 1.F, .v = 0.F},
+            {.x = 1.F, .y = 0.F, .u = 1.F, .v = 0.F},
+            {.x = 0.F, .y = 1.F, .u = 0.F, .v = 1.F},
+            {.x = 1.F, .y = 1.F, .u = 1.F, .v = 1.F},
+        };
+        return QUAD;
+    }
 }  // namespace
 
 CWindowAnimationPass::CWindowAnimationPass(SData data) : m_data(std::move(data)) {

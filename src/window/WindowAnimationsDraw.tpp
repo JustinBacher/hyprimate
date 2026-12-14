@@ -345,7 +345,7 @@ namespace hyprimate::animation {
             }
             if constexpr (SelfDrawn<Style, Canvas>) {
                 drawn = Style::draw(slot.state, isolated_draw, resources);
-            } else {
+            } else if constexpr (MeshWindowPort<Port>) {
                 auto &cache = m_port.visual_cache(handle);
                 auto &buffers = draw_info.canvas->pass() == PassKind::Live ? cache.buffers
                                                                            : cache.scratch_buffers;
@@ -372,6 +372,8 @@ namespace hyprimate::animation {
                     return Style::mesh(slot.state, TARGET, resources);
                 }();
                 drawn = draw_info.canvas->submit_mesh(MESH, isolated_draw);
+            } else {
+                static_assert(MeshWindowPort<Port>, "Mesh-drawn window styles require a mesh window port");
             }
         });
         // Style/canvas callbacks can erase or grow m_entries, including ending this handle.

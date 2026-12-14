@@ -1,9 +1,10 @@
 #include <array>
 #include <cstdint>
+
 #include <dlfcn.h>
 
 #include "Check.hpp"
-#include "plugin/PluginImports.hpp"
+#include "PluginImports.hpp"
 
 namespace {
     int our_calls = 0;

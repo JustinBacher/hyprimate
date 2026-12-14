@@ -4,8 +4,8 @@
 #include <cstdint>
 
 #include "Check.hpp"
+#include "SheetShadeCache.hpp"
 #include "compositors/hyprland/gl/NativeRetirement.hpp"
-#include "compositors/hyprland/window/shared/SheetShadeCache.hpp"
 
 namespace sheet_shade_test {
     using hyprimate::gl::ContextOwnerState;

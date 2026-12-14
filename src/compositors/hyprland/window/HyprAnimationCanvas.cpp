@@ -7,11 +7,8 @@
 
 #include "HyprAnimationCanvas.hpp"
 #include "CornerRadiiCompat.hpp"
-#include "compositors/hyprland/gl/IndexedMesh.hpp"
 #include "compositors/hyprland/gl/NativeFramebuffer.hpp"
-#include "gl/Storage.hpp"
 #include "shader/PresentationTracker.hpp"
-#include "perf/Diagnostics.hpp"
 #include "compositors/hyprland/workspace/WorkspaceCaptureScope.hpp"
 
 using namespace hyprimate::animation;
@@ -59,16 +56,7 @@ bool CHyprAnimationCanvas::workspace_switch() const {
     }
     return false;
 }
-CHyprAnimationCanvas::Backdrop CHyprAnimationCanvas::capture_wallpaper(
-    const CBox &source, const CBox &bounds) {
-    if (pass() != PassKind::Live || context().readOnlyEffects() || context().m_renderingCapture ||
-        context().m_renderingSnapshot) {
-        return {};
-    }
-    auto backdrop = makeShared<SBubbleWallpaper>();
-    queue_bubble_wallpaper(context(), backdrop, source, true, bounds, PassKind::Live);
-    return backdrop;
-}
+
 CHyprAnimationCanvas::Image CHyprAnimationCanvas::mapped_shape(const CBox &source_box,
     const CBox &shape_box, Vector2D backing_size, hyprimate::CornerRadii rounding, float rounding_power) {
     if (source_box.empty() || shape_box.empty() || backing_size.x <= 0 || backing_size.y <= 0 ||
@@ -120,87 +108,4 @@ hyprimate::Vec2 CHyprAnimationCanvas::image_size(const Image &image) {
     }
     const auto SIZE = image->getTexture()->m_size;
     return {.x = SIZE.x, .y = SIZE.y};
-}
-
-bool CHyprAnimationCanvas::indexed_meshes() {
-    return hyprimate::gl::indexed_meshes_enabled();
-}
-
-bool CHyprAnimationCanvas::submit_mesh(
-    const Mesh<Vertex> &mesh, const Draw<CHyprAnimationCanvas> &draw) {
-    if (!*draw.image || !(*draw.image)->getTexture() || mesh.window == nullptr ||
-        mesh.window->empty() || draw.canvas_box.w <= 0 || draw.canvas_box.h <= 0) {
-        return false;
-    }
-    const Vector2D SIZE{draw.canvas_box.w, draw.canvas_box.h};
-    const CBox OUTPUT{draw.output.x - draw.canvas_box.x,
-        draw.output.y - draw.canvas_box.y,
-        draw.output.w,
-        draw.output.h};
-    m_layer = render_sheet(context(),
-        SSheetDraw{.window = (*draw.image)->getTexture(),
-            .shade = mesh.shade != nullptr ? m_resources->shade.texture() : SP<Render::ITexture>{},
-            .canvas = SIZE,
-            .mesh_box = OUTPUT,
-            .window_vertices = mesh.window,
-            .window_indices = mesh.window_indices,
-            .shade_vertices = mesh.shade,
-            .alpha = mesh.opacity});
-    if (!m_layer) {
-        return false;
-    }
-    SP<Render::ITexture> solid;
-    if (mesh.under != nullptr && !mesh.under->empty()) {
-        m_resources->solid.set_color(CHyprColor{
-            mesh.under_color.r, mesh.under_color.g, mesh.under_color.b, mesh.under_color.a});
-        solid = m_resources->solid.texture();
-    }
-    if (!solid && !mesh.clip) {
-        return true;
-    }
-    const auto COMPOSED = hyprimate::gl::get_work_buffer(context(), SIZE);
-    if (!COMPOSED) {
-        return false;
-    }
-    const Render::GL::CFramebufferBindingGuard BINDINGS{g_pHyprRenderer->glBackend()};
-    const auto STATE = context().saveDrawState();
-    auto &data = context().m_data;
-    {
-        HYPRIMATE_GPU_STOPWATCH("canvas.work-buffer-clear");
-        g_pHyprRenderer->bindFB(context(), COMPOSED);
-        data.damage = CRegion{0.0, 0.0, SIZE.x, SIZE.y};
-        data.fbSize = SIZE;
-        g_pHyprRenderer->setProjectionType(context(), Render::RPT_EXPORT);
-        g_pHyprRenderer->draw(context(), CClearPassElement::SClearData{CHyprColor(0, 0, 0, 0)});
-    }
-    if (mesh.clip) {
-        const auto &clip = *mesh.clip;
-        const CBox CLIP{clip.x - draw.canvas_box.x, clip.y - draw.canvas_box.y, clip.w, clip.h};
-        data.damage = CRegion{CLIP.intersection(CBox{0, 0, SIZE.x, SIZE.y})};
-    }
-    Render::GL::CHyprOpenGLImpl::STextureRenderData texture_data{};
-    texture_data.damage = &data.damage;
-    texture_data.allowCustomUV = true;
-    const hyprimate::gl::NativeMeshSamplers SAMPLERS;
-    if (solid) {
-        texture_data.a = mesh.opacity;
-        const CBox UNDER{mesh.under_output.x - draw.canvas_box.x,
-            mesh.under_output.y - draw.canvas_box.y,
-            mesh.under_output.w,
-            mesh.under_output.h};
-        HYPRIMATE_GPU_STOPWATCH("canvas.compose-under");
-        Render::GL::g_pHyprOpenGL->renderTextureMesh(
-            context(), solid, UNDER, *mesh.under, texture_data);
-    }
-    texture_data.a = 1.F;
-    {
-        HYPRIMATE_GPU_STOPWATCH("canvas.compose-clip");
-        Render::GL::g_pHyprOpenGL->renderTextureMesh(context(),
-            m_layer->getTexture(),
-            CBox{0, 0, SIZE.x, SIZE.y},
-            sheet_canvas_quad(),
-            texture_data);
-    }
-    m_layer = COMPOSED;
-    return true;
 }

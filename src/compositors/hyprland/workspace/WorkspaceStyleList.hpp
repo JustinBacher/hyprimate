@@ -3,8 +3,6 @@
 #include <concepts>
 #include <type_traits>
 
-#include <hyprland/src/render/Context.hpp>
-
 #include "shared/WindowStyleList.hpp"
 #include "compositors/hyprland/workspace/cube/CubeStyle.hpp"
 #include "compositors/hyprland/workspace/lava/LavaStyle.hpp"
@@ -12,12 +10,6 @@
 #include "compositors/hyprland/workspace/rotation/RotationStyle.hpp"
 
 namespace hyprimate::workspace {
-    struct WorkspaceBackendPolicy {
-        bool automatic_package = false;
-        bool native_fallback = true;
-        bool automatic_live_layers = false;
-    };
-
     struct WorkspacePackageStylePolicy {
         bool inherit_builtin;
         bool use_style_scene;
@@ -34,29 +26,16 @@ namespace hyprimate::workspace {
             profile == Profile::WindowCoverage || profile == Profile::SceneStack};
     }
 
-    [[nodiscard]] inline WorkspaceBackendPolicy workspace_backend_policy(
-        const config::SWorkspaceSettings &settings) {
-        using namespace config;
-        switch (settings.style) {
-            case WorkspaceStyle::Rotation:
-                return {true, false, settings.rotation.keepOverlaysStatic};
-            case WorkspaceStyle::PlanetHop:
-            case WorkspaceStyle::Cube:
-            case WorkspaceStyle::Lava:
-                return {true, false};
-        }
-        return {};
+    constexpr bool workspace_automatic_live_layers(
+        const config::SWorkspaceSettings &settings, bool explicit_effect) {
+        return !explicit_effect && settings.style == config::WorkspaceStyle::Rotation &&
+               settings.rotation.keepOverlaysStatic;
     }
 
     template <class Style>
     concept WorkspaceStyle = requires(Style::Resources &resources,
         const config::SWorkspaceSettings &settings,
-        Render::CRenderContext &context,
-        const WorkspaceFrame &frame,
-        const JourneyEndpoint &endpoint,
-        double progress,
-        Direction direction,
-        bool matching) {
+        const JourneyEndpoint &endpoint) {
         typename Style::Resources;
         { Style::KIND } -> std::convertible_to<config::WorkspaceStyle>;
         { Style::USES_WALLPAPER } -> std::convertible_to<bool>;
@@ -71,13 +50,7 @@ namespace hyprimate::workspace {
         { Style::prepare(resources, settings) } -> std::same_as<void>;
         { resources.settings.prepared.duration } -> std::convertible_to<double>;
         { resources.settings.prepared.curve } -> std::convertible_to<std::string_view>;
-    } && (!requires(typename Style::Resources &resources) { resources.renderer; } || requires(
-        typename Style::Resources &resources, Render::CRenderContext &context,
-        const WorkspaceFrame &frame, double progress, Direction direction, bool matching) {
-        { resources.renderer.initialize() } -> std::same_as<bool>;
-        { resources.renderer.release() } -> std::same_as<void>;
-        { Style::draw(resources, context, frame, progress, direction, matching) } -> std::same_as<bool>;
-    });
+    };
     // Some styles need pre/post-window capture planes only for selected options.
     template <class Style>
     bool needs_window_planes(const typename Style::Resources &resources) {

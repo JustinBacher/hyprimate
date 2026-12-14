@@ -1,4 +1,4 @@
-#include "gl/GotRedirect.hpp"
+#include "GotRedirect.hpp"
 
 #include <cstddef>
 #include <cstdint>

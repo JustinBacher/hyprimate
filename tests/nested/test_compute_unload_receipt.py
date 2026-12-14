@@ -28,7 +28,7 @@ def session_with_rolling(tmp_path, after):
 
 
 def test_unload_ack_without_authoritative_receipt_fails(tmp_path):
-    session = session_with_rolling(tmp_path, 'indexed-mesh: uninstall')
+    session = session_with_rolling(tmp_path, 'hyprimate: shutdown complete')
     with mock.patch.object(construction.Session, 'cleanup'):
         with pytest.raises(RuntimeError, match='neither instance log nor rolling log'):
             session.cleanup()

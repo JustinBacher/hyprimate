@@ -40,8 +40,7 @@ class CHyprWindowPort {
             hyprimate::gl::release_native(image, image_owner);
             hyprimate::gl::release_native(fadeout_image, fadeout_owner);
         }
-        hyprimate::animation::MeshBuffers<Canvas::Vertex> buffers, scratch_buffers;
-        Backdrop backdrop, scratch_backdrop;
+        Backdrop backdrop;
         RetainedImage image, fadeout_image;
         // Drop borrowed native leases without extending host pool lifetime; exposure
         // still verifies the creating backend so replacement cannot use stale names.

@@ -8,8 +8,6 @@
 #include "config_settings_generated.hpp"
 #include "compositors/hyprland/window/shared/PackageWindowStyle.hpp"
 
-struct SSharedStyleResources;
-
 struct SSwarmState : SPackageWindowState {
     SSwarmState() = default;
     explicit SSwarmState(SPackageWindowState &&base) : SPackageWindowState(std::move(base)) {}
@@ -17,7 +15,6 @@ struct SSwarmState : SPackageWindowState {
 
 struct SSwarmResources : SPackageWindowBackend::ResourceData {
     using AnimationPool = hyprimate::CSlotPool<hyprimate::animation::Slot<SSwarmState>>;
-    explicit SSwarmResources(SSharedStyleResources &) {}
     AnimationPool animations;
     std::optional<hyprimate::config::SSwarmSettings> swarm_settings;
 };

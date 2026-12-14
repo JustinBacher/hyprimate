@@ -22,7 +22,7 @@
 #include "gl/RawGlState.hpp"
 #include "gl/Storage.hpp"
 #include "swarm_shaders_generated.hpp"
-#include "compositors/hyprland/window/swarm/SwarmSurface.hpp"
+#include "SwarmSurface.hpp"
 #include "window/swarm/SwarmSurfaceBody.hpp"
 
 CSwarmSurface::~CSwarmSurface() {

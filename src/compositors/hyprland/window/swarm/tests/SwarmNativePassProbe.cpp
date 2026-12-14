@@ -36,7 +36,6 @@
 #include "compositors/hyprland/gl/RawGlBracket.hpp"
 #include "gl/Storage.hpp"
 #include "compositors/hyprland/window/HyprAnimationCanvas.hpp"
-#include "compositors/hyprland/window/shared/SheetResources.hpp"
 #include "compositors/hyprland/window/swarm/tests/NativeSwarmStyle.hpp"
 #include "compositors/hyprland/window/swarm/tests/SwarmHostSelectionProbe.hpp"
 #include "window/swarm/tests/SwarmAcceptanceFixture.hpp"
@@ -632,8 +631,7 @@ namespace {
         else
             require(major == 3 && minor == 2 && renderer.find("NVIDIA") != std::string::npos,
                 "gate requires actual NVIDIA GLES 3.2");
-        SSharedStyleResources shared;
-        SNativeSwarmResources resources(shared);
+        SNativeSwarmResources resources;
         CHyprAnimationCanvas::Resources canvas_resources;
         std::string error;
         const char *tail_env = std::getenv("HYPRIMATE_SWARM_TAIL_TRACE");

@@ -28,29 +28,7 @@ namespace {
         throw std::runtime_error(std::string{"missing param "} + name);
     }
 
-    void parsing_and_defaults() {
-        check(parse_backend("package") == Backend::Package, "package parses");
-        check(parse_backend("native") == Backend::Native, "native parses");
-        check(parse_backend("") == Backend::Native, "empty reads native");
-        check(parse_backend("garbage") == Backend::Native, "unknown reads native");
-        check(parse_backend("Package") == Backend::Native, "case-sensitive");
-        check(backend_name(Backend::Package) == "package", "name round trip");
-
-        const config::SConfig config{};
-        for (const auto which : {Case::Open, Case::Close, Case::Move, Case::Resize})
-            check(window_backend(config, config::Style::Smoke, which) == Backend::Package,
-                "Smoke selects its package for every event");
-        check(resolve_backend(Backend::Native, std::nullopt) == Backend::Native, "default shared");
-        const auto decision = decide(Backend::Native, true, false);
-        check(decision.effective == Backend::Native && !decision.fell_back, "native stays native");
-    }
-
-    void missing_package_fallback() {
-        // Requested package, but unavailable: native serves the case.
-        const auto decision = decide(Backend::Package, false, false);
-        check(decision.effective == Backend::Native && decision.fell_back, "missing falls back");
-        // A bundled selector naming a package that is not installed fails
-        // resolution, which is exactly the missing-package signal.
+    void missing_package() {
         const auto examples = std::filesystem::path{HYPRIMATE_SHADER_EXAMPLES};
         check(!shader::resolve_package_selection("bundled:hyprimate-missing-test-package", examples),
             "uninstalled bundled package does not resolve");
@@ -58,39 +36,7 @@ namespace {
             "uninstalled package yields no mapped parameters");
     }
 
-    void faulting_package_fallback() {
-        FallbackLatch latch;
-        const auto open_key = FallbackLatch::key("compat", Case::Open, "example");
-        const auto close_key = FallbackLatch::key("compat", Case::Close, "example");
-        check(latch.record_failure(open_key), "first fault warns");
-        check(!latch.record_failure(open_key), "second fault does not warn again");
-        check(latch.faulted(open_key) && latch.warned(open_key), "fault latched");
-
-        // The faulted case falls back; the sibling case of the same effect
-        // and other effects keep their package decision.
-        check(decide(Backend::Package, true, latch.faulted(open_key)).effective == Backend::Native,
-            "faulted open falls back to native");
-        check(decide(Backend::Package, true, latch.faulted(close_key)).effective == Backend::Package,
-            "close unaffected by open fault");
-
-        // A changed request (or reload) resets the latch and may retry.
-        latch.reset(open_key);
-        check(!latch.faulted(open_key), "reset clears fault");
-        check(decide(Backend::Package, true, latch.faulted(open_key)).effective == Backend::Package,
-            "reset retries package");
-        latch.record_failure(open_key);
-        latch.reset_all();
-        check(!latch.faulted(open_key) && !latch.warned(open_key), "reset_all clears");
-    }
-
-    void per_case_selection() {
-        // Shared opt-in with a per-case opt-out: only that case is native.
-        check(resolve_backend(Backend::Package, Backend::Native) == Backend::Native, "per-case opt-out");
-        check(resolve_backend(Backend::Package, Backend::Package) == Backend::Package, "per-case opt-in");
-        check(resolve_backend(Backend::Native, Backend::Package) == Backend::Package,
-            "per-case opt-in over shared native");
-        check(resolve_backend(Backend::Package, std::nullopt) == Backend::Package, "inherits shared");
-
+    void window_selection() {
         // Partial coverage is per-case: Bubble declares no Resize package.
         // Construction routes every case to its one unified package so a
         // single guest continues Open through Close.
@@ -100,6 +46,10 @@ namespace {
         for (const auto which : {Case::Open, Case::Close, Case::Move, Case::Resize})
             check(bundled_package_selector(config::Style::Smoke, which) == std::optional{"bundled:wasm-smoke"},
                 "smoke uses a unified bundle");
+        for (const auto which : {Case::Open, Case::Close, Case::Move, Case::Resize})
+            check(bundled_package_selector(config::Style::Burn, which) ==
+                      std::optional{"bundled:wasm-burn"},
+                "burn uses one package across the lifecycle");
         for (const auto which : {Case::Open, Case::Move, Case::Close})
             check(bundled_package_selector(config::Style::Bubble, which) == std::optional{"bundled:wasm-bubble"},
                 "bubble uses one package through Open, Move and Close");
@@ -124,45 +74,13 @@ namespace {
                   std::optional{"bundled:wasm-cloth-resize"},
             "cloth resize manifest");
         check(!bundled_package_selector(config::Style::Swarm, Case::Open),
-            "swarm is not an opt-in backend");
+            "swarm uses its separate package route");
         check(!bundled_package_selector(config::Style::Shader, Case::Open),
             "shader is the package route itself");
-
-        // Mixed decisions across cases of one effect resolve independently.
-        const std::array choices{Backend::Package, Backend::Native, Backend::Package,
-            Backend::Native};
-        const std::array expected{Backend::Package, Backend::Native, Backend::Package,
-            Backend::Native};
-        for (std::size_t i = 0; i < choices.size(); ++i)
-            check(decide(choices[i], true, false).effective == expected[i], "per-case decision");
     }
 
-    void package_only_backends() {
-        check(!allows_native_fallback(config::Style::Liquid), "liquid has no native fallback");
-        check(!allows_native_fallback(config::Style::Construction), "construction has no native fallback");
-        check(!allows_native_fallback(config::Style::Paper), "paper has no native fallback");
-        check(!allows_native_fallback(config::Style::Burn), "burn has no native fallback");
-        check(!allows_native_fallback(config::Style::Cloth), "cloth has no native fallback");
-        check(!allows_native_fallback(config::Style::Bubble), "bubble has no native fallback");
-        check(!allows_native_fallback(config::Style::Smoke), "smoke has no native fallback");
-        check(allows_native_fallback(config::Style::Shader), "shader keeps native fallback");
-
+    void construction_parameters() {
         config::SConfig config{};
-        for (const auto which : {Case::Open, Case::Close, Case::Move, Case::Resize}) {
-            check(window_backend(config, config::Style::Liquid, which) == Backend::Package,
-                "liquid always selects its package");
-            check(window_backend(config, config::Style::Construction, which) == Backend::Package,
-                "construction always selects its package");
-            check(window_backend(config, config::Style::Paper, which) == Backend::Package,
-                "paper always selects its package");
-            check(window_backend(config, config::Style::Burn, which) == Backend::Package &&
-                      bundled_package_selector(config::Style::Burn, which) == std::optional{"bundled:wasm-burn"},
-                "burn uses one package across the lifecycle");
-            check(window_backend(config, config::Style::Cloth, which) == Backend::Package,
-                "cloth always selects its package");
-            check(window_backend(config, config::Style::Bubble, which) == Backend::Package,
-                "bubble has no built-in route even for unbundled Resize");
-        }
         // The movement variant maps onto the package transport parameter on
         // every event, because the unified guest keeps one transport across
         // the Open -> Move/Resize -> Close lifecycle.
@@ -609,14 +527,12 @@ namespace {
 
 int main() {
     try {
-        parsing_and_defaults();
-        missing_package_fallback();
-        faulting_package_fallback();
-        per_case_selection();
+        missing_package();
+        window_selection();
         liquid_edges_and_timing();
         burn_settings();
         cloth_edges_and_timing();
-        package_only_backends();
+        construction_parameters();
         parameter_mapping();
         workspace_selection();
         std::cout << "BackendSelectionTests passed\n";
