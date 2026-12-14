@@ -6,6 +6,7 @@
 #include "Check.hpp"
 #include "window/paper/PaperCrumple.hpp"
 #include "window/paper/PaperInteraction.hpp"
+#include "window/paper/PaperInteractionCheckpoints.hpp"
 #include "window/paper/PaperInteractionHandoff.hpp"
 
 using namespace hyprimate;
@@ -521,6 +522,41 @@ namespace {
         std::memcpy(malformed.data() + V3Bytes - 8, &wrong_version_hash, sizeof wrong_version_hash);
         CHECK(!decode(malformed, 74, decoded, absent));
     }
+    void presentation_checkpoint_retention() {
+        using namespace paper_interaction_handoff;
+        PaperInteractionCheckpoints history;
+        Harness source({100, 100, 320, 240});
+        V3Buffer wire{};
+        const auto publish = [&](std::uint64_t serial, std::uint64_t retain_from) {
+            auto body = source.step.body;
+            body.x += 5;
+            CHECK(source.move(body));
+            CHECK(encode(source.surface, serial, source.interaction.snapshot(), wire));
+            history.record(serial, retain_from, source.interaction, wire);
+        };
+        const auto can_rollback = [&](std::uint64_t serial) {
+            const auto *checkpoint = history.find(serial);
+            PaperSurface surface;
+            std::optional<PaperInteraction::Snapshot> snapshot;
+            return checkpoint && decode(checkpoint->handoff, serial, surface, snapshot) && snapshot;
+        };
+        // Publish with gaps: keep the latest eight publications, not eight jobs.
+        for (std::uint64_t serial = 2; serial <= 20; serial += 2) publish(serial, 0);
+        CHECK(!history.find(2));
+        CHECK(!history.find(4));
+        for (std::uint64_t serial = 6; serial <= 20; serial += 2) CHECK(can_rollback(serial));
+        CHECK(!history.find(19));
+
+        // A full history must not evict a serial at or above the host fence.
+        publish(22, 6);
+        CHECK(can_rollback(6));
+        CHECK(!history.find(22));
+        history.discard_before(8);
+        publish(24, 8);
+        CHECK(!history.find(6));
+        CHECK(can_rollback(8));
+        CHECK(can_rollback(24));
+    }
     void parameter_boundaries() {
         for (const double value : {0.0, 1.0}) {
             Harness test;
@@ -550,5 +586,6 @@ int main() {
     parameter_boundaries();
     interaction_handoff();
     interaction_snapshot_continuation();
+    presentation_checkpoint_retention();
     return g_failures != 0;
 }

@@ -17,6 +17,7 @@ Resize crease and a `PaperInteraction` solver snapshot. The package opts in to
 presentation checkpoints (`"presentation_checkpoints": 8`): the guest keeps up
 to eight snapshot/handoff pairs keyed by published serial, restores exactly the
 one named by `rollback_serial`, and drops those older than `retain_from_serial`.
+Without a retention fence, it keeps the newest eight published checkpoints.
 The host hands the selected displayed pose to a following Paper Move (which
 continues bit-for-bit without a jump) or to the crumple Close. Selection is an
 exact scene receipt on the patched private Hyprland host and best-effort

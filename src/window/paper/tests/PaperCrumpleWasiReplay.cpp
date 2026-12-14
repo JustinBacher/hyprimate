@@ -7,7 +7,6 @@
 #include <array>
 #include <cmath>
 #include <chrono>
-#include <cstdlib>
 #include <cstring>
 #include <fstream>
 #include <iomanip>
@@ -421,8 +420,6 @@ bool topology_traps(const Module &module) {
 }
 int main(int argc, char **argv) {
     if (argc != 2) { std::cerr << "usage: paper-crumple-wasi-replay model.wasm\n"; return 2; }
-    for (const char *name : {"CURVE", "HEADROOM", "DWELL", "PRESS_START", "LEAD"})
-        if (std::getenv(name)) { std::cerr << "unset native tuning " << name << " for replay\n"; return 2; }
     std::ifstream file(argv[1], std::ios::binary);
     std::vector<char> raw{std::istreambuf_iterator<char>{file}, std::istreambuf_iterator<char>{}};
     if (raw.empty()) { std::cerr << "cannot read reactor\n"; return 2; }

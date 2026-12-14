@@ -350,6 +350,31 @@ namespace {
         CHECK(front > 0.015 && back > 0.015);
     }
 
+    void test_compact_close_fade_pacing() {
+        constexpr double tick = 1.0 / 240.0;
+        PaperParams params;
+        params.duration = 1.0;
+        params.simulation_quality = PaperQuality::Low;
+        PaperCrumple model;
+        model.begin(Transition::Close, params, 441, SIZE);
+
+        run(model, 212 * tick);
+        model.advance(tick);
+        // Tick 212 starts the compact fade. Halfway to the next solve, the
+        // published opacity interpolates between ticks 211 and 212; the old
+        // one-tick native solver would already publish tick 212 here.
+        constexpr double fade = (211.5 * tick - 0.88) / (1 - 0.88);
+        constexpr double expected_opacity = 1 - fade * fade * (3 - 2 * fade);
+        CHECK(std::abs(frame(model).opacity - expected_opacity) < 1e-6);
+
+        run(model, 26 * tick);
+        CHECK(model.active());
+        CHECK(frame(model).opacity > 0);
+        model.advance(tick);
+        CHECK(model.closed());
+        CHECK(frame(model).opacity == 0);
+    }
+
     void test_parameter_coupling() {
         PaperParams base;
         base.simulation_quality = PaperQuality::Low;
@@ -1087,6 +1112,7 @@ int main(int argc, char **argv) {
     test_physical_packet();
     test_duration_scaled_flat_handoff();
     test_close_compaction_and_opposing_layers();
+    test_compact_close_fade_pacing();
     test_parameter_coupling();
     test_local_crease_history();
     test_time_validation_and_reset();

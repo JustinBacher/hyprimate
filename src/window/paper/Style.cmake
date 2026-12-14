@@ -129,8 +129,7 @@ if(BUILD_TESTING)
             target_include_directories(paper-close-pacing-replay PRIVATE
                 "${CMAKE_CURRENT_SOURCE_DIR}/tests")
             add_executable(paper-close-cost src/window/paper/tests/PaperCloseCost.cpp
-                src/window/paper/PaperCrumple.cpp src/window/paper/PaperRenderMesh.cpp)
-            target_compile_definitions(paper-close-cost PRIVATE HYPRIMATE_PAPER_COMPACT_CLOSE_CONTACT)
+                src/window/paper/PaperRenderMesh.cpp)
             add_dependencies(paper-close-cost paper-open-package-guest)
             target_link_libraries(paper-close-cost PRIVATE
                 shader-gles shader-wasm hyprimate-core)

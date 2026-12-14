@@ -8,12 +8,12 @@
 #include <new>
 #include <optional>
 
+#include "hyprimate_wasm_v1.h"
 #include "hyprimate_window_worker_v1.h"
 #include "hyprimate_window_worker_v3.h"
-#include "hyprimate_wasm_v1.h"
 #include "window/paper/PaperBounds.hpp"
 #include "window/paper/PaperInteraction.hpp"
-#include "window/paper/PaperInteractionHandoff.hpp"
+#include "window/paper/PaperInteractionCheckpoints.hpp"
 #include "window/paper/PaperRenderMeshMath.hpp"
 
 namespace {
@@ -26,18 +26,13 @@ static_assert(sizeof(Vertex) * POINTS == 15000);
 struct Material { std::array<float, 24> words{}; };
 static_assert(sizeof(Material) == 96);
 
-struct Checkpoint {
-    std::uint64_t serial = 0;
-    PaperInteraction::Snapshot interaction{};
-    paper_interaction_handoff::V3Buffer handoff{};
-};
 struct State {
     PaperInteraction interaction;
     PaperSurface surface;
     PaperInteractionParams params;
     std::array<std::uint32_t, 17> parameter_words{};
     std::uint64_t serial = 0;
-    std::array<Checkpoint, 8> checkpoints{};
+    PaperInteractionCheckpoints checkpoints;
 };
 alignas(State) std::byte storage[sizeof(State)];
 State *state = nullptr;
@@ -226,9 +221,7 @@ extern "C" HYPRIMATE_ENTRY("simulate") std::int32_t simulate() {
         if (!state || job.serial <= state->serial || !configure(*state, words) ||
             words != old_words) return -1;
         if (publication.rollback_serial) {
-            Checkpoint *checkpoint = nullptr;
-            for (auto &entry : state->checkpoints)
-                if (entry.serial == publication.rollback_serial) { checkpoint = &entry; break; }
+            const auto *checkpoint = state->checkpoints.find(publication.rollback_serial);
             if (!checkpoint) return -1;
             PaperSurface restored;
             std::optional<PaperInteraction::Snapshot> decoded;
@@ -239,9 +232,7 @@ extern "C" HYPRIMATE_ENTRY("simulate") std::int32_t simulate() {
             handoff = checkpoint->handoff;
             state->serial = checkpoint->serial;
         }
-        for (auto &entry : state->checkpoints)
-            if (entry.serial && publication.retain_from_serial &&
-                entry.serial < publication.retain_from_serial) entry.serial = 0;
+        state->checkpoints.discard_before(publication.retain_from_serial);
         state->serial = job.serial;
         if (!state->interaction.advance(state->surface, state->params,
                 step(observation, job.advance_s))) {
@@ -250,19 +241,9 @@ extern "C" HYPRIMATE_ENTRY("simulate") std::int32_t simulate() {
         }
     } else return -1;
     if (!project(observation)) return -1;
-    if (publication.publish_eligible) {
-        for (auto &entry : state->checkpoints)
-            if (entry.serial == job.serial) {
-                entry.interaction = state->interaction.snapshot();
-                entry.handoff = handoff;
-                break;
-            } else if (!entry.serial) {
-                entry.serial = job.serial;
-                entry.interaction = state->interaction.snapshot();
-                entry.handoff = handoff;
-                break;
-            }
-    }
+    if (publication.publish_eligible)
+        state->checkpoints.record(
+            job.serial, publication.retain_from_serial, state->interaction, handoff);
     const HyprimateWindowWorkerResultV1 result{HYPRIMATE_WINDOW_WORKER_POSE, 0};
     return hyprimate_worker_result(&result);
 }

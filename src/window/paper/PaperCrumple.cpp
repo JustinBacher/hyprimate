@@ -1,6 +1,5 @@
 #include <algorithm>
 #include <cmath>
-#include <cstdlib>
 #include <limits>
 #include <numbers>
 
@@ -104,20 +103,10 @@ namespace hyprimate {
         // Share of an opening tool's travel still ahead at normalized time x: the
         // complement of the Beta(2, 3) distribution. Release starts gently, the rate
         // peaks at one third, and speed and acceleration both reach zero at the end.
-#if defined(__wasi__)
-        constexpr double TUNE(const char *, double fallback) { return fallback; }
-#else
-        double TUNE(const char *n, double d) {
-            const char *v = std::getenv(n);
-            return v ? std::atof(v) : d;
-        }
-#endif
         double unfolding_left(double x) {
             x = std::clamp(x, 0.0, 1.0);
             const double r = 1 - x;
-            static const double CURVE = TUNE("CURVE", -1);
-            if (CURVE < 0) return r * r * r * (1 + 3 * x);
-            return r * r * (1 + CURVE * x);
+            return r * r * r * (1 + 3 * x);
         }
 
     }  // namespace
@@ -279,7 +268,7 @@ namespace hyprimate {
                 height = std::max(height, std::abs(node.x.z));
             }
             // A flap swinging open needs room above the packet before the palm descends.
-            m_press_height = height + TUNE("HEADROOM", 0.5) * std::min(m_material.x, m_material.y);
+            m_press_height = height + 0.5 * std::min(m_material.x, m_material.y);
         }
         // A short opening's integration cap must not leak into a subsequent
         // long opening or closing event. Retiming preserves the published pose.
@@ -513,13 +502,9 @@ namespace hyprimate {
                                    ? paper::math::exp(-m_step * time_scale * (3 + 12 * m_params.settling) /
                                               (1 + (m_params.inertia - 0.45)))
                                    : 0;
-#ifdef HYPRIMATE_PAPER_COMPACT_CLOSE_CONTACT
         // While the sheet fades out, a few fewer elasticity sweeps are invisible. Fewer
         // relaxation iterations are not: they shift the folds by tens of pixels.
         const bool fading = closing && m_previous_fraction >= CLOSE_FADE_START;
-#else
-        constexpr bool fading = false;
-#endif
         const unsigned iterations = m_params.simulation_quality == PaperQuality::Low    ? 8
                                     : m_params.simulation_quality == PaperQuality::High ? 16
                                                                                         : 12;
@@ -545,8 +530,7 @@ namespace hyprimate {
         } else {
             // Reserve up to 25 ms for relaxation, but leave at least half of a
             // short opening for travel. The normal 100 ms schedule is unchanged.
-            const double dwell =
-                std::max(TUNE("DWELL", 0.1), std::min(0.5, 0.025 / m_params.duration));
+            const double dwell = std::max(0.1, std::min(0.5, 0.025 / m_params.duration));
             const double finish = 1 - dwell;
             // Compress the stagger with the available travel interval below the
             // normal 100 ms finish, rather than letting any onset overtake it.
@@ -568,7 +552,7 @@ namespace hyprimate {
                 slack > 0 ? 1 - std::min(0.3, slack / (m_material.y * m_material.y)) : 1;
             // The palm/table pair closes after the grips have started pulling, so
             // it irons out what remains rather than flattening a wad with its folds.
-            const double PRESS_START = TUNE("PRESS_START", 0.2) * onset_scale;
+            const double PRESS_START = 0.2 * onset_scale;
             gap = m_press_height * unfolding_left((now - PRESS_START) / (finish - PRESS_START));
             tool_travel = std::max(0.025, 6 * m_step / m_params.duration) / iterations;
             // Finite-compliance hand loads: rim traction transmits through the
@@ -579,7 +563,7 @@ namespace hyprimate {
             const double hold = -paper::math::expm1(
                 -(70 + 30 * m_params.unfold_tension) * m_step / (m_params.duration * iterations));
             const double drive_cap = (6 + 9 * m_params.unfold_tension) * m_step / m_params.duration;
-            const double lead = TUNE("LEAD", 2.0);
+            constexpr double lead = 2.0;
             const double turn = m_params.rotation_intensity *
                                 (m_params.force_direction == PaperForce::Rotational ? 2.5 : 0.45) *
                                 paper::math::sin(PI * now) * clearance * clearance;
@@ -682,13 +666,9 @@ namespace hyprimate {
                 for (unsigned i = 0; i < model.m_elasticity_sweeps; ++i) model.project_strain();
             },
             this,
-#ifdef HYPRIMATE_PAPER_COMPACT_CLOSE_CONTACT
             m_phase == Phase::Closing && m_previous_fraction >= CLOSE_FADE_START
                 ? paper::ContactSolver::Quality::Compact
                 : paper::ContactSolver::Quality::Standard
-#else
-            paper::ContactSolver::Quality::Standard
-#endif
         );
         for (std::size_t index = 0; index < m_topology.hinges.size(); ++index) {
             auto &h = m_topology.hinges[index];
@@ -949,7 +929,6 @@ namespace hyprimate {
                 std::clamp(m_fraction + (closing ? m_step : -m_step) / m_params.duration, 0.0, 1.0);
             step(closing);
             if (!closing && m_fraction <= 1e-12) ++m_open_settle_ticks;
-#ifdef HYPRIMATE_PAPER_COMPACT_CLOSE_CONTACT
             // Past the fade start the sheet is mostly gone; double steps shift folds by a few
             // pixels. The accumulator keeps its seconds, so only the interpolation weight changes.
             // The last ticks run at the normal step so the Close completes on the same tick.
@@ -958,7 +937,6 @@ namespace hyprimate {
                                  (1 - m_fraction) * m_params.duration >= 4 * STEP
                              ? 2 * STEP
                              : STEP;
-#endif
             if (closing && m_fraction >= 1 - 1e-12) {
                 m_fraction = 1;
                 m_phase = Phase::Closed;

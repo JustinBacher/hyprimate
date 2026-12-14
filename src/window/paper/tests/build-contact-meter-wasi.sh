@@ -16,12 +16,6 @@ COMMON=(--target=wasm32-wasi --sysroot="$WASI_SDK_PATH/share/wasi-sysroot" -std=
     -D'_LIBCPP_VERBOSE_ABORT(...)=(__builtin_trap())' -DHYPRIMATE_PAPER_CONTACT_METER
     "-DPAPER_METER_SERIAL=${SERIAL}ULL" "-DPAPER_METER_LIMIT=${LIMIT}ULL"
     -ffunction-sections -fdata-sections -I"$ROOT/src" -I"$ROOT/sdk/include")
-# Set PAPER_CONTACT_POLICY=standard to compare the original solver.
-case "${PAPER_CONTACT_POLICY:-compact}" in
-    compact) COMMON+=(-DHYPRIMATE_PAPER_COMPACT_CLOSE_CONTACT) ;;
-    standard) ;;
-    *) echo 'PAPER_CONTACT_POLICY must be compact or standard' >&2; exit 2 ;;
-esac
 SOURCES=("$ROOT/src/window/paper/tests/PaperContactMeterGuest.cpp"
     "$ROOT/src/window/paper/PaperCrumple.cpp" "$ROOT/src/window/paper/PaperTopology.cpp"
     "$ROOT/src/window/paper/PaperContact.cpp" "$ROOT/src/window/paper/PaperInteraction.cpp"
