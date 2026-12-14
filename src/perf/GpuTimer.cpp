@@ -21,11 +21,13 @@ namespace hyprimate::perf {
             Stage stage = Stage::Free;
             bool invalid = false;
             bool abandoned = false;
+            bool used = false;
         };
         struct Context {
             gl::EglContextId owner;
-            // A lifetime witness. Unlike numeric query names, sync handles
-            // do not routinely collide between independent GL object namespaces.
+            // Lifetime witness, paired with slots[0] being a live query: a sync
+            // alone can alias after an EGLContext handle is recycled on NVIDIA,
+            // while slot 0 permanently holds this Context's first issued name.
             GLsync witness = nullptr;
             bool discovered = false;
             bool supported = false;
@@ -98,6 +100,11 @@ namespace hyprimate::perf {
                 forget(context);
                 return true;
             }
+            const auto &witness = context.slots[0];
+            if (witness.used && !glIsQuery(witness.query)) {
+                forget(context);
+                return true;
+            }
             return false;
         }
 
@@ -110,7 +117,10 @@ namespace hyprimate::perf {
             Context *empty = nullptr;
             for (auto &context : contexts) {
                 if (context.owner == id) {
-                    if (!context.witness || glIsSync(context.witness)) return &context;
+                    const auto &witness = context.slots[0];
+                    if ((!context.witness || glIsSync(context.witness)) &&
+                        (!witness.used || glIsQuery(witness.query)))
+                        return &context;
                     forget(context);
                 }
                 if (!context.owner.valid() && !empty) empty = &context;
@@ -283,8 +293,22 @@ namespace hyprimate::perf {
             if (!slot.token) slot.token = ++next_token;
             slot.invalid = false;
             slot.abandoned = false;
+            // Slot 0 was already paired with the sync witness in current(); validate
+            // only the other reused candidates here.
+            if (i != 0 && slot.used && !glIsQuery(slot.query)) {
+                slot.query = 0;
+                slot.used = false;
+                context->gen(1, &slot.query);
+                if (!slot.query) {
+                    gpu_dropped(session);
+                    frame_gpu_finish(slot.frame_token, slot.session, false, 0);
+                    slot.stage = Stage::Free;
+                    return;
+                }
+            }
             slot.stage = Stage::Active;
             context->begin(GL_TIME_ELAPSED_EXT, slot.query);
+            slot.used = true;
             m_context = static_cast<unsigned>(context - contexts.data());
             m_slot = i;
             m_token = slot.token;
@@ -332,7 +356,8 @@ namespace hyprimate::perf {
         if (!id.valid() || eglQueryAPI() != EGL_OPENGL_ES_API) return;
         for (auto &context : contexts) {
             if (!context.owner.valid() || context.owner != id || !context.supported) continue;
-            if (!glIsSync(context.witness)) {
+            const auto &witness = context.slots[0];
+            if (!glIsSync(context.witness) || (witness.used && !glIsQuery(witness.query))) {
                 forget(context);
                 return;
             }
@@ -355,7 +380,9 @@ namespace hyprimate::perf {
                 if (enter.error() == EGL_BAD_CONTEXT) forget(context);
                 continue;
             }
-            if (context.witness && glIsSync(context.witness)) {
+            const auto &witness = context.slots[0];
+            if (context.witness && glIsSync(context.witness) &&
+                (!witness.used || glIsQuery(witness.query))) {
                 GLint active = 0;
                 context.target(GL_TIME_ELAPSED_EXT, GL_CURRENT_QUERY_EXT, &active);
                 for (auto &slot : context.slots) {
