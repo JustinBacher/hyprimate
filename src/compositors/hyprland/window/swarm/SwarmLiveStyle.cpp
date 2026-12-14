@@ -1,13 +1,13 @@
-#include "compositors/hyprland/window/swarm/SwarmStyle.hpp"
-
 #include <algorithm>
 #include <bit>
 #include <cstdint>
 #include <cstring>
 #include <map>
 #include <string>
+#include <string_view>
 #include <utility>
 
+#include "compositors/hyprland/window/swarm/SwarmStyle.hpp"
 #include "shader/Package.hpp"
 #include "shader/PackageSelection.hpp"
 #include "window/swarm/SwarmAtlas.hpp"
@@ -122,8 +122,15 @@ namespace {
                 if (!set("sprite_frame_" + std::to_string(i) + "_" + fields[j], exact(components[j])))
                     return false;
         }
-        return SPackageWindowBackend::prepare_package_selection(resources, event, std::move(*package),
-            std::move(*values), static_cast<float>(duration), shader::WindowProgramOrigin::TrustedSwarm, error);
+        const auto live_parameters = SSwarmModule::live_parameter_mask(*package);
+        return SPackageWindowBackend::prepare_package_selection(resources,
+            event,
+            std::move(*package),
+            std::move(*values),
+            static_cast<float>(duration),
+            shader::WindowProgramOrigin::TrustedSwarm,
+            error,
+            live_parameters);
     }
 }
 
@@ -149,39 +156,36 @@ std::array<std::string, SSwarmModule::EVENT_COUNT> SSwarmModule::refresh(Resourc
     return errors;
 }
 
-bool SSwarmModule::refresh_selection_values(shader::Values &target, const shader::Values &source) noexcept {
-    bool changed = false;
-    const auto copy = [&](std::size_t index) {
-        const auto &left = target[index];
-        const auto &right = source[index];
-        if (left.type == right.type && left.integer == right.integer &&
-            std::equal(left.numbers.begin(), left.numbers.end(), right.numbers.begin(), [](float a, float b) {
-                return std::bit_cast<std::uint32_t>(a) == std::bit_cast<std::uint32_t>(b);
-            })) return;
-        target[index] = right;
-        changed = true;
+std::uint64_t SSwarmModule::live_parameter_mask(const shader::Package &package) noexcept {
+    using namespace std::string_view_literals;
+    constexpr std::array names{
+        "body_count"sv,
+        "cohesion"sv,
+        "content_count"sv,
+        "corner_radius"sv,
+        "count"sv,
+        "creature_count"sv,
+        "cut_count"sv,
+        "layer_data"sv,
+        "lone_window_sides"sv,
+        "mask_count"sv,
+        "output_inverse_size"sv,
+        "piece_count"sv,
+        "responsiveness"sv,
+        "separation"sv,
+        "settling"sv,
+        "smoothing_present"sv,
+        "speed"sv,
+        "stagger"sv,
+        "standing_present"sv,
+        "variation"sv,
+        "wander"sv,
     };
-    for (std::size_t i = 0; i < 17; ++i) copy(i);
-    for (std::size_t i = 50; i < 54; ++i) copy(i);
-    return changed;
-}
-
-bool SSwarmModule::begin_motion(State &state, const hyprimate::animation::Place &place,
-    Resources &resources, hyprimate::animation::MotionKind kind) {
-    return SPackageWindowBackend::begin_motion(state, place, resources, kind, &refresh_selection_values);
-}
-
-hyprimate::animation::CloseStart SSwarmModule::close(State &state,
-    const hyprimate::animation::Place &place, Resources &resources) {
-    return SPackageWindowBackend::close(state, place, resources, &refresh_selection_values);
-}
-
-hyprimate::animation::Frame SSwarmModule::initial_close_frame(State &state,
-    const hyprimate::animation::Step &step, Resources &resources) noexcept {
-    return SPackageWindowBackend::initial_close_frame(state, step, resources, &refresh_selection_values);
-}
-
-hyprimate::animation::Frame SSwarmModule::advance(State &state,
-    const hyprimate::animation::Step &step, Resources &resources, hyprimate::animation::Effects &effects) {
-    return SPackageWindowBackend::advance(state, step, resources, effects, &refresh_selection_values);
+    static_assert(shader::MAX_PARAMETERS <= 64);
+    std::uint64_t mask = 0;
+    const auto limit = std::min<std::size_t>(package.parameters.size(), shader::MAX_PARAMETERS);
+    for (std::size_t i = 0; i < limit; ++i)
+        if (std::ranges::find(names, package.parameters[i].name) != names.end())
+            mask |= std::uint64_t{1} << i;
+    return mask;
 }

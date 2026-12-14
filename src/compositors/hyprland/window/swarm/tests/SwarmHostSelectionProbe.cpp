@@ -1,13 +1,13 @@
-#include "compositors/hyprland/window/swarm/tests/SwarmHostSelectionProbe.hpp"
-
-#include <bit>
 #include <algorithm>
+#include <bit>
 #include <cstdint>
 #include <limits>
 #include <ranges>
 #include <string_view>
 #include <utility>
-#include "compositors/hyprland/window/shared/PackageWindowStyle.hpp"
+
+#include "compositors/hyprland/window/swarm/SwarmStyle.hpp"
+#include "compositors/hyprland/window/swarm/tests/SwarmHostSelectionProbe.hpp"
 
 namespace hyprimate::shader::test {
     namespace {
@@ -15,12 +15,44 @@ namespace hyprimate::shader::test {
             error = std::move(message);
             return false;
         }
+
+        bool verify_live_parameter_refresh(std::string &error) {
+            Package layout;
+            // Atlas parameters can move into old live slots; preserve their captured values.
+            layout.parameters = {{.name = "sprite_core_share", .initial = {}},
+                {.name = "wander", .initial = {}},
+                {.name = "sprite_frame_0_core", .initial = {}},
+                {.name = "body_count", .initial = {}},
+                {.name = "stagger", .initial = {}}};
+            const auto mask = SSwarmModule::live_parameter_mask(layout);
+            const auto value = [](int n) { return Value{.type = ValueType::Int, .integer = n}; };
+            const Values source{value(10), value(20), value(30), value(40), value(50)};
+            Values target(layout.parameters.size(), value(0));
+            SPackageWindowBackend::refresh_selection_values(target, source, mask);
+            if (target != Values{value(0), value(20), value(0), value(40), value(50)})
+                return fail(error, "reordered Swarm schema did not refresh only named live values");
+
+            // Missing names contribute no slots; either bank can end before a selected slot.
+            layout.parameters = {{.name = "standing_present", .initial = {}},
+                {.name = "sprite_core_share", .initial = {}},
+                {.name = "speed", .initial = {}}};
+            const auto short_mask = SSwarmModule::live_parameter_mask(layout);
+            Values short_target{value(1), value(2)};
+            SPackageWindowBackend::refresh_selection_values(short_target, source, short_mask);
+            if (short_target != Values{value(10), value(2)})
+                return fail(error, "short Swarm target did not refresh its available live value");
+            target.assign(layout.parameters.size(), value(0));
+            SPackageWindowBackend::refresh_selection_values(target, Values{value(7)}, short_mask);
+            if (target != Values{value(7), value(0), value(0)})
+                return fail(error, "short Swarm source did not leave unavailable values unchanged");
+            return true;
+        }
     }
 
     bool verify_swarm_host_selection_cache(const Package &package, const Values &values,
         std::string &error) {
         error.clear();
-        if (values.size() != 54) return fail(error, "Swarm parameter bank must contain 54 sorted values");
+        if (!verify_live_parameter_refresh(error)) return false;
 
         std::string detail;
         const auto prepare = [&](const Package &source, const Values &bank, WindowProgramOrigin origin) {

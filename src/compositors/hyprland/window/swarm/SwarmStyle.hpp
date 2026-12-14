@@ -35,16 +35,7 @@ struct SSwarmModule : SPackageWindowBackend {
     static State start(const Resources &resources, std::uint64_t seed) {
         return State{SPackageWindowBackend::start(resources, seed)};
     }
-    static bool begin_motion(State &state, const hyprimate::animation::Place &place,
-        Resources &resources, hyprimate::animation::MotionKind kind);
-    static hyprimate::animation::CloseStart close(State &state, const hyprimate::animation::Place &place,
-        Resources &resources);
-    static hyprimate::animation::Frame initial_close_frame(State &state,
-        const hyprimate::animation::Step &step, Resources &resources) noexcept;
-    static hyprimate::animation::Frame advance(State &state, const hyprimate::animation::Step &step,
-        Resources &resources, hyprimate::animation::Effects &effects);
-    static bool refresh_selection_values(hyprimate::shader::Values &target,
-        const hyprimate::shader::Values &source) noexcept;
+    static std::uint64_t live_parameter_mask(const hyprimate::shader::Package &package) noexcept;
 
     static const hyprimate::config::SSwarmSettings &requests(const auto &config) {
         return config.swarm;

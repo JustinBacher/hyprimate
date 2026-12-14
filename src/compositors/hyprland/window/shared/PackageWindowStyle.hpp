@@ -27,6 +27,8 @@ struct SPackageWindowSelection {
     bool request_valid = true;
     bool allow_native_fallback = false;
     std::uint64_t request_generation = 0;
+    // Cached per schema; only these parameter slots follow live settings.
+    std::uint64_t live_parameter_mask = UINT64_MAX;
     bool operator==(const SPackageWindowSelection &) const = default;
 };
 
@@ -81,8 +83,6 @@ struct SPackageWindowBackend {
     static constexpr std::size_t EVENT_COUNT = 4;
     using Settings = std::array<Selection, EVENT_COUNT>;
     using Prepared = Settings;
-    // Returns whether values changed; updates in place and does not allocate.
-    using ValuesUpdater = bool (*)(hyprimate::shader::Values &, const hyprimate::shader::Values &) noexcept;
 
     struct ResourceData : hyprimate::animation::ResourcesData<Settings, Prepared> {
         std::shared_ptr<hyprimate::wasm::WindowWorkerPool> workers;
@@ -101,9 +101,17 @@ struct SPackageWindowBackend {
     static constexpr bool PUBLIC_MAPPED_ONLY = true;
     static constexpr bool PRESERVE_ON_RELOAD = true;
 
-    static bool prepare_package_selection(ResourceData &resources, hyprimate::shader::Event event,
-        hyprimate::shader::Package package, hyprimate::shader::Values values, float duration_ms,
-        hyprimate::shader::WindowProgramOrigin origin, std::string &error);
+    static bool prepare_package_selection(ResourceData &resources,
+        hyprimate::shader::Event event,
+        hyprimate::shader::Package package,
+        hyprimate::shader::Values values,
+        float duration_ms,
+        hyprimate::shader::WindowProgramOrigin origin,
+        std::string &error,
+        std::uint64_t live_parameter_mask = UINT64_MAX);
+    static void refresh_selection_values(hyprimate::shader::Values &target,
+        const hyprimate::shader::Values &source,
+        std::uint64_t mask = UINT64_MAX) noexcept;
     static bool rebind_window_lifecycle(State &state, const hyprimate::animation::Step &step) noexcept;
     static bool can_begin_motion(const ResourceData &resources, hyprimate::animation::MotionKind kind,
         bool blurred) noexcept;
@@ -137,10 +145,12 @@ struct SPackageWindowBackend {
     static State start(const ResourceData &resources, std::uint64_t seed);
     static bool open(State &state, const hyprimate::animation::Place &place, ResourceData &resources,
         hyprimate::animation::Effects &effects);
-    static bool begin_motion(State &state, const hyprimate::animation::Place &place,
-        ResourceData &resources, hyprimate::animation::MotionKind kind, ValuesUpdater update_values = nullptr);
-    static hyprimate::animation::CloseStart close(State &state, const hyprimate::animation::Place &place,
-        ResourceData &resources, ValuesUpdater update_values = nullptr);
+    static bool begin_motion(State &state,
+        const hyprimate::animation::Place &place,
+        ResourceData &resources,
+        hyprimate::animation::MotionKind kind);
+    static hyprimate::animation::CloseStart close(
+        State &state, const hyprimate::animation::Place &place, ResourceData &resources);
     static void note_backend_fault(ResourceData &resources, hyprimate::shader::Event event,
         const Selection &selection) noexcept;
     static bool bind_close_source(State &state, const hyprimate::Box &source,
@@ -150,11 +160,12 @@ struct SPackageWindowBackend {
         const CHyprAnimationCanvas::Image &image) noexcept;
     static bool bind_interior_close_source(State &state, const hyprimate::Box &snapshot_device,
         hyprimate::Vec2 backing_size, const CHyprAnimationCanvas::Image &image) noexcept;
-    static hyprimate::animation::Frame initial_close_frame(State &state,
-        const hyprimate::animation::Step &step, ResourceData &resources,
-        ValuesUpdater update_values = nullptr) noexcept;
-    static hyprimate::animation::Frame advance(State &state, const hyprimate::animation::Step &step,
-        ResourceData &resources, hyprimate::animation::Effects &effects, ValuesUpdater update_values = nullptr);
+    static hyprimate::animation::Frame initial_close_frame(
+        State &state, const hyprimate::animation::Step &step, ResourceData &resources) noexcept;
+    static hyprimate::animation::Frame advance(State &state,
+        const hyprimate::animation::Step &step,
+        ResourceData &resources,
+        hyprimate::animation::Effects &effects);
     static hyprimate::animation::Frame project_mapped(State &state,
         const hyprimate::animation::Step &actual, ResourceData &resources);
     static void revoke_mapped_worker(State &state, ResourceData &resources) noexcept;
