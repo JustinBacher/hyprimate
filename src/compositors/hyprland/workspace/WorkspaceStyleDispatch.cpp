@@ -39,7 +39,7 @@ bool CWorkspaceAnimation::Impl::request_enabled() {
                 m_settings_changed = true;
                 configure(*m_last_settings, false);
             }
-            return Impl::s_active == this && m_turns.enabled();
+            return HookBridge::active<Impl>() == this && m_turns.enabled();
         }
         m_styles.for_each([&]<class Style>(auto &resources) {
             if constexpr (requires { Style::refresh_timing(resources); }) {
@@ -49,7 +49,7 @@ bool CWorkspaceAnimation::Impl::request_enabled() {
                 }
             }
         });
-        return Impl::s_active == this && m_turns.enabled();
+        return HookBridge::active<Impl>() == this && m_turns.enabled();
     }
     return m_turns.enabled();
 }
@@ -210,8 +210,10 @@ void CWorkspaceAnimation::Impl::configure(
         const bool PRESERVE_LATCHED_SHADER =
             settings.enabled && !ENABLED &&
             (!STYLE_POLICY.inherit_builtin ||
-                ((!Style::needs_individual_windows(resources) || m_window_hook) &&
-                    (!Style::uses_native_hud(resources) || m_layer_hook))) &&
+                ((!Style::needs_individual_windows(resources) ||
+                     m_hook_bridge.installed(HookBridge::Hook::Window)) &&
+                    (!Style::uses_native_hud(resources) ||
+                        m_hook_bridge.installed(HookBridge::Hook::Layer)))) &&
             has_latched_shader_turn();
         if (CAPTURE_POLICY_CHANGED || PREVIOUS != resources.settings.last ||
             m_style_kind != Style::KIND || !settings.enabled ||
@@ -248,8 +250,10 @@ void CWorkspaceAnimation::Impl::configure(
                 scene_supported =
                     Style::supports_package_scene(resources, capture->scene, LIVE_LAYERS);
         }
-        const bool SUPPORTED = scene_supported && (!m_individual_windows || m_window_hook) &&
-                               (!replays_layers() || m_layer_hook);
+        const bool SUPPORTED =
+            scene_supported &&
+            (!m_individual_windows || m_hook_bridge.installed(HookBridge::Hook::Window)) &&
+            (!replays_layers() || m_hook_bridge.installed(HookBridge::Hook::Layer));
         if (ENABLED && !SUPPORTED && m_settings_changed) {
             HyprlandAPI::addNotification(m_handle,
                 "[hyprimate] Selected workspace options require an unavailable native capture hook",

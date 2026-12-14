@@ -70,9 +70,11 @@
 #include "compositors/hyprland/shader/SceneShader.hpp"
 #include "compositors/hyprland/workspace/WorkspaceAnimation.hpp"
 #include "compositors/hyprland/workspace/WorkspaceCapture.hpp"
+#include "compositors/hyprland/workspace/WorkspaceCaptureBank.hpp"
 #include "compositors/hyprland/workspace/WorkspaceFrame.hpp"
 #include "compositors/hyprland/workspace/WorkspaceHookBridge.hpp"
 #include "compositors/hyprland/workspace/WorkspaceNativeTiming.hpp"
+#include "compositors/hyprland/workspace/WorkspaceSafetyOracle.hpp"
 #include "compositors/hyprland/workspace/WorkspaceStyleList.hpp"
 #include "gl/FramebufferAllocationState.hpp"
 #include "perf/LiveProfiler.hpp"
@@ -121,7 +123,6 @@ namespace workspace_animation_detail {
         int &m_depth;
     };
     std::optional<std::uint32_t> numbered(const PHLWORKSPACE &workspace);
-    bool safe_scene();
     enum class Coverage { Preserve, OpaqueTarget, ResetSource };
     enum class CopySource { Retained, BorrowedNative, VerifiedBorrowedNative };
     std::uint32_t capture_format(const PHLMONITOR &monitor);
@@ -314,14 +315,12 @@ class CWorkspaceAnimation::Impl : public std::enable_shared_from_this<Impl> {
         CaptureBlend destination_blend;
         std::vector<WallpaperIdentity> source_shell_identity;
         std::vector<WallpaperIdentity> destination_shell_identity;
-        std::uint64_t allocated_bytes = 0;
         Vector2D logical_size;
         std::vector<WallpaperIdentity> shell_probe_identity;
         double scale = 0;
         wl_output_transform transform = WL_OUTPUT_TRANSFORM_NORMAL;
         uint32_t output_format = 0;
         SP<Render::CSceneResources> source_resources;
-        bool source_blur_charged = false;
         std::shared_ptr<std::vector<hyprimate::workspace::WorkspacePreview>> neighbors;
         // Provenance for opt-in accounting only. History wallpaper images are
         // shared across turns and must not be charged to this animation.
@@ -429,6 +428,12 @@ class CWorkspaceAnimation::Impl : public std::enable_shared_from_this<Impl> {
     };
     [[nodiscard]] bool replays_layers() const {
         return m_native_hud || m_package_live_layers;
+    }
+    [[nodiscard]] bool scene_safe() {
+        return m_safety.scene_safe(m_input_method_watcher.composing());
+    }
+    [[nodiscard]] bool hud_safe(const PHLMONITOR &monitor) const {
+        return m_safety.hud_safe(monitor);
     }
     [[nodiscard]] hyprimate::workspace::CaptureFeatures capture_features() const {
         return {.wallpaper = m_uses_wallpaper,
@@ -557,10 +562,6 @@ class CWorkspaceAnimation::Impl : public std::enable_shared_from_this<Impl> {
         // hook functions as void pointers.
         return reinterpret_cast<DragFn>(m_hook_bridge.original(HookBridge::Hook::Drag));
     }
-
-    // s_active storage is owned by WorkspaceHookBridge (see WorkspaceHookBridge.cpp)
-    // and retained for capture/preview/style TUs of the later wave.
-    static Impl *&s_active;
 
     static std::uintptr_t monitor_key(const PHLMONITOR &monitor) {
         return std::bit_cast<std::uintptr_t>(monitor.get());
@@ -706,14 +707,11 @@ class CWorkspaceAnimation::Impl : public std::enable_shared_from_this<Impl> {
     hyprimate::animation::StyleResources<hyprimate::workspace::WorkspaceStyles> m_styles;
     hyprimate::workspace::CompositionIdentities<PHLWINDOW, PHLWINDOWREF> m_window_identities;
     hyprimate::workspace::BeginRender m_begin_render = nullptr;
+    hyprimate::workspace::WorkspaceCaptureBank m_capture_bank;
+    hyprimate::workspace::WorkspaceSafetyOracle m_safety;
     InputMethodWatcher m_input_method_watcher;
     OutputSubmission m_output_submission;
     std::uint64_t m_output_serial = 0;
-
-    // These two aliases are retained for the capture/style TUs of the later wave;
-    // new code must use m_hook_bridge.
-    CFunctionHook *&m_window_hook = m_hook_bridge.slot(HookBridge::Hook::Window);
-    CFunctionHook *&m_layer_hook = m_hook_bridge.slot(HookBridge::Hook::Layer);
 };
 
 namespace workspace_animation_detail {

@@ -1,4 +1,5 @@
 #include <exception>
+#include <utility>
 
 #include <hyprland/src/managers/SessionLockManager.hpp>
 #include <hyprland/src/output/MonitorResources.hpp>
@@ -13,28 +14,29 @@
 
 namespace hyprimate::workspace {
 
-    bool capture_workspace(Render::IHyprRenderer &renderer,
-        BeginRender begin,
-        const PHLMONITOR &monitor,
+    // The capturer borrows target and resources for this pass only. It
+    // allocates no storage and extends no borrow beyond the call; the
+    // caller keeps both alive (bank-charged slot / monitor resources).
+    bool WorkspaceSceneCapturer::capture(const PHLMONITOR &monitor,
         SP<Render::IFramebuffer> target,
         const SP<Render::CSceneResources> &resources,
         CaptureKind kind,
         CaptureDraw draw,
         void *userdata,
-        CaptureAuthorize authorize) try {
+        CaptureAuthorize authorize) const try {
         if (!g_pSessionLockManager || g_pSessionLockManager->isSessionLocked() ||
-            begin == nullptr || draw == nullptr || !monitor || !target || !target->isAllocated() ||
-            !resources || !monitor->m_enabled || !monitor->m_output ||
+            m_begin == nullptr || draw == nullptr || !monitor || !target ||
+            !target->isAllocated() || !resources || !monitor->m_enabled || !monitor->m_output ||
             monitor->m_drmFormat == DRM_FORMAT_INVALID || monitor->m_transformedSize.x <= 0 ||
             monitor->m_transformedSize.y <= 0 ||
             (uses_isolated_scene(kind) && !resources->isolated()) ||
             (kind == CaptureKind::DestinationLive &&
                 (!monitor->resources() || resources != monitor->resources()->sceneResources())) ||
-            renderer.context().active()) {
+            m_renderer.context().active()) {
             return false;
         }
-        const auto BACKEND = renderer.glBackend();
-        if (renderer.type() != Render::IHyprRenderer::RT_GL || !BACKEND) {
+        const auto BACKEND = m_renderer.glBackend();
+        if (m_renderer.type() != Render::IHyprRenderer::RT_GL || !BACKEND) {
             return false;
         }
         // Mutation hooks can run outside a rendering session. Restore the caller's
@@ -58,7 +60,7 @@ namespace hyprimate::workspace {
         // session to abort: a reentrant caller may already own the context.
         {
             const gl::FramebufferAllocationState ALLOCATION;
-            if (!begin(&renderer,
+            if (!m_begin(&m_renderer,
                     monitor,
                     damage,
                     Render::RENDER_MODE_FULL_FAKE,
@@ -71,7 +73,7 @@ namespace hyprimate::workspace {
             }
         }
 
-        auto &context = renderer.context();
+        auto &context = m_renderer.context();
         const WorkspaceCaptureScope capture{context, kind, *target, *options.sceneResources};
         const auto OWNS = [&] { return capture.owns(context); };
         return run_capture_pass(
@@ -80,16 +82,16 @@ namespace hyprimate::workspace {
                 // DestinationLive delivers surface feedback once for this output;
                 // FULL_FAKE transfers sampled buffers to the next normal submission.
                 context.m_blockSurfaceFeedback = blocks_surface_feedback(kind);
-                renderer.draw(context, CClearPassElement::SClearData{CHyprColor(0, 0, 0, 0)});
-                renderer.startRenderPass(context);
+                m_renderer.draw(context, CClearPassElement::SClearData{CHyprColor(0, 0, 0, 0)});
+                m_renderer.startRenderPass(context);
                 draw(userdata, context);
                 return authorize == nullptr || authorize(userdata);
             },
             [&] {
-                renderer.endRender();
+                m_renderer.endRender();
                 return !context.active();
             },
-            [&] { renderer.abortRender(); });
+            [&] { m_renderer.abortRender(); });
     } catch (const std::exception &error) {
         LOG(Log::WARN,
             "[hyprimate] workspace capture failed kind={} monitor={}: {}",
@@ -103,6 +105,19 @@ namespace hyprimate::workspace {
             static_cast<int>(kind),
             monitor ? monitor->m_id : -1);
         return false;
+    }
+
+    bool capture_workspace(Render::IHyprRenderer &renderer,
+        BeginRender begin,
+        const PHLMONITOR &monitor,
+        SP<Render::IFramebuffer> target,
+        const SP<Render::CSceneResources> &resources,
+        CaptureKind kind,
+        CaptureDraw draw,
+        void *userdata,
+        CaptureAuthorize authorize) {
+        return WorkspaceSceneCapturer{renderer, begin}.capture(
+            monitor, std::move(target), resources, kind, draw, userdata, authorize);
     }
 
 }  // namespace hyprimate::workspace

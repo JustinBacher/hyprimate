@@ -1,10 +1,49 @@
+#include <bit>
+
 #include "compositors/hyprland/workspace/WorkspaceAnimationImpl.hpp"
+#include "compositors/hyprland/workspace/WorkspaceCaptureBank.hpp"
 #include "compositors/hyprland/workspace/WorkspaceCaptureViews.hpp"
 
 using workspace_animation_detail::capture_format;
 using workspace_animation_detail::copy_opaque;
-using workspace_animation_detail::framebuffer_bytes;
 using workspace_animation_detail::TurnKind;
+
+namespace {
+    using CaptureBank = hyprimate::workspace::WorkspaceCaptureBank;
+    using BudgetedFramebuffer = hyprimate::workspace::BudgetedFramebuffer;
+
+    CaptureBank::MonitorKey capture_monitor_key(const PHLMONITOR &monitor) {
+        return std::bit_cast<CaptureBank::MonitorKey>(monitor.get());
+    }
+
+    // The caller has already validated Impl::ready(monitor), ownership of
+    // entry, the active hook bridge, and entered the compositor context,
+    // exactly as allocate_capture did before delegating.
+    BudgetedFramebuffer allocate_budgeted(CWorkspaceAnimation::Impl::MonitorState &entry,
+        const PHLMONITOR &monitor,
+        std::optional<Vector2D> size = std::nullopt) {
+        const auto SIZE = size.value_or(monitor->m_transformedSize);
+        const auto FORMAT = capture_format(monitor);
+        auto outcome = entry.port.owner->m_capture_bank.allocate(
+            capture_monitor_key(monitor), SIZE, FORMAT, monitor->workBufferImageDescription());
+        if (outcome) {
+            return std::move(outcome.framebuffer);
+        }
+        if (outcome.outcome == hyprimate::workspace::CaptureAllocationOutcome::BudgetExceeded) {
+            LOG(Log::DEBUG,
+                "[hyprimate] workspace fallback reason=capture-budget monitor={} requested={} "
+                "monitor_bytes={} total_bytes={}",
+                monitor->m_name,
+                outcome.bytes,
+                outcome.monitor_bytes,
+                outcome.total_bytes);
+        } else if (outcome.outcome ==
+                   hyprimate::workspace::CaptureAllocationOutcome::AllocationFailed) {
+            entry.port.diagnostic("capture-allocation");
+        }
+        return {};
+    }
+}  // namespace
 
 namespace workspace_animation_detail {
     std::uint32_t capture_format(const PHLMONITOR &monitor) {
@@ -17,10 +56,7 @@ namespace workspace_animation_detail {
     }
 
     std::uint64_t framebuffer_bytes(const SP<Render::IFramebuffer> &framebuffer) {
-        return framebuffer ? static_cast<std::uint64_t>(framebuffer->m_size.x) *
-                                 static_cast<std::uint64_t>(framebuffer->m_size.y) *
-                                 (framebuffer->m_drmFormat == DRM_FORMAT_ABGR8888 ? 4 : 8)
-                           : 0;
+        return hyprimate::workspace::WorkspaceCaptureBank::framebuffer_bytes(framebuffer);
     }
 
     // Visit only plugin-created captures. Native attachments and history images
@@ -188,6 +224,9 @@ namespace workspace_animation_detail {
     }
 }  // namespace workspace_animation_detail
 
+// Narrow legacy wrapper: budgeted allocation policy lives in
+// WorkspaceCaptureBank; the returned SP borrow keeps the bank record alive
+// for exactly as long as any slot holds the image.
 SP<Render::IFramebuffer> CWorkspaceAnimation::Impl::allocate_capture(
     MonitorState &entry, const PHLMONITOR &monitor, std::optional<Vector2D> size) {
     if (!g_pHyprRenderer || !ready(monitor)) {
@@ -197,42 +236,7 @@ SP<Render::IFramebuffer> CWorkspaceAnimation::Impl::allocate_capture(
     if (!CONTEXT) {
         return nullptr;
     }
-    const auto SIZE = size.value_or(monitor->m_transformedSize);
-    const auto FORMAT = capture_format(monitor);
-    const auto BYTES =
-        hyprimate::workspace::capture_extent_bytes(SIZE.x, SIZE.y, FORMAT != DRM_FORMAT_ABGR8888);
-    if (!BYTES) {
-        return nullptr;
-    }
-    std::uint64_t total = 0;
-    for (const auto &state : m_states) {
-        total += state->allocated_bytes;
-    }
-    if (!hyprimate::workspace::capture_allocation_allowed({.bytes = *BYTES,
-            .monitor_bytes = entry.allocated_bytes,
-            .total_bytes = total,
-            .wide_color = FORMAT != DRM_FORMAT_ABGR8888})) {
-        LOG(Log::DEBUG,
-            "[hyprimate] workspace fallback reason=capture-budget monitor={} requested={} "
-            "monitor_bytes={} total_bytes={}",
-            monitor->m_name,
-            *BYTES,
-            entry.allocated_bytes,
-            total);
-        return nullptr;
-    }
-    const Render::GL::CFramebufferBindingGuard BINDINGS{g_pHyprRenderer->glBackend()};
-    const hyprimate::gl::FramebufferAllocationState STATE;
-    auto framebuffer =
-        hyprimate::gl::retain_native(g_pHyprRenderer->createFB("hyprimate workspace capture"));
-    if (!framebuffer ||
-        !framebuffer->alloc(static_cast<int>(SIZE.x), static_cast<int>(SIZE.y), FORMAT)) {
-        entry.port.diagnostic("capture-allocation");
-        return nullptr;
-    }
-    framebuffer->setImageDescription(monitor->workBufferImageDescription());
-    entry.allocated_bytes += *BYTES;
-    return framebuffer;
+    return allocate_budgeted(entry, monitor, size).framebuffer();
 }
 
 bool CWorkspaceAnimation::Impl::capture_signature_matches(
@@ -252,8 +256,12 @@ hyprimate::workspace::CaptureBufferFacts CWorkspaceAnimation::Impl::buffer_facts
                          g_pHyprRenderer->type() == Render::IHyprRenderer::RT_GL &&
                          g_pHyprRenderer->glBackend() != nullptr;
     facts.compatible = !entry.source || capture_signature_matches(entry, monitor);
-    facts.scene_safe = workspace_animation_detail::safe_scene();
-    facts.hud_safe = const_cast<MonitorState &>(entry).port.hud_safe();
+    // Safety reads the live input method and HUD state, which can dispatch a
+    // nested native callback. Consume them only while this Impl is still the
+    // active bridge owner; any other owner (e.g. a reentrant capture) declines.
+    const auto OWNER = Impl::HookBridge::active<Impl>();
+    facts.scene_safe = OWNER == this && OWNER->scene_safe();
+    facts.hud_safe = OWNER == this && OWNER->hud_safe(monitor);
     const auto *const ACTIVE_TURN = turn(monitor);
     facts.active = ACTIVE_TURN != nullptr && ACTIVE_TURN->active();
     const auto USABLE = [&](const SP<Render::IFramebuffer> &framebuffer) {
@@ -280,15 +288,11 @@ bool CWorkspaceAnimation::Impl::ensure_buffers(MonitorState &entry, const PHLMON
     const auto KEY = profile_key();
     const hyprimate::workspace::ProfileCpuScope CPU{KEY, hyprimate::perf::Phase::Setup};
     const hyprimate::workspace::ProfileAttribution ATTRIBUTION{KEY};
-    // resources() is lazy and fatal on an unconfigured output. A completed native
-    // POST frame, not resources(), is the readiness proof during connect/disconnect.
-    if (g_pHyprRenderer == nullptr || !ready(monitor)) {
+    if (!g_pHyprRenderer || !ready(monitor)) {
         return false;
     }
-    const hyprimate::gl::ScopedCompositorContext CONTEXT{};
-    if (!CONTEXT) {
-        return false;
-    }
+    // A completed native POST frame, not resources(), is the readiness proof
+    // during connect/disconnect.
     const auto FACTS = buffer_facts(entry, monitor);
     const auto PLAN = hyprimate::workspace::capture_buffer_plan(FACTS, capture_features());
     if (PLAN == hyprimate::workspace::CaptureBufferAction::Reject) {
@@ -304,43 +308,95 @@ bool CWorkspaceAnimation::Impl::ensure_buffers(MonitorState &entry, const PHLMON
         return false;
     }
     if (PLAN == hyprimate::workspace::CaptureBufferAction::Allocate) {
-        const auto ALLOCATE = [&] { return allocate_capture(entry, monitor); };
-        entry.source = ALLOCATE();
-        entry.destination = ALLOCATE();
-        entry.presentation = ALLOCATE();
+        const auto LAYOUT = hyprimate::workspace::capture_plane_layout(capture_features());
+        const auto ALLOCATE = [&] { return allocate_budgeted(entry, monitor); };
+        // Assemble the whole bank in locals first. A refusal frees them by
+        // destruction (records expire with the borrows) and leaves the old
+        // slots untouched; there is no partial commit to account for.
+        auto source = ALLOCATE();
+        auto destination = ALLOCATE();
+        auto presentation = ALLOCATE();
+        BudgetedFramebuffer source_wallpaper;
+        BudgetedFramebuffer destination_wallpaper;
+        BudgetedFramebuffer opaque_backdrop;
         if (m_uses_wallpaper) {
-            entry.source_wallpaper = ALLOCATE();
-            entry.destination_wallpaper = ALLOCATE();
-            entry.opaque_backdrop = ALLOCATE();
+            source_wallpaper = ALLOCATE();
+            destination_wallpaper = ALLOCATE();
+            opaque_backdrop = ALLOCATE();
         }
-        if (entry.source_blur_charged && entry.source_resources)
-            entry.allocated_bytes -= framebuffer_bytes(entry.source_resources->blurFramebuffer());
-        entry.source_blur_charged = false;
+        BudgetedFramebuffer source_bottom;
+        BudgetedFramebuffer source_windows;
+        BudgetedFramebuffer source_top;
+        BudgetedFramebuffer destination_bottom;
+        BudgetedFramebuffer destination_windows;
+        BudgetedFramebuffer destination_top;
+        if (LAYOUT.layered) {
+            source_bottom = ALLOCATE();
+            destination_bottom = ALLOCATE();
+            if (LAYOUT.separate_windows) {
+                source_windows = ALLOCATE();
+                destination_windows = ALLOCATE();
+            }
+            if (LAYOUT.separate_top_backdrop) {
+                source_top = ALLOCATE();
+                destination_top = ALLOCATE();
+            }
+        }
+        const bool COMPLETE =
+            source && destination && presentation &&
+            (!m_uses_wallpaper || (source_wallpaper && destination_wallpaper && opaque_backdrop)) &&
+            (!LAYOUT.layered ||
+                (source_bottom && destination_bottom &&
+                    (!LAYOUT.separate_windows || (source_windows && destination_windows)) &&
+                    (!LAYOUT.separate_top_backdrop || (source_top && destination_top))));
+        if (!COMPLETE) {
+            return false;
+        }
+        entry.source = source.framebuffer();
+        entry.destination = destination.framebuffer();
+        entry.presentation = presentation.framebuffer();
+        if (m_uses_wallpaper) {
+            entry.source_wallpaper = source_wallpaper.framebuffer();
+            entry.destination_wallpaper = destination_wallpaper.framebuffer();
+            entry.opaque_backdrop = opaque_backdrop.framebuffer();
+        }
         entry.output = monitor->m_output;
         entry.source_resources.reset();
         entry.logical_size = monitor->m_size;
         entry.scale = monitor->m_scale;
         entry.transform = monitor->m_transform;
         entry.output_format = monitor->m_drmFormat;
-        const auto LAYOUT = hyprimate::workspace::capture_plane_layout(capture_features());
         const auto PREPARE = [&](hyprimate::workspace::WorkspaceCapture &frame,
                                  const SP<Render::IFramebuffer> &composite,
-                                 const SP<Render::IFramebuffer> &wallpaper) {
+                                 const SP<Render::IFramebuffer> &wallpaper,
+                                 const BudgetedFramebuffer &bottom,
+                                 const BudgetedFramebuffer &windows,
+                                 const BudgetedFramebuffer &top) {
             frame.composite = composite;
             frame.wallpaper = wallpaper;
             frame.layered = LAYOUT.layered;
             if (LAYOUT.layered) {
-                frame.bottom = {.accumulated = ALLOCATE(), .backdrop = wallpaper};
-                frame.windows = {
-                    .accumulated = LAYOUT.separate_windows ? ALLOCATE() : frame.bottom.accumulated,
+                frame.bottom = {.accumulated = bottom.framebuffer(), .backdrop = wallpaper};
+                frame.windows = {.accumulated = LAYOUT.separate_windows ? windows.framebuffer()
+                                                                        : bottom.framebuffer(),
                     .backdrop = frame.bottom.accumulated};
                 frame.top = {.accumulated = composite,
-                    .backdrop =
-                        LAYOUT.separate_top_backdrop ? ALLOCATE() : frame.windows.accumulated};
+                    .backdrop = LAYOUT.separate_top_backdrop ? top.framebuffer()
+                                                             : frame.windows.accumulated};
             }
         };
-        PREPARE(entry.source_frame, entry.source, entry.source_wallpaper);
-        PREPARE(entry.destination_frame, entry.destination, entry.destination_wallpaper);
+        PREPARE(entry.source_frame,
+            entry.source,
+            entry.source_wallpaper,
+            source_bottom,
+            source_windows,
+            source_top);
+        PREPARE(entry.destination_frame,
+            entry.destination,
+            entry.destination_wallpaper,
+            destination_bottom,
+            destination_windows,
+            destination_top);
     }
     if (hyprimate::workspace::capture_buffer_plan(buffer_facts(entry, monitor),
             capture_features()) != hyprimate::workspace::CaptureBufferAction::Reuse) {
@@ -348,29 +404,24 @@ bool CWorkspaceAnimation::Impl::ensure_buffers(MonitorState &entry, const PHLMON
     }
     if (entry.source_resources &&
         !hyprimate::gl::native_current(entry.source_resources->blurFramebuffer())) {
-        if (entry.source_blur_charged)
-            entry.allocated_bytes -= framebuffer_bytes(entry.source_resources->blurFramebuffer());
-        entry.source_blur_charged = false;
         entry.source_resources.reset();
     }
     if (!entry.source_resources) {
         const bool CHARGED =
             m_capture_profile == hyprimate::shader::WorkspaceCaptureProfile::SceneStack;
-        const auto BLUR = CHARGED ? allocate_capture(entry, monitor)
-                                  : hyprimate::gl::retain_native(g_pHyprRenderer->createFB(
-                                        "hyprimate workspace source blur"));
+        const auto BLUR = CHARGED ? allocate_budgeted(entry, monitor)
+                                  : entry.port.owner->m_capture_bank.make_unbudgeted(
+                                        "hyprimate workspace source blur");
         if (!BLUR) {
             return false;
         }
         entry.source_resources =
-            hyprimate::gl::retain_native(makeShared<Render::CSceneResources>(BLUR,
+            hyprimate::gl::retain_native(makeShared<Render::CSceneResources>(BLUR.framebuffer(),
                 Render::SSceneBufferDescription{.format = entry.source->m_drmFormat,
                     .imageDescription = entry.source->imageDescription()}));
         if (!entry.source_resources) {
-            if (CHARGED) entry.allocated_bytes -= framebuffer_bytes(BLUR);
             return false;
         }
-        entry.source_blur_charged = CHARGED;
     }
     return true;
 }
@@ -380,43 +431,13 @@ void CWorkspaceAnimation::Impl::release_floating_tail(
     if (!frame.floating || frame.floating->size() <= entry.floating_used) {
         return;
     }
-    const auto RELEASE = [&](const SP<Render::IFramebuffer> &target) {
-        if (target) {
-            entry.allocated_bytes -= framebuffer_bytes(target);
-        }
-    };
-    for (std::size_t index = entry.floating_used; index < frame.floating->size(); ++index) {
-        RELEASE((*frame.floating)[index].layer.accumulated);
-        RELEASE((*frame.floating)[index].layer.backdrop);
-    }
+    // Resizing destroys the tail borrows; their bank records expire when the
+    // last borrow (including any queued presentation) dies. No subtraction.
     frame.floating->resize(entry.floating_used);
 }
 
 void CWorkspaceAnimation::Impl::release_blend(
     MonitorState &entry, MonitorState::CaptureBlend &blend) {
-    if (blend.stale) {
-        const auto &old = *blend.stale;
-        const auto RELEASE = [&](const SP<Render::IFramebuffer> &target) {
-            if (target) {
-                entry.allocated_bytes -= framebuffer_bytes(target);
-            }
-        };
-        RELEASE(old.composite);
-        RELEASE(old.wallpaper);
-        RELEASE(old.bottom.accumulated);
-        if (old.windows.accumulated != old.bottom.accumulated) {
-            RELEASE(old.windows.accumulated);
-        }
-        if (old.top.backdrop != old.windows.accumulated) {
-            RELEASE(old.top.backdrop);
-        }
-        if (old.floating) {
-            for (const auto &window : *old.floating) {
-                RELEASE(window.layer.accumulated);
-                RELEASE(window.layer.backdrop);
-            }
-        }
-    }
     blend.presentation.reset();
     blend.stale.reset();
     blend.published = false;
@@ -441,59 +462,56 @@ bool CWorkspaceAnimation::Impl::begin_refresh(
             !hyprimate::workspace::aggregate_endpoint_layout(live, false, m_package_item_scene) ||
             live.bottom.backdrop != live.wallpaper)
             return false;
-        hyprimate::workspace::WorkspaceCapture candidate{};
-        const auto DISCARD = [&] {
-            for (const auto &image : {candidate.composite,
-                     candidate.wallpaper,
-                     candidate.bottom.accumulated,
-                     candidate.windows.accumulated}) {
-                if (image) entry.allocated_bytes -= framebuffer_bytes(image);
-            }
-        };
+        std::shared_ptr<hyprimate::workspace::WorkspaceCapture> stale;
         try {
-            candidate.composite = allocate_capture(entry, monitor);
-            candidate.wallpaper = allocate_capture(entry, monitor);
-            candidate.bottom.accumulated = allocate_capture(entry, monitor);
-            candidate.windows.accumulated = allocate_capture(entry, monitor);
-            if (!candidate.composite || !candidate.wallpaper || !candidate.bottom.accumulated ||
-                !candidate.windows.accumulated) {
-                DISCARD();
-                return false;
-            }
-            candidate.identity = live.identity;
-            candidate.endpoint = live.endpoint;
-            candidate.layered = true;
-            candidate.bottom.backdrop = candidate.wallpaper;
-            candidate.windows.backdrop = candidate.bottom.accumulated;
-            candidate.top = {
-                .accumulated = candidate.composite, .backdrop = candidate.windows.accumulated};
-            auto stale = std::make_shared<hyprimate::workspace::WorkspaceCapture>(live);
+            stale = std::make_shared<hyprimate::workspace::WorkspaceCapture>(live);
             stale->previous.reset();
             stale->live_mix = 1.0;
-            auto &current =
-                kind == TurnKind::SourceIsolated ? entry.source_frame : entry.destination_frame;
-            auto &composite = kind == TurnKind::SourceIsolated ? entry.source : entry.destination;
-            auto &wallpaper = kind == TurnKind::SourceIsolated ? entry.source_wallpaper
-                                                               : entry.destination_wallpaper;
-            blend.stale = std::move(stale);
-            blend.published = false;
-            current = std::move(candidate);
-            composite = current.composite;
-            wallpaper = current.wallpaper;
         } catch (...) {
-            DISCARD();
             return false;
         }
+        auto composite_image = allocate_budgeted(entry, monitor);
+        auto wallpaper_image = allocate_budgeted(entry, monitor);
+        auto bottom_image = allocate_budgeted(entry, monitor);
+        auto windows_image = allocate_budgeted(entry, monitor);
+        if (!composite_image || !wallpaper_image || !bottom_image || !windows_image) {
+            return false;
+        }
+        hyprimate::workspace::WorkspaceCapture candidate{};
+        candidate.composite = composite_image.framebuffer();
+        candidate.wallpaper = wallpaper_image.framebuffer();
+        candidate.bottom.accumulated = bottom_image.framebuffer();
+        candidate.windows.accumulated = windows_image.framebuffer();
+        candidate.identity = live.identity;
+        candidate.endpoint = live.endpoint;
+        candidate.layered = true;
+        candidate.bottom.backdrop = candidate.wallpaper;
+        candidate.windows.backdrop = candidate.bottom.accumulated;
+        candidate.top = {
+            .accumulated = candidate.composite, .backdrop = candidate.windows.accumulated};
+        auto &current =
+            kind == TurnKind::SourceIsolated ? entry.source_frame : entry.destination_frame;
+        auto &composite = kind == TurnKind::SourceIsolated ? entry.source : entry.destination;
+        auto &wallpaper =
+            kind == TurnKind::SourceIsolated ? entry.source_wallpaper : entry.destination_wallpaper;
+        blend.stale = std::move(stale);
+        blend.published = false;
+        current = std::move(candidate);
+        composite = current.composite;
+        wallpaper = current.wallpaper;
         return true;
     }
     const auto CLONE = [&](const SP<Render::IFramebuffer> &input,
                            SP<Render::IFramebuffer> &output) {
-        output = input ? allocate_capture(entry, monitor, input->m_size) : nullptr;
+        output = input ? allocate_budgeted(entry, monitor, input->m_size).framebuffer()
+                       : SP<Render::IFramebuffer>{};
         return input && output && copy_opaque(input, output, false);
     };
     try {
-        blend.stale = std::make_shared<hyprimate::workspace::WorkspaceCapture>();
-        auto &old = *blend.stale;
+        // Build the sealed clone locally and commit only on complete success;
+        // a failed clone destroys its borrows and leaves blend untouched.
+        auto stale = std::make_shared<hyprimate::workspace::WorkspaceCapture>();
+        auto &old = *stale;
         old.identity = live.identity;
         old.endpoint = live.endpoint;
         old.layered = live.layered;
@@ -529,6 +547,7 @@ bool CWorkspaceAnimation::Impl::begin_refresh(
                 }
             }
         }
+        blend.stale = std::move(stale);
     } catch (...) {
         return false;
     }

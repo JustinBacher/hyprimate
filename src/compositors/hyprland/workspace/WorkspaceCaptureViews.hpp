@@ -9,6 +9,7 @@
 
 #include "compositors/hyprland/gl/NativeResource.hpp"
 #include "compositors/hyprland/workspace/WorkspaceFrame.hpp"
+#include "compositors/hyprland/workspace/WorkspacePreviewService.hpp"
 #include "shader/GlesRuntime.hpp"
 
 namespace hyprimate::workspace {
@@ -31,4 +32,8 @@ namespace hyprimate::workspace {
         const SP<Render::IFramebuffer> &live_output = {},
         const SP<Render::IFramebuffer> &live_current = {},
         bool individual = false);
+
+    // Neighbour thumbnails published through WorkspacePreviewService::publish
+    // (see WorkspacePreviewService.hpp) are the preview fallback consumed
+    // alongside these leased views; they are never leased themselves.
 }  // namespace hyprimate::workspace

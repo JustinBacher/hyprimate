@@ -6,14 +6,9 @@
 #include "compositors/hyprland/workspace/WorkspaceHookBridge.hpp"
 
 namespace {
-    // Single storage behind WorkspaceHookBridge::active_owner() and the
-    // legacy Impl::s_active alias declared in WorkspaceAnimationImpl.hpp.
+    // Single storage behind WorkspaceHookBridge::active_owner().
     CWorkspaceAnimation::Impl *s_active_owner = nullptr;
 }  // namespace
-
-// Legacy alias for capture/preview/style TUs that still name Impl::s_active
-// directly; the storage is owned by the hook bridge. Remove with that wave.
-CWorkspaceAnimation::Impl *&CWorkspaceAnimation::Impl::s_active = s_active_owner;
 
 namespace hyprimate::workspace {
 

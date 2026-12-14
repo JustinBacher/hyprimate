@@ -91,6 +91,7 @@ add_library(hyprimate SHARED
     src/compositors/hyprland/workspace/WorkspaceHookBridge.cpp
     src/compositors/hyprland/workspace/WorkspaceCaptureBuffers.cpp
     src/compositors/hyprland/workspace/WorkspacePreviews.cpp
+    src/compositors/hyprland/workspace/WorkspacePresentationPass.cpp
     src/compositors/hyprland/workspace/WorkspaceStyleDispatch.cpp
     src/compositors/hyprland/workspace/WorkspaceSpring.cpp
     src/compositors/hyprland/workspace/planet_hop/PlanetCurves.cpp
