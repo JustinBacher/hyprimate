@@ -77,15 +77,15 @@ if(BUILD_TESTING)
         set(swarm_probe_guests)
         foreach(mode 0 4 2 5)
             set(guest "${CMAKE_CURRENT_BINARY_DIR}/swarm-cpu-probe-${mode}.wasm")
-            add_custom_command(OUTPUT "${guest}"
-                COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/src/window/swarm/tests/build-probes.sh"
-                    "${HYPRIMATE_SWARM_PROBE_WASI_SDK}" "${CMAKE_CURRENT_SOURCE_DIR}" "${guest}" "${mode}"
-                DEPENDS src/window/swarm/tests/build-probes.sh src/window/swarm/tests/SwarmProbeGuest.cpp
-                    src/window/swarm/tests/SwarmProbe.hpp src/window/swarm/tests/SwarmSnapshot.hpp
-                    src/window/swarm/Swarm.cpp src/window/swarm/SwarmStep.cpp
-                    src/window/swarm/Swarm.hpp src/window/swarm/SwarmDetail.hpp
-                    effects/wasm-swarm/math.cpp sdk/include/hyprimate_math_v1.h
-                VERBATIM)
+            hyprimate_add_wasm_module("${guest}"
+                SDK "${HYPRIMATE_SWARM_PROBE_WASI_SDK}"
+                SOURCES
+                    src/window/swarm/tests/SwarmProbeGuest.cpp
+                    src/window/swarm/Swarm.cpp
+                    src/window/swarm/SwarmStep.cpp
+                    effects/wasm-swarm/math.cpp
+                COMPILE_OPTIONS -msimd128 -fno-access-control "-DHYPRIMATE_SWARM_MATH_MODE=${mode}"
+                LINK_OPTIONS -Wl,--strip-all)
             list(APPEND swarm_probe_guests "${guest}")
         endforeach()
         add_custom_target(swarm-cpu-probe-guests DEPENDS ${swarm_probe_guests})

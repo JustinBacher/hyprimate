@@ -47,13 +47,18 @@ do not establish stock compositor admission or dynamic pre-paint property parity
 
 ## Build and stage
 
+From the repository root, configure the [WASM build](../../docs/wasm-effects.md)
+and build the package target. Enable `BUILD_TESTING` for the replay below.
+
 ```sh
-WASI_SDK_PATH=/opt/wasi-sdk bash examples/shaders/wasm-construction/build.sh /tmp/wasm-construction-package
+cmake -S . -B build -G Ninja -DBUILD_TESTING=ON
+cmake --build build --target wasm-construction-package
 ```
 
-The script requires a host C++ compiler and libpng. It stages the manifests,
-one WASI guest, and a premultiplied copy of the tracked atlas. The guest links
-the tracked native simulations and imports the public lifecycle output layout.
+Use `build/generated-shaders/wasm-construction/` as the package directory.
+It contains all five manifests, the shaders, one WASI guest, and a
+premultiplied copy of the tracked atlas. The guest links the tracked native
+simulations and imports the public lifecycle output layout.
 
 ## Native comparison
 
@@ -66,19 +71,32 @@ compositor admission or dynamic pre-blur property parity:
 
 ```sh
 cmake --build build --target shader-construction-package-replay
-EGL_PLATFORM=surfaceless build/shader-construction-package-replay /tmp/wasm-construction-package/effect-unified.json
+EGL_PLATFORM=surfaceless build/shader-construction-package-replay \
+  build/generated-shaders/wasm-construction/effect-unified.json
 EGL_PLATFORM=surfaceless LIBGL_ALWAYS_SOFTWARE=true MESA_GLES_VERSION_OVERRIDE=3.0 \
-  build/shader-construction-package-replay /tmp/wasm-construction-package/effect-unified.json --require-es30
+  build/shader-construction-package-replay \
+  build/generated-shaders/wasm-construction/effect-unified.json --require-es30
 ```
 
 The current unified guest passed on NVIDIA GLES 3.2 and actual Mesa GLES
 3.0, including the native `shape` matte comparisons. The
 [private NVIDIA Hyprland 0.57.0 runs](/var/tmp/hyprimate-construction-live.7u4tGK)
 showed owning shader Open, Move, Resize and Close draws with blur enabled for
-all three transport modes, and exact final wallpaper erase. Reproduce with
-`tests/nested/mapped_package_blur_evidence.py --transport MODE` and the
-unified manifest. This verifies lifecycle ownership under blur configuration,
-not dynamically changing pre-blur properties.
+all three transport modes, and exact final wallpaper erase. On a Hyprland
+build, reproduce using the generated unified manifest:
+
+```sh
+cmake --build build --target hyprimate
+for mode in crew_carry crane piece_by_piece; do
+  python3 tests/nested/mapped_package_blur_evidence.py \
+    "/tmp/construction-blur-$mode" --plugin build/hyprimate.so \
+    --manifest build/generated-shaders/wasm-construction/effect-unified.json \
+    --transport "$mode"
+done
+```
+
+This verifies lifecycle ownership under blur configuration, not dynamically
+changing pre-blur properties.
 
 Earlier, the [private Open run](/var/tmp/hyprimate-final-live.sxxzml/construction/observations.json)
 settled to the exact flat source, denied protected Open, and unloaded during

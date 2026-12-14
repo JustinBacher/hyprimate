@@ -46,25 +46,33 @@ for Flutter rather than replaced with Flutter-specific values.
 
 ## Build and stage
 
-With the WASI SDK installed, set `WASI_SDK_PATH` to its root and choose an output directory outside this source tree:
+From the repository root, configure CMake and build the package target. Enable
+`BUILD_TESTING` for the replay and comparison targets below. To use a local
+WASI SDK, set `WASI_SDK_PATH` to its root when configuring.
 
 ```sh
-WASI_SDK_PATH=/opt/wasi-sdk bash examples/shaders/wasm-paper-worker/build.sh /tmp/wasm-paper-worker-package
+cmake -S . -B build -DBUILD_TESTING=ON
+cmake --build build --target wasm-paper-worker-package
 ```
 
-The script compiles the guest and the tracked `src/window/paper/PaperInteraction.cpp`, links a freestanding module, emits the immutable little-endian index stream, and stages only runtime package assets. No generated binary or documentation is written into the source tree by default. The worker ABI header is shared from `../hyprimate_window_worker_v3.h`; this package does not define another ABI header. The runtime must validate the module against the strict worker import allowlist and reject WASI imports; `--fatal-warnings` does not replace that runtime check.
+The default package directory is `build/generated-shaders/wasm-paper-worker/`.
+It contains the freestanding module, the immutable little-endian index stream,
+and the other runtime assets. The guest uses the shared
+[`hyprimate_window_worker_v3.h`](../../sdk/include/hyprimate_window_worker_v3.h)
+header. The runtime validates the module against the strict worker import
+allowlist and rejects WASI imports.
 
 ## Deterministic numerical fixture
 
 [`trace.json`](trace.json) describes the fixed-size move, reversal and release
-chosen for the [deterministic native-versus-guest runner](../../../src/wasm/tests/PaperWorkerComparison.cpp).
+chosen for the [deterministic native-versus-guest runner](../../src/wasm/tests/PaperWorkerComparison.cpp).
 The BEGIN pose initializes the grid without integrating; every ADVANCE
 uses the original motion sample and takes one explicit integration step.
-With the WASM-enabled Hyprimate build and staged package:
+With the package built as above:
 
 ```sh
 cmake --build build --target shader-paper-worker-comparison
-build/shader-paper-worker-comparison /tmp/wasm-paper-worker-package/simulation.wasm
+build/shader-paper-worker-comparison build/generated-shaders/wasm-paper-worker/simulation.wasm
 ```
 
 The runner compares BEGIN and every phase-matched ADVANCE, including the
@@ -78,7 +86,7 @@ material and conservative bounds while active.
 ```sh
 cmake --build build --target shader-paper-package-material-replay
 EGL_PLATFORM=surfaceless build/shader-paper-package-material-replay \
-  /tmp/wasm-paper-worker-package/effect.json /tmp/paper-material-pairs
+  build/generated-shaders/wasm-paper-worker/effect.json /tmp/paper-material-pairs
 ```
 
 For actual Mesa GLES 3.0, select the Mesa EGL vendor, set
@@ -99,7 +107,7 @@ two-panel geometry control exercises self-shadow in both renderers.
 ```sh
 python tests/nested/paper_worker_evidence.py /tmp/paper-worker-evidence \
   --plugin build/hyprimate.so --render-node /dev/dri/renderD128 \
-  --manifest /tmp/wasm-paper-worker-package/effect.json
+  --manifest build/generated-shaders/wasm-paper-worker/effect.json
 # To exercise native/package Glide instead of Flutter, add --move-style glide.
 ```
 

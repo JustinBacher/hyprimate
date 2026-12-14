@@ -20,15 +20,34 @@ granting permission to draw it on stock.
 
 ## Build and verify
 
-Normal builds generate and install the runtime bundle. For a locally staged
-copy, run `WASI_SDK_PATH=/path/to/wasi-sdk bash effects/wasm-bubble/build.sh STAGE/wasm-bubble`
-and configure `HYPRIMATE_STAGED_SHADER_DIR=STAGE`. The generated shaders use
-the shared Bubble material and the build produces its RGBA16F film table.
+Normal builds generate and install the runtime bundle. To build just the
+package, run from the repository root:
 
-`shader-bubble-lifecycle-replay` checks the window lifecycle against the
-reference renderer. `bubble-wake-parity-tests` checks the screen renderer
-offscreen; `shader-bubble-screen-replay` also checks its numerical oracle.
-CMake builds `fuel-probe.wasm` and `screen-oracle.wasm` only with
-`BUILD_TESTING=ON`. To build them by hand, pass a diagnostics output directory
-as the second argument to `build.sh`. Neither probe is installed. See the [cutover record](../../../docs/unified-runtime.md#bubble-package-only-cutover)
+```sh
+cmake -S . -B build -DHYPRIMATE_COMPOSITORS=none
+cmake --build build --target wasm-bubble-package
+```
+
+CMake finds or fetches the WASI SDK; pass `-DWASI_SDK_PATH=/path/to/wasi-sdk`
+at configure time to select a local SDK. The package manifest, WASM, shaders,
+and RGBA16F film table are in `build/generated-shaders/wasm-bubble/`. Use
+its `effect.json` to select the local copy without installing it.
+
+For the offscreen checks, reconfigure with tests enabled and build the replay
+targets. With `BUILD_TESTING=ON`, `wasm-bubble-package` also builds
+`fuel-probe.wasm` and `screen-oracle.wasm` in
+`build/generated-shaders/bubble-probes/`. Neither probe is installed.
+
+```sh
+cmake -S . -B build -DBUILD_TESTING=ON
+cmake --build build --target wasm-bubble-package shader-bubble-lifecycle-replay \
+  bubble-wake-parity-tests shader-bubble-screen-replay shader-bubble-fuel-probe
+ctest --test-dir build --output-on-failure \
+  -R '^(shader-bubble-(lifecycle(-es30)?|screen)-replay|bubble-wake-parity(-es30)?-tests)$'
+build/shader-bubble-fuel-probe build/generated-shaders/bubble-probes/fuel-probe.wasm
+```
+
+The lifecycle replay compares against the reference renderer. The wake test
+checks offscreen parity without timing; the screen replay checks the numerical
+oracle. See the [cutover record](../../docs/unified-runtime.md#bubble-package-only-cutover)
 for stock witnesses and their scope.

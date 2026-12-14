@@ -32,28 +32,36 @@ enabled by this example.
 
 ## Build
 
+This test-only package is not installed or built by `wasm-bubble-package`.
+From the repository root, enable tests and build the separate target:
+
 ```sh
-WASI_SDK_PATH=/opt/wasi-sdk bash examples/shaders/wasm-bubble-formation/build.sh /tmp/bubble-formation
+cmake -S . -B build -DHYPRIMATE_COMPOSITORS=none -DBUILD_TESTING=ON
+cmake --build build --target wasm-bubble-formation-package
 ```
 
-A C++23 host compiler with `_Float16` support generates the native 512×32
-thin-film table as little-endian RGBA16F, with the same float-to-half conversion
-and linear clamp sampling as the native texture. The build stages the native
-microbubble fragment and shared soap helpers, with the version/precision header
-supplied by the package runtime. The vertex shader maps native local geometry
+CMake finds or fetches the WASI SDK; pass `-DWASI_SDK_PATH=/path/to/wasi-sdk`
+at configure time to select a local SDK. The package is staged in
+`build/generated-shaders/wasm-bubble-formation/`.
+
+Both Bubble packages use the same 512×32 thin-film table as little-endian
+RGBA16F, with the same float-to-half conversion and linear clamp sampling as
+the native texture. The package runtime supplies the shaders' version and
+precision declarations. The vertex shader maps native local geometry
 onto the private target. Staged assets, not source-tree paths, are needed at
 runtime. Inspect the module imports if changing its source or toolchain; WASI
 I/O imports are unsupported.
 
 ## Same-driver private replay
 
-With WASM enabled in the build and a WASI SDK:
+After building the package, run the replay on the target GLES driver and on
+software Mesa with an exact GLES 3.0 context:
 
 ```sh
 cmake --build build --target shader-bubble-formation-package-replay
-EGL_PLATFORM=surfaceless build/shader-bubble-formation-package-replay /tmp/bubble-formation/effect.json
+EGL_PLATFORM=surfaceless build/shader-bubble-formation-package-replay build/generated-shaders/wasm-bubble-formation/effect.json
 MESA_GLES_VERSION_OVERRIDE=3.0 LIBGL_ALWAYS_SOFTWARE=true EGL_PLATFORM=surfaceless \
-  build/shader-bubble-formation-package-replay /tmp/bubble-formation/effect.json --require-es30
+  build/shader-bubble-formation-package-replay build/generated-shaders/wasm-bubble-formation/effect.json --require-es30
 ```
 
 The replay advances native and package formation on the same seed and F32 clock

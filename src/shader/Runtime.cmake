@@ -4,10 +4,12 @@ set(HYPRIMATE_BUNDLED_SHADER_DIR "${CMAKE_INSTALL_FULL_DATADIR}/hyprimate/shader
 set(HYPRIMATE_STAGED_SHADER_DIR "" CACHE PATH
     "Directory containing explicitly staged first-party WASM shader packages")
 
-# These packages back default effects, so a normal install builds them from
-# checked-in sources.
-set(generated_shader_packages wasm-bubble wasm-burn wasm-cloth wasm-cloth-resize wasm-cloth-transition
-    wasm-construction wasm-liquid wasm-paper-worker wasm-paper-resize wasm-paper-crumple wasm-smoke)
+include("${CMAKE_CURRENT_SOURCE_DIR}/tools/WasmPackages.cmake")
+if(NOT Python3_Interpreter_FOUND)
+    find_package(Python3 REQUIRED COMPONENTS Interpreter)
+endif()
+
+set(generated_shader_checks)
 
 # Checked-in packages contain their complete runtime assets. Generated guests are
 # built below unless an explicitly staged copy supplies them.
@@ -18,6 +20,7 @@ set(bundled_shader_packages
 foreach(package IN LISTS bundled_shader_packages)
     install(DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/effects/${package}"
         DESTINATION "${CMAKE_INSTALL_DATADIR}/hyprimate/shaders"
+        COMPONENT shader-packages
         FILES_MATCHING PATTERN "*.json" PATTERN "*.frag" PATTERN "*.vert"
         PATTERN "*.glsl" PATTERN "*.u32le" PATTERN "*.png")
 endforeach()
@@ -33,7 +36,11 @@ if(HYPRIMATE_STAGED_SHADER_DIR)
             if(NOT EXISTS "${staged}/effect.json" OR NOT EXISTS "${staged}/simulation.wasm")
                 message(FATAL_ERROR "Incomplete staged shader package: ${staged}")
             endif()
-            install(DIRECTORY "${staged}" DESTINATION "${CMAKE_INSTALL_DATADIR}/hyprimate/shaders")
+            install(DIRECTORY "${staged}" DESTINATION "${CMAKE_INSTALL_DATADIR}/hyprimate/shaders"
+                COMPONENT shader-packages)
+            if(NOT package STREQUAL "wasm-claw")
+                list(APPEND generated_shader_checks "${package}=")
+            endif()
             math(EXPR staged_shader_count "${staged_shader_count} + 1")
         endif()
     endforeach()
@@ -67,139 +74,16 @@ endif()
 target_sources(shader-gles PRIVATE src/shader/GlesWasm.cpp src/shader/ContinuationConsumer.cpp)
 target_link_libraries(shader-gles PRIVATE shader-wasm hyprimate-plugin-options)
 
-# Umbrella target collecting all generated first-party WASM packages so any
-# compositor plugin target can depend on it cleanly.
-add_custom_target(hyprimate-packages)
+# Build installable packages even when no compositor plugin is enabled.
+add_custom_target(hyprimate-packages ALL)
+include("${CMAKE_CURRENT_SOURCE_DIR}/effects/WasmSheetPackages.cmake")
+include("${CMAKE_CURRENT_SOURCE_DIR}/effects/WasmPaperPackages.cmake")
+include("${CMAKE_CURRENT_SOURCE_DIR}/effects/WasmBubblePackages.cmake")
+include("${CMAKE_CURRENT_SOURCE_DIR}/effects/WasmBurnPackage.cmake")
+include("${CMAKE_CURRENT_SOURCE_DIR}/effects/WasmConstructionPackage.cmake")
+include("${CMAKE_CURRENT_SOURCE_DIR}/effects/WasmSmokePackage.cmake")
+include("${CMAKE_CURRENT_SOURCE_DIR}/effects/WasmSwarmPackage.cmake")
 
-# Swarm is a complete first-party package in every normal install. Build it once
-# with the configured SDK; installed users need only the packaged WASM module.
-set(swarm_guest_dir "${CMAKE_CURRENT_SOURCE_DIR}/effects/wasm-swarm")
-set(swarm_guest_output "${CMAKE_CURRENT_BINARY_DIR}/swarm-shaders/wasm-swarm")
-file(GLOB swarm_guest_shader_sources CONFIGURE_DEPENDS
-    "${swarm_guest_dir}/*.vert" "${swarm_guest_dir}/*.frag")
-set(swarm_guest_outputs
-    "${swarm_guest_output}/effect.json"
-    "${swarm_guest_output}/simulation.wasm"
-    "${swarm_guest_output}/atlas.png")
-foreach(shader_source IN LISTS swarm_guest_shader_sources)
-    get_filename_component(shader_name "${shader_source}" NAME)
-    list(APPEND swarm_guest_outputs "${swarm_guest_output}/${shader_name}")
-endforeach()
-file(GLOB swarm_guest_package_inputs CONFIGURE_DEPENDS
-    "${swarm_guest_dir}/*.cpp" "${swarm_guest_dir}/*.sh" "${swarm_guest_dir}/*.py"
-    "${swarm_guest_dir}/*.json" "${swarm_guest_dir}/*.hpp"
-    "${swarm_guest_dir}/*.vert" "${swarm_guest_dir}/*.frag")
-file(GLOB_RECURSE swarm_guest_headers CONFIGURE_DEPENDS
-    "${CMAKE_CURRENT_SOURCE_DIR}/src/window/swarm/*.h"
-    "${CMAKE_CURRENT_SOURCE_DIR}/src/window/swarm/*.hpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/src/shared/*.h"
-    "${CMAKE_CURRENT_SOURCE_DIR}/src/shared/*.hpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/sdk/include/*.h"
-    "${CMAKE_CURRENT_SOURCE_DIR}/sdk/include/*.hpp")
-add_custom_command(OUTPUT ${swarm_guest_outputs}
-    COMMAND ${CMAKE_COMMAND} -E env "WASI_SDK_PATH=$ENV{WASI_SDK_PATH}"
-        "HYPRIMATE_SWARM_MATH_MODE=5" bash "${swarm_guest_dir}/build.sh"
-        "${swarm_guest_output}" "${CMAKE_CURRENT_SOURCE_DIR}/src/window/swarm/sprites/spider.png"
-    DEPENDS ${swarm_guest_package_inputs} ${swarm_guest_headers}
-        tools/embed_swarm_sprites.cmake src/window/swarm/SwarmAtlas.cpp src/window/swarm/SwarmSpriteLoader.cpp
-        src/window/swarm/sprites/bird.png src/window/swarm/sprites/cat.png src/window/swarm/sprites/spider.png
-        "${CMAKE_CURRENT_SOURCE_DIR}/sdk/runtime/wasm-cxx-no-io.cpp"
-        "${CMAKE_CURRENT_SOURCE_DIR}/src/window/swarm/Swarm.cpp"
-        "${CMAKE_CURRENT_SOURCE_DIR}/src/window/swarm/SwarmStep.cpp"
-        "${CMAKE_CURRENT_SOURCE_DIR}/src/window/swarm/SwarmSpriteProjection.cpp"
-        "${CMAKE_CURRENT_SOURCE_DIR}/src/window/swarm/SwarmSprite.cpp"
-    VERBATIM)
-add_custom_target(wasm-swarm-package DEPENDS ${swarm_guest_outputs})
-add_dependencies(hyprimate-packages wasm-swarm-package)
-install(FILES ${swarm_guest_outputs}
-    DESTINATION "${CMAKE_INSTALL_DATADIR}/hyprimate/shaders/wasm-swarm")
-
-# Generated first-party packages are built once with the configured SDK. An
-# explicitly staged copy owns its destination; the built copy is skipped then.
-file(GLOB_RECURSE generated_shader_headers CONFIGURE_DEPENDS
-    "${CMAKE_CURRENT_SOURCE_DIR}/src/*.h" "${CMAKE_CURRENT_SOURCE_DIR}/src/*.hpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/sdk/include/*.h" "${CMAKE_CURRENT_SOURCE_DIR}/sdk/include/*.hpp")
-list(FILTER generated_shader_headers EXCLUDE REGEX "^${CMAKE_CURRENT_SOURCE_DIR}/src/compositors/")
-set(generated_shader_dir "${CMAKE_CURRENT_BINARY_DIR}/generated-shaders")
-set(generated_shader_checks)
-foreach(package IN LISTS generated_shader_packages)
-    if(HYPRIMATE_STAGED_SHADER_DIR AND EXISTS "${HYPRIMATE_STAGED_SHADER_DIR}/${package}")
-        # Built-in bundles yield to an explicitly staged copy.
-        list(APPEND generated_shader_checks "${package}=")
-        continue()
-    endif()
-    # Packages of one family share guest sources and shader assets.
-    string(REGEX REPLACE "^(wasm-[a-z]+).*" "\\1" family "${package}")
-    set(package_probe_outputs)
-    set(package_extra_args)
-    if(family STREQUAL "wasm-burn")
-        set(model_sources src/window/burn/*.cpp)
-        set(package_assets effect.json simulation.wasm sheet-vertices.f32le sheet-flat.u32le
-            sheet-grid.u32le debris-indices.u32le burn.vert burn.frag ground.vert ground.frag visual.vert visual.frag)
-    elseif(family STREQUAL "wasm-bubble")
-        set(model_sources src/window/bubble/*.cpp src/window/bubble/shaders/*)
-        set(package_assets effect.json simulation.wasm film.rgba16f membrane.frag curl.vert curl.frag
-            microbubble.vert microbubble.frag particle.vert particle.frag
-            screen.vert screen-film.frag screen-micro.frag screen-bead.frag)
-        if(BUILD_TESTING)
-            set(package_probe_dir "${generated_shader_dir}/bubble-probes")
-            set(package_extra_args "${package_probe_dir}")
-            set(package_probe_outputs "${package_probe_dir}/fuel-probe.wasm" "${package_probe_dir}/screen-oracle.wasm")
-        endif()
-    elseif(family STREQUAL "wasm-liquid")
-        set(model_sources src/window/liquid/*.cpp src/window/shared/*.cpp)
-        set(package_assets effect.json simulation.wasm surface-indices.u32le liquid.vert meniscus.frag surface.frag)
-    elseif(family STREQUAL "wasm-cloth")
-        set(model_sources src/window/cloth/*.cpp src/window/shared/*.cpp)
-        set(package_assets effect.json simulation.wasm cloth.vert cloth.frag)
-    elseif(family STREQUAL "wasm-construction")
-        set(model_sources src/window/construction/*.cpp src/window/construction/studies/*.cpp
-            src/window/construction/art/*.png)
-        set(package_assets effect.json effect-close.json effect-crew-carry.json effect-resize.json
-            effect-unified.json simulation.wasm atlas.png close.vert construction.vert construction.frag)
-    elseif(family STREQUAL "wasm-smoke")
-        set(model_sources src/window/smoke/*.cpp src/window/smoke/shaders/*)
-        set(package_assets effect.json simulation.wasm noise.r8 velocity.frag divergence.frag
-            pressure.frag project.frag advect.frag dye.frag smoke.frag)
-        if(BUILD_TESTING)
-            set(package_extra_args --capture-state)
-        endif()
-    else()
-        set(model_sources src/window/paper/*.cpp src/window/shared/*.cpp)
-        set(package_assets effect.json simulation.wasm paper-common.glsl paper.vert paper.frag present.frag
-            shadow-depth.vert shadow-depth.frag desktop-shadow.vert desktop-shadow.frag)
-        if(NOT package STREQUAL "wasm-paper-crumple")
-            list(APPEND package_assets surface-indices.u32le)
-        endif()
-    endif()
-    list(TRANSFORM model_sources PREPEND "${CMAKE_CURRENT_SOURCE_DIR}/")
-    set(package_globs)
-    foreach(extension cpp hpp sh py json glsl vert frag)
-        list(APPEND package_globs "${CMAKE_CURRENT_SOURCE_DIR}/effects/${family}*/*.${extension}")
-    endforeach()
-    file(GLOB package_inputs CONFIGURE_DEPENDS ${package_globs} ${model_sources})
-    if(family STREQUAL "wasm-bubble" OR family STREQUAL "wasm-smoke")
-        # Rebuild the shared outputs on mode changes even with timestamp-only generators.
-        set(package_mode "${generated_shader_dir}/${package}-build-mode")
-        file(CONFIGURE OUTPUT "${package_mode}" CONTENT "${package_extra_args}\n")
-        list(APPEND package_inputs "${package_mode}")
-    endif()
-    set(package_output "${generated_shader_dir}/${package}")
-    set(package_outputs)
-    foreach(asset IN LISTS package_assets)
-        list(APPEND package_outputs "${package_output}/${asset}")
-    endforeach()
-    add_custom_command(OUTPUT ${package_outputs} ${package_probe_outputs}
-        COMMAND ${CMAKE_COMMAND} -E env "WASI_SDK_PATH=$ENV{WASI_SDK_PATH}"
-            bash "${CMAKE_CURRENT_SOURCE_DIR}/effects/${package}/build.sh" "${package_output}" ${package_extra_args}
-        DEPENDS ${package_inputs} ${generated_shader_headers}
-            "${CMAKE_CURRENT_SOURCE_DIR}/sdk/runtime/wasm-cxx-no-io.cpp"
-        VERBATIM)
-    add_custom_target(${package}-package DEPENDS ${package_outputs} ${package_probe_outputs})
-    add_dependencies(hyprimate-packages ${package}-package)
-    install(FILES ${package_outputs} DESTINATION "${CMAKE_INSTALL_DATADIR}/hyprimate/shaders/${package}")
-    list(APPEND generated_shader_checks "${package}=${package_output}")
-endforeach()
 # The installation test receives one name=build-dir argument per package
 # (empty when staged); commas keep the list a single CTest argument.
 string(REPLACE ";" "," generated_shader_checks "${generated_shader_checks}")
@@ -261,7 +145,7 @@ if(BUILD_TESTING)
 
     add_executable(shader-package-selection-tests src/shader/tests/PackageSelectionTests.cpp)
     target_link_libraries(shader-package-selection-tests PRIVATE shader-package)
-    add_dependencies(shader-package-selection-tests generate-config)
+    add_dependencies(shader-package-selection-tests generate-config hyprimate-packages)
     target_include_directories(shader-package-selection-tests PRIVATE ${CONFIG_GENERATED_DIR})
     add_test(NAME shader-package-installation-tests COMMAND ${CMAKE_COMMAND}
         "-Dbuild_dir=${CMAKE_CURRENT_BINARY_DIR}"
@@ -434,19 +318,12 @@ if(BUILD_TESTING)
 
     if(EXISTS "${WASI_SDK_PATH}/bin/clang++" AND EXISTS "${WASI_SDK_PATH}/share/wasi-sysroot")
         set(claw_package "${CMAKE_CURRENT_BINARY_DIR}/wasm-claw")
-        set(claw_assets effect.json claw.glsl rest.frag shreds.vert shreds.frag)
-        list(TRANSFORM claw_assets PREPEND "${claw_package}/")
-        add_custom_command(OUTPUT "${claw_package}/simulation.wasm" ${claw_assets}
-            COMMAND "${CMAKE_COMMAND}" -E env "WASI_SDK_PATH=${WASI_SDK_PATH}"
-                bash "${CMAKE_CURRENT_SOURCE_DIR}/examples/shaders/wasm-claw/build.sh" "${claw_package}"
-            DEPENDS examples/shaders/wasm-claw/build.sh examples/shaders/wasm-claw/simulation.cpp
-                examples/shaders/wasm-claw/ClawModel.cpp examples/shaders/wasm-claw/ClawModel.hpp
-                examples/shaders/wasm-claw/effect.json examples/shaders/wasm-claw/claw.glsl
-                examples/shaders/wasm-claw/rest.frag examples/shaders/wasm-claw/shreds.vert
-                examples/shaders/wasm-claw/shreds.frag sdk/include/hyprimate_window_v1.h
-                sdk/include/hyprimate_wasm_v1.h sdk/runtime/wasm-cxx-no-io.cpp
-            VERBATIM)
-        add_custom_target(shader-claw-package DEPENDS "${claw_package}/simulation.wasm" ${claw_assets})
+        set(claw_source "examples/shaders/wasm-claw")
+        hyprimate_add_wasm_package(wasm-claw OUTPUT_DIR "${claw_package}" TARGET shader-claw-package
+            SOURCES "${claw_source}/simulation.cpp" "${claw_source}/ClawModel.cpp"
+            ASSETS "${claw_source}/effect.json" "${claw_source}/claw.glsl" "${claw_source}/rest.frag"
+                "${claw_source}/shreds.vert" "${claw_source}/shreds.frag"
+            LINK_OPTIONS -Wl,--strip-all)
         add_executable(shader-claw-package-replay src/shader/tests/ClawPackageReplay.cpp)
         add_dependencies(shader-claw-package-replay shader-claw-package)
         target_link_libraries(shader-claw-package-replay PRIVATE shader-gles PkgConfig::TEST_EGL)

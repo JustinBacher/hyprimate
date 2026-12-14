@@ -5,7 +5,7 @@
 #include "window/bubble/BubbleOptics.hpp"
 
 int main(int argc, char **argv) {
-    if (argc != 2) return 2;
+    if (argc != 3) return 2;
     const auto table = hyprimate::bubble_thin_film_table();
     if (table.thickness_samples != 512 || table.cosine_samples != 32 ||
         table.rgb.size() != 512 * 32 * 3) return 1;
@@ -21,6 +21,9 @@ int main(int argc, char **argv) {
         }
     }
     if (std::fclose(file) != 0 || !ok) return 1;
-    // Shader generation consumes the same physical extent as the pixels just written.
-    return std::printf("%.17e\n", table.max_thickness) > 0 ? 0 : 1;
+    // Film shaders normalize thickness against the physical extent of these pixels.
+    auto *scale = std::fopen(argv[2], "w");
+    if (!scale) return 1;
+    const bool wrote_scale = std::fprintf(scale, "const float filmMaxThickness=%.17e;\n", table.max_thickness) > 0;
+    return std::fclose(scale) == 0 && wrote_scale ? 0 : 1;
 }

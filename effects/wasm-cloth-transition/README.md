@@ -17,8 +17,16 @@ the shared selector excludes overlapping windows and the Close exit corridor.
 The host resolves configured screen/work-area bounds, fallback edge and Close
 side using the same edge policy as Cloth. Partially clipped Close snapshots are
 isolated with transparent padding; unsafe or unavailable sources are refused.
-Build with `WASI_SDK_PATH=/path/to/wasi-sdk bash build.sh STAGE/wasm-cloth-transition`
-and set `HYPRIMATE_STAGED_SHADER_DIR=STAGE` when building Hyprimate. Fixed-scale
+To build just this package, run from the repository root:
+
+```sh
+WASI_SDK_PATH=/opt/wasi-sdk cmake -S . -B build -DHYPRIMATE_COMPOSITORS=none
+cmake --build build --target wasm-cloth-transition-package
+```
+
+Use `build/generated-shaders/wasm-cloth-transition/effect.json` to test without installing.
+For a separate install-time override, see [staging first-party packages](../../docs/shaders.md#installed-first-party-packages).
+Fixed-scale
 draws are supported, but the retained motion-to-Close bridge is limited to
 scale 1. The package does not claim a compositor frame-time bound.
 `shader-cloth-transition-replay` accepts the staged transition, move,

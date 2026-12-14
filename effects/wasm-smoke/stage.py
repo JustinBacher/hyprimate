@@ -1,13 +1,12 @@
 #!/usr/bin/env python3
-"""Stage ordinary package inputs from the native Smoke shaders, without changing their math."""
+"""Write the Smoke package metadata and stage its composite shader."""
 import argparse
 import json
-import re
-import sys
 from pathlib import Path
 
 parser = argparse.ArgumentParser()
-parser.add_argument('output')
+parser.add_argument('output', type=Path)
+parser.add_argument('--indices-output', type=Path, required=True)
 parser.add_argument('--pressure-iterations', type=int, choices=range(1, 23), default=22)
 parser.add_argument('--capture-state', action='store_true')
 parser.add_argument('--private-phase-marker', action='store_true',
@@ -15,79 +14,19 @@ parser.add_argument('--private-phase-marker', action='store_true',
 parser.add_argument('--evidence-update-trap', action='store_true',
                     help='build a private guest that traps on a positive-time update')
 args = parser.parse_args()
-root = Path(__file__).resolve().parents[2]
-out = Path(args.output)
+out = args.output
 out.mkdir(parents=True, exist_ok=True)
-shaders = root / 'src/window/smoke/shaders'
 
-# Each entry names a native uniform and its position in the guest's packed Project values.
-fields = {
-    'u_grid':'p00.xy', 'u_domain':'p00.zw', 'u_shift':'p01.xy', 'u_previous_domain':'p01.zw',
-    'u_domain_scale':'p02.xy', 'u_resize_rate':'p02.zw', 'u_half':'p03.xy', 'u_carry':'p03.zw',
-    'u_velocity':'p04.xy', 'u_lag':'p04.zw', 'u_position':'p05.xy', 'u_offset':'p05.zw',
-    'u_body_half':'p06.xy', 'u_body_offset':'p06.zw', 'u_body_stretch':'p07.xy',
-    'u_body_radius':'p07.z', 'u_mass':'p07.w', 'u_drag_motion':'p08.xyz', 'u_contraction':'p08.w',
-    'u_settle':'p09.x', 'u_transit':'p09.y', 'u_order':'p09.z', 'u_attract':'p09.w',
-    'u_head_velocity':'p10.xy', 'u_origin_uv':'p10.zw', 'u_edge_point':'p11.xy', 'u_edge_dir':'p11.zw',
-    'u_dt':'p12.x', 'u_time':'p12.y', 'u_seed':'p12.z', 'u_smoke':'p12.w',
-    'u_previous_smoke':'p13.x', 'u_presence':'p13.y', 'u_cohesion':'p13.z', 'u_dispersal':'p13.w',
-    'u_turbulence':'p14.x', 'u_trail':'p14.y', 'u_trail_length':'p14.z', 'u_trail_thickness':'p14.w',
-    'u_life':'p15.x', 'u_gather':'p15.y', 'u_fade':'p15.z', 'u_wind':'p15.w',
-    'u_density':'p16.x', 'u_variation':'p16.y', 'u_tint':'p17', 'u_logical':'p20.zw',
-}
-common = (shaders / 'common.glsl').read_text()
-for name in ('velocity', 'divergence', 'pressure', 'project', 'advect', 'dye', 'smoke'):
-    text = (shaders / (name + '.frag')).read_text()
-    text = text.replace('#include "common.glsl"', common)
-    text = re.sub(r'^#version[^\n]*\n', '', text, flags=re.M)
-    # The host declares parameters; preserve native sampler declarations and shader code.
-    text = re.sub(r'^uniform\s+(?:float|vec[234])\s+[^;]+;[^\n]*', '', text, flags=re.M)
-    # Match the native shader's default lowp sampler2D even in a highp lifecycle preamble.
-    if name == 'smoke':
-        start = '#ifdef HYPRIMATE_SMOKE_PHASE_MARKER\n'
-        before, marker = text.split(start, 1)
-        marker, after = marker.split('#endif\n', 1)
-        text = before + (marker if args.private_phase_marker else '') + after
-    text = text.replace('uniform sampler2D ', 'uniform lowp sampler2D ')
-    text = re.sub(r'^out vec4 frag;', 'layout(location = 0) out vec4 frag;', text, flags=re.M)
-    if name in ('dye', 'smoke'):
-        old = ('return texture(u_window, (u_source + clamp(luv, 0.0, 1.0) * u_size - u_tex_origin) / u_tex_size);'
-               if name == 'dye' else
-               'return texture(u_window, (u_source + luv * u_size - u_tex_origin) / u_tex_size);')
-        assert old in text
-        window_uv = 'clamp(luv, 0.0, 1.0)' if name == 'dye' else 'luv'
-        text = text.replace(old, f'return hypr_sample_source(u_window, {window_uv});')
-    if name == 'smoke':
-        old = 'vec2 pixel = gl_FragCoord.xy + u_origin;\n    vec2 local = (pixel - u_source) / u_size;'
-        assert old in text
-        text = text.replace(old, 'vec2 local = hypr_physical_window_uv();')
-        # The fully formed opening interior returns the source unchanged below.
-        # Resolve it before sampling and shading the fluid that it cannot use.
-        old = '''    bool opening = u_order < 0.0;
-    vec4 solid = vec4(0.0);'''
-        assert old in text
-        text = text.replace(old, '''    bool opening = u_order < 0.0;
-    if (opening && within && u_smoke <= 0.0) {
-        frag = windowAt(local);
-        return;
-    }
-    vec4 solid = vec4(0.0);''')
-        old = '''        if (u_smoke <= 0.0) {
-            // The interior is already fully formed; only the escaped wisps are still visible.
-            frag = windowAt(local);
-            return;
-        }
-'''
-        assert old in text
-        text = text.replace(old, '')
-    mapping = dict(fields)
-    if name == 'smoke':
-        mapping.update({'u_domain':'p21.xy', 'u_body_half':'p18.xy', 'u_body_offset':'p18.zw',
-                        'u_body_stretch':'p19.xy', 'u_body_radius':'p19.z', 'u_offset':'p20.xy',
-                        'u_drag_motion':'vec3(p21.zw, p08.z)'})
-    for key, value in mapping.items():
-        text = re.sub(r'\b' + key + r'\b', value, text)
-    (out / (name + '.frag')).write_text(text)
+shaders = Path(__file__).resolve().parent
+composite = (shaders / 'smoke.frag').read_bytes()
+with (out / 'smoke.frag').open('wb') as shader:
+    if args.private_phase_marker:
+        # The private entry point draws the marker or delegates to the unmodified composite.
+        shader.write(b'#define main hypr_smoke_composite\n')
+    shader.write(composite)
+    if args.private_phase_marker:
+        shader.write(b'\n')
+        shader.write((shaders / 'phase-marker.glsl').read_bytes())
 
 # Byte-for-byte same xorshift32 stream and order as SmokeMaterial::initialize.
 state = 0x91e10da5
@@ -135,7 +74,8 @@ header += aliases('WRITE_PROJECT', project_params)
 if args.capture_state:
     header += aliases('WRITE_OBSERVE', model_params)
     header += aliases('WRITE_CAPTURE', project_params + history_params)
-(out / 'parameter_indices.hpp').write_text(header)
+args.indices_output.parent.mkdir(parents=True, exist_ok=True)
+args.indices_output.write_text(header)
 textures = {}
 for name, fmt, ping in [('velocity','rg16f',True),('pressure','r16f',True),('dye','rgba16f',True),
                         ('age','r16f',True),('divergence','r16f',False),

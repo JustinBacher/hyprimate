@@ -1,7 +1,7 @@
 # Install into a private staging root; never write to the configured prefix.
 file(REMOVE_RECURSE "${staging}")
 execute_process(COMMAND "${CMAKE_COMMAND}" -E env "DESTDIR=${staging}"
-    "${CMAKE_COMMAND}" --install "${build_dir}" --config "${config}"
+    "${CMAKE_COMMAND}" --install "${build_dir}" --config "${config}" --component shader-packages
     RESULT_VARIABLE install_result)
 if(NOT install_result EQUAL 0)
     message(FATAL_ERROR "Shader package installation failed: ${install_result}")

@@ -24,13 +24,26 @@ compositor presentation. Retained Open-to-Close requires a committed positive
 Open step and unchanged capture, output scale and placement. A fully offscreen
 tail can advance to completion without exposing a window image.
 
-A normal build and install stages the bundle. To build a local copy, run
-`WASI_SDK_PATH=/path/to/wasi-sdk ./examples/shaders/wasm-burn/build.sh /path/to/staging/wasm-burn`
-and select its `effect.json` as an explicit window effect. `consume` is 0 for
-curl and 1 for consume; `debris_direction` is 0 natural, 1 fall, 2 rise or 3 wind.
+## Build
+
+A normal build and install stages the bundle. For the standalone package or
+offscreen replay, run from the repository root:
+
+```sh
+cmake -S . -B build -DHYPRIMATE_COMPOSITORS=none
+cmake --build build --target wasm-burn-package
+```
+
+CMake finds or fetches the WASI SDK; pass `-DWASI_SDK_PATH=/path/to/wasi-sdk`
+at configure time to select a local SDK. Use
+`build/generated-shaders/wasm-burn/effect.json` as an explicit window effect
+without installing the bundle. `consume` is 0 for curl and 1 for consume;
+`debris_direction` is 0 natural, 1 fall, 2 rise or 3 wind.
 The default bundle takes these settings and durations from the existing Burn
 options. Remove any `options.burn.backend` setting. The material and WASM
 assets are generated from checked-in sources.
+
+## Diagnostic continuation
 
 The diagnostic continuation consumes host-approved bounded value records in
 order and uses the native `CBurnGround` grid and movement solver. Its Store is
@@ -78,13 +91,21 @@ surviving print and flake birth UVs. It does not test an authorized compositor
 lease or package material parity.
 
 
-For same-driver qualification, build `shader-burn-package-replay` with WASM
-support enabled and run it against the staged `effect.json`, once on the target
-GLES driver and once with an actual Mesa GLES 3.0 context, for example:
+## Same-driver qualification
 
-```
-EGL_PLATFORM=surfaceless ./build/shader-burn-package-replay /path/to/staging/wasm-burn/effect.json
-EGL_PLATFORM=surfaceless LIBGL_ALWAYS_SOFTWARE=true MESA_GLES_VERSION_OVERRIDE=3.0 ./build/shader-burn-package-replay /path/to/staging/wasm-burn/effect.json --require-es30
+Enable tests and run the material and ground replays against the staged
+manifest on the target GLES driver and on software Mesa with an exact GLES
+3.0 context:
+
+```sh
+cmake -S . -B build -DBUILD_TESTING=ON
+cmake --build build --target wasm-burn-package shader-burn-package-replay shader-burn-ground-package-replay
+manifest=build/generated-shaders/wasm-burn/effect.json
+for replay in shader-burn-package-replay shader-burn-ground-package-replay; do
+  EGL_PLATFORM=surfaceless "build/$replay" "$manifest"
+  EGL_PLATFORM=surfaceless LIBGL_ALWAYS_SOFTWARE=true MESA_GLES_VERSION_OVERRIDE=3.0 \
+    "build/$replay" "$manifest" --require-es30
+done
 ```
 
 The replay compares phase-matched private RGBA output to `CBurnMaterial` using an
@@ -96,11 +117,17 @@ device-aligned captures, partial-crop material inputs, and exact terminal
 transparency. Committed replay must not run the guest or upload again. These
 private textures are not evidence of compositor capture or mirror exclusion.
 
-The harness defaults to the active compositor's render device; pass --render-node
-only to select a device explicitly for headless or CI runs.
+For the nested Close witness, configure for Hyprland instead of the
+compositor-free build above. The harness defaults to the active compositor's
+render device; use `--render-node` only to select a device explicitly for
+headless or CI runs.
+
 ```sh
+cmake -S . -B build -DHYPRIMATE_COMPOSITORS=hyprland
+cmake --build build --target hyprimate
 python tests/nested/window_open_lifecycle_evidence.py /tmp/burn-local-live \
-  --plugin build/hyprimate.so --style burn --close --manifest /path/to/staging/wasm-burn/effect.json
+  --plugin build/hyprimate.so --style burn --close \
+  --manifest build/generated-shaders/wasm-burn/effect.json
 ```
 
 The [private hardware-backed Close run](/var/tmp/hyprimate-burn-construction-final.r5cnrR/burn-close/observations.json)

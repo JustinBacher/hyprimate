@@ -21,7 +21,7 @@ Without a retention fence, it keeps the newest eight published checkpoints.
 The host hands the selected displayed pose to a following Paper Move (which
 continues bit-for-bit without a jump) or to the crumple Close. Selection is an
 exact scene receipt on the patched private Hyprland host and best-effort
-present pairing on stock Hyprland; see [the worker ABI](../../../docs/wasm-effects.md).
+present pairing on stock Hyprland; see [the worker ABI](../../docs/wasm-effects.md).
 The handoff is bounded geometry and solver state, not a client image.
 
 Because the worker runs asynchronously, a pose may have been projected for a
@@ -51,10 +51,16 @@ resize samples as in native Paper.
 
 ## Build and replay
 
+From the repository root, configure with `BUILD_TESTING` for the replay
+target. To use a local WASI SDK, set `WASI_SDK_PATH` to its root when
+configuring. The default package directory is
+`build/generated-shaders/wasm-paper-resize/`.
+
 ```sh
-WASI_SDK_PATH=/path/to/wasi-sdk bash examples/shaders/wasm-paper-resize/build.sh /tmp/wasm-paper-resize-package
-cmake --build build --target shader-paper-resize-package-replay
-EGL_PLATFORM=surfaceless build/shader-paper-resize-package-replay /tmp/wasm-paper-resize-package/effect.json
+cmake -S . -B build -DBUILD_TESTING=ON
+cmake --build build --target wasm-paper-resize-package shader-paper-resize-package-replay
+EGL_PLATFORM=surfaceless build/shader-paper-resize-package-replay \
+  build/generated-shaders/wasm-paper-resize/effect.json
 ```
 
 To require actual Mesa GLES 3.0, additionally set
@@ -73,7 +79,7 @@ covered by `paper-open-package-replay`.
 ```sh
 python tests/nested/window_resize_lifecycle_evidence.py /tmp/paper-resize-live --style paper \
   --plugin build/hyprimate.so --render-node /dev/dri/renderD128 \
-  --manifest /tmp/wasm-paper-resize-package/effect.json
+  --manifest build/generated-shaders/wasm-paper-resize/effect.json
 ```
 
 The [private NVIDIA run](/var/tmp/hyprimate-paper-planet-live.hrOMPR/paper/observations.json)

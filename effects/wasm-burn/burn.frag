@@ -1,0 +1,164 @@
+in vec2 materialUV, localUV;
+in vec3 surfacePosition, surfaceNormal;
+in vec4 properties;
+layout(location=0) out vec4 color;
+
+float burnArrival(vec2 uv, float seedPhase, float variation) {
+    vec2 p=2.0*uv-1.0;
+    float r=max(abs(p.x),abs(p.y));
+    float angle=dot(p,p)>0.0 ? atan(p.y,p.x) : 0.0;
+    float a=angle+0.19*sin(3.0*angle+seedPhase+1.3*r);
+    float grain=0.5+0.19*sin(3.0*a+seedPhase)+0.14*sin(7.0*a-seedPhase)+
+        0.10*sin(17.0*a+2.0*seedPhase+4.0*r)+0.05*sin(41.0*a+seedPhase+6.0*r)+
+        0.02*sin(89.0*a-seedPhase);
+    float v=clamp(variation,0.0,1.0);
+    float radius=mix(r,length(p)*0.70710678,0.82*v);
+    float site=0.5+0.5*cos(5.0*angle+seedPhase+0.7*sin(3.0*angle-seedPhase));
+    float site2=site*site,site4=site2*site2;
+    return mix(radius*(1.0-0.43*v*grain),r,smoothstep(0.65,1.0,r)*site4*site4);
+}
+float burnHash(vec2 cell) {
+    vec3 p=fract(vec3(cell.xyx)*vec3(0.1031,0.1030,0.0973));
+    p+=dot(p,p.yzx+33.33);
+    return fract((p.x+p.y)*p.z);
+}
+// Hash only lattice corners; interpolation keeps ash and pores spatially coherent.
+float burnGrain(vec2 point) {
+    vec2 cell=floor(point);
+    vec2 fraction=fract(point);
+    fraction=fraction*fraction*(3.0-2.0*fraction);
+    return mix(mix(burnHash(cell),burnHash(cell+vec2(1.0,0.0)),fraction.x),
+        mix(burnHash(cell+vec2(0.0,1.0)),burnHash(cell+vec2(1.0)),fraction.x),fraction.y);
+}
+float burnFbm(vec2 point) {
+    const mat2 TURN=mat2(0.8,-0.6,0.6,0.8);
+    float broad=burnGrain(point);
+    point=TURN*point*2.03+vec2(17.3,9.1);
+    float middle=burnGrain(point);
+    point=TURN*point*2.07+vec2(4.7,21.2);
+    return broad*0.57+middle*0.29+burnGrain(point)*0.14;
+}
+vec2 burnWarp(vec2 uv, float heat) {
+    return uv+(vec2(burnGrain(uv*28.0),burnGrain(uv*28.0+vec2(23.7,8.3)))-0.5)*0.003*heat;
+}
+// Shared by wallpaper, retained window, and flakes: muted coal, not opaque white speckles.
+vec3 charPalette(float amount, float heat) {
+    vec3 coal=mix(vec3(0.12,0.061,0.031),vec3(0.019,0.017,0.015),clamp(amount,0.0,1.0));
+    return coal+vec3(1.0,0.19,0.012)*heat+vec3(0.55,0.35,0.055)*heat*heat;
+}
+vec3 burnChar(vec3 content, float distance, float width, vec2 uv, float heat) {
+    float mottle=burnFbm(uv*23.0);
+    vec2 fibers=uv*vec2(9.0,112.0)+vec2(mottle*3.5,mottle*2.0);
+    float fiber=burnGrain(fibers);
+    float amount=1.0-smoothstep(0.0,width*2.6,distance);
+    float glow=exp(-abs(distance)/max(width*0.20,0.0001))*heat*(0.45+0.8*mottle);
+    float ink=dot(content,vec3(0.2126,0.7152,0.0722));
+    vec3 carbon=charPalette(amount,glow)+vec3(ink*(0.34+0.13*mottle));
+    carbon*=0.76+0.30*mottle+0.10*fiber;
+    // Sparse broad ash islands retain the original dark ink, never independent bright pixels.
+    float ash=smoothstep(0.57,0.78,mottle)*(0.35+0.65*fiber)*(1.0-clamp(glow,0.0,1.0));
+    carbon=mix(carbon,vec3(0.20+ink*0.45),ash*0.72);
+    float crease=1.0-smoothstep(0.015,0.075,abs(fiber-0.48));
+    carbon*=1.0-crease*0.15;
+    return mix(content,carbon,amount)+vec3(0.22,0.033,0.002)*crease*glow;
+}
+void main() {
+    float openBodyCoverage=1.0;
+    if(hypr_event==0 && hypr_window_rounding>0.0) {
+        vec2 windowUV=hypr_window_uv();
+        vec2 bodyUV=(windowUV-body_capture.xy)/body_capture.zw;
+        if(any(lessThan(bodyUV,vec2(0.0))) || any(greaterThanEqual(bodyUV,vec2(1.0)))) discard;
+        vec2 bodySize=hypr_size*body_capture.zw;
+        float radius=bodyUV.y<0.5 ? (bodyUV.x<0.5 ? hypr_window_radii.x : hypr_window_radii.y)
+                                  : (bodyUV.x<0.5 ? hypr_window_radii.w : hypr_window_radii.z);
+        vec2 p=abs(bodyUV*bodySize-bodySize*0.5)-(bodySize*0.5-radius)+1.0/bodySize;
+        if(radius>0.0 && p.x+p.y>radius) {
+            float power=hypr_window_rounding_power;
+            float distance=pow(pow(p.x,power)+pow(p.y,power),1.0/power);
+            const float smoothing=3.14159265/5.34665793;
+            openBodyCoverage=1.0-smoothstep(0.0,1.0,(distance-radius+smoothing)/(2.0*smoothing));
+        }
+    }
+    float kind=properties.x;
+    float heat=properties.y;
+    float opacity=properties.z;
+    if(kind>1.5) {
+        if(hypr_blur_mask) discard;
+        float radius=length(localUV*2.0-1.0);
+        float coverage=1.0-smoothstep(0.35,1.0,radius);
+        vec3 rgb=kind>2.5 ? charPalette(1.0,heat*1.7) : vec3(0.15+properties.w*0.54);
+        float a=coverage*opacity;
+        color=vec4(rgb*a,a)*openBodyCoverage;
+        return;
+    }
+    float arrival=burnArrival(materialUV,seed_phase,variation);
+    float distance=threshold-arrival;
+    if(kind<0.5 && threshold<=0.0) discard;
+    if(kind<0.5 && threshold<1.0 && distance<0.0) {
+        if(hypr_blur_mask) discard;
+        float fade=4.0*threshold*(1.0-threshold);
+        float edge=smoothstep(0.0,0.055,-distance);
+        float sootAlpha=0.0;
+        if(scorch_opacity*fade*edge>=0.001) {
+            float soot=0.45+0.55*burnFbm(materialUV*23.0);
+            sootAlpha=scorch_opacity*fade*edge*soot;
+        }
+        vec4 veil=vec4(vec3(0.025,0.012,0.006)*sootAlpha,sootAlpha);
+        if(closing==0 && opening_rim>0.0 && -distance<0.055*2.6) {
+            float d=-distance;
+            float rim=1.0-smoothstep(0.055*0.25,0.055*2.6,d);
+            float mottle=burnGrain(materialUV*vec2(250.0,170.0));
+            float glow=exp(-d/(0.055*0.20))*(0.55+0.45*mottle);
+            float alpha=opening_rim*rim*(0.55+0.35*mottle);
+            vec3 rgb=vec3(0.035,0.017,0.009)+vec3(1.0,0.20,0.015)*glow;
+            veil=vec4(rgb*alpha,alpha)+veil*(1.0-alpha);
+        }
+        if(veil.a<0.001) discard;
+        color=veil*((hypr_event==0 && hypr_window_rounding>0.0) ? openBodyCoverage : hypr_window_rounding_coverage(materialUV));
+        return;
+    }
+    float coverage=1.0;
+    float exposed=0.0;
+    if(kind>0.5) {
+        // Intersect a torn patch with an oblique fracture in material space.
+        // Its exposed outline keeps receding as the detached sheet oxidizes.
+        vec2 p=localUV*2.0-1.0;
+        float fiber=burnGrain(materialUV*157.0);
+        float footprint=max(max(abs(p.x),abs(p.y)),abs(p.x*0.68+p.y*0.76+0.15));
+        exposed=0.98-0.51*properties.w-(footprint+0.22*(fiber-0.5));
+        coverage=smoothstep(-0.055,0.035,exposed);
+        if(coverage<=0.0) discard;
+    }
+    float heated=kind>0.5 ? heat :
+        (closing!=0 && threshold<1.0 ? heat*(1.0-smoothstep(0.055*0.15,0.055*1.2,distance)) : 0.0);
+    vec2 sampleUV=heated>0.0 ? burnWarp(materialUV,heated) : materialUV;
+    vec4 texel=hypr_sample_source(clamp(sampleUV, 0.5 / (hypr_snapshot_backing.x > 0 ? hypr_snapshot_rect.zw : vec2(textureSize(hypr_source, 0)) * hypr_source_uv.zw), 1.0 - 0.5 / (hypr_snapshot_backing.x > 0 ? hypr_snapshot_rect.zw : vec2(textureSize(hypr_source, 0)) * hypr_source_uv.zw)));
+    // Captures are premultiplied. Material arithmetic operates on straight RGB.
+    float sourceWindowCoverage=kind<0.5 ? ((hypr_event==0 && hypr_window_rounding>0.0) ? openBodyCoverage : hypr_window_rounding_coverage(materialUV)) : 1.0;
+    vec3 content=texel.a>0.0001 ? texel.rgb/texel.a : vec3(0.0);
+    if(hypr_blur_mask) {
+        float mask=texel.r*opacity*coverage*((hypr_event==0 && hypr_window_rounding>0.0) ? openBodyCoverage : 1.0);
+        if(mask<0.001) discard;
+        color=vec4(mask);
+        return;
+    }
+    vec3 n=normalize(surfaceNormal);
+    float lighting=0.55+0.45*max(0.0,dot(n,normalize(vec3(-0.35,-0.45,1.0))));
+    bool burning=(closing!=0 && threshold<1.0) || kind>0.5;
+    if(burning && (kind>0.5 || distance<0.055*2.6)) {
+        float d=kind>0.5 ? 0.055*clamp(exposed,0.0,0.8) : distance;
+        content=burnChar(content,d,0.055,materialUV,heat);
+        // The reverse face is fibrous carbon, not a mirrored bright window.
+        if(n.z<0.0) content=mix(charPalette(0.8,heat*0.15),content,0.16);
+        content*=mix(1.0,lighting,kind>0.5 ? 1.0 : 1.0-smoothstep(0.0,0.055*2.6,d));
+    }
+    if(kind<0.5 && closing!=0 && threshold<1.0) {
+        // Small separated bites at the hot front produce brittle breakup rather
+        // than an opacity wipe. Detached pieces retain their own image footprint.
+        float brittle=burnGrain(materialUV*170.0);
+        if(distance<0.055*0.20 && brittle>0.72+0.28*distance/(0.055*0.20)) discard;
+    }
+    float a=texel.a*opacity*coverage*(kind<0.5 ? sourceWindowCoverage : ((hypr_event==0 && hypr_window_rounding>0.0) ? openBodyCoverage : 1.0));
+    if(a<0.001) discard;
+    color=vec4(content*a,a);
+}

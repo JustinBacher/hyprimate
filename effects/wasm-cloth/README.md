@@ -13,8 +13,16 @@ checkpoint in the unchanged 256 KiB worker packet. The bundled
 reconstructing a flat sheet. The 128 million fuel setting is a ceiling, not a
 measured frame-time guarantee.
 
-The normal build installs the bundle. To test a local build, run
-`WASI_SDK_PATH=/path/to/wasi-sdk bash build.sh STAGE/wasm-cloth` and use
-`HYPRIMATE_STAGED_SHADER_DIR=STAGE`. Move starts from a translating sample at
+The normal build installs the bundle. To build just this package, run from the
+repository root:
+
+```sh
+WASI_SDK_PATH=/opt/wasi-sdk cmake -S . -B build -DHYPRIMATE_COMPOSITORS=none
+cmake --build build --target wasm-cloth-package
+```
+
+Use `build/generated-shaders/wasm-cloth/effect.json` to test without installing.
+For a separate install-time override, see [staging first-party packages](../../docs/shaders.md#installed-first-party-packages).
+Move starts from a translating sample at
 fixed extents; [`wasm-cloth-resize`](../wasm-cloth-resize/) handles Resize.
 An unverified source leaves ordinary compositor presentation.

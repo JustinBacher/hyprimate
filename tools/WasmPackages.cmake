@@ -1,0 +1,146 @@
+include_guard(GLOBAL)
+
+# These recipes share the root build graph; the WASI tools are independent of
+# the host compiler and the objects never live in an installable package.
+function(hyprimate_add_wasm_module output)
+    cmake_parse_arguments(PARSE_ARGV 1 module "" "SDK;VARIANT_SOURCE"
+        "SOURCES;COMPILE_OPTIONS;LINK_OPTIONS;INCLUDE_DIRS;DEPENDS;VARIANT_OPTIONS")
+    if(NOT module_SDK)
+        set(module_SDK "${WASI_SDK_PATH}")
+    endif()
+    get_filename_component(sdk "${module_SDK}" ABSOLUTE BASE_DIR "${CMAKE_SOURCE_DIR}")
+    set(cxx "${sdk}/bin/clang++")
+    set(target_flags --target=wasm32-wasi "--sysroot=${sdk}/share/wasi-sysroot")
+    set(common_flags ${target_flags} -std=c++2c -O2 -DNDEBUG
+        -fno-exceptions -fno-rtti -fno-threadsafe-statics -fno-use-cxa-atexit -ffreestanding
+        "-D_LIBCPP_VERBOSE_ABORT(...)=(__builtin_trap())" -ffunction-sections -fdata-sections
+        "-I${CMAKE_SOURCE_DIR}/src" "-I${CMAKE_SOURCE_DIR}/sdk/include"
+        ${module_COMPILE_OPTIONS})
+    set(extra_includes)
+    foreach(dir IN LISTS module_INCLUDE_DIRS)
+        get_filename_component(dir "${dir}" ABSOLUTE BASE_DIR "${CMAKE_SOURCE_DIR}")
+        list(APPEND extra_includes "-I${dir}")
+    endforeach()
+
+    set(cache_dir "${CMAKE_CURRENT_BINARY_DIR}/wasm-package-build")
+    set(objects)
+    set(object_targets)
+    list(APPEND module_SOURCES sdk/runtime/wasm-cxx-no-io.cpp)
+    foreach(source IN LISTS module_SOURCES)
+        set(flags ${common_flags})
+        set(dependencies)
+        if(NOT module_VARIANT_SOURCE OR source STREQUAL module_VARIANT_SOURCE)
+            list(APPEND flags ${extra_includes} ${module_VARIANT_OPTIONS})
+            set(dependencies ${module_DEPENDS})
+        endif()
+        get_filename_component(source "${source}" ABSOLUTE BASE_DIR "${CMAKE_SOURCE_DIR}")
+        string(SHA256 key "${source};${cxx};${flags}")
+        get_filename_component(stem "${source}" NAME_WE)
+        set(object_dir "${cache_dir}/objects/${key}")
+        set(object "${object_dir}/${stem}.o")
+        set(object_target "wasm-object-${key}")
+        if(NOT TARGET "${object_target}")
+            # A relative depfile target avoids embedding the build directory in
+            # the makefile syntax emitted by the compiler.
+            file(RELATIVE_PATH dep_target "${CMAKE_CURRENT_BINARY_DIR}" "${object}")
+            string(REPLACE " " "\\ " dep_target "${dep_target}")
+            add_custom_command(OUTPUT "${object}"
+                COMMAND "${CMAKE_COMMAND}" -E make_directory "${object_dir}"
+                COMMAND "${cxx}" ${flags} -MMD -MF "${object}.d" -MT "${dep_target}"
+                    -c "${source}" -o "${object}"
+                DEPENDS "${source}" "${cxx}" ${dependencies}
+                DEPFILE "${object}.d"
+                VERBATIM)
+            # A single owner prevents recursive Make from building the same
+            # object concurrently for independent module targets.
+            add_custom_target("${object_target}" DEPENDS "${object}")
+        elseif(dependencies)
+            add_custom_command(OUTPUT "${object}" APPEND DEPENDS ${dependencies})
+        endif()
+        list(APPEND objects "${object}")
+        list(APPEND object_targets "${object_target}")
+    endforeach()
+
+    get_filename_component(output_dir "${output}" DIRECTORY)
+    set(link_flags ${target_flags} -nostartfiles
+        -Wl,--no-entry -Wl,--export-memory -Wl,--gc-sections -Wl,--fatal-warnings
+        ${module_LINK_OPTIONS})
+    # A stable stamp records the link command and object list so changing or
+    # reverting options also relinks with timestamp-only Make generators.
+    string(SHA256 link_key "${output}")
+    set(link_inputs "${cache_dir}/links/${link_key}.txt")
+    file(GENERATE OUTPUT "${link_inputs}" CONTENT "${cxx}\n${link_flags}\n${objects}\n")
+    set(link_tools "${cxx}")
+    if(EXISTS "${sdk}/bin/wasm-ld")
+        list(APPEND link_tools "${sdk}/bin/wasm-ld")
+    endif()
+    add_custom_command(OUTPUT "${output}"
+        COMMAND "${CMAKE_COMMAND}" -E make_directory "${output_dir}"
+        COMMAND "${cxx}" ${link_flags} ${objects} -o "${output}"
+        DEPENDS ${object_targets} ${objects} "${link_inputs}" ${link_tools}
+        VERBATIM)
+endfunction()
+
+function(hyprimate_wasm_package_is_staged name result)
+    if(HYPRIMATE_STAGED_SHADER_DIR AND EXISTS "${HYPRIMATE_STAGED_SHADER_DIR}/${name}")
+        set(${result} TRUE PARENT_SCOPE)
+    else()
+        set(${result} FALSE PARENT_SCOPE)
+    endif()
+endfunction()
+
+function(hyprimate_add_wasm_package name)
+    cmake_parse_arguments(PARSE_ARGV 1 package "INSTALL" "OUTPUT_DIR;TARGET;VARIANT_SOURCE"
+        "SOURCES;ASSETS;GENERATED_ASSETS;GENERATED_ASSET_TARGETS;COMPILE_OPTIONS;LINK_OPTIONS;INCLUDE_DIRS;DEPENDS;EXTRA_OUTPUTS;VARIANT_OPTIONS")
+    if(package_INSTALL)
+        hyprimate_wasm_package_is_staged("${name}" staged)
+        if(staged)
+            return()
+        endif()
+    endif()
+    if(NOT package_OUTPUT_DIR)
+        set(package_OUTPUT_DIR "${CMAKE_CURRENT_BINARY_DIR}/generated-shaders/${name}")
+    endif()
+    if(NOT package_TARGET)
+        set(package_TARGET "${name}-package")
+    endif()
+    set(module "${package_OUTPUT_DIR}/simulation.wasm")
+    set(variant)
+    if(package_VARIANT_SOURCE)
+        set(variant VARIANT_SOURCE "${package_VARIANT_SOURCE}" VARIANT_OPTIONS ${package_VARIANT_OPTIONS})
+    endif()
+    hyprimate_add_wasm_module("${module}"
+        SOURCES ${package_SOURCES} COMPILE_OPTIONS ${package_COMPILE_OPTIONS}
+        LINK_OPTIONS ${package_LINK_OPTIONS} INCLUDE_DIRS ${package_INCLUDE_DIRS}
+        DEPENDS ${package_DEPENDS} ${variant})
+
+    set(outputs "${module}")
+    foreach(asset IN LISTS package_ASSETS)
+        get_filename_component(source "${asset}" ABSOLUTE BASE_DIR "${CMAKE_SOURCE_DIR}")
+        get_filename_component(basename "${source}" NAME)
+        set(destination "${package_OUTPUT_DIR}/${basename}")
+        add_custom_command(OUTPUT "${destination}"
+            COMMAND "${CMAKE_COMMAND}" -E make_directory "${package_OUTPUT_DIR}"
+            COMMAND "${CMAKE_COMMAND}" -E copy "${source}" "${destination}"
+            DEPENDS "${source}"
+            VERBATIM)
+        list(APPEND outputs "${destination}")
+    endforeach()
+    set(package_inputs ${outputs} ${package_EXTRA_OUTPUTS})
+    # Explicit stage targets own their generated assets. Pulling those files
+    # into the package target too would give their custom commands two owners.
+    if(NOT package_GENERATED_ASSET_TARGETS)
+        list(APPEND package_inputs ${package_GENERATED_ASSETS})
+    endif()
+    add_custom_target("${package_TARGET}" DEPENDS ${package_inputs})
+    if(package_GENERATED_ASSET_TARGETS)
+        add_dependencies("${package_TARGET}" ${package_GENERATED_ASSET_TARGETS})
+    endif()
+    if(package_INSTALL)
+        add_dependencies(hyprimate-packages "${package_TARGET}")
+        install(FILES ${outputs} ${package_GENERATED_ASSETS}
+            DESTINATION "${CMAKE_INSTALL_DATADIR}/hyprimate/shaders/${name}"
+            COMPONENT shader-packages)
+        set(generated_shader_checks ${generated_shader_checks} "${name}=${package_OUTPUT_DIR}" PARENT_SCOPE)
+    endif()
+endfunction()

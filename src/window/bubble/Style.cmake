@@ -100,7 +100,7 @@ if(BUILD_TESTING)
         src/window/bubble/BubbleMaterial.cpp
         src/window/bubble/BubbleMaterialMembranes.cpp
         src/window/bubble/BubbleMaterialEffects.cpp)
-    add_dependencies(shader-bubble-formation-package-replay generate-bubble-shaders)
+    add_dependencies(shader-bubble-formation-package-replay generate-bubble-shaders wasm-bubble-formation-package)
     target_include_directories(shader-bubble-formation-package-replay PRIVATE
         ${CONFIG_GENERATED_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/tests)
     target_link_libraries(shader-bubble-formation-package-replay PRIVATE
@@ -144,7 +144,6 @@ if(BUILD_TESTING)
             add_dependencies(bubble-wake-parity-tests wasm-bubble-package)
             add_dependencies(shader-bubble-screen-replay wasm-bubble-package)
             add_dependencies(shader-bubble-fuel-probe wasm-bubble-package)
-            add_dependencies(shader-bubble-formation-package-replay wasm-bubble-package)
         endif()
         add_test(NAME shader-bubble-lifecycle-replay
             COMMAND shader-bubble-lifecycle-replay "${bubble_package}/effect.json")

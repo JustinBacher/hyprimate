@@ -65,7 +65,7 @@ namespace {
         for (const auto *name : {"compute-particles", "compute-stencil", "cube", "depth", "diffusion",
                  "environment-emitter", "fade", "lava", "motion", "particles", "planet-hop", "private-blend",
                  "reactive-burn", "reactive-water", "refraction", "rotation", "wallpaper",
-                 "workspace", "workspace-stack"})
+                 "wasm-swarm", "workspace", "workspace-stack"})
             check(fs::is_directory(root / name), "installed package missing");
 
         // Also load every installed package and its named manifests.
@@ -128,10 +128,11 @@ namespace {
         if (!package) throw std::runtime_error(name + ": " + package.error());
         if (!build_dir.empty()) {
             for (const auto &asset : fs::directory_iterator(build_dir)) {
-                // Smoke's generated parameter indices are a guest compile input,
-                // not a runtime package asset.
-                if (name == "wasm-smoke" && asset.path().filename() == "parameter_indices.hpp")
+                // Older build trees can still contain Smoke's former compile input.
+                if (name == "wasm-smoke" && asset.path().filename() == "parameter_indices.hpp") {
+                    check(!fs::exists(installed_dir / asset.path().filename()), "Smoke header must not be installed");
                     continue;
+                }
                 if (fs::file_size(asset.path()) == 0 ||
                     !same_bytes(asset.path(), installed_dir / asset.path().filename()))
                     throw std::runtime_error(name + ": installed generated asset differs: " +
@@ -182,6 +183,11 @@ namespace {
             if (!build_dir.empty())
                 check(lifecycle && lifecycle->capture_projection,
                       "built Smoke provides capture projection");
+        } else if (name == "wasm-swarm") {
+            check(package->supports(Event::Open) && package->supports(Event::Close) &&
+                      package->supports(Event::Move) && !package->supports(Event::Resize) &&
+                      !package->supports(Event::Workspace) && !package->supports(Event::Wallpaper),
+                  "installed Swarm supports only Open, Close and Move");
         } else {
             // Paper and Cloth sheets: one event each, transitions continue Open into Close.
             const bool transition = name == "wasm-paper-crumple" || name == "wasm-cloth-transition";
@@ -222,6 +228,9 @@ namespace {
     void default_package_selectors(const fs::path &root) {
         using hyprimate::backend::Case;
         using hyprimate::config::Style;
+        for (const auto which : {Case::Open, Case::Close, Case::Move, Case::Resize})
+            check(!hyprimate::backend::bundled_package_selector(Style::Swarm, which),
+                  "Swarm uses its own package route, not a generic Paper fallback");
         for (const auto style : {Style::Liquid, Style::Paper, Style::Cloth, Style::Burn, Style::Construction, Style::Smoke})
             for (const auto &[which, event] : {std::pair{Case::Open, Event::Open}, std::pair{Case::Close, Event::Close},
                      std::pair{Case::Move, Event::Move}, std::pair{Case::Resize, Event::Resize}}) {

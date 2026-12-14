@@ -4,14 +4,31 @@ This is an Open, fixed-placement Close and translated-Move qualification candida
 
 ## Reproducible build and staging
 
-With a WASI SDK, C++23 host compiler, Cairo, libpng, and `pkg-config` available:
+From the repository root, configure Hyprimate as usual and build the package:
 
 ```sh
-WASI_SDK_PATH=/opt/wasi-sdk bash examples/shaders/wasm-swarm/build.sh \
-  [output-directory] [path/to/native-four-column-two-row-creature.png]
+cmake -S . -B build
+cmake --build build --target wasm-swarm-package
 ```
 
-The default sprite is `src/window/swarm/sprites/spider.png`; pass an explicit sheet to substitute it. The command generates the premultiplied eight-frame atlas and measured frame table in a temporary build directory, compiles `Swarm.cpp` and `SwarmStep.cpp` to `simulation.wasm`, and stages only `effect.json`, shaders, `simulation.wasm`, and `atlas.png` in the output directory. The build defines libc++'s verbose-abort customization to trap instead of using diagnostics. Inspect the resulting module imports before loading; any WASI I/O import is unsupported and must be reported rather than accepted.
+The runtime package is in `build/swarm-shaders/wasm-swarm` and contains
+`effect.json`, the shaders, `simulation.wasm`, and the premultiplied eight-frame
+`atlas.png`. The same atlas bake writes `build/swarm-shaders/atlas.json` for
+replay; this metadata is not installed. Swarm is built from source and cannot
+be supplied through `HYPRIMATE_STAGED_SHADER_DIR`. WASI I/O imports are unsupported.
+
+The defaults are math mode `5` and `src/window/swarm/sprites/spider.png`.
+To test a different mode (`0`, `2`, `4`, or `5`) or four-column, two-row PNG
+sprite sheet, override the CMake cache in a separate build directory:
+
+```sh
+cmake -S . -B build-swarm-alt -DBUILD_TESTING=ON \
+  -DHYPRIMATE_SWARM_MATH_MODE=2 -DHYPRIMATE_SWARM_SPRITE=/path/to/sheet.png
+cmake --build build-swarm-alt --target wasm-swarm-package shader-swarm-package-replay
+EGL_PLATFORM=surfaceless build-swarm-alt/shader-swarm-package-replay \
+  build-swarm-alt/swarm-shaders/wasm-swarm/effect.json \
+  build-swarm-alt/swarm-shaders/atlas.json --sprite /path/to/sheet.png
+```
 
 ## Qualification boundary
 
@@ -29,7 +46,7 @@ render node available:
 ```sh
 python tests/nested/swarm_open_evidence.py /tmp/swarm-open-evidence \
   --plugin build/hyprimate.so --render-node /dev/dri/renderD128 \
-  --package /tmp/wasm-swarm-package/effect.json
+  --package build/swarm-shaders/wasm-swarm/effect.json
 ```
 
 The harness captures a flat client, native Swarm and this package with
@@ -50,15 +67,14 @@ are not qualified.
 ## Compare seed-matched pose publication
 
 ```sh
-WASI_SDK_PATH=/opt/wasi-sdk bash examples/shaders/wasm-swarm/build.sh \
-  /tmp/wasm-swarm-package '' /tmp/swarm-frame-metadata.json
-cmake --build build --target shader-swarm-package-replay
+cmake -S . -B build -DBUILD_TESTING=ON
+cmake --build build --target wasm-swarm-package shader-swarm-package-replay
 EGL_PLATFORM=surfaceless build/shader-swarm-package-replay \
-  /tmp/wasm-swarm-package/effect.json /tmp/swarm-frame-metadata.json
+  build/swarm-shaders/wasm-swarm/effect.json build/swarm-shaders/atlas.json
 ```
 
-The optional third staging argument exports the measured atlas geometry
-outside the package. The oracle gives both solvers the same seed,
+The replay takes the measured atlas geometry produced with the package.
+The oracle gives both solvers the same seed,
 1/64-second input sequence, and effective F32 parameter values (including
 the ABI's rounding of `stagger`). It verifies every published receipt and
 active mesh prefix, then checks that capture and repeated owner draw do
@@ -138,7 +154,7 @@ model's held flag is changed for the first six ticks, so it does detect divergen
 ```sh
 python tests/nested/swarm_move_evidence.py /tmp/swarm-move \
   --plugin build/hyprimate.so --render-node /dev/dri/renderD128 \
-  --manifest /tmp/wasm-swarm-package/effect.json
+  --manifest build/swarm-shaders/wasm-swarm/effect.json
 ```
 
 The live check drives a real held pointer on a private output: drag out, hold, reverse and
@@ -158,7 +174,7 @@ Resize, unaligned placement, workspace motion and arbitrary scaled presentation 
 ```sh
 python tests/nested/swarm_close_evidence.py /tmp/swarm-close \
   --plugin build/hyprimate.so --render-node /dev/dri/renderD128 \
-  --package /tmp/wasm-swarm-package/effect.json
+  --package build/swarm-shaders/wasm-swarm/effect.json
 ```
 
 The [private RTX 5070 Ti run](/var/tmp/hyprimate-final-live.sxxzml/swarm/observations.json)

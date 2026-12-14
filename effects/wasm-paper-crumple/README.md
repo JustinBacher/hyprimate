@@ -45,7 +45,7 @@ not invent elapsed or publish partially completed work. A preparation tick is a
 bound on tick *count*, not on its cost.
 
 The package opts in to presentation checkpoints (`"presentation_checkpoints": 8`,
-see [the worker ABI](../../../docs/wasm-effects.md)). The guest keeps up to eight
+see [the worker ABI](../../docs/wasm-effects.md)). The guest keeps up to eight
 solver checkpoints keyed by published serial and drops those older than the
 host's `retain_from_serial`. On an interrupted Close the host selects the newest
 confirmed draw no more than two frames older than the latest draw and passes it
@@ -93,7 +93,7 @@ between native and WASI library implementations. Three-argument `hypot` is a
 shared inline implementation compiled identically into native and guest code,
 which removed most of the host-boundary calls. Math calls have a separate
 budget of 131,072 per quantum (16× that per invocation) and trap on non-finite
-arguments or results. See [the worker ABI](../../../docs/wasm-effects.md#window-worker-profile-v1).
+arguments or results. See [the worker ABI](../../docs/wasm-effects.md#window-worker-profile-v1).
 
 ## Interaction handoff
 
@@ -135,6 +135,21 @@ light-depth, desktop-shadow, sheet shade and presentation material.
 
 ## Qualification
 
+To reproduce the offscreen comparison, configure from the repository root with
+both testing and the opt-in Paper replay enabled:
+
+```sh
+cmake -S . -B build -DHYPRIMATE_COMPOSITORS=none -DBUILD_TESTING=ON \
+  -DHYPRIMATE_PAPER_OPEN_REPLAY=ON
+cmake --build build --target wasm-paper-crumple-package paper-open-package-replay
+manifest=build/generated-shaders/wasm-paper-crumple/effect.json
+EGL_PLATFORM=surfaceless build/paper-open-package-replay "$manifest"
+EGL_PLATFORM=surfaceless LIBGL_ALWAYS_SOFTWARE=true MESA_GLES_VERSION_OVERRIDE=3.0 \
+  build/paper-open-package-replay "$manifest" --require-es30
+```
+
+Use the same manifest for the optional replay modes described in this README.
+
 The seeded native-versus-package replay passes Low, Medium and High quality for
 seeds 1–10 on NVIDIA GLES 3.2 and actual Mesa GLES 3.0. Native and package
 complete on the same serial: 202, or 243 for the High seeds that need the
@@ -148,7 +163,7 @@ and erasure, direct Open checkpoint reversal, Move→Close and Resize→Close
 interaction traces, and malformed, truncated and wrong-serial PIH1 v3
 rejection. Live witnesses on stock and patched Hyprland pass interrupted
 Open→Close and Move→Close with fade on and off. Current results are recorded in
-[the runtime report](../../../docs/unified-runtime.md).
+[the runtime report](../../docs/unified-runtime.md).
 
 Close raster parity is phase-aware: while native opacity is fully opaque, the
 existing strict mean/local pixel oracle is unchanged. Once native opacity
@@ -230,7 +245,7 @@ parameters, aspect ratios or High quality.
 `measure.cpp` reproduces the sampling method without a repository build:
 
 ```sh
-c++ -std=c++23 -O2 -DNDEBUG -Isrc examples/shaders/wasm-paper-crumple/measure.cpp \
+c++ -std=c++23 -O2 -DNDEBUG -Isrc effects/wasm-paper-crumple/measure.cpp \
   src/window/paper/{PaperCrumple,PaperTopology,PaperContact,PaperInteraction}.cpp \
   -o /tmp/paper-crumple-measure
 env -i /tmp/paper-crumple-measure
@@ -262,11 +277,15 @@ event seed is supplied by the host.
 
 ## Build
 
+From the repository root, configure CMake and build the package:
+
 ```sh
-WASI_SDK_PATH=/tmp/wasi bash examples/shaders/wasm-paper-crumple/build.sh /tmp/wasm-paper-crumple-package
+cmake -S . -B build -DHYPRIMATE_COMPOSITORS=none
+cmake --build build --target wasm-paper-crumple-package
 ```
 
-The builder stages shaders and a freestanding module outside the source tree.
-Normal Hyprimate builds already install the package and select it for Paper
-Open and Close. To test a locally built copy, select its manifest explicitly
-or stage it as `wasm-paper-crumple` via `HYPRIMATE_STAGED_SHADER_DIR`.
+CMake finds or fetches the WASI SDK; pass `-DWASI_SDK_PATH=/path/to/wasi-sdk`
+at configure time to select a local SDK. The manifest, shaders and
+freestanding module are in `build/generated-shaders/wasm-paper-crumple/`.
+Normal Hyprimate builds install the package for Paper Open and Close. To use
+a local copy without installing it, select its `effect.json` explicitly.
