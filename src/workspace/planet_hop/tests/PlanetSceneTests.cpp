@@ -332,6 +332,73 @@ namespace {
         }
     }
 
+    void neighbor_tint_and_floating_frame_are_shared_math() {
+        // Channel placement is sequential: coincident channels accumulate.
+        const auto FIRST = neighbor_tint(0, 1, false, false, 1);
+        CHECK(close(FIRST[0], -.04) && close(FIRST[1], -.02) && close(FIRST[2], 0));
+        // placement 5: 5 % 3 == ((5 / 3) + 1) % 3 == 2; shared shade makes the scalar .08.
+        const auto OVERLAP = neighbor_tint(5, 1, true, false, 1);
+        CHECK(close(OVERLAP[0], 0) && close(OVERLAP[1], 0) && close(OVERLAP[2], -.12));
+        // Blend at mix .25: shade .25, scalar (.04 + .01) * .5 = .025 on placement 2.
+        const auto BLEND = neighbor_tint(2, .25, true, false, .5);
+        CHECK(close(BLEND[0], 0) && close(BLEND[1], -.0125) && close(BLEND[2], -.025));
+        // At mix 1 the previous shade is ignored; a non-finite mix reads as 1.
+        const auto NOT_A_NUMBER = std::numeric_limits<double>::quiet_NaN();
+        CHECK(
+            neighbor_tint(2, 1, false, true, 1) == neighbor_tint(2, NOT_A_NUMBER, false, true, 1));
+        CHECK(close(neighbor_tint(2, 1, false, true, 1)[2], -.04));
+        // The envelope is clamped to [0, 1]; a non-finite envelope contributes nothing.
+        CHECK(close(neighbor_tint(2, 1, false, false, 4)[2], -.04));
+        CHECK(close(neighbor_tint(2, 1, false, false, NOT_A_NUMBER)[2], 0));
+        // Placement wrap: UINT64_MAX % 3 == ((UINT64_MAX / 3) + 1) % 3 == 0.
+        const auto WRAP =
+            neighbor_tint(std::numeric_limits<std::uint64_t>::max(), 1, true, false, 1);
+        CHECK(close(WRAP[0], -.12) && close(WRAP[1], 0) && close(WRAP[2], 0));
+
+        SurfaceProjection flat{.u = .5,
+            .v = .5,
+            .aspect = 2,
+            .radius = 1,
+            .coverage = .7,
+            .curvature = 0,
+            .rotation = IDENTITY,
+            .center = {.x = 10, .y = 20, .z = 30},
+            .elevation = .3};
+        const auto FLAT = floating_window_frame(flat);
+        CHECK(FLAT.has_value());
+        CHECK(close(FLAT->anchor.position, Vec3{10, 20, 31}));
+        CHECK(close(FLAT->right, Vec3{1, 0, 0}));
+        CHECK(close(FLAT->up, Vec3{0, 1, 0}));
+        // Elevation lifts only the anchor along its normal, never the tangent probes.
+        auto unelevated = flat;
+        unelevated.elevation = 0;
+        const auto UNELEVATED = floating_window_frame(unelevated);
+        CHECK(UNELEVATED.has_value() && close(UNELEVATED->right, FLAT->right) &&
+              close(UNELEVATED->up, FLAT->up));
+
+        auto curved = flat;
+        curved.aspect = 1;
+        curved.curvature = 1;
+        const auto CURVED = floating_window_frame(curved);
+        CHECK(CURVED.has_value() && close(CURVED->anchor.position, Vec3{10, 20, 31.3}));
+        CHECK(close(CURVED->right, Vec3{1, 0, 0}) && close(CURVED->up, Vec3{0, 1, 0}));
+        // At the clamped u edges the probes are one-sided, but the frame stays unit
+        // and its anchor remains the direct surface projection.
+        for (const double EDGE_U : {0., 1.}) {
+            auto edge = curved;
+            edge.u = EDGE_U;
+            const auto EDGE = floating_window_frame(edge);
+            CHECK(EDGE.has_value());
+            CHECK(close(EDGE->anchor.position, project_surface(edge).position));
+            CHECK(close(length(EDGE->right), 1, 1e-9));
+            CHECK(close(length(EDGE->up), 1, 1e-3));
+        }
+        // A span at or below the degenerate threshold yields no frame.
+        auto tiny = curved;
+        tiny.radius = .001;
+        tiny.coverage = .001;
+        CHECK(!floating_window_frame(tiny).has_value());
+    }
 }  // namespace
 
 int main() {
@@ -353,5 +420,6 @@ int main() {
     planet_scene_layout_tests::placements_survive_recreation_and_resolve_collisions();
     planet_scene_surface_tests::angular_bend_is_convex_and_stable();
     planet_scene_surface_tests::angular_bend_normals_match_tangents_and_rotation();
+    neighbor_tint_and_floating_frame_are_shared_math();
     return g_failures == 0 ? 0 : 1;
 }

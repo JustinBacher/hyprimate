@@ -222,14 +222,11 @@ namespace hyprimate::workspace {
         const std::array<float, 9> ROTATION{COSINE, 0, -SINE, 0, 1, 0, SINE, 0, COSINE};
         const float MIX =
             std::isfinite(neighbor.live_mix) ? std::clamp(neighbor.live_mix, 0.F, 1.F) : 1.F;
-        const float SHARED = neighbor.shared_wallpaper || neighbor.image == 0 ? 1.F : 0.F;
-        const float PREVIOUS_SHARED = neighbor.previous_image == 0 ? 1.F : 0.F;
-        const float IDENTITY_SHADE =
-            MIX < 1 ? (PREVIOUS_SHARED * (1 - MIX)) + (SHARED * MIX) : SHARED;
-        const float TINT = (.04F + (.04F * IDENTITY_SHADE)) * view.envelope;
-        std::array<float, 3> tint{};
-        tint[static_cast<std::size_t>(PLACEMENT % 3)] = -TINT;
-        tint[static_cast<std::size_t>(((PLACEMENT / 3) + 1) % 3)] -= TINT * .5F;
+        const auto tint = planet_hop::neighbor_tint(PLACEMENT,
+            MIX,
+            neighbor.shared_wallpaper || neighbor.image == 0,
+            neighbor.previous_image == 0,
+            view.envelope);
         if ((neighbor.image == 0 || (MIX < 1 && neighbor.previous_image == 0)) &&
             !prepare_neutral()) {
             return false;
@@ -303,7 +300,7 @@ namespace hyprimate::workspace {
         const float RELIEF = settings.depth_enabled ? std::abs(settings.depth_strength) * 0.5F : 0;
         const double COORD_U = item.rect[0] + (item.rect[2] * 0.5);
         const double COORD_V = item.rect[1] + (item.rect[3] * 0.5);
-        const auto ANCHOR = planet_hop::project_surface({.u = COORD_U,
+        const auto FRAME = planet_hop::floating_window_frame({.u = COORD_U,
             .v = COORD_V,
             .aspect = frame.aspect,
             .radius = frame.radius,
@@ -312,37 +309,12 @@ namespace hyprimate::workspace {
             .rotation = rotation,
             .center = center,
             .elevation = RELIEF + std::max(0.0F, settings.elevation)});
-        const auto EAST = planet_hop::project_surface({.u = COORD_U + 0.001,
-            .v = COORD_V,
-            .aspect = frame.aspect,
-            .radius = frame.radius,
-            .coverage = frame.coverage,
-            .curvature = ENVELOPE,
-            .rotation = rotation,
-            .center = center,
-            .elevation = 0});
-        const auto WEST = planet_hop::project_surface({.u = COORD_U - 0.001,
-            .v = COORD_V,
-            .aspect = frame.aspect,
-            .radius = frame.radius,
-            .coverage = frame.coverage,
-            .curvature = ENVELOPE,
-            .rotation = rotation,
-            .center = center,
-            .elevation = 0});
-        planet_hop::Vec3 right{.x = EAST.position.x - WEST.position.x,
-            .y = EAST.position.y - WEST.position.y,
-            .z = EAST.position.z - WEST.position.z};
-        const double LENGTH =
-            std::sqrt((right.x * right.x) + (right.y * right.y) + (right.z * right.z));
-        if (LENGTH <= 0.000001) {
+        if (!FRAME) {
             return;
         }
-        right = {.x = right.x / LENGTH, .y = right.y / LENGTH, .z = right.z / LENGTH};
-        const auto &normal = ANCHOR.normal;
-        const planet_hop::Vec3 UP_AXIS{.x = (normal.y * right.z) - (normal.z * right.y),
-            .y = (normal.z * right.x) - (normal.x * right.z),
-            .z = (normal.x * right.y) - (normal.y * right.x)};
+        const auto &ANCHOR = FRAME->anchor;
+        const auto &right = FRAME->right;
+        const auto &UP_AXIS = FRAME->up;
         auto model = IDENTITY;
         const float WIDTH = 2 * static_cast<float>(frame.aspect) * item.rect[2];
         const float HEIGHT = 2 * item.rect[3];

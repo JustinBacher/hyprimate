@@ -2,15 +2,14 @@
 
 #include <array>
 #include <cstdint>
+#include <optional>
 
+#include "shared/Core.hpp"
 #include "workspace/WorkspaceJourney.hpp"
 
 namespace hyprimate::workspace::planet_hop {
-    struct Vec3 {
-        double x = 0;
-        double y = 0;
-        double z = 0;
-    };
+    // Field-identical double-precision alias of the shared vector (same layout/semantics).
+    using Vec3 = hyprimate::Vec3;
     enum class Layout { Focused, Monitor, All, SolarSystem };
 
     // All distances are in desktop half-height units; angles are radians, time seconds.
@@ -118,4 +117,25 @@ namespace hyprimate::workspace::planet_hop {
     };
     // CPU reference for the material vertex deformation, also useful for floating anchors.
     [[nodiscard]] SurfacePoint project_surface(const SurfaceProjection &projection);
+    // Deterministic neighbour identity tint. `current_shared`/`previous_shared` are the
+    // caller's transport-level shared-wallpaper flags (already resolved from texture or
+    // background ownership); only the shade blend and channel placement live here.
+    // A non-finite live_mix reads as 1 and the envelope is clamped to [0, 1];
+    // the authored package additionally stores its texture-availability flags in tint[3].
+    [[nodiscard]] std::array<float, 3> neighbor_tint(std::uint64_t placement,
+        double live_mix,
+        bool current_shared,
+        bool previous_shared,
+        double envelope);
+    struct FloatingWindowFrame {
+        SurfacePoint anchor;
+        Vec3 right{};
+        Vec3 up{};
+    };
+    // Tangent frame for a floating window centred at projection.u/v. The anchor is
+    // project_surface(projection) with its elevation; right/up come from unelevated
+    // east/west probes at u +/- 0.001 (project_surface clamps them at the edges),
+    // right normalised and up = normal x right. Nothing when that span is degenerate.
+    [[nodiscard]] std::optional<FloatingWindowFrame> floating_window_frame(
+        const SurfaceProjection &projection);
 }  // namespace hyprimate::workspace::planet_hop

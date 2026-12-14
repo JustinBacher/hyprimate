@@ -113,17 +113,16 @@ namespace hyprimate::workspace {
                         angle,
                         preview.live_mix,
                         static_cast<float>(preview.endpoint.placement % 3)};
-                    const float shared = item.textures[0] == 0 ? 1.F : 0.F;
-                    const float old_shared = item.textures[2] == 0 ? 1.F : 0.F;
-                    const float shade = preview.live_mix < 1
-                                            ? std::lerp(old_shared, shared, preview.live_mix)
-                                            : shared;
-                    const float tint =
-                        (.04F + .04F * shade) * static_cast<float>(scene.endpoint_envelope);
-                    item.tint[preview.endpoint.placement % 3] = -tint;
-                    item.tint[((preview.endpoint.placement / 3) + 1) % 3] -= tint * .5F;
-                    item.tint[3] =
-                        static_cast<float>((item.textures[0] ? 1 : 0) + (item.textures[2] ? 2 : 0));
+                    const auto tint = planet_hop::neighbor_tint(preview.endpoint.placement,
+                        preview.live_mix,
+                        item.textures[0] == 0,
+                        item.textures[2] == 0,
+                        scene.endpoint_envelope);
+                    item.tint = {tint[0],
+                        tint[1],
+                        tint[2],
+                        static_cast<float>(
+                            (item.textures[0] ? 1 : 0) + (item.textures[2] ? 2 : 0))};
                     item.mipmapped = true;
                     previews.push_back(item);
                 }
@@ -194,30 +193,22 @@ namespace hyprimate::workspace {
                             side == 0 ? scene.source_rotation : scene.destination_rotation;
                         const double curve =
                             side == 0 ? scene.source_curvature : scene.destination_curvature;
-                        const auto project = [&](double x, double elevation) {
-                            return planet_hop::project_surface({.u = x,
-                                .v = v,
-                                .aspect = aspect,
-                                .radius = scene.radius,
-                                .coverage = scene.coverage,
-                                .curvature = curve,
-                                .rotation = rotation,
-                                .center = center,
-                                .elevation = elevation});
-                        };
-                        const auto anchor = project(u,
-                            (settings.depth_enabled ? std::abs(settings.depth_strength) * .5 : 0) +
-                                std::max(0.F, static_cast<float>(settings.scene.elevation)));
-                        const auto east = project(u + .001, 0).position,
-                                   west = project(u - .001, 0).position;
-                        planet_hop::Vec3 right{east.x - west.x, east.y - west.y, east.z - west.z};
-                        const double length = std::hypot(right.x, right.y, right.z);
-                        if (length <= 1e-6) continue;
-                        right = {right.x / length, right.y / length, right.z / length};
-                        const auto n = anchor.normal;
-                        const planet_hop::Vec3 up{n.y * right.z - n.z * right.y,
-                            n.z * right.x - n.x * right.z,
-                            n.x * right.y - n.y * right.x};
+                        const auto window_frame = planet_hop::floating_window_frame({.u = u,
+                            .v = v,
+                            .aspect = aspect,
+                            .radius = scene.radius,
+                            .coverage = scene.coverage,
+                            .curvature = curve,
+                            .rotation = rotation,
+                            .center = center,
+                            .elevation =
+                                (settings.depth_enabled ? std::abs(settings.depth_strength) * .5
+                                                        : 0) +
+                                std::max(0.F, static_cast<float>(settings.scene.elevation))});
+                        if (!window_frame) continue;
+                        const auto &right = window_frame->right;
+                        const auto &up = window_frame->up;
+                        const auto &anchor = window_frame->anchor;
                         const float w = static_cast<float>(2 * aspect * window.rect.w),
                                     h = static_cast<float>(2 * window.rect.h);
                         item.transform = {float(right.x) * w,

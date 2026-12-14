@@ -475,4 +475,40 @@ namespace hyprimate::workspace::planet_hop {
                             WORLD_NORMAL, finite(projection.elevation, 0) * CURVATURE))),
             .normal = WORLD_NORMAL};
     }
+
+    std::array<float, 3> neighbor_tint(std::uint64_t placement,
+        double live_mix,
+        bool current_shared,
+        bool previous_shared,
+        double envelope) {
+        const double MIX = std::clamp(finite(live_mix, 1), 0.0, 1.0);
+        const double CURRENT = current_shared ? 1 : 0;
+        const double PREVIOUS = previous_shared ? 1 : 0;
+        const double SHADE = MIX < 1 ? (PREVIOUS * (1 - MIX)) + (CURRENT * MIX) : CURRENT;
+        const double SCALAR = (.04 + (.04 * SHADE)) * unit(envelope);
+        std::array<double, 3> tint{};
+        tint[placement % 3] = -SCALAR;
+        tint[((placement / 3) + 1) % 3] -= SCALAR * .5;
+        return {
+            static_cast<float>(tint[0]), static_cast<float>(tint[1]), static_cast<float>(tint[2])};
+    }
+
+    std::optional<FloatingWindowFrame> floating_window_frame(const SurfaceProjection &projection) {
+        const auto ANCHOR = project_surface(projection);
+        auto east_projection = projection;
+        east_projection.u += .001;
+        east_projection.elevation = 0;
+        auto west_projection = projection;
+        west_projection.u -= .001;
+        west_projection.elevation = 0;
+        const Vec3 SPAN = hyprimate::vec_subtract(
+            project_surface(east_projection).position, project_surface(west_projection).position);
+        const double LENGTH = hyprimate::vec_length(SPAN);
+        if (LENGTH <= 1e-6) {
+            return std::nullopt;
+        }
+        const Vec3 RIGHT = hyprimate::vec_scale(SPAN, 1 / LENGTH);
+        return FloatingWindowFrame{
+            .anchor = ANCHOR, .right = RIGHT, .up = hyprimate::vec_cross(ANCHOR.normal, RIGHT)};
+    }
 }  // namespace hyprimate::workspace::planet_hop
