@@ -10,7 +10,8 @@ namespace hyprimate::shader {
     // One generation/output/scope partition, driven synchronously by the trusted host.
     // The host outlives this object and pins the same Program and generation
     // for the consumer lifetime, including reentrant callbacks.
-    // As with Instance, destruction needs the owning GLES context; abandon on loss.
+    // Retire explicitly with the owning GLES context current to reclaim its resources.
+    // Destruction falls back to abandon, which does not delete GLES resources.
     class ContinuationConsumer {
       public:
         enum class Paint { Candidate, Replay };
@@ -51,10 +52,10 @@ namespace hyprimate::shader {
         bool result(const animation::CommitReceipt &,
             std::optional<animation::ScreenRevision> broker_committed) noexcept;
 
-        // Revokes broker authority and releases host layers without GLES calls.
-        // A reentrant retire is applied at the end of the active dispatch.
-        void retire() noexcept;
-        void abandon() noexcept;
+        // Both revoke broker authority and release host layer leases. Reentrant
+        // requests are applied at the end of the active dispatch.
+        void retire() noexcept; // Requires the owning GLES context.
+        void abandon() noexcept; // For loss of the owning context.
         bool retired() const noexcept { return m_retired || m_revoke; }
         const Statistics &statistics() const noexcept { return m_instance.statistics(); }
 
@@ -87,6 +88,7 @@ namespace hyprimate::shader {
             std::span<const std::uint64_t> producers, std::uint64_t token, animation::WindowId body = 0);
         bool raster(Draw &, unsigned index, std::uint64_t token);
         std::optional<ContinuationLayer> lease(std::uint64_t token, const ContinuationGeometry &);
+        void release_layer(std::optional<ContinuationLayer> &) noexcept;
         void release_layers(Layers &) noexcept;
         void retire_now() noexcept;
 

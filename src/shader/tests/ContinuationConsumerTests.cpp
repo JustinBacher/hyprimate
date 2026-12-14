@@ -87,7 +87,7 @@ struct Host final : ContinuationHost {
     unsigned stream_seed = 0;
     std::optional<OriginalWallpaperEvidence> last_wallpaper_evidence;
     std::uint64_t next = 1, last_painted = 0;
-    unsigned updates = 0, composites = 0, promotions = 0;
+    unsigned updates = 0, composites = 0, promotions = 0, rejections = 0;
     bool deny_after_paint = false, revoke_on_release = false;
     mutable bool revoke_on_token = false;
     mutable unsigned loans = 0;
@@ -151,11 +151,17 @@ struct Host final : ContinuationHost {
     bool account_placement(const ScreenTick &t, const SubmissionWitness &w, std::uint64_t p,
         PlacementResult r) noexcept override { return broker.account_placement(t, w, p, r); }
     bool accept_screen_draw(const ScreenTick &t, const SubmissionWitness &w) noexcept override { return broker.accept_screen_draw(t, w); }
-    bool reject_screen(const ScreenTick &t, const SubmissionWitness &w) noexcept override { return broker.reject_screen(t, w); }
+    bool reject_screen(const ScreenTick &t, const SubmissionWitness &w) noexcept override {
+        ++rejections;
+        return broker.reject_screen(t, w);
+    }
     std::optional<CommittedScreen> replay(const ScopedContinuation &s, const SubmissionWitness &w) const noexcept override {
         return broker.replay(s, w);
     }
-    void retire_scope(const ScopedContinuation &s) noexcept override { broker.retire_scope(s); }
+    void retire_scope(const ScopedContinuation &s) noexcept override {
+        CHECK(images.empty());
+        broker.retire_scope(s);
+    }
     bool with_post_wallpaper(const SubmissionWitness &, const PostWallpaperRequest &, PostWallpaperRender, void *) noexcept override { return false; }
     bool with_original_wallpaper(const SubmissionWitness &w, const OriginalWallpaperRequest &,
         OriginalWallpaperRender render, void *context) noexcept override {
@@ -217,9 +223,10 @@ struct Host final : ContinuationHost {
         ++promotions; return true;
     }
     void release_layer(const ContinuationLayer &layer) noexcept override {
-        images.erase(layer.lease);
+        CHECK(images.erase(layer.lease) == 1);
         if (revoke_on_release && consumer_to_revoke) {
             revoke_on_release = false;
+            CHECK(!consumer_to_revoke->has_candidate_placement(ContinuationPlacement::PostWindows));
             consumer_to_revoke->retire();
         }
     }
@@ -345,9 +352,10 @@ void run(std::string wasm) {
         CHECK(host.broker.commit_result(receipt));
         CHECK(candidate.result(receipt, host.broker.committed_revision(host.scope, receipt)));
         CHECK(host.promotions == 1);
+        candidate.retire();
     }
-    // Revocation during retirement of the old committed layer must stop the
-    // current result from publishing the newly promoted candidate.
+    // Revocation from the old layer's release still denies replay, but the
+    // already accepted tick must not be rejected during deferred retirement.
     {
         Host host;
         auto w = host.witness(1);
@@ -367,6 +375,8 @@ void run(std::string wasm) {
                 host.revoke_on_release = true;
                 CHECK(!candidate.result(receipt, host.broker.committed_revision(host.scope, receipt)));
                 CHECK(candidate.retired() && host.images.empty());
+                CHECK(host.promotions == 2 && host.rejections == 0);
+                CHECK(!host.broker.replay(host.scope, w));
             } else CHECK(candidate.result(receipt, host.broker.committed_revision(host.scope, receipt)));
         }
     }
@@ -691,6 +701,7 @@ void wallpaper_continuation(std::string wasm) {
         const auto pixel=protected_host.output.pixel();
         CHECK(pixel[0]<3 && pixel[1]>95 && pixel[1]<110 && pixel[2]>195 && pixel[2]<212 && pixel[3]==255);
         CHECK(protected_host.wallpaper_borrows==1);
+        fallback.retire();
     }
 
     // Authority changing after the raster borrow (identity or availability)
@@ -738,6 +749,7 @@ void disjoint_clip(std::string wasm) {
         CHECK(host.broker.commit_result(receipt));
         CHECK(consumer.result(receipt, host.broker.committed_revision(host.scope, receipt)));
         CHECK(host.promotions == 1 && !consumer.retired());
+        consumer.retire();
     }
     {
         Host host;
@@ -750,6 +762,7 @@ void disjoint_clip(std::string wasm) {
             !consumer.has_candidate_placement(ContinuationPlacement::PostWindows));
         CHECK(!consumer.plan(ContinuationConsumer::Paint::Candidate, w, ContinuationPlacement::PostWindows, 42));
         CHECK(!consumer.retired());
+        consumer.retire();
     }
 }
 }

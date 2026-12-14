@@ -541,6 +541,7 @@ Result run(const s::Package &package_template, Native &native, const Scenario &s
     (void)completed;
     result.package_bytes = host.layer_bytes; result.package_draws = host.layers_acquired;
     result.package_peak = host.layer_peak; result.package_footprint_peak = host.footprint_peak;
+    consumer.retire();
     return result;
 }
 } // namespace

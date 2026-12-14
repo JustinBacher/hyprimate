@@ -7,6 +7,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <ctime>
+#include <utility>
 
 namespace hyprimate::shader {
     namespace {
@@ -164,7 +165,7 @@ namespace hyprimate::shader {
 
     ContinuationConsumer::ContinuationConsumer(ContinuationHost &host, animation::ScopedContinuation scope)
         : m_host(host), m_scope(scope) {}
-    ContinuationConsumer::~ContinuationConsumer() { retire(); }
+    ContinuationConsumer::~ContinuationConsumer() { abandon(); }
 
     bool ContinuationConsumer::matching(const animation::SubmissionWitness &w) const noexcept {
         return m_tick && w == m_witness && w.output == m_scope.key.output && w.serial == m_tick->submission;
@@ -189,30 +190,34 @@ namespace hyprimate::shader {
         return layer;
     }
 
+    void ContinuationConsumer::release_layer(std::optional<ContinuationLayer> &owned) noexcept {
+        const auto layer = std::exchange(owned, std::nullopt);
+        m_bytes -= std::uint64_t{layer->width} * layer->height * 4;
+        m_host.release_layer(*layer);
+    }
+
     void ContinuationConsumer::release_layers(Layers &layers) noexcept {
-        for (std::size_t i = 0; i < layers.count; ++i) if (layers.draws[i].layer) {
-            const auto &layer = *layers.draws[i].layer;
-            const std::uint64_t bytes = std::uint64_t{layer.width} * layer.height * 4;
-            m_host.release_layer(layer);
-            m_bytes -= bytes;
-            layers.draws[i].layer.reset();
-        }
-        layers.count = 0;
+        const auto count = std::exchange(layers.count, 0);
         layers.revision = {};
+        for (std::size_t i = 0; i < count; ++i)
+            if (layers.draws[i].layer) release_layer(layers.draws[i].layer);
     }
 
     void ContinuationConsumer::retire_now() noexcept {
         if (m_retired) return;
         m_retired = true;
         m_revoke = false;
-        if (m_tick) {
+        const auto tick = std::exchange(m_tick, std::nullopt);
+        m_commit_id.reset(); m_accepted = m_composed = false;
+        m_placements = m_accounted = 0;
+        m_replay_witness = {};
+        if (tick) {
             m_instance.reject_continuation();
-            m_host.reject_screen(*m_tick, m_witness);
+            m_host.reject_screen(*tick, m_witness);
         }
-        m_host.retire_scope(m_scope);
         release_layers(m_layers[0]);
         release_layers(m_layers[1]);
-        m_tick.reset();
+        m_host.retire_scope(m_scope);
         if (m_abandon) m_instance.abandon();
         else m_instance.release();
     }
@@ -379,8 +384,7 @@ namespace hyprimate::shader {
                     ? m_host.with_initialized_layer_target(w, *scratch, &UpdateCall::run, &state)
                     : m_host.with_layer_target(w, *scratch, &UpdateCall::run, &state);
             }
-            m_host.release_layer(*scratch);
-            m_bytes -= std::uint64_t{scratch->width} * scratch->height * 4;
+            release_layer(scratch);
         }
         if (!updated || !state.invoked || !state.ok || m_revoke || result.draw_count > MAX_DRAWS) {
             retire(); return false;
@@ -546,8 +550,7 @@ namespace hyprimate::shader {
         const bool rendered = m_host.with_layer_target(m_witness, *layer, &RenderCall::run, &state);
         if (detail) detail->mark(detail->wrapper_end);
         if (!rendered || !state.invoked || !state.ok || m_revoke) {
-            m_host.release_layer(*layer);
-            m_bytes -= std::uint64_t{layer->width} * layer->height * 4;
+            release_layer(layer);
             return false;
         }
         item.layer = std::move(layer);
@@ -693,12 +696,13 @@ namespace hyprimate::shader {
             }
             layers.draws[i].layer->state = ContinuationLayerState::Committed;
         }
-        if (!m_instance.accept_continuation(m_tick->revision.value) || m_revoke) { retire(); return false; }
-        release_layers(committed());
-        if (m_revoke) return false;
+        if (!m_instance.accept_continuation(m_tick->revision.value)) { retire(); return false; }
+        // A release callback can revoke the scope, but can no longer reject this tick.
         m_committed = 1 - m_committed;
         m_tick.reset(); m_commit_id.reset(); m_accepted = m_composed = false;
+        m_placements = m_accounted = 0;
         m_replay_witness = {};
-        return true;
+        release_layers(candidate());
+        return !m_revoke;
     }
 } // namespace hyprimate::shader
