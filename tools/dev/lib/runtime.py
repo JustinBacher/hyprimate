@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import re
+import shlex
 import shutil
 import sys
 from pathlib import Path
@@ -19,18 +20,46 @@ from .common import (BUILD_ROOT, REPORT_ROOT, Report, ToolError, build, configur
 SANITIZER_MARKERS = ("ERROR: AddressSanitizer", "ERROR: LeakSanitizer", "runtime error:", "ERROR: UndefinedBehaviorSanitizer")
 
 
+def _testfile_commands(directory: Path) -> dict[str, list[str]]:
+    """Commands from the generated CTestTestfile.cmake tree, keyed by test name.
+
+    CMake >= 4 omits "command" from --show-only=json-v1 for single-executable
+    tests, but the generated testfiles always carry the expanded command line.
+    """
+    commands = {}
+    for testfile in sorted(directory.rglob("CTestTestfile.cmake")):
+        for line in testfile.read_text().splitlines():
+            line = line.strip()
+            if not line.startswith("add_test(") or not line.endswith(")"):
+                continue
+            try:
+                parts = shlex.split(line[len("add_test("):-1])
+            except ValueError:
+                continue
+            if len(parts) >= 2:
+                commands[parts[0]] = parts[1:]
+    return commands
+
+
 def ctest_tests(directory: Path) -> list[dict]:
     result = run(["ctest", "--test-dir", directory, "--show-only=json-v1"], quiet=True)
     data = json.loads(result.stdout)
+    fallback = _testfile_commands(directory)
     tests = []
     for test in data["tests"]:
         env = {}
+        cwd = None
         for prop in test.get("properties", []):
             if prop["name"] == "ENVIRONMENT":
                 for item in prop["value"]:
                     key, _, value = item.partition("=")
                     env[key] = value
-        tests.append({"name": test["name"], "command": test["command"], "env": env})
+            elif prop["name"] == "WORKING_DIRECTORY":
+                cwd = Path(prop["value"])
+        command = test.get("command") or fallback.get(test["name"])
+        if not command:
+            raise ToolError(f"ctest gave no command for test {test['name']!r}")
+        tests.append({"name": test["name"], "command": command, "env": env, "cwd": cwd})
     return tests
 
 
@@ -77,7 +106,7 @@ def run_sanitizer(kind: str, args) -> Report:
             continue
         ran += 1
         log = BUILD_ROOT / "logs" / f"{kind}-{test['name']}.log"
-        result = run(test["command"], env={**env, **test["env"]}, log=log, quiet=True, timeout=args.timeout)
+        result = run(test["command"], cwd=test["cwd"], env={**env, **test["env"]}, log=log, quiet=True, timeout=args.timeout)
         flagged = [m for m in SANITIZER_MARKERS if m in result.stdout]
         if flagged:
             failures.append({"test": test["name"], "kind": "sanitizer-report", "markers": flagged,
@@ -134,7 +163,7 @@ def cmd_memcheck(args) -> int:
                "--show-leak-kinds=definite,possible", "--track-origins=yes", "--num-callers=30",
                "--xml=yes", f"--xml-file={xml}", *test["command"]]
         log = BUILD_ROOT / "logs" / f"memcheck-{test['name']}.log"
-        result = run(cmd, env=test["env"], log=log, quiet=True, timeout=args.timeout)
+        result = run(cmd, cwd=test["cwd"], env=test["env"], log=log, quiet=True, timeout=args.timeout)
         errors = len(re.findall(r"<error>", xml.read_text(errors="replace"))) if xml.exists() else None
         if result.returncode == 99 or errors:
             failures.append({"test": test["name"], "valgrind_errors": errors, "xml": str(xml.relative_to(BUILD_ROOT.parent.parent))})
@@ -169,7 +198,7 @@ def cmd_coverage(args) -> int:
     env = {"LLVM_PROFILE_FILE": str(raw / "%p-%m.profraw")}
     failures = []
     for test in native_tests(directory, targets):
-        result = run(test["command"], env={**env, **test["env"]}, quiet=True, timeout=args.timeout,
+        result = run(test["command"], cwd=test["cwd"], env={**env, **test["env"]}, quiet=True, timeout=args.timeout,
                      log=BUILD_ROOT / "logs" / f"coverage-{test['name']}.log")
         if result.returncode:
             failures.append(test["name"])
