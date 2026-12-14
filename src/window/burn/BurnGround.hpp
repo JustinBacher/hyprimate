@@ -17,7 +17,7 @@ class CBurnGround {
     using ScreenFacts = hyprimate::animation::ScreenFacts;
     static constexpr std::size_t WIDTH = 96, HEIGHT = 64, MAX_AREAS = 8, MAX_PARTICLES = 128;
     struct Cell {
-        double age = 0, lifetime = 0, healing = 0;
+        float age = 0, lifetime = 0, healing = 0;
         float severity = 0;
         [[nodiscard]] float damage() const noexcept;
         [[nodiscard]] float heat() const noexcept;
@@ -69,7 +69,6 @@ class CBurnGround {
         hyprimate::animation::WorkspaceId workspace = 0;
         hyprimate::Box screen;
         std::array<Cell, WIDTH * HEIGHT> cells{};
-#if defined(__wasm32__)
         // Half-open conservative bounds of cells with scorch or movement coverage.
         std::size_t cell_left = WIDTH, cell_top = HEIGHT, cell_right = 0, cell_bottom = 0;
         void include_cell(std::size_t x, std::size_t y) noexcept {
@@ -83,7 +82,16 @@ class CBurnGround {
             cell_top = HEIGHT;
             cell_right = cell_bottom = 0;
         }
-#endif
+        void rebuild_cell_bounds() noexcept {
+            const std::size_t left = cell_left, top = cell_top, right = cell_right,
+                              bottom = cell_bottom;
+            clear_cell_bounds();
+            for (std::size_t y = top; y < bottom; ++y) {
+                for (std::size_t x = left; x < right; ++x) {
+                    if (cells[y * WIDTH + x].active()) include_cell(x, y);
+                }
+            }
+        }
         std::array<Particle, MAX_PARTICLES> particles{};
         std::size_t particle_count = 0;
         std::array<Opening, 32> openings{};

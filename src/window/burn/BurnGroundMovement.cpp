@@ -160,8 +160,8 @@ void CBurnGround::stamp_movement(Area &area,
     const double STRENGTH = std::max(0., params.wind_strength);
     const Vec2 WIND{std::cos(HEADING) * STRENGTH, std::sin(HEADING) * STRENGTH};
     const double GRAVITY = std::max(0., params.gravity_strength);
-    const float LIFETIME = static_cast<float>(std::max(0., params.scorch_lifetime));
-    const float HEALING = static_cast<float>(std::max(.001, params.healing_duration));
+    const float LIFETIME = duration_as_float(params.scorch_lifetime, 0.F, 0.F);
+    const float HEALING = duration_as_float(params.healing_duration, .001F, .001F);
     const GridAxis X{area.screen.x, area.screen.w / (WIDTH * COVERAGE_SIDE), WIDTH * COVERAGE_SIDE};
     const GridAxis Y{
         area.screen.y, area.screen.h / (HEIGHT * COVERAGE_SIDE), HEIGHT * COVERAGE_SIDE};
@@ -213,13 +213,11 @@ void CBurnGround::stamp_movement(Area &area,
                     1U << ((ROW % COVERAGE_SIDE) * COVERAGE_SIDE + COLUMN % COVERAGE_SIDE));
                 auto &cell = area.cells[INDEX];
                 const float MATERIAL = cell.kindle(BIT, INDEX, LIFETIME, HEALING);
-#if defined(__wasm32__)
                 if (MATERIAL > 0 && (COLUMN / COVERAGE_SIDE < area.cell_left ||
                                         COLUMN / COVERAGE_SIDE >= area.cell_right ||
                                         ROW / COVERAGE_SIDE < area.cell_top ||
                                         ROW / COVERAGE_SIDE >= area.cell_bottom))
                     area.include_cell(COLUMN / COVERAGE_SIDE, ROW / COVERAGE_SIDE);
-#endif
 
                 // A zero step.elapsed acquisition still deposits and sheds
                 // debris; only fresh or regenerated material may emit.

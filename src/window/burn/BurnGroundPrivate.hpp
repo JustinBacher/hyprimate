@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <limits>
 #include <utility>
 
 #include "BurnGround.hpp"
@@ -30,10 +31,22 @@ namespace burn_ground_detail {
                 static_cast<std::size_t>(std::ceil(LAST))};
         }
     };
-    inline float scorch_damage(
-        float severity, double age, double lifetime, double healing) noexcept {
+    // Normal burn durations are a few seconds, well within float's exact
+    // millisecond-scale range here, so this preserves the existing healing
+    // curves while keeping Cell compact. NaN is the only unusable duration;
+    // it falls back, and infinities clamp to the float range.
+    inline float duration_as_float(double value, float fallback, float minimum) noexcept {
+        if (std::isnan(value)) return fallback;
+        return static_cast<float>(std::clamp(value,
+            static_cast<double>(minimum),
+            static_cast<double>(std::numeric_limits<float>::max())));
+    }
+    inline float scorch_damage(float severity, float age, float lifetime, float healing) noexcept {
         if (severity <= 0) return 0;
-        return severity * static_cast<float>(
-                              1.0 - smoothstep(lifetime, lifetime + std::max(.001, healing), age));
+        return severity *
+               static_cast<float>(1.0 - smoothstep(static_cast<double>(lifetime),
+                                            static_cast<double>(lifetime) +
+                                                std::max(.001, static_cast<double>(healing)),
+                                            static_cast<double>(age)));
     }
 }  // namespace burn_ground_detail

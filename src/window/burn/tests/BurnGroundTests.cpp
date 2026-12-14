@@ -481,5 +481,89 @@ int main() {
         ground.stamp({hidden.capture, 0, true, 51}, params, hidden);
         CHECK(!ground.active(1));
     }
+    {
+        // Two separated scorches heal independently through the shared dirty
+        // bounds: the short region must disappear (and leave the bounds)
+        // while the long region survives, replaying the same stamps/ticks
+        // must reproduce exact per-cell damage and bounds, and a later write
+        // into the healed region must become visible again.
+        CBurnGround first, second;
+        BurnParams short_params = params;
+        short_params.scorch_lifetime = .05;
+        short_params.healing_duration = .1;
+        short_params.variation = 0;  // Arrival is the plain radius: every in-box cell burns.
+        BurnParams long_params = params;
+        long_params.scorch_lifetime = 30;
+        long_params.healing_duration = 30;
+        long_params.variation = 0;
+        auto closing = step();
+        closing.movement_enabled = false;
+        closing.dying = true;
+        const auto scorch = [](CBurnGround &ground,
+                                const auto &stamp_step,
+                                Box capture,
+                                const BurnParams &burn_params,
+                                std::uint64_t seed) {
+            ground.stamp({capture, 1, true, seed}, burn_params, stamp_step);
+            ground.stamp({capture, 0, true, seed}, burn_params, stamp_step);
+        };
+        const auto stamp_regions = [&] {
+            first.tick(screen(0));
+            second.tick(screen(0));
+            scorch(first, closing, {100, 100, 200, 200}, short_params, 61);
+            scorch(first, closing, {600, 400, 200, 200}, long_params, 62);
+            scorch(second, closing, {100, 100, 200, 200}, short_params, 61);
+            scorch(second, closing, {600, 400, 200, 200}, long_params, 62);
+        };
+        const auto exactly_equal = [&] {
+            const auto &left = area(first);
+            const auto &right = area(second);
+            CHECK(left.cell_left == right.cell_left && left.cell_top == right.cell_top &&
+                  left.cell_right == right.cell_right && left.cell_bottom == right.cell_bottom);
+            CHECK(left.particle_count == right.particle_count);
+            for (std::size_t index = 0; index < left.cells.size(); ++index) {
+                CHECK(left.cells[index].damage() == right.cells[index].damage());
+                CHECK(left.cells[index].movement_damage() == right.cells[index].movement_damage());
+                CHECK(left.cells[index].age == right.cells[index].age);
+                CHECK(left.cells[index].lifetime == right.cells[index].lifetime);
+                CHECK(left.cells[index].healing == right.cells[index].healing);
+            }
+        };
+        stamp_regions();
+        CHECK(cell(area(first), {150, 150}).damage() > 0);
+        CHECK(cell(area(first), {650, 450}).damage() > 0);
+        exactly_equal();
+
+        // A hidden-workspace stamp is protection, not a write: replaying it in
+        // both grounds must change nothing.
+        auto hidden = closing;
+        hidden.workspace_visible = false;
+        first.stamp({{300, 300, 200, 200}, 1, true, 63}, params, hidden);
+        second.stamp({{300, 300, 200, 200}, 1, true, 63}, params, hidden);
+        exactly_equal();
+
+        first.tick(screen(.3));
+        second.tick(screen(.3));
+        CHECK(cell(area(first), {150, 150}).damage() == 0);  // Short scorch healed (.15s).
+        CHECK(cell(area(first), {150, 150}).movement_damage() == 0);
+        CHECK(cell(area(first), {650, 450}).damage() > 0);  // Long scorch remains.
+        // Bounds shrink to the surviving 600,400..800,600 region (10px cells).
+        CHECK(area(first).cell_left == 60 && area(first).cell_top == 40 &&
+              area(first).cell_right == 80 && area(first).cell_bottom == 60);
+        exactly_equal();
+
+        // A later write into the healed region expands the bounds and shows.
+        scorch(first, closing, {100, 100, 200, 200}, short_params, 64);
+        CHECK(cell(area(first), {150, 150}).damage() > 0);
+        CHECK(area(first).cell_left == 10 && area(first).cell_top == 10 &&
+              area(first).cell_right == 80 && area(first).cell_bottom == 60);
+
+        first.tick(screen(61));
+        CHECK(!first.active(1));
+        CHECK(total(area(first)) == 0);
+        CHECK(area(first).cell_left == CBurnGround::WIDTH &&
+              area(first).cell_top == CBurnGround::HEIGHT && area(first).cell_right == 0 &&
+              area(first).cell_bottom == 0);
+    }
     return g_failures == 0 ? 0 : 1;
 }

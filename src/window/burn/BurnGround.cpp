@@ -37,17 +37,13 @@ Vec2 CBurnGround::Area::position(std::size_t x, std::size_t y) const noexcept {
         screen.y + (static_cast<double>(y) + .5) * screen.h / HEIGHT};
 }
 bool CBurnGround::Area::active() const noexcept {
-#if defined(__wasm32__)
+    // Both builds maintain the same dirty bounds at every scorch/movement
+    // write, so the bounds rectangle is authoritative for cell activity.
     if (erase_pending || particle_count != 0 || opening_count != 0) return true;
     for (std::size_t y = cell_top; y < cell_bottom; ++y)
         for (std::size_t x = cell_left; x < cell_right; ++x)
             if (cells[y * WIDTH + x].active()) return true;
     return false;
-#else
-    return erase_pending || particle_count != 0 || opening_count != 0 ||
-           std::ranges::any_of(
-               cells, [](const Cell &cell) { return cell.severity > 0 || cell.m_coverage != 0; });
-#endif
 }
 CBurnGround::Area *CBurnGround::area_for(const animation::Step &step) {
     const auto WORKSPACE = step.pinned ? 0 : step.workspace;
@@ -74,9 +70,7 @@ CBurnGround::Area *CBurnGround::area_for(const animation::Step &step) {
 #endif
     }
     // Reusable slots are already inactive: no cells, particles or openings remain.
-#if defined(__wasm32__)
     (*slot)->clear_cell_bounds();
-#endif
     (*slot)->clock_started = false;
     (*slot)->monitor = step.monitor;
     (*slot)->workspace = WORKSPACE;
@@ -169,9 +163,7 @@ void CBurnGround::stamp_area(const BurnFront &front,
     auto &area = *target;
     if (!same(area.screen, step.screen)) {
         area.cells.fill({});
-#if defined(__wasm32__)
         area.clear_cell_bounds();
-#endif
         area.particle_count = 0;
         area.erase_pending = true;
         area.screen = step.screen;
@@ -219,11 +211,9 @@ void CBurnGround::stamp_area(const BurnFront &front,
                 const float SEVERITY = static_cast<float>(.89 * (.84 + .16 * unit_draw(hash)));
                 cell.severity = std::max(cell.damage(), SEVERITY);
                 cell.age = 0;
-                cell.lifetime = std::max(0.0, params.scorch_lifetime);
-                cell.healing = std::max(.001, params.healing_duration);
-#if defined(__wasm32__)
+                cell.lifetime = duration_as_float(params.scorch_lifetime, 0.F, 0.F);
+                cell.healing = duration_as_float(params.healing_duration, .001F, .001F);
                 area.include_cell(column, row);
-#endif
             }
         }
     }
@@ -247,9 +237,7 @@ void CBurnGround::tick(const ScreenFacts &screen) {
         }
         if (!screen.enabled || !same(area->screen, screen.screen)) {
             area->cells.fill({});
-#if defined(__wasm32__)
             area->clear_cell_bounds();
-#endif
             area->particle_count = 0;
             area->opening_count = 0;
             area->erase_pending = false;
@@ -270,15 +258,12 @@ void CBurnGround::tick(const ScreenFacts &screen) {
                 opening = area->openings[--area->opening_count];
             }
         }
-#if defined(__wasm32__)
-        for (std::size_t row = area->cell_top; row < area->cell_bottom; ++row)
+        const float DELTA = duration_as_float(ELAPSED, 0.F, 0.F);
+        for (std::size_t row = area->cell_top; row < area->cell_bottom; ++row) {
             for (std::size_t column = area->cell_left; column < area->cell_right; ++column) {
                 auto &cell = area->cells[row * WIDTH + column];
-#else
-        for (auto &cell : area->cells) {
-#endif
                 if (cell.severity > 0) {
-                    cell.age += ELAPSED;
+                    cell.age += DELTA;
                     if (cell.age >= cell.lifetime + cell.healing) {
                         cell.age = cell.lifetime = cell.healing = 0;
                         cell.severity = 0;
@@ -286,13 +271,17 @@ void CBurnGround::tick(const ScreenFacts &screen) {
                 }
                 if (cell.m_coverage != 0) {
                     auto &movement = cell.m_movement;
-                    movement.age += static_cast<float>(ELAPSED);
+                    movement.age += DELTA;
                     if (movement.age >= movement.lifetime + movement.healing) {
                         cell.m_coverage = cell.m_regrown = 0;
                         movement = {};
                     }
                 }
             }
+        }
+        // Healing may have retired an edge row/column (or a whole disconnected
+        // region): shrink the dirty rectangle to what remains active.
+        area->rebuild_cell_bounds();
         for (std::size_t index = area->particle_count; index > 0; --index) {
             auto &particle = area->particles[index - 1];
             const double OLD_AGE = particle.age;
