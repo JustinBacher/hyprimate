@@ -69,7 +69,7 @@ namespace swarm_acceptance_fixture {
         }
         return defaults;
     }
-    Box padded_native_bounds(const hyprimate::Swarm &native) {
+    Box padded_native_bounds(const hyprimate::Swarm &native, const Box *capture) {
         Box bounds = native.bounds();
         if (bounds.w > 0.0 && bounds.h > 0.0) {
             bounds.x -= 2.0;
@@ -77,9 +77,9 @@ namespace swarm_acceptance_fixture {
             bounds.w += 4.0;
             bounds.h += 4.0;
         } else {
-            // The guest keeps ownership of the first all-invisible published frame with an empty
-            // draw.
-            bounds = {0.0, 0.0, native.size().x, native.size().y};
+            // An empty draw keeps ownership over the painted capture, not the solver layout.
+            bounds = capture ? Box{0, 0, capture->w, capture->h}
+                             : Box{0, 0, native.size().x, native.size().y};
         }
         return bounds;
     }

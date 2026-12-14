@@ -1782,17 +1782,20 @@ namespace {
             std::uint32_t previous;
             unsigned prelude;
             bool grown;
+            bool relatch = false;
         };
         constexpr std::array cases{CloseFixture{HYPRIMATE_WINDOW_NO_PREVIOUS_EVENT, 0, false},
             CloseFixture{HYPRIMATE_WINDOW_NO_PREVIOUS_EVENT, 0, true},
             CloseFixture{HYPRIMATE_OPEN, 48, false},
+            CloseFixture{HYPRIMATE_OPEN, 48, false, true},
             CloseFixture{HYPRIMATE_OPEN, 56, false},
             CloseFixture{HYPRIMATE_MOVE, 20, false},
             CloseFixture{HYPRIMATE_OPEN, 64, false}};
-        for (const auto &[previous, prelude, grown] : cases) {
-            if (grown && scale != 1.0) continue;
+        for (const auto &[previous, prelude, grown, relatch] : cases) {
+            if ((grown || relatch) && scale != 1.0) continue;
             if (scale == 1.0 && previous == HYPRIMATE_OPEN && prelude == 56) continue;
-            const char *scenario = previous == HYPRIMATE_OPEN   ? "Open-to-Close"
+            const char *scenario = relatch                      ? "relatched Open-to-Close"
+                                   : previous == HYPRIMATE_OPEN ? "Open-to-Close"
                                    : previous == HYPRIMATE_MOVE ? "Move-to-Close"
                                    : grown                      ? "resized fresh Close"
                                                                 : "fresh Close";
@@ -1866,7 +1869,7 @@ namespace {
                             std::ranges::all_of(staged->pose.clip, [](double v) { return v == 0; }),
                     std::string(scenario) + " staged receipt is not exact");
                 compare_box(staged->pose.bounds,
-                    padded_native_bounds(native),
+                    padded_native_bounds(native, &capture),
                     "Close replay bounds",
                     wire.tick);
                 const auto staged_bounds = std::to_array(staged->pose.bounds);
@@ -2070,10 +2073,23 @@ namespace {
                 project(wire, previous == HYPRIMATE_OPEN ? s::Event::Open : s::Event::Move, sample);
             }
 
+            // A retained event entry can adopt a new placement, even after sampled Open motion.
+            if (relatch) {
+                capture.x += 15.0;
+                capture.y += 10.0;
+                capture.w = 400.0;
+                capture.h = 270.0;
+            }
+            Box close_body = capture;
+            Box close_screen = screen;
+            if (relatch) {
+                close_body.x += 2.0;
+                close_screen.x += 2.0;
+            }
             native.begin(Transition::Close,
                 close_params,
                 close_seed,
-                {.capture = capture, .body = capture, .screen = screen},
+                {.capture = capture, .body = close_body, .screen = close_screen},
                 native_close_edges,
                 DURATION_SECONDS * 1000.0);
             require(native.active(), std::string(scenario) + " native Close rejected");
@@ -2081,12 +2097,13 @@ namespace {
                 rebuilt_control.begin(Transition::Close,
                     close_params,
                     close_seed,
-                    {.capture = capture, .body = capture, .screen = screen},
+                    {.capture = capture, .body = close_body, .screen = close_screen},
                     native_close_edges,
                     DURATION_SECONDS * 1000.0);
             for (unsigned step = 0; step <= PUBLISHED_TICKS; ++step) {
                 ++tick;
-                auto wire = observation(tick, step * FRAME_SECONDS, capture, screen);
+                auto wire = observation(tick, step * FRAME_SECONDS, capture, close_screen);
+                put_box(wire.body, close_body);
                 wire.scale = scale;
                 wire.event = HYPRIMATE_CLOSE;
                 wire.previous_event = previous;
@@ -2132,19 +2149,9 @@ namespace {
         }
         // Each rejected observation gets its own instance because a guest error faults it.
         if (scale != 1.0) return;
-        constexpr std::array rejection_cases{std::pair{3, -18},
-            std::pair{4, -12},
-            std::pair{5, -12},
-            std::pair{6, -17},
-            std::pair{7, -10},
-            std::pair{8, -11},
-            std::pair{9, -13},
-            std::pair{10, -14},
-            std::pair{11, -12},
-            std::pair{12, -12},
-            std::pair{13, -12},
-            std::pair{14, -12},
-            std::pair{15, -12}};
+        // Edge, mode, and continuity failures still deny the retained Close entry.
+        constexpr std::array rejection_cases{
+            std::pair{3, -18}, std::pair{6, -17}, std::pair{7, -10}, std::pair{8, -11}};
         for (const auto &[invalid, status] : rejection_cases) {
             s::Instance instance;
             std::string error;
@@ -2163,73 +2170,54 @@ namespace {
             if (invalid == 6) sides = 0;
             if (invalid == 7) wire.flags = HYPRIMATE_WINDOW_DYING;
             if (invalid == 8) wire.flags |= HYPRIMATE_WINDOW_RETAINED_EVENT_ENTRY;
-            if (invalid == 4 || invalid == 9 || invalid == 10 || (invalid >= 12 && invalid <= 14)) {
-                auto opening = observation(1, FRAME_SECONDS, goal, screen);
-                if (invalid == 14) wire.capture[1] = std::nextafter(goal.y, goal.y + 1);
-                HyprimateWindowStepResultV1 opening_result{};
-                require(
-                    instance.observe_window(opening, values, opening_result, error, all_edges) &&
-                        opening_result.status == HYPRIMATE_WINDOW_DRAW,
-                    "cannot establish retained Open denial fixture: " + error);
-                wire.tick = 2;
-                wire.previous_event = HYPRIMATE_OPEN;
-                wire.flags |= HYPRIMATE_WINDOW_RETAINED_EVENT_ENTRY;
-                if (invalid == 4) wire.capture[2] += 2;
-                if (invalid == 9) wire.body[0] += 2;
-                if (invalid == 10) wire.screen[0] += 2;
-                if (invalid == 12) wire.capture[3] = std::nextafter(goal.h, goal.h + 1);
-                if (invalid == 13) wire.capture[0] = std::nextafter(goal.x, goal.x + 1);
-            }
-            if (invalid == 5 || invalid == 11) {
-                auto opening = observation(1, FRAME_SECONDS, goal, screen);
-                HyprimateWindowStepResultV1 opening_result{};
-                require(
-                    instance.observe_window(opening, values, opening_result, error, all_edges) &&
-                        opening_result.status == HYPRIMATE_WINDOW_DRAW,
-                    "cannot establish moving Open denial fixture: " + error);
-                auto moved = observation(2, 2 * FRAME_SECONDS, goal, screen);
-                Box away = goal;
-                away.x += 10;
-                moved.motion_flags =
-                    HYPRIMATE_WINDOW_MOTION_SAMPLE |
-                    (invalid == 5 ? HYPRIMATE_WINDOW_TRANSLATED : HYPRIMATE_WINDOW_RESIZED);
-                put_box(moved.motion_from_body, goal);
-                put_box(moved.motion_from_capture, goal);
-                put_box(moved.motion_body, away);
-                put_box(moved.motion_capture, away);
-                moved.sample_s = FRAME_SECONDS;
-                require(instance.observe_window(moved, values, opening_result, error, all_edges) &&
-                            opening_result.status == HYPRIMATE_WINDOW_DRAW,
-                    "cannot observe moving Open denial fixture: " + error);
-                wire.tick = 3;
-                wire.previous_event = HYPRIMATE_OPEN;
-                wire.flags |= HYPRIMATE_WINDOW_RETAINED_EVENT_ENTRY;
-            }
-            if (invalid == 15) {
-                auto opening = observation(1, FRAME_SECONDS, goal, screen);
-                Box away = goal;
-                away.x += 10;
-                opening.motion_flags = HYPRIMATE_WINDOW_MOTION_SAMPLE | HYPRIMATE_WINDOW_TRANSLATED;
-                put_box(opening.motion_from_body, goal);
-                put_box(opening.motion_from_capture, goal);
-                put_box(opening.motion_body, away);
-                put_box(opening.motion_capture, away);
-                opening.sample_s = FRAME_SECONDS;
-                HyprimateWindowStepResultV1 opening_result{};
-                require(
-                    instance.observe_window(opening, values, opening_result, error, all_edges) &&
-                        opening_result.status == HYPRIMATE_WINDOW_DRAW,
-                    "cannot establish entry-motion Open denial fixture: " + error);
-                wire.tick = 2;
-                wire.previous_event = HYPRIMATE_OPEN;
-                wire.flags |= HYPRIMATE_WINDOW_RETAINED_EVENT_ENTRY;
-            }
             HyprimateWindowStepResultV1 result{};
             require(!instance.observe_window(wire, close_values, result, error, sides),
                 "incompatible Close fixture was accepted: " + std::to_string(invalid));
             require(error.find("status " + std::to_string(status)) != std::string::npos,
                 "incorrect Close rejection status for fixture " + std::to_string(invalid) + ": " +
                     error);
+        }
+
+        // After a valid Close entry, subsequent observations must keep its exact placement.
+        constexpr std::array drift_cases{std::pair{0, "status -12"},
+            std::pair{1, "status -13"},
+            std::pair{2, "status -14"},
+            std::pair{3, "invalid or duplicate window observation"}};
+        for (const auto &[field, status] : drift_cases) {
+            s::Instance instance;
+            std::string error;
+            require(instance.initialize(program, CANVAS_WIDTH, CANVAS_HEIGHT, error),
+                "cannot initialize Close drift fixture: " + error);
+            constexpr Box goal{300.0,
+                210.0,
+                static_cast<double>(CANVAS_WIDTH),
+                static_cast<double>(CANVAS_HEIGHT)};
+            auto opening = observation(1, FRAME_SECONDS, goal, screen);
+            auto closing = observation(2, 0, goal, screen);
+            closing.event = HYPRIMATE_CLOSE;
+            closing.previous_event = HYPRIMATE_OPEN;
+            closing.flags = HYPRIMATE_WINDOW_EVENT_ENTRY | HYPRIMATE_WINDOW_RETAINED_EVENT_ENTRY |
+                            HYPRIMATE_WINDOW_DYING | HYPRIMATE_WINDOW_WORKSPACE_VISIBLE;
+            closing.delta_s = 0;
+            HyprimateWindowStepResultV1 result{};
+            require(instance.observe_window(opening, values, result, error, all_edges) &&
+                        result.status == HYPRIMATE_WINDOW_DRAW,
+                "cannot establish Close drift Open fixture: " + error);
+            require(instance.observe_window(closing, close_values, result, error, close_edges) &&
+                        result.status == HYPRIMATE_WINDOW_DRAW,
+                "cannot establish Close drift Close entry: " + error);
+            auto drift = observation(3, FRAME_SECONDS, goal, screen);
+            drift.event = HYPRIMATE_CLOSE;
+            drift.previous_event = HYPRIMATE_OPEN;
+            drift.flags = HYPRIMATE_WINDOW_DYING | HYPRIMATE_WINDOW_WORKSPACE_VISIBLE;
+            if (field == 0) drift.capture[0] = std::nextafter(goal.x, goal.x + 1);
+            if (field == 1) drift.body[0] += 2;
+            if (field == 2) drift.screen[0] += 2;
+            if (field == 3) drift.scale = std::numeric_limits<double>::quiet_NaN();
+            require(!instance.observe_window(drift, close_values, result, error, close_edges),
+                "geometry drift in active Close was accepted");
+            require(error.find(status) != std::string::npos,
+                "incorrect Close drift status for field " + std::to_string(field) + ": " + error);
         }
     }
 

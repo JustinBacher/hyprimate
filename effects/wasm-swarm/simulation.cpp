@@ -220,8 +220,7 @@ extern "C" HYPRIMATE_ENTRY("observe") std::int32_t observe() {
     }
     if (observation.event == HYPRIMATE_OPEN) {
         // Native keeps the Open solver while motion re-cuts its tile homes.
-        // Rest-only updates do not move it; retained Close must still match
-        // the last sampled solver placement.
+        // Rest-only updates do not move it. Close latches its own capture placement.
         if (observation.motion_flags & HYPRIMATE_WINDOW_MOTION_SAMPLE) {
             if (!fixed_capture(observation, observation.motion_capture)) return CaptureGeometry;
             state->swarm.update_movement(

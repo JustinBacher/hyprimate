@@ -33,5 +33,5 @@ namespace swarm_acceptance_fixture {
     bool close(double actual, double expected, double tolerance = 1.0e-5);
     SwarmParams matched_default_parameters(
         const hyprimate::shader::Package &package, const hyprimate::shader::Values &values);
-    Box padded_native_bounds(const hyprimate::Swarm &native);
+    Box padded_native_bounds(const hyprimate::Swarm &native, const Box *capture = nullptr);
 }  // namespace swarm_acceptance_fixture
