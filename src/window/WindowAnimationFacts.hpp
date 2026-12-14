@@ -30,7 +30,8 @@ namespace hyprimate::animation {
         bool during_workspace_switch = false;
         bool close_available = false;
     };
-    enum class MotionKind : std::uint8_t { Move, Resize };
+    // ConfiguredMove is a dispatch override, not a physical motion classification.
+    enum class MotionKind : std::uint8_t { Move, Resize, ConfiguredMove };
     struct Neighbourhood {
         std::span<const Box> tiled_goals, obstacles;
         bool alone = false;

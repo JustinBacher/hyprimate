@@ -7,6 +7,16 @@
 
 namespace hyprimate::animation {
     namespace detail {
+        template <class Style, class Resources>
+        std::optional<MotionKind> translated_resize_motion(const Resources &resources) {
+            if constexpr (requires { Style::translated_resize_motion(resources); }) {
+                return Style::translated_resize_motion(resources);
+            } else if constexpr (requires { Style::MAP_TRANSLATED_RESIZE_TO_MOVE; }) {
+                if (Style::MAP_TRANSLATED_RESIZE_TO_MOVE) return MotionKind::Move;
+            }
+            return std::nullopt;
+        }
+
         inline Box mapped_capture(const Observation &observation) noexcept {
             return translated(observation.capture,
                 {observation.workspace_offset.x + observation.floating_offset.x,
@@ -336,16 +346,34 @@ namespace hyprimate::animation {
         };
         auto *current = window->handle ? mapped_record(*window->handle) : nullptr;
         if (window->handle && !current) return;
+        const auto policy_motion_style = [&](MotionKind kind) -> std::optional<config::Style> {
+            if (kind == MotionKind::Resize) return m_policy.resize_style;
+            if (kind == MotionKind::ConfiguredMove) return m_policy.style;
+            return m_policy.move_style;
+        };
         bool retain_open_motion = false;
         if (current && current->window_lifecycle && active_motion &&
             current->mapped().mapped_motion != active_motion) {
-            const auto selected_style = *active_motion == MotionKind::Resize ? m_policy.resize_style : m_policy.move_style;
-            const auto retained_kind = !current->mapped().mapped_motion && *active_motion == MotionKind::Resize &&
-                    !selected_style ? MotionKind::Move : *active_motion;
-            const auto retained_style = retained_kind == *active_motion ? selected_style : m_policy.move_style;
-            if ((motion_style_override ? motion_style_override : retained_style) == current->handle.style) {
+            const auto latched_motion = current->mapped().mapped_motion;
+            auto retained_kind = *active_motion;
+            auto retained_style = motion_style_override ? motion_style_override : policy_motion_style(retained_kind);
+            if (!latched_motion && retained_kind == MotionKind::Resize && !retained_style) {
+                // A pure Resize can keep Open alive without starting a Move.
+                retained_kind = MotionKind::Move;
+                retained_style = m_policy.move_style;
+                selected(m_policy.style, [&]<class Style>(const auto &resources) {
+                    if (const auto fallback = detail::translated_resize_motion<Style>(resources)) {
+                        retained_kind = *fallback;
+                        retained_style = m_policy.style;
+                    }
+                });
+            }
+            // Do not retain one motion route across a switch to or from the split Move.
+            const bool split_move_switch = latched_motion &&
+                (latched_motion == MotionKind::ConfiguredMove || retained_kind == MotionKind::ConfiguredMove);
+            if (!split_move_switch && retained_style == current->handle.style) {
                 visit(current->handle, [&]<class Style>(auto &slot, auto &resources) {
-                    if constexpr (requires { Style::retain_during_motion(slot.state, resources, *active_motion); }) {
+                    if constexpr (requires { Style::retain_during_motion(slot.state, resources, retained_kind); }) {
                         retain_open_motion = Style::retain_during_motion(slot.state, resources, retained_kind);
                     }
                 });
@@ -359,8 +387,7 @@ namespace hyprimate::animation {
         if (!active_motion && current && current->window_lifecycle && !window->driven) {
             active_motion = current->mapped().pending_lifecycle_motion;
         }
-        auto motion_style = active_motion == MotionKind::Resize ? m_policy.resize_style :
-            active_motion == MotionKind::Move ? m_policy.move_style : std::nullopt;
+        auto motion_style = active_motion ? policy_motion_style(*active_motion) : std::nullopt;
         if (active_motion && motion_style_override) motion_style = motion_style_override;
         if (active_motion && current && current->mapped().mapped_motion == active_motion) {
             motion_style = current->handle.style;  // Keep the acquired generation through reload.
@@ -569,7 +596,7 @@ namespace hyprimate::animation {
                 visit(*handle, [&]<class Style>(auto &slot, auto &resources) {
                     const auto MOTION = *active_motion;
                     const perf::CpuScope PROFILE{profile_key(Style::KIND,
-                        MOTION == MotionKind::Move ? "move" : "resize"), perf::Phase::Setup};
+                        MOTION == MotionKind::Resize ? "resize" : "move"), perf::Phase::Setup};
                     if constexpr (requires { Style::begin_motion(slot.state, Place{}, resources, MOTION); }) {
                         const auto place = detail::place(observation, m_port.neighbourhood(WINDOW), m_seed);
                         if (!reborrow() || window->handle != handle || !mapped_record(*handle)) return;
@@ -826,28 +853,25 @@ namespace hyprimate::animation {
             open_interpolation(*window, CLASSIFIED, *motion);
         std::optional<config::Style> motion_style_override;
         if (ACTIVE_MOTION == MotionKind::Resize && !m_policy.resize_style && motion && motion->translated) {
-            bool translated_resize = false;
-            selected(m_policy.style, [&]<class Style>(auto &resources) {
-                if constexpr (requires { Style::map_translated_resize_to_move(resources); })
-                    translated_resize = Style::map_translated_resize_to_move(resources);
-                else if constexpr (requires { Style::MAP_TRANSLATED_RESIZE_TO_MOVE; })
-                    translated_resize = Style::MAP_TRANSLATED_RESIZE_TO_MOVE;
+            selected(m_policy.style, [&]<class Style>(const auto &resources) {
+                if (const auto fallback = detail::translated_resize_motion<Style>(resources)) {
+                    ACTIVE_MOTION = fallback;
+                    motion_style_override = m_policy.style;
+                }
             });
-            if (translated_resize) {
-                ACTIVE_MOTION = MotionKind::Move;
-                motion_style_override = m_policy.style;
-            }
         }
         if (ACTIVE_MOTION == MotionKind::Resize && !m_policy.resize_style && window->handle) {
             const auto *entry = mapped_record(*window->handle);
-            if (entry && entry->window_lifecycle && entry->mapped().mapped_motion == MotionKind::Move) {
+            const auto latched_motion = entry && entry->window_lifecycle
+                ? entry->mapped().mapped_motion : std::nullopt;
+            if (latched_motion && latched_motion != MotionKind::Resize) {
                 bool retain = false;
                 visit(entry->handle, [&]<class Style>(auto &slot, auto &resources) {
                     if constexpr (requires { Style::retain_move_during_resize(slot.state, resources); }) {
                         retain = Style::retain_move_during_resize(slot.state, resources);
                     }
                 });
-                if (retain) ACTIVE_MOTION = MotionKind::Move;
+                if (retain) ACTIVE_MOTION = latched_motion;
             }
         }
         window->previous_sample = stamp.now;

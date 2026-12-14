@@ -46,7 +46,35 @@ namespace {
 #endif
 
     constexpr std::size_t motion_index(MotionKind kind) noexcept {
-        return kind == MotionKind::Move ? MOVE : RESIZE;
+        return kind == MotionKind::Resize ? RESIZE : MOVE;
+    }
+
+    const SPackageWindowSelection &bank_selection(
+        const SPackageWindowBackend::ResourceData &resources,
+        std::size_t index,
+        bool using_configured_move) noexcept {
+        return index == MOVE && using_configured_move ? resources.configured_move
+                                                      : resources.prepared[index];
+    }
+
+    const SPackageWindowSelection &motion_selection(
+        const SPackageWindowBackend::ResourceData &resources, MotionKind kind) noexcept {
+        return bank_selection(resources, motion_index(kind), kind == MotionKind::ConfiguredMove);
+    }
+
+    const SPackageWindowSelection *retained_motion_target(const SPackageWindowState &state,
+        const SPackageWindowBackend::ResourceData &resources,
+        MotionKind kind) noexcept {
+        const auto index = motion_index(kind);
+        const bool configured = kind == MotionKind::ConfiguredMove;
+        if (index != MOVE || configured == state.using_configured_move) return &state.banks[index];
+
+        // Distinct Move routes cannot retain each other's renderer or worker handoff.
+        // An existing configured lifecycle may enter the separate Move bank from another event.
+        if (state.event == shader::Event::Move ||
+            (configured && !state.banks[static_cast<std::size_t>(state.event)].configured_style))
+            return nullptr;
+        return &motion_selection(resources, kind);
     }
 
     bool motion_event(shader::Event event) noexcept {
@@ -86,14 +114,14 @@ namespace {
     }
 
     void refresh_live_package_banks(
-        SPackageWindowState &state, const SPackageWindowBackend::Settings &prepared) noexcept {
+        SPackageWindowState &state, const SPackageWindowBackend::ResourceData &resources) noexcept {
         const auto &active = state.banks[static_cast<std::size_t>(state.event)].program;
         if (!active) return;
         const auto mask = active->program.package().live_parameter_mask;
         if (!mask) return;
         for (std::size_t i = 0; i < state.banks.size(); ++i) {
             auto &bank = state.banks[i];
-            const auto &current = prepared[i];
+            const auto &current = bank_selection(resources, i, state.using_configured_move);
             if (bank.program == active && current.program == active)
                 refresh_live_package_bank(bank, current, mask);
         }
@@ -101,7 +129,7 @@ namespace {
 
     // The retained transition already established that all three banks share a generation.
     void retain_live_package_bank(SPackageWindowState &state,
-        const SPackageWindowBackend::Settings &prepared,
+        const SPackageWindowSelection &current,
         std::size_t target_index) noexcept {
         const auto &source = state.banks[static_cast<std::size_t>(state.event)];
         const auto mask = source.program->program.package().live_parameter_mask;
@@ -109,7 +137,7 @@ namespace {
         auto &target = state.banks[target_index];
         if (&target != &source)
             SPackageWindowBackend::refresh_selection_values(target.values, source.values, ~mask);
-        refresh_live_package_bank(target, prepared[target_index], mask);
+        refresh_live_package_bank(target, current, mask);
     }
 
     void trace_failure(
@@ -270,10 +298,17 @@ namespace {
         const Place &place,
         const SPackageWindowBackend::Settings &settings,
         shader::Event event,
-        shader::WindowHandoff handoff = {}) try {
-        const auto &selection = settings[static_cast<std::size_t>(event)];
-        state.banks = settings;
+        shader::WindowHandoff handoff = {},
+        const SPackageWindowSelection *configured_move = nullptr) try {
+        if (configured_move) {
+            for (std::size_t i = 0; i < state.banks.size(); ++i)
+                state.banks[i] = i == MOVE ? *configured_move : settings[i];
+        } else if (&settings != &state.banks) {
+            state.banks = settings;
+        }
+        state.using_configured_move = configured_move != nullptr;
         state.event = event;
+        const auto &selection = state.banks[static_cast<std::size_t>(event)];
         if (!active_duration(selection) || !is_usable(place.capture)) return false;
         const bool profile = selection.program->program.package().window_lifecycle.has_value();
         const auto seed = state.plain_timing.seed;
@@ -292,11 +327,13 @@ namespace {
             trace_failure(state, event, error);
             return false;
         }
+        const auto duration = selection.duration;
         auto banks = std::move(state.banks);
         state = SPackageWindowState{.renderer = std::move(renderer),
-            .plain_timing = {.seed = profile ? seed : place.seed, .duration = selection.duration},
+            .plain_timing = {.seed = profile ? seed : place.seed, .duration = duration},
             .event = event,
             .banks = std::move(banks)};
+        state.using_configured_move = configured_move != nullptr;
         if (profile) {
             state.route.monitor = place.monitor;
             state.route.scale = place.scale;
@@ -506,7 +543,7 @@ bool SPackageWindowBackend::accepts_mapped_capture(const Box &capture, double sc
 
 bool SPackageWindowBackend::accepts_motion_sample(
     const ResourceData &resources, MotionKind kind, const std::optional<Motion> &motion) noexcept {
-    const auto &selection = resources.prepared[motion_index(kind)];
+    const auto &selection = motion_selection(resources, kind);
     if (!selection.program) return false;
     const auto &profile = selection.program->program.package().window_lifecycle;
     return !profile || profile->motion_trigger != shader::WindowMotionTrigger::Translation ||
@@ -514,8 +551,8 @@ bool SPackageWindowBackend::accepts_motion_sample(
 }
 
 bool SPackageWindowBackend::needs_visible_outputs(const ResourceData &resources) noexcept {
-    for (const auto index : {MOVE, RESIZE}) {
-        const auto &selection = resources.prepared[index];
+    for (const auto kind : {MotionKind::Move, MotionKind::Resize, MotionKind::ConfiguredMove}) {
+        const auto &selection = motion_selection(resources, kind);
         if (!active_duration(selection)) continue;
         const auto &profile = selection.program->program.package().window_lifecycle;
         if (profile && profile->output_layout) return true;
@@ -525,7 +562,7 @@ bool SPackageWindowBackend::needs_visible_outputs(const ResourceData &resources)
 
 bool SPackageWindowBackend::is_window_lifecycle_selection(
     const ResourceData &resources, MotionKind kind) noexcept {
-    const auto &program = resources.prepared[motion_index(kind)].program;
+    const auto &program = motion_selection(resources, kind).program;
     return program && program->program.package().window_lifecycle.has_value();
 }
 
@@ -535,14 +572,14 @@ bool SPackageWindowBackend::can_handoff_motion(const State &state,
     const ResourceData &resources,
     bool require_sample) noexcept {
     if (!uses_window_lifecycle(state)) return false;
-    const auto index = motion_index(kind);
-    const auto &target = state.banks[index];
+    const auto &selected = motion_selection(resources, kind);
+    const auto *target = retained_motion_target(state, resources, kind);
     const auto &current = state.banks[static_cast<std::size_t>(state.event)];
-    if (!active_duration(target) || target.program != resources.prepared[index].program ||
-        !active_duration(resources.prepared[index]))
+    if (!target || !active_duration(*target) || target->program != selected.program ||
+        !active_duration(selected))
         return false;
     const auto &from = current.program->program.package().window_lifecycle;
-    const auto &to = target.program->program.package().window_lifecycle;
+    const auto &to = target->program->program.package().window_lifecycle;
     if (!from || !to || from->worker_version != 3 || to->worker_version != 3 ||
         !from->handoff_bytes || from->handoff_bytes != to->handoff_bytes)
         return false;
@@ -567,10 +604,11 @@ bool SPackageWindowBackend::retain_during_motion(
         !uses_window_lifecycle(state))
         return false;
     const auto &current = state.banks[static_cast<std::size_t>(state.event)];
-    const auto &target = state.banks[motion_index(kind)];
-    if (!current.program || current.program != target.program ||
-        target.program != resources.prepared[motion_index(kind)].program ||
-        !active_duration(target) || !active_duration(resources.prepared[motion_index(kind)]))
+    const auto &selected = motion_selection(resources, kind);
+    const auto *target = retained_motion_target(state, resources, kind);
+    if (!target || !current.program || current.program != target->program ||
+        target->program != selected.program || !active_duration(*target) ||
+        !active_duration(selected))
         return false;
     const auto &profile = current.program->program.package().window_lifecycle;
     return profile && !profile->worker_version &&
@@ -669,12 +707,12 @@ bool SPackageWindowBackend::retained_close_recenter_available(const State &state
 
 bool SPackageWindowBackend::can_begin_motion(
     const ResourceData &resources, MotionKind kind, bool blurred) noexcept {
-    const auto &selection = resources.prepared[motion_index(kind)];
+    const auto &selection = motion_selection(resources, kind);
     return active_duration(selection) && (!blurred || mapped_blur_supported(selection));
 }
 bool SPackageWindowBackend::requests_large_sweep(
     const ResourceData &resources, MotionKind kind) noexcept {
-    const auto &selection = resources.prepared[motion_index(kind)];
+    const auto &selection = motion_selection(resources, kind);
     if (!selection.program) return false;
     const auto &package = selection.program->program.package();
     return package.window_lifecycle && !package.window_lifecycle->worker_version &&
@@ -718,19 +756,28 @@ bool SPackageWindowBackend::close_uses_native_blur(const State &state) noexcept 
 bool SPackageWindowBackend::begin_motion(
     State &state, const Place &place, ResourceData &resources, MotionKind kind) {
     const auto INDEX = motion_index(kind);
-    if (!state.renderer) return begin(state, place, resources.prepared, EVENTS[INDEX]);
-    if (uses_window_lifecycle(state) &&
-        state.banks[INDEX].program == resources.prepared[INDEX].program &&
-        state.banks[INDEX].program == state.banks[static_cast<std::size_t>(state.event)].program &&
-        active_duration(state.banks[INDEX])) {
-        retain_live_package_bank(state, resources.prepared, INDEX);
+    const bool configured = kind == MotionKind::ConfiguredMove;
+    const auto *configured_move = configured ? &resources.configured_move : nullptr;
+    if (!state.renderer)
+        return begin(state, place, resources.prepared, EVENTS[INDEX], {}, configured_move);
+    const auto *target = retained_motion_target(state, resources, kind);
+    if (!target) return false;
+    const auto &selected = motion_selection(resources, kind);
+    if (uses_window_lifecycle(state) && target->program == selected.program &&
+        target->program == state.banks[static_cast<std::size_t>(state.event)].program &&
+        active_duration(*target)) {
+        if (target != &state.banks[INDEX]) {
+            state.banks[INDEX] = *target;
+            state.using_configured_move = configured;
+        }
+        retain_live_package_bank(state, selected, INDEX);
         return configure_event(state, place, EVENTS[INDEX], true);
     }
-    auto handoff = state.renderer && uses_window_lifecycle(state)
-                       ? state.renderer->take_window_handoff()
-                       : shader::WindowHandoff{};
+    auto handoff = uses_window_lifecycle(state) ? state.renderer->take_window_handoff()
+                                                : shader::WindowHandoff{};
     if (handoff.bytes.empty()) return false;
-    return begin(state, place, resources.prepared, EVENTS[INDEX], std::move(handoff));
+    return begin(
+        state, place, resources.prepared, EVENTS[INDEX], std::move(handoff), configured_move);
 }
 
 bool SPackageWindowBackend::uses_drawn_open_close(const State &state) noexcept {
@@ -767,7 +814,7 @@ CloseStart SPackageWindowBackend::close(State &state, const Place &place, Resour
             if (state.renderer->uses_window_worker() &&
                 !state.worker_handoff.worker_close_continuation)
                 return CloseStart::Declined;
-            retain_live_package_bank(state, resources.prepared, CLOSE);
+            retain_live_package_bank(state, resources.prepared[CLOSE], CLOSE);
             return configure_event(state, place, EVENTS[CLOSE], true) ? CloseStart::Owned
                                                                       : CloseStart::Declined;
         }
@@ -983,7 +1030,7 @@ namespace {
             trace_failure(state, state.event, error);
             return {.interrupted = true};
         }
-        refresh_live_package_banks(state, resources.prepared);
+        refresh_live_package_banks(state, resources);
         auto wire = observe_wire(state, step);
         const auto &profile = state.banks[static_cast<std::size_t>(state.event)]
                                   .program->program.package()
@@ -1203,8 +1250,8 @@ hyprimate::animation::Frame SPackageWindowBackend::advance(
                 .pinned = step.pinned,
                 .scale = step.scale,
                 .fullscreen = step.fullscreen};
-            const auto banks = state.banks;
-            if (!begin(state, place, banks, shader::Event::Open)) return {.interrupted = true};
+            if (!begin(state, place, state.banks, shader::Event::Open))
+                return {.interrupted = true};
             state.open_restarts = restarts;
         }
         auto result = observe_profile(state, step, effects, resources);

@@ -14,6 +14,14 @@
 #include "window/shared/EdgeFrame.hpp"
 
 struct SPackageWindowRequest {
+    struct PackageSpec {
+        std::string path;
+        hyprimate::backend::NamedValues mapped;
+        std::string asset_key;
+        hyprimate::shader::WindowAssetHook asset_hook = nullptr;
+        bool operator==(const PackageSpec &) const = default;
+    };
+
     std::string path, parameters;
     double duration = 0;
     // Mapped from existing config for automatic bundles only; the explicit
@@ -21,12 +29,19 @@ struct SPackageWindowRequest {
     hyprimate::backend::NamedValues mapped;
     // Host-selected asset configuration; never read from the manifest.
     std::string asset_key;
-    bool (*asset_hook)(std::string_view,
-        hyprimate::shader::Package &,
-        hyprimate::shader::Values &,
-        std::string &) = nullptr;
+    hyprimate::shader::WindowAssetHook asset_hook = nullptr;
     bool configured_style = false;
-    bool operator==(const SPackageWindowRequest &) const = default;
+    // An independent configured Move for Resize observations that are only translations.
+    std::optional<PackageSpec> translated_resize_move;
+
+    bool same_primary(const SPackageWindowRequest &other) const {
+        return path == other.path && parameters == other.parameters && duration == other.duration &&
+               mapped == other.mapped && asset_key == other.asset_key &&
+               asset_hook == other.asset_hook && configured_style == other.configured_style;
+    }
+    bool operator==(const SPackageWindowRequest &other) const {
+        return same_primary(other) && translated_resize_move == other.translated_resize_move;
+    }
 };
 
 struct SPackageWindowSelection {
@@ -112,6 +127,7 @@ struct SPackageWindowState {
     SourceState source;
     hyprimate::shader::Event event = hyprimate::shader::Event::Open;
     bool failed = false;
+    bool using_configured_move = false;
     std::array<SPackageWindowSelection, 4> banks{};
     HyprimateWindowWorkerObstaclesV3 worker_obstacles{};
     std::optional<hyprimate::EdgeFrame> edge_frame{};
@@ -138,6 +154,7 @@ struct SPackageWindowBackend {
     struct ResourceData : hyprimate::animation::ResourcesData<Settings, Prepared> {
         std::shared_ptr<hyprimate::wasm::WindowWorkerPool> workers;
         std::array<std::optional<Request>, EVENT_COUNT> requested{};
+        Selection configured_move;
         hyprimate::shader::ShaderWallpaper *wallpaper = nullptr;
     };
 

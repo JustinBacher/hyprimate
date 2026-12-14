@@ -11,6 +11,67 @@ namespace {
     namespace shader = hyprimate::shader;
     constexpr std::array EVENTS{
         shader::Event::Open, shader::Event::Close, shader::Event::Move, shader::Event::Resize};
+    constexpr auto MOVE = static_cast<std::size_t>(shader::Event::Move);
+    constexpr auto RESIZE = static_cast<std::size_t>(shader::Event::Resize);
+
+    SShaderModule::Selection prepare_selection(SShaderModule::ResourceData &resources,
+        shader::Event event,
+        const auto &spec,
+        const std::string &parameters,
+        double duration_ms,
+        bool configured_style,
+        std::string &error) {
+        const bool selected = !spec.path.empty();
+        if (!selected || duration_ms == 0)
+            return {.selected = selected, .configured_style = configured_style};
+
+        const bool natural_requested = configured_style && duration_ms == -1.0;
+        shader::WindowSelection candidate;
+        try {
+            if (!std::isfinite(duration_ms) || (duration_ms < 0 && !natural_requested) ||
+                duration_ms > 60000) {
+                error = "invalid effect duration";
+            } else {
+                candidate = shader::prepare_window_selection(event,
+                    spec.path,
+                    parameters,
+                    error,
+                    spec.mapped,
+                    spec.asset_key,
+                    spec.asset_hook,
+                    natural_requested);
+                const auto *profile =
+                    candidate.program && candidate.program->program.package().window_lifecycle
+                        ? &*candidate.program->program.package().window_lifecycle
+                        : nullptr;
+                if (profile && profile->worker_version && !resources.workers) {
+                    resources.workers = shader::make_window_worker_pool();
+                    if (!resources.workers) {
+                        candidate = {};
+                        error = "window worker pool unavailable";
+                    }
+                }
+            }
+        } catch (const std::exception &exception) {
+            candidate = {};
+            error = exception.what();
+        }
+        if (!candidate.program) {
+            // A failed request still claims its selection, but cannot reuse a different package.
+            return {.selected = true, .request_valid = false, .configured_style = configured_style};
+        }
+        const bool natural = configured_style
+                                 ? natural_requested
+                                 : candidate.program->program.package().window_timing ==
+                                       shader::WindowTiming::Natural;
+        return {.program = std::move(candidate.program),
+            .values = std::move(candidate.values),
+            .duration = natural ? SShaderModule::NATURAL_DURATION_S
+                                : static_cast<float>(duration_ms * 0.001),
+            .selected = true,
+            .wallpaper = resources.wallpaper,
+            .configured_style = configured_style};
+    }
 }  // namespace
 
 std::array<std::string, SShaderModule::EVENT_COUNT> SShaderModule::refresh(
@@ -19,61 +80,31 @@ std::array<std::string, SShaderModule::EVENT_COUNT> SShaderModule::refresh(
     std::array<std::string, EVENT_COUNT> errors;
     for (std::size_t i = 0; i < requests.size(); ++i) {
         auto &request = requests[i];
-        if (!force && resources.requested[i] == request) continue;
-        const bool selected = !request.path.empty();
-        const bool natural_requested = request.configured_style && request.duration == -1.0;
-        if (!selected || request.duration == 0) {
-            next[i] = {.selected = selected};
-        } else {
-            shader::WindowSelection candidate;
-            try {
-                if (!std::isfinite(request.duration) ||
-                    (request.duration < 0 && !natural_requested) || request.duration > 60000) {
-                    errors[i] = "invalid effect duration";
-                } else {
-                    candidate = shader::prepare_window_selection(EVENTS[i],
-                        request.path,
-                        request.parameters,
-                        errors[i],
-                        request.mapped,
-                        request.asset_key,
-                        request.asset_hook,
-                        natural_requested);
-                    const auto *profile =
-                        candidate.program && candidate.program->program.package().window_lifecycle
-                            ? &*candidate.program->program.package().window_lifecycle
-                            : nullptr;
-                    if (profile && profile->worker_version && !resources.workers) {
-                        resources.workers = shader::make_window_worker_pool();
-                        if (!resources.workers) {
-                            candidate = {};
-                            errors[i] = "window worker pool unavailable";
-                        }
-                    }
-                }
-            } catch (const std::exception &error) {
-                candidate = {};
-                errors[i] = error.what();
-            }
-            if (candidate.program) {
-                const bool natural = request.configured_style
-                                         ? natural_requested
-                                         : candidate.program->program.package().window_timing ==
-                                               shader::WindowTiming::Natural;
-                const auto duration =
-                    natural ? NATURAL_DURATION_S : static_cast<float>(request.duration * 0.001);
-                next[i] = {.program = std::move(candidate.program),
-                    .values = std::move(candidate.values),
-                    .duration = duration,
-                    .selected = true,
-                    .wallpaper = resources.wallpaper};
+        const auto &previous = resources.requested[i];
+        const bool primary_changed = force || !previous || !request.same_primary(*previous);
+        const bool alternate_changed =
+            i == MOVE && (force || !previous ||
+                             request.translated_resize_move != previous->translated_resize_move);
+        if (!primary_changed && !alternate_changed) continue;
+        if (primary_changed) {
+            next[i] = prepare_selection(resources,
+                EVENTS[i],
+                request,
+                request.parameters,
+                request.duration,
+                request.configured_style,
+                errors[i]);
+        }
+        if (alternate_changed) {
+            if (const auto &spec = request.translated_resize_move) {
+                auto &error = errors[RESIZE];
+                resources.configured_move =
+                    prepare_selection(resources, shader::Event::Move, *spec, {}, -1, true, error);
+                if (!error.empty()) error.insert(0, "translated resize move: ");
             } else {
-                // Keep the event selected, but never reuse a different
-                // prepared package when this request cannot be prepared.
-                next[i] = {.selected = true, .request_valid = false};
+                resources.configured_move = {};
             }
         }
-        next[i].configured_style = request.configured_style;
         resources.requested[i] = std::move(request);
     }
     resources.update(next, SPackageWindowBackend::prepare_settings);

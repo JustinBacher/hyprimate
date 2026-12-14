@@ -79,22 +79,16 @@ namespace {
         return true;
     }
 
-    void apply_defaults(SPackageWindowRequest &request, const auto &settings, double duration) {
-        if (!request.path.empty() && request.duration != 0) return;
-
-        // Parameters of a disabled explicit package do not apply to its fallback.
-        if (!request.path.empty()) request.parameters.clear();
-        request.path = "bundled:wasm-swarm";
-        request.duration = duration;
-        request.configured_style = true;
-        request.asset_key = settings.sprite;
-        request.asset_hook = prepare_swarm_asset;
+    void configure_package(auto &spec, const auto &settings) {
+        spec.path = "bundled:wasm-swarm";
+        spec.asset_key = settings.sprite;
+        spec.asset_hook = prepare_swarm_asset;
 
         using hyprimate::backend::int_value;
         using hyprimate::backend::real_value;
         constexpr bool HAS_SIDES = requires { settings.loneWindowSides; };
-        request.mapped.reserve(HAS_SIDES ? 10 : 9);
-        request.mapped = {{"count", int_value(settings.count)},
+        spec.mapped.reserve(HAS_SIDES ? 10 : 9);
+        spec.mapped = {{"count", int_value(settings.count)},
             {"speed", real_value(settings.speed)},
             {"stagger", real_value(settings.stagger)},
             {"cohesion", real_value(settings.cohesion)},
@@ -111,8 +105,22 @@ namespace {
             if (sides.has(Edge::Bottom)) bits |= 2;
             if (sides.has(Edge::Left)) bits |= 4;
             if (sides.has(Edge::Right)) bits |= 8;
-            request.mapped.emplace_back("lone_window_sides", int_value(bits));
+            spec.mapped.emplace_back("lone_window_sides", int_value(bits));
         }
+    }
+
+    bool claims_event(const SPackageWindowRequest &request) {
+        return !request.path.empty() && request.duration != 0;
+    }
+
+    void apply_defaults(SPackageWindowRequest &request, const auto &settings, double duration) {
+        if (claims_event(request)) return;
+
+        // Parameters of a disabled explicit package do not apply to its fallback.
+        if (!request.path.empty()) request.parameters.clear();
+        request.duration = duration;
+        request.configured_style = true;
+        configure_package(request, settings);
     }
 }  // namespace
 
@@ -121,5 +129,14 @@ void apply_swarm_package_defaults(const hyprimate::config::SSwarmSettings &setti
     apply_defaults(requests[0], settings.open, settings.open.duration);
     apply_defaults(requests[1], settings.close, settings.close.duration);
     // Movement has no fixed duration; the guest controls natural settling.
-    apply_defaults(requests[2], settings.movement, -1.0);
+    auto &move = requests[2];
+    apply_defaults(move, settings.movement, -1.0);
+    if (move.configured_style || claims_event(requests[3])) {
+        move.translated_resize_move.reset();
+    } else {
+        // A nonzero explicit Move still owns Move, even if later preparation fails.
+        // It must not replace the configured effect for an unclaimed translated Resize.
+        if (!move.translated_resize_move) move.translated_resize_move.emplace();
+        configure_package(*move.translated_resize_move, settings.movement);
+    }
 }

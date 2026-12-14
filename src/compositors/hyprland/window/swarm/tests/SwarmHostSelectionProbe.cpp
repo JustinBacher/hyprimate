@@ -3,6 +3,7 @@
 #include <bit>
 #include <cstdint>
 #include <limits>
+#include <optional>
 #include <ranges>
 #include <string_view>
 #include <utility>
@@ -25,25 +26,58 @@ namespace hyprimate::shader::test {
             std::array<SPackageWindowRequest, 4> requests{};
             requests[1].path = "other-package";
             requests[1].parameters = R"({"other_parameter": 1})";
+            requests[2].path = "disabled-move";
+            requests[2].parameters = R"({"disabled_parameter": 1})";
             apply_swarm_package_defaults(settings, requests);
             if (requests[0].path != "bundled:wasm-swarm" || requests[0].duration != 321 ||
                 requests[1].path != "bundled:wasm-swarm" || requests[1].duration != 123 ||
                 !requests[1].parameters.empty() || requests[2].path != "bundled:wasm-swarm" ||
-                requests[2].duration != -1 || !requests[3].path.empty())
+                requests[2].duration != -1 || !requests[2].parameters.empty() ||
+                requests[2].translated_resize_move || !requests[3].path.empty())
                 return fail(
                     error, "Swarm defaults did not replace only inactive Open/Close/Move requests");
+            const auto configured_move = requests[2];
 
             requests = {};
             requests[0].path = "other-package";
             requests[0].duration = 5;
             requests[2].path = "other-package";
+            requests[2].parameters = R"({"explicit_move_parameter": 2})";
             requests[2].duration = -1;
             const auto explicit_open = requests[0];
             const auto invalid_move = requests[2];
             apply_swarm_package_defaults(settings, requests);
+            const auto invalid_alternate =
+                std::exchange(requests[2].translated_resize_move, std::nullopt);
             if (requests[0] != explicit_open || requests[2] != invalid_move)
                 return fail(
                     error, "Swarm defaults displaced an active or invalid explicit request");
+            if (!invalid_alternate || invalid_alternate->path != configured_move.path)
+                return fail(error, "invalid explicit Move displaced configured translated Resize");
+
+            requests[2].duration = 15;
+            requests[3].path = "disabled-resize";
+            const auto explicit_move = requests[2];
+            const auto disabled_resize = requests[3];
+            apply_swarm_package_defaults(settings, requests);
+            const auto alternate = std::exchange(requests[2].translated_resize_move, std::nullopt);
+            if (requests[2] != explicit_move || requests[3] != disabled_resize || !alternate ||
+                alternate->path != configured_move.path ||
+                alternate->asset_key != configured_move.asset_key ||
+                alternate->asset_hook != configured_move.asset_hook ||
+                alternate->mapped != configured_move.mapped)
+                return fail(error,
+                    "explicit Move and disabled Resize did not keep a separate configured Move");
+
+            for (const double duration : {-1.0, 25.0}) {
+                requests[2].translated_resize_move = alternate;
+                requests[3].duration = duration;
+                const auto claimed_resize = requests[3];
+                apply_swarm_package_defaults(settings, requests);
+                if (requests[2] != explicit_move || requests[3] != claimed_resize)
+                    return fail(
+                        error, "claimed Resize did not remove the separate configured Move");
+            }
             return true;
         }
 

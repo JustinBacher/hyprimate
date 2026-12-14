@@ -1,6 +1,7 @@
 #pragma once
 
 #include <array>
+#include <optional>
 #include <string>
 
 #include "compositors/hyprland/window/shared/PackageWindowStyle.hpp"
@@ -21,9 +22,14 @@ struct SShaderModule : SPackageWindowBackend {
         return !state.banks[static_cast<std::size_t>(hyprimate::shader::Event::Open)]
                     .configured_style;
     }
-    static bool map_translated_resize_to_move(const ResourceData &resources) noexcept {
-        return resources.prepared[static_cast<std::size_t>(hyprimate::shader::Event::Move)]
-            .configured_style;
+    static std::optional<hyprimate::animation::MotionKind> translated_resize_motion(
+        const ResourceData &resources) noexcept {
+        using hyprimate::animation::MotionKind;
+        if (resources.configured_move.selected) return MotionKind::ConfiguredMove;
+        if (resources.prepared[static_cast<std::size_t>(hyprimate::shader::Event::Move)]
+                .configured_style)
+            return MotionKind::Move;
+        return std::nullopt;
     }
 
     static std::array<Request, EVENT_COUNT> requests(const auto &config) {
