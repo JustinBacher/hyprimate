@@ -82,7 +82,7 @@ namespace {
             BurnSimulation simulation;
             simulation.close(SMALL, params, 43);
             for (int step = 0; step < 60; ++step) {
-                simulation.advance(SUBSTEP_SECONDS, SMALL);
+                simulation.advance(BURN_SUBSTEP_SECONDS, SMALL);
                 CHECK(simulation.fragments().empty());
             }
         }

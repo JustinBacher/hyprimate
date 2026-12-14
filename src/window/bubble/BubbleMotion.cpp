@@ -11,6 +11,7 @@
 
 namespace hyprimate {
     using namespace bubble_motion_detail;
+    static constexpr double SUBSTEP_SECONDS = 1.0 / 240.0;
 
     void BubbleMotion::drive(Vec2 displacement, bool carried) noexcept {
         if (!finite(displacement)) {

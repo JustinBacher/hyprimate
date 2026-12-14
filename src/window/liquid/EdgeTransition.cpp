@@ -9,6 +9,7 @@
 
 #include "shared/Core.hpp"
 #include "window/liquid/EdgeTransition.hpp"
+#include "window/liquid/LiquidMesh.hpp"
 #include "window/shared/EdgeFrame.hpp"
 
 namespace hyprimate {
@@ -83,8 +84,8 @@ namespace hyprimate {
         void spring(S &state, double target, double omega, double zeta) {
             const double ACCEL =
                 (-omega * omega * (state.value - target)) - (2.0 * zeta * omega * state.velocity);
-            state.velocity += ACCEL * SUBSTEP_SECONDS;
-            state.value += state.velocity * SUBSTEP_SECONDS;
+            state.velocity += ACCEL * LIQUID_SUBSTEP_SECONDS;
+            state.value += state.velocity * LIQUID_SUBSTEP_SECONDS;
         }
 
         bool valid_frame(const EdgeFrame &frame) {
@@ -377,8 +378,8 @@ namespace hyprimate {
             return active();
         }
         m_accumulator += elapsed_seconds;
-        while (active() && m_accumulator >= SUBSTEP_SECONDS - ACCUMULATOR_TOLERANCE) {
-            m_accumulator -= SUBSTEP_SECONDS;
+        while (active() && m_accumulator >= LIQUID_SUBSTEP_SECONDS - ACCUMULATOR_TOLERANCE) {
+            m_accumulator -= LIQUID_SUBSTEP_SECONDS;
             step_and_refresh();
         }
         return active();
@@ -431,7 +432,7 @@ namespace hyprimate {
         }
 
         if (!m_drained) {
-            m_time += SUBSTEP_SECONDS;
+            m_time += LIQUID_SUBSTEP_SECONDS;
             const double PROGRESS = std::min(m_time / m_duration, 1.0);
             // Shrink: the pill folds back into a circle, normal first, then tangential.
             m_spread_n.value = m_s_n0 * (1.0 - ease_in_out_cubic(PROGRESS / SHRINK_END));
@@ -460,7 +461,7 @@ namespace hyprimate {
                 advance_recoil();
             }
             if (m_splashing) {
-                m_splash_time += SUBSTEP_SECONDS;
+                m_splash_time += LIQUID_SUBSTEP_SECONDS;
                 m_splashing = m_splash_time < m_splash_duration - ACCUMULATOR_TOLERANCE;
             }
         }
@@ -544,7 +545,7 @@ namespace hyprimate {
     }
 
     void EdgeTransition::advance_recoil() noexcept {
-        m_recoil_time += SUBSTEP_SECONDS;
+        m_recoil_time += LIQUID_SUBSTEP_SECONDS;
         spring(m_recoil, 0.0, m_recoil_omega, m_recoil_zeta);
     }
 

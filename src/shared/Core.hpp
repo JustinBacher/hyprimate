@@ -45,9 +45,6 @@ namespace hyprimate {
                std::isfinite(box.h) && box.w > 0.0 && box.h > 0.0;
     }
 
-    // Fixed simulation step shared by the liquid physics; frame time is consumed in whole substeps.
-    inline constexpr double SUBSTEP_SECONDS = 1.0 / 240.0;
-
     // A stall is a gap between frames longer than an animation can play through. The threshold is
     // defined here; each animation chooses its own response (abort, clamp or reset).
     inline constexpr double STALL_SECONDS = 0.25;
@@ -55,10 +52,6 @@ namespace hyprimate {
     // STALL_WINDOW_SECONDS, or any single gap longer than STALL_WINDOW_SECONDS, ends it cleanly.
     inline constexpr std::size_t STALL_LIMIT = 3;
     inline constexpr double STALL_WINDOW_SECONDS = 2.0;
-
-    // Render mesh resolution: LIQUID_RENDER_CELLS quads per side, sampled from the lattice by
-    // sampleDisplacement.
-    inline constexpr int LIQUID_RENDER_CELLS = 32;
 
     // splitmix64 step: equal seeds give equal streams; neighbouring seeds give unrelated ones.
     inline std::uint64_t splitmix64(std::uint64_t &state) noexcept {

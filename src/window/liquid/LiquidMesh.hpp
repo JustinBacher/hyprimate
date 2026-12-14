@@ -7,6 +7,7 @@
 #include "shared/Core.hpp"
 
 namespace hyprimate {
+    inline constexpr double LIQUID_SUBSTEP_SECONDS = 1.0 / 240.0;
 
     // Liquid material tuning. Finite values are clamped to [0, 1]; nonfinite Liquid values reset
     // before integration.

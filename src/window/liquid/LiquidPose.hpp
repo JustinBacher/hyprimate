@@ -14,6 +14,7 @@
 #include "window/liquid/LiquidMesh.hpp"
 
 namespace hyprimate {
+    inline constexpr int LIQUID_RENDER_CELLS = 32;
 
     // Samples per side of the render lattice: LIQUID_RENDER_CELLS quads need one more sample than
     // quads.

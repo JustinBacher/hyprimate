@@ -8,6 +8,7 @@
 
 #include "Check.hpp"
 #include "window/smoke/Smoke.hpp"
+#include "window/smoke/SmokeDetail.hpp"
 
 namespace {
     using namespace hyprimate;
@@ -140,12 +141,12 @@ namespace {
                     direction == Transition::Open ? Transition::Close : Transition::Open;
                 smoke.begin(previous, 1.4, SIZE, EDGE);
                 for (int i = 0; i < 48; ++i) {
-                    smoke.advance(SUBSTEP_SECONDS, SIZE);
+                    smoke.advance(smoke_detail::STEP, SIZE);
                 }
                 const auto before = smoke.frame(SIZE);
                 CHECK(before.transit > 0.01);
                 smoke.begin(direction, 1.1, SIZE, route);
-                smoke.advance(SUBSTEP_SECONDS, SIZE);
+                smoke.advance(smoke_detail::STEP, SIZE);
                 const auto frame = smoke.frame(SIZE);
                 CHECK(frame.time > before.time);
                 const auto CHECKSUM = frame_checksum(frame);
@@ -203,7 +204,7 @@ namespace {
         advance_for(smoke, 0.3, 144, {.x = 1800, .y = 0});
         const Vec2 BEFORE = smoke.frame(SIZE).position;
         smoke.drive({.x = 7, .y = -3});
-        smoke.advance(0.4 * SUBSTEP_SECONDS, SIZE);
+        smoke.advance(0.4 * smoke_detail::STEP, SIZE);
         const Vec2 AFTER = smoke.frame(SIZE).position;
         CHECK(std::abs(AFTER.x - BEFORE.x - 7) < 1e-9 && std::abs(AFTER.y - BEFORE.y + 3) < 1e-9);
     }
@@ -523,7 +524,7 @@ namespace {
             Smoke smoke;
             smoke.seed(7);
             smoke.drive({.x = 125.0, .y = 42.5}, false, {.x = 250.0, .y = 85.0});
-            smoke.advance((1.0 / 60.0) + (INITIAL_OFFSET * SUBSTEP_SECONDS), SIZE);
+            smoke.advance((1.0 / 60.0) + (INITIAL_OFFSET * smoke_detail::STEP), SIZE);
             for (int i = 0; i < 60 * 8 && smoke.active(); ++i) {
                 smoke.advance(1.0 / 60.0, SIZE);
             }

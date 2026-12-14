@@ -7,6 +7,7 @@
 #include "shared/Core.hpp"
 
 namespace hyprimate {
+    inline constexpr double BURN_SUBSTEP_SECONDS = 1.0 / 240.0;
     enum class BurnDirection : std::uint8_t { Natural, Fall, Rise, Wind };
     struct BurnParams {
         double duration = 1.5;

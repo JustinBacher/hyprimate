@@ -24,7 +24,7 @@ namespace hyprimate {
 
         // Tolerates floating-point drift so frame cadences that land exactly on a substep boundary
         // (for example 144 Hz frames summed to 0.5 s) take that substep rather than deferring it.
-        constexpr double ACCUMULATOR_TOLERANCE = SUBSTEP_SECONDS * 1e-9;
+        constexpr double ACCUMULATOR_TOLERANCE = LIQUID_SUBSTEP_SECONDS * 1e-9;
         constexpr double MAX_FRAME_SECONDS = 0.05;
         constexpr unsigned MAX_SUBSTEPS_PER_ADVANCE = 12;
 
@@ -455,7 +455,8 @@ namespace hyprimate {
         const double PERP_Y = DIR_X;
         // A unit direction has |dx| + |dy| >= 1, so this normalizer is always positive.
         const double NORMALIZER = 0.5 * (std::abs(DIR_X) + std::abs(DIR_Y));
-        const double GRIP_BLEND = 1.0 - std::exp(-SUBSTEP_SECONDS / LIQUID_GRIP_RELAX_SECONDS);
+        const double GRIP_BLEND =
+            1.0 - std::exp(-LIQUID_SUBSTEP_SECONDS / LIQUID_GRIP_RELAX_SECONDS);
         const double SHEAR_DAMPING = m_shear_damping;
         // The bow's deepest point sits at s = m_skew; dividing by 1 + |skew| keeps the far corner's
         // lag at (1 - bow depth) of the deepest point, so a skewed bow never turns a trailing
@@ -553,14 +554,14 @@ namespace hyprimate {
         }
         // The pseudo-force decays exponentially across each tick, so its shape does not depend on
         // the tick length.
-        const double INERTIA_DECAY = std::exp(-SUBSTEP_SECONDS / LIQUID_INERTIA_SECONDS);
+        const double INERTIA_DECAY = std::exp(-LIQUID_SUBSTEP_SECONDS / LIQUID_INERTIA_SECONDS);
         m_inertia = {.x = m_inertia.x * INERTIA_DECAY, .y = m_inertia.y * INERTIA_DECAY};
 
         for (std::size_t i = 0; i < displacements.size(); ++i) {
-            velocities.at(i).x += accelerations.at(i).x * SUBSTEP_SECONDS;
-            velocities.at(i).y += accelerations.at(i).y * SUBSTEP_SECONDS;
-            displacements.at(i).x += velocities.at(i).x * SUBSTEP_SECONDS;
-            displacements.at(i).y += velocities.at(i).y * SUBSTEP_SECONDS;
+            velocities.at(i).x += accelerations.at(i).x * LIQUID_SUBSTEP_SECONDS;
+            velocities.at(i).y += accelerations.at(i).y * LIQUID_SUBSTEP_SECONDS;
+            displacements.at(i).x += velocities.at(i).x * LIQUID_SUBSTEP_SECONDS;
+            displacements.at(i).y += velocities.at(i).y * LIQUID_SUBSTEP_SECONDS;
         }
     }
 
@@ -657,12 +658,12 @@ namespace hyprimate {
         m_accumulator += std::max(0.0, std::min(elapsed_seconds, MAX_FRAME_SECONDS));
 
         unsigned steps = 0;
-        while (m_accumulator >= SUBSTEP_SECONDS - ACCUMULATOR_TOLERANCE) {
+        while (m_accumulator >= LIQUID_SUBSTEP_SECONDS - ACCUMULATOR_TOLERANCE) {
             if (steps == MAX_SUBSTEPS_PER_ADVANCE) {
                 m_accumulator = 0.0;
                 break;
             }
-            m_accumulator -= SUBSTEP_SECONDS;
+            m_accumulator -= LIQUID_SUBSTEP_SECONDS;
             ++steps;
 
             integrate_liquid_substep(size);

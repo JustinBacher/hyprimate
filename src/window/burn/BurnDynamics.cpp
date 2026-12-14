@@ -265,7 +265,7 @@ namespace hyprimate {
         if (!m_front.closing && is_usable(capture)) m_front.capture = capture;
         double remaining = std::min(elapsed, STALL_SECONDS);
         while (remaining > 1e-9) {
-            const double DT = std::min(remaining, SUBSTEP_SECONDS);
+            const double DT = std::min(remaining, BURN_SUBSTEP_SECONDS);
             const double PREVIOUS = m_front.progress;
             m_front.progress =
                 std::clamp(PREVIOUS + (m_front.closing ? -DT : DT) / m_params.duration, 0., 1.);

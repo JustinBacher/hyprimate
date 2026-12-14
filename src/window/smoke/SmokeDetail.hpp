@@ -6,7 +6,7 @@
 #include "window/smoke/Smoke.hpp"
 
 namespace hyprimate::smoke_detail {
-    inline constexpr double STEP = SUBSTEP_SECONDS;
+    inline constexpr double STEP = 1.0 / 240.0;
     inline constexpr double MAX_SPEED = 3000.0;
 
     inline Vec2 add(Vec2 a, Vec2 b) noexcept {
