@@ -1472,9 +1472,9 @@ namespace hyprimate::animation {
             return true;
         }
         return std::any_of(m_entries.begin(), m_entries.end(), [fadeout](const auto &entry) {
-            return entry.fadeout == fadeout && entry.life == Life::DyingOwned &&
-                !entry.defer_native_suppression &&
-                (!entry.centered_close || (entry.centered_close_presented && !entry.ending));
+            return !entry.ending && entry.fadeout == fadeout && entry.life == Life::DyingOwned &&
+                   !entry.defer_native_suppression &&
+                   (!entry.centered_close || entry.centered_close_presented);
         });
     }
     template <class Port, class... Styles>
@@ -1556,15 +1556,30 @@ namespace hyprimate::animation {
             entry.centered_close, entry.centered_close_presented};
     }
     template <class Port, class... Styles>
-    std::span<const DyingView> CWindowAnimations<Port, StyleList<Styles...>>::dying_views() const {
-        m_views.clear();
-        for (const auto &entry : m_entries) {
-            if (entry.life != Life::DyingOwned && entry.life != Life::DyingNative) {
-                continue;
+    template <class Function>
+    void CWindowAnimations<Port, StyleList<Styles...>>::for_each_dying_view(
+        Function &&function) const {
+        if (m_entries.empty()) return;
+        const auto last_serial = m_entries.back().serial;
+        const auto ticket = callback_ticket();
+        std::size_t index = 0;
+        while (index < m_entries.size()) {
+            const auto &entry = m_entries[index];
+            const auto serial = entry.serial;
+            if (serial > last_serial) break;
+            if (!entry.ending &&
+                (entry.life == Life::DyingOwned || entry.life == Life::DyingNative)) {
+                function(dying_view(entry));
+                if (!ticket.alive()) return;
             }
-            m_views.push_back(dying_view(entry));
+            if (index < m_entries.size() && m_entries[index].serial == serial) {
+                ++index;
+            } else {
+                index = static_cast<std::size_t>(
+                    std::ranges::upper_bound(m_entries, serial, {}, &Record::serial) -
+                    m_entries.begin());
+            }
         }
-        return m_views;
     }
     template <class Port, class... Styles>
     std::optional<DyingView> CWindowAnimations<Port, StyleList<Styles...>>::dying_view_for(
@@ -1573,7 +1588,7 @@ namespace hyprimate::animation {
             return std::nullopt;
         }
         for (const auto &entry : m_entries) {
-            if (entry.fadeout == fadeout &&
+            if (!entry.ending && entry.fadeout == fadeout &&
                 (entry.life == Life::DyingOwned || entry.life == Life::DyingNative)) {
                 return dying_view(entry);
             }

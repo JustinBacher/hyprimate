@@ -172,7 +172,6 @@ namespace hyprimate::animation {
             const Handle ENTRY_HANDLE{Style::KIND, POOL_HANDLE.index, POOL_HANDLE.generation};
             try {
                 m_port.acquire_visuals(ENTRY_HANDLE);
-                m_views.reserve(m_entries.size() + 1);
                 m_tombstones.reserve(m_tombstones.size() + m_entries.size() + 1);
                 constexpr bool TRACKS_PUBLICATION = requires(typename Style::State &state) {
                     Style::invalidate_mapped_publication(state, resources);

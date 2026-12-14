@@ -103,7 +103,9 @@ namespace hyprimate::animation {
             MonitorId monitor, FrameId frame);
         void discard_mapped_worker_presentation(Handle handle, std::uint64_t serial,
             MonitorId monitor, FrameId frame);
-        std::span<const DyingView> dying_views() const;
+        // Pass each view by value. Nested callbacks may retire or admit closes.
+        template <class Function>
+        void for_each_dying_view(Function &&function) const;
         // Allocation-free value lookup for reentrant close-renderer collection.
         std::optional<DyingView> dying_view_for(std::uint64_t fadeout) const;
         bool suppresses(std::uint64_t fadeout) const;
@@ -318,7 +320,6 @@ namespace hyprimate::animation {
         std::vector<Record> m_entries;
         std::vector<FadeoutTombstone> m_tombstones;
         std::vector<std::pair<MonitorId, FrameId>> m_screen_frames;
-        mutable std::vector<DyingView> m_views;
         std::uint64_t m_configure_revision = 0;
         // Continuation authority is revoked even when reload preserves a
         // pinned animation and its general callback ticket remains valid.

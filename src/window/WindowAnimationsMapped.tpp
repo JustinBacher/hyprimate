@@ -922,11 +922,33 @@ namespace hyprimate::animation {
             STEP.continuation = &continuation;
         }
         Effects effects;
+        const bool LIFECYCLE = entry->window_lifecycle;
+        const auto WINDOW = window.window;
+        auto *current_window = &window;
+        const auto TICKET = callback_ticket();
+        const auto CONFIGURE_REVISION = m_configure_revision;
+        const auto CONTINUATION_REVISION = m_continuation_revision;
+        // Mapped callbacks may move either vector or advance the same owner again.
+        const auto refresh_frame = [&] {
+            if (!TICKET.valid() ||
+                (LIFECYCLE && (m_configure_revision != CONFIGURE_REVISION ||
+                                  m_continuation_revision != CONTINUATION_REVISION)))
+                return false;
+            current_window = tracked(WINDOW_ID);
+            entry = record(CURRENT_HANDLE);
+            return current_window != nullptr && current_window->incarnation == INCARNATION &&
+                   current_window->handle == CURRENT_HANDLE && entry != nullptr &&
+                   entry->life == Life::Mapped &&
+                   (!LIFECYCLE ||
+                       (!entry->mapped_failed && entry->stepped &&
+                           entry->monitor == stamp.monitor && entry->last_frame == stamp.frame));
+        };
         const bool HAD_TAIL = entry->current.tail;
         if (is_usable(entry->footprint)) {
-            detail::damage_box(m_port, entry->footprint, entry->window_lifecycle);
+            const auto FOOTPRINT = entry->footprint;
+            detail::damage_box(m_port, FOOTPRINT, LIFECYCLE);
+            if (!refresh_frame()) return;
         }
-        const bool LIFECYCLE = entry->window_lifecycle;
         const auto capture_allowed = [&](const Box &capture, double scale) {
             bool allowed = false;
             visit(CURRENT_HANDLE, [&]<class Style>(auto &, auto &) {
@@ -936,19 +958,24 @@ namespace hyprimate::animation {
             });
             return allowed && detail::raster_safe(capture, scale);
         };
-        const auto WINDOW = window.window;
         const auto retire = [&](const Box &attempted) {
-            if (entry->mapped_motion) window.rejected_motion = entry->mapped_motion;
-            if (detail::raster_safe(attempted, STEP.scale)) detail::damage_box(m_port, attempted, true);
-            auto *current = tracked(WINDOW_ID);
-            if (current == nullptr || current->incarnation != INCARNATION ||
-                current->handle != CURRENT_HANDLE) return;
+            if (!refresh_frame()) return;
+            if (entry->mapped_motion) current_window->rejected_motion = entry->mapped_motion;
+            if (detail::raster_safe(attempted, STEP.scale)) {
+                detail::damage_box(m_port, attempted, true);
+                if (!refresh_frame()) return;
+            }
             interrupt_mapped(CURRENT_HANDLE);
-            current = tracked(WINDOW_ID);
-            if (current == nullptr || current->incarnation != INCARNATION || current->handle) return;
-            if (const auto restored = m_port.observe(WINDOW)) {
+            if (!TICKET.alive()) return;
+            auto *current = tracked(WINDOW_ID);
+            if (current == nullptr || current->incarnation != INCARNATION || current->handle)
+                return;
+            const auto restored = m_port.observe(WINDOW);
+            if (TICKET.alive() && restored) {
                 const auto capture = detail::mapped_capture(*restored);
-                if (detail::raster_safe(capture, restored->scale)) detail::damage_box(m_port, capture, true);
+                if (detail::raster_safe(capture, restored->scale))
+                    detail::damage_box(m_port, capture, true);
+                if (!TICKET.alive()) return;
                 current = tracked(WINDOW_ID);
                 if (current != nullptr && current->incarnation == INCARNATION && !current->handle)
                     current->previous = *restored;
@@ -966,17 +993,14 @@ namespace hyprimate::animation {
         bool SETTLE_OPEN_ALPHA = false;
         if (!WORKSPACE_BYPASS && !entry->mapped_motion && observation->animating_in &&
             !entry->open_alpha_settled) {
+            InFlightDraw flight{*this, CURRENT_HANDLE};
             visit(CURRENT_HANDLE, [&]<class Style>(auto &slot, auto &resources) {
                 if constexpr (requires { Style::settles_open_alpha(slot.state, resources); }) {
                     SETTLE_OPEN_ALPHA = Style::settles_open_alpha(slot.state, resources);
                 }
             });
         }
-        entry = record(CURRENT_HANDLE);
-        auto *before_advance = tracked(WINDOW_ID);
-        if (entry == nullptr || before_advance == nullptr ||
-            before_advance->incarnation != INCARNATION || before_advance->handle != CURRENT_HANDLE ||
-            entry->life != Life::Mapped) return;
+        if (!refresh_frame()) return;
         Frame next;
         {
             InFlightDraw flight{*this, CURRENT_HANDLE};
@@ -1000,15 +1024,8 @@ namespace hyprimate::animation {
                 next = Style::advance(slot.state, STEP, resources, effects);
             });
         }
-        entry = record(CURRENT_HANDLE);
-        auto *current_window = tracked(WINDOW_ID);
-        if (entry == nullptr || current_window == nullptr ||
-            current_window->incarnation != INCARNATION || current_window->handle != CURRENT_HANDLE ||
-            entry->life != Life::Mapped) {
-            return;
-        }
+        if (!refresh_frame()) return;
         entry->current = next;
-        if (!still_borrowed()) return;
         // Observe and Project are independent phases. Preserve an explicit
         // observation request when a later projection replaces the Frame.
         const bool OBSERVATION_REQUESTED = entry->current.publish_continuation_observation;
@@ -1016,18 +1033,22 @@ namespace hyprimate::animation {
 #ifdef HYPRIMATE_DIAGNOSTICS
         if (LIFECYCLE && smoke_evidence::enabled() &&
             (WORKSPACE_BYPASS || OBSERVATION_NATIVE_INTERVAL)) {
-            std::fprintf(stderr, "[hyprimate] smoke-evidence bypass window=%llu handle=%u:%u frame=%llu\n",
-                static_cast<unsigned long long>(window.id), CURRENT_HANDLE.index, CURRENT_HANDLE.generation,
+            std::fprintf(stderr,
+                "[hyprimate] smoke-evidence bypass window=%llu handle=%u:%u frame=%llu\n",
+                static_cast<unsigned long long>(WINDOW_ID),
+                CURRENT_HANDLE.index,
+                CURRENT_HANDLE.generation,
                 static_cast<unsigned long long>(stamp.frame));
         }
 #endif
         if (HAD_TAIL && !entry->current.tail) {
             m_port.release_mapped_image(CURRENT_HANDLE);
+            if (!refresh_frame()) return;
         }
         if (LIFECYCLE) {
             const Box BEFORE = detail::mapped_capture(*observation);
-            if ((!entry->current.running || entry->current.native_presentation) && window.driven &&
-                !effects.drive_body) {
+            if ((!entry->current.running || entry->current.native_presentation) &&
+                current_window->driven && !effects.drive_body) {
                 effects.release_body = true;
             }
             Box predicted = observation->capture;
@@ -1036,7 +1057,7 @@ namespace hyprimate::animation {
                 predicted.y += effects.drive_body->y - observation->body.y;
                 predicted.w += effects.drive_body->w - observation->body.w;
                 predicted.h += effects.drive_body->h - observation->body.h;
-            } else if (effects.release_body && window.driven) {
+            } else if (effects.release_body && current_window->driven) {
                 predicted = STEP.rest_capture;
             }
             const auto ATTEMPTED = detail::translated(predicted,
@@ -1056,44 +1077,51 @@ namespace hyprimate::animation {
             }
             // A bypass still advances the guest, but never grants placement.
             if (WORKSPACE_BYPASS) effects.drive_body.reset();
-            const auto APPLY_WINDOW = window.id;
             const auto APPLY_TRACKED_REVISION = m_tracked_revision;
-            const auto APPLY_CONFIGURE_REVISION = m_configure_revision;
-            const auto APPLY_CONTINUATION_REVISION = m_continuation_revision;
-            const auto APPLY_TICKET = callback_ticket();
-            const bool APPLIED = apply(window, *observation, effects);
-            if (!APPLY_TICKET.valid() || m_tracked_revision != APPLY_TRACKED_REVISION ||
-                m_configure_revision != APPLY_CONFIGURE_REVISION ||
-                m_continuation_revision != APPLY_CONTINUATION_REVISION ||
-                !tracked(APPLY_WINDOW) || record(CURRENT_HANDLE) != entry) return;
+            const bool APPLIED = apply(*current_window, *observation, effects);
+            if (!refresh_frame() || m_tracked_revision != APPLY_TRACKED_REVISION) return;
             if (!APPLIED) {
                 retire({});
                 return;
             }
-            auto actual = m_port.observe(window.window);
-            if (!actual || actual->window != window.id || actual->monitor != entry->monitor ||
-                actual->scale != entry->captured_scale || !actual->mapped || actual->hidden ||
-                actual->fullscreen || !owner_output_allowed(*actual) ||
-                !public_mapped_source_allowed(window, *actual) ||
-                (!entry->allows_mapped_blur && m_port.mapped_blur_required(window.window)) ||
-                !detail::finite_box(actual->body) || !detail::finite_box(actual->goal_body) ||
-                !detail::finite_box(actual->screen) || !detail::finite_box(actual->work_area) ||
-                !detail::raster_safe(detail::mapped_capture(*actual), actual->scale) ||
-                !capture_allowed(actual->capture, actual->scale)) {
+            const auto actual_owner_allowed = [&](const Observation &observed) {
+                const bool ALLOWS_BLUR = entry->allows_mapped_blur;
+                return observed.monitor == entry->monitor &&
+                       observed.scale == entry->captured_scale && owner_output_allowed(observed) &&
+                       refresh_frame() && public_mapped_source_allowed(*current_window, observed) &&
+                       (ALLOWS_BLUR || (refresh_frame() && !m_port.mapped_blur_required(WINDOW)));
+            };
+            auto actual = m_port.observe(WINDOW);
+            if (!refresh_frame()) return;
+            const bool ACTUAL_ALLOWED =
+                actual && actual->window == WINDOW_ID && actual->mapped && !actual->hidden &&
+                !actual->fullscreen && detail::finite_box(actual->body) &&
+                detail::finite_box(actual->goal_body) && detail::finite_box(actual->screen) &&
+                detail::finite_box(actual->work_area) &&
+                detail::raster_safe(detail::mapped_capture(*actual), actual->scale) &&
+                actual_owner_allowed(*actual) && refresh_frame() &&
+                capture_allowed(actual->capture, actual->scale);
+            if (!refresh_frame()) return;
+            if (!ACTUAL_ALLOWED) {
                 retire(ATTEMPTED);
                 return;
             }
             detail::damage_box(m_port, BEFORE, true);
+            if (!TICKET.alive()) return;
             detail::damage_box(m_port, ATTEMPTED, true);
+            if (!TICKET.alive()) return;
             detail::damage_box(m_port, detail::mapped_capture(*actual), true);
+            if (!refresh_frame()) return;
             bool PROJECTED = false;
             if (entry->current.running && !entry->current.native_presentation && !WORKSPACE_BYPASS) {
                 Step projected = STEP;
                 projected.elapsed = 0;
                 projected.body = actual->body;
                 projected.capture = actual->capture;
-                projected.goal_body = window.driven && detail::same_box(actual->goal_body, window.last_warp)
-                    ? window.goal : actual->goal_body;
+                projected.goal_body = current_window->driven && detail::same_box(actual->goal_body,
+                                                                    current_window->last_warp)
+                                          ? current_window->goal
+                                          : actual->goal_body;
                 projected.rest_capture = detail::rest_capture(*actual, projected.goal_body);
                 projected.screen = actual->screen;
                 projected.work_area = actual->work_area;
@@ -1109,88 +1137,120 @@ namespace hyprimate::animation {
                 if (projected.motion_geometry) {
                     projected.motion_geometry->current = detail::presented_body(*actual);
                 }
-                bool projected_ok = false;
-                bool completed = false;
-                visit(CURRENT_HANDLE, [&]<class Style>(auto &slot, auto &resources) {
-                    if constexpr (requires { Style::project_mapped(slot.state, projected, resources); }) {
-                        entry->current = Style::project_mapped(slot.state, projected, resources);
-                        projected_ok = entry->current.running && !entry->current.interrupted;
-                        completed = !entry->current.running && !entry->current.interrupted;
-                    }
-                });
+                std::optional<Frame> projection;
+                {
+                    InFlightDraw flight{*this, CURRENT_HANDLE};
+                    visit(CURRENT_HANDLE, [&]<class Style>(auto &slot, auto &resources) {
+                        if constexpr (requires {
+                                          Style::project_mapped(slot.state, projected, resources);
+                                      }) {
+                            projection = Style::project_mapped(slot.state, projected, resources);
+                        }
+                    });
+                }
+                if (!refresh_frame()) return;
+                if (projection) entry->current = *projection;
+                const bool projected_ok =
+                    projection && projection->running && !projection->interrupted;
+                const bool completed =
+                    projection && !projection->running && !projection->interrupted;
                 if (completed && !OBSERVATION_REQUESTED) {
-                    present_mapped(window, *entry, *actual);
+                    present_mapped(*current_window, *entry, *actual);
                     return;
                 }
                 if (!completed) {
-                if (entry->current.owner_pending &&
-                    (!m_policy.close_available || !entry->current.publish_projected_work)) {
-                    // Without the close snapshot hook an early Close could
-                    // reveal an already-owned transparent Open as a flat fadeout.
-                    retire(ATTEMPTED);
-                    return;
-                }
-                const auto bounds = entry->current.bounds;
-                // Admit a canvas near the actual capture even if native bypass is disabled.
-                Box domain = bounds;
-                if (detail::finite_box(bounds)) {
-                    const double left = std::min(bounds.x, 0.0);
-                    const double top = std::min(bounds.y, 0.0);
-                    const double right = std::max(bounds.x + bounds.w, actual->capture.w);
-                    const double bottom = std::max(bounds.y + bounds.h, actual->capture.h);
-                    domain = {left, top, right - left, bottom - top};
-                }
-                // AnimationTransformer expands by one device pixel per side before rounding.
-                const double pad = 2.0 / actual->scale;
-                const Box canvas{domain.x - pad, domain.y - pad,
-                    domain.w + 2 * pad, domain.h + 2 * pad};
-                const auto origin = detail::mapped_capture(*actual);
-                const auto placed = detail::translated(canvas, {origin.x, origin.y});
-                if (!projected_ok || !detail::finite_box(projected.rest_capture) ||
-                    !detail::raster_safe(placed, actual->scale) || !capture_allowed(canvas, actual->scale)) {
-                    retire(ATTEMPTED);
-                    return;
-                }
-                if (entry->current.publish_projected_work) {
-                    bool authorized = false;
-                    visit(CURRENT_HANDLE, [&]<class Style>(auto &slot, auto &resources) {
-                        if constexpr (requires { Style::authorize_projected_mapped(slot.state, resources,
-                                                  detail::source_device(*actual), projected); })
-                            authorized = Style::authorize_projected_mapped(slot.state, resources,
-                                detail::source_device(*actual), projected);
-                        else if constexpr (requires { Style::authorize_projected_mapped(slot.state, resources,
-                                                  detail::source_device(*actual)); })
-                            authorized = Style::authorize_projected_mapped(slot.state, resources,
-                                detail::source_device(*actual));
-                        else if constexpr (requires { Style::authorize_projected_mapped(slot.state, resources); })
-                            authorized = Style::authorize_projected_mapped(slot.state, resources);
-                    });
-                    if (!authorized) {
+                    if (entry->current.owner_pending &&
+                        (!m_policy.close_available || !entry->current.publish_projected_work)) {
+                        // Without the close snapshot hook an early Close could
+                        // reveal an already-owned transparent Open as a flat fadeout.
                         retire(ATTEMPTED);
                         return;
                     }
-                }
-                if (entry->current.owner_pending) entry->open_pending_owned = true;
-                PROJECTED = !entry->current.native_presentation;
+                    const auto bounds = entry->current.bounds;
+                    // Admit a canvas near the actual capture even if native bypass is disabled.
+                    Box domain = bounds;
+                    if (detail::finite_box(bounds)) {
+                        const double left = std::min(bounds.x, 0.0);
+                        const double top = std::min(bounds.y, 0.0);
+                        const double right = std::max(bounds.x + bounds.w, actual->capture.w);
+                        const double bottom = std::max(bounds.y + bounds.h, actual->capture.h);
+                        domain = {left, top, right - left, bottom - top};
+                    }
+                    // AnimationTransformer expands by one device pixel per side before rounding.
+                    const double pad = 2.0 / actual->scale;
+                    const Box canvas{
+                        domain.x - pad, domain.y - pad, domain.w + 2 * pad, domain.h + 2 * pad};
+                    const auto origin = detail::mapped_capture(*actual);
+                    const auto placed = detail::translated(canvas, {origin.x, origin.y});
+                    const bool PROJECTION_ALLOWED = projected_ok &&
+                                                    detail::finite_box(projected.rest_capture) &&
+                                                    detail::raster_safe(placed, actual->scale) &&
+                                                    capture_allowed(canvas, actual->scale);
+                    if (!refresh_frame()) return;
+                    if (!PROJECTION_ALLOWED) {
+                        retire(ATTEMPTED);
+                        return;
+                    }
+                    if (entry->current.publish_projected_work) {
+                        bool authorized = false;
+                        {
+                            InFlightDraw flight{*this, CURRENT_HANDLE};
+                            visit(CURRENT_HANDLE, [&]<class Style>(auto &slot, auto &resources) {
+                                if constexpr (requires {
+                                                  Style::authorize_projected_mapped(slot.state,
+                                                      resources,
+                                                      detail::source_device(*actual),
+                                                      projected);
+                                              })
+                                    authorized = Style::authorize_projected_mapped(slot.state,
+                                        resources,
+                                        detail::source_device(*actual),
+                                        projected);
+                                else if constexpr (requires {
+                                                       Style::authorize_projected_mapped(slot.state,
+                                                           resources,
+                                                           detail::source_device(*actual));
+                                                   })
+                                    authorized = Style::authorize_projected_mapped(
+                                        slot.state, resources, detail::source_device(*actual));
+                                else if constexpr (requires {
+                                                       Style::authorize_projected_mapped(
+                                                           slot.state, resources);
+                                                   })
+                                    authorized =
+                                        Style::authorize_projected_mapped(slot.state, resources);
+                            });
+                        }
+                        if (!refresh_frame()) return;
+                        if (!authorized) {
+                            retire(ATTEMPTED);
+                            return;
+                        }
+                    }
+                    if (entry->current.owner_pending) entry->open_pending_owned = true;
+                    PROJECTED = !entry->current.native_presentation;
                 }
             } else if (WORKSPACE_BYPASS && entry->current.running) {
                 entry->current.native_presentation = true;
             }
             const auto approve_observation = [&](const Observation &approved) {
-                if (!APPLY_TICKET.valid() || m_configure_revision != APPLY_CONFIGURE_REVISION ||
-                    m_continuation_revision != APPLY_CONTINUATION_REVISION) return false;
-                auto *owner = tracked(APPLY_WINDOW);
-                auto *current = record(CURRENT_HANDLE);
-                if (!owner || current != entry || owner->handle != CURRENT_HANDLE) return false;
-                bool observe_requested = OBSERVATION_REQUESTED || current->current.publish_continuation_observation;
-                const bool owner_requested = current->current.running &&
-                    (current->current.publish_projected_work || current->current.publish_continuation_owner) &&
-                    !current->current.native_presentation;
-                if ((!observe_requested && !owner_requested) ||
-                    WORKSPACE_BYPASS || (!current->current.running && !OBSERVATION_REQUESTED) || current->current.interrupted ||
-                    (current->current.native_presentation && !OBSERVATION_NATIVE_INTERVAL) ||
-                    !m_port.session_unlocked() || !public_mapped_source_allowed(*owner, approved)) return true;
-                if (STEP.workspace_moving || approved.workspace_moving) return true;
+                bool observe_requested =
+                    OBSERVATION_REQUESTED || entry->current.publish_continuation_observation;
+                const bool owner_requested = entry->current.running &&
+                                             (entry->current.publish_projected_work ||
+                                                 entry->current.publish_continuation_owner) &&
+                                             !entry->current.native_presentation;
+                if ((!observe_requested && !owner_requested) || WORKSPACE_BYPASS ||
+                    (!entry->current.running && !OBSERVATION_REQUESTED) ||
+                    entry->current.interrupted ||
+                    (entry->current.native_presentation && !OBSERVATION_NATIVE_INTERVAL) ||
+                    STEP.workspace_moving || approved.workspace_moving)
+                    return true;
+                const bool PUBLIC_SOURCE = m_port.session_unlocked() && refresh_frame() &&
+                                           public_mapped_source_allowed(*current_window, approved);
+                if (!refresh_frame()) return false;
+                if (!PUBLIC_SOURCE) return true;
+                const auto *current = entry;
                 const auto bounds_union = [](const Box &a, const Box &b) {
                     const double x = std::min(a.x, b.x), y = std::min(a.y, b.y);
                     return Box{x, y, std::max(a.x + a.w, b.x + b.w) - x,
@@ -1209,7 +1269,8 @@ namespace hyprimate::animation {
                         footprint = bounds_union(STEP.motion->from_capture, STEP.motion->capture);
                     }
                     if (STEP.open_enabled && approved.animating_in) {
-                        if (!detail::finite_box(STEP.capture) || !detail::finite_box(STEP.rest_capture)) return true;
+                        if (!detail::finite_box(STEP.capture) || !detail::finite_box(STEP.rest_capture))
+                            return true;
                         footprint = bounds_union(footprint, bounds_union(STEP.capture, STEP.rest_capture));
                     }
                 } else {
@@ -1219,7 +1280,8 @@ namespace hyprimate::animation {
                     if (SETTLE_OPEN_ALPHA && !detail::same_box(STEP.rest_capture, approved.capture))
                         observe_requested = false;
                     if (observe_requested) {
-                        if (!detail::finite_box(STEP.capture) || !detail::finite_box(STEP.rest_capture)) return true;
+                        if (!detail::finite_box(STEP.capture) || !detail::finite_box(STEP.rest_capture))
+                            return true;
                         footprint = bounds_union(STEP.capture, STEP.rest_capture);
                     } else if (owner_requested) {
                         footprint = approved.capture;
@@ -1243,69 +1305,61 @@ namespace hyprimate::animation {
                     .has_motion = has_motion, .observation_requested = observe_requested,
                     .owner_requested = owner_requested, .completed = !current->current.running};
                 if (!detail::finite_box(geometry.body) ||
-                    !detail::finite_box(geometry.capture) || (has_motion && !detail::finite_box(geometry.from_capture))) return true;
+                    !detail::finite_box(geometry.capture) || (has_motion && !detail::finite_box(geometry.from_capture)))
+                    return true;
                 if constexpr (requires {
                                   m_port.approve_continuation_observation(CURRENT_HANDLE, approved, stamp, geometry);
                               }) {
-                    const auto WINDOW_ID = APPLY_WINDOW;
                     const auto TRACKED_REVISION = m_tracked_revision;
-                    const auto CONFIGURE_REVISION = m_configure_revision;
-                    const auto TICKET = callback_ticket();
                     m_port.approve_continuation_observation(CURRENT_HANDLE, approved, stamp, geometry);
-                    if (!TICKET.valid() || m_tracked_revision != TRACKED_REVISION ||
-                        m_configure_revision != CONFIGURE_REVISION ||
-                        m_continuation_revision != APPLY_CONTINUATION_REVISION) return false;
-                    auto *fresh_window = tracked(WINDOW_ID);
-                    auto *fresh_entry = record(CURRENT_HANDLE);
-                    if (!fresh_window || fresh_entry != entry || fresh_window->handle != CURRENT_HANDLE ||
-                        fresh_entry->last_frame != stamp.frame || fresh_entry->mapped_failed) return false;
-                    const auto fresh = m_port.observe(fresh_window->window);
-                    return fresh && detail::same_observation(*fresh, approved) &&
-                        m_port.session_unlocked() && owner_output_allowed(*fresh) &&
-                        public_mapped_source_allowed(*fresh_window, *fresh) &&
-                        (m_policy.during_workspace_switch || !m_port.workspace_switch(fresh->monitor));
+                    if (!refresh_frame() || m_tracked_revision != TRACKED_REVISION) return false;
+                    const auto fresh = m_port.observe(WINDOW);
+                    if (!refresh_frame()) return false;
+                    const bool ALLOWED = fresh && detail::same_observation(*fresh, approved) &&
+                                         m_port.session_unlocked() &&
+                                         owner_output_allowed(*fresh) && refresh_frame() &&
+                                         public_mapped_source_allowed(*current_window, *fresh) &&
+                                         refresh_frame() &&
+                                         (m_policy.during_workspace_switch ||
+                                             !m_port.workspace_switch(fresh->monitor));
+                    return refresh_frame() && ALLOWED;
                 }
                 return true;
             };
-            const auto stage_approved = [&] {
+            if (SETTLE_OPEN_ALPHA && PROJECTED) {
+                entry->open_alpha_settled = true;
+                m_port.settle_open_alpha(WINDOW);
+                if (!refresh_frame()) return;
+                const auto fresh = m_port.observe(WINDOW);
+                if (!refresh_frame()) return;
+                const bool SETTLED = fresh && detail::same_observation(*fresh, *actual) &&
+                                     (m_policy.during_workspace_switch ||
+                                         !m_port.workspace_switch(fresh->monitor)) &&
+                                     refresh_frame() && actual_owner_allowed(*fresh);
+                if (!refresh_frame()) return;
+                if (!SETTLED) {
+                    end(CURRENT_HANDLE, End::Interrupted);
+                    return;
+                }
+                actual = fresh;
+            }
+            if (!approve_observation(*actual)) return;
+            if (PROJECTED && entry->current.publish_projected_work) {
                 bool ok = true;
-                if (PROJECTED && entry->current.publish_projected_work) {
+                {
+                    InFlightDraw flight{*this, CURRENT_HANDLE};
                     visit(CURRENT_HANDLE, [&]<class Style>(auto &slot, auto &) {
                         if constexpr (requires { Style::stage_approved_mapped(slot.state, STEP); })
                             ok = Style::stage_approved_mapped(slot.state, STEP);
                     });
                 }
-                return ok;
-            };
-            if (SETTLE_OPEN_ALPHA && PROJECTED) {
-                const auto WINDOW_ID = window.id;
-                const auto EXPECTED = *actual;
-                entry->open_alpha_settled = true;
-                m_port.settle_open_alpha(window.window);
-                if (!APPLY_TICKET.valid() || m_configure_revision != APPLY_CONFIGURE_REVISION ||
-                    m_continuation_revision != APPLY_CONTINUATION_REVISION) return;
-                auto *fresh_window = tracked(WINDOW_ID);
-                auto *fresh_entry = record(CURRENT_HANDLE);
-                if (!fresh_window || fresh_entry != entry || fresh_window->handle != CURRENT_HANDLE) return;
-                const auto fresh = m_port.observe(fresh_window->window);
-                if (!fresh || !detail::same_observation(*fresh, EXPECTED) ||
-                    (!m_policy.during_workspace_switch && m_port.workspace_switch(fresh->monitor)) ||
-                    fresh_entry->last_frame != stamp.frame || fresh_entry->mapped_failed ||
-                    fresh->monitor != fresh_entry->monitor || fresh->scale != fresh_entry->captured_scale ||
-                    !owner_output_allowed(*fresh) || !public_mapped_source_allowed(*fresh_window, *fresh) ||
-                    (!fresh_entry->allows_mapped_blur &&
-                        m_port.mapped_blur_required(fresh_window->window))) {
-                    end(CURRENT_HANDLE, End::Interrupted);
+                if (!refresh_frame()) return;
+                if (!ok) {
+                    retire(ATTEMPTED);
                     return;
                 }
-                if (!approve_observation(*fresh)) return;
-                if (!stage_approved()) { retire(ATTEMPTED); return; }
-                present_mapped(*fresh_window, *fresh_entry, *fresh);
-                return;
             }
-            if (!approve_observation(*actual)) return;
-            if (!stage_approved()) { retire(ATTEMPTED); return; }
-            present_mapped(window, *entry, *actual);
+            present_mapped(*current_window, *entry, *actual);
             return;
         }
         entry = record(CURRENT_HANDLE);

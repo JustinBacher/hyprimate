@@ -94,7 +94,7 @@ namespace {
         Publication next_publication = Publication::Partial;
         Publication closed_publication = Publication::Unknown;
         std::optional<CropProof> reject_crop{};
-        std::function<void()> during_draw;
+        std::function<void()> during_draw, during_end;
         std::function<void(WindowId)> during_advance;
         double drawn_speed = 0;
         bool accepts_resize = false;
@@ -220,6 +220,7 @@ namespace {
             ++resources.log.ends;
             resources.log.last_end = why;
             resources.log.events.push_back(7);
+            if (resources.log.during_end) resources.log.during_end();
         }
         static bool draw(State &state, const Draw<FakeCanvas> &draw, Resources &resources) {
             resources.log.drawn_speed = state.pinned_speed;
@@ -446,6 +447,8 @@ namespace {
 
     struct LifecycleProbe {
         std::vector<Step> observed, projected;
+        std::function<void(WindowId)> during_project;
+        std::function<void()> during_authorize;
         std::vector<MotionKind> motions_started;
         std::vector<LifecycleDraw> draws;
         std::optional<Box> drive_body;
@@ -615,10 +618,11 @@ namespace {
                 .publish_continuation_observation = probe.continuation_observation,
                 .close_bridge_serial = step.dying && probe.close_owner_pending ? probe.close_bridge_serial : 0};
         }
-        static Frame project_mapped(State &state, const Step &step, Resources &resources) {
+        static Frame project_mapped(State &, const Step &step, Resources &resources) {
             auto &probe = resources.lifecycle;
             if (probe.events) probe.events->push_back(3);
             probe.projected.push_back(step);
+            if (probe.during_project) probe.during_project(step.window);
             return {.running = probe.running,
                 .bounds = probe.project_bounds,
                 .interrupted = probe.fail_project,
@@ -630,6 +634,7 @@ namespace {
             auto &probe = resources.lifecycle;
             ++probe.authorizations;
             if (probe.events) probe.events->push_back(6);
+            if (probe.during_authorize) probe.during_authorize();
             if (probe.worker_enabled && probe.authorize) state.worker_lease = true;
             return probe.authorize;
         }
@@ -890,6 +895,11 @@ namespace {
             warped_bodies.push_back(box);
             FakeWindowPort::warp_body(window, box, continuing);
             if (after_warp) after_warp(window);
+        }
+        std::function<void()> during_damage;
+        void damage(const Box &box) {
+            FakeWindowPort::damage(box);
+            if (during_damage) during_damage();
         }
         void settle_open_alpha(WindowRef window) {
             ordered_events.push_back(4);
@@ -2962,7 +2972,10 @@ namespace {
         fixture.module.bind_fadeout(1, FADEOUT, {.id = 1});
         CHECK(!fixture.module.active(FIRST));
         CHECK(fixture.module.active(SECOND));
-        CHECK(fixture.module.dying_views().size() == 1);
+        std::vector<Handle> dying;
+        fixture.module.for_each_dying_view(
+            [&](const DyingView &view) { dying.push_back(view.handle); });
+        CHECK(dying == std::vector<Handle>{SECOND});
         CHECK(fixture.module.suppresses(500));
     }
     void close_placement_and_invalid_fadeouts() {
@@ -3001,13 +3014,13 @@ namespace {
         auto fadeout = fixture.fade(601);
         fadeout.scale = 2;
         fixture.module.bind_fadeout(1, fadeout, {.id = 1});
-        auto const VIEWS = fixture.module.dying_views();
-        CHECK(VIEWS.size() == 1);
-        if (!VIEWS.empty()) {
-            CHECK(VIEWS[0].source_device.x == 116);
-            CHECK(VIEWS[0].source_device.y == 178);
-            CHECK(VIEWS[0].source_device.w == 220);
-            CHECK(VIEWS[0].source_device.h == 180);
+        const auto view = fixture.module.dying_view_for(601);
+        CHECK(view.has_value());
+        if (view) {
+            CHECK(view->source_device.x == 116);
+            CHECK(view->source_device.y == 178);
+            CHECK(view->source_device.w == 220);
+            CHECK(view->source_device.h == 180);
         }
     }
 
@@ -3515,12 +3528,10 @@ namespace {
             fixture.module.close(1, fixture.port.now);
             fixture.module.bind_fadeout(1, fixture.fade(800), {.id = 80});
             fixture.frame(1);
-            const auto VIEWS = fixture.module.dying_views();
-            CHECK(VIEWS.size() == 1);
-            if (VIEWS.empty()) {
-                continue;
-            }
-            const auto VIEW = VIEWS.front();
+            const auto view = fixture.module.dying_view_for(800);
+            CHECK(view.has_value());
+            if (!view) continue;
+            const auto &VIEW = *view;
             CHECK(VIEW.no_screen_share);
             CHECK(VIEW.ownership == MODE);
             CHECK(fixture.module.suppresses(800) == (MODE == CloseStart::Owned));
@@ -3566,12 +3577,10 @@ namespace {
         fixture.port.damage_log.clear();
         fixture.port.fadeouts.at(801).native_box.x += 40;
         fixture.frame(1);
-        const auto VIEWS = fixture.module.dying_views();
-        CHECK(!VIEWS.empty());
-        if (VIEWS.empty()) {
-            return;
-        }
-        const auto &box = VIEWS.front().bounds_device;
+        const auto view = fixture.module.dying_view_for(801);
+        CHECK(view.has_value());
+        if (!view) return;
+        const auto &box = view->bounds_device;
         CHECK(std::ranges::any_of(fixture.port.damage_log, [&](const Box &damage) {
             return damage.x == box.x && damage.y == box.y && damage.w == box.w && damage.h == box.h;
         }));
@@ -3630,7 +3639,10 @@ namespace {
         CHECK(fixture.module.active(SECOND));
         CHECK(fixture.module.suppresses(700));
         CHECK(fixture.module.suppresses(701));
-        CHECK(fixture.module.dying_views().size() == 2);
+        std::set<std::uint64_t> dying;
+        fixture.module.for_each_dying_view(
+            [&](const DyingView &view) { dying.insert(view.fadeout); });
+        CHECK((dying == std::set<std::uint64_t>{700, 701}));
     }
     void workspace_motion_and_teleport() {
         Fixture fixture;
@@ -4160,21 +4172,48 @@ namespace {
         retargeted.module.prepare_workspace_capture(1);
         CHECK(detail::same_box(retargeted.port.windows.at(1).body, new_goal));
     }
-    void close_lookup_survives_view_scratch_rebuild() {
+    void nested_dying_lookup_hides_ending_close() {
         Fixture fixture;
         fixture.window(1);
+        fixture.window(2);
         fixture.frame(1);
         fixture.module.close(1, fixture.port.now);
         fixture.module.bind_fadeout(1, fixture.fade(703), {.id = 1});
-        const auto VIEW = fixture.module.dying_view_for(703);
-        CHECK(VIEW.has_value());
+        fixture.module.close(2, fixture.port.now);
+        fixture.module.bind_fadeout(2, fixture.fade(704), {.id = 2});
+        CHECK(fixture.module.suppresses(703));
+        CHECK(fixture.module.suppresses(704));
         CHECK(!fixture.module.dying_view_for(0));
         CHECK(!fixture.module.dying_view_for(999));
-        (void)fixture.module.dying_views();
-        fixture.module.end_all();
+
+        fixture.log().during_end = [&] {
+            // end_all retires newest first. It still has a record during Style::end.
+            CHECK(!fixture.module.dying_view_for(704));
+            CHECK(!fixture.module.suppresses(704));
+            std::vector<std::uint64_t> nested;
+            fixture.module.for_each_dying_view(
+                [&](const DyingView &view) { nested.push_back(view.fadeout); });
+            if (fixture.log().ends == 1) {
+                CHECK(nested == std::vector<std::uint64_t>{703});
+                CHECK(fixture.module.suppresses(703));
+            } else {
+                CHECK(nested.empty());
+                CHECK(!fixture.module.suppresses(703));
+            }
+        };
+        std::vector<std::uint64_t> visited;
+        fixture.module.for_each_dying_view([&](const DyingView &view) {
+            visited.push_back(view.fadeout);
+            const auto lookup = fixture.module.dying_view_for(view.fadeout);
+            CHECK(lookup && lookup->handle == view.handle);
+            fixture.module.end_all();
+            CHECK(view.fadeout == 703);
+            CHECK(lookup && lookup->fadeout == 703);
+        });
+        fixture.log().during_end = {};
+        CHECK(visited == std::vector<std::uint64_t>{703});
+        CHECK(fixture.log().ends == 2);
         CHECK(!fixture.module.dying_view_for(703));
-        CHECK(VIEW &&
-              VIEW->fadeout == 703);  // Copied data survives scratch rebuild and entry removal.
     }
     void mapped_lifecycle_motion_requires_raw_translation() {
         LifecycleFixture fixture;
@@ -4465,6 +4504,118 @@ namespace {
         CHECK(fixture.probe().draws.size() == 1);
         CHECK(fixture.probe().authorizations == 1);
         CHECK(fixture.probe().projected.size() == projected_before + 1);
+    }
+
+    void mapped_projection_does_not_run_after_damage_retires_owner() {
+        LifecycleFixture fixture;
+        fixture.window();
+        fixture.frame();
+        const auto original = fixture.handle();
+        const auto observed = fixture.probe().observed.size();
+        const auto projected = fixture.probe().projected.size();
+        fixture.probe().publish_projected_work = true;
+        int damage_after_advance = 0;
+        fixture.port.during_damage = [&] {
+            if (fixture.probe().observed.size() > observed && ++damage_after_advance == 3) {
+                fixture.module.unmap(1);
+            }
+        };
+
+        fixture.frame();
+        fixture.port.during_damage = {};
+
+        CHECK(!fixture.module.active(original));
+        CHECK(!fixture.port.transformers.contains(1));
+        CHECK(fixture.probe().projected.size() == projected);
+        CHECK(fixture.probe().authorizations == 0);
+    }
+
+    void mapped_authorization_defers_teardown_until_callback_returns() {
+        LifecycleFixture fixture;
+        fixture.window();
+        fixture.frame();
+        const auto original = fixture.handle();
+        const std::weak_ptr<int> lifetime = fixture.state(original)->lifetime;
+        fixture.probe().publish_projected_work = true;
+        fixture.probe().during_authorize = [&] {
+            fixture.module.unmap(1);
+            CHECK(!lifetime.expired());
+            CHECK(fixture.port.find_visuals(original) != nullptr);
+        };
+
+        fixture.frame();
+
+        CHECK(lifetime.expired());
+        CHECK(fixture.port.find_visuals(original) == nullptr);
+        CHECK(!fixture.port.transformers.contains(1));
+        CHECK(fixture.log().ends == 1);
+        CHECK(fixture.log().last_end == End::Interrupted);
+    }
+
+    void mapped_projection_defers_teardown_until_callback_returns() {
+        LifecycleFixture fixture;
+        fixture.window();
+        fixture.frame();
+        const auto original = fixture.handle();
+        const std::weak_ptr<int> lifetime = fixture.state(original)->lifetime;
+        fixture.probe().publish_projected_work = true;
+        fixture.probe().during_project = [&](WindowId window) {
+            fixture.module.unmap(window);
+            CHECK(!lifetime.expired());
+            CHECK(fixture.port.find_visuals(original) != nullptr);
+            CHECK(!fixture.module.active(original));
+        };
+
+        fixture.frame();
+
+        CHECK(lifetime.expired());
+        CHECK(fixture.port.find_visuals(original) == nullptr);
+        CHECK(!fixture.port.transformers.contains(1));
+        CHECK(fixture.log().ends == 1);
+        CHECK(fixture.log().last_end == End::Interrupted);
+        CHECK(fixture.probe().authorizations == 0);
+    }
+
+    void mapped_projection_survives_unrelated_owner_growth() {
+        LifecycleFixture fixture;
+        fixture.window();
+        fixture.frame();
+        const auto original = fixture.handle();
+        fixture.probe().project_bounds = {11, 13, 51, 31};
+        fixture.probe().during_project = [&](WindowId window) {
+            if (window != 1) return;
+            for (WindowId added = 2; added <= 17; ++added) fixture.window(added, 2);
+            fixture.frame(2);
+        };
+
+        fixture.frame();
+
+        CHECK(fixture.handle() == original);
+        CHECK(fixture.module.active(fixture.handle(17)));
+        const auto view = fixture.module.mapped_view(original);
+        CHECK(view && detail::same_box(view->bounds, fixture.probe().project_bounds));
+    }
+
+    void mapped_projection_does_not_overwrite_newer_frame() {
+        LifecycleFixture fixture;
+        fixture.window();
+        fixture.frame();
+        const auto original = fixture.handle();
+        const Box newer{11, 13, 51, 31};
+        const Box older{12, 14, 52, 32};
+        bool nested = false;
+        fixture.probe().during_project = [&](WindowId) {
+            if (nested) return;
+            nested = true;
+            fixture.probe().project_bounds = newer;
+            fixture.frame();
+            fixture.probe().project_bounds = older;
+        };
+
+        fixture.frame();
+
+        const auto view = fixture.module.mapped_view(original);
+        CHECK(view && detail::same_box(view->bounds, newer));
     }
 
     void mapped_lifecycle_does_not_publish_invalid_post_apply_work() {
@@ -9053,6 +9204,11 @@ int main() try {
     lifecycle_close_terminal_empty_pose_completes_after_commit();
     translated_source_and_retained_close_presentation_offsets();
     mapped_project_refreshes_presentation_offset_after_warp();
+    mapped_projection_does_not_run_after_damage_retires_owner();
+    mapped_authorization_defers_teardown_until_callback_returns();
+    mapped_projection_defers_teardown_until_callback_returns();
+    mapped_projection_survives_unrelated_owner_growth();
+    mapped_projection_does_not_overwrite_newer_frame();
     continuation_stale_first_close_releases_producer_without_publication();
     continuation_first_close_rebind_is_private_and_exact();
     continuation_retains_ordered_source_samples_until_commit();
@@ -9195,7 +9351,7 @@ int main() try {
     workspace_switch_presentation_policy();
     workspace_switch_preserves_public_close_receipt();
     workspace_switch_driven_geometry_and_planning();
-    close_lookup_survives_view_scratch_rebuild();
+    nested_dying_lookup_hides_ending_close();
     backdrop_failure_preserves_close_content();
     close_draw_rechecks_callback_invalidation();
     close_submission_callback_contract();
