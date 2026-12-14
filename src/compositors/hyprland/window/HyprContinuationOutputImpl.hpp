@@ -69,7 +69,18 @@ struct CHyprContinuationBase::Shared {
     ContinuationBroker &broker;
     hyprimate::shader::ContinuationCallbacks *callbacks = nullptr;
     std::array<Frame, ContinuationBroker::MAX_AGGREGATES> frames{};
-    std::array<OwnerBinding, ContinuationBroker::MAX_PRODUCERS> owners{};
+    // Lazily allocated in bounded chunks (see StableStore): no chunk exists
+    // until the first owner is admitted, and chunks are retained for the
+    // Shared lifetime so references handed to callbacks stay valid.
+    using OwnerStore =
+        hyprimate::hyprland::detail::StableStore<OwnerBinding, ContinuationBroker::MAX_PRODUCERS>;
+    OwnerStore owners{};
+    static bool owner_vacant(const OwnerBinding &entry) noexcept {
+        return !entry.used;
+    }
+    OwnerBinding *claim_owner() noexcept {
+        return owners.claim(&owner_vacant);
+    }
     struct Generation {
         std::uint64_t id = 0;
         std::shared_ptr<hyprimate::shader::WindowProgram> program;
@@ -221,8 +232,9 @@ struct CHyprContinuationBase::Shared {
                 item.staged.producer.prepared_generation == scope.key.prepared_generation &&
                 item.staged.declaration == scope.key.declaration &&
                 item.proof_output == scope.key.output && item.proof_scope == scope.scope) {
-                broker.revoke_staged(item.staged);
+                const auto staged = item.staged;
                 item = {};
+                broker.revoke_staged(staged);
             }
 #if defined(HYPRIMATE_CONTINUATION_WITNESS) && defined(HYPRIMATE_HAS_CONTINUATION_FENCE)
         host.scope_retiring(scope);

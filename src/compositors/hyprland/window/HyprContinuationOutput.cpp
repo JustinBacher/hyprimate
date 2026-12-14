@@ -2076,8 +2076,10 @@ void CHyprContinuationBase::revoke_producers() noexcept {
         owner = {};
     }
     for (auto &entry : m->observations.pending) {
-        if (entry.used) m->broker.discard_staged(entry.staged);
+        if (!entry.used) continue;
+        const auto staged = entry.staged;
         entry = {};
+        m->broker.discard_staged(staged);
     }
 }
 
@@ -2275,13 +2277,13 @@ hyprimate::shader::WorkerSampleReservation CHyprContinuationBase::reserve_worker
     for (auto &entry : m->observations.worker_samples) {
         if (entry.token && entry.expires <= now) m->observations.cancel_sample(entry);
     }
-    auto slot = std::ranges::find_if(
-        m->observations.worker_samples, [](const auto &entry) { return !entry.token; });
-    if (slot == m->observations.worker_samples.end() || m->next_token == UINT64_MAX)
+    if (m->next_token == UINT64_MAX || !m->observations.worker_capacity_available())
         return denied("capacity");
     const auto reservation = prepare_advance(handle, program, kind, event_epoch);
     if (!reservation || !reservation->declarations)
         return denied(reservation ? "backpressure" : "prepare");
+    auto *slot = m->observations.claim_worker_sample();
+    if (!slot) return denied("capacity");
     const auto token = ++m->next_token;
     if (!m->broker.reserve_sample(
             reservation->producer, reservation->declarations, reservation->revision, sample, token))
@@ -2356,13 +2358,12 @@ bool CHyprContinuationBase::reserve_producer(
     });
     const bool created = owner == m->owners.end();
     std::uint64_t token = 0;
+    Shared::OwnerBinding *binding = nullptr;
     if (created) {
         if (m->next_token == std::numeric_limits<std::uint64_t>::max()) return false;
         token = ++m->next_token;
-    }
-    if (created) {
-        owner = std::ranges::find_if(m->owners, [](const auto &entry) { return !entry.used; });
-        if (owner == m->owners.end()) {
+        binding = m->claim_owner();
+        if (!binding) {
 #ifdef HYPRIMATE_DIAGNOSTICS
             std::fprintf(stderr, "[hyprimate] reserve_producer denied: no free owner binding\n");
 #endif
@@ -2391,7 +2392,7 @@ bool CHyprContinuationBase::reserve_producer(
     } catch (...) {
         return false;
     }
-    if (created) *owner = {true, handle, key, token};
+    if (created) *binding = {true, handle, key, token};
     return true;
 }
 bool CHyprContinuationBase::reserve_scope(const ScopedContinuation &scope) noexcept {
@@ -2593,20 +2594,18 @@ bool CHyprContinuationBase::remember_staged(Handle handle,
         entry = {};
     }
     owner->window = window;
-    for (auto &entry : m->observations.pending)
-        if (!entry.used) {
-            entry.used = true;
-            entry.handle = handle;
-            entry.staged = staged;
-            entry.sample = sample;
-            entry.progress = progress;
-            entry.stamp = *stamp;
-            if (sample.first_close_fadeout) entry.expires = Clock::now() + std::chrono::seconds(2);
-            entry.window = window;
-            entry.native_token = owner->native_token;
-            return true;
-        }
-    return false;
+    auto *entry = m->observations.claim_pending();
+    if (!entry) return false;
+    entry->used = true;
+    entry->handle = handle;
+    entry->staged = staged;
+    entry->sample = sample;
+    entry->progress = progress;
+    entry->stamp = *stamp;
+    if (sample.first_close_fadeout) entry->expires = Clock::now() + std::chrono::seconds(2);
+    entry->window = window;
+    entry->native_token = owner->native_token;
+    return true;
 }
 void CHyprContinuationBase::approve_observation(Handle handle,
     const Observation &observation,

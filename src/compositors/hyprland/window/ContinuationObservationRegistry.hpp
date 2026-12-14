@@ -5,7 +5,11 @@
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <iterator>
+#include <memory>
 #include <optional>
+#include <type_traits>
+#include <vector>
 
 #include <hyprland/src/output/Monitor.hpp>
 
@@ -15,6 +19,154 @@
 #include "window/ContinuationBroker.hpp"
 
 namespace hyprimate::hyprland {
+    namespace detail {
+        // Lazily allocated, bounded entry store. Entries live in heap chunks
+        // that are only ever appended to, so the address of an in-use entry
+        // never moves when later entries are admitted or callbacks re-enter.
+        // Vacant entries inside existing chunks are reused (first fit, in
+        // slot order) before a new chunk is allocated, and iteration follows
+        // slot order (chunk, then index) exactly like the fixed arrays this
+        // replaces. Iteration and retirement never allocate; the only
+        // allocation is a chunk append inside claim(), which fails closed
+        // (nullptr) on capacity exhaustion or allocation failure. Chunks are
+        // append-only for the store's lifetime and are never reclaimed while
+        // it lives: a reference handed to a caller or callback stays valid
+        // even after the entry is marked vacant and callbacks re-enter and
+        // retire other entries. All storage is released only when the store
+        // itself is destroyed (adapter unload).
+        template <class T, std::size_t MaxEntries>
+        class StableStore {
+            static constexpr std::size_t CHUNK_ENTRIES = 8;
+            struct Chunk {
+                std::array<T, CHUNK_ENTRIES> entries{};
+                std::size_t count = CHUNK_ENTRIES;
+            };
+
+          public:
+            template <bool Const>
+            class Iterator {
+                using Store = std::conditional_t<Const, const StableStore, StableStore>;
+                Store *store = nullptr;
+                std::size_t chunk = 0;
+                std::size_t slot = 0;
+                [[nodiscard]] bool at_end() const noexcept {
+                    return !store || (slot == 0 && chunk >= store->chunks_.size());
+                }
+
+              public:
+                using iterator_concept = std::forward_iterator_tag;
+                using iterator_category = std::forward_iterator_tag;
+                using value_type = T;
+                using difference_type = std::ptrdiff_t;
+                using reference = std::conditional_t<Const, const T &, T &>;
+                using pointer = std::conditional_t<Const, const T *, T *>;
+                Iterator() = default;
+                Iterator(Store *store, std::size_t chunk, std::size_t slot) noexcept
+                    : store(store), chunk(chunk), slot(slot) {
+                }
+                reference operator*() const noexcept {
+                    return store->entry_at(chunk, slot);
+                }
+                pointer operator->() const noexcept {
+                    return &**this;
+                }
+                Iterator &operator++() noexcept {
+                    if (!store) return *this;
+                    if (chunk >= store->chunks_.size()) {
+                        chunk = store->chunks_.size();
+                        slot = 0;
+                        return *this;
+                    }
+                    if (++slot >= store->chunks_[chunk]->count) {
+                        ++chunk;
+                        slot = 0;
+                    }
+                    return *this;
+                }
+                Iterator operator++(int) noexcept {
+                    const auto copy = *this;
+                    ++*this;
+                    return copy;
+                }
+                friend bool operator==(const Iterator &lhs, const Iterator &rhs) noexcept {
+                    if (lhs.store != rhs.store) return false;
+                    if (lhs.at_end() && rhs.at_end()) return true;
+                    return lhs.chunk == rhs.chunk && lhs.slot == rhs.slot;
+                }
+
+              private:
+                friend class StableStore;
+            };
+            Iterator<false> begin() noexcept {
+                return {this, 0, 0};
+            }
+            Iterator<true> begin() const noexcept {
+                return {this, 0, 0};
+            }
+            Iterator<false> end() noexcept {
+                return {this, chunks_.size(), 0};
+            }
+            Iterator<true> end() const noexcept {
+                return {this, chunks_.size(), 0};
+            }
+            // First vacant entry in slot order, reusing a vacant entry before
+            // allocating; appends one chunk only when every existing entry is
+            // in use. Returns nullptr when the bound is reached or allocation
+            // fails. The claimed entry is reset so no stale fields survive.
+            template <class Vacant>
+            T *claim(Vacant vacant) noexcept {
+                if (auto *entry = find_vacant(vacant)) {
+                    *entry = {};
+                    return entry;
+                }
+                if (capacity_ >= MaxEntries) return nullptr;
+                const auto count = std::min(CHUNK_ENTRIES, MaxEntries - capacity_);
+                try {
+                    auto chunk = std::make_unique<Chunk>();
+                    chunk->count = count;
+                    T *entry = &chunk->entries.front();
+                    *entry = {};
+                    chunks_.push_back(std::move(chunk));
+                    capacity_ += count;
+                    return entry;
+                } catch (...) {
+                    return nullptr;
+                }
+            }
+            template <class Vacant>
+            [[nodiscard]] bool has_capacity(Vacant vacant) const noexcept {
+                return occupied(vacant) < MaxEntries;
+            }
+            template <class Vacant>
+            [[nodiscard]] std::size_t occupied(Vacant vacant) const noexcept {
+                std::size_t count = 0;
+                for (const auto &chunk : chunks_)
+                    for (std::size_t i = 0; i < chunk->count; ++i)
+                        if (!vacant(chunk->entries[i])) ++count;
+                return count;
+            }
+            [[nodiscard]] std::size_t capacity() const noexcept {
+                return capacity_;
+            }
+
+          private:
+            template <class Vacant>
+            T *find_vacant(Vacant vacant) noexcept {
+                for (auto &chunk : chunks_)
+                    for (std::size_t i = 0; i < chunk->count; ++i)
+                        if (vacant(chunk->entries[i])) return &chunk->entries[i];
+                return nullptr;
+            }
+            T &entry_at(std::size_t chunk, std::size_t slot) noexcept {
+                return chunks_[chunk]->entries[slot];
+            }
+            const T &entry_at(std::size_t chunk, std::size_t slot) const noexcept {
+                return chunks_[chunk]->entries[slot];
+            }
+            std::vector<std::unique_ptr<Chunk>> chunks_;
+            std::size_t capacity_ = 0;
+        };
+    }  // namespace detail
     // Owns prepaint staging/approvals and accepted current-output observation proofs.
     // Admission, acceptance receipts and scope retirement side effects stay with the host.
     class ContinuationObservationRegistry {
@@ -80,17 +232,33 @@ namespace hyprimate::hyprland {
             bool approved = false, retained = false, claimed = false;
             std::uint8_t remaining = 0;
         };
-        std::array<WorkerSample, ContinuationBroker::MAX_PRODUCERS> worker_samples{};
-        void cancel_sample(WorkerSample &sample) noexcept {
-            if (sample.token)
-                continuation_witness.worker_cancel(sample.token,
-                    sample.window,
-                    sample.sample.model_frame,
-                    sample.reservation.revision.value);
-            if (sample.token) broker.cancel_sample(sample.reservation.producer, sample.token);
-            sample = {};
+        detail::StableStore<WorkerSample, ContinuationBroker::MAX_PRODUCERS> worker_samples{};
+        // Centralized fail-closed admission: capacity is checked without
+        // allocating, and claim allocates only when an entry is admitted.
+        [[nodiscard]] bool worker_capacity_available() const noexcept {
+            return worker_samples.has_capacity(&worker_vacant);
         }
-        std::array<Pending, ContinuationBroker::MAX_PRODUCERS> pending{};
+        WorkerSample *claim_worker_sample() noexcept {
+            return worker_samples.claim(&worker_vacant);
+        }
+        Pending *claim_pending() noexcept {
+            return pending.claim(&pending_vacant);
+        }
+        void cancel_sample(WorkerSample &sample) noexcept {
+            if (!sample.token) return;
+            // Consume the receipt before invoking either callback so a
+            // re-entrant cancellation, or an admission reusing this slot,
+            // can never consume it twice.
+            const auto token = sample.token;
+            const auto producer = sample.reservation.producer;
+            const auto window = sample.window;
+            const auto model_frame = sample.sample.model_frame;
+            const auto revision = sample.reservation.revision.value;
+            sample = {};
+            continuation_witness.worker_cancel(token, window, model_frame, revision);
+            broker.cancel_sample(producer, token);
+        }
+        detail::StableStore<Pending, ContinuationBroker::MAX_PRODUCERS> pending{};
 
         [[nodiscard]] bool retained_handle_active(Handle handle, WindowId window) const noexcept {
             return std::ranges::any_of(pending, [&](const auto &item) {
@@ -197,17 +365,20 @@ namespace hyprimate::hyprland {
                 // outlive the broker's staged-publication lifetime indefinitely.
                 if (entry.used && entry.sample.first_close_fadeout && !entry.approved &&
                     stamp.now >= entry.expires) {
-                    broker.revoke_staged(entry.staged);
+                    const auto staged = entry.staged;
                     entry = {};
+                    broker.revoke_staged(staged);
                     continue;
                 }
                 if (entry.used && !entry.sample.first_close_fadeout &&
                     ((entry.owner_proven && stamp.now >= entry.expires) ||
                         (!entry.owner_proven && entry.sample.model_frame < stamp.frame &&
                             entry.stamp.monitor == stamp.monitor))) {
-                    broker.discard_staged(entry.staged);
-                    if (entry.geometry.completed) broker.revoke_producer(entry.staged.producer);
+                    const auto staged = entry.staged;
+                    const bool completed = entry.geometry.completed;
                     entry = {};
+                    broker.discard_staged(staged);
+                    if (completed) broker.revoke_producer(staged.producer);
                 }
             }
         }
@@ -375,6 +546,7 @@ namespace hyprimate::hyprland {
                 }
                 if (!proof.used && !slot) slot = &proof;
             }
+            if (!slot) slot = observation_proofs.claim(&proof_vacant);
             if (!slot) return false;
             auto footprint = item.geometry.footprint;
             if (slot->used) {
@@ -402,8 +574,9 @@ namespace hyprimate::hyprland {
                 "[hyprimate] sealed observation refused owner=%llu\n",
                 static_cast<unsigned long long>(item.window));
 #endif
-            broker.revoke_staged(item.staged);
+            const auto staged = item.staged;
             item = {};
+            broker.revoke_staged(staged);
             return true;
         }
         template <class HasGeneration, class CloseProducer, class RetireScope>
@@ -550,7 +723,17 @@ namespace hyprimate::hyprland {
             std::uint64_t validated_frame = 0;
             Clock::time_point sealed_at{};
         };
-        std::array<ObservationProof, ContinuationBroker::MAX_PRODUCERS> observation_proofs{};
+        static bool pending_vacant(const Pending &entry) noexcept {
+            return !entry.used;
+        }
+        static bool worker_vacant(const WorkerSample &entry) noexcept {
+            return !entry.token;
+        }
+        static bool proof_vacant(const ObservationProof &entry) noexcept {
+            return !entry.used;
+        }
+        detail::StableStore<ObservationProof, ContinuationBroker::MAX_PRODUCERS>
+            observation_proofs{};
         template <class HasGeneration>
         const char *observation_host_failure(const ObservationProof &proof,
             const SubmissionWitness &w,
