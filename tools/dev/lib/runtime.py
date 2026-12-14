@@ -77,25 +77,28 @@ def prepare(profile: str, label: str | None = None) -> tuple[Path, list[str]]:
 
 
 # --------------------------------------------------------------------------------------- sanitize
+# Do not set fast_unwind_on_malloc=0 here -- the slow unwinder makes
+# shader-wasm-runtime-tests effectively hang (>240s vs ~5s locally) because
+# wasmtime/JIT frames lack frame pointers, so ASan unwinds painfully on
+# every allocation; the fast unwinder sacrifices some stack quality on
+# leak reports for a test suite that finishes.
 SANITIZER_ENV = {
-    "asan": {"ASAN_OPTIONS": "detect_leaks=1:halt_on_error=1:abort_on_error=0:symbolize=1:strict_string_checks=1:"
-                              "detect_stack_use_after_return=1:check_initialization_order=1:print_summary=1:fast_unwind_on_malloc=0"},
-    "asan-lsan": {"LSAN_OPTIONS": f"suppressions={Path(__file__).resolve().parents[1] / 'lsan.supp'}:print_suppressions=0"},
-    "ubsan": {"UBSAN_OPTIONS": "print_stacktrace=1:halt_on_error=1:abort_on_error=0:symbolize=1"},
+    "ASAN_OPTIONS": "detect_leaks=1:halt_on_error=1:abort_on_error=0:symbolize=1:strict_string_checks=1:"
+                    "detect_stack_use_after_return=1:check_initialization_order=1:print_summary=1",
+    "LSAN_OPTIONS": f"suppressions={Path(__file__).resolve().parents[1] / 'lsan.supp'}:print_suppressions=0",
+    "UBSAN_OPTIONS": "print_stacktrace=1:halt_on_error=1:abort_on_error=0:symbolize=1",
 }
 
 
-def run_sanitizer(kind: str, args) -> Report:
-    report = Report(f"sanitize-{kind}")
+def run_sanitizer(args) -> Report:
+    report = Report("sanitize")
     try:
-        directory, targets = prepare(kind)
+        directory, targets = prepare("sanitize")
     except ToolError as error:
-        report.add(kind, "tool_failed", summary=str(error))
+        report.add("sanitize", "tool_failed", summary=str(error))
         return report
     symbolizer = tool_path("llvm-symbolizer")
-    env = dict(SANITIZER_ENV[kind])
-    if kind == "asan":
-        env.update(SANITIZER_ENV["asan-lsan"])
+    env = dict(SANITIZER_ENV)
     if symbolizer:
         env["ASAN_SYMBOLIZER_PATH"] = env["UBSAN_SYMBOLIZER_PATH"] = symbolizer
     exclude = re.compile(args.exclude) if args.exclude else None
@@ -105,7 +108,7 @@ def run_sanitizer(kind: str, args) -> Report:
             notes.append(f"{test['name']}: excluded")
             continue
         ran += 1
-        log = BUILD_ROOT / "logs" / f"{kind}-{test['name']}.log"
+        log = BUILD_ROOT / "logs" / f"sanitize-{test['name']}.log"
         result = run(test["command"], cwd=test["cwd"], env={**env, **test["env"]}, log=log, quiet=True, timeout=args.timeout)
         flagged = [m for m in SANITIZER_MARKERS if m in result.stdout]
         if flagged:
@@ -116,7 +119,7 @@ def run_sanitizer(kind: str, args) -> Report:
                              "excerpt": tail(result.stdout, 15), "log": str(log.relative_to(BUILD_ROOT.parent.parent))})
         print(f"  {test['name']}: {'FAIL' if flagged or result.returncode else 'ok'}", file=sys.stderr)
     scope = "standalone core test executables only; not the plugin, not a live compositor"
-    report.add(kind, "fail" if failures else "pass", tests_run=ran, failures=failures, notes=notes, scope=scope,
+    report.add("sanitize", "fail" if failures else "pass", tests_run=ran, failures=failures, notes=notes, scope=scope,
                summary=f"{ran} test executables, {len(failures)} failing ({scope})")
     return report
 
@@ -130,11 +133,7 @@ def first_report(text: str) -> str:
 
 
 def cmd_sanitize(args) -> int:
-    kinds = ["asan", "ubsan"] if args.kind == "all" else [args.kind]
-    report = Report("sanitize")
-    for kind in kinds:
-        report.sections.extend(run_sanitizer(kind, args).sections)
-    return report.write()
+    return run_sanitizer(args).write()
 
 
 # --------------------------------------------------------------------------------------- memcheck

@@ -34,7 +34,7 @@ code). A defect wins over a tool failure when both occur; both appear in the JSO
 | `doctor [--for CMD]` | Probe tools, versions, Hyprland headers, `perf_event_paranoid`; prints install hints | 1 s | yes | – |
 | `check [--no-plugin] [--tidy]` | Format ratchet, build tests + bench + plugin (default flags), `ctest` | 40 s warm, minutes cold | yes | cmake, ninja, clang-format |
 | `analyze [--only a,b] [--all]` | clang-tidy (existing config), cppcheck (`check_unused.sh`) by default; `scan-build`, `iwyu`, `codeql` opt-in | ~2 min; scan-build +minutes | yes (read output) | clang-tidy, cppcheck; optional the rest |
-| `sanitize [asan\|ubsan\|all]` | Test executables under ASan+LSan / UBSan (abort on first report), symbolized | build + ~1 min each | yes | clang, llvm-symbolizer |
+| `sanitize` | Test executables under combined ASan+LSan+UBSan (abort on first report), symbolized | build + ~1 min | yes | clang, llvm-symbolizer |
 | `memcheck [--only RE]` | Test executables under Valgrind Memcheck, XML in `build/dev/reports/memcheck/` | 10–50× slowdown | yes | valgrind |
 | `coverage [--update-baseline]` | LLVM source-based coverage: text, HTML, lcov, JSON summary (lines, regions, branches, functions) | build + ~1 min | yes | llvm-cov, llvm-profdata |
 | `bench run / compare / list` | Deterministic animation workloads; JSON with every sample; Mann-Whitney comparison | ~1 min | yes, on a quiet machine | – |

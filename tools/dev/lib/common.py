@@ -45,10 +45,9 @@ class Profile:
 PROFILES: dict[str, Profile] = {
     "default": Profile(note="project compiler and flags, as the production build"),
     "clang": Profile("clang++", note="clang compilation database for tidy/IWYU/CodeQL"),
-    "asan": Profile("clang++", ("-fsanitize=address", "-fno-omit-frame-pointer", "-fno-sanitize-recover=address"),
-                    ("-fsanitize=address",), note="AddressSanitizer + LeakSanitizer"),
-    "ubsan": Profile("clang++", ("-fsanitize=undefined", "-fno-sanitize-recover=undefined", "-fno-omit-frame-pointer"),
-                     ("-fsanitize=undefined",), note="UndefinedBehaviorSanitizer, aborts on first report"),
+    "sanitize": Profile("clang++", ("-fsanitize=address,undefined", "-fno-omit-frame-pointer",
+                                    "-fno-sanitize-recover=address", "-fno-sanitize-recover=undefined"),
+                        ("-fsanitize=address,undefined",), note="AddressSanitizer + LeakSanitizer + UndefinedBehaviorSanitizer combined, aborts on first report"),
     "coverage": Profile("clang++", ("-fprofile-instr-generate", "-fcoverage-mapping"),
                         ("-fprofile-instr-generate",), note="LLVM source-based coverage"),
     "timetrace": Profile("clang++", ("-ftime-trace",), note="per-TU compile time traces"),

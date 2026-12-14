@@ -78,7 +78,7 @@ int main(int argc, char **argv) {
         const auto old_slots = hyprimate::writable_plugin_imports(library, NAMES);
         CHECK(old_slots[0] != nullptr && old_slots[1] != nullptr);
         if (old_slots[0] == nullptr || old_slots[1] == nullptr) return 1;
-        const auto old_handle_address = reinterpret_cast<std::uintptr_t>(library);
+        [[maybe_unused]] const auto old_handle_address = reinterpret_cast<std::uintptr_t>(library);
         const std::array old_slot_addresses{reinterpret_cast<std::uintptr_t>(old_slots[0]),
             reinterpret_cast<std::uintptr_t>(old_slots[1])};
         const std::array OWNED{
@@ -95,7 +95,13 @@ int main(int argc, char **argv) {
         const auto slots = hyprimate::writable_plugin_imports(library, NAMES);
         CHECK(slots[0] != nullptr && slots[1] != nullptr);
         if (slots[0] == nullptr || slots[1] == nullptr) return 1;
+#if !defined(__SANITIZE_ADDRESS__)
+        // The dlopen handle is a malloc'd link_map whose immediate reuse
+        // ASan's allocator quarantine legitimately prevents, unlike the
+        // mmap'd GOT slot addresses checked on the following lines (which
+        // are the recycling this scenario actually exercises).
         CHECK(reinterpret_cast<std::uintptr_t>(library) == old_handle_address);
+#endif
         CHECK(reinterpret_cast<std::uintptr_t>(slots[0]) == old_slot_addresses[0]);
         CHECK(reinterpret_cast<std::uintptr_t>(slots[1]) == old_slot_addresses[1]);
         const auto consumer =

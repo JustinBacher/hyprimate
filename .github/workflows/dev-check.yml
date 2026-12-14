@@ -1,5 +1,5 @@
 # Pull-request and main validation: fast lint/format/Python checks, full build + ctest,
-# production hyprpm-style install smoke test, and ASan/UBSan on standalone core tests.
+# production hyprpm-style install smoke test, and combined ASan/UBSan on standalone core tests.
 # Heavy weekly analysis (clang-tidy/cppcheck/scan-build, valgrind, coverage, build-profile)
 # lives in dev-analysis.yml. Nothing here measures performance: shared runners are too noisy.
 name: dev-check
@@ -191,10 +191,6 @@ jobs:
   sanitize:
     runs-on: ubuntu-latest
     container: archlinux:base-devel
-    strategy:
-      fail-fast: false
-      matrix:
-        kind: [asan, ubsan]
     env:
       CCACHE_MAXSIZE: 1G
       CCACHE_COMPRESS: "1"
@@ -217,11 +213,11 @@ jobs:
         uses: actions/cache@v6
         with:
           path: ~/.cache/ccache
-          key: ccache-sanitize-${{ matrix.kind }}-${{ github.ref_name }}-${{ github.sha }}
+          key: ccache-sanitize-combined-${{ github.ref_name }}-${{ github.sha }}
           restore-keys: |
-            ccache-sanitize-${{ matrix.kind }}-${{ github.ref_name }}-
-            ccache-sanitize-${{ matrix.kind }}-main-
-            ccache-sanitize-${{ matrix.kind }}-
+            ccache-sanitize-combined-${{ github.ref_name }}-
+            ccache-sanitize-combined-main-
+            ccache-sanitize-combined-
       - name: Use cached WASM SDKs if present
         run: |
           SDK_CACHE="$HOME/.cache/hyprimate-sdks"
@@ -231,13 +227,14 @@ jobs:
           for d in "$SDK_CACHE"/wasmtime-*; do
             if [ -f "$d/include/wasmtime.h" ]; then echo "WASMTIME_ROOT=$d" >> "$GITHUB_ENV"; break; fi
           done
-      - run: python3 tools/dev.py sanitize ${{ matrix.kind }}
+      - name: Run combined ASan+UBSan
+        run: python3 tools/dev.py sanitize
       - name: Populate WASM SDK cache
         if: steps.wasm-sdks.outputs.cache-hit != 'true'
         run: |
           SDK_CACHE="$HOME/.cache/hyprimate-sdks"
           mkdir -p "$SDK_CACHE"
-          for d in build/dev/${{ matrix.kind }}/_hyprimate-sdks/wasi-sdk-* build/dev/${{ matrix.kind }}/_hyprimate-sdks/wasmtime-*; do
+          for d in build/dev/sanitize/_hyprimate-sdks/wasi-sdk-* build/dev/sanitize/_hyprimate-sdks/wasmtime-*; do
             [ -d "$d" ] || continue
             base=$(basename "$d")
             [ -d "$SDK_CACHE/$base" ] || cp -a "$d" "$SDK_CACHE/$base"
@@ -248,7 +245,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: dev-sanitize-${{ matrix.kind }}-reports
+          name: dev-sanitize-reports
           path: |
             build/dev/reports/*.json
             build/dev/logs/

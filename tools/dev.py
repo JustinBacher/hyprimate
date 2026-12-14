@@ -53,8 +53,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--codeql-suite", default="codeql/cpp-queries:codeql-suites/cpp-security-and-quality.qls")
     p.set_defaults(func=static.cmd_analyze)
 
-    p = sub.add_parser("sanitize", help="ASan/UBSan runs of the standalone test executables (isolated builds)")
-    p.add_argument("kind", nargs="?", choices=["asan", "ubsan", "all"], default="all")
+    p = sub.add_parser("sanitize", help="Combined ASan+UBSan run of the standalone test executables (isolated build)")
     p.add_argument("--exclude", help="regex of test names to skip")
     p.add_argument("--timeout", type=float, default=600)
     p.set_defaults(func=runtime.cmd_sanitize)

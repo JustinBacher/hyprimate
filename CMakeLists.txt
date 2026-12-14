@@ -321,9 +321,15 @@ if(BUILD_TESTING)
     target_link_libraries(got-redirect-tests PRIVATE ${CMAKE_DL_LIBS})
     add_test(NAME got-redirect-tests COMMAND got-redirect-tests)
 
+    # -fsemantic-interposition: clang at -O2 otherwise inlines
+    # hyprimate_import_value/hyprimate_import_bias into hyprimate_import_consumer
+    # and constant-folds it (mov $10), leaving no PLT/JUMP_SLOT entries for
+    # writable_plugin_imports to find; GCC calls through the PLT by default.
     add_library(plugin-import-fixture SHARED tests/PluginImportFixture.cpp)
+    target_compile_options(plugin-import-fixture PRIVATE -fsemantic-interposition)
     target_link_options(plugin-import-fixture PRIVATE -Wl,-z,lazy,-z,relro)
     add_library(plugin-import-protected-fixture SHARED tests/PluginImportFixture.cpp)
+    target_compile_options(plugin-import-protected-fixture PRIVATE -fsemantic-interposition)
     target_link_options(plugin-import-protected-fixture PRIVATE -Wl,-z,now,-z,relro)
     add_executable(plugin-import-tests tests/PluginImportTests.cpp)
     target_include_directories(plugin-import-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
