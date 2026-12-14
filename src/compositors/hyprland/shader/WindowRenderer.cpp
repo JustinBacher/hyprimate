@@ -1298,7 +1298,6 @@ namespace hyprimate::shader {
         const auto &output_size = request.output_size;
         const auto &domain = request.domain;
         const WindowDrawMode mode = request.mode;
-        const auto receipt_tick = request.receipt_tick;
         // The direct route composites in place over the host image and must be
         // attempted before any private target lease is taken.
         if (!profile && closing && live && draw.alpha == 1.F && draw.canvas->direct_allowed() &&
@@ -1348,7 +1347,7 @@ namespace hyprimate::shader {
                 if (!instance.render_window_pair(source,
                         *request.target,
                         mode,
-                        receipt_tick,
+                        request.receipt_tick,
                         mapped_pair && !alpha_coverage ? &request.matte_request : nullptr,
                         error))
                     return false;
