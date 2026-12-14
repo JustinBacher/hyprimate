@@ -34,48 +34,90 @@ struct SPackageWindowSelection {
     bool operator==(const SPackageWindowSelection &) const = default;
 };
 
-struct SPackageWindowState {
-    std::unique_ptr<hyprimate::shader::WindowRenderer> renderer;
+struct WorkerHandoffState {
+    // Scene-accepted worker receipt: the exact predecessor a retained Close
+    // may bridge to. Moved as one typed value across a begin() reset.
+    struct Accepted {
+        std::uint64_t serial = 0;
+        hyprimate::Box source{};
+        hyprimate::animation::MonitorId monitor = 0;
+        hyprimate::animation::WorkspaceId workspace = 0;
+        double scale = 0;
+        std::uint32_t transform = 0;
+    };
+    Accepted accepted;
     std::unique_ptr<hyprimate::shader::WindowRenderer> close_bridge;
-    std::uint64_t accepted_worker_serial = 0;
     std::uint64_t candidate_worker_serial = 0;
     hyprimate::animation::MappedWorkerRaster candidate_worker_raster{};
     std::array<hyprimate::animation::MappedWorkerRaster, 8> presentation_rasters{};
     std::size_t next_presentation_raster = 0;
     std::uint64_t drawn_worker_serial = 0;
-    hyprimate::Box accepted_worker_source{};
-    hyprimate::animation::MonitorId accepted_worker_monitor = 0;
-    hyprimate::animation::WorkspaceId accepted_worker_workspace = 0;
-    double accepted_worker_scale = 0;
-    std::uint32_t accepted_worker_transform = 0;
     bool bridge_source_bound = false, worker_retired_for_close = false;
+    hyprimate::shader::WindowHandoff close_handoff{};
+    bool worker_close_continuation = false;
+    bool worker_open_pending = false;
+    double worker_capture_width = 0, worker_capture_height = 0;
+
+    void accept(std::uint64_t serial,
+        const hyprimate::Box &source,
+        hyprimate::animation::MonitorId monitor,
+        hyprimate::animation::WorkspaceId workspace,
+        double scale,
+        std::uint32_t transform) noexcept {
+        accepted = {.serial = serial,
+            .source = source,
+            .monitor = monitor,
+            .workspace = workspace,
+            .scale = scale,
+            .transform = transform};
+    }
+    void release_close_bridge() noexcept {
+        close_bridge.reset();
+        accepted.serial = 0;
+        bridge_source_bound = false;
+        worker_retired_for_close = false;
+    }
+};
+
+struct PlainTimingState {
     std::uint64_t tick = 0, seed = 0;
     float elapsed = 0, duration = 0, settle_elapsed = 0;
     float pointer_x = 0.5F, pointer_y = 0.5F;
     bool pointer_valid = false;
-    hyprimate::shader::Event event = hyprimate::shader::Event::Open;
-    bool failed = false;
-    std::array<SPackageWindowSelection, 4> banks{};
-    HyprimateWindowObservationV1 observation{};
-    std::optional<hyprimate::animation::Step> capture_close_step{};
-    HyprimateWindowWorkerObstaclesV3 worker_obstacles{};
-    std::optional<hyprimate::EdgeFrame> edge_frame{};
-    std::optional<hyprimate::Edge> opening_edge{};
+};
+
+struct RouteState {
     hyprimate::animation::MonitorId monitor = 0;
     double scale = 1;
     hyprimate::animation::WorkspaceId workspace = 0;
+    std::optional<hyprimate::Edge> opening_edge{};
+};
+
+struct SourceState {
+    HyprimateWindowObservationV1 observation{};
+    std::optional<hyprimate::animation::Step> capture_close_step{};
+};
+
+struct SPackageWindowState {
+    std::unique_ptr<hyprimate::shader::WindowRenderer> renderer;
+    WorkerHandoffState worker_handoff;
+    PlainTimingState plain_timing;
+    RouteState route;
+    SourceState source;
+    hyprimate::shader::Event event = hyprimate::shader::Event::Open;
+    bool failed = false;
+    std::array<SPackageWindowSelection, 4> banks{};
+    HyprimateWindowWorkerObstaclesV3 worker_obstacles{};
+    std::optional<hyprimate::EdgeFrame> edge_frame{};
     double window_elapsed = 0;
     std::uint64_t event_seed = 0, continuation_epoch = 0;
     std::uint32_t previous_event = HYPRIMATE_WINDOW_NO_PREVIOUS_EVENT;
     std::uint32_t edge_sides = 0;
     bool event_entry = false, retained_entry = false;
     bool rebind_pending = false;
-    bool worker_open_pending = false;
     // Worker Opens restarted because the layout resized the window mid-Open.
     std::uint32_t open_restarts = 0;
-    double worker_capture_width = 0, worker_capture_height = 0;
-    hyprimate::shader::WindowHandoff close_handoff{};
-    bool worker_close_continuation = false, blank_close = false;
+    bool blank_close = false;
 };
 
 struct SPackageWindowBackend {

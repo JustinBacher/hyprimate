@@ -224,8 +224,8 @@ namespace hyprimate::shader::test {
             .duration = -0.001F,
             .selected = true,
             .request_valid = true};
-        lifecycle_state.monitor = 1;
-        lifecycle_state.scale = 1;
+        lifecycle_state.route.monitor = 1;
+        lifecycle_state.route.scale = 1;
         auto *retained_renderer = lifecycle_state.renderer.get();
         hyprimate::animation::Step step{};
         step.capture = {4, 6, 32, 32};
@@ -233,9 +233,9 @@ namespace hyprimate::shader::test {
         step.scale = 2;
         step.workspace = 3;
         if (!SPackageWindowBackend::rebind_window_lifecycle(lifecycle_state, step) ||
-            lifecycle_state.renderer.get() != retained_renderer || lifecycle_state.monitor != 2 ||
-            lifecycle_state.scale != 2 || lifecycle_state.workspace != 3 ||
-            !lifecycle_state.rebind_pending ||
+            lifecycle_state.renderer.get() != retained_renderer ||
+            lifecycle_state.route.monitor != 2 || lifecycle_state.route.scale != 2 ||
+            lifecycle_state.route.workspace != 3 || !lifecycle_state.rebind_pending ||
             !lifecycle_state.renderer->resize(step.capture, step.scale, rebind_error) ||
             lifecycle_state.renderer->window_pose(WindowPoseSelection::Staged) ||
             lifecycle_state.renderer->window_pose(WindowPoseSelection::Committed) ||
@@ -249,11 +249,11 @@ namespace hyprimate::shader::test {
             .duration = 0.001F,
             .selected = true,
             .request_valid = true};
-        generic_state.monitor = 1;
-        generic_state.scale = 1;
+        generic_state.route.monitor = 1;
+        generic_state.route.scale = 1;
         if (!generic_state.renderer->resize(capture, 1, rebind_error) ||
             !SPackageWindowBackend::rebind_window_lifecycle(generic_state, step) ||
-            generic_state.monitor != 2 || generic_state.scale != 2 ||
+            generic_state.route.monitor != 2 || generic_state.route.scale != 2 ||
             !generic_state.rebind_pending ||
             generic_state.renderer->validate_window_capture(capture, 1, rebind_error) ||
             !generic_state.renderer->validate_window_capture(step.capture, 2, rebind_error) ||
