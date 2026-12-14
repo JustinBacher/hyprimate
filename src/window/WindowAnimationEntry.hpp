@@ -8,7 +8,6 @@
 #include "shared/StyleSettingsCache.hpp"
 
 namespace hyprimate::animation {
-    enum class Life : std::uint8_t { Mapped, PendingCapture, DyingOwned, DyingNative };
     template <class State>
     struct Slot {
         template <class Factory>

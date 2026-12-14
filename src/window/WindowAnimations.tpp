@@ -154,6 +154,21 @@ namespace hyprimate::animation {
         return const_cast<Record *>(std::as_const(*this).record(handle));
     }
     template <class Port, class... Styles>
+    auto CWindowAnimations<Port, StyleList<Styles...>>::mapped_record(Handle handle) const
+        -> const Record * {
+        const auto *entry = record(handle);
+        return entry && entry->is_mapped() ? entry : nullptr;
+    }
+    template <class Port, class... Styles>
+    auto CWindowAnimations<Port, StyleList<Styles...>>::mapped_record(Handle handle) -> Record * {
+        return const_cast<Record *>(std::as_const(*this).mapped_record(handle));
+    }
+    template <class Port, class... Styles>
+    void CWindowAnimations<Port, StyleList<Styles...>>::abort_capture(Handle handle) {
+        if (const auto *entry = record(handle); entry && entry->is_pending())
+            end(handle, End::Interrupted);
+    }
+    template <class Port, class... Styles>
     template <class Function>
     void CWindowAnimations<Port, StyleList<Styles...>>::for_each_entry_reverse(Function &&function) {
         const auto ticket = callback_ticket();
@@ -246,13 +261,11 @@ namespace hyprimate::animation {
                 const auto slot = m_records.emplace(Record{.origin = origin,
                     .monitor = observation.monitor,
                     .workspace = observation.workspace,
-                    .last_step = {},
-                    .pending_since = {},
                     .continuation_event_seed = seed,
                     .handle = ENTRY_HANDLE,
-                    .tracks_mapped_publication = TRACKS_PUBLICATION,
-                    .public_mapped_only = PUBLIC_MAPPED_ONLY,
-                    .allows_mapped_blur = ALLOWS_MAPPED_BLUR,
+                    .phase = MappedPhase{.tracks_mapped_publication = TRACKS_PUBLICATION,
+                        .public_mapped_only = PUBLIC_MAPPED_ONLY,
+                        .allows_mapped_blur = ALLOWS_MAPPED_BLUR},
                     .preserve_on_reload = PRESERVE_ON_RELOAD});
                 try {
                     m_entry_order.push_back({++m_next_record, ENTRY_HANDLE, slot});
@@ -276,11 +289,11 @@ namespace hyprimate::animation {
         if (entry == nullptr) {
             return;
         }
-        if (entry->life == Life::Mapped && m_warps != nullptr) {
+        if (entry->is_mapped() && m_warps != nullptr) {
             // Native animation callbacks share a manager across windows. Defer all
             // physical retirement, not only the window whose position is being written.
             entry->ending = true;
-            entry->warp_end = why;
+            entry->mapped().warp_end = why;
             return;
         }
         // Hide the handle before calling out; callbacks may end it again.
@@ -288,10 +301,11 @@ namespace hyprimate::animation {
         const auto &ITEM = *entry;
         const auto ORIGIN = ITEM.origin;
         const auto MONITOR = ITEM.monitor;
-        const auto FADEOUT = ITEM.fadeout;
-        const auto OWNERSHIP = ITEM.ownership;
-        const auto LIFE = ITEM.life;
-        const bool PUBLIC_OWNED = ITEM.public_close_only && LIFE == Life::DyingOwned;
+        const auto FADEOUT = ITEM.fadeout();
+        const bool MAPPED = ITEM.is_mapped();
+        const bool OWNED = ITEM.is_owned();
+        const bool PUBLIC_OWNED = OWNED && ITEM.closing().public_close_only;
+        const bool UNBOUND_OWNED = ITEM.is_pending() && ITEM.pending().owns();
         const perf::OutsideOutputScope RETIRE{MONITOR, "retire"};
         if (why == End::Interrupted) {
             if constexpr (requires { m_port.interrupt_continuation(handle); })
@@ -302,18 +316,21 @@ namespace hyprimate::animation {
             std::fprintf(stderr, "[hyprimate] smoke-evidence end window=%llu handle=%u:%u monitor=%llu fadeout=%llu life=%u ownership=%u why=%u\n",
                 static_cast<unsigned long long>(ORIGIN), handle.index, handle.generation,
                 static_cast<unsigned long long>(MONITOR), static_cast<unsigned long long>(FADEOUT),
-                static_cast<unsigned>(LIFE), static_cast<unsigned>(OWNERSHIP), static_cast<unsigned>(why));
+                static_cast<unsigned>(ITEM.phase.index()),
+                static_cast<unsigned>(MAPPED ? CloseStart::Declined :
+                    OWNED || UNBOUND_OWNED ? CloseStart::Owned : CloseStart::Native),
+                static_cast<unsigned>(why));
         }
 #endif
-        const bool BLANK_OPEN = ITEM.blank_pending_close;
+        const bool BLANK_OPEN = ITEM.blank_open();
         if (is_usable(ITEM.footprint)) {
             detail::damage_box(m_port, ITEM.footprint, ITEM.window_lifecycle);
         }
-        if (is_usable(ITEM.native_blur_footprint)) {
-            detail::damage_box(m_port, ITEM.native_blur_footprint, ITEM.window_lifecycle);
+        if (ITEM.is_dying() && is_usable(ITEM.dying().native_blur_footprint)) {
+            detail::damage_box(m_port, ITEM.dying().native_blur_footprint, ITEM.window_lifecycle);
         }
         if (PUBLIC_OWNED && (why == End::Interrupted || !is_usable(ITEM.footprint))) {
-            const auto &screen = ITEM.close_place.screen;
+            const auto &screen = ITEM.closing().place.screen;
             const auto &source = ITEM.source_device;
             const auto SCALE = ITEM.captured_scale;
             const Box NATIVE{screen.x + source.x / SCALE,
@@ -326,7 +343,7 @@ namespace hyprimate::animation {
         }
         if (auto *window = tracked(ORIGIN); window != nullptr && window->handle == handle) {
             if constexpr (requires { m_port.supports_drawn_worker_close(); }) {
-                if (LIFE == Life::Mapped && m_port.supports_drawn_worker_close()) {
+                if (MAPPED && m_port.supports_drawn_worker_close()) {
                     visit(handle, [&]<class Style>(auto &slot, auto &) {
                         if constexpr (requires { Style::uses_drawn_open_close(slot.state); }) {
                             if (Style::uses_drawn_open_close(slot.state))
@@ -361,8 +378,7 @@ namespace hyprimate::animation {
                 resources.animations.erase({handle.index, handle.generation});
             });
         }
-        if (LIFE == Life::DyingOwned && why == End::Completed && FADEOUT != 0 &&
-            OWNERSHIP == CloseStart::Owned && !ITEM.defer_native_suppression) {
+        if (OWNED && why == End::Completed && FADEOUT != 0 && !ITEM.owned().defer_native_suppression) {
             auto facts = m_port.fadeout_facts(FADEOUT);
             if (facts && facts->alive &&
                 (!PUBLIC_OWNED || (!facts->no_screen_share && m_port.session_unlocked()))) {
@@ -370,7 +386,7 @@ namespace hyprimate::animation {
             } else {
                 m_port.suppress_native(FADEOUT, false);
             }
-        } else if (FADEOUT != 0 && OWNERSHIP == CloseStart::Owned) {
+        } else if (FADEOUT != 0 && (OWNED || UNBOUND_OWNED)) {
             m_port.suppress_native(FADEOUT, false);
         }
         if (deferred == nullptr) {
@@ -387,7 +403,7 @@ namespace hyprimate::animation {
             std::fprintf(stderr,
                 "liquid-bench-end style=%u monitor=%llu handle=%u:%u phase=%s monotonic_ns=%lld\n",
                 static_cast<unsigned>(handle.style), static_cast<unsigned long long>(MONITOR), handle.index,
-                handle.generation, LIFE == Life::Mapped ? "mapped" : "close",
+                handle.generation, MAPPED ? "mapped" : "close",
                 static_cast<long long>(MONOTONIC_NS));
         }
 #endif
@@ -419,28 +435,11 @@ namespace hyprimate::animation {
                 ...);
         }
         const auto REVISION = ++m_configure_revision;
-        // Port calls can synchronously configure again and mutate the frame list.
-        // Capture the affected Bubble outputs before making any such calls.
-        std::vector<MonitorId> bubble_outputs;
-        if (!policy.enabled || policy.inert ||
-            !(policy.opening || policy.movement || policy.closing)) {
-            (
-                [&] {
-                    if constexpr (Styles::KIND == config::Style::Bubble &&
-                                  requires(const Styles::Resources &resources, MonitorId monitor) {
-                                      Styles::Screen::needs_frame(resources, monitor);
-                                  }) {
-                        const auto &resources = m_resources.template get<Styles>();
-                        for (const auto &[monitor, frame] : m_screen_frames) {
-                            (void)frame;
-                            if (Styles::Screen::needs_frame(resources, monitor)) {
-                                bubble_outputs.push_back(monitor);
-                            }
-                        }
-                    }
-                }(),
-                ...);
-        }
+        // Snapshot each screen capability before port callbacks can mutate the frame list.
+        const bool STOP_SCREENS = !policy.enabled || policy.inert ||
+            !(policy.opening || policy.movement || policy.closing);
+        const std::array<std::vector<MonitorId>, sizeof...(Styles)> screen_outputs{
+            (STOP_SCREENS ? active_screen_outputs<Styles>() : std::vector<MonitorId>{})...};
         const bool SELECTION_CHANGED = m_policy.style != policy.style;
         const bool STOP_CAPTURE = !policy.enabled || policy.inert || !policy.close_available;
         const bool STOP_CLOSES = STOP_CAPTURE || !policy.closing;
@@ -450,12 +449,12 @@ namespace hyprimate::animation {
         for (auto it = m_entry_order.rbegin(); it != m_entry_order.rend(); ++it) {
             const auto &item = *m_records.get(it->slot);
             if (item.ending) continue;
-            if ((item.life == Life::Mapped &&
+            if ((item.is_mapped() &&
                     ((SELECTION_CHANGED && !item.preserve_on_reload) ||
                         !policy.enabled || policy.inert ||
-                        (item.mapped_motion && !policy.movement) ||
-                        (item.preserve_on_reload && !item.mapped_motion && !policy.opening))) ||
-                (item.life != Life::Mapped && (item.blank_pending_close ? STOP_CAPTURE : STOP_CLOSES))) {
+                        (item.mapped().mapped_motion && !policy.movement) ||
+                        (item.preserve_on_reload && !item.mapped().mapped_motion && !policy.opening))) ||
+                (!item.is_mapped() && (item.blank_open() ? STOP_CAPTURE : STOP_CLOSES))) {
                 ending.push_back(item.handle);
             }
         }
@@ -463,10 +462,10 @@ namespace hyprimate::animation {
         for (const auto ENDING_HANDLE : ending) {
 #ifdef HYPRIMATE_DIAGNOSTICS
             if (const auto *entry = record(ENDING_HANDLE);
-                smoke_evidence::lifecycle_enabled() && entry && entry->window_lifecycle && entry->life != Life::Mapped)
+                smoke_evidence::lifecycle_enabled() && entry && entry->window_lifecycle && !entry->is_mapped())
                 std::fprintf(stderr, "[hyprimate] smoke-lifecycle terminal branch=policy-reconfigure window=%llu handle=%u:%u monitor=%llu fadeout=%llu frame=0\n",
                     static_cast<unsigned long long>(entry->origin), ENDING_HANDLE.index, ENDING_HANDLE.generation,
-                    static_cast<unsigned long long>(entry->monitor), static_cast<unsigned long long>(entry->fadeout));
+                    static_cast<unsigned long long>(entry->monitor), static_cast<unsigned long long>(entry->fadeout()));
 #endif
             end(ENDING_HANDLE, End::Interrupted);
         }
@@ -482,15 +481,17 @@ namespace hyprimate::animation {
                 if (m_configure_revision != REVISION) return;
             }
         }
+        std::size_t screen_index = 0;
         (
             [&] {
+                const auto &outputs = screen_outputs[screen_index++];
                 if (m_configure_revision != REVISION) return;
                 if constexpr (requires(Styles::Resources &resources, const ScreenFacts &facts) {
                                   Styles::Screen::tick(resources, facts);
                               }) {
                     const bool RETAINED =
                         std::ranges::any_of(entries(), [](const auto &entry) {
-                            return !entry.ending && entry.handle.style == Styles::KIND && entry.life != Life::Mapped;
+                            return !entry.ending && entry.handle.style == Styles::KIND && !entry.is_mapped();
                         });
                     auto &resources = m_resources.template get<Styles>();
                     const bool SCREEN_ACTIVE = std::any_of(
@@ -501,29 +502,24 @@ namespace hyprimate::animation {
                     facts.enabled = policy.enabled && !policy.inert &&
                                     (policy.opening || policy.movement || policy.closing) &&
                                     (policy.style == Styles::KIND || RETAINED || SCREEN_ACTIVE);
-                    if constexpr (Styles::KIND == config::Style::Bubble) {
-                        if (!facts.enabled) {
-                            for (const auto MONITOR : bubble_outputs) {
-                                const auto monitor_facts = m_port.monitor_facts(MONITOR);
-                                if (m_configure_revision != REVISION) return;
-                                if (monitor_facts) {
-                                    m_port.damage(monitor_facts->screen);
-                                    if (m_configure_revision != REVISION) return;
-                                }
-                                m_port.schedule(MONITOR);
+                    if (!facts.enabled) {
+                        for (const auto MONITOR : outputs) {
+                            const auto monitor_facts = m_port.monitor_facts(MONITOR);
+                            if (m_configure_revision != REVISION) return;
+                            if (monitor_facts) {
+                                m_port.damage(monitor_facts->screen);
                                 if (m_configure_revision != REVISION) return;
                             }
+                            m_port.schedule(MONITOR);
+                            if (m_configure_revision != REVISION) return;
                         }
                     }
                     const perf::CpuScope PROFILE{profile_key(Styles::KIND), perf::Phase::Update};
                     Styles::Screen::tick(resources, facts);
-                    if constexpr (Styles::KIND == config::Style::Bubble) {
-                        if (!facts.enabled) {
-                            for (const auto MONITOR : bubble_outputs) {
-                                // Scanout is recalculated from current state even if a
-                                // callback reconfigures; every cleared output still needs it.
-                                m_port.recheck_scanout(MONITOR);
-                            }
+                    if (!facts.enabled) {
+                        for (const auto MONITOR : outputs) {
+                            // Reconcile every cleared output even if scanout reconfigures.
+                            m_port.recheck_scanout(MONITOR);
                         }
                     }
                 }
@@ -545,7 +541,7 @@ namespace hyprimate::animation {
         }
         if (window->handle) {
             const auto *entry = record(*window->handle);
-            if (entry != nullptr && entry->life == Life::Mapped) {
+            if (entry != nullptr && entry->is_mapped()) {
                 end(entry->handle, End::Interrupted);
             }
         }
@@ -572,7 +568,7 @@ namespace hyprimate::animation {
                       }) {
             const bool RETAINED =
                 std::ranges::any_of(entries(), [](const auto &entry) {
-                    return !entry.ending && entry.handle.style == Style::KIND && entry.life != Life::Mapped;
+                    return !entry.ending && entry.handle.style == Style::KIND && !entry.is_mapped();
                 });
             auto &resources = m_resources.template get<Style>();
             const bool NEEDED_BEFORE = Style::Screen::needs_frame(resources, monitor);
@@ -632,7 +628,7 @@ namespace hyprimate::animation {
         if (!observation && !window->expired) {
             if (window->handle) {
                 if (auto *entry = record(*window->handle);
-                    entry != nullptr && entry->life == Life::Mapped) {
+                    entry != nullptr && entry->is_mapped()) {
                     entry->stepped = false;
                     entry->stall_count = 0;
                 }
@@ -644,7 +640,7 @@ namespace hyprimate::animation {
         if (observation && observation->hidden && !observation->workspace_visible &&
             m_policy.workspace_movement && !observation->pinned && window->handle) {
             const auto *entry = record(*window->handle);
-            hidden_tail = entry != nullptr && entry->life == Life::Mapped && entry->current.tail;
+            hidden_tail = entry != nullptr && entry->is_mapped() && entry->current.tail;
         }
         if (!observation || !observation->mapped || observation->fullscreen ||
             (observation->hidden && !hidden_tail) || !is_usable(observation->body) ||
@@ -653,7 +649,7 @@ namespace hyprimate::animation {
             const auto INCARNATION = window->incarnation;
             if (window->handle) {
                 const auto *entry = record(*window->handle);
-                if (entry != nullptr && entry->life == Life::Mapped) {
+                if (entry != nullptr && entry->is_mapped()) {
                     end(entry->handle, End::Interrupted);
                 }
             }
@@ -682,10 +678,10 @@ namespace hyprimate::animation {
         auto observation = m_port.observe(WINDOW);
         if (!reborrow() || window->handle != expected_handle) return std::nullopt;
         auto *entry = window->handle ? record(*window->handle) : nullptr;
-        if (entry && entry->life == Life::Mapped && entry->window_lifecycle) {
+        if (entry && entry->is_mapped() && entry->window_lifecycle) {
             if (!observation) {
                 if (entry->monitor == stamp.monitor) {
-                    if (entry->mapped_motion) window->rejected_motion = entry->mapped_motion;
+                    if (entry->mapped().mapped_motion) window->rejected_motion = entry->mapped().mapped_motion;
                     end(entry->handle, End::Interrupted);
                     if (reborrow()) (void)usable_observation(*window, observation);
                 }
@@ -720,7 +716,7 @@ namespace hyprimate::animation {
         entry = expected_handle ? record(*expected_handle) : nullptr;
         if (expected_handle && !entry) return std::nullopt;
         if (entry) {
-            if (entry->life != Life::Mapped) return std::nullopt;
+            if (!entry->is_mapped()) return std::nullopt;
             if (entry->monitor != stamp.monitor && !entry->window_lifecycle) {
                 entry->monitor = stamp.monitor;
                 entry->stepped = false;
@@ -811,27 +807,39 @@ namespace hyprimate::animation {
     template <class Port, class... Styles>
     std::optional<Frame> CWindowAnimations<Port, StyleList<Styles...>>::mapped_view(Handle handle) const {
         const auto *entry = record(handle);
-        return entry != nullptr && entry->life == Life::Mapped ? view(handle) : std::nullopt;
+        return entry != nullptr && entry->is_mapped() ? view(handle) : std::nullopt;
     }
     template <class Port, class... Styles>
     bool CWindowAnimations<Port, StyleList<Styles...>>::needs_frame(MonitorId monitor) const {
         if (std::ranges::any_of(entries(), [monitor](const auto &entry) {
-                return !entry.ending && entry.monitor == monitor && entry.life != Life::PendingCapture;
+                return !entry.ending && entry.monitor == monitor && !entry.is_pending();
             })) {
             return true;
         }
-        bool needed = false;
-        (
-            [&] {
-                if constexpr (requires(const Styles::Resources &resources) {
-                                  Styles::Screen::needs_frame(resources, monitor);
-                              }) {
-                    needed = needed || Styles::Screen::needs_frame(
-                                           m_resources.template get<Styles>(), monitor);
-                }
-            }(),
-            ...);
-        return needed;
+        return (screen_needs_frame<Styles>(monitor) || ...);
+    }
+    template <class Port, class... Styles>
+    template <class Style>
+    bool CWindowAnimations<Port, StyleList<Styles...>>::screen_needs_frame(MonitorId monitor) const {
+        if constexpr (requires(const typename Style::Resources &resources) {
+                          Style::Screen::needs_frame(resources, monitor);
+                      }) {
+            return Style::Screen::needs_frame(m_resources.template get<Style>(), monitor);
+        }
+        return false;
+    }
+    template <class Port, class... Styles>
+    template <class Style>
+    std::vector<MonitorId> CWindowAnimations<Port, StyleList<Styles...>>::active_screen_outputs() const {
+        std::vector<MonitorId> outputs;
+        if constexpr (requires(const typename Style::Resources &resources, MonitorId monitor) {
+                          Style::Screen::needs_frame(resources, monitor);
+                      }) {
+            for (const auto &frame : m_screen_frames) {
+                if (screen_needs_frame<Style>(frame.first)) outputs.push_back(frame.first);
+            }
+        }
+        return outputs;
     }
     template <class Port, class... Styles>
     void CWindowAnimations<Port, StyleList<Styles...>>::monitor_changed(MonitorId monitor) {
@@ -843,12 +851,12 @@ namespace hyprimate::animation {
             m_port.schedule(monitor);
         }
         for_each_entry_reverse([&](const Record &entry) {
-            if (entry.monitor == monitor && entry.life != Life::Mapped) {
+            if (entry.monitor == monitor && !entry.is_mapped()) {
 #ifdef HYPRIMATE_DIAGNOSTICS
                 if (smoke_evidence::lifecycle_enabled() && entry.window_lifecycle)
                     std::fprintf(stderr, "[hyprimate] smoke-lifecycle terminal branch=monitor-changed window=%llu handle=%u:%u monitor=%llu fadeout=%llu frame=0\n",
                         static_cast<unsigned long long>(entry.origin), entry.handle.index, entry.handle.generation,
-                        static_cast<unsigned long long>(entry.monitor), static_cast<unsigned long long>(entry.fadeout));
+                        static_cast<unsigned long long>(entry.monitor), static_cast<unsigned long long>(entry.fadeout()));
 #endif
                 end(entry.handle, End::Interrupted);
             }
@@ -872,7 +880,7 @@ namespace hyprimate::animation {
     void CWindowAnimations<Port, StyleList<Styles...>>::monitor_removed(MonitorId monitor) {
         monitor_changed(monitor);
         for_each_entry_reverse([&](const Record &entry) {
-            if (entry.life != Life::Mapped || entry.monitor != monitor ||
+            if (!entry.is_mapped() || entry.monitor != monitor ||
                 !supports_output_geometry_changes(entry.handle)) return;
             const auto handle = entry.handle;
             const auto id = entry.origin;
@@ -882,7 +890,7 @@ namespace hyprimate::animation {
             const auto incarnation = window->incarnation;
             const auto observation = m_port.observe(window->window);
             window = tracked(id);
-            if (!window || window->incarnation != incarnation || window->handle != handle || !record(handle))
+            if (!window || window->incarnation != incarnation || window->handle != handle || !mapped_record(handle))
                 return;
             if (observation && observation->monitor != monitor &&
                 public_mapped_source_allowed(*window, *observation) &&
@@ -944,10 +952,10 @@ namespace hyprimate::animation {
         for_each_entry_reverse([&](const Record &entry) {
             if (!preserve_pinned || !entry.preserve_on_reload) {
 #ifdef HYPRIMATE_DIAGNOSTICS
-                if (smoke_evidence::lifecycle_enabled() && entry.window_lifecycle && entry.life != Life::Mapped)
+                if (smoke_evidence::lifecycle_enabled() && entry.window_lifecycle && !entry.is_mapped())
                     std::fprintf(stderr, "[hyprimate] smoke-lifecycle terminal branch=stop-cleanup window=%llu handle=%u:%u monitor=%llu fadeout=%llu frame=0\n",
                         static_cast<unsigned long long>(entry.origin), entry.handle.index, entry.handle.generation,
-                        static_cast<unsigned long long>(entry.monitor), static_cast<unsigned long long>(entry.fadeout));
+                        static_cast<unsigned long long>(entry.monitor), static_cast<unsigned long long>(entry.fadeout()));
 #endif
                 end(entry.handle, End::Interrupted);
             }
@@ -976,25 +984,12 @@ namespace hyprimate::animation {
     }
     template <class Port, class... Styles>
     void CWindowAnimations<Port, StyleList<Styles...>>::reload() {
-        std::vector<MonitorId> bubble_outputs;
-        (
-            [&] {
-                if constexpr (Styles::KIND == config::Style::Bubble &&
-                              requires(const Styles::Resources &resources, MonitorId monitor) {
-                                  Styles::Screen::needs_frame(resources, monitor);
-                              }) {
-                    const auto &resources = m_resources.template get<Styles>();
-                    for (const auto &[monitor, frame] : m_screen_frames) {
-                        (void)frame;
-                        if (Styles::Screen::needs_frame(resources, monitor)) {
-                            bubble_outputs.push_back(monitor);
-                        }
-                    }
-                }
-            }(),
-            ...);
+        std::vector<MonitorId> outputs;
+        for (const auto &frame : m_screen_frames) {
+            if ((screen_needs_frame<Styles>(frame.first) || ...)) outputs.push_back(frame.first);
+        }
         reset(true);
-        for (const auto MONITOR : bubble_outputs) {
+        for (const auto MONITOR : outputs) {
             m_port.recheck_scanout(MONITOR);
         }
         for (auto &window : m_tracked) {

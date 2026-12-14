@@ -58,6 +58,7 @@ add_library(hyprimate SHARED
     src/compositors/hyprland/window/AnimationTransformer.cpp
     src/compositors/hyprland/window/AnimationCloseRenderer.cpp
     src/compositors/hyprland/window/HyprWindowIdentity.cpp
+    src/compositors/hyprland/window/HyprWindowAnimations.cpp
     src/compositors/hyprland/window/AnimationCloseHooks.cpp
     src/compositors/hyprland/window/CloseRenderGuard.cpp
     src/compositors/hyprland/window/HyprContinuationOutput.cpp

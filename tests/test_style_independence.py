@@ -91,6 +91,41 @@ def runtime_style_violations(source_root):
                 violations.append(f'{source.relative_to(source_root)}:{line_number}: {match.group()}')
     return violations
 
+
+def generic_window_style_violations(source_root):
+    """Style names belong in the style list, not shared WindowAnimations code."""
+    window = source_root / 'window'
+    if not window.is_dir():
+        return []
+    styles = sorted(path.name for path in window.iterdir()
+                    if path.is_dir() and (path / 'Style.cmake').is_file())
+    if not styles:
+        return []
+    names = '|'.join(re.escape(name.capitalize()) for name in styles)
+    directories = '|'.join(re.escape(name) for name in styles)
+    patterns = [
+        rf'window/(?:{directories})/',
+        rf'\bS(?:{names})(?:Style|Module)\b',
+        rf'\bC(?:{names})\w*\b',
+        rf'\bStyle\s*::\s*(?:{names})\b',
+    ]
+    forbidden = re.compile('|'.join(f'(?:{pattern})' for pattern in patterns))
+    violations = []
+    for source in sorted(window.glob('WindowAnimations*')):
+        if not source.is_file() or source.suffix not in SOURCE_EXTENSIONS | {'.tpp'}:
+            continue
+        generated_macro = False
+        for line_number, line in enumerate(source.read_text(encoding='utf-8').splitlines(), 1):
+            if re.match(r'\s*#\s*define\s+HYPRIMATE_\w+', line):
+                generated_macro = True
+            if generated_macro:
+                generated_macro = line.rstrip().endswith('\\')
+                continue
+            for match in forbidden.finditer(line):
+                violations.append(f'{source.relative_to(source_root)}:{line_number}: {match.group()}')
+    return violations
+
+
 def workspace_orchestration_style_violations(source_root):
     workspace = source_root / 'workspace'
     styles = sorted(path.name for path in workspace.iterdir()
@@ -187,6 +222,31 @@ class StyleIndependenceTests(unittest.TestCase):
                 '#include "../rotation/Style.hpp"\nSConfig config;\n')
             self.assertEqual(len(include_violations(source_root, 'workspace')), 1)
             self.assertEqual(len(configuration_violations(source_root, 'workspace')), 1)
+
+
+    def test_generic_window_animations_do_not_name_styles(self):
+        violations = generic_window_style_violations(ROOT / 'src')
+        self.assertFalse(violations, '\n' + '\n'.join(violations))
+
+    def test_generic_window_animations_rule_detects_tpp_names(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            source_root = Path(tmp) / 'src'
+            window = source_root / 'window'
+            for name in ('liquid', 'paper'):
+                (window / name).mkdir(parents=True)
+                (window / name / 'Style.cmake').touch()
+            (window / 'WindowAnimations.hpp').write_text(
+                'auto kind = Style::KIND;\nusing Runtime = CWindowAnimations<>;\n')
+            (window / 'WindowAnimations.tpp').write_text(
+                '#include "window/liquid/Liquid.hpp"\n'
+                'auto paper = config::Style::Paper;\n')
+            (window / 'WindowAnimationsClose.tpp').write_text(
+                'using LiquidStyle = SLiquidStyle;\n')
+            (window / 'Other.hpp').write_text('auto paper = config::Style::Paper;\n')
+            violations = generic_window_style_violations(source_root)
+            self.assertEqual(len(violations), 3, violations)
+            self.assertTrue(any('WindowAnimations.tpp' in violation for violation in violations))
+            self.assertTrue(any('WindowAnimationsClose.tpp' in violation for violation in violations))
 
     def test_runtime_does_not_name_styles(self):
         violations = runtime_style_violations(ROOT / 'src')

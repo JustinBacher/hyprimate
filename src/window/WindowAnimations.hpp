@@ -8,6 +8,7 @@
 #include <optional>
 #include <ranges>
 #include <span>
+#include <variant>
 #include <vector>
 
 #include "CloseBatch.hpp"
@@ -158,67 +159,167 @@ namespace hyprimate::animation {
             Box tail_capture{};
             Box goal{}, last_warp{};
         };
-        struct Record {
-            const WindowId origin;
-            MonitorId monitor = 0;
-            WorkspaceId workspace = 0;
-            Clock::time_point last_step, pending_since;
-            FrameId last_frame = 0;
-            FrameId publication_frame = 0;
-            std::size_t stall_count = 0;
-            std::uint64_t fadeout = 0;
-            std::uint64_t continuation_event_seed = 0;
-            double captured_scale = 1;
-            std::array<Clock::time_point, STALL_LIMIT> stalls{};
-            Box source_device{};
+        enum class OpenPresentation { Native, Pending, Visible };
+        struct MappedPhase {
             std::optional<Observation> drawn_worker_place;
-            std::uint64_t drawn_worker_serial = 0;
-            Box footprint{};
-            Box native_blur_footprint{};
-            Frame current{};
-            FadeoutFacts fadeout_info{};
-            std::optional<ClosePreBlur> close_blur_source;
-            std::optional<ContinuationCloseIdentity> continuation_close_owner;
-            Place close_place{};
-            float captured_alpha = 1;
-            const Handle handle;
-            Life life = Life::Mapped;
-            bool stepped = false;
-            CloseStart ownership = CloseStart::Declined;
-            bool no_screen_share = false;
+            FrameId publication_frame = 0;
+            MonitorId profile_monitor = 0;
+            std::uint64_t profile_generation = 0;
+            std::optional<MotionKind> mapped_motion;
+            std::optional<MotionKind> pending_lifecycle_motion;
+            std::optional<End> warp_end;
+            OpenPresentation open_presentation = OpenPresentation::Native;
             bool tracks_mapped_publication = false;
-            bool public_close_only = false;
-            bool awaiting_close_presentation = false;
-            bool defer_native_suppression = false;
             bool public_mapped_only = false;
             bool allows_mapped_blur = true;
-            bool preserve_on_reload = false;
+            bool mapped_failed = false;
+            bool open_alpha_settled = false;
+            bool retained_no_screen_share = false;
+
+            void claim_open() {
+                if (open_presentation == OpenPresentation::Native)
+                    open_presentation = OpenPresentation::Pending;
+            }
+        };
+        struct CloseState {
+            Place place{};
+            bool public_close_only = false;
             bool allows_close_blur = false;
             bool allows_close_pre_blur = true;
             bool requires_posed_close_blur = false;
             bool native_close_blur = false;
-            bool window_lifecycle = false;
-            bool mapped_failed = false;
-            bool open_alpha_settled = false;
-            bool open_pending_owned = false;
-            bool open_visible_pose = false;
-            bool blank_pending_close = false;
             bool recenter_close = false;
+        };
+        enum class CaptureTarget { Owned, Native, BlankOpen };
+        struct PendingCapturePhase {
+            CloseState close;
+            Clock::time_point since;
+            CaptureTarget target;
+            // A rejected tentative bind still reserves this ID until teardown.
+            std::uint64_t rollback_fadeout = 0;
             RetainedCloseRecenter retained_close_recenter = RetainedCloseRecenter::None;
-            bool centered_close = false, centered_close_presented = false;
             bool centered_close_supported = true;
             bool drawn_worker_close = false;
-            bool close_interior_only = false;
-            std::optional<MotionKind> pending_lifecycle_motion{};
+
+            bool owns() const {
+                return target != CaptureTarget::Native;
+            }
+            bool blank_open() const {
+                return target == CaptureTarget::BlankOpen;
+            }
+        };
+        struct DyingState {
+            CloseState close;
+            const std::uint64_t fadeout;
+            FadeoutFacts fadeout_info;
+            std::optional<ClosePreBlur> close_blur_source;
+            std::optional<ContinuationCloseIdentity> continuation_close_owner;
+            Box native_blur_footprint{};
+            std::optional<ClosePoseReceipt> committed_close;
             std::uint64_t close_revision = 0;
-            std::optional<ClosePoseReceipt> committed_close{};
+            bool awaiting_close_presentation = false;
+            bool centered_close = false;
+            bool centered_close_presented = false;
+            bool close_interior_only = false;
+        };
+        struct DyingOwnedPhase {
+            DyingState state;
+            float captured_alpha;
+            bool blank_open;
+            bool defer_native_suppression = false;
             FrameId close_bridge_presented_frame = 0;
-            bool retained_no_screen_share = false;
-            MonitorId profile_monitor = 0;
-            std::uint64_t profile_generation = 0;
-            std::optional<MotionKind> mapped_motion{};
+        };
+        struct DyingNativePhase {
+            DyingState state;
+        };
+        struct Record {
+            const WindowId origin;
+            MonitorId monitor = 0;
+            WorkspaceId workspace = 0;
+            Clock::time_point last_step{};
+            FrameId last_frame = 0;
+            std::size_t stall_count = 0;
+            std::uint64_t continuation_event_seed = 0;
+            double captured_scale = 1;
+            std::array<Clock::time_point, STALL_LIMIT> stalls{};
+            Box source_device{};
+            Box footprint{};
+            Frame current{};
+            const Handle handle;
+            std::variant<MappedPhase, PendingCapturePhase, DyingOwnedPhase, DyingNativePhase> phase;
+            bool stepped = false;
+            bool no_screen_share = false;
+            bool preserve_on_reload = false;
+            bool window_lifecycle = false;
             bool ending = false;
-            std::optional<End> warp_end;
+
+            bool is_mapped() const {
+                return std::holds_alternative<MappedPhase>(phase);
+            }
+            bool is_pending() const {
+                return std::holds_alternative<PendingCapturePhase>(phase);
+            }
+            bool is_owned() const {
+                return std::holds_alternative<DyingOwnedPhase>(phase);
+            }
+            bool is_native() const {
+                return std::holds_alternative<DyingNativePhase>(phase);
+            }
+            bool is_dying() const {
+                return is_owned() || is_native();
+            }
+            MappedPhase &mapped() {
+                return std::get<MappedPhase>(phase);
+            }
+            const MappedPhase &mapped() const {
+                return std::get<MappedPhase>(phase);
+            }
+            PendingCapturePhase &pending() {
+                return std::get<PendingCapturePhase>(phase);
+            }
+            const PendingCapturePhase &pending() const {
+                return std::get<PendingCapturePhase>(phase);
+            }
+            DyingOwnedPhase &owned() {
+                return std::get<DyingOwnedPhase>(phase);
+            }
+            const DyingOwnedPhase &owned() const {
+                return std::get<DyingOwnedPhase>(phase);
+            }
+            DyingState &dying() {
+                return is_owned() ? owned().state : std::get<DyingNativePhase>(phase).state;
+            }
+            const DyingState &dying() const {
+                return is_owned() ? owned().state : std::get<DyingNativePhase>(phase).state;
+            }
+            const CloseState &closing() const {
+                return is_pending() ? pending().close : dying().close;
+            }
+            std::uint64_t fadeout() const {
+                if (is_pending()) return pending().rollback_fadeout;
+                return is_mapped() ? 0 : dying().fadeout;
+            }
+            bool blank_open() const {
+                return is_pending() ? pending().blank_open() : is_owned() && owned().blank_open;
+            }
+            void begin_capture(PendingCapturePhase &&capture) {
+                assert(is_mapped());
+                phase.template emplace<PendingCapturePhase>(std::move(capture));
+            }
+            void bind_owned(DyingOwnedPhase &&owned_phase) {
+                assert(is_pending());
+                phase.template emplace<DyingOwnedPhase>(std::move(owned_phase));
+            }
+            void bind_native(DyingNativePhase &&native_phase) {
+                assert(is_pending());
+                phase.template emplace<DyingNativePhase>(std::move(native_phase));
+            }
+            void rollback_capture(PendingCapturePhase &&capture) {
+                assert(is_dying());
+                capture.close = std::move(dying().close);
+                capture.rollback_fadeout = dying().fadeout;
+                phase.template emplace<PendingCapturePhase>(std::move(capture));
+            }
         };
         using RecordPool = CSlotPool<Record>;
         struct OrderedRecord {
@@ -250,6 +351,13 @@ namespace hyprimate::animation {
         }
         Record *record(Handle handle);
         const Record *record(Handle handle) const;
+        Record *mapped_record(Handle handle);
+        const Record *mapped_record(Handle handle) const;
+        void abort_capture(Handle handle);
+        template <class Style>
+        bool screen_needs_frame(MonitorId monitor) const;
+        template <class Style>
+        std::vector<MonitorId> active_screen_outputs() const;
         DyingView dying_view(const Record &entry) const;
         struct InFlightDraw {
             InFlightDraw(CWindowAnimations &module, Handle draw_handle)
@@ -295,6 +403,7 @@ namespace hyprimate::animation {
         bool public_mapped_source_allowed(
             const Tracked &window, const Observation &observation) const;
         bool supports_output_geometry_changes(Handle handle) const;
+        std::optional<Observation> mapped_worker_source(Handle handle) const;
         bool mapped_worker_draw_valid(
             Handle handle, const Draw<Canvas> &draw, Observation *observation = nullptr) const;
         void release_drive(Tracked &tracked);
@@ -361,7 +470,10 @@ namespace hyprimate::animation {
     };
 }  // namespace hyprimate::animation
 
-#include "WindowAnimations.tpp"
-#include "WindowAnimationsClose.tpp"
-#include "WindowAnimationsDraw.tpp"
-#include "WindowAnimationsMapped.tpp"
+// Definitions live in WindowAnimationsImplementation.hpp and are included by default for
+// tests/generic compositions. Production suppression waits until the public callback templates
+// (update_settings, for_each_dying_view, display_tail) are inline or type-erased, since class
+// explicit instantiation does not cover member templates.
+#ifndef HYPRIMATE_WINDOW_ANIMATIONS_NO_IMPLEMENTATION
+#include "WindowAnimationsImplementation.hpp"
+#endif

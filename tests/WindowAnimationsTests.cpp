@@ -4778,6 +4778,59 @@ namespace {
         CHECK(view && detail::same_box(view->bounds, fixture.probe().project_bounds));
     }
 
+    void mapped_authorization_survives_unrelated_retirement_and_admission() {
+        LifecycleFixture fixture;
+        fixture.window(9, 2);
+        fixture.window(1, 1);
+        fixture.frame(2);
+        fixture.frame(1);
+        const auto original = fixture.handle(1);
+        const auto victim = fixture.handle(9);
+        const auto seed = fixture.state(original)->seed;
+        const std::weak_ptr<int> lifetime = fixture.state(original)->lifetime;
+        const Box projected_bounds{11, 13, 51, 31};
+        fixture.probe().project_bounds = projected_bounds;
+        fixture.probe().publish_projected_work = true;
+        bool changed = false;
+        fixture.probe().during_authorize = [&] {
+            if (changed) return;
+            changed = true;
+            CHECK(!lifetime.expired());
+            CHECK(fixture.module.active(original));
+            CHECK(fixture.handle(1) == original);
+            CHECK(fixture.state(original)->seed == seed);
+            fixture.module.unmap(9);
+            CHECK(!fixture.module.active(victim));
+            fixture.probe().publish_projected_work = false;
+            for (WindowId added = 2; added <= 18; ++added) {
+                if (added == 9) continue;
+                fixture.window(added, 2);
+            }
+            fixture.frame(2);
+            fixture.probe().publish_projected_work = true;
+            CHECK(!lifetime.expired());
+            CHECK(fixture.module.active(original));
+            CHECK(fixture.handle(1) == original);
+            CHECK(fixture.state(original)->seed == seed);
+        };
+
+        fixture.frame(1);
+        fixture.probe().during_authorize = {};
+
+        CHECK(changed);
+        CHECK(fixture.module.active(original));
+        CHECK(fixture.handle(1) == original);
+        CHECK(!fixture.module.active(victim));
+        CHECK(!fixture.port.transformers.contains(9));
+        CHECK(fixture.module.active(fixture.handle(18)));
+        const auto view = fixture.module.mapped_view(original);
+        CHECK(view && detail::same_box(view->bounds, projected_bounds));
+        CHECK(fixture.probe().authorizations == 1);
+        CHECK(fixture.log().ends == 1 && fixture.log().last_end == End::Interrupted);
+        CHECK(!lifetime.expired());
+        CHECK(fixture.state(original)->seed == seed);
+    }
+
     void mapped_projection_does_not_overwrite_newer_frame() {
         LifecycleFixture fixture;
         fixture.window();
@@ -9801,6 +9854,7 @@ int main() try {
     mapped_authorization_defers_teardown_until_callback_returns();
     mapped_projection_defers_teardown_until_callback_returns();
     mapped_projection_survives_unrelated_owner_growth();
+    mapped_authorization_survives_unrelated_retirement_and_admission();
     mapped_projection_does_not_overwrite_newer_frame();
     continuation_stale_first_close_releases_producer_without_publication();
     continuation_first_close_rebind_is_private_and_exact();
