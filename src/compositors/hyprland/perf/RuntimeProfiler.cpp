@@ -23,6 +23,7 @@
 #include "perf/LiveProfiler.hpp"
 #include "MonitorIdentity.hpp"
 #include "perf/WorkerReceiptMarker.hpp"
+#include "compositors/hyprland/RenderPassCleanup.hpp"
 #include "compositors/hyprland/gl/CompositorContext.hpp"
 #include "compositors/hyprland/window/HyprWindowPort.hpp"
 #include "compositors/hyprland/workspace/WorkspaceCaptureScope.hpp"
@@ -32,7 +33,7 @@ namespace hyprimate::perf {
         CHyprWindowPort *identity_port = nullptr;
         constexpr std::string_view COMMAND = "hyprimate:profile";
         using PresentationCallback = std::function<void(std::uint64_t)>;
-        constexpr const char *PRESENTATION_PASS = "hyprimate-profile-presentation";
+        const std::string PRESENTATION_PASS = "hyprimate-profile-presentation";
         std::uint64_t output_clock(clockid_t clock) noexcept {
             timespec value{};
             if (clock_gettime(clock, &value) != 0) return 0;
@@ -114,7 +115,7 @@ namespace hyprimate::perf {
             bool needsPrecomputeBlur(Render::CRenderContext &) override { return false; }
             bool undiscardable(Render::CRenderContext &) override { return true; }
             bool disableSimplification(Render::CRenderContext &) override { return true; }
-            const char *passName() override { return PRESENTATION_PASS; }
+            const char *passName() override { return PRESENTATION_PASS.c_str(); }
             ePassElementType type() override { return EK_CUSTOM; }
           private:
             std::weak_ptr<PresentationCallback> m_callback;
@@ -178,12 +179,7 @@ namespace hyprimate::perf {
             m_removed.reset();
             m_outputs.clear();
             m_presented.reset();
-            if (g_pHyprRenderer) {
-                auto &ctx = g_pHyprRenderer->context();
-                auto &pass = Render::IHyprRenderer::currentPass(ctx);
-                pass.removeAllOfType(PRESENTATION_PASS);
-                if (&pass != &ctx.m_pass) ctx.m_pass.removeAllOfType(PRESENTATION_PASS);
-            }
+            hyprimate::hyprland::remove_queued_pass(PRESENTATION_PASS);
             if (m_command) HyprlandAPI::unregisterHyprCtlCommand(m_handle, m_command);
             stop();
             release_gpu();

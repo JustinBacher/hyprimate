@@ -363,6 +363,44 @@ struct CHyprContinuationOutput::Impl {
     static constexpr std::size_t MAX_LAYERS = 16;
     static constexpr std::uint64_t MAX_LAYER_BYTES = 128ull * 1024 * 1024;
     std::array<LayerSlot, MAX_LAYERS> layers{};
+    // Idle storage can be reclaimed across outputs. Leased and borrowed
+    // images stay live even if a new request matches their dimensions.
+    LayerSlot *available_layer_slot(OutputEpoch output, std::uint32_t width, std::uint32_t height) noexcept {
+        const auto bytes = std::uint64_t(width) * height * 4;
+        if (bytes > MAX_LAYER_BYTES) return nullptr;
+        const Vector2D size{double(width), double(height)};
+        const auto image_bytes = [](const LayerSlot &slot) {
+            return std::uint64_t(slot.image->m_size.x) * std::uint64_t(slot.image->m_size.y) * 4;
+        };
+        std::uint64_t total = 0, reclaimable = 0;
+        LayerSlot *empty = nullptr, *idle = nullptr;
+        for (auto &slot : layers) {
+            const auto stored = slot.image ? image_bytes(slot) : 0;
+            total += stored;
+            if (slot.lease.lease || slot.borrowed) continue;
+            if (!slot.image) {
+                if (!empty) empty = &slot;
+                continue;
+            }
+            if (slot.output == output && slot.image->m_size == size && hyprimate::gl::native_current(slot.image))
+                return &slot;
+            if (!idle) idle = &slot;
+            reclaimable += stored;
+        }
+        auto *slot = empty ? empty : idle;
+        const auto budget = MAX_LAYER_BYTES - bytes;
+        if (!slot || total - reclaimable > budget) return nullptr;
+        const auto evict = [&](LayerSlot &entry) {
+            total -= image_bytes(entry);
+            entry = {};
+        };
+        if (slot->image) evict(*slot);
+        for (auto &entry : layers) {
+            if (total <= budget) break;
+            if (entry.image && !entry.lease.lease && !entry.borrowed) evict(entry);
+        }
+        return slot;
+    }
     std::uint64_t next_lease = 0;
     bool rendering_layer = false;
     std::uint64_t next_generation = 0, next_producer = 0;

@@ -32,7 +32,7 @@ class CHyprContinuationOutput : public IHyprContinuationBinding {
     [[nodiscard]] bool installed() const noexcept;
     [[nodiscard]] virtual bool install() noexcept;
     void set_callbacks(hyprimate::shader::ContinuationCallbacks *callbacks) noexcept;
-    void shutdown() noexcept;
+    virtual void shutdown() noexcept;
     void revoke_all() noexcept;
     void revoke_handle(hyprimate::animation::Handle) noexcept;
     void interrupt_handle(hyprimate::animation::Handle) noexcept;

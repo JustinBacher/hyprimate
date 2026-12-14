@@ -64,11 +64,15 @@ struct CHyprContinuationPresentation::Dispatch {
 };
 
 CHyprContinuationPresentation::CHyprContinuationPresentation(CHyprContinuationOutput &output) noexcept
-    : m_output(output) {}
+    : m_output(output) {
+    m_output.set_callbacks(this);
+}
 
 CHyprContinuationPresentation::~CHyprContinuationPresentation() {
     Dispatch dispatch{*this};
     m_stopping = true;
+    m_output.set_callbacks(nullptr);
+    m_output.shutdown();
     for (auto &s : m_scopes) if (s) {
         if (auto *submission = find_output(s->id.key.output.monitor);
             submission && submission->witness.output == s->id.key.output)

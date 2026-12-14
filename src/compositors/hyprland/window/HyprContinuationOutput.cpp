@@ -1,3 +1,4 @@
+#include "ContinuationPaintBox.hpp"
 #include "HyprContinuationOutputImpl.hpp"
 
 
@@ -626,7 +627,7 @@ void CHyprContinuationOutput::Impl::event(const Event &event) {
 
 CHyprContinuationOutput::CHyprContinuationOutput(void *plugin, CHyprWindowPort &port, ContinuationBroker &broker)
     : m(std::make_unique<Impl>(plugin, port, broker)) {}
-CHyprContinuationOutput::~CHyprContinuationOutput() { shutdown(); }
+CHyprContinuationOutput::~CHyprContinuationOutput() = default;
 bool CHyprContinuationOutput::capable() const noexcept {
 #if defined(HYPRIMATE_HAS_CONTINUATION_FENCE)
     return m->api != nullptr;
@@ -635,7 +636,7 @@ bool CHyprContinuationOutput::capable() const noexcept {
 #endif
 }
 void CHyprContinuationOutput::set_callbacks(hyprimate::shader::ContinuationCallbacks *callbacks) noexcept {
-    if (!m->installed) m->callbacks = callbacks;
+    if (!callbacks || !m->installed) m->callbacks = callbacks;
 }
 bool CHyprContinuationOutput::installed() const noexcept { return m->installed; }
 std::optional<CHyprContinuationOutput::LowerSceneCrop> CHyprContinuationOutput::lower_scene(
@@ -767,17 +768,12 @@ bool CHyprContinuationOutput::install() noexcept {
 #endif
 }
 void CHyprContinuationOutput::shutdown() noexcept {
+    if (!m->installed) return;
     revoke_all();
 #if defined(HYPRIMATE_HAS_CONTINUATION_FENCE)
     if (m->installed && m->api) m->api->unsubscribe(m->plugin);
 #endif
-    // Stock installs set this too; clearing it unconditionally lets callers
-    // drop callbacks and destroy the presentation owner next.
     m->installed = false;
-    for (auto &entry : m->pending) {
-        if (entry.used) m->broker.discard_staged(entry.staged);
-        entry = {};
-    }
 }
 bool CHyprContinuationOutput::retained_handle_active(Handle handle, WindowId window) const noexcept {
     return std::ranges::any_of(m->pending, [&](const auto &item) {
@@ -1939,18 +1935,9 @@ std::optional<hyprimate::shader::ContinuationLayer> CHyprContinuationOutput::acq
         match = &*tick;
     }
     if (!match || !m->declaration(generation, match->continuation.key.declaration)) return std::nullopt;
-    const auto bytes = std::uint64_t(width) * height * 4;
-    std::uint64_t total = 0;
-    Impl::LayerSlot *slot = nullptr;
-    for (auto &entry : m->layers) {
-        if (entry.image) total += std::uint64_t(entry.image->m_size.x) * std::uint64_t(entry.image->m_size.y) * 4;
-        if (!slot && !entry.lease.lease && !entry.borrowed && entry.image &&
-            entry.output == w.output && entry.image->m_size == Vector2D(double(width), double(height)) &&
-            hyprimate::gl::native_current(entry.image)) slot = &entry;
-    }
-    if (!slot) {
-        for (auto &entry : m->layers) if (!entry.lease.lease && !entry.borrowed && !entry.image) { slot = &entry; break; }
-        if (!slot || bytes > Impl::MAX_LAYER_BYTES || total > Impl::MAX_LAYER_BYTES - bytes) return std::nullopt;
+    auto *slot = m->available_layer_slot(w.output, width, height);
+    if (!slot) return std::nullopt;
+    if (!slot->image) {
         try {
             hyprimate::gl::CRawGlBracket<1> guard({.framebuffer = 0});
             auto image = hyprimate::gl::retain_native(g_pHyprRenderer->createFB("hyprimate continuation private"));
@@ -1996,33 +1983,37 @@ bool CHyprContinuationOutput::with_layer_target(const SubmissionWitness &w,
     for (auto &slot : m->layers) {
         if (!slot.image || slot.borrowed || slot.rendered || slot.output != w.output ||
             !Impl::same_layer(slot.lease, layer) || !hyprimate::gl::native_current(slot.image)) continue;
-#ifdef HYPRIMATE_CONTINUATION_WITNESS
         const auto scope = slot.scope;
+#ifdef HYPRIMATE_CONTINUATION_WITNESS
         if (body_witness() && m->body_target_context(w, scope, layer.revision, layer.placement) != ctx)
             return false;
 #endif
-        bool current = false;
-        for (const auto &tick : m->ticks)
-            current |= tick && tick->continuation == slot.scope && tick->submission == w.serial &&
-                tick->revision == layer.revision;
-        if (!current) return false;
-        auto image = slot.image;
+        const auto current_tick = [&] {
+            return std::ranges::any_of(m->ticks, [&](const auto &tick) {
+                return tick && tick->continuation == scope && tick->submission == w.serial &&
+                    tick->revision == layer.revision;
+            });
+        };
+        if (!current_tick()) return false;
+        const auto image = slot.image;
         auto *fb = dynamic_cast<Render::GL::CGLFramebuffer *>(image.get());
-        auto texture = image->getTexture();
-        const auto scene = ctx->m_data.mainFB;
-        const auto output = ctx->m_data.outFB;
-        const auto scene_color = scene ? scene->getTexture() : nullptr;
-        const auto output_color = output ? output->getTexture() : nullptr;
-        if (!fb || !texture || !texture->m_texID || !fb->getFBID() || !scene_color || !output ||
-            image == scene || image == output || texture->m_texID == scene_color->m_texID ||
-            (output_color && texture->m_texID == output_color->m_texID)) return false;
-        if (!output_color) {
-            // The acquired GL swapchain can be backed by an imported renderbuffer.
-            // Require its exact framebuffer; the private color is a fresh GL texture.
+        const auto texture = image->getTexture();
+        if (!fb || !texture || !texture->m_texID || !fb->getFBID()) return false;
+        const GLuint color = texture->m_texID;
+        const auto target_is_independent = [&] {
+            const auto scene = ctx->m_data.mainFB;
+            const auto output = ctx->m_data.outFB;
+            const auto scene_color = scene ? scene->getTexture() : nullptr;
+            const auto output_color = output ? output->getTexture() : nullptr;
+            if (!scene_color || !output || image == scene || image == output ||
+                color == scene_color->m_texID || (output_color && color == output_color->m_texID)) return false;
+            if (output_color) return true;
+            // An imported renderbuffer must still be the one named by the native witness.
             auto *rb = dynamic_cast<Render::GL::CGLRenderbuffer *>(ctx->m_currentRenderbuffer.get());
-            if (!rb || !rb->good() || rb->getFB() != output ||
-                reinterpret_cast<std::uintptr_t>(rb) != out->native.renderbuffer) return false;
-        }
+            return rb && rb->good() && rb->getFB() == output &&
+                reinterpret_cast<std::uintptr_t>(rb) == out->native.renderbuffer;
+        };
+        if (!target_is_independent()) return false;
         bool ok = false;
         slot.borrowed = true;
         m->rendering_layer = true;
@@ -2049,7 +2040,9 @@ bool CHyprContinuationOutput::with_layer_target(const SubmissionWitness &w,
         }
         m->rendering_layer = false;
         slot.borrowed = false;
-        if (!ok || !m->active(w) || !slot.image || !Impl::same_layer(slot.lease, layer)) return false;
+        if (!ok || m->active(w) != out || m->context_for(*out) != ctx || !current_tick() ||
+            slot.image != image || !Impl::same_layer(slot.lease, layer) || !hyprimate::gl::native_current(image) ||
+            image->getTexture() != texture || texture->m_texID != color || !target_is_independent()) return false;
 #ifdef HYPRIMATE_CONTINUATION_WITNESS
         if (body_witness() && m->body_target_context(w, scope, layer.revision, layer.placement) != ctx)
             return false;
@@ -2163,8 +2156,7 @@ bool CHyprContinuationOutput::begin_paint(const SubmissionWitness &w, std::uint6
                 data.allowCustomUV = false;
                 const hyprimate::gl::NativeMeshSamplers samplers;
                 Render::GL::g_pHyprOpenGL->renderTexture(*ctx, texture,
-                    CBox{double(layer.geometry.destination.x), double(layer.geometry.destination.y),
-                        double(layer.width), double(layer.height)}, data);
+                    hyprimate::hyprland::continuation_paint_box(layer), data);
                 drawn = true;
             } catch (...) {}
             const bool ok = drawn && glGetError() == GL_NO_ERROR && m->active(w) == out &&
@@ -2214,7 +2206,7 @@ bool CHyprContinuationOutput::begin_paint(const SubmissionWitness &w, std::uint6
         data.a = 1.F;
         const hyprimate::gl::NativeMeshSamplers samplers;
         Render::GL::g_pHyprOpenGL->renderTexture(*ctx, slot.image->getTexture(),
-            CBox{0, 0, double(layer.width), double(layer.height)}, data);
+            hyprimate::hyprland::continuation_paint_box(layer), data);
         const bool ok = glGetError() == GL_NO_ERROR && m->active(w) && Impl::same_layer(slot.lease, layer);
         if (!ok && m->installed) m->api->invalidate(m->plugin, out->monitor);
         return ok;

@@ -2,6 +2,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -26,6 +27,7 @@
 #include <hyprutils/memory/UniquePtr.hpp>
 
 #include "BubbleWallpaper.hpp"
+#include "compositors/hyprland/RenderPassCleanup.hpp"
 #include "compositors/hyprland/gl/NativeFramebuffer.hpp"
 #include "compositors/hyprland/gl/NativeResource.hpp"
 #include "compositors/hyprland/gl/RawGlBracket.hpp"
@@ -33,6 +35,8 @@
 #include "compositors/hyprland/workspace/WorkspaceCaptureScope.hpp"
 
 namespace {
+    const std::string BUBBLE_WALLPAPER_PASS = "hyprimate-bubble-wallpaper";
+
     bool trace_stock_scene() {
         static const bool enabled = std::getenv("HYPRIMATE_STOCK_BACKDROP_TRACE") != nullptr;
         return enabled;
@@ -240,7 +244,7 @@ namespace {
             return false;
         }
         const char *passName() override {
-            return "hyprimate-bubble-wallpaper";
+            return BUBBLE_WALLPAPER_PASS.c_str();
         }
         ePassElementType type() override {
             return EK_CUSTOM;
@@ -275,6 +279,10 @@ namespace {
         bool m_completed = false;
     };
 }  // namespace
+
+void remove_queued_bubble_wallpaper() {
+    hyprimate::hyprland::remove_queued_pass(BUBBLE_WALLPAPER_PASS);
+}
 
 void queue_bubble_wallpaper(Render::CRenderContext &ctx,
     const SP<SBubbleWallpaper> &wallpaper,

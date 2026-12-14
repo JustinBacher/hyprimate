@@ -108,6 +108,8 @@ class CPluginRuntime::Impl {
     Impl &operator=(Impl &&) = delete;
 
   private:
+    void initialize();
+    void shutdown();
     void configure(bool refresh_effects = false);
     [[nodiscard]] std::array<std::optional<hyprimate::config::Style>, PackageRouteModule::EVENT_COUNT>
         event_styles() const;
@@ -162,6 +164,16 @@ class CPluginRuntime::Impl {
 };
 
 CPluginRuntime::Impl::Impl(HANDLE handle) : m_handle(handle) {
+    try {
+        initialize();
+    } catch (...) {
+        // Member destructors run after this catch; retire host-owned state first.
+        shutdown();
+        throw;
+    }
+}
+
+void CPluginRuntime::Impl::initialize() {
     m_port.bind(m_animations);
 #ifdef HYPRIMATE_DIAGNOSTICS
     if (hyprimate::smoke_evidence::enabled())
@@ -267,11 +279,9 @@ CPluginRuntime::Impl::Impl(HANDLE handle) : m_handle(handle) {
     bool continuation_installed = false;
 #ifdef HYPRIMATE_CONTINUATION_WITNESS
     m_continuation_presentation = std::make_unique<CHyprContinuationPresentation>(*m_continuation);
-    m_continuation->set_callbacks(m_continuation_presentation.get());
     continuation_installed = m_continuation->install();
     std::fprintf(stderr, "[hyprimate] private continuation fence %s\n", continuation_installed ? "installed" : "unavailable");
     if (!continuation_installed) {
-        m_continuation->set_callbacks(nullptr);
         m_continuation_presentation.reset();
         m_port.bind_continuation(nullptr);
         m_continuation.reset();
@@ -282,7 +292,6 @@ CPluginRuntime::Impl::Impl(HANDLE handle) : m_handle(handle) {
         m_continuation = std::make_unique<CHyprStockContinuationOutput>(m_handle, m_port, *m_continuation_broker);
         m_port.bind_continuation(m_continuation.get());
         m_continuation_presentation = std::make_unique<CHyprContinuationPresentation>(*m_continuation);
-        m_continuation->set_callbacks(m_continuation_presentation.get());
         continuation_installed = m_continuation->install();
         std::fprintf(stderr, "[hyprimate] stock continuation host %s\n", continuation_installed ? "installed" : "unavailable");
     }
@@ -297,14 +306,25 @@ CPluginRuntime::Impl::Impl(HANDLE handle) : m_handle(handle) {
     }
 }
 
-CPluginRuntime::Impl::~Impl() {
+CPluginRuntime::Impl::~Impl() { shutdown(); }
+
+void CPluginRuntime::Impl::shutdown() {
+    m_open.reset();
+    m_close_event.reset();
+    m_destroy.reset();
+    m_pre_checks.reset();
+    m_pre.reset();
+    m_stage.reset();
+    m_reload.reset();
+    m_config_refresh.reset();
+    m_monitor_layout.reset();
+    m_monitor_removed.reset();
+    if (m_close) m_close->unhook();
+    m_port.disconnect();
     if (m_continuation) m_continuation->shutdown();
-    if (m_continuation) m_continuation->set_callbacks(nullptr);
     m_continuation_presentation.reset();
-    if (m_continuation_broker) {
-        m_port.bind_continuation(nullptr);
-        m_continuation_broker->shutdown();
-    }
+    m_port.bind_continuation(nullptr);
+    if (m_continuation_broker) m_continuation_broker->shutdown();
 #ifdef HYPRIMATE_DIAGNOSTICS
     {
         // Timestamp-query results are read at teardown so a profiled run reports GPU time of the
@@ -319,38 +339,9 @@ CPluginRuntime::Impl::~Impl() {
 #endif
     m_indexed_mesh.reset();
     m_profiler.reset();
-    m_open.reset();
-    m_close_event.reset();
-    m_destroy.reset();
-    m_pre_checks.reset();
-    m_pre.reset();
-    m_stage.reset();
-    m_reload.reset();
-    m_config_refresh.reset();
-    m_monitor_layout.reset();
-    m_monitor_removed.reset();
-    // The host owns queued pass elements, including their plugin vtables and framebuffer
-    // leases. Remove ours before destroying the animation owners or unloading this library.
-    if (g_pHyprRenderer) {
-        auto &context = g_pHyprRenderer->context();
-        auto &current = Render::IHyprRenderer::currentPass(context);
-        for (const auto *name : {"hyprimate-native-close",
-                 "hyprimate-window-animation",
-                 "hyprimate-burn-ground",
-                 "hyprimate-bubble-wallpaper",
-                 "hyprimate-workspace-wallpaper",
-                 "hyprimate-workspace-native-hud-blur",
-                 "hyprimate-workspace-presentation"}) {
-            current.removeAllOfType(name);
-            if (&current != &context.m_pass) {
-                context.m_pass.removeAllOfType(name);
-            }
-        }
-    }
-    m_workspace->shutdown();
+    if (m_workspace) m_workspace->shutdown();
     m_wallpaper.shutdown();
     m_glass.reset();
-    m_close->unhook();
     m_animations.detach_transformers();
     m_animations.end_all();
     for (const auto &entry : m_inhibited) {

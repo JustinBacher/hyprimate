@@ -11,6 +11,7 @@
 #include <limits>
 #include <optional>
 #include <span>
+#include <string>
 #include <string_view>
 #include <type_traits>
 #include <utility>
@@ -62,6 +63,7 @@
 #include <hyprutils/math/Vector2D.hpp>
 #include <hyprutils/memory/UniquePtr.hpp>
 
+#include "compositors/hyprland/RenderPassCleanup.hpp"
 #include "compositors/hyprland/gl/CompositorContext.hpp"
 #include "gl/FramebufferAllocationState.hpp"
 #include "compositors/hyprland/gl/NativeResource.hpp"
@@ -82,6 +84,9 @@
 #include "compositors/hyprland/workspace/WorkspaceAnimationImpl.hpp"
 
 namespace {
+    const std::string WORKSPACE_WALLPAPER_PASS = "hyprimate-workspace-wallpaper";
+    const std::string WORKSPACE_NATIVE_HUD_BLUR_PASS = "hyprimate-workspace-native-hud-blur";
+    const std::string WORKSPACE_PRESENTATION_PASS = "hyprimate-workspace-presentation";
 
     constexpr const char *CHANGE_NAME = "changeWorkspace";
     constexpr const char *CHANGE_SIGNATURE =
@@ -956,7 +961,7 @@ namespace {
             return true;
         }
         const char *passName() override {
-            return "hyprimate-workspace-wallpaper";
+            return WORKSPACE_WALLPAPER_PASS.c_str();
         }
         ePassElementType type() override {
             return EK_CUSTOM;
@@ -1196,7 +1201,7 @@ namespace {
             return true;
         }
         const char *passName() override {
-            return "hyprimate-workspace-native-hud-blur";
+            return WORKSPACE_NATIVE_HUD_BLUR_PASS.c_str();
         }
         ePassElementType type() override {
             return EK_CUSTOM;
@@ -1626,7 +1631,7 @@ namespace {
                 !output_submission.native_queued && output_submission.replacement == m_ticket;
         }
         const char *passName() override {
-            return "hyprimate-workspace-presentation";
+            return WORKSPACE_PRESENTATION_PASS.c_str();
         }
         ePassElementType type() override {
             return EK_CUSTOM;
@@ -2029,6 +2034,9 @@ void CWorkspaceAnimation::Impl::finish_shutdown() {
     m_render_hook = m_drag_hook = m_gesture_begin_hook = m_gesture_end_hook =
         m_gesture_cancel_hook = nullptr;
     m_blur_hook = m_window_hook = m_layer_hook = nullptr;
+    hyprimate::hyprland::remove_queued_pass(WORKSPACE_WALLPAPER_PASS);
+    hyprimate::hyprland::remove_queued_pass(WORKSPACE_NATIVE_HUD_BLUR_PASS);
+    hyprimate::hyprland::remove_queued_pass(WORKSPACE_PRESENTATION_PASS);
     clear();
     m_style_warm_pending = false;
     if (m_style_draw_depth) {

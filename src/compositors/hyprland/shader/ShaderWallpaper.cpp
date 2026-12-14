@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <exception>
 #include <optional>
+#include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
@@ -16,6 +17,7 @@
 #include <hyprland/src/state/MonitorState.hpp>
 #include <hyprland/src/workspace/HLWorkspace.hpp>
 
+#include "compositors/hyprland/RenderPassCleanup.hpp"
 #include "perf/GpuTimer.hpp"
 #include "perf/LiveProfiler.hpp"
 #include "compositors/hyprland/perf/MonitorIdentity.hpp"
@@ -31,7 +33,7 @@
 namespace hyprimate::shader {
     namespace {
         using Clock = std::chrono::steady_clock;
-        constexpr const char *PASS_NAME = "hyprimate-shader-wallpaper";
+        const std::string PASS_NAME = "hyprimate-shader-wallpaper";
 
         constexpr perf::Key PROFILE{perf::Domain::Wallpaper, "shader", "environment"};
         std::string_view source_namespace;
@@ -316,7 +318,7 @@ namespace hyprimate::shader {
                 return false;
             }
             const char *passName() override {
-                return PASS_NAME;
+                return PASS_NAME.c_str();
             }
             ePassElementType type() override {
                 return EK_CUSTOM;
@@ -340,11 +342,7 @@ namespace hyprimate::shader {
         };
 
         void remove_queued() {
-            if (!g_pHyprRenderer) {
-                return;
-            }
-            // Eligibility restricts this pass to the context's primary queue.
-            g_pHyprRenderer->context().m_pass.removeAllOfType(PASS_NAME);
+            hyprimate::hyprland::remove_queued_pass(PASS_NAME);
         }
 
         void redraw_outputs() {

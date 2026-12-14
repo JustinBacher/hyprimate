@@ -71,6 +71,13 @@ void CHyprWindowPort::bind(HyprWindowAnimations &module) {
         }
     });
 }
+void CHyprWindowPort::disconnect() noexcept {
+    m_module = nullptr;
+    m_privacy_rules.reset();
+    m_privacy_owners.clear();
+    CWindowAnimationPass::remove_queued();
+    remove_queued_bubble_wallpaper();
+}
 void CHyprWindowPort::bind_continuation(IHyprContinuationBinding *output) noexcept {
     m_continuation = output;
 }

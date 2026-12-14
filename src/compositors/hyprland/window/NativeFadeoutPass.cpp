@@ -1,3 +1,4 @@
+#include <string>
 #include <utility>
 
 #include <hyprland/src/desktop/DesktopTypes.hpp>
@@ -13,8 +14,11 @@
 #include "CloseRenderGuard.hpp"
 #include "CornerRadiiCompat.hpp"
 #include "NativeFadeoutPass.hpp"
+#include "compositors/hyprland/RenderPassCleanup.hpp"
 
 namespace {
+    const std::string NATIVE_CLOSE_PASS = "hyprimate-native-close";
+
     // Preserve native dispatch and its per-element damage. The host asks type() immediately
     // before drawing native data; a revoked item instead becomes a no-op custom pass.
     template <class Native>
@@ -30,7 +34,7 @@ namespace {
             return m_guard.valid(m_context.get(), m_require_native) ? Native::type() : EK_CUSTOM;
         }
         const char *passName() override {
-            return "hyprimate-native-close";
+            return NATIVE_CLOSE_PASS.c_str();
         }
         CRegion opaqueRegion(Render::CRenderContext &) override {
             return {};
@@ -51,6 +55,10 @@ namespace {
 
 CNativeFadeoutPass::CNativeFadeoutPass(Render::CRenderContext &ctx, PHLMONITOR monitor)
     : m_ctx(ctx), m_monitor(std::move(monitor)) {
+}
+
+void CNativeFadeoutPass::remove_queued() {
+    hyprimate::hyprland::remove_queued_pass(NATIVE_CLOSE_PASS);
 }
 
 CRegion CNativeFadeoutPass::damage() const {

@@ -855,25 +855,6 @@ namespace hyprimate::animation {
     template <class Port, class... Styles>
     void CWindowAnimations<Port, StyleList<Styles...>>::reset(bool preserve_pinned) {
         ++m_continuation_revision;
-        std::vector<MonitorId> bubble_outputs;
-        if (preserve_pinned) {
-            (
-                [&] {
-                    if constexpr (Styles::KIND == config::Style::Bubble &&
-                                  requires(const Styles::Resources &resources, MonitorId monitor) {
-                                      Styles::Screen::needs_frame(resources, monitor);
-                                  }) {
-                        const auto &resources = m_resources.template get<Styles>();
-                        for (const auto &[monitor, frame] : m_screen_frames) {
-                            (void)frame;
-                            if (Styles::Screen::needs_frame(resources, monitor)) {
-                                bubble_outputs.push_back(monitor);
-                            }
-                        }
-                    }
-                }(),
-                ...);
-        }
         const bool HAS_PINNED = preserve_pinned &&
             std::ranges::any_of(m_entries, [](const auto &entry) { return entry.preserve_on_reload; });
         if (!HAS_PINNED) {
@@ -917,13 +898,30 @@ namespace hyprimate::animation {
             }(),
             ...);
         m_screen_frames.clear();
-        for (const auto MONITOR : bubble_outputs) {
-            m_port.recheck_scanout(MONITOR);
-        }
     }
     template <class Port, class... Styles>
     void CWindowAnimations<Port, StyleList<Styles...>>::reload() {
+        std::vector<MonitorId> bubble_outputs;
+        (
+            [&] {
+                if constexpr (Styles::KIND == config::Style::Bubble &&
+                              requires(const Styles::Resources &resources, MonitorId monitor) {
+                                  Styles::Screen::needs_frame(resources, monitor);
+                              }) {
+                    const auto &resources = m_resources.template get<Styles>();
+                    for (const auto &[monitor, frame] : m_screen_frames) {
+                        (void)frame;
+                        if (Styles::Screen::needs_frame(resources, monitor)) {
+                            bubble_outputs.push_back(monitor);
+                        }
+                    }
+                }
+            }(),
+            ...);
         reset(true);
+        for (const auto MONITOR : bubble_outputs) {
+            m_port.recheck_scanout(MONITOR);
+        }
         for (auto &window : m_tracked) {
             if (window.handle) {
                 continue;

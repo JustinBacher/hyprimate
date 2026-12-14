@@ -38,6 +38,7 @@ class CHyprStockContinuationOutput final : public CHyprContinuationOutput {
     ~CHyprStockContinuationOutput() override;
 
     [[nodiscard]] bool install() noexcept override;
+    void shutdown() noexcept override;
     [[nodiscard]] bool stock_profile() const noexcept override { return true; }
     [[nodiscard]] bool scoped_observation_capture_exclusion() const noexcept override { return m_capture_hooks_active; }
     void frame(const PHLMONITOR &, const hyprimate::animation::FrameStamp &) noexcept override;

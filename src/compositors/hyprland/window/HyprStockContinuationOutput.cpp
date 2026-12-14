@@ -7,12 +7,15 @@
 #include <cstring>
 #include <ctime>
 #include <limits>
+#include <string>
 
 #include <aquamarine/output/Output.hpp>
 #include <hyprland/src/output/MonitorResources.hpp>
 #include <hyprland/src/render/pass/PassElement.hpp>
 
+#include "ContinuationPaintBox.hpp"
 #include "HyprContinuationOutputImpl.hpp"
+#include "compositors/hyprland/RenderPassCleanup.hpp"
 #include "compositors/hyprland/shader/HyprWallpaperSource.hpp"
 #include "compositors/hyprland/workspace/WorkspaceCaptureScope.hpp"
 
@@ -25,6 +28,8 @@ using namespace hyprimate::animation;
 #endif
 
 namespace {
+    const std::string CONTINUATION_PASS = "hyprimate-continuation";
+
     bool copying_or_mirrored(const PHLMONITOR &monitor) noexcept {
         return monitor && (monitor->needsACopyFB() || monitor->isMirror() || !monitor->m_mirrors.empty());
     }
@@ -100,7 +105,7 @@ namespace {
         }
         bool needsLiveBlur(Render::CRenderContext &) override { return false; }
         bool needsPrecomputeBlur(Render::CRenderContext &) override { return false; }
-        const char *passName() override { return "hyprimate-continuation"; }
+        const char *passName() override { return CONTINUATION_PASS.c_str(); }
         ePassElementType type() override { return EK_CUSTOM; }
         std::optional<CBox> boundingBox(Render::CRenderContext &) override {
             return m_box.copy().scale(1.0 / m_scale).round();
@@ -144,6 +149,7 @@ void CHyprStockContinuationOutput::remove_capture_hooks() noexcept {
 bool CHyprStockContinuationOutput::save_mirror_hook(Render::GL::CHyprOpenGLImpl *gl,
     Render::CRenderContext &ctx, const CBox &box) {
     auto *self = s_capture_owner;
+    if (!self || !self->m_save_hook || !self->m_save_hook->m_original) return false;
     const auto original = reinterpret_cast<bool (*)(Render::GL::CHyprOpenGLImpl *, Render::CRenderContext &, const CBox &)>(
         self->m_save_hook->m_original);
     const auto monitor = ctx.m_data.pMonitor.lock();
@@ -185,6 +191,7 @@ bool CHyprStockContinuationOutput::save_mirror_hook(Render::GL::CHyprOpenGLImpl 
 void CHyprStockContinuationOutput::output_commit_hook(Screenshare::CScreenshareManager *manager,
     PHLMONITOR monitor, bool prepared) {
     auto *self = s_capture_owner;
+    if (!self || !self->m_commit_hook || !self->m_commit_hook->m_original) return;
     const auto original = reinterpret_cast<void (*)(Screenshare::CScreenshareManager *, PHLMONITOR, bool)>(
         self->m_commit_hook->m_original);
     const auto *foot = monitor ? self->footprint(self->m->port.monitor_identity(monitor), false) : nullptr;
@@ -199,13 +206,18 @@ void CHyprStockContinuationOutput::output_commit_hook(Screenshare::CScreenshareM
 CHyprStockContinuationOutput::CHyprStockContinuationOutput(void *plugin, CHyprWindowPort &port, ContinuationBroker &broker)
     : CHyprContinuationOutput(plugin, port, broker) {}
 
-CHyprStockContinuationOutput::~CHyprStockContinuationOutput() {
+CHyprStockContinuationOutput::~CHyprStockContinuationOutput() { shutdown(); }
+
+void CHyprStockContinuationOutput::shutdown() noexcept {
+    if (!m_alive) return;
     remove_capture_hooks();
     m_alive.reset();
+    hyprimate::hyprland::remove_queued_pass(CONTINUATION_PASS);
+    CHyprContinuationOutput::shutdown();
 }
 
 bool CHyprStockContinuationOutput::install() noexcept {
-    if (m->installed || !m->callbacks) return false;
+    if (!m_alive || m->installed || !m->callbacks) return false;
     const auto version = HyprlandAPI::getHyprlandVersion(m->plugin);
     // This release implements dirty as GIT_DIRTY != "", which is true for both
     // "clean" and "dirty". Pin every informative release field instead.
@@ -1007,47 +1019,10 @@ std::optional<hyprimate::shader::ContinuationLayer> CHyprStockContinuationOutput
         match = &*tick;
     }
     if (!match || !m->declaration(generation, match->continuation.key.declaration)) return deny("acquire_layer: no matching tick");
-    const auto bytes = std::uint64_t(width) * height * 4;
-    std::uint64_t total = 0;
-    Impl::LayerSlot *slot = nullptr;
-    for (auto &entry : m->layers) {
-        if (entry.image) total += std::uint64_t(entry.image->m_size.x) * std::uint64_t(entry.image->m_size.y) * 4;
-        if (!slot && !entry.lease.lease && !entry.borrowed && entry.image &&
-            entry.output == w.output && entry.image->m_size == Vector2D(double(width), double(height)) &&
-            hyprimate::gl::native_current(entry.image)) slot = &entry;
-    }
-    const bool allocated = !slot;
-    if (!slot) {
-        if (bytes > Impl::MAX_LAYER_BYTES) return deny("acquire_layer: requested image exceeds byte budget");
-        Impl::LayerSlot *idle = nullptr;
-        std::uint64_t reclaimable = 0;
-        for (auto &entry : m->layers) {
-            if (entry.lease.lease || entry.borrowed) continue;
-            if (!entry.image) {
-                if (!slot) slot = &entry;
-            } else {
-                if (!idle) idle = &entry;
-                reclaimable += std::uint64_t(entry.image->m_size.x) * std::uint64_t(entry.image->m_size.y) * 4;
-            }
-        }
-        if (!slot) slot = idle;
-        if (!slot) return deny("acquire_layer: all layer slots are leased or borrowed");
-        if (total > Impl::MAX_LAYER_BYTES - bytes && total - (Impl::MAX_LAYER_BYTES - bytes) > reclaimable)
-            return deny("acquire_layer: byte budget held by leased or borrowed layers");
-
-        const auto evict = [&total](Impl::LayerSlot &entry) {
-            total -= std::uint64_t(entry.image->m_size.x) * std::uint64_t(entry.image->m_size.y) * 4;
-            entry.image.reset();
-            entry.output = {};
-            entry.scope = {};
-            entry.rendered = false;
-        };
-        // Prefer an empty slot, then evict idle images in stable slot order.
-        if (slot->image) evict(*slot);
-        for (auto &entry : m->layers) {
-            if (total <= Impl::MAX_LAYER_BYTES - bytes) break;
-            if (entry.image && !entry.lease.lease && !entry.borrowed) evict(entry);
-        }
+    auto *slot = m->available_layer_slot(w.output, width, height);
+    if (!slot) return deny("acquire_layer: no slot or byte budget available");
+    const bool allocated = !slot->image;
+    if (allocated) {
         try {
             hyprimate::gl::CRawGlBracket<1> guard({.framebuffer = 0});
             auto image = hyprimate::gl::retain_native(g_pHyprRenderer->createFB("hyprimate continuation private"));
@@ -1325,8 +1300,7 @@ bool CHyprStockContinuationOutput::begin_paint(const SubmissionWitness &w, std::
             capture_foot->repair_frame = 0;
         }
         Render::GL::g_pHyprOpenGL->renderTexture(*ctx, slot.image->getTexture(),
-            CBox{double(layer.geometry.destination.x), double(layer.geometry.destination.y),
-                double(layer.width), double(layer.height)}, data);
+            hyprimate::hyprland::continuation_paint_box(layer), data);
         const bool ok = glGetError() == GL_NO_ERROR && find(w) && Impl::same_layer(slot.lease, layer);
         if (ok) {
             out->executed = true;

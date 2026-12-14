@@ -35,6 +35,7 @@ class CWindowAnimationPass final : public IPassElement {
     };
     explicit CWindowAnimationPass(SData data);
     ~CWindowAnimationPass() override;
+    static void remove_queued();
     std::vector<UP<IPassElement>> draw(Render::CRenderContext &ctx) override;
     bool needsLiveBlur(Render::CRenderContext &ctx) override;
     bool needsPrecomputeBlur(Render::CRenderContext &ctx) override;

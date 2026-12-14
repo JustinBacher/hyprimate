@@ -9,6 +9,7 @@
 #include <hyprland/src/render/scene/SceneSelection.hpp>
 
 #include "AnimationCloseRenderer.hpp"
+#include "NativeFadeoutPass.hpp"
 
 namespace {
     // Symbols are selected by these exact demangled signatures, verified against the installed
@@ -212,4 +213,5 @@ void CAnimationCloseRenderer::unhook() {
     }
     m_render_hook = nullptr;
     m_create_hook = nullptr;
+    CNativeFadeoutPass::remove_queued();
 }

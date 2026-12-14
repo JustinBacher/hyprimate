@@ -243,6 +243,11 @@ if(BUILD_TESTING)
     target_link_options(swarm-native-pass-probe PRIVATE -Wl,--exclude-libs,ALL)
 
     pkg_check_modules(PLANET_HYPRUTILS REQUIRED IMPORTED_TARGET hyprutils)
+    add_executable(continuation-paint-tests src/compositors/hyprland/window/tests/ContinuationPaintTests.cpp)
+    target_include_directories(continuation-paint-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
+    target_link_libraries(continuation-paint-tests PRIVATE hyprimate-core PkgConfig::PLANET_HYPRUTILS)
+    add_test(NAME continuation-paint-tests COMMAND continuation-paint-tests)
+
     add_executable(planet-spring-tests src/compositors/hyprland/workspace/planet_hop/tests/PlanetSpringTests.cpp
         src/compositors/hyprland/workspace/planet_hop/PlanetSpring.cpp)
     target_include_directories(planet-spring-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)

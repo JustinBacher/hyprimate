@@ -2,6 +2,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <optional>
+#include <string>
 #include <string_view>
 #include <utility>
 
@@ -81,6 +82,7 @@ namespace {
 #include "StyleTypes.hpp"
 #include "WindowAnimationPass.hpp"
 #include "gl/CloseSourceCrop.hpp"
+#include "compositors/hyprland/RenderPassCleanup.hpp"
 #include "compositors/hyprland/gl/NativeResource.hpp"
 #include "gl/Storage.hpp"
 #include "perf/Diagnostics.hpp"
@@ -94,11 +96,19 @@ namespace {
 
 using namespace hyprimate::animation;
 
+namespace {
+    const std::string WINDOW_ANIMATION_PASS = "hyprimate-window-animation";
+}  // namespace
+
 CWindowAnimationPass::CWindowAnimationPass(SData data) : m_data(std::move(data)) {
 }
 
 CWindowAnimationPass::~CWindowAnimationPass() {
     hyprimate::gl::release_native(m_data.image, m_data.image_owner);
+}
+
+void CWindowAnimationPass::remove_queued() {
+    hyprimate::hyprland::remove_queued_pass(WINDOW_ANIMATION_PASS);
 }
 
 std::vector<UP<IPassElement>> CWindowAnimationPass::draw(Render::CRenderContext &ctx) {
@@ -456,7 +466,7 @@ bool CWindowAnimationPass::needsPrecomputeBlur([[maybe_unused]] Render::CRenderC
            !g_pHyprRenderer->blurProviderRequiresLiveBlur();
 }
 const char *CWindowAnimationPass::passName() {
-    return "hyprimate-window-animation";
+    return WINDOW_ANIMATION_PASS.c_str();
 }
 ePassElementType CWindowAnimationPass::type() {
     return EK_CUSTOM;

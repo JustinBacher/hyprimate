@@ -51,6 +51,7 @@ class CHyprWindowPort {
         hyprimate::animation::FrameId frame = 0;
     };
     void bind(HyprWindowAnimations &module);
+    void disconnect() noexcept;
     void interrupt_continuation(hyprimate::animation::Handle) noexcept;
     void revoke_continuation(hyprimate::animation::Handle) noexcept;
     void bind_continuation(IHyprContinuationBinding *output) noexcept;

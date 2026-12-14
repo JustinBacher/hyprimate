@@ -14,6 +14,7 @@ struct CloseRenderGuard;
 class CNativeFadeoutPass {
   public:
     CNativeFadeoutPass(Render::CRenderContext &ctx, PHLMONITOR monitor);
+    static void remove_queued();
 
     // The region a native fadeout is clipped to: the whole monitor.
     [[nodiscard]] CRegion damage() const;
