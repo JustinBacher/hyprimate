@@ -59,26 +59,29 @@ def cmd_doctor(args) -> int:
 # ---------------------------------------------------------------------------------------- check
 def cmd_check(args) -> int:
     report = Report("check")
-    clang_format = tool_path("clang-format")
-    if clang_format is None:
-        report.add("format-check", "tool_failed", summary="clang-format not found")
-    else:
-        files = format_files()
-        log = BUILD_ROOT / "logs" / "clang-format.log"
-        result = run([clang_format, "--dry-run", "--Werror", *files], quiet=True, log=log)
-        rx = re.compile(r"^(/[^:]+):(\d+):(\d+): error: (code should be clang-formatted) .*$")
-        found = []
-        for text in result.stdout.splitlines():
-            m = rx.match(text)
-            rel = diagnostics.relativize(m.group(1)) if m else None
-            if m and rel:
-                found.append(diagnostics.Finding(rel, int(m.group(2)), int(m.group(3)), "error", "clang-format", m.group(4)))
-        if result.returncode and not found:
-            report.add("format-check", "tool_failed", summary="clang-format failed", output=tail(result.stdout))
+    if not getattr(args, "skip_format", False):
+        clang_format = tool_path("clang-format")
+        if clang_format is None:
+            report.add("format-check", "tool_failed", summary="clang-format not found")
         else:
-            # Non-conforming files predate this tooling, so formatting is a per-file ratchet, not a blanket failure.
-            classify_into(report, "format-check", found, args, blocking_new=True, log=log,
-                          version=tool_version("clang-format") or "", baseline_name="format")
+            files = format_files()
+            log = BUILD_ROOT / "logs" / "clang-format.log"
+            result = run([clang_format, "--dry-run", "--Werror", *files], quiet=True, log=log)
+            rx = re.compile(r"^(/[^:]+):(\d+):(\d+): error: (code should be clang-formatted) .*$")
+            found = []
+            for text in result.stdout.splitlines():
+                m = rx.match(text)
+                rel = diagnostics.relativize(m.group(1)) if m else None
+                if m and rel:
+                    found.append(diagnostics.Finding(rel, int(m.group(2)), int(m.group(3)), "error", "clang-format", m.group(4)))
+            if result.returncode and not found:
+                report.add("format-check", "tool_failed", summary="clang-format failed", output=tail(result.stdout))
+            else:
+                # Non-conforming files predate this tooling, so formatting is a per-file ratchet, not a blanket failure.
+                classify_into(report, "format-check", found, args, blocking_new=True, log=log,
+                              version=tool_version("clang-format") or "", baseline_name="format")
+        if getattr(args, "format_only", False):
+            return report.write()
     try:
         directory = configure("default")
         prep = test_prep_targets(directory)

@@ -1,5 +1,7 @@
-# Fast pull-request validation: format ratchet, full build (including the plugin and its import check) and ctest.
-# Heavy analysis lives in dev-analysis.yml. Nothing here measures performance: shared runners are too noisy.
+# Pull-request and main validation: fast lint/format/Python checks, full build + ctest,
+# production hyprpm-style install smoke test, and ASan/UBSan on standalone core tests.
+# Heavy weekly analysis (clang-tidy/cppcheck/scan-build, valgrind, coverage, build-profile)
+# lives in dev-analysis.yml. Nothing here measures performance: shared runners are too noisy.
 name: dev-check
 on:
   pull_request:
@@ -9,23 +11,244 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
-  check:
+  lint:
     runs-on: ubuntu-latest
     container: archlinux:base-devel
     steps:
       - name: Install dependencies
-        run: >-
-          pacman -Syu --noconfirm git cmake ninja clang llvm python
-          hyprland mesa libglvnd libpng lua nlohmann-json
-      - uses: actions/checkout@v4
+        run: pacman -Syu --noconfirm git clang python
+      - uses: actions/checkout@v7
       - run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      - name: Format ratchet
+        run: python3 tools/dev.py check --format-only
+      - name: Generated config check
+        run: >-
+          python3 tools/generate_config.py
+          --schema config/settings.json
+          --header config/generated/hyprland_config_generated.hpp
+          --parse-header config/generated/config_parse_generated.hpp
+          --settings-header config/generated/config_settings_generated.hpp
+          --lua tests/nested/hyprland.lua
+          --check
+      - name: Python unit tests
+        run: >-
+          python3 -m unittest
+          tests/test_config_generator.py
+          tests/test_style_independence.py
+          tests/test_compositor_independence.py
+          tests/test_plugin_symbols.py
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: dev-lint-reports
+          path: |
+            build/dev/reports/*.json
+            build/dev/logs/
+          retention-days: 14
+
+  check:
+    runs-on: ubuntu-latest
+    container: archlinux:base-devel
+    env:
+      CCACHE_MAXSIZE: 1G
+      CCACHE_COMPRESS: "1"
+      CMAKE_C_COMPILER_LAUNCHER: ccache
+      CMAKE_CXX_COMPILER_LAUNCHER: ccache
+    steps:
+      - name: Install dependencies
+        run: >-
+          pacman -Syu --noconfirm git cmake ninja clang llvm ccache python
+          hyprland mesa libglvnd libpng lua nlohmann-json
+      - uses: actions/checkout@v7
+      - run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      - name: Cache WASM SDKs
+        id: wasm-sdks
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/hyprimate-sdks
+          key: wasm-sdks-linux-x86_64-${{ hashFiles('tools/fetch_wasm_sdks.cmake') }}
+      - name: Cache ccache
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/ccache
+          key: ccache-check-${{ github.ref_name }}-${{ github.sha }}
+          restore-keys: |
+            ccache-check-${{ github.ref_name }}-
+            ccache-check-main-
+            ccache-check-
+      - name: Use cached WASM SDKs if present
+        run: |
+          SDK_CACHE="$HOME/.cache/hyprimate-sdks"
+          for d in "$SDK_CACHE"/wasi-sdk-*; do
+            [ -x "$d/bin/clang++" ] && echo "WASI_SDK_PATH=$d" >> "$GITHUB_ENV" && break
+          done
+          for d in "$SDK_CACHE"/wasmtime-*; do
+            [ -f "$d/include/wasmtime.h" ] && echo "WASMTIME_ROOT=$d" >> "$GITHUB_ENV" && break
+          done
       - run: python3 tools/dev.py doctor --for check
-      - run: python3 tools/dev.py check
-      - uses: actions/upload-artifact@v4
+      - run: python3 tools/dev.py check --skip-format
+      - name: Populate WASM SDK cache
+        if: steps.wasm-sdks.outputs.cache-hit != 'true'
+        run: |
+          SDK_CACHE="$HOME/.cache/hyprimate-sdks"
+          mkdir -p "$SDK_CACHE"
+          for d in build/dev/default/_hyprimate-sdks/wasi-sdk-* build/dev/default/_hyprimate-sdks/wasmtime-*; do
+            [ -d "$d" ] || continue
+            base=$(basename "$d")
+            [ -d "$SDK_CACHE/$base" ] || cp -a "$d" "$SDK_CACHE/$base"
+          done
+      - name: ccache stats
+        if: always()
+        run: ccache -s
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: dev-check-reports
+          path: |
+            build/dev/reports/*.json
+            build/dev/logs/
+          retention-days: 14
+
+  install-smoke:
+    runs-on: ubuntu-latest
+    container: archlinux:base-devel
+    env:
+      CCACHE_MAXSIZE: 1G
+      CCACHE_COMPRESS: "1"
+      CMAKE_C_COMPILER_LAUNCHER: ccache
+      CMAKE_CXX_COMPILER_LAUNCHER: ccache
+    steps:
+      - name: Install dependencies
+        run: >-
+          pacman -Syu --noconfirm git cmake ninja ccache python
+          hyprland mesa libglvnd libpng lua nlohmann-json
+      - uses: actions/checkout@v7
+      - run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      - name: Cache WASM SDKs
+        id: wasm-sdks
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/hyprimate-sdks
+          key: wasm-sdks-linux-x86_64-${{ hashFiles('tools/fetch_wasm_sdks.cmake') }}
+      - name: Cache ccache
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/ccache
+          key: ccache-install-${{ github.ref_name }}-${{ github.sha }}
+          restore-keys: |
+            ccache-install-${{ github.ref_name }}-
+            ccache-install-main-
+            ccache-install-
+      - name: Use cached WASM SDKs if present
+        run: |
+          SDK_CACHE="$HOME/.cache/hyprimate-sdks"
+          for d in "$SDK_CACHE"/wasi-sdk-*; do
+            [ -x "$d/bin/clang++" ] && echo "WASI_SDK_PATH=$d" >> "$GITHUB_ENV" && break
+          done
+          for d in "$SDK_CACHE"/wasmtime-*; do
+            [ -f "$d/include/wasmtime.h" ] && echo "WASMTIME_ROOT=$d" >> "$GITHUB_ENV" && break
+          done
+      - name: Build and install production plugin (hyprpm path)
+        run: |
+          PREFIX="$PWD/build-install/stage"
+          cmake -S . -B build-install/build -G Ninja \
+            -DBUILD_TESTING=OFF \
+            -DHYPRIMATE_COMPOSITORS=hyprland \
+            -DCMAKE_INSTALL_PREFIX="$PREFIX" \
+            -DCMAKE_INSTALL_LIBDIR=lib \
+            -DCMAKE_INSTALL_DATADIR="$PREFIX/share" \
+            -DCMAKE_BUILD_RPATH="$PREFIX/lib/wasmtime"
+          cmake --build build-install/build --target hyprimate
+          cmake --install build-install/build
+      - name: Verify installed artifacts and RPATH
+        run: |
+          PREFIX="$PWD/build-install/stage"
+          test -f "$PREFIX/lib/hyprimate.so"
+          test -f "$PREFIX/lib/wasmtime/libwasmtime.so"
+          test -d "$PREFIX/share/hyprimate/sprites"
+          test -f "$PREFIX/share/licenses/hyprimate/LICENSE"
+          readelf -d "$PREFIX/lib/hyprimate.so" | grep -F '$ORIGIN/wasmtime'
+          ldd "$PREFIX/lib/hyprimate.so" | grep -F "$PREFIX/lib/wasmtime/libwasmtime.so"
+      - name: Populate WASM SDK cache
+        if: steps.wasm-sdks.outputs.cache-hit != 'true'
+        run: |
+          SDK_CACHE="$HOME/.cache/hyprimate-sdks"
+          mkdir -p "$SDK_CACHE"
+          for d in build-install/build/_hyprimate-sdks/wasi-sdk-* build-install/build/_hyprimate-sdks/wasmtime-*; do
+            [ -d "$d" ] || continue
+            base=$(basename "$d")
+            [ -d "$SDK_CACHE/$base" ] || cp -a "$d" "$SDK_CACHE/$base"
+          done
+      - name: ccache stats
+        if: always()
+        run: ccache -s
+
+  sanitize:
+    runs-on: ubuntu-latest
+    container: archlinux:base-devel
+    strategy:
+      fail-fast: false
+      matrix:
+        kind: [asan, ubsan]
+    env:
+      CCACHE_MAXSIZE: 1G
+      CCACHE_COMPRESS: "1"
+      CMAKE_C_COMPILER_LAUNCHER: ccache
+      CMAKE_CXX_COMPILER_LAUNCHER: ccache
+    steps:
+      - name: Install dependencies
+        run: >-
+          pacman -Syu --noconfirm git cmake ninja clang llvm ccache python
+          hyprland mesa libglvnd libpng lua nlohmann-json
+      - uses: actions/checkout@v7
+      - run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      - name: Cache WASM SDKs
+        id: wasm-sdks
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/hyprimate-sdks
+          key: wasm-sdks-linux-x86_64-${{ hashFiles('tools/fetch_wasm_sdks.cmake') }}
+      - name: Cache ccache
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/ccache
+          key: ccache-sanitize-${{ matrix.kind }}-${{ github.ref_name }}-${{ github.sha }}
+          restore-keys: |
+            ccache-sanitize-${{ matrix.kind }}-${{ github.ref_name }}-
+            ccache-sanitize-${{ matrix.kind }}-main-
+            ccache-sanitize-${{ matrix.kind }}-
+      - name: Use cached WASM SDKs if present
+        run: |
+          SDK_CACHE="$HOME/.cache/hyprimate-sdks"
+          for d in "$SDK_CACHE"/wasi-sdk-*; do
+            [ -x "$d/bin/clang++" ] && echo "WASI_SDK_PATH=$d" >> "$GITHUB_ENV" && break
+          done
+          for d in "$SDK_CACHE"/wasmtime-*; do
+            [ -f "$d/include/wasmtime.h" ] && echo "WASMTIME_ROOT=$d" >> "$GITHUB_ENV" && break
+          done
+      - run: python3 tools/dev.py sanitize ${{ matrix.kind }}
+      - name: Populate WASM SDK cache
+        if: steps.wasm-sdks.outputs.cache-hit != 'true'
+        run: |
+          SDK_CACHE="$HOME/.cache/hyprimate-sdks"
+          mkdir -p "$SDK_CACHE"
+          for d in build/dev/${{ matrix.kind }}/_hyprimate-sdks/wasi-sdk-* build/dev/${{ matrix.kind }}/_hyprimate-sdks/wasmtime-*; do
+            [ -d "$d" ] || continue
+            base=$(basename "$d")
+            [ -d "$SDK_CACHE/$base" ] || cp -a "$d" "$SDK_CACHE/$base"
+          done
+      - name: ccache stats
+        if: always()
+        run: ccache -s
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: dev-sanitize-${{ matrix.kind }}-reports
           path: |
             build/dev/reports/*.json
             build/dev/logs/

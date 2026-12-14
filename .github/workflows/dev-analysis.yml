@@ -1,4 +1,5 @@
 # Heavier, advisory analysis: manual or weekly. Each job is independent and tolerates a missing optional tool.
+# Sanitizers (ASan/UBSan) run on every PR/push in dev-check.yml.
 # Performance numbers (bench/profile) are deliberately not run here; use a quiet local machine.
 name: dev-analysis
 on:
@@ -9,6 +10,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   analysis:
     runs-on: ubuntu-latest
@@ -18,7 +23,6 @@ jobs:
       matrix:
         command:
           - analyze --all
-          - sanitize all
           - memcheck
           - coverage
           - build-profile --core-only
@@ -27,10 +31,38 @@ jobs:
         run: >-
           pacman -Syu --noconfirm git cmake ninja clang llvm cppcheck valgrind python
           hyprland mesa libglvnd libpng lua nlohmann-json
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      - name: Cache WASM SDKs
+        id: wasm-sdks
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/hyprimate-sdks
+          key: wasm-sdks-linux-x86_64-${{ hashFiles('tools/fetch_wasm_sdks.cmake') }}
+      - name: Use cached WASM SDKs if present
+        run: |
+          SDK_CACHE="$HOME/.cache/hyprimate-sdks"
+          for d in "$SDK_CACHE"/wasi-sdk-*; do
+            [ -x "$d/bin/clang++" ] && echo "WASI_SDK_PATH=$d" >> "$GITHUB_ENV" && break
+          done
+          for d in "$SDK_CACHE"/wasmtime-*; do
+            [ -f "$d/include/wasmtime.h" ] && echo "WASMTIME_ROOT=$d" >> "$GITHUB_ENV" && break
+          done
       - run: python3 tools/dev.py ${{ matrix.command }}
-      - uses: actions/upload-artifact@v4
+      - name: Populate WASM SDK cache
+        if: steps.wasm-sdks.outputs.cache-hit != 'true'
+        run: |
+          SDK_CACHE="$HOME/.cache/hyprimate-sdks"
+          mkdir -p "$SDK_CACHE"
+          for src in build/dev/*/_hyprimate-sdks; do
+            [ -d "$src" ] || continue
+            for d in "$src"/wasi-sdk-* "$src"/wasmtime-*; do
+              [ -d "$d" ] || continue
+              base=$(basename "$d")
+              [ -d "$SDK_CACHE/$base" ] || cp -a "$d" "$SDK_CACHE/$base"
+            done
+          done
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: dev-analysis-${{ strategy.job-index }}

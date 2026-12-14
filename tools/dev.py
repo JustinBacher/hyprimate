@@ -37,6 +37,9 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("check", help="fast validation: format-check, build, ctest (default profile)")
     p.add_argument("--no-plugin", action="store_true", help="skip building the plugin shared object")
     p.add_argument("--tidy", action="store_true", help="also run the clang-tidy ratchet")
+    fmt_group = p.add_mutually_exclusive_group()
+    fmt_group.add_argument("--format-only", action="store_true", help="run only the clang-format ratchet")
+    fmt_group.add_argument("--skip-format", action="store_true", help="skip the clang-format ratchet")
     p.add_argument("--update-baseline", choices=["format", "tidy", "all"],
                    help="record current findings as the baseline (review the diff first)")
     p.set_defaults(func=static.cmd_check)
