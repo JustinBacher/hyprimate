@@ -267,6 +267,54 @@ namespace hyprimate::shader {
             }
             return result;
         }
+
+        bool prepare_private_depth_target(auto &instance,
+            const Target &target,
+            std::uint32_t output_depth_groups,
+            std::optional<Target> &depth_target,
+            std::optional<WindowDepthLease> &depth_lease,
+            std::string &error) {
+            const auto &lease = *target.private_output;
+            if (!instance.prepare_output_depth(
+                    {lease.width, lease.height}, lease.ancillary_bytes, output_depth_groups, error))
+                return false;
+            depth_lease.emplace(instance.private_output_framebuffer, target.texture, 0);
+            if (!gl_ok(error, "preparing private output framebuffer") ||
+                glCheckFramebufferStatus(GL_DRAW_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE)
+                return fail(error, "incompatible private output color attachment");
+            for (const auto &fbo : instance.framebuffers) {
+                if (fbo.size.width || fbo.depth_index == MAX_PASSES ||
+                    !(output_depth_groups & (std::uint32_t{1} << fbo.depth_index)))
+                    continue;
+                glFramebufferRenderbuffer(GL_DRAW_FRAMEBUFFER,
+                    GL_DEPTH_ATTACHMENT,
+                    GL_RENDERBUFFER,
+                    instance.depth_attachments[fbo.depth_index].name);
+                if (!gl_ok(error, "validating private output depth") ||
+                    glCheckFramebufferStatus(GL_DRAW_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE)
+                    return fail(error, "incompatible private output color/depth attachments");
+            }
+            depth_target.emplace(target).framebuffer = instance.private_output_framebuffer;
+            return true;
+        }
+
+        bool prepare_window_depth_target(auto &instance,
+            const Target &target,
+            std::optional<Target> &depth_target,
+            std::optional<WindowDepthLease> &depth_lease,
+            std::string &error) {
+            const Extent size{target.private_output->width, target.private_output->height};
+            if (!instance.prepare_window_depth(size, error)) return false;
+            depth_lease.emplace(instance.window_depth.framebuffer,
+                target.texture,
+                instance.window_depth.renderbuffer);
+            const auto status = glCheckFramebufferStatus(GL_DRAW_FRAMEBUFFER);
+            if (!gl_ok(error, "preparing private window output framebuffer")) return false;
+            if (status != GL_FRAMEBUFFER_COMPLETE)
+                return fail(error, "incompatible window output color/depth attachments");
+            depth_target.emplace(target).framebuffer = instance.window_depth.framebuffer;
+            return true;
+        }
     }  // namespace
 
     bool Instance::Impl::owns_texture(GLuint name) const {
@@ -1399,8 +1447,15 @@ namespace hyprimate::shader {
         self.solver_measure = measure_timings;
         self.solver_sample.timing_measured = measure_timings;
         self.solver_running = true;
-        const bool result = render_impl(
-            source, target, false, error, true, WindowDrawMode::Replay, self.solver_sample.tick);
+        auto execution = gles_detail::RenderExecutionContext::normal();
+        const bool result = render_impl(source,
+            target,
+            false,
+            error,
+            true,
+            WindowDrawMode::Replay,
+            self.solver_sample.tick,
+            execution);
         self.solver_running = false;
         if (!result) {
             self.solver_sample = {};
@@ -1639,16 +1694,25 @@ namespace hyprimate::shader {
 
     bool Instance::render(
         const Source &source, const Target &target, bool advance_simulation, std::string &error) {
+        auto execution = gles_detail::RenderExecutionContext::normal();
         return render_impl(
-            source, target, advance_simulation, error, false, WindowDrawMode::Replay, 0);
+            source, target, advance_simulation, error, false, WindowDrawMode::Replay, 0, execution);
     }
 
     bool Instance::render_source_free(
         const Target &target, bool advance_simulation, std::string &error) {
         if (m_impl && m_impl->continuation)
             return fail(error, "continuation replay requires committed host layers");
-        return render_impl(
-            {}, target, advance_simulation, error, false, WindowDrawMode::Replay, 0, true);
+        auto execution = gles_detail::RenderExecutionContext::normal();
+        return render_impl({},
+            target,
+            advance_simulation,
+            error,
+            false,
+            WindowDrawMode::Replay,
+            0,
+            execution,
+            true);
     }
     bool Instance::can_update_continuation_buffers() const noexcept {
         if (!m_impl || !m_impl->armed || !m_impl->owner->armed || m_impl->faulted ||
@@ -1808,8 +1872,9 @@ namespace hyprimate::shader {
         self.have_tick = self.pending = true;
         bool updated = false;
         if (scratch) {
+            auto execution = gles_detail::RenderExecutionContext::normal();
             updated = render_impl(
-                {}, *scratch, true, error, false, WindowDrawMode::Replay, 0, true, true);
+                {}, *scratch, true, error, false, WindowDrawMode::Replay, 0, execution, true, true);
         } else {
             const auto fuel =
                 self.owner->package.window_lifecycle->fuel_per_quantum.value_or(wasm::FuelPerTick);
@@ -1895,7 +1960,9 @@ namespace hyprimate::shader {
                 return fail(error, "invalid or aliased borrowed wallpaper input");
             source.environment = env;
         }
-        if (!render_impl(source, target, false, error, false, WindowDrawMode::Replay, 0, true)) {
+        auto execution = gles_detail::RenderExecutionContext::normal();
+        if (!render_impl(
+                source, target, false, error, false, WindowDrawMode::Replay, 0, execution, true)) {
             m_impl->faulted = true;
             state.clear_prefixes();
             return false;
@@ -2012,6 +2079,15 @@ namespace hyprimate::shader {
         WindowDrawMode mode,
         std::uint64_t expected_tick,
         std::string &error) {
+        auto execution = gles_detail::RenderExecutionContext::normal();
+        return render_window_with_context(source, target, mode, expected_tick, error, execution);
+    }
+    bool Instance::render_window_with_context(const Source &source,
+        const Target &target,
+        WindowDrawMode mode,
+        std::uint64_t expected_tick,
+        std::string &error,
+        gles_detail::RenderExecutionContext &execution) {
 #ifdef HYPRIMATE_SMOKE_DIAGNOSTICS
         if (m_impl && mode == WindowDrawMode::Owner && !m_impl->diagnostic_enabled &&
             !m_impl->capture_lane_role && m_impl->cpu && m_impl->cpu->window &&
@@ -2028,7 +2104,7 @@ namespace hyprimate::shader {
                 live.project_wall,
                 live.project_cpu);
             const bool result =
-                render_impl(source, target, false, error, true, mode, expected_tick);
+                render_impl(source, target, false, error, true, mode, expected_tick, execution);
             live.active = false;
             for (unsigned i = 0; i < instance.owner->package.textures.size(); ++i) {
                 if (!(live.first_owner_textures & (std::uint32_t{1} << i))) continue;
@@ -2049,14 +2125,14 @@ namespace hyprimate::shader {
             instance.diagnostic_active = true;
             const double start = HYPRIMATE_SMOKE_THREAD_CPU_MS();
             const bool result =
-                render_impl(source, target, false, error, true, mode, expected_tick);
+                render_impl(source, target, false, error, true, mode, expected_tick, execution);
             instance.diagnostic_result.bookkeeping_cpu_ms = std::max(
                 0.0, HYPRIMATE_SMOKE_THREAD_CPU_MS() - start - instance.diagnostic_phase_cpu_ms);
             instance.diagnostic_active = false;
             return result;
         }
 #endif
-        return render_impl(source, target, false, error, true, mode, expected_tick);
+        return render_impl(source, target, false, error, true, mode, expected_tick, execution);
     }
 
     bool Instance::render_capture(const Source &source, const Target &target, std::string &error) {
@@ -2096,8 +2172,9 @@ namespace hyprimate::shader {
         }
         Instance draw;
         draw.m_impl = std::shared_ptr<Impl>(m_impl, &lane);
-        const bool result =
-            draw.render_impl(source, target, false, error, true, WindowDrawMode::Replay, 0);
+        auto execution = gles_detail::RenderExecutionContext::capture();
+        const bool result = draw.render_impl(
+            source, target, false, error, true, WindowDrawMode::Replay, 0, execution);
         draw.m_impl.reset();
         capture_guard.committed = result;
         return result;
@@ -2143,38 +2220,28 @@ namespace hyprimate::shader {
         mask.texture = matte->texture;
         mask.blur_mask = true;
         mask.submitted = nullptr;
-        struct PairTransactionGuard {
-            Impl &instance;
-            ~PairTransactionGuard() {
-                instance.pair_replay_active = false;
-                instance.pair_replay_staged = false;
-                instance.defer_pair_promotion = false;
-                instance.pair_stateful_update = false;
-            }
-        } transaction{*m_impl};
-        m_impl->defer_pair_promotion = mode == WindowDrawMode::Owner;
-        m_impl->pair_stateful_update = false;
+        auto execution =
+            gles_detail::RenderExecutionContext::pair_first(mode == WindowDrawMode::Owner);
         const auto uploaded_before = m_impl->stats.upload_bytes;
-        if (!render_window(source, color, mode, expected_tick, error)) return false;
+        if (!render_window_with_context(source, color, mode, expected_tick, error, execution))
+            return false;
         auto mask_source = source;
         mask_source.lower_scene = 0;
-        m_impl->pair_replay_active = true;
-        m_impl->pair_replay_staged = staged != nullptr;
         if (shape) {
             // Change only the primary sampler to the host pre-approved shape.
             // Do not lend the lower-scene image to the matte.
             mask_source.texture = matte->shape->texture;
             mask_source.snapshot_sampling = matte->shape->snapshot_sampling;
         }
-        const bool matte_rendered =
-            render_window(mask_source, mask, WindowDrawMode::Replay, expected_tick, error);
-        m_impl->pair_replay_active = false;
-        m_impl->pair_replay_staged = false;
+        auto matte_execution = gles_detail::RenderExecutionContext::pair_matte(
+            staged != nullptr, mode == WindowDrawMode::Owner);
+        const bool matte_rendered = render_window_with_context(
+            mask_source, mask, WindowDrawMode::Replay, expected_tick, error, matte_execution);
         if (!matte_rendered) {
             // Staged uploads reuse the committed buffers; they cannot be exposed
             // as the old pose after a failed matte. Fault rather than copy them.
             if (mode == WindowDrawMode::Owner &&
-                (m_impl->pair_stateful_update || m_impl->stats.upload_bytes != uploaded_before)) {
+                (execution.pair_stateful_update || m_impl->stats.upload_bytes != uploaded_before)) {
                 m_impl->faulted = true;
                 m_impl->cancel_window_worker();
             }
@@ -2199,6 +2266,7 @@ namespace hyprimate::shader {
         std::string &error) {
         if (!retired_window_pose(serial)) return fail(error, "invalid retired window serial");
         if (!width || !height) return fail(error, "invalid retired presentation extent");
+        auto execution = gles_detail::RenderExecutionContext::normal();
         return render_impl(source,
             target,
             false,
@@ -2206,6 +2274,7 @@ namespace hyprimate::shader {
             true,
             WindowDrawMode::Replay,
             serial,
+            execution,
             false,
             false,
             width,
@@ -2466,6 +2535,152 @@ namespace hyprimate::shader {
         commit_window_worker();
     }
 
+    bool Instance::Impl::resolve_window_route(WindowState *window_state,
+        WindowDrawMode mode,
+        std::uint64_t expected_tick,
+        const Target &target,
+        bool window,
+        bool retired,
+        const gles_detail::RenderExecutionContext &execution,
+        WindowRoute &route,
+        std::string &error) {
+        const bool capture_intent = execution.capture_lane();
+        route.uses_staged_pose = capture_intent || execution.pair_replay_staged();
+#ifdef HYPRIMATE_SMOKE_DIAGNOSTICS
+        const bool solver_execution = window && solver_running;
+        route.uses_staged_pose |= solver_execution;
+        if (solver_execution) {
+            if (!window_state || !window_state->has_stage ||
+                window_state->staged.tick != expected_tick || target.blur_mask ||
+                target.private_clip.has_value() !=
+                    ((window_state->staged.pose.flags & HYPRIMATE_WINDOW_CLIP_PRESENT) != 0))
+                return fail(error, "invalid diagnostic staged draw");
+            route.step_window_update = true;
+        } else
+#endif
+            if (window && capture_intent) {
+            if (!window_state || !window_state->has_stage || target.blur_mask)
+                return fail(error, "invalid staged capture draw");
+            const auto &receipt = window_state->staged;
+            if (target.private_clip.has_value() !=
+                ((receipt.pose.flags & HYPRIMATE_WINDOW_CLIP_PRESENT) != 0))
+                return fail(error, "window target clip does not match its capture pose");
+            const auto &gpu = owner->package.window_lifecycle->gpu_update;
+            route.step_window_update =
+                !gpu || !gpu->run_parameter ||
+                window_state->staged_values[*gpu->run_parameter].integer != 0;
+        } else if (window && !retired) {
+            if (!window_state || !expected_tick ||
+                (mode != WindowDrawMode::Owner && mode != WindowDrawMode::Replay))
+                return fail(error, "invalid window draw mode or receipt");
+            const bool normalized = owner->package.window_lifecycle->normalized_worker();
+            if (normalized && ((mode != WindowDrawMode::Owner && !execution.pair_replay_active()) ||
+                                  !window_worker_owner_authorized(expected_tick)))
+                return fail(error, "normalized worker requires a current owner authorization");
+            if (const auto &worker = window_state->worker;
+                worker && (worker->completed || worker->closing_requested ||
+                              !worker->lease.live() || worker->lease.failed() ||
+                              (window_state->observation.event == HYPRIMATE_CLOSE &&
+                                  !window_worker_owner_authorized(window_state->accepted_tick))))
+                return fail(error, "worker window render lease is not authorized");
+            if ((mode == WindowDrawMode::Owner || execution.pair_replay_staged()) &&
+                window_state->has_stage && window_state->staged.tick == expected_tick) {
+                if (mode == WindowDrawMode::Owner && !window_worker_owner_authorized(expected_tick))
+                    return fail(error, "worker window owner receipt has not been authorized");
+                route.promote = mode == WindowDrawMode::Owner;
+            } else if (!window_state->has_commit ||
+                       (!normalized && window_state->committed.tick != expected_tick) ||
+                       (mode == WindowDrawMode::Owner && window_state->has_stage &&
+                           !execution.pair_replay_staged())) {
+                return fail(error, "window draw receipt is stale");
+            }
+            const auto &receipt = (route.promote || execution.pair_replay_staged())
+                                      ? window_state->staged
+                                      : window_state->committed;
+            if (target.blur_mask && receipt.frame.event == Event::Close &&
+                owner->package.window_lifecycle->close_blur == WindowCloseBlur::NativeUnwarped)
+                return fail(error, "native unwarped close does not replay a posed blur mask");
+            if (target.private_clip.has_value() !=
+                ((receipt.pose.flags & HYPRIMATE_WINDOW_CLIP_PRESENT) != 0))
+                return fail(error, "window target clip does not match its receipt");
+            if (route.promote) {
+                const auto &profile = *owner->package.window_lifecycle;
+                const auto &gpu = profile.gpu_update;
+                route.step_window_update =
+                    !profile.worker_version &&
+                    (!gpu || !gpu->run_parameter ||
+                        window_state->staged_values[*gpu->run_parameter].integer != 0);
+            }
+        }
+        return true;
+    }
+
+    bool Instance::Impl::advance_live_simulation(const Source &source,
+        const Target &target,
+        gles_detail::DrawState *guard,
+        unsigned &active_blocks,
+        bool &clear_final,
+        bool live_cpu_update,
+        bool advance_pending,
+        bool pending_source_free,
+        bool source_free,
+        std::string &error) {
+        if (live_cpu_update) {
+            const auto fuel =
+                continuation
+                    ? owner->package.window_lifecycle->fuel_per_quantum.value_or(wasm::FuelPerTick)
+                    : wasm::FuelPerTick;
+            if (auto started = cpu->instance.begin_tick(fuel); !started) {
+                faulted = true;
+                return fail(error, "WASM tick: " + started.error());
+            }
+            if (guard) guard->invalidate_samplers();
+        }
+        if (!primed && !phase(Phase::Initialize,
+                           pending_frame,
+                           source,
+                           target,
+                           guard,
+                           active_blocks,
+                           clear_final,
+                           error)) {
+            if (pending_source_free) faulted = true;
+            return false;
+        }
+        if (pending && !phase(Phase::Update,
+                           pending_frame,
+                           source,
+                           target,
+                           guard,
+                           active_blocks,
+                           clear_final,
+                           error)) {
+            if (pending_source_free) faulted = true;
+            return false;
+        }
+        if (advance_pending) {
+#ifdef HYPRIMATE_COMPUTE_BENCH_ADAPTER
+            if (benchmark_cpu) {
+                const auto before = owner->compute_device->statistics().upload_bytes;
+                auto published = benchmark_cpu->publish(*owner->compute_device);
+                if (!published) {
+                    faulted = true;
+                    return fail(error, published.error());
+                }
+                if (guard) guard->invalidate_samplers();
+                compute_stats.upload_bytes +=
+                    owner->compute_device->statistics().upload_bytes - before;
+            }
+#endif
+            if (!source_free) {
+                committed_frame = pending_frame;
+                pending = false;
+                primed = true;
+            }
+        }
+        return true;
+    }
+
     bool Instance::render_impl(const Source &source,
         const Target &target,
         bool advance_simulation,
@@ -2473,6 +2688,7 @@ namespace hyprimate::shader {
         bool window,
         WindowDrawMode mode,
         std::uint64_t expected_tick,
+        gles_detail::RenderExecutionContext &execution,
         bool source_free,
         bool update_only,
         unsigned retired_width,
@@ -2530,11 +2746,9 @@ namespace hyprimate::shader {
             (!program.package.blur_mask || mode != WindowDrawMode::Replay ||
                 ((program.package.window_lifecycle->normalized_worker() ||
                      source.snapshot_sampling) &&
-                    !instance.pair_replay_active)))
+                    !execution.pair_replay_active())))
             return fail(error, "window blur mask requires a declared, read-only private replay");
         WindowState *window_state = window && instance.cpu ? instance.cpu->window.get() : nullptr;
-        bool promote = false;
-        bool step_window_update = false;
         if (retired) {
             const auto &saved = *instance.retired_window;
             const auto &receipt = saved.pose;
@@ -2566,75 +2780,24 @@ namespace hyprimate::shader {
                 ((receipt.pose.flags & HYPRIMATE_WINDOW_CLIP_PRESENT) != 0))
                 return fail(error, "retired window target clip does not match its receipt");
         }
-        const bool capture_intent = instance.capture_lane_role;
-        bool uses_staged_pose = capture_intent || instance.pair_replay_staged;
+        const bool capture_intent = execution.capture_lane();
 #ifdef HYPRIMATE_SMOKE_DIAGNOSTICS
         const bool solver_execution = window && instance.solver_running;
-        uses_staged_pose |= solver_execution;
-        if (solver_execution) {
-            if (!window_state || !window_state->has_stage ||
-                window_state->staged.tick != expected_tick || target.blur_mask ||
-                target.private_clip.has_value() !=
-                    ((window_state->staged.pose.flags & HYPRIMATE_WINDOW_CLIP_PRESENT) != 0))
-                return fail(error, "invalid diagnostic staged draw");
-            step_window_update = true;
-        } else
 #endif
-            if (window && capture_intent) {
-            if (!window_state || !window_state->has_stage || target.blur_mask)
-                return fail(error, "invalid staged capture draw");
-            const auto &receipt = window_state->staged;
-            if (target.private_clip.has_value() !=
-                ((receipt.pose.flags & HYPRIMATE_WINDOW_CLIP_PRESENT) != 0))
-                return fail(error, "window target clip does not match its capture pose");
-            const auto &gpu = program.package.window_lifecycle->gpu_update;
-            step_window_update = !gpu || !gpu->run_parameter ||
-                                 window_state->staged_values[*gpu->run_parameter].integer != 0;
-        } else if (window && !retired) {
-            if (!window_state || !expected_tick ||
-                (mode != WindowDrawMode::Owner && mode != WindowDrawMode::Replay))
-                return fail(error, "invalid window draw mode or receipt");
-            const bool normalized = program.package.window_lifecycle->normalized_worker();
-            if (normalized && ((mode != WindowDrawMode::Owner && !instance.pair_replay_active) ||
-                                  !instance.window_worker_owner_authorized(expected_tick)))
-                return fail(error, "normalized worker requires a current owner authorization");
-            if (const auto &worker = window_state->worker;
-                worker &&
-                (worker->completed || worker->closing_requested || !worker->lease.live() ||
-                    worker->lease.failed() ||
-                    (window_state->observation.event == HYPRIMATE_CLOSE &&
-                        !instance.window_worker_owner_authorized(window_state->accepted_tick))))
-                return fail(error, "worker window render lease is not authorized");
-            if ((mode == WindowDrawMode::Owner || instance.pair_replay_staged) &&
-                window_state->has_stage && window_state->staged.tick == expected_tick) {
-                if (mode == WindowDrawMode::Owner &&
-                    !instance.window_worker_owner_authorized(expected_tick))
-                    return fail(error, "worker window owner receipt has not been authorized");
-                promote = mode == WindowDrawMode::Owner;
-            } else if (!window_state->has_commit ||
-                       (!normalized && window_state->committed.tick != expected_tick) ||
-                       (mode == WindowDrawMode::Owner && window_state->has_stage &&
-                           !instance.pair_replay_staged)) {
-                return fail(error, "window draw receipt is stale");
-            }
-            const auto &receipt = (promote || instance.pair_replay_staged)
-                                      ? window_state->staged
-                                      : window_state->committed;
-            if (target.blur_mask && receipt.frame.event == Event::Close &&
-                program.package.window_lifecycle->close_blur == WindowCloseBlur::NativeUnwarped)
-                return fail(error, "native unwarped close does not replay a posed blur mask");
-            if (target.private_clip.has_value() !=
-                ((receipt.pose.flags & HYPRIMATE_WINDOW_CLIP_PRESENT) != 0))
-                return fail(error, "window target clip does not match its receipt");
-            if (promote) {
-                const auto &profile = *program.package.window_lifecycle;
-                const auto &gpu = profile.gpu_update;
-                step_window_update =
-                    !profile.worker_version &&
-                    (!gpu || !gpu->run_parameter ||
-                        window_state->staged_values[*gpu->run_parameter].integer != 0);
-            }
-        }
+        Impl::WindowRoute window_route;
+        if (!instance.resolve_window_route(window_state,
+                mode,
+                expected_tick,
+                target,
+                window,
+                retired,
+                execution,
+                window_route,
+                error))
+            return false;
+        const bool promote = window_route.promote;
+        const bool step_window_update = window_route.step_window_update;
+        const bool uses_staged_pose = window_route.uses_staged_pose;
         const bool step_window_compute = step_window_update && !program.compute_kernels.empty();
         const auto profile = program.package.workspace_capture.profile;
         const bool workspace = profile != WorkspaceCaptureProfile::Legacy;
@@ -2955,29 +3118,10 @@ namespace hyprimate::shader {
         }
         std::optional<Target> depth_target;
         std::optional<WindowDepthLease> window_depth_lease;
-        if (!window && output_depth) {
-            const auto &lease = *target.private_output;
-            if (!instance.prepare_output_depth(
-                    {lease.width, lease.height}, lease.ancillary_bytes, output_depth_groups, error))
-                return false;
-            window_depth_lease.emplace(instance.private_output_framebuffer, target.texture, 0);
-            if (!gl_ok(error, "preparing private output framebuffer") ||
-                glCheckFramebufferStatus(GL_DRAW_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE)
-                return fail(error, "incompatible private output color attachment");
-            for (const auto &fbo : instance.framebuffers) {
-                if (fbo.size.width || fbo.depth_index == MAX_PASSES ||
-                    !(output_depth_groups & (std::uint32_t{1} << fbo.depth_index)))
-                    continue;
-                glFramebufferRenderbuffer(GL_DRAW_FRAMEBUFFER,
-                    GL_DEPTH_ATTACHMENT,
-                    GL_RENDERBUFFER,
-                    instance.depth_attachments[fbo.depth_index].name);
-                if (!gl_ok(error, "validating private output depth") ||
-                    glCheckFramebufferStatus(GL_DRAW_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE)
-                    return fail(error, "incompatible private output color/depth attachments");
-            }
-            depth_target.emplace(target).framebuffer = instance.private_output_framebuffer;
-        }
+        if (!window && output_depth &&
+            !prepare_private_depth_target(
+                instance, target, output_depth_groups, depth_target, window_depth_lease, error))
+            return false;
         if ((promote || capture_intent) && !program.package.window_lifecycle->worker_version) {
             const double width = std::ceil(window_state->staged_capture_pixels[0]);
             const double height = std::ceil(window_state->staged_capture_pixels[1]);
@@ -2992,18 +3136,9 @@ namespace hyprimate::shader {
                     scratch ? Extent{scratch->width, scratch->height} : Extent{}))
                 return false;
         }
-        if (window && output_depth) {
-            const Extent size{target.private_output->width, target.private_output->height};
-            if (!instance.prepare_window_depth(size, error)) return false;
-            window_depth_lease.emplace(instance.window_depth.framebuffer,
-                target.texture,
-                instance.window_depth.renderbuffer);
-            const auto status = glCheckFramebufferStatus(GL_DRAW_FRAMEBUFFER);
-            if (!gl_ok(error, "preparing private window output framebuffer")) return false;
-            if (status != GL_FRAMEBUFFER_COMPLETE)
-                return fail(error, "incompatible window output color/depth attachments");
-            depth_target.emplace(target).framebuffer = instance.window_depth.framebuffer;
-        }
+        if (window && output_depth &&
+            !prepare_window_depth_target(instance, target, depth_target, window_depth_lease, error))
+            return false;
         if ((step_window_compute ||
                 ((promote || capture_intent) && instance.first_owner.textures)) &&
             !gl_ok(error, "restoring caller state after resource validation")) {
@@ -3047,57 +3182,17 @@ namespace hyprimate::shader {
             instance.primed = true;
         };
         const bool live_cpu_update = instance.cpu && advance_pending;
-        if (advance_simulation) {
-            if (live_cpu_update) {
-                const auto fuel = instance.continuation
-                                      ? program.package.window_lifecycle->fuel_per_quantum.value_or(
-                                            wasm::FuelPerTick)
-                                      : wasm::FuelPerTick;
-                if (auto started = instance.cpu->instance.begin_tick(fuel); !started) {
-                    instance.faulted = true;
-                    return fail(error, "WASM tick: " + started.error());
-                }
-                if (guard) guard->invalidate_samplers();
-            }
-            if (!instance.primed && !instance.phase(Phase::Initialize,
-                                        instance.pending_frame,
-                                        source,
-                                        target,
-                                        guard ? &*guard : nullptr,
-                                        active_blocks,
-                                        clear_final,
-                                        error)) {
-                if (pending_source_free) instance.faulted = true;
-                return false;
-            }
-            if (instance.pending && !instance.phase(Phase::Update,
-                                        instance.pending_frame,
-                                        source,
-                                        target,
-                                        guard ? &*guard : nullptr,
-                                        active_blocks,
-                                        clear_final,
-                                        error)) {
-                if (pending_source_free) instance.faulted = true;
-                return false;
-            }
-            if (advance_pending) {
-#ifdef HYPRIMATE_COMPUTE_BENCH_ADAPTER
-                if (instance.benchmark_cpu) {
-                    const auto before = program.compute_device->statistics().upload_bytes;
-                    auto published = instance.benchmark_cpu->publish(*program.compute_device);
-                    if (!published) {
-                        instance.faulted = true;
-                        return fail(error, published.error());
-                    }
-                    if (guard) guard->invalidate_samplers();
-                    instance.compute_stats.upload_bytes +=
-                        program.compute_device->statistics().upload_bytes - before;
-                }
-#endif
-                if (!source_free) commit_frame();
-            }
-        }
+        if (advance_simulation && !instance.advance_live_simulation(source,
+                                      target,
+                                      guard ? &*guard : nullptr,
+                                      active_blocks,
+                                      clear_final,
+                                      live_cpu_update,
+                                      advance_pending,
+                                      pending_source_free,
+                                      source_free,
+                                      error))
+            return false;
         if (update_only) {
             scoped_target.reset();
             guard.reset();
@@ -3172,7 +3267,7 @@ namespace hyprimate::shader {
                 timing.frame.width = w.worker->frame.width;
                 timing.frame.height = w.worker->frame.height;
             }
-            if ((promote || instance.pair_replay_staged) && w.worker)
+            if ((promote || execution.pair_replay_staged()) && w.worker)
                 timing.staged_index_counts = &w.staged_index_counts;
             const auto raster_begin = program.package.window_lifecycle->raster_begin();
             if (capture_intent && !instance.primed &&
@@ -3276,18 +3371,18 @@ namespace hyprimate::shader {
             };
             if (instance.smoke_live.active && !step_window_update)
                 HYPRIMATE_SMOKE_LIVE_UPDATE_SKIPPED(instance.primed);
-            if (step_window_update && instance.defer_pair_promotion &&
+            if (step_window_update && execution.defer_pair_promotion() &&
                 std::ranges::any_of(program.package.passes, [](const Pass &pass) {
                     return pass.phase == Phase::Update && pass.cpu.empty() && !pass.outputs.empty();
                 }))
-                instance.pair_stateful_update = true;
+                execution.pair_stateful_update = true;
             if (step_window_update && !live_update()) {
 #else
-            if (step_window_update && instance.defer_pair_promotion &&
+            if (step_window_update && execution.defer_pair_promotion() &&
                 std::ranges::any_of(program.package.passes, [](const Pass &pass) {
                     return pass.phase == Phase::Update && pass.cpu.empty() && !pass.outputs.empty();
                 }))
-                instance.pair_stateful_update = true;
+                execution.pair_stateful_update = true;
             if (step_window_update && !instance.phase(Phase::Update,
                                           timing,
                                           source,
@@ -3328,7 +3423,7 @@ namespace hyprimate::shader {
                 return false;
             }
 #ifdef HYPRIMATE_WORKER_RECEIPT_MARKER
-            if (mode == WindowDrawMode::Owner && w.worker && !instance.defer_pair_promotion) {
+            if (mode == WindowDrawMode::Owner && w.worker && !execution.defer_pair_promotion()) {
                 const auto serial =
                     promote && w.worker->pin ? w.worker->pin.serial() : w.worker->committed_serial;
                 diagnostics::worker_receipt::stage(
@@ -3342,7 +3437,7 @@ namespace hyprimate::shader {
                 w.has_stage = false;
                 instance.primed = true;
             }
-            if (promote && !instance.defer_pair_promotion) {
+            if (promote && !execution.defer_pair_promotion()) {
                 instance.promote_window_owner();
             }
             return true;

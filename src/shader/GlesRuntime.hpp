@@ -15,6 +15,7 @@
 #include "../shared/CornerRadii.hpp"
 #include "../wasm/WasmRuntime.hpp"
 #include "ContinuationHost.hpp"
+#include "GlesRenderExecution.hpp"
 #include "Package.hpp"
 #include "PresentationTracker.hpp"
 #include "WindowLifecycle.hpp"
@@ -481,6 +482,12 @@ namespace hyprimate::shader {
             std::span<HyprimateContinuationDrawV1> draws,
             std::string &error,
             std::span<const HyprimateContinuationNoticeV1> notices);
+        bool render_window_with_context(const Source &source,
+            const Target &target,
+            WindowDrawMode mode,
+            std::uint64_t expected_tick,
+            std::string &error,
+            gles_detail::RenderExecutionContext &execution);
         bool render_impl(const Source &source,
             const Target &target,
             bool advance_simulation,
@@ -488,6 +495,7 @@ namespace hyprimate::shader {
             bool window,
             WindowDrawMode mode,
             std::uint64_t expected_tick,
+            gles_detail::RenderExecutionContext &execution,
             bool source_free = false,
             bool update_only = false,
             unsigned retired_width = 0,

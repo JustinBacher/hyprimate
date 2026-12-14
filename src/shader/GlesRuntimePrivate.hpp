@@ -21,6 +21,7 @@
 #include "../compute/Compute.hpp"
 #include "../wasm/WasmRuntime.hpp"
 #include "../wasm/WindowWorker.hpp"
+#include "GlesRenderExecution.hpp"
 #include "GlesState.hpp"
 #include "PresentationTracker.hpp"
 
@@ -550,11 +551,31 @@ namespace hyprimate::shader {
         Impl *capture_parent = nullptr;
         bool capture_lane_role = false;
         bool capture_storage_allocated = false;
-        bool pair_replay_active = false;
-        bool pair_replay_staged = false;
-        bool defer_pair_promotion = false;
-        bool pair_stateful_update = false;
         void promote_window_owner();
+        struct WindowRoute {
+            bool promote = false;
+            bool step_window_update = false;
+            bool uses_staged_pose = false;
+        };
+        bool resolve_window_route(WindowState *window_state,
+            WindowDrawMode mode,
+            std::uint64_t expected_tick,
+            const Target &target,
+            bool window,
+            bool retired,
+            const gles_detail::RenderExecutionContext &execution,
+            WindowRoute &route,
+            std::string &error);
+        bool advance_live_simulation(const Source &source,
+            const Target &target,
+            gles_detail::DrawState *guard,
+            unsigned &active_blocks,
+            bool &clear_final,
+            bool live_cpu_update,
+            bool advance_pending,
+            bool pending_source_free,
+            bool source_free,
+            std::string &error);
         bool budget_fits(
             std::uint64_t owned, std::uint64_t assets, std::uint64_t ancillary) const noexcept;
         std::shared_ptr<Program::Impl> owner;
