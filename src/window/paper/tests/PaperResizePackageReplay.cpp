@@ -169,6 +169,7 @@ namespace {
         std::vector<Box> captures(301);
         PaperSurface begin_surface;
         bool first_advance_compared = false;
+        bool older_receipt_compared = false;
         unsigned held = 0, released = 0, draws = 0;
         bool complete = false;
         std::uint64_t native_completion_tick = 0, worker_completion_tick = 0;
@@ -286,23 +287,40 @@ namespace {
                 const auto native_bounds = paper_bounds(native_surface, selected_capture);
                 const std::array expected{
                     native_bounds.x, native_bounds.y, native_bounds.w, native_bounds.h};
-                // Rasterization uses the current capture, independently of the
-                // selected worker pose's earlier capture and frame provenance.
-                const int w = int(std::ceil(capture.w * scale)),
-                          h = int(std::ceil(capture.h * scale));
+                // Production WindowRenderer non-normalized Resize uses the
+                // selected receipt pose->frame width/height and window_capture
+                // offset, so an age-ahead loop tick still rasterizes the sealed
+                // receipt (tick 2 renders tick 1 335x250, not current 354x260).
+                const double receipt_w = pose->frame.width, receipt_h = pose->frame.height;
+                require(std::isfinite(receipt_w) && std::isfinite(receipt_h) && receipt_w > 0 &&
+                            receipt_h > 0 && std::abs(receipt_w - selected_capture.w) <= .002 &&
+                            std::abs(receipt_h - selected_capture.h) <= .002,
+                    "invalid staged receipt size");
+                const double receipt_device_w = receipt_w * scale,
+                             receipt_device_h = receipt_h * scale;
+                const double receipt_offset_x = (pose->frame.window_capture[0] - capture.x) * scale,
+                             receipt_offset_y = (pose->frame.window_capture[1] - capture.y) * scale;
+                const int w = int(std::ceil(receipt_device_w)),
+                          h = int(std::ceil(receipt_device_h));
                 const int cw = w + 2 * PAD, ch = h + 2 * PAD;
                 const Image source_image(w, h, specimen(w, h)), reference(cw, ch),
                     candidate(cw, ch);
-                const s::Source source{
-                    .texture = source_image.texture, .width = unsigned(w), .height = unsigned(h)};
+                // Padded fractional backing is not part of the source rectangle.
+                const s::Source source{.texture = source_image.texture,
+                    .width = unsigned(w),
+                    .height = unsigned(h),
+                    .uv = {0.F,
+                        0.F,
+                        static_cast<float>(receipt_device_w / w),
+                        static_cast<float>(receipt_device_h / h)}};
                 const s::Target target{.framebuffer = candidate.fbo,
                     .texture = candidate.texture,
                     .width = unsigned(cw),
                     .height = unsigned(ch),
-                    .domain = {-float(PAD / (capture.w * scale)),
-                        -float(PAD / (capture.h * scale)),
-                        float(cw / (capture.w * scale)),
-                        float(ch / (capture.h * scale))},
+                    .domain = {-float((PAD + receipt_offset_x) / receipt_device_w),
+                        -float((PAD + receipt_offset_y) / receipt_device_h),
+                        float(cw / receipt_device_w),
+                        float(ch / receipt_device_h)},
                     .clear_before_render = true};
                 require(
                     instance.render_window(source, target, s::WindowDrawMode::Owner, tick, error),
@@ -310,7 +328,11 @@ namespace {
                 const auto pixels = candidate.pixels();
                 const SPaperTarget placement{.canvas = {double(cw), double(ch)},
                     .origin = {-PAD, -PAD},
-                    .source = {0, 0, capture.w * scale, capture.h * scale},
+                    .source = {receipt_offset_x,
+                        receipt_offset_y,
+                        receipt_device_w,
+                        receipt_device_h},
+                    .texture_origin = {receipt_offset_x, receipt_offset_y},
                     .texture_size = {double(w), double(h)},
                     .output_top_first = true};
                 require(material.draw(native_surface, placement, source.texture, reference.fbo),
@@ -327,6 +349,9 @@ namespace {
                     scale,
                     custom);
                 if (serial == 2) first_advance_compared = true;
+                if (selected_tick < tick &&
+                    (selected_capture.w != capture.w || selected_capture.h != capture.h))
+                    older_receipt_compared = true;
                 for (unsigned i = 0; i < 4; ++i)
                     require(std::abs(expected[i] - pose->pose.bounds[i]) < .002,
                         "bounds mismatch tick=" + std::to_string(selected_tick) + " component=" +
@@ -355,8 +380,10 @@ namespace {
                                          ? native_completion_tick - worker_completion_tick
                                          : worker_completion_tick - native_completion_tick;
         require(held == 7 && released >= 10 && complete && draws > 0 && first_advance_compared &&
-                    native_completion_tick && worker_completion_tick && completion_skew <= 1,
-            "missing resize phases, first ADVANCE parity, or completion outside one queued tick");
+                    older_receipt_compared && native_completion_tick && worker_completion_tick &&
+                    completion_skew <= 1,
+            "missing resize phases, first ADVANCE parity, older sealed receipt, or completion "
+            "outside one queued tick");
         material.release();
         glDeleteProgram(native_program);
         glUseProgram(0);
@@ -430,8 +457,9 @@ namespace {
         auto invalid = o;
         invalid.scale = 0;
         require(worker_rejects(invalid), "Resize guest accepted zero scale");
+        constexpr double OVERSIZED_CAPTURE = paper_interaction_handoff::MaxLogicalExtent + 1;
         invalid = o;
-        put(invalid.capture, {0, 0, 961, 240});
+        put(invalid.capture, {0, 0, OVERSIZED_CAPTURE, 240});
         require(worker_rejects(invalid), "Resize guest accepted oversized capture");
         HyprimateWindowStepResultV1 rejected{};
         s::Instance bad_project;
@@ -452,11 +480,11 @@ namespace {
             "valid resize observation rejected: " + error);
         o.phase = HYPRIMATE_WINDOW_PROJECT;
         o.delta_s = 0;
-        put(o.capture, {0, 0, 961, 250});
+        put(o.capture, {0, 0, OVERSIZED_CAPTURE, 250});
         const s::Frame bad_frame{.tick = 1,
             .event = s::Event::Resize,
             .duration = 1,
-            .width = 961,
+            .width = static_cast<float>(OVERSIZED_CAPTURE),
             .height = 250,
             .scale = 1};
         require(!bad_project.project_window(o, bad_frame, error) &&

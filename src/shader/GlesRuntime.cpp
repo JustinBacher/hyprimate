@@ -3139,21 +3139,42 @@ namespace hyprimate::shader {
             !prepare_private_depth_target(
                 instance, target, output_depth_groups, depth_target, window_depth_lease, error))
             return false;
+        std::optional<std::array<double, 2>> capture_pixels;
+        bool worker_resize = false;
         if ((promote || capture_intent) && !program.package.window_lifecycle->worker_version) {
-            const double width = std::ceil(window_state->staged_capture_pixels[0]);
-            const double height = std::ceil(window_state->staged_capture_pixels[1]);
+            capture_pixels = window_state->staged_capture_pixels;
+        } else if (window && !retired && window_state && program.package.window_lifecycle &&
+                   program.package.window_lifecycle->worker_version == 3 &&
+                   !program.package.window_lifecycle->normalized_worker()) {
+            const auto *selected =
+                (promote || uses_staged_pose)
+                    ? (window_state->has_stage ? &window_state->staged : nullptr)
+                    : (window_state->has_commit ? &window_state->committed : nullptr);
+            if (selected && selected->frame.event == Event::Resize) {
+                const double scale = window_state->observation.scale;
+                capture_pixels = {selected->frame.window_capture[2] * scale,
+                    selected->frame.window_capture[3] * scale};
+                worker_resize = true;
+            }
+        }
+        if (capture_pixels) {
+            const double width = std::ceil((*capture_pixels)[0]);
+            const double height = std::ceil((*capture_pixels)[1]);
             if (!std::isfinite(width) || !std::isfinite(height) || width < 1 || height < 1 ||
                 width > MAX_EXTENT || height > MAX_EXTENT)
                 return fail(error, "capture dimensions exceed the GLES/bounded extent");
-            const auto *scratch = output_depth ? &*target.private_output : nullptr;
-            if (!instance.gpu.resize_window_raster(*instance.owner,
-                    {static_cast<unsigned>(width), static_cast<unsigned>(height)},
-                    instance.storage_limit(),
-                    instance.stats,
-                    error,
-                    scratch ? scratch->ancillary_bytes : 0,
-                    scratch ? Extent{scratch->width, scratch->height} : Extent{}))
-                return false;
+            const Extent extent{static_cast<unsigned>(width), static_cast<unsigned>(height)};
+            if (!worker_resize || extent != instance.gpu.capture) {
+                const auto *scratch = output_depth ? &*target.private_output : nullptr;
+                if (!instance.gpu.resize_window_raster(*instance.owner,
+                        extent,
+                        instance.storage_limit(),
+                        instance.stats,
+                        error,
+                        scratch ? scratch->ancillary_bytes : 0,
+                        scratch ? Extent{scratch->width, scratch->height} : Extent{}))
+                    return false;
+            }
         }
         if (window && output_depth &&
             !prepare_window_depth_target(instance, target, depth_target, window_depth_lease, error))

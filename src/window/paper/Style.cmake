@@ -158,4 +158,18 @@ if(BUILD_TESTING)
         shader-gles paper-oracle PkgConfig::TEST_EGL)
     target_include_directories(shader-paper-resize-package-replay PRIVATE
         "${CMAKE_CURRENT_SOURCE_DIR}/tests")
+    if(HYPRIMATE_STAGED_SHADER_DIR AND EXISTS "${HYPRIMATE_STAGED_SHADER_DIR}/wasm-paper-resize")
+        set(paper_resize_package "${HYPRIMATE_STAGED_SHADER_DIR}/wasm-paper-resize")
+    else()
+        set(paper_resize_package "${CMAKE_CURRENT_BINARY_DIR}/generated-shaders/wasm-paper-resize")
+        add_dependencies(shader-paper-resize-package-replay wasm-paper-resize-package)
+    endif()
+    add_test(NAME shader-paper-resize-package-replay
+        COMMAND shader-paper-resize-package-replay "${paper_resize_package}/effect.json")
+    add_test(NAME shader-paper-resize-package-es30-replay
+        COMMAND shader-paper-resize-package-replay
+            "${paper_resize_package}/effect.json" --require-es30)
+    set_tests_properties(shader-paper-resize-package-replay PROPERTIES
+        ENVIRONMENT "EGL_PLATFORM=surfaceless" SKIP_RETURN_CODE 77)
+    hyprimate_configure_es30_test(shader-paper-resize-package-es30-replay)
 endif()
