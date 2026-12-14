@@ -145,19 +145,25 @@ namespace hyprimate {
         m_frame = chosen;
         const double ELASTICITY = std::clamp(params.elasticity, 0.0, 1.0);
         const double MOMENTUM = std::clamp(params.momentum, 0.0, 1.0);
-        const double STRENGTH_SCALE = std::clamp(strength / REFERENCE_STRENGTH, 0.25, 1.5);
-        const double WIDTH = std::min(
-            m_frame.body_t1 - m_frame.body_t0, std::numeric_limits<double>::max());
-        const double DEPTH = m_frame.body_far - m_frame.body_near;
         m_half_n = m_frame.capture_far - m_frame.edge_distance;
-        // The capture contains the body, so its tangential half-extent is at least width / 2; using
-        // that bound keeps the bead inside both capture half-extents without needing the capture
-        // size here.
-        const double FIT = RADIUS_FIT * std::min(m_half_n, 0.5 * WIDTH);
-        m_radius =
-            std::min(std::clamp(RADIUS_PER_SIDE * std::min(WIDTH, DEPTH), RADIUS_MIN, RADIUS_MAX) *
-                         STRENGTH_SCALE,
+        if (CONTINUING) {
+            // The Close continues from the interrupted open's bead: the bead's size, and the
+            // liquid geometry derived from it, survive the new strength.
+            m_radius = PREVIOUS.m_radius;
+        } else {
+            const double STRENGTH_SCALE = std::clamp(strength / REFERENCE_STRENGTH, 0.25, 1.5);
+            const double WIDTH =
+                std::min(m_frame.body_t1 - m_frame.body_t0, std::numeric_limits<double>::max());
+            const double DEPTH = m_frame.body_far - m_frame.body_near;
+            // The capture contains the body, so its tangential half-extent is at least width / 2;
+            // using that bound keeps the bead inside both capture half-extents without needing the
+            // capture size here.
+            const double FIT = RADIUS_FIT * std::min(m_half_n, 0.5 * WIDTH);
+            m_radius = std::min(
+                std::clamp(RADIUS_PER_SIDE * std::min(WIDTH, DEPTH), RADIUS_MIN, RADIUS_MAX) *
+                    STRENGTH_SCALE,
                 FIT);
+        }
         m_tuck = std::clamp(TUCK_PER_RADIUS * m_radius, TUCK_MIN, TUCK_MAX);
         m_pinch = std::clamp(PINCH_PER_RADIUS * m_radius, PINCH_MIN, PINCH_MAX);
         m_neck_skirt = std::clamp(NECK_PER_RADIUS * m_radius, NECK_MIN, NECK_MAX);
@@ -198,6 +204,7 @@ namespace hyprimate {
             m_phase = Phase::Closing;
         }
         m_taken = m_nc;
+        m_taken_t = tangent_centre();
         refresh_profile();
         if (params.duration_ms > 0.0) {
             // The solver's endpoint depends on settling, and may include an inherited recoil.
@@ -237,8 +244,7 @@ namespace hyprimate {
         const bool HORIZONTAL = runs_horizontally(m_frame.edge);
         const Vec2 INWARD = inward_normal(m_frame.edge);
         const Vec2 ALONG = HORIZONTAL ? Vec2{.x = 1.0, .y = 0.0} : Vec2{.x = 0.0, .y = 1.0};
-        const double TANGENT_CENTRE =
-            std::midpoint(m_frame.body_t0, m_frame.body_t1) * (1.0 - m_spread_t.value);
+        const double TANGENT_CENTRE = tangent_centre();
         const double NORMAL_CENTRE = m_nc - m_frame.edge_distance;
         return {
             .x = (ALONG.x * TANGENT_CENTRE) + (INWARD.x * NORMAL_CENTRE),
@@ -316,12 +322,23 @@ namespace hyprimate {
     }
 
     Vec2 EdgeTransition::take_travel() noexcept {
-        const double DELTA = m_phase != Phase::Idle
-                                 ? m_nc - m_taken
-                                 : 0.0;  // Closed keeps the final substep's travel
+        const bool KEEP = m_phase != Phase::Idle;  // Closed keeps the final substep's travel
+        const double TANGENT_CENTRE = tangent_centre();
+        const double DELTA_T = KEEP ? TANGENT_CENTRE - m_taken_t : 0.0;
+        const double DELTA_N = KEEP ? m_nc - m_taken : 0.0;
+        m_taken_t = TANGENT_CENTRE;
         m_taken = m_nc;
+        const bool HORIZONTAL = runs_horizontally(m_frame.edge);
         const Vec2 INWARD = inward_normal(m_frame.edge);
-        return {.x = INWARD.x * DELTA, .y = INWARD.y * DELTA};
+        const Vec2 ALONG = HORIZONTAL ? Vec2{.x = 1.0, .y = 0.0} : Vec2{.x = 0.0, .y = 1.0};
+        return {
+            .x = (ALONG.x * DELTA_T) + (INWARD.x * DELTA_N),
+            .y = (ALONG.y * DELTA_T) + (INWARD.y * DELTA_N),
+        };
+    }
+
+    double EdgeTransition::tangent_centre() const noexcept {
+        return std::midpoint(m_frame.body_t0, m_frame.body_t1) * (1.0 - m_spread_t.value);
     }
 
     double EdgeTransition::e_normal() const noexcept {

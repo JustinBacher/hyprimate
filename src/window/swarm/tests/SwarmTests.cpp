@@ -204,33 +204,102 @@ namespace {
         CHECK(differs);
     }
 
+    // A crowded seeded trajectory must be deterministic within one build and settle into
+    // formation. The exact bits are not portable across compiler and libm builds: hypot, sin
+    // and cos differ by ULPs between GCC snapshots. The contract is behaviour and same-build
+    // determinism, not a golden checksum.
     void seeded_crowded_trajectory() {
         SwarmParams params;
         params.count = 120;
         params.stagger = 0.15;
         params.cohesion = 1.0;
         params.separation = 1.0;
-        Swarm swarm;
-        swarm.begin(Transition::Open, params, 0x53a9U, placement(), sides({Edge::Left}));
-        std::uint64_t checksum = 14695981039346656037ULL;
-        const auto MIX = [&checksum](std::uint64_t value) {
-            checksum = (checksum ^ value) * 1099511628211ULL;
+        const auto START = [&params] {
+            Swarm swarm;
+            swarm.begin(Transition::Open, params, 0x53a9U, placement(), sides({Edge::Left}));
+            return swarm;
         };
-        for (int frame = 0; frame < 300; ++frame) {
+        const auto FINITE = [](const SwarmAgent &agent) {
+            for (const double value : {agent.position.x,
+                     agent.position.y,
+                     agent.velocity.x,
+                     agent.velocity.y,
+                     agent.heading,
+                     agent.lock,
+                     agent.turn,
+                     agent.travel,
+                     agent.walk,
+                     agent.delay,
+                     agent.due,
+                     agent.weave,
+                     agent.gait}) {
+                if (!std::isfinite(value)) {
+                    return false;
+                }
+            }
+            return true;
+        };
+        const auto MIX = [](std::uint64_t checksum, std::uint64_t value) {
+            return (checksum ^ value) * 1099511628211ULL;
+        };
+        const auto FINGERPRINT = [&MIX](const Swarm &swarm) {
+            std::uint64_t checksum = 14695981039346656037ULL;
+            for (const SwarmAgent &agent : swarm.agents()) {
+                for (const double value : {agent.position.x,
+                         agent.position.y,
+                         agent.velocity.x,
+                         agent.velocity.y,
+                         agent.heading,
+                         agent.lock,
+                         agent.turn,
+                         agent.travel,
+                         agent.walk,
+                         agent.delay,
+                         agent.due,
+                         agent.weave,
+                         agent.gait}) {
+                    checksum = MIX(checksum, std::bit_cast<std::uint64_t>(value));
+                }
+                checksum = MIX(checksum,
+                    static_cast<std::uint64_t>(agent.visible) |
+                        (static_cast<std::uint64_t>(agent.docked) << 1) |
+                        (static_cast<std::uint64_t>(agent.leaving) << 2) |
+                        (static_cast<std::uint64_t>(agent.gone) << 3));
+            }
+            return checksum;
+        };
+        // Two instances of the same seed agree bit for bit while in flight, and no value leaves
+        // the finite domain on the way.
+        Swarm twin = START();
+        Swarm swarm = START();
+        for (int frame = 0; frame < 60; ++frame) {
+            twin.advance(FRAME);
             swarm.advance(FRAME);
             for (const SwarmAgent &agent : swarm.agents()) {
-                for (const double value : {agent.position.x, agent.position.y, agent.velocity.x,
-                         agent.velocity.y, agent.heading, agent.lock, agent.turn, agent.travel,
-                         agent.walk, agent.delay, agent.due, agent.weave, agent.gait}) {
-                    MIX(std::bit_cast<std::uint64_t>(value));
-                }
-                MIX(static_cast<std::uint64_t>(agent.visible) |
-                    (static_cast<std::uint64_t>(agent.docked) << 1) |
-                    (static_cast<std::uint64_t>(agent.leaving) << 2) |
-                    (static_cast<std::uint64_t>(agent.gone) << 3));
+                CHECK(FINITE(agent));
+            }
+            for (const SwarmAgent &agent : twin.agents()) {
+                CHECK(FINITE(agent));
             }
         }
-        CHECK(checksum == 10005184937473135830ULL);
+        CHECK(FINGERPRINT(swarm) == FINGERPRINT(twin));
+        // The crowd then settles: dockings never reverse, and every agent ends exactly on its
+        // home.
+        int docked = -1;
+        double elapsed = 0.0;
+        while (swarm.active() && elapsed < 30.0) {
+            swarm.advance(FRAME);
+            elapsed += FRAME;
+            int docked_now = 0;
+            for (const SwarmAgent &agent : swarm.agents()) {
+                docked_now += agent.docked ? 1 : 0;
+                CHECK(FINITE(agent));
+            }
+            CHECK(docked_now >= docked);
+            docked = docked_now;
+        }
+        CHECK(!swarm.active());
+        CHECK(in_formation(swarm));
     }
 
     void close_lets_go_in_no_order_and_leaves_through_its_side() {

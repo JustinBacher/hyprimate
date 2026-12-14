@@ -19,10 +19,11 @@ namespace hyprimate {
         // A fold locked by contact can come to rest short of flat, and nothing
         // then moves it. Rest this long after the opening ends completes it.
         constexpr double OPEN_STALL_REST = 0.25;
-        // Soft scheduling target for a stalled Open (fixture bound 0.5s after the
-        // scheduled end), leaving margin for chunked advance()/emission quantization.
-        // It is not a hard bound for arbitrarily late contact locks: those keep a
-        // minimum blend span below rather than finishing in one tick.
+        // Scheduling budget for a stalled Open: blend to flat by this point
+        // (fixture bound 0.5s after the scheduled end, leaving margin for chunked
+        // advance()/emission quantization). Rest detection normally arrives first;
+        // a lock that never rests is blended once the remaining budget is the
+        // minimum span below, never in one tick.
         constexpr double OPEN_STALL_DEADLINE = 0.48;
         constexpr double OPEN_STALL_MIN_DURATION = 1.0 / 16;
         constexpr double CLOSE_FADE_START = 0.88;
@@ -962,15 +963,23 @@ namespace hyprimate {
                 m_fraction = 1;
                 m_phase = Phase::Closed;
             } else if (!closing && m_fraction <= 1e-12) {
-                const auto settled = open_rest();
-                if (settled == OpenRest::Flat) {
-                    finish_open();
-                } else if (settled == OpenRest::ContactBent) {
-                    m_open_stall_ticks = 0;
-                    if (++m_open_quiet_ticks * m_step >= OPEN_FLATTEN_DWELL) step_open_flatten();
+                // A load/contact limit cycle can vibrate a locked fold past the
+                // rest bound forever. Once the settle budget is spent, blend to
+                // flat instead of waiting for a rest that never comes.
+                if (m_open_settle_ticks * m_step >= OPEN_STALL_DEADLINE - OPEN_STALL_MIN_DURATION) {
+                    begin_stall_flatten();
                 } else {
-                    m_open_quiet_ticks = 0;
-                    if (open_stalled()) begin_stall_flatten();
+                    const auto settled = open_rest();
+                    if (settled == OpenRest::Flat) {
+                        finish_open();
+                    } else if (settled == OpenRest::ContactBent) {
+                        m_open_stall_ticks = 0;
+                        if (++m_open_quiet_ticks * m_step >= OPEN_FLATTEN_DWELL)
+                            step_open_flatten();
+                    } else {
+                        m_open_quiet_ticks = 0;
+                        if (open_stalled()) begin_stall_flatten();
+                    }
                 }
             }
         }

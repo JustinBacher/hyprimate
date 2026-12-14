@@ -671,8 +671,12 @@ namespace hyprimate {
                 return false;
             }
 
-            const bool QUIET =
-                is_quiet({.displacements = m_displacements, .velocities = m_velocities});
+            // The lattice may only sleep when the window is effectively still too: a driven
+            // window keeps the mesh awake even while its steady lag is subpixel.
+            const bool WINDOW_QUIET =
+                (std::hypot(m_window_velocity.x, m_window_velocity.y) < QUIET_VELOCITY);
+            const bool QUIET = WINDOW_QUIET && is_quiet({.displacements = m_displacements,
+                                                   .velocities = m_velocities});
             if (QUIET) {
                 if (++m_quiet_steps >= QUIET_SUBSTEPS) {
                     reset();

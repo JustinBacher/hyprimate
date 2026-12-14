@@ -181,7 +181,10 @@ namespace hyprimate {
         const ClothMovementParams &params, std::uint64_t seed, const Box &capture) noexcept try {
         const WorkerAdmission admission;
         auto movement = params;
-        if (!admission.available() || !valid_movement(movement, capture)) {
+        // Superseding this cloth's own exclusively leased run stops and releases it with the
+        // replacement below; a retained copy keeps the lease alive and still consumes a slot.
+        const Run *REPLACED = m_run && m_run.use_count() == 1 ? m_run.get() : nullptr;
+        if (!admission.available(REPLACED) || !valid_movement(movement, capture)) {
             reset();
             return;
         }
@@ -295,7 +298,10 @@ namespace hyprimate {
             return;
         }
         const WorkerAdmission admission;
-        if (!admission.available()) {
+        // Superseding this cloth's own exclusively leased run stops and releases it with the
+        // replacement below; a retained copy keeps the lease alive and still consumes a slot.
+        const Run *REPLACED = m_run && m_run.use_count() == 1 ? m_run.get() : nullptr;
+        if (!admission.available(REPLACED)) {
             reset();
             return;
         }

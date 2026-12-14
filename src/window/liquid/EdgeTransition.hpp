@@ -135,6 +135,7 @@ namespace hyprimate {
         [[nodiscard]] bool quiet() const noexcept;
         [[nodiscard]] bool recoil_settled() const noexcept;
         [[nodiscard]] double e_normal() const noexcept;  // bead half-extent into the screen (n)
+        [[nodiscard]] double tangent_centre() const noexcept;  // bead centre along the edge
         [[nodiscard]] double near_side() const noexcept;  // n of the bead's side nearest the edge
         [[nodiscard]] double far_side()
             const noexcept;  // n of the bead's side farthest from the edge
@@ -174,6 +175,7 @@ namespace hyprimate {
         Lobe m_snap{};  // the recoil's plateau and skirt at the snap
         Profile m_profile{};  // cached profile for the current state
         double m_taken = 0.0;  // centre n at the last take_travel()
+        double m_taken_t = 0.0;  // bead centre along the edge at the last take_travel()
         double m_accumulator = 0.0;
         double m_elapsed_ms = 0.0, m_requested_ms = 0.0;
         int m_total_steps = 0, m_elapsed_steps = 0;

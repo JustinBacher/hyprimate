@@ -251,13 +251,15 @@ namespace {
                 WINDOW,
                 {},
                 ClothCloseGeometry{.edge = EDGE, .screen = SCREEN});
+            CHECK(clear.wait_for_recording());
+            // A finished recording stops consuming its worker slot, so the blocked close starts
+            // even when the admission cap leaves no second live worker.
             blocked.begin(Transition::Close,
                 material,
                 1,
                 WINDOW,
                 std::span<const Box>(&OBSTACLE, 1),
                 ClothCloseGeometry{.edge = EDGE, .screen = SCREEN});
-            CHECK(clear.wait_for_recording());
             CHECK(blocked.wait_for_recording());
             advance(clear, .7);
             advance(blocked, .7);
@@ -533,12 +535,16 @@ namespace {
         // Mid-fallback, the curtain is still folded, not a flat native frame.
         CHECK(frame.position.front().x > -.49);
         CHECK(ALPHA > 0 && ALPHA < 1);
+        ClothPhysics::pause_workers_for_testing(false);
+        // The shared recording completes: a finished run stops consuming its worker slot, so the
+        // inherited close starts at any admission cap.
+        CHECK(opening.wait_for_recording());
         retained.begin(Transition::Close, params(), 8, WINDOW, {});
         CHECK(delta(DISPLAYED.p, pose(retained).p) < 1e-9);
         CHECK(delta(DISPLAYED.v, pose(retained).v) < 1e-9);
         CHECK(retained.opacity() == ALPHA);
+        // Releasing the fallback playback must not disturb the shared recording.
         retained.reset();
-        ClothPhysics::pause_workers_for_testing(false);
         CHECK(opening.wait_for_recording());
 
         ClothFlutter moving;
@@ -570,11 +576,14 @@ namespace {
         auto bright = source;
         movement.shine = 0;
         dark.begin_movement(movement, 1, WINDOW);
+        SheetFrame first;
+        dark.frame({.x = WINDOW.w, .y = WINDOW.h}, first);
+        // One live worker per admission cap: capture the dark pose and release its run before
+        // the bright pose starts from the same displayed sheet.
+        dark.reset();
         movement.shine = 1;
         bright.begin_movement(movement, 1, WINDOW);
-        SheetFrame first;
         SheetFrame second;
-        dark.frame({.x = WINDOW.w, .y = WINDOW.h}, first);
         bright.frame({.x = WINDOW.w, .y = WINDOW.h}, second);
         bool highlight = false;
         const auto *bright_triangle = second.shade.begin();
@@ -1121,16 +1130,9 @@ namespace {
         // playback state.
         ClothFlutter closing = cloth;
         const double ALPHA = cloth.opacity();
-        closing.begin(Transition::Close,
-            ::params(),
-            4,
-            box,
-            {},
-            ClothCloseGeometry{.edge = Edge::Right, .screen = SCREEN});
-        CHECK(closing.wait_for_snapshots(2));
-        CHECK(delta(pose(closing).p, moved.p) < 1e-6);
-        CHECK(delta(pose(closing).v, moved.v) < 1e-5);
-        CHECK(std::abs(closing.opacity() - ALPHA) < 1e-8);
+        const Box CLOSE_WINDOW = box;
+        // The producer runs to expiry first: its fallback releases the worker slot, so the
+        // retained copy's close starts at any admission cap.
         box.w *= .9;
         box.h *= 1.1;
         movement_step(cloth, box, 1.0 / 120, time);
@@ -1146,6 +1148,16 @@ namespace {
             const auto TEX_COORD = hyprimate::sheet_uv(vertex++);
             CHECK(position.x == TEX_COORD.x - .5 && position.y == TEX_COORD.y - .5);
         }
+        closing.begin(Transition::Close,
+            ::params(),
+            4,
+            CLOSE_WINDOW,
+            {},
+            ClothCloseGeometry{.edge = Edge::Right, .screen = SCREEN});
+        CHECK(closing.wait_for_snapshots(2));
+        CHECK(delta(pose(closing).p, moved.p) < 1e-6);
+        CHECK(delta(pose(closing).v, moved.v) < 1e-5);
+        CHECK(std::abs(closing.opacity() - ALPHA) < 1e-8);
     }
 
     void movement_handoff() {
@@ -1397,16 +1409,24 @@ namespace {
         ClothFlutter control;
         ClothFlutter retuned;
         ClothMovementParams params{.gravity = 0};
+        // One live worker per admission cap: the untouched control runs its whole timeline and
+        // releases its slot before the retuned cloth replays the same seed and targets.
         control.begin_movement(params, 7, WINDOW);
-        retuned.begin_movement(params, 7, WINDOW);
         CHECK(control.wait_for_snapshots(2));
-        CHECK(retuned.wait_for_snapshots(2));
         Box box = WINDOW;
         double first_time = 0;
-        double second_time = 0;
-        for (int i = 0; i < 12; ++i) {
+        for (int i = 0; i < 36; ++i) {
             box.x += 5;
             movement_step(control, box, 1.0 / 120, first_time);
+        }
+        const auto CONTROL_END = pose(control);
+        control.reset();
+        retuned.begin_movement(params, 7, WINDOW);
+        CHECK(retuned.wait_for_snapshots(2));
+        double second_time = 0;
+        box = WINDOW;
+        for (int i = 0; i < 12; ++i) {
+            box.x += 5;
             movement_step(retuned, box, 1.0 / 120, second_time);
         }
         const auto BEFORE = pose(retuned);
@@ -1418,11 +1438,10 @@ namespace {
         CHECK(delta(BEFORE.v, pose(retuned).v) == 0);
         for (int i = 0; i < 24; ++i) {
             box.x += 5;
-            movement_step(control, box, 1.0 / 120, first_time);
             movement_step(retuned, box, 1.0 / 120, second_time);
         }
         CHECK(retuned.moving());
-        CHECK(delta(pose(control).p, pose(retuned).p) > .001);
+        CHECK(delta(CONTROL_END.p, pose(retuned).p) > .001);
     }
 
 }  // namespace

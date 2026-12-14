@@ -70,12 +70,16 @@ namespace hyprimate {
             // block its replacement. Only the admission holder (under the lifecycle lock) launches,
             // so a true result stays valid. Match PaperWorkers: leave CPU headroom for Hyprland
             // and other clients.
-            [[nodiscard]] bool has_capacity() {
+            [[nodiscard]] bool has_capacity(const Run *replaced = nullptr) {
                 static const auto LIMIT = std::clamp(std::thread::hardware_concurrency() / 3U, 1U, 4U);
                 const std::scoped_lock LOCK(mutex);
-                const auto RUNNING = std::ranges::count_if(runs, [](const std::shared_ptr<Run> &run) {
-                    return !run->finished() && !run->released.load(std::memory_order_acquire);
-                });
+                // `replaced` is the caller's exclusively leased run: superseding it stops and
+                // releases it, so it cannot block its own replacement.
+                const auto RUNNING =
+                    std::ranges::count_if(runs, [&](const std::shared_ptr<Run> &run) {
+                        return run.get() != replaced && !run->finished() &&
+                            !run->released.load(std::memory_order_acquire);
+                    });
                 return static_cast<unsigned>(RUNNING) < LIMIT;
             }
             template <typename Work>
@@ -161,8 +165,12 @@ namespace hyprimate {
         WorkerAdmission::WorkerAdmission() : m_lock(s_lifecycle_mutex) {
         }
 
-        bool WorkerAdmission::available() const noexcept {
-            return s_registry && s_registry->has_capacity();
+        bool WorkerAdmission::registry_alive() const noexcept {
+            return s_registry != nullptr;
+        }
+
+        bool WorkerAdmission::available(const Run *replaced) const noexcept {
+            return s_registry && s_registry->has_capacity(replaced);
         }
 
         std::shared_ptr<Lease> WorkerAdmission::launch_transition(

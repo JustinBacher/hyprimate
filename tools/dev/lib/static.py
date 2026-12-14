@@ -11,7 +11,7 @@ from pathlib import Path
 
 from . import catalog, diagnostics
 from .common import (BUILD_ROOT, GENERATORS, ROOT, Report, ToolError, build, configure,
-                     run, tail, test_targets, tool_path, tool_version)
+                     run, tail, test_prep_targets, tool_path, tool_version)
 
 FORMAT_GLOBS = ("src/**/*.cpp", "src/**/*.hpp", "tests/**/*.cpp", "tests/**/*.hpp")  # mirrors the `format` target
 
@@ -81,8 +81,8 @@ def cmd_check(args) -> int:
                           version=tool_version("clang-format") or "", baseline_name="format")
     try:
         directory = configure("default")
-        tests = test_targets(directory)
-        targets = [*tests, "hyprimate-bench"] + ([] if args.no_plugin else ["hyprimate"])
+        prep = test_prep_targets(directory)
+        targets = [*prep, "hyprimate-bench"] + ([] if args.no_plugin else ["hyprimate"])
         built = build(directory, targets)
         if built.returncode:
             report.add("build", "fail", output=tail(built.stdout, 40), summary="project does not build")

@@ -156,6 +156,41 @@ def test_targets(directory: Path) -> list[str]:
     return sorted(t for t in list_targets(directory) if t.endswith("-tests"))
 
 
+def test_prep_targets(directory: Path) -> list[str]:
+    """Build targets producing every executable the registered CTest tests run.
+
+    `check` builds a target subset and then runs the full `ctest`, so tests whose executables are
+    outside that subset (EXCLUDE_FROM_ALL replays, examples, parity tools, wrapper dependencies)
+    are reported Not Run. CMake >= 4.5 generates `test_prep/all`, which builds exactly the test
+    executables, including the `$<TARGET_FILE:...>` dependencies of wrapper tests. Older CMake
+    has no such target; fall back to the executables recorded in the generated CTestTestfile.cmake
+    files intersected with the ninja output list.
+    """
+    raw = run(["ninja", "-C", directory, "-t", "targets", "all"], quiet=True).stdout
+    if re.search(r"^test_prep/all: phony$", raw, re.M):
+        return ["test_prep/all"]
+    return _ctest_executable_targets(directory, raw)
+
+
+def _ctest_executable_targets(directory: Path, ninja_targets: str) -> list[str]:
+    root = directory.resolve()
+    outputs = {}
+    for line in ninja_targets.splitlines():
+        m = re.match(r"^(\S+): (\S+)$", line)
+        if m and m.group(2) != "phony":
+            target = m.group(1)
+            outputs[str(root / target)] = target
+    executables = set()
+    for testfile in directory.rglob("CTestTestfile.cmake"):
+        for line in testfile.read_text().splitlines():
+            if not line.startswith("add_test("):
+                continue
+            for token in re.findall(r'"([^"]*)"', line)[1:]:  # first quoted token is the test name
+                if (target := outputs.get(token)) is not None:
+                    executables.add(target)
+    return sorted(executables)
+
+
 GENERATORS = ["generate-config", "generate-hyprland-config", "generate-bubble-shaders",
               "generate-swarm-shaders", "generate-swarm-sprites", "generate-smoke-shaders",
               "generate-construction-atlas", "generate-planet-shaders"]

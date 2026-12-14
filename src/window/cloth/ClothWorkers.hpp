@@ -14,7 +14,11 @@ namespace hyprimate::cloth_detail {
     class WorkerAdmission {
       public:
         WorkerAdmission();
-        [[nodiscard]] bool available() const noexcept;
+        // Registry liveness, independent of the in-flight capacity gate.
+        [[nodiscard]] bool registry_alive() const noexcept;
+        // `replaced` names the caller's run being superseded: an exclusively leased run is
+        // stopped and released by the replacement, so it never blocks its own handoff.
+        [[nodiscard]] bool available(const ClothFlutter::Run *replaced = nullptr) const noexcept;
         [[nodiscard]] std::shared_ptr<Lease> launch_transition(
             const std::shared_ptr<ClothFlutter::Run> &run, SimInput &&input) const;
         [[nodiscard]] std::shared_ptr<Lease> launch_movement(

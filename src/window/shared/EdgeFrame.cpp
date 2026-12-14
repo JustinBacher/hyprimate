@@ -145,7 +145,8 @@ namespace hyprimate {
         if (MOST > 0.0) {
             const auto *amount = contact.data();
             for (const Edge SIDE : K_EDGES) {
-                if (*amount >= MOST - TIE_TOLERANCE && FREE(opposite(SIDE))) {
+                // Untouched sides must not pass the tie threshold, as in resolve_edge_frame.
+                if (*amount > 0.0 && *amount >= MOST - TIE_TOLERANCE && FREE(opposite(SIDE))) {
                     sides.add(opposite(SIDE));
                 }
                 ++amount;

@@ -28,7 +28,8 @@ namespace {
 
     bool registry_available() {
         const cloth_detail::WorkerAdmission admission;
-        return admission.available();
+        // Liveness, not capacity: a full pool is not a dead registry.
+        return admission.registry_alive();
     }
 
     bool begin(SClothRuntimeResources &resources, ClothFlutter &cloth, Transition kind) {
