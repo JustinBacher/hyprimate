@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -6,8 +7,10 @@
 #include <ctime>
 #include <limits>
 #include <string>
+#include <string_view>
 
 #include <aquamarine/output/Output.hpp>
+#include <hyprland/src/debug/log/Logger.hpp>
 #include <hyprland/src/output/MonitorResources.hpp>
 #include <hyprland/src/render/pass/PassElement.hpp>
 
@@ -64,6 +67,31 @@ namespace {
                               hyprimate::shader::ContinuationPlacement::PostWindows);
     constexpr auto POST_WALLPAPER = std::uint64_t{1} << static_cast<unsigned>(
                                         hyprimate::shader::ContinuationPlacement::PostWallpaper);
+
+    // Audited Hyprland releases whose stock capture hooks are exact. Every
+    // informative field of an entry must match the host: this release
+    // implements dirty as GIT_DIRTY != "", which is true for both "clean"
+    // and "dirty", so the flag cannot distinguish the audited tree and is
+    // not pinned.
+    struct AuditedRelease {
+        std::string_view hash, tag, branch, message, commits;
+    };
+    constexpr std::array<AuditedRelease, 1> AUDITED_RELEASES{{
+        {"11cbc6c577b84ffb1edf4df3fc5b6128c3ae6947",
+            "v0.57.2",
+            "v0.57.2",
+            "VERSION: bump to 0.57.2",
+            "8015"},
+    }};
+
+    bool audited_release(const SVersionInfo &version) noexcept {
+        for (const auto &release : AUDITED_RELEASES)
+            if (version.hash == release.hash && version.tag == release.tag &&
+                version.branch == release.branch && version.message == release.message &&
+                version.commits == release.commits)
+                return true;
+        return false;
+    }
 
     // Plugin-owned pass element for a continuation placement.
     // It carries only host-issued identity; every fact is revalidated at execution.
@@ -236,20 +264,25 @@ void CHyprStockContinuationOutput::shutdown() noexcept {
 bool CHyprStockContinuationOutput::install() noexcept {
     if (!m_alive || m->installed || !m->callbacks) return false;
     const auto version = HyprlandAPI::getHyprlandVersion(m->plugin);
-    // This release implements dirty as GIT_DIRTY != "", which is true for both
-    // "clean" and "dirty". Pin every informative release field instead.
-    const bool supported_version = version.hash == "11cbc6c577b84ffb1edf4df3fc5b6128c3ae6947" &&
-                                   version.tag == "v0.57.2" && version.branch == "v0.57.2" &&
-                                   version.message == "VERSION: bump to 0.57.2" &&
-                                   version.commits == "8015";
+    const bool audited = audited_release(version);
+    if (!audited)
+        LOG(Log::WARN,
+            "[hyprimate] stock capture hooks disabled: unaudited Hyprland release hash={} "
+            "tag={} branch={} commits={} message={}",
+            version.hash,
+            version.tag,
+            version.branch,
+            version.commits,
+            version.message);
 #ifdef HYPRIMATE_DIAGNOSTICS
-    std::fprintf(stderr,
-        "[hyprimate] stock capture version=%s supported=%d occupied=%d\n",
-        version.hash.c_str(),
-        int(supported_version),
-        int(s_capture_owner != nullptr));
+    if (audited)
+        std::fprintf(stderr,
+            "[hyprimate] stock capture version=%s supported=%d occupied=%d\n",
+            version.hash.c_str(),
+            int(audited),
+            int(s_capture_owner != nullptr));
 #endif
-    if (!s_capture_owner && supported_version) {
+    if (!s_capture_owner && audited) {
         const auto exact = [](const std::vector<SFunctionMatch> &matches,
                                const char *signature) -> void * {
             void *address = nullptr;
@@ -286,8 +319,10 @@ bool CHyprStockContinuationOutput::install() noexcept {
         }
     }
 #ifdef HYPRIMATE_DIAGNOSTICS
-    std::fprintf(
-        stderr, "[hyprimate] stock capture enforcement active=%d\n", int(m_capture_hooks_active));
+    if (audited)
+        std::fprintf(stderr,
+            "[hyprimate] stock capture enforcement active=%d\n",
+            int(m_capture_hooks_active));
 #endif
     m->installed = true;
     return true;
