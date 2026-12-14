@@ -62,6 +62,12 @@ namespace hyprimate::gl {
                    mask_slot != nullptr && equation_slot != nullptr && equation_single != nullptr &&
                    factors_slot != nullptr;
         }
+        // The mask and blend enables a raster state guard requires; blend
+        // equation and factor slots are best effort and may stay null.
+        [[nodiscard]] bool state_valid() const noexcept {
+            return enable_slot != nullptr && disable_slot != nullptr && enabled_slot != nullptr &&
+                   mask_slot != nullptr;
+        }
         void clear() noexcept {
             *this = SIndexedEntryPoints{};
         }
@@ -88,14 +94,24 @@ namespace hyprimate::gl {
                    depth_range_indexed != nullptr && scissor_enable != nullptr &&
                    scissor_disable != nullptr && scissor_enabled != nullptr;
         }
+        // Indexed viewport get/set plus the scissor enables a raster state
+        // guard requires; integer, scissor and depth slots may stay null.
+        [[nodiscard]] bool state_valid() const noexcept {
+            return get_float_indexed != nullptr && viewport_indexed != nullptr &&
+                   scissor_enable != nullptr && scissor_disable != nullptr &&
+                   scissor_enabled != nullptr;
+        }
         void clear() noexcept {
             *this = SViewportEntryPoints{};
         }
     };
 
-    // Load one suffix path; true only when every entry point resolved.
+    // Load one suffix path; true only when the required slots resolved. With
+    // `require_all` false only the mask and blend enables are required and
+    // the remaining slots stay best effort.
     template <typename Resolve>
-    bool load_indexed(SIndexedEntryPoints &table, Resolve resolve, const char *suffix) {
+    bool load_indexed(
+        SIndexedEntryPoints &table, Resolve resolve, const char *suffix, bool require_all = true) {
         if (resolve == nullptr) {
             return false;
         }
@@ -112,16 +128,19 @@ namespace hyprimate::gl {
             reinterpret_cast<SIndexedEntryPoints::EquationSingle>(proc("glBlendEquationi"));
         table.factors_slot =
             reinterpret_cast<SIndexedEntryPoints::Factors>(proc("glBlendFuncSeparatei"));
-        return table.valid();
+        return require_all ? table.valid() : table.state_valid();
     }
 
     // Load the viewport path. When `shared` is given, the scissor enable trio
     // is taken from the indexed table instead of resolving suffixed names.
+    // With `require_all` false only the indexed viewport get/set and scissor
+    // enables the raster state guard requires must resolve.
     template <typename Resolve>
     bool load_viewport(SViewportEntryPoints &table,
         Resolve resolve,
         const char *suffix,
-        const SIndexedEntryPoints *shared) {
+        const SIndexedEntryPoints *shared,
+        bool require_all = true) {
         if (resolve == nullptr) {
             return false;
         }
@@ -148,15 +167,16 @@ namespace hyprimate::gl {
             table.scissor_enabled =
                 reinterpret_cast<SIndexedEntryPoints::IsEnabled>(proc("glIsEnabledi"));
         }
-        return table.valid();
+        return require_all ? table.valid() : table.state_valid();
     }
 
     // Resolve by precedence core, then EXT, then OES. With no capability
     // advertised the table stays empty and resolution succeeds vacuously;
-    // with any capability advertised, failure to load a complete path is
-    // fail-closed (cleared table, false).
+    // with any capability advertised, failure to load a complete required
+    // path is fail-closed (cleared table, false).
     template <typename Resolve>
-    bool resolve_indexed(SIndexedEntryPoints &table, SIndexedCaps caps, Resolve resolve) {
+    bool resolve_indexed(
+        SIndexedEntryPoints &table, SIndexedCaps caps, Resolve resolve, bool require_all = true) {
         table.clear();
         if (!caps.any()) {
             return true;
@@ -164,13 +184,13 @@ namespace hyprimate::gl {
         if (resolve == nullptr) {
             return false;
         }
-        if (caps.core && load_indexed(table, resolve, "")) {
+        if (caps.core && load_indexed(table, resolve, "", require_all)) {
             return true;
         }
-        if (caps.ext && load_indexed(table, resolve, "EXT")) {
+        if (caps.ext && load_indexed(table, resolve, "EXT", require_all)) {
             return true;
         }
-        if (caps.oes && load_indexed(table, resolve, "OES")) {
+        if (caps.oes && load_indexed(table, resolve, "OES", require_all)) {
             return true;
         }
         table.clear();
@@ -181,7 +201,8 @@ namespace hyprimate::gl {
     bool resolve_viewport(SViewportEntryPoints &table,
         SViewportCaps caps,
         const SIndexedEntryPoints *shared,
-        Resolve resolve) {
+        Resolve resolve,
+        bool require_all = true) {
         table.clear();
         if (!caps.any()) {
             return true;
@@ -189,10 +210,10 @@ namespace hyprimate::gl {
         if (resolve == nullptr) {
             return false;
         }
-        if (caps.oes && load_viewport(table, resolve, "OES", shared)) {
+        if (caps.oes && load_viewport(table, resolve, "OES", shared, require_all)) {
             return true;
         }
-        if (caps.nv && load_viewport(table, resolve, "NV", nullptr)) {
+        if (caps.nv && load_viewport(table, resolve, "NV", nullptr, require_all)) {
             return true;
         }
         table.clear();

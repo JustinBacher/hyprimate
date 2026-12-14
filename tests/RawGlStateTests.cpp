@@ -7,6 +7,7 @@
 #include "Check.hpp"
 #include "GlHarness.hpp"
 #include "gl/AlphaMatte.hpp"
+#include "gl/GlScopes.hpp"
 #include "gl/RawGlState.hpp"
 
 namespace {
@@ -522,6 +523,19 @@ namespace {
             factors(i, FACTORS[i][0], FACTORS[i][1], FACTORS[i][2], FACTORS[i][3]);
             equation(i, EQUATIONS[i][0], EQUATIONS[i][1]);
         }
+        const auto mask_is = [](GLuint index, const auto &expected) {
+            std::array<GLint, 4> actual{};
+            glGetIntegeri_v(GL_COLOR_WRITEMASK, index, actual.data());
+            return std::equal(actual.begin(), actual.end(), expected.begin());
+        };
+        {
+            const hyprimate::gl::ColorMaskScope scope;
+            CHECK(scope);
+            CHECK(mask_is(0, (std::array{GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE})));
+            CHECK(mask_is(1, MASKS[1]));
+        }
+        CHECK(mask_is(0, MASKS[0]));
+        CHECK(mask_is(1, MASKS[1]));
         SShadow shadow;
         {
             const Guard GUARD{{}, shadow};

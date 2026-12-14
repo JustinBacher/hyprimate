@@ -2,6 +2,7 @@
 #include <array>
 #include <cstdint>
 
+#include "../gl/PixelPack.hpp"
 #include "../gl/ShaderCompile.hpp"
 #include "../gl/Storage.hpp"
 #include "Backend.hpp"
@@ -238,24 +239,8 @@ namespace hyprimate::compute::detail {
         if (glCheckFramebufferStatus(GL_READ_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE ||
             integer(GL_READ_BUFFER) != GL_COLOR_ATTACHMENT0)
             return std::unexpected("native probe: read framebuffer is incomplete or misconfigured");
-        struct PackState {
-            std::array<GLenum, 4> fields{
-                GL_PACK_ALIGNMENT, GL_PACK_ROW_LENGTH, GL_PACK_SKIP_PIXELS, GL_PACK_SKIP_ROWS};
-            GLint pbo = integer(GL_PIXEL_PACK_BUFFER_BINDING);
-            std::array<GLint, 4> values{};
-            PackState() {
-                glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
-                for (std::size_t i = 0; i < fields.size(); ++i) {
-                    values[i] = integer(fields[i]);
-                    glPixelStorei(fields[i], i == 0 ? 1 : 0);
-                }
-            }
-            ~PackState() {
-                for (std::size_t i = 0; i < fields.size(); ++i) glPixelStorei(fields[i], values[i]);
-                glBindBuffer(GL_PIXEL_PACK_BUFFER, static_cast<GLuint>(pbo));
-            }
-        } pack;
         // ANGLE_PACK_REVERSE_ROW_ORDER cannot affect a single-row transfer.
+        gl::ClientPixelPack pack;
         std::array<GLuint, 4> result{};
         glReadPixels(0, 0, 1, 1, GL_RGBA_INTEGER, GL_UNSIGNED_INT, result.data());
         constexpr std::array<GLuint, 4> expected{

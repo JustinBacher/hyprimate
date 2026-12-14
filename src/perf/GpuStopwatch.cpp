@@ -8,6 +8,7 @@
 #include <vector>
 
 #include <EGL/egl.h>
+#include <GLES2/gl2.h>
 #include <GLES2/gl2ext.h>
 #include <GLES3/gl3.h>
 

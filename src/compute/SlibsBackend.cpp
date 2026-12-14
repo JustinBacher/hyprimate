@@ -4,18 +4,20 @@
 // THIRD_PARTY_NOTICES.md for provenance and the adaptation mapping.
 #include <algorithm>
 #include <array>
+#include <functional>
 #include <limits>
 #include <string>
 #include <utility>
 #include <vector>
 
+#include "../gl/GlExtensionTable.hpp"
 #include "../gl/ShaderCompile.hpp"
 #include "Backend.hpp"
 #include "KernelSource.hpp"
 
 namespace hyprimate::compute::detail {
     namespace {
-        constexpr GLenum SAMPLE_MASK = 0x8E51;  // GLES 3.1
+        constexpr GLenum SAMPLE_MASK = gl::SAMPLE_MASK;  // GLES 3.1
         constexpr GLenum MAX_CLIP_DISTANCES = 0x0D32;
         constexpr GLenum CLIP_DISTANCE0 = 0x3000;
         constexpr std::array<GLenum, 9> RASTER_CAPS{GL_STENCIL_TEST,
@@ -44,59 +46,6 @@ namespace hyprimate::compute::detail {
             std::array<GLboolean, 4> mask{};
             bool blend{};
         };
-        struct IndexedApi {
-            using Set = void(GL_APIENTRYP)(GLenum, GLuint);
-            using Enabled = GLboolean(GL_APIENTRYP)(GLenum, GLuint);
-            using Mask = void(GL_APIENTRYP)(GLuint, GLboolean, GLboolean, GLboolean, GLboolean);
-            Set enable{}, disable{};
-            Enabled is_enabled{};
-            Mask color_mask{};
-
-            bool load(const GlResolver &resolver, std::string_view suffix) {
-                if (!resolver.resolve) return false;
-                const auto get = [&](std::string_view name) {
-                    const auto full = std::string(name) + std::string(suffix);
-                    return resolver.resolve(full.c_str(), resolver.owner);
-                };
-                enable = reinterpret_cast<Set>(get("glEnablei"));
-                disable = reinterpret_cast<Set>(get("glDisablei"));
-                is_enabled = reinterpret_cast<Enabled>(get("glIsEnabledi"));
-                color_mask = reinterpret_cast<Mask>(get("glColorMaski"));
-                return enable && disable && is_enabled && color_mask;
-            }
-            explicit operator bool() const {
-                return is_enabled != nullptr;
-            }
-        };
-        struct ViewportApi {
-            using Get = void(GL_APIENTRYP)(GLenum, GLuint, GLfloat *);
-            using Set = void(GL_APIENTRYP)(GLuint, const GLfloat *);
-            Get get{};
-            Set set{};
-            IndexedApi::Set enable{}, disable{};
-            IndexedApi::Enabled is_enabled{};
-
-            bool load(
-                const GlResolver &resolver, std::string_view suffix, const IndexedApi *shared) {
-                if (!resolver.resolve) return false;
-                const auto get_proc = [&](std::string_view name) {
-                    const auto full = std::string(name) + std::string(suffix);
-                    return resolver.resolve(full.c_str(), resolver.owner);
-                };
-                get = reinterpret_cast<Get>(get_proc("glGetFloati_v"));
-                set = reinterpret_cast<Set>(get_proc("glViewportIndexedfv"));
-                if (shared && *shared) {
-                    enable = shared->enable;
-                    disable = shared->disable;
-                    is_enabled = shared->is_enabled;
-                } else {
-                    enable = reinterpret_cast<IndexedApi::Set>(get_proc("glEnablei"));
-                    disable = reinterpret_cast<IndexedApi::Set>(get_proc("glDisablei"));
-                    is_enabled = reinterpret_cast<IndexedApi::Enabled>(get_proc("glIsEnabledi"));
-                }
-                return get && set && enable && disable && is_enabled;
-            }
-        };
         constexpr std::string_view VERTEX_SOURCE = R"glsl(#version 300 es
 precision highp float;
 precision highp int;
@@ -110,8 +59,8 @@ void main() {
     struct RasterBackend {
         GLuint framebuffer{}, vao{};
         unsigned max_outputs{}, max_width{}, max_height{}, touched{};
-        IndexedApi indexed;
-        ViewportApi viewport_api;
+        gl::SIndexedEntryPoints indexed;
+        gl::SViewportEntryPoints viewport_api;
         bool sample_mask_supported{}, sample_mask{}, scissor{}, active{};
         std::vector<ColorState> colors;
         std::array<GLboolean, RASTER_CAPS.size()> caps{};
@@ -165,21 +114,27 @@ void main() {
         for (unsigned i = 0; i < backend->max_outputs; ++i)
             backend->draw_buffers[i] = GL_COLOR_ATTACHMENT0 + i;
         backend->sample_mask_supported = caps.major > 3 || (caps.major == 3 && caps.minor >= 1);
-        const bool core_indexed = caps.major > 3 || (caps.major == 3 && caps.minor >= 2);
-        const bool ext_indexed = has_extension(extensions, "GL_EXT_draw_buffers_indexed");
-        const bool oes_indexed = has_extension(extensions, "GL_OES_draw_buffers_indexed");
-        if ((core_indexed || ext_indexed || oes_indexed) &&
-            !(core_indexed && backend->indexed.load(resolver, "")) &&
-            !(ext_indexed && backend->indexed.load(resolver, "EXT")) &&
-            !(oes_indexed && backend->indexed.load(resolver, "OES")))
+        gl::SIndexedCaps indexed_caps;
+        indexed_caps.core = caps.major > 3 || (caps.major == 3 && caps.minor >= 2);
+        indexed_caps.ext = has_extension(extensions, "GL_EXT_draw_buffers_indexed");
+        indexed_caps.oes = has_extension(extensions, "GL_OES_draw_buffers_indexed");
+        gl::SViewportCaps viewport_caps;
+        viewport_caps.oes = has_extension(extensions, "GL_OES_viewport_array");
+        viewport_caps.nv = has_extension(extensions, "GL_NV_viewport_array");
+        // The injected resolver is fail-closed: an empty resolver fails every
+        // advertised load, and the raster guard only requires the mask and
+        // blend enables, not the full blend equation or factor slots.
+        std::function<GlResolver::Proc(const char *)> proc;
+        if (resolver.resolve)
+            proc = [&resolver](const char *name) { return resolver.resolve(name, resolver.owner); };
+        if (!gl::resolve_indexed(backend->indexed, indexed_caps, proc, false))
             return fail(
                 "SLIBS raster cannot resolve advertised indexed blend and color-mask state "
                 "functions");
-        const bool oes_viewport = has_extension(extensions, "GL_OES_viewport_array");
-        const bool nv_viewport = has_extension(extensions, "GL_NV_viewport_array");
-        if ((oes_viewport || nv_viewport) &&
-            !(oes_viewport && backend->viewport_api.load(resolver, "OES", &backend->indexed)) &&
-            !(nv_viewport && backend->viewport_api.load(resolver, "NV", nullptr)))
+        const auto *shared = backend->indexed.state_valid()
+                                 ? static_cast<const gl::SIndexedEntryPoints *>(&backend->indexed)
+                                 : nullptr;
+        if (!gl::resolve_viewport(backend->viewport_api, viewport_caps, shared, proc, false))
             return fail(
                 "SLIBS raster cannot resolve advertised indexed viewport and scissor state "
                 "functions");
@@ -243,10 +198,10 @@ void main() {
         backend.touched = std::min(outputs, backend.max_outputs);
         glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &backend.draw_framebuffer);
         glGetIntegerv(GL_VERTEX_ARRAY_BINDING, &backend.vertex_array);
-        if (backend.viewport_api.get) {
-            backend.viewport_api.get(GL_VIEWPORT, 0, backend.indexed_viewport.data());
-            backend.scissor = backend.viewport_api.is_enabled(GL_SCISSOR_TEST, 0) != GL_FALSE;
-            backend.viewport_api.disable(GL_SCISSOR_TEST, 0);
+        if (backend.viewport_api.get_float_indexed) {
+            backend.viewport_api.get_float_indexed(GL_VIEWPORT, 0, backend.indexed_viewport.data());
+            backend.scissor = backend.viewport_api.scissor_enabled(GL_SCISSOR_TEST, 0) != GL_FALSE;
+            backend.viewport_api.scissor_disable(GL_SCISSOR_TEST, 0);
         } else {
             glGetIntegerv(GL_VIEWPORT, backend.viewport.data());
             backend.scissor = glIsEnabled(GL_SCISSOR_TEST) != GL_FALSE;
@@ -265,15 +220,15 @@ void main() {
             backend.clips[i] = glIsEnabled(cap);
             glDisable(cap);
         }
-        if (backend.indexed) {
+        if (backend.indexed.state_valid()) {
             for (unsigned i = 0; i < backend.touched; ++i) {
                 auto &color = backend.colors[i];
                 std::array<GLint, 4> mask{};
                 glGetIntegeri_v(GL_COLOR_WRITEMASK, i, mask.data());
                 for (std::size_t c = 0; c < mask.size(); ++c) color.mask[c] = mask[c] != 0;
-                color.blend = backend.indexed.is_enabled(GL_BLEND, i) != GL_FALSE;
-                backend.indexed.color_mask(i, GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
-                backend.indexed.disable(GL_BLEND, i);
+                color.blend = backend.indexed.enabled_slot(GL_BLEND, i) != GL_FALSE;
+                backend.indexed.mask_slot(i, GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+                backend.indexed.disable_slot(GL_BLEND, i);
             }
         } else if (backend.touched) {
             auto &color = backend.colors[0];
@@ -286,12 +241,13 @@ void main() {
 
     void end_raster(RasterBackend &backend) noexcept {
         if (!backend.active) return;
-        if (backend.indexed) {
+        if (backend.indexed.state_valid()) {
             for (unsigned i = 0; i < backend.touched; ++i) {
                 const auto &color = backend.colors[i];
-                backend.indexed.color_mask(
+                backend.indexed.mask_slot(
                     i, color.mask[0], color.mask[1], color.mask[2], color.mask[3]);
-                (color.blend ? backend.indexed.enable : backend.indexed.disable)(GL_BLEND, i);
+                (color.blend ? backend.indexed.enable_slot : backend.indexed.disable_slot)(
+                    GL_BLEND, i);
             }
         } else if (backend.touched) {
             const auto &color = backend.colors[0];
@@ -300,16 +256,16 @@ void main() {
         }
         for (std::size_t i = 0; i < RASTER_CAPS.size(); ++i)
             set_enabled(RASTER_CAPS[i], backend.caps[i] != GL_FALSE);
-        if (backend.viewport_api.get)
-            (backend.scissor ? backend.viewport_api.enable : backend.viewport_api.disable)(
-                GL_SCISSOR_TEST, 0);
+        if (backend.viewport_api.get_float_indexed)
+            (backend.scissor ? backend.viewport_api.scissor_enable
+                             : backend.viewport_api.scissor_disable)(GL_SCISSOR_TEST, 0);
         else
             set_enabled(GL_SCISSOR_TEST, backend.scissor);
         if (backend.sample_mask_supported) set_enabled(SAMPLE_MASK, backend.sample_mask);
         for (std::size_t i = 0; i < backend.clips.size(); ++i)
             set_enabled(CLIP_DISTANCE0 + static_cast<GLenum>(i), backend.clips[i] != GL_FALSE);
-        if (backend.viewport_api.get)
-            backend.viewport_api.set(0, backend.indexed_viewport.data());
+        if (backend.viewport_api.get_float_indexed)
+            backend.viewport_api.viewport_indexed(0, backend.indexed_viewport.data());
         else
             glViewport(
                 backend.viewport[0], backend.viewport[1], backend.viewport[2], backend.viewport[3]);
@@ -351,10 +307,10 @@ void main() {
         const GLenum status = glCheckFramebufferStatus(GL_DRAW_FRAMEBUFFER);
         if (status == GL_FRAMEBUFFER_COMPLETE) {
             glBindVertexArray(backend.vao);
-            if (backend.viewport_api.get) {
+            if (backend.viewport_api.get_float_indexed) {
                 const std::array<GLfloat, 4> viewport{
                     0, 0, static_cast<GLfloat>(layout.width), static_cast<GLfloat>(layout.height)};
-                backend.viewport_api.set(0, viewport.data());
+                backend.viewport_api.viewport_indexed(0, viewport.data());
             } else {
                 glViewport(
                     0, 0, static_cast<GLsizei>(layout.width), static_cast<GLsizei>(layout.height));

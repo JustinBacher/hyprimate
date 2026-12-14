@@ -3,6 +3,7 @@
 #include <new>
 
 #include "DevicePrivate.hpp"
+#include "gl/PixelPack.hpp"
 #include "gl/Storage.hpp"
 
 namespace hyprimate::compute {
@@ -96,31 +97,6 @@ namespace hyprimate::compute {
                 else
                     glColorMask(r, g, b, a);
                 if (discard) glEnable(GL_RASTERIZER_DISCARD);
-            }
-        };
-        struct PackState {
-            static constexpr std::array<GLenum, 4> FIELDS{
-                GL_PACK_ALIGNMENT, GL_PACK_ROW_LENGTH, GL_PACK_SKIP_PIXELS, GL_PACK_SKIP_ROWS};
-            GLint pbo = integer(GL_PIXEL_PACK_BUFFER_BINDING);
-            std::array<GLint, FIELDS.size()> saved{};
-            static constexpr GLenum REVERSE_ROWS = 0x93A4;  // ANGLE_pack_reverse_row_order
-            GLint reverse = 0;
-            bool restore_reverse;
-            explicit PackState(bool reverse_rows) : restore_reverse(reverse_rows) {
-                if (restore_reverse) {
-                    reverse = integer(REVERSE_ROWS);
-                    glPixelStorei(REVERSE_ROWS, GL_FALSE);
-                }
-                glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
-                for (std::size_t i = 0; i < FIELDS.size(); ++i) {
-                    saved[i] = integer(FIELDS[i]);
-                    glPixelStorei(FIELDS[i], i == 0 ? 1 : 0);
-                }
-            }
-            ~PackState() {
-                for (std::size_t i = 0; i < FIELDS.size(); ++i) glPixelStorei(FIELDS[i], saved[i]);
-                if (restore_reverse) glPixelStorei(REVERSE_ROWS, reverse);
-                glBindBuffer(GL_PIXEL_PACK_BUFFER, static_cast<GLuint>(pbo));
             }
         };
         Result<GLuint> texture_2d(GLenum format, unsigned width, unsigned height) {
@@ -412,7 +388,7 @@ namespace hyprimate::compute {
             return std::unexpected("readback size does not match field's logical bytes");
         const Attachment source(GL_READ_FRAMEBUFFER, read_fb, storage.name);
         if (!source.complete()) return std::unexpected("compute read framebuffer is not complete");
-        const PackState pack(reverse_pack_rows);
+        const gl::ClientPixelPack pack(reverse_pack_rows);
         const auto channels = desc.type.lanes;
         if (channels != 4 && !staging)
             staging = std::make_unique_for_overwrite<std::uint32_t[]>(STAGING_WORDS);

@@ -6,12 +6,13 @@
 #include <string_view>
 #include <vector>
 
+#include "../gl/GlExtensionTable.hpp"
 #include "GlesRuntime.hpp"
 
 namespace hyprimate::shader::gles_detail {
     constexpr unsigned MAX_BLOCK_BINDINGS = 32;
     constexpr unsigned MAX_SHADER_SAMPLERS = MAX_TEXTURES + 6;
-    constexpr GLenum SAMPLE_MASK = 0x8E51;
+    constexpr GLenum SAMPLE_MASK = gl::SAMPLE_MASK;
     constexpr GLenum MAX_CLIP_DISTANCES = 0x0D32;
     constexpr GLenum CLIP_DISTANCE0 = 0x3000;
     constexpr std::array<GLenum, 9> DRAW_CAPS{GL_STENCIL_TEST,
@@ -84,85 +85,41 @@ namespace hyprimate::shader::gles_detail {
     };
 
     // Indexed attachment state is a host capability, not a shader requirement.
-    // Resolve only when advertised; core ES 3.0 needs no extra entry points.
-    struct IndexedColor {
-        using Enable = void(GL_APIENTRYP)(GLenum, GLuint);
-        using IsEnabled = GLboolean(GL_APIENTRYP)(GLenum, GLuint);
-        using Mask = void(GL_APIENTRYP)(GLuint, GLboolean, GLboolean, GLboolean, GLboolean);
-        using Equation = void(GL_APIENTRYP)(GLuint, GLenum, GLenum);
-        using EquationSingle = void(GL_APIENTRYP)(GLuint, GLenum);
-        using Factors = void(GL_APIENTRYP)(GLuint, GLenum, GLenum, GLenum, GLenum);
+    // Entry points live in the shared extension table; resolve only when
+    // advertised, and core ES 3.2 needs no suffixed names.
+    struct IndexedColor : gl::SIndexedEntryPoints, gl::SViewportEntryPoints {
         using ColorMask = std::array<GLboolean, 4>;
-        using GetFloatIndexed = void(GL_APIENTRYP)(GLenum, GLuint, GLfloat *);
-        using GetIntegerIndexed = void(GL_APIENTRYP)(GLenum, GLuint, GLint *);
-        using ViewportIndexed = void(GL_APIENTRYP)(GLuint, const GLfloat *);
-        using ScissorIndexed = void(GL_APIENTRYP)(GLuint, GLint, GLint, GLsizei, GLsizei);
-        using DepthRangeIndexed = void(GL_APIENTRYP)(GLuint, GLfloat, GLfloat);
-        GetIntegerIndexed get_integer_indexed = nullptr;
-        Enable enable_slot = nullptr, disable_slot = nullptr;
-        IsEnabled enabled_slot = nullptr;
-        Mask mask_slot = nullptr;
-        Equation equation_slot = nullptr;
-        EquationSingle equation_single = nullptr;
-        Factors factors_slot = nullptr;
-        GetFloatIndexed get_float_indexed = nullptr;
-        ViewportIndexed viewport_indexed = nullptr;
-        ScissorIndexed scissor_indexed = nullptr;
-        DepthRangeIndexed depth_range_indexed = nullptr;
-        Enable scissor_enable = nullptr, scissor_disable = nullptr;
-        IsEnabled scissor_enabled = nullptr;
         bool sample_mask = false;
         unsigned clip_count = 0;
 
         bool load(GlResolver resolve, const char *suffix) {
-            if (!resolve) {
-                return false;
-            }
-            const auto proc = [&](const char *name) {
-                return resolve((std::string(name) + suffix).c_str());
-            };
-            enable_slot = reinterpret_cast<Enable>(proc("glEnablei"));
-            disable_slot = reinterpret_cast<Enable>(proc("glDisablei"));
-            enabled_slot = reinterpret_cast<IsEnabled>(proc("glIsEnabledi"));
-            mask_slot = reinterpret_cast<Mask>(proc("glColorMaski"));
-            equation_slot = reinterpret_cast<Equation>(proc("glBlendEquationSeparatei"));
-            equation_single = reinterpret_cast<EquationSingle>(proc("glBlendEquationi"));
-            factors_slot = reinterpret_cast<Factors>(proc("glBlendFuncSeparatei"));
-            return enable_slot && disable_slot && enabled_slot && mask_slot && equation_slot &&
-                   equation_single && factors_slot;
+            return gl::load_indexed(*this, resolve, suffix);
         }
 
         bool load_viewport(GlResolver resolve, const char *suffix, bool share_enable) {
-            if (!resolve) return false;
-            const auto proc = [&](const char *name) {
-                return resolve((std::string(name) + suffix).c_str());
-            };
-            get_float_indexed = reinterpret_cast<GetFloatIndexed>(proc("glGetFloati_v"));
-            get_integer_indexed = glGetIntegeri_v;
-            viewport_indexed = reinterpret_cast<ViewportIndexed>(proc("glViewportIndexedfv"));
-            scissor_indexed = reinterpret_cast<ScissorIndexed>(proc("glScissorIndexed"));
-            depth_range_indexed = reinterpret_cast<DepthRangeIndexed>(proc("glDepthRangeIndexedf"));
-            scissor_enable =
-                share_enable ? enable_slot : reinterpret_cast<Enable>(proc("glEnablei"));
-            scissor_disable =
-                share_enable ? disable_slot : reinterpret_cast<Enable>(proc("glDisablei"));
-            scissor_enabled =
-                share_enable ? enabled_slot : reinterpret_cast<IsEnabled>(proc("glIsEnabledi"));
-            return get_float_indexed && get_integer_indexed && viewport_indexed &&
-                   scissor_indexed && depth_range_indexed && scissor_enable && scissor_disable &&
-                   scissor_enabled;
+            return gl::load_viewport(*this,
+                resolve,
+                suffix,
+                share_enable ? static_cast<const gl::SIndexedEntryPoints *>(this) : nullptr);
         }
 
         bool configure(const Limits &limits, GlResolver resolve) {
-            if ((limits.indexed_core || limits.indexed_ext || limits.indexed_oes) &&
-                !(limits.indexed_core && load(resolve, "")) &&
-                !(limits.indexed_ext && load(resolve, "EXT")) &&
-                !(limits.indexed_oes && load(resolve, "OES")))
+            gl::SIndexedCaps indexed_caps;
+            indexed_caps.core = limits.indexed_core;
+            indexed_caps.ext = limits.indexed_ext;
+            indexed_caps.oes = limits.indexed_oes;
+            if (!gl::resolve_indexed(*this, indexed_caps, resolve)) {
                 return false;
-            if ((limits.viewport_oes || limits.viewport_nv) &&
-                !(limits.viewport_oes && load_viewport(resolve, "OES", indexed())) &&
-                !(limits.viewport_nv && load_viewport(resolve, "NV", false)))
+            }
+            gl::SViewportCaps viewport_caps;
+            viewport_caps.oes = limits.viewport_oes;
+            viewport_caps.nv = limits.viewport_nv;
+            const auto *shared = SIndexedEntryPoints::valid()
+                                     ? static_cast<const gl::SIndexedEntryPoints *>(this)
+                                     : nullptr;
+            if (!gl::resolve_viewport(*this, viewport_caps, shared, resolve)) {
                 return false;
+            }
             sample_mask = limits.sample_mask;
             if (limits.clip_distances) {
                 const auto count = integer(MAX_CLIP_DISTANCES);
