@@ -4,6 +4,7 @@
 #include <chrono>
 #include <cmath>
 #include <optional>
+#include "StyleContract.hpp"
 
 namespace hyprimate::animation {
     namespace detail {
@@ -1239,29 +1240,7 @@ namespace hyprimate::animation {
                         {
                             InFlightDraw flight{*this, CURRENT_HANDLE};
                             visit(CURRENT_HANDLE, [&]<class Style>(auto &slot, auto &resources) {
-                                if constexpr (requires {
-                                                  Style::authorize_projected_mapped(slot.state,
-                                                      resources,
-                                                      detail::source_device(*actual),
-                                                      projected);
-                                              })
-                                    authorized = Style::authorize_projected_mapped(slot.state,
-                                        resources,
-                                        detail::source_device(*actual),
-                                        projected);
-                                else if constexpr (requires {
-                                                       Style::authorize_projected_mapped(slot.state,
-                                                           resources,
-                                                           detail::source_device(*actual));
-                                                   })
-                                    authorized = Style::authorize_projected_mapped(
-                                        slot.state, resources, detail::source_device(*actual));
-                                else if constexpr (requires {
-                                                       Style::authorize_projected_mapped(
-                                                           slot.state, resources);
-                                                   })
-                                    authorized =
-                                        Style::authorize_projected_mapped(slot.state, resources);
+                                authorized = authorize_projected_mapped<Style>(slot.state, resources, ProjectedMappedFacts{detail::source_device(*actual), projected});
                             });
                         }
                         if (!refresh_frame()) return;

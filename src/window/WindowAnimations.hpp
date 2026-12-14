@@ -13,6 +13,7 @@
 
 #include "CloseBatch.hpp"
 #include "SlotPool.hpp"
+#include "StyleContract.hpp"
 #include "WindowAnimationCore.hpp"
 #include "WindowAnimationPort.hpp"
 #include "WindowStyle.hpp"

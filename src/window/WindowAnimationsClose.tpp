@@ -5,6 +5,8 @@
 #include <cmath>
 #include <optional>
 
+#include "StyleContract.hpp"
+
 #include "diagnostics/SmokeEvidence.hpp"
 
 namespace hyprimate::animation {
@@ -666,10 +668,7 @@ namespace hyprimate::animation {
                 }
                 if (entry->current.running && entry->current.publish_projected_work) {
                     bool authorized = false;
-                    if constexpr (requires { Style::authorize_projected_mapped(slot.state, resources, entry->source_device, STEP); })
-                        authorized = Style::authorize_projected_mapped(slot.state, resources, entry->source_device, STEP);
-                    else if constexpr (requires { Style::authorize_projected_mapped(slot.state, resources, entry->source_device); })
-                        authorized = Style::authorize_projected_mapped(slot.state, resources, entry->source_device);
+                    authorized = authorize_projected_mapped<Style>(slot.state, resources, ProjectedMappedFacts{entry->source_device, STEP});
                     if (!still_pending()) return;
                     if (!authorized) entry->current = {.interrupted = true};
                 }
@@ -1191,10 +1190,7 @@ namespace hyprimate::animation {
                 if (!still_advancing()) return;
                 if (next.running && next.publish_projected_work) {
                     bool authorized = false;
-                    if constexpr (requires { Style::authorize_projected_mapped(slot.state, resources, SOURCE, STEP); })
-                        authorized = Style::authorize_projected_mapped(slot.state, resources, SOURCE, STEP);
-                    else if constexpr (requires { Style::authorize_projected_mapped(slot.state, resources, SOURCE); })
-                        authorized = Style::authorize_projected_mapped(slot.state, resources, SOURCE);
+                    authorized = authorize_projected_mapped<Style>(slot.state, resources, ProjectedMappedFacts{SOURCE, STEP});
                     if (!authorized) next = {.interrupted = true};
                 }
             });

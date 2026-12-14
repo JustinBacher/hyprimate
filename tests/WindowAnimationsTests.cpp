@@ -974,6 +974,80 @@ namespace {
     using LifecycleModule =
         CWindowAnimations<LifecyclePort, StyleList<LifecycleStyle, LifecycleNative>>;
 
+    // Hides the source-aware authorize_projected_mapped overloads inherited
+    // from LifecycleStyle, leaving only the bare (state, resources) form.
+    struct BareAuthorizationStyle : LifecycleStyle {
+        using Base = LifecycleStyle;
+        struct Resources : Base::Resources {};
+        static constexpr auto KIND = config::Style::Cloth;
+        static bool authorize_projected_mapped(State &state, Resources &resources) {
+            return Base::authorize_projected_mapped(state, resources);
+        }
+    };
+    using BareAuthorizationModule =
+        CWindowAnimations<LifecyclePort, StyleList<BareAuthorizationStyle, LifecycleNative>>;
+    struct BareAuthorizationFixture {
+        LifecyclePort port;
+        BareAuthorizationModule::Resources resources;
+        BareAuthorizationModule module{port, resources};
+        Policy policy{.style = BareAuthorizationStyle::KIND,
+            .open_style = BareAuthorizationStyle::KIND,
+            .move_style = BareAuthorizationStyle::KIND,
+            .resize_style = BareAuthorizationStyle::KIND,
+            .enabled = true,
+            .opening = true,
+            .movement = true,
+            .workspace_movement = true};
+        FrameId frame_a = 0, frame_b = 0;
+        BareAuthorizationFixture() {
+            port.monitors.emplace(1,
+                ScreenFacts{.monitor = 1,
+                    .screen = {.x = 0, .y = 0, .w = 800, .h = 600},
+                    .work_area = {.x = 0, .y = 0, .w = 800, .h = 600}});
+            port.monitors.emplace(2,
+                ScreenFacts{.monitor = 2,
+                    .screen = {.x = 800, .y = 0, .w = 800, .h = 600},
+                    .work_area = {.x = 800, .y = 0, .w = 800, .h = 600}});
+            port.overlapping = {1, 2};
+            module.configure(policy);
+            module.update_settings<BareAuthorizationStyle>({1});
+        }
+        ~BareAuthorizationFixture() {
+            module.end_all();
+        }
+        BareAuthorizationFixture(const BareAuthorizationFixture &) = delete;
+        BareAuthorizationFixture &operator=(const BareAuthorizationFixture &) = delete;
+        LifecycleProbe &probe() {
+            return resources.get<BareAuthorizationStyle>().lifecycle;
+        }
+        Log &log() {
+            return resources.get<BareAuthorizationStyle>().log;
+        }
+        void window(WindowId window_id = 1, MonitorId monitor = 1, bool opening = true) {
+            const auto &facts = port.monitors.at(monitor);
+            const double left = monitor == 1 ? 100 : 900;
+            Observation observation{.window = window_id,
+                .monitor = monitor,
+                .workspace = 1,
+                .body = {.x = left, .y = 100, .w = 100, .h = 80},
+                .capture = {.x = left - 5, .y = 95, .w = 110, .h = 90},
+                .goal_body = {.x = left, .y = 100, .w = 100, .h = 80},
+                .screen = facts.screen,
+                .work_area = facts.work_area,
+                .mapped = true,
+                .animating_in = opening};
+            port.windows.emplace(window_id, observation);
+            module.track(window_id);
+        }
+        void frame(MonitorId monitor = 1, double elapsed = 0.016) {
+            auto &number = monitor == 1 ? frame_a : frame_b;
+            module.frame({.monitor = monitor, .frame = ++number, .now = port.advance(elapsed)});
+        }
+        Handle handle(WindowId window_id = 1) {
+            return port.transformers.at(window_id);
+        }
+    };
+
     struct LifecycleFixture {
         LifecyclePort port;
         LifecycleModule::Resources resources;
@@ -4687,6 +4761,89 @@ namespace {
         CHECK(fixture.probe().draws.size() == 1);
         CHECK(fixture.probe().authorizations == 1);
         CHECK(fixture.probe().projected.size() == projected_before + 1);
+    }
+
+    // A bare (state, resources) authorization hook is ineligible on both
+    // paths: it cannot authorize against the pinned source_device or reserve
+    // the continuation worker sample from Step. The seam must deny without
+    // invoking it, so projected work never publishes and Close never binds
+    // or advances on its say-so.
+    void bare_authorization_never_publishes_projected_work() {
+        {  // Mapped projection.
+            BareAuthorizationFixture fixture;
+            fixture.window();
+            fixture.frame();
+            const auto handle = fixture.handle();
+            fixture.probe().publish_projected_work = true;
+            fixture.probe().drive_body = Box{.x = 120, .y = 110, .w = 120, .h = 90};
+            fixture.frame();
+            CHECK(fixture.probe().authorizations == 0);
+            CHECK(!fixture.module.active(handle));
+        }
+        {  // Close bind: the initial frame requests projected work.
+            BareAuthorizationFixture fixture;
+            fixture.policy.closing = fixture.policy.close_available = true;
+            fixture.module.configure(fixture.policy);
+            fixture.window();
+            fixture.frame();
+            const auto handle = fixture.handle();
+            fixture.probe().close_owner_pending = true;
+            fixture.log().initial_close = {.running = true,
+                .bounds = {10, 12, 40, 30},
+                .owner_pending = true,
+                .publish_projected_work = true};
+            fixture.module.close(1, fixture.port.now);
+            FadeoutFacts fade{.now = fixture.port.now,
+                .fadeout = 89,
+                .monitor = 1,
+                .workspace = 1,
+                .native_box = {95, 95, 110, 90},
+                .image_size = {800, 600},
+                .scale = 1,
+                .alpha = 1,
+                .alive = true,
+                .image_available = true};
+            fixture.port.fadeouts.emplace(fade.fadeout, fade);
+            FakeCanvas::Image image{.id = 89};
+            fixture.module.bind_fadeout(1, fade, image);
+            CHECK(fixture.probe().authorizations == 0);
+            CHECK(!fixture.module.active(handle));
+            CHECK(!fixture.module.dying_view_for(fade.fadeout));
+            CHECK(!fixture.module.suppresses(fade.fadeout));
+        }
+        {  // Dying advance: bind passes without projected work, then advance requests it.
+            BareAuthorizationFixture fixture;
+            fixture.policy.closing = fixture.policy.close_available = true;
+            fixture.module.configure(fixture.policy);
+            fixture.window();
+            fixture.frame();
+            const auto handle = fixture.handle();
+            fixture.log().initial_close = {.running = true,
+                .bounds = {10, 12, 40, 30},
+                .owner_pending = true,
+                .publish_projected_work = false};
+            fixture.module.close(1, fixture.port.now);
+            FadeoutFacts fade{.now = fixture.port.now,
+                .fadeout = 89,
+                .monitor = 1,
+                .workspace = 1,
+                .native_box = {95, 95, 110, 90},
+                .image_size = {800, 600},
+                .scale = 1,
+                .alpha = 1,
+                .alive = true,
+                .image_available = true};
+            fixture.port.fadeouts.emplace(fade.fadeout, fade);
+            FakeCanvas::Image image{.id = 89};
+            fixture.module.bind_fadeout(1, fade, image);
+            CHECK(fixture.module.active(handle));
+            fixture.probe().close_owner_pending = true;
+            fixture.frame();
+            CHECK(fixture.probe().authorizations == 0);
+            CHECK(!fixture.module.active(handle));
+            CHECK(!fixture.module.dying_view_for(fade.fadeout));
+            CHECK(!fixture.module.suppresses(fade.fadeout));
+        }
     }
 
     void mapped_projection_does_not_run_after_damage_retires_owner() {
@@ -10273,6 +10430,7 @@ int main() try {
     mapped_lifecycle_projects_the_reread_decorated_capture();
     mapped_lifecycle_native_presentation_schedules_a_continuation();
     mapped_lifecycle_publishes_only_after_valid_post_apply_projection();
+    bare_authorization_never_publishes_projected_work();
     mapped_lifecycle_does_not_publish_invalid_post_apply_work();
     mapped_lifecycle_retires_when_projected_work_publish_is_rejected();
     mapped_lifecycle_completion_clears_the_animation();
