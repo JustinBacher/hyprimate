@@ -1,13 +1,13 @@
 // Cloth translated-Move worker guest.
 //
 // This is the native Cloth Move model with its worker thread removed: the same fixed-step
-// solver (`cloth_detail::MovementStepper`, shared with the native worker), the same snapshot
-// hand-off, latency, interpolation, exact-flat fallback and opacity ramp as `ClothFlutter`
-// (ClothFlutter.cpp: begin_movement / update_movement / advance / opacity; ClothPlayback.cpp:
-// consume_movement / sample_vertices / frame). Where the native code asks the worker thread to
-// solve toward a timestamped target, this guest solves inline to that target, which is what
-// the native display sees when the worker keeps up. Each function below names its native
-// counterpart; keep them in step.
+// solver (`cloth_detail::MovementStepper`, shared with the native worker) and the same
+// thread-free movement playback (`sample_movement_snapshots`, `sample_movement_fallback`,
+// `consume_movement_pair`, `seed_movement_pair`, `movement_settled`, opacity ramps; all in
+// ClothMovementStep.hpp, shared with the native ClothPlayback adapter). Where the native
+// code asks the worker thread to solve toward a timestamped target, this guest solves
+// inline to that target, which is what the native display sees when the worker keeps up.
+// This file retains only guest-side publishing, fuel/debt scheduling and projection.
 //
 // Scope: a fresh translated move (no inherited open/close pose); Move keeps fixed extents.
 #include <algorithm>
@@ -44,9 +44,10 @@ constexpr std::size_t GRID_VERTICES = SHEET_GRID_VERTICES;
 constexpr float SHADE_STEPS = 1023.5F;                      // shade quantization, see project()
 constexpr double MAX_STEPS_PER_JOB = 2;                     // fuel bound, see advance()
 
-// ClothFlutter::Run::VertexSample / Snapshot: published values are single precision.
+// Same float-triple sample shape as the native Run::Snapshot values, so both adapters
+// share the one playback implementation in ClothMovementStep.hpp.
 struct Sample {
-    std::array<float, 3> position, velocity;
+    cloth::Point position, velocity;
 };
 struct Snapshot {
     double time = 0;
@@ -119,54 +120,35 @@ bool read_params(ClothMovementParams &p) {
 bool active() { return model && model->moving; }
 void reset() { model->moving = false; }
 
-// ClothPlayback.cpp: ClothFlutter::sample_vertices (movement and fallback branches; an
-// inactive model samples the rest grid).
+// Movement and fallback sampling delegate to the shared playback rules in
+// ClothMovementStep.hpp; an inactive model samples the rest grid.
 void sample_vertices(SheetGrid &positions, SheetGrid &velocities) {
     if (!active()) {
-        positions = rest_grid();
-        velocities = {};
+        sample_rest_grid(positions, velocities);
         return;
     }
     Model &m = *model;
     if (m.fallback) {
-        const double progress = fallback_progress(m.fallback_time);
-        const SheetGrid &rest = rest_grid();
-        std::size_t vertex_index = 0;
-        for (std::size_t i = 0; i < positions.size(); ++i) {
-            const auto sample = fallback_movement_vertex(
-                m.fallback_positions[i], m.fallback_velocities[i], rest[i], progress,
-                vertex_index < static_cast<std::size_t>(GRID));
-            positions[i] = sample.position;
-            velocities[i] = add(sample.velocity, m.rigid_velocity);
-            ++vertex_index;
-        }
+        sample_movement_fallback(positions,
+            velocities,
+            m.fallback_positions,
+            m.fallback_velocities,
+            m.fallback_time,
+            m.rigid_velocity,
+            true);
         return;
     }
-    const Snapshot &previous = m.a();
-    const Snapshot &next = m.b();
-    const double blend = movement_blend(m.playback_time, previous.time, next.time);
-    const Vec3 snapshot_rigid = lerp(previous.rigid_velocity, next.rigid_velocity, blend);
-    for (std::size_t i = 0; i < positions.size(); ++i) {
-        const Sample &ps = previous.values[i];
-        const Sample &ns = next.values[i];
-        const Vec3 previous_pos{ps.position[0], ps.position[1], ps.position[2]};
-        const Vec3 next_pos{ns.position[0], ns.position[1], ns.position[2]};
-        const Vec3 previous_vel{ps.velocity[0], ps.velocity[1], ps.velocity[2]};
-        const Vec3 next_vel{ns.velocity[0], ns.velocity[1], ns.velocity[2]};
-        const auto sample = interpolate_movement_vertex(
-            previous_pos, next_pos, previous_vel, next_vel, blend, snapshot_rigid, m.rigid_velocity);
-        positions[i] = sample.position;
-        velocities[i] = sample.velocity;
-    }
+    sample_movement_snapshots(
+        positions, velocities, m.a(), m.b(), m.playback_time, m.rigid_velocity);
 }
 
-// ClothFlutter::opacity (Movement phase and fallback).
+// Movement and fallback opacity delegate to the shared ramps in ClothMovementStep.hpp.
 double opacity() {
     const Model &m = *model;
     if (m.fallback) {
-        return m.fallback_alpha + ((1 - m.fallback_alpha) * smoothstep(0, FALLBACK_LENGTH, m.fallback_time));
+        return movement_fallback_opacity(m.fallback_alpha, m.fallback_time);
     }
-    return m.initial_opacity + ((1 - m.initial_opacity) * smoothstep(0, 0.08, m.t));
+    return movement_opacity(m.initial_opacity, m.t);
 }
 
 // ClothSimulation.cpp publish_movement.
@@ -192,21 +174,22 @@ bool publish(double time, std::span<const cloth::Point> positions,
     return true;
 }
 
-// ClothPlayback.cpp: cloth_detail::consume_movement.
+// Shared pair consumption (ClothMovementStep.hpp); the guest ring cursor is the commit.
 void consume_movement(double wanted) {
     Model &m = *model;
     const unsigned start = m.tail;
-    const unsigned consumed = consumable_movement_snapshots(m.b().time, wanted, m.head - start,
-        [&](unsigned relative) { return m.ring[(start + relative) % OUTPUT_CAPACITY].time; });
-    rotate_movement_pair(
+    consume_movement_pair(
         m.pair,
         m.newest,
-        consumed,
+        m.playback_time,
+        m.b().time,
+        wanted,
+        m.head - start,
+        [&](unsigned relative) { return m.ring[(start + relative) % OUTPUT_CAPACITY].time; },
         [&](unsigned relative) -> const Snapshot & {
             return m.ring[(start + relative) % OUTPUT_CAPACITY];
-        });
-    m.tail = start + consumed;
-    m.playback_time = held_movement_time(wanted, m.b().time);
+        },
+        [&](unsigned consumed) { m.tail = start + consumed; });
 }
 
 // ClothFlutter::begin_movement for a model that was inactive or is restarting from its
@@ -222,16 +205,7 @@ bool begin_movement(const ClothMovementParams &requested, std::uint64_t seed, co
     m.velocity = velocity;
     m.params = movement;
     m.target = m.previous = capture;
-    m.pair = {};
-    m.newest = 1;
-    for (std::size_t i = 0; i < GRID_VERTICES; ++i) {
-        const Sample value{{static_cast<float>(start[i].x), static_cast<float>(start[i].y), static_cast<float>(start[i].z)},
-            {static_cast<float>(velocity[i].x), static_cast<float>(velocity[i].y), static_cast<float>(velocity[i].z)}};
-        m.a().values[i] = value;
-        m.b().values[i] = value;
-    }
-    m.a().time = -STEP_SECONDS;
-    m.b().time = 0;
+    seed_movement_pair(m.pair, m.newest, start, velocity);
     m.playback_time = 0;
     m.rigid_velocity = {};
     m.last_motion = 0;
@@ -284,7 +258,7 @@ void start_fallback() {
     Model &m = *model;
     SheetGrid positions{}, velocities{};
     sample_vertices(positions, velocities);
-    for (auto &velocity : velocities) velocity = sub(velocity, m.rigid_velocity);
+    subtract_movement_rigid_velocity(velocities, m.rigid_velocity);
     m.fallback_positions = positions;
     m.fallback_velocities = velocities;
     m.fallback_alpha = opacity();
@@ -374,9 +348,9 @@ bool advance(double elapsed) {
     // A two-step job can stay behind the display by a constant amount after
     // a long frame. Finish once physics has caught up to the end of motion
     // and simulated the quiet interval, not when the target queue is empty.
-    m.settling = m.stepper->time() - m.last_motion >= 0.5;
+    m.settling = movement_settled(m.stepper->time(), m.last_motion);
 #else
-    m.settling = m.t - m.last_motion >= 0.5;
+    m.settling = movement_settled(m.t, m.last_motion);
 #endif
     if (m.run_finished || m.settling) start_fallback();
     return m.moving;

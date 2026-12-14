@@ -29,12 +29,16 @@ namespace hyprimate {
         using cloth_detail::fallback_progress;
         using cloth_detail::GRID;
         using cloth_detail::MAX_OBSTACLES;
+        using cloth_detail::movement_fallback_opacity;
+        using cloth_detail::movement_opacity;
         using cloth_detail::movement_rigid_velocity;
+        using cloth_detail::movement_settled;
         using cloth_detail::mul;
         using cloth_detail::rest_grid;
+        using cloth_detail::seed_movement_pair;
         using cloth_detail::SimInput;
         using cloth_detail::STEP_SECONDS;
-        using cloth_detail::sub;
+        using cloth_detail::subtract_movement_rigid_velocity;
         using cloth_detail::TerminalReason;
         using cloth_detail::valid_box;
         using cloth_detail::wanted_movement_time;
@@ -180,32 +184,7 @@ namespace hyprimate {
         auto playback = std::make_unique<MovementPlayback>();
         playback->target = playback->previous = capture;
         playback->params = movement;
-        playback->a().time = -STEP_SECONDS;
-        playback->b().time = 0;
-        const auto *velocity = RUN->velocity.begin();
-        auto *first_sample = playback->a().values.begin();
-        auto *second_sample = playback->b().values.begin();
-        for (const auto POSITION : RUN->start) {
-            const auto VELOCITY = *velocity++;
-            const Run::VertexSample VALUE{
-                .position =
-                    {
-                        .x = static_cast<float>(POSITION.x),
-                        .y = static_cast<float>(POSITION.y),
-                        .z = static_cast<float>(POSITION.z),
-                    },
-                .velocity =
-                    {
-                        .x = static_cast<float>(VELOCITY.x),
-                        .y = static_cast<float>(VELOCITY.y),
-                        .z = static_cast<float>(VELOCITY.z),
-                    },
-            };
-            *first_sample = VALUE;
-            ++first_sample;
-            *second_sample = VALUE;
-            ++second_sample;
-        }
+        seed_movement_pair(playback->snapshots, playback->newest, RUN->start, RUN->velocity);
         const double PHASE = cloth_detail::movement_phase(seed, RUN->movement.variation);
         const auto LEASE = admission.launch_movement(RUN, PHASE);
         m_run = std::shared_ptr<Run>(LEASE, RUN.get());
@@ -372,9 +351,7 @@ namespace hyprimate {
             auto fallback = std::make_shared<Fallback>();
             sample_vertices(fallback->positions, fallback->velocities);
             if (m_phase == Phase::Movement && m_movement) {
-                for (auto &velocity : fallback->velocities) {
-                    velocity = sub(velocity, m_movement->rigid_velocity);
-                }
+                subtract_movement_rigid_velocity(fallback->velocities, m_movement->rigid_velocity);
             }
             fallback->alpha = opacity();
             m_fallback = std::move(fallback);
@@ -461,7 +438,7 @@ namespace hyprimate {
                 m_startup_wait = PROGRESSED || WANTED <= playback.b().time + 1e-8
                                      ? 0
                                      : m_startup_wait + elapsed_seconds;
-                playback.settling = m_t - playback.last_motion >= 0.5;
+                playback.settling = movement_settled(m_t, playback.last_motion);
                 if (m_run->overflow.load(std::memory_order_acquire) ||
                     m_startup_wait >= STALL_SECONDS || m_run->finished() || playback.settling) {
                     start_fallback();
@@ -566,16 +543,18 @@ namespace hyprimate {
             return 0;
         }
         if (m_fallback) {
+            if (m_phase != Phase::Closing) {
+                return movement_fallback_opacity(m_fallback->alpha, m_fallback_time);
+            }
             const double PROGRESS = fallback_progress(m_fallback_time);
             const double RAMP = PROGRESS * PROGRESS * (3 - (2 * PROGRESS));
-            return m_phase != Phase::Closing ? m_fallback->alpha + ((1 - m_fallback->alpha) * RAMP)
-                                             : m_fallback->alpha * (1 - RAMP);
+            return m_fallback->alpha * (1 - RAMP);
         }
         if (m_phase == Phase::Opening) {
             return cloth_detail::transition_opacity(Transition::Open, m_t, m_run->length, 1, 0);
         }
         if (m_phase == Phase::Movement) {
-            return m_initial_opacity + ((1 - m_initial_opacity) * smoothstep(0, 0.08, m_t));
+            return movement_opacity(m_initial_opacity, m_t);
         }
         return cloth_detail::transition_opacity(Transition::Close,
             m_t,

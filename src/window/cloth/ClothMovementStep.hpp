@@ -10,6 +10,7 @@
 #include <span>
 #include <utility>
 
+#include "shared/Core.hpp"
 #include "window/cloth/ClothCommon.hpp"
 #include "window/cloth/ClothPocket.hpp"
 #include "window/cloth/ClothSolver.hpp"
@@ -114,6 +115,143 @@ namespace hyprimate::cloth_detail {
         } else if (consumed > 1) {
             pair[1 - newest] = at(consumed - 2);
             pair[newest] = at(consumed - 1);
+        }
+    }
+
+    // Playback settling: live movement displays this long after the last capture change
+    // before the exact-flat fallback takes over. This is the display flag only; the
+    // stepper internal quiet/settle ramp in MovementStepper is a different rule.
+    inline constexpr double MOVEMENT_SETTLE_DELAY = 0.5;
+    [[nodiscard]] inline bool movement_settled(double time, double last_motion) noexcept {
+        return time - last_motion >= MOVEMENT_SETTLE_DELAY;
+    }
+    // Movement opacity ramp and its exact-flat fallback form: clamped cubic over
+    // FALLBACK_LENGTH, matching fallback_progress.
+    [[nodiscard]] inline double movement_opacity(double initial_opacity, double time) noexcept {
+        return initial_opacity + ((1 - initial_opacity) * smoothstep(0, 0.08, time));
+    }
+    [[nodiscard]] inline double movement_fallback_opacity(
+        double fallback_alpha, double fallback_time) noexcept {
+        const double PROGRESS = fallback_progress(fallback_time);
+        const double RAMP = PROGRESS * PROGRESS * (3 - (2 * PROGRESS));
+        return fallback_alpha + ((1 - fallback_alpha) * RAMP);
+    }
+
+    // Thread-free movement playback shared by the native playback adapter and the package
+    // guest. Adapters retain queue atomics, worker scheduling, guest fuel and debt; the
+    // rules that turn snapshots into displayed positions and velocities live here once.
+    // Snapshots are duck-typed: time, rigid_velocity, and values[i].position / .velocity
+    // as float triples (native Run::Snapshot and the guest snapshot alike).
+    inline void sample_rest_grid(SheetGrid &positions, SheetGrid &velocities) noexcept {
+        positions = rest_grid();
+        velocities = {};
+    }
+    // Exact-flat movement/opening fallback for the whole sheet. Pinned vertices are the
+    // first GRID vertices (the top row). A live movement adds its display rigid velocity
+    // to the sampled velocity; other phases pass apply_rigid_velocity == false.
+    inline void sample_movement_fallback(SheetGrid &positions,
+        SheetGrid &velocities,
+        const SheetGrid &start,
+        const SheetGrid &speed,
+        double fallback_time,
+        Vec3 rigid_velocity,
+        bool apply_rigid_velocity) noexcept {
+        const double PROGRESS = fallback_progress(fallback_time);
+        const SheetGrid &REST = rest_grid();
+        std::size_t vertex_index = 0;
+        for (std::size_t i = 0; i < positions.size(); ++i) {
+            const auto SAMPLE = fallback_movement_vertex(start[i],
+                speed[i],
+                REST[i],
+                PROGRESS,
+                vertex_index < static_cast<std::size_t>(GRID));
+            positions[i] = SAMPLE.position;
+            velocities[i] = SAMPLE.velocity;
+            if (apply_rigid_velocity) {
+                velocities[i] = add(velocities[i], rigid_velocity);
+            }
+            ++vertex_index;
+        }
+    }
+    template <class Snapshot>
+    inline void sample_movement_snapshots(SheetGrid &positions,
+        SheetGrid &velocities,
+        const Snapshot &previous,
+        const Snapshot &next,
+        double playback_time,
+        Vec3 rigid_velocity) noexcept {
+        const double BLEND = movement_blend(playback_time, previous.time, next.time);
+        const Vec3 SNAPSHOT_RIGID = lerp(previous.rigid_velocity, next.rigid_velocity, BLEND);
+        for (std::size_t i = 0; i < positions.size(); ++i) {
+            const Vec3 PREVIOUS_POS{previous.values[i].position.x,
+                previous.values[i].position.y,
+                previous.values[i].position.z};
+            const Vec3 NEXT_POS{
+                next.values[i].position.x, next.values[i].position.y, next.values[i].position.z};
+            const Vec3 PREVIOUS_VEL{previous.values[i].velocity.x,
+                previous.values[i].velocity.y,
+                previous.values[i].velocity.z};
+            const Vec3 NEXT_VEL{
+                next.values[i].velocity.x, next.values[i].velocity.y, next.values[i].velocity.z};
+            const auto SAMPLE = interpolate_movement_vertex(PREVIOUS_POS,
+                NEXT_POS,
+                PREVIOUS_VEL,
+                NEXT_VEL,
+                BLEND,
+                SNAPSHOT_RIGID,
+                rigid_velocity);
+            positions[i] = SAMPLE.position;
+            velocities[i] = SAMPLE.velocity;
+        }
+    }
+    // Both pair slots start from the displayed pose as binary32: previous one step behind
+    // at -STEP_SECONDS, newest at time 0, rigid velocities at rest.
+    template <class Snapshot>
+    inline void seed_movement_pair(std::array<Snapshot, 2> &pair,
+        unsigned &newest,
+        const SheetGrid &start,
+        const SheetGrid &velocity) noexcept {
+        newest = 1;
+        pair[1 - newest].rigid_velocity = {};
+        pair[newest].rigid_velocity = {};
+        for (std::size_t i = 0; i < start.size(); ++i) {
+            auto &previous_value = pair[1 - newest].values[i];
+            previous_value.position = {static_cast<float>(start[i].x),
+                static_cast<float>(start[i].y),
+                static_cast<float>(start[i].z)};
+            previous_value.velocity = {static_cast<float>(velocity[i].x),
+                static_cast<float>(velocity[i].y),
+                static_cast<float>(velocity[i].z)};
+            pair[newest].values[i] = previous_value;
+        }
+        pair[1 - newest].time = -STEP_SECONDS;
+        pair[newest].time = 0;
+    }
+    // Consume queued snapshots into the pair until it brackets wanted, then hold playback
+    // at wanted or the newest snapshot time. commit(consumed) runs after the pair copy and
+    // before the held-time store, preserving each adapter queue-cursor publication order.
+    template <class Snapshot, class TimeAt, class At, class Commit>
+    inline unsigned consume_movement_pair(std::array<Snapshot, 2> &pair,
+        unsigned &newest,
+        double &playback_time,
+        double newest_time,
+        double wanted,
+        unsigned available,
+        TimeAt &&time_at,
+        At &&at,
+        Commit &&commit) noexcept {
+        const unsigned CONSUMED =
+            consumable_movement_snapshots(newest_time, wanted, available, time_at);
+        rotate_movement_pair(pair, newest, CONSUMED, at);
+        commit(CONSUMED);
+        playback_time = held_movement_time(wanted, pair[newest].time);
+        return CONSUMED;
+    }
+    // Fallback adoption drops the display rigid velocity from sampled velocities.
+    inline void subtract_movement_rigid_velocity(
+        SheetGrid &velocities, Vec3 rigid_velocity) noexcept {
+        for (auto &velocity : velocities) {
+            velocity = sub(velocity, rigid_velocity);
         }
     }
 
