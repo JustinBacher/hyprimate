@@ -89,6 +89,30 @@ namespace {
         }
         CHECK(near(mass(mesh), 1));
     }
+    void check_face_edges(const Topology &mesh) {
+        CHECK(mesh.adjacency_valid());
+        const auto generation = mesh.adjacency_generation();
+        CHECK(mesh.face_edges(mesh.faces.size(), generation).empty());
+        CHECK(mesh.face_edges(mesh.faces.size()).empty());
+        if (!mesh.faces.empty()) {
+            CHECK(mesh.face_edge(0, 3) == SIZE_MAX);
+            CHECK(mesh.face_edges(0, generation + 1).empty());
+        }
+        for (std::size_t i = 0; i < mesh.faces.size(); ++i) {
+            const auto edges = mesh.face_edges(i, generation);
+            CHECK(edges.size() == 3);
+            CHECK(mesh.face_edges(i).size() == 3);
+            for (unsigned e = 0; e < 3; ++e) {
+                CHECK(mesh.face_edge(i, e) == edges[e]);
+                CHECK(edges[e] < mesh.hinges.size());
+                if (edges[e] >= mesh.hinges.size()) continue;
+                const auto &hinge = mesh.hinges[edges[e]];
+                const auto want = std::minmax(mesh.faces[i].v[e], mesh.faces[i].v[(e + 1) % 3]);
+                const auto got = std::minmax(hinge.a, hinge.b);
+                CHECK(got == want);
+            }
+        }
+    }
     void set_affine_state(Topology &mesh, double stretch) {
         for (auto &n : mesh.nodes) {
             n.x = material(mesh, n.uv);
@@ -107,6 +131,7 @@ int main() {
     Topology mesh;
     mesh.initialize({900, 100}, 17, params);
     check_mesh(mesh);
+    check_face_edges(mesh);
     CHECK(near(mesh.material_size.x, 3));
     CHECK(near(mesh.material_size.y, 1.0 / 3));
     for (const auto &f : mesh.faces) {
@@ -220,6 +245,33 @@ int main() {
         control.adapt(params, 8);
         CHECK(control.nodes.size() > 4);
         check_mesh(control);
+    }
+    {
+        auto snapshot = square();
+        check_face_edges(snapshot);
+        const auto generation = snapshot.adjacency_generation();
+        snapshot.rebuild();
+        CHECK(snapshot.adjacency_generation() != generation);
+        CHECK(snapshot.face_edges(0, generation).empty());
+        check_face_edges(snapshot);
+        const auto valid_generation = snapshot.adjacency_generation();
+        snapshot.faces[0].v[2] = snapshot.faces[0].v[0];
+        bool rejected = false;
+        try {
+            snapshot.rebuild();
+        } catch (const std::invalid_argument &) {
+            rejected = true;
+        }
+        CHECK(rejected);
+        CHECK(snapshot.adjacency_generation() != valid_generation);
+        CHECK(!snapshot.adjacency_valid());
+        CHECK(snapshot.face_edges(0, valid_generation).empty());
+        CHECK(snapshot.face_edge(0, 0) == SIZE_MAX);
+        snapshot.faces[0].v[2] = 2;
+        snapshot.rebuild();
+        CHECK(snapshot.adjacency_valid());
+        CHECK(snapshot.adjacency_generation() != valid_generation);
+        check_face_edges(snapshot);
     }
     const auto reject_and_recover = [&](auto corrupt) {
         auto malformed = square();

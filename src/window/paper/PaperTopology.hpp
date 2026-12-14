@@ -51,6 +51,34 @@ namespace hyprimate::paper {
         void rebuild();
         void adapt(const PaperParams &params, std::uint64_t tick);
 
+        // Adjacency snapshots are identified by generation. Generation changes
+        // at the start of every rebuild (and initialize), so a snapshot taken
+        // before a failed or reentrant rebuild never matches afterwards.
+        // Rebuild before using adjacency after editing public nodes/faces/hinges.
+        [[nodiscard]] std::uint64_t adjacency_generation() const noexcept {
+            return adjacency_generation_;
+        }
+        [[nodiscard]] bool adjacency_valid() const noexcept {
+            return adjacency_valid_ && adjacency_nodes_ == nodes.size() &&
+                   face_edges_.size() == faces.size() && edge_faces_.size() == hinges.size();
+        }
+        [[nodiscard]] std::span<const std::size_t> face_edges(std::size_t face) const noexcept {
+            return adjacency_valid() && face < face_edges_.size()
+                       ? std::span<const std::size_t>{face_edges_[face].data(),
+                             face_edges_[face].size()}
+                       : std::span<const std::size_t>{};
+        }
+        [[nodiscard]] std::span<const std::size_t> face_edges(
+            std::size_t face, std::uint64_t generation) const noexcept {
+            return generation == adjacency_generation_ ? face_edges(face)
+                                                       : std::span<const std::size_t>{};
+        }
+        [[nodiscard]] std::size_t face_edge(std::size_t face, unsigned side) const noexcept {
+            return side >= 3 || !adjacency_valid() || face >= face_edges_.size()
+                       ? SIZE_MAX
+                       : face_edges_[face][side];
+        }
+
         // Hinge indices in an order that gives the same result as 0..n-1 for any
         // relaxation that only reads and writes the nodes of the hinge it visits.
         // Hinges are grouped so none in a group shares a node with another; the
@@ -91,6 +119,7 @@ namespace hyprimate::paper {
         std::uint64_t next_id_ = 1;
         double base_length_ = 0;
         bool adjacency_valid_ = true;
+        std::uint64_t adjacency_generation_ = 0;
         std::vector<std::pair<std::uint64_t, std::uint32_t>> ids_;
         std::vector<std::size_t> face_offsets_, hinge_offsets_, vertex_faces_, vertex_hinges_;
         std::vector<std::size_t> incidence_cursor_;
@@ -110,6 +139,7 @@ namespace hyprimate::paper {
         void schedule_hinges();
         std::vector<unsigned> distance_scratch_;
         std::vector<double> strain_scratch_;
+        std::vector<double> angle_scratch_, angle_input_scratch_;
         std::vector<Candidate> candidate_scratch_;
 
         [[nodiscard]] std::uint32_t node_index(std::uint64_t id) const;

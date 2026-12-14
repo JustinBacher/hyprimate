@@ -153,14 +153,22 @@ namespace hyprimate::paper {
                     return 320;
             }
         }
-        double angle(const Hinge &h, const std::vector<Node> &nodes) {
-            if (h.d == UINT32_MAX) return 0;
+        struct AngleInput {
+            double y = 0, x = 1;
+            bool valid = false;
+        };
+        AngleInput angle_input(const Hinge &h, const std::vector<Node> &nodes) {
+            if (h.d == UINT32_MAX) return {};
             const auto e = sub(nodes[h.b].x, nodes[h.a].x);
             const auto n1 = cross(e, sub(nodes[h.c].x, nodes[h.a].x));
             const auto n2 = cross(sub(nodes[h.a].x, nodes[h.b].x), sub(nodes[h.d].x, nodes[h.b].x));
             const double length = norm(e);
-            if (length < 1e-12 || norm(n1) * norm(n2) < 1e-18) return 0;
-            return math::atan2(dot(e, cross(n1, n2)) / length, dot(n1, n2));
+            if (length < 1e-12 || norm(n1) * norm(n2) < 1e-18) return {};
+            return {dot(e, cross(n1, n2)) / length, dot(n1, n2), true};
+        }
+        double angle(const Hinge &h, const std::vector<Node> &nodes) {
+            const auto input = angle_input(h, nodes);
+            return input.valid ? math::atan2(input.y, input.x) : 0;
         }
         bool contains(const Face &f, std::uint32_t n) {
             return f.v[0] == n || f.v[1] == n || f.v[2] == n;
@@ -192,6 +200,9 @@ namespace hyprimate::paper {
 
     void Topology::initialize(Vec2 size, std::uint64_t seed, const PaperParams &params) {
         (void)seed;  // Event entropy belongs in forcing, never in material tessellation.
+        ++adjacency_generation_;
+        adjacency_valid_ = false;
+        scheduled_hinges_ = SIZE_MAX;
         nodes.clear();
         faces.clear();
         hinges.clear();
@@ -261,7 +272,9 @@ namespace hyprimate::paper {
     }
 
     void Topology::rebuild(const std::vector<EdgeState> &states, double total_mass) {
+        const std::uint64_t generation = ++adjacency_generation_;
         adjacency_valid_ = false;
+        scheduled_hinges_ = SIZE_MAX;
         // Check the destinations before multiplying incidence counts or narrowing
         // a node index. UINT32_MAX is reserved for an absent hinge opposite.
         if (nodes.size() > UINT32_MAX || nodes.size() >= face_offsets_.max_size() ||
@@ -423,11 +436,14 @@ namespace hyprimate::paper {
         for (std::size_t i = 0; i < nodes.size(); ++i)
             if (nodes[i].inv_mass > 0) nodes[i].inv_mass = 1 / std::max(areas[i] * density, 1e-18);
         adjacency_nodes_ = nodes.size();
-        adjacency_valid_ = true;
         schedule_hinges();
+        // A failed or reentrant rebuild leaves adjacency invalid; the generation
+        // bump at entry also keeps pre-rebuild snapshots from matching again.
+        if (adjacency_generation_ == generation) adjacency_valid_ = true;
     }
 
     void Topology::schedule_hinges() {
+        scheduled_hinges_ = SIZE_MAX;
         const auto build = [&](std::vector<std::uint32_t> &order, bool bends) {
             const std::size_t count = hinges.size();
             schedule_level_.assign(count, 0);
@@ -673,6 +689,17 @@ namespace hyprimate::paper {
                     if (distance[h.a] == ring) distance[h.b] = std::min(distance[h.b], ring + 1);
                     if (distance[h.b] == ring) distance[h.a] = std::min(distance[h.a], ring + 1);
                 }
+            // Hinge angles are read-only during scoring, so batch them (identical
+            // per-element atan2; invalid/boundary placeholders atan2(0,1)=0 match
+            // angle()).
+            angle_input_scratch_.assign(hinges.size() * 2, 0);
+            for (std::size_t i = 0; i < hinges.size(); ++i) {
+                const auto input = angle_input(hinges[i], nodes);
+                angle_input_scratch_[2 * i] = input.valid ? input.y : 0;
+                angle_input_scratch_[2 * i + 1] = input.valid ? input.x : 1;
+            }
+            angle_scratch_.assign(hinges.size(), 0);
+            math::atan2_batch(angle_input_scratch_, angle_scratch_);
             auto &candidates = candidate_scratch_;
             candidates.clear();
             if (candidates.capacity() < hinges.size())
@@ -682,7 +709,7 @@ namespace hyprimate::paper {
                 if (h.length < base_length_ * 0.24) continue;
                 const double compressive_strain = std::max(strain[h.a], strain[h.b]);
                 const double bend =
-                    std::max(std::abs(angle(h, nodes) - h.rest_angle), std::abs(h.memory));
+                    std::max(std::abs(angle_scratch_[i] - h.rest_angle), std::abs(h.memory));
                 const double contact =
                     std::min(distance[h.a], distance[h.b]) <= 2 && h.length > base_length_ * 0.55
                         ? 1.1

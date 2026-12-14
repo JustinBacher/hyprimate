@@ -1,6 +1,8 @@
 #pragma once
 
 #include <cmath>
+#include <cstddef>
+#include <span>
 
 #include "shared/Core.hpp"
 
@@ -54,6 +56,35 @@ namespace hyprimate::paper::math {
         return std::hypot(x, y);
     }
 #endif
+
+    // Batch atan2 for interleaved (y, x) pairs: packed[2*i] is y and
+    // packed[2*i+1] is x for each output[i].
+    //
+    // Caller precondition: output.size() == packed.size() / 2.
+    // The packed and output buffers must be disjoint; the host rejects
+    // overlap between them.
+    //
+    // The host evaluates the same scalar op per element (WasmRuntime
+    // evaluate_math), so results are bit-identical to repeated
+    // math::atan2; chunking only bounds the import call.
+    inline void atan2_batch(std::span<const double> packed, std::span<double> output) {
+#ifdef __wasi__
+        std::size_t done = 0;
+        while (done < output.size()) {
+            std::size_t chunk = output.size() - done;
+            if (chunk > static_cast<std::size_t>(HYPRIMATE_MATH_BATCH_MAX)) {
+                chunk = static_cast<std::size_t>(HYPRIMATE_MATH_BATCH_MAX);
+            }
+            hyprimate_math_batch(
+                HYPRIMATE_MATH_ATAN2, packed.data() + 2 * done, output.data() + done, chunk);
+            done += chunk;
+        }
+#else
+        for (std::size_t i = 0; i < output.size(); ++i) {
+            output[i] = std::atan2(packed[2 * i], packed[2 * i + 1]);
+        }
+#endif
+    }
 
     inline double hypot(double x, double y, double z) {
         // Match the scaled three-dimensional norm on both targets without

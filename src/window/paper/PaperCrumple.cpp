@@ -63,7 +63,12 @@ namespace hyprimate {
 
         // The edge is oriented a->b; c belongs to that directed face, d to b->a.
         // Both outward normals agree at rest. The same signed angle is used by Topology.
-        double angle(const paper::Topology &mesh, const paper::Hinge &h, bool previous = false) {
+        struct AngleInput {
+            double y = 0, x = 1;
+            bool valid = false;
+        };
+        AngleInput angle_input(
+            const paper::Topology &mesh, const paper::Hinge &h, bool previous = false) {
             const auto position = [&](std::uint32_t i) {
                 return previous ? mesh.nodes[i].prev : mesh.nodes[i].x;
             };
@@ -72,8 +77,12 @@ namespace hyprimate {
             const Vec3 n1 = cross(e, sub(position(h.c), a));
             const Vec3 n2 = cross(sub(position(h.d), a), e);
             const double length = norm(e), area = norm(n1) * norm(n2);
-            if (length < 1e-10 || area < 1e-15) return 0;
-            return paper::math::atan2(dot(mul(e, 1 / length), cross(n1, n2)), dot(n1, n2));
+            if (length < 1e-10 || area < 1e-15) return {};
+            return {dot(mul(e, 1 / length), cross(n1, n2)), dot(n1, n2), true};
+        }
+        double angle(const paper::Topology &mesh, const paper::Hinge &h, bool previous = false) {
+            const auto input = angle_input(mesh, h, previous);
+            return input.valid ? paper::math::atan2(input.y, input.x) : 0;
         }
 
         bool sanitize(PaperParams &p) {
@@ -94,10 +103,6 @@ namespace hyprimate {
             if (!std::isfinite(p.crumple_size)) return false;
             p.crumple_size = std::clamp(p.crumple_size, 0.04, 0.65);
             return true;
-        }
-
-        std::uint64_t edge_key(std::uint32_t a, std::uint32_t b) {
-            return (static_cast<std::uint64_t>(std::min(a, b)) << 32U) | std::max(a, b);
         }
 
         // Share of an opening tool's travel still ahead at normalized time x: the
@@ -413,7 +418,7 @@ namespace hyprimate {
     }
 
     void PaperCrumple::project_bends(double gap) {
-        const auto bend = [&](std::size_t index) {
+        const auto bend = [&](std::size_t index, double theta) {
             const auto &h = m_topology.hinges[index];
             if (h.d == BOUNDARY) return;
             auto &a = m_topology.nodes[h.a];
@@ -432,8 +437,6 @@ namespace hyprimate {
             const double denominator = a.inv_mass * dot(qa, qa) + b.inv_mass * dot(qb, qb) +
                                        c.inv_mass * dot(qc, qc) + d.inv_mass * dot(qd, qd);
             if (denominator < 1e-12) return;
-            const double theta =
-                paper::math::atan2(dot(mul(e, 1 / length), cross(n1, n2)), dot(n1, n2));
             const double target = h.rest_angle + h.memory;
             // Creased hinges soften, concentrating deformation instead of rubber-sheet bending.
             const double stiffness =
@@ -486,12 +489,58 @@ namespace hyprimate {
             c.x = add(c.x, mul(qc, lambda * c.inv_mass));
             d.x = add(d.x, mul(qd, lambda * d.inv_mass));
         };
-        // Same idea as project_strain: hinges that share no node are visited back to back.
+        // Same idea as project_strain: hinges that share no node are visited back
+        // to back. Angles are batched only within a conflict-free batch: hinges
+        // that share a node flush the batch first, so every dependency keeps its
+        // sequential Gauss-Seidel order, while batchmates cannot affect each
+        // other's precomputed angle or writes.
+        std::array<std::size_t, 128> batch{};
+        std::array<double, 128> thetas{};
+        std::array<double, 256> packed{};
+        std::array<std::uint32_t, 512> used{};
+        std::size_t batch_size = 0, used_size = 0;
+        const auto flush = [&] {
+            if (batch_size == 0) return;
+            for (std::size_t j = 0; j < batch_size; ++j) {
+                const auto &h = m_topology.hinges[batch[j]];
+                packed[2 * j] = 0;
+                packed[2 * j + 1] = 1;
+                if (h.d == BOUNDARY) continue;
+                const auto &a = m_topology.nodes[h.a];
+                const auto &b = m_topology.nodes[h.b];
+                const auto &c = m_topology.nodes[h.c];
+                const auto &d = m_topology.nodes[h.d];
+                const Vec3 e = sub(b.x, a.x), r = sub(c.x, a.x), s = sub(d.x, a.x);
+                const double e2 = dot(e, e);
+                if (e2 < 1e-16) continue;
+                const Vec3 n1 = cross(e, r), n2 = cross(s, e);
+                if (dot(n1, n1) < 1e-18 || dot(n2, n2) < 1e-18) continue;
+                packed[2 * j] = dot(mul(e, 1 / std::sqrt(e2)), cross(n1, n2));
+                packed[2 * j + 1] = dot(n1, n2);
+            }
+            paper::math::atan2_batch(std::span<const double>{packed.data(), batch_size * 2},
+                std::span<double>{thetas.data(), batch_size});
+            for (std::size_t j = 0; j < batch_size; ++j) bend(batch[j], thetas[j]);
+            batch_size = used_size = 0;
+        };
+        const auto visit = [&](std::size_t index) {
+            const auto &h = m_topology.hinges[index];
+            const std::array<std::uint32_t, 4> vertices{h.a, h.b, h.c, h.d};
+            bool conflict = batch_size == batch.size();
+            for (std::size_t k = 0; k < used_size && !conflict; ++k)
+                for (const auto vertex : vertices)
+                    if (vertex != BOUNDARY && used[k] == vertex) conflict = true;
+            if (conflict) flush();
+            batch[batch_size++] = index;
+            for (const auto vertex : vertices)
+                if (vertex != BOUNDARY) used[used_size++] = vertex;
+        };
         if (const auto schedule = m_topology.bend_schedule(); !schedule.empty()) {
-            for (const auto index : schedule) bend(index);
+            for (const auto index : schedule) visit(index);
         } else {
-            for (std::size_t index = 0; index < m_topology.hinges.size(); ++index) bend(index);
+            for (std::size_t index = 0; index < m_topology.hinges.size(); ++index) visit(index);
         }
+        flush();
     }
     double PaperCrumple::previous_hinge_angle(std::size_t index) {
         auto &cached = m_previous_angles[index];
@@ -1013,35 +1062,54 @@ namespace hyprimate {
                 add(node.prev, mul(sub(node.x, node.prev), alpha)), node.uv, node.contact};
         }
         // Scratch capacity survives publications: no per-edge allocation on the worker.
+        // Crease values are indexed by hinge; faces reach them through the
+        // topology's generation-checked face-edge adjacency.
+        const auto generation = m_topology.adjacency_generation();
+        const bool direct = m_topology.adjacency_valid();
         m_crease_scratch.clear();
-        if (m_phase != Phase::Flat) {
-            m_crease_scratch.reserve(m_topology.hinges.size());
-            for (const auto &h : m_topology.hinges) {
-                if (h.d == BOUNDARY) continue;
-                const double curvature = std::abs(angle(m_topology, h));
-                const double memory = std::abs(h.memory);
-                m_crease_scratch.emplace_back(edge_key(h.a, h.b),
-                    static_cast<float>(
-                        std::clamp((curvature + memory * 0.3 - 0.08) / 1.8, 0.0, 1.0)));
+        if (m_phase != Phase::Flat && direct) {
+            m_crease_scratch.assign(m_topology.hinges.size(), {});
+            std::array<double, 256> packed{};
+            std::array<double, 128> angles{};
+            for (std::size_t begin = 0; begin < m_topology.hinges.size();) {
+                const std::size_t chunk =
+                    std::min<std::size_t>(128, m_topology.hinges.size() - begin);
+                for (std::size_t j = 0; j < chunk; ++j) {
+                    const auto &h = m_topology.hinges[begin + j];
+                    packed[2 * j] = 0;
+                    packed[2 * j + 1] = 1;
+                    if (h.d == BOUNDARY) continue;
+                    const auto input = angle_input(m_topology, h);
+                    if (input.valid) {
+                        packed[2 * j] = input.y;
+                        packed[2 * j + 1] = input.x;
+                    }
+                }
+                paper::math::atan2_batch(std::span<const double>{packed.data(), chunk * 2},
+                    std::span<double>{angles.data(), chunk});
+                for (std::size_t j = 0; j < chunk; ++j) {
+                    const auto &h = m_topology.hinges[begin + j];
+                    if (h.d == BOUNDARY) continue;
+                    const double curvature = std::abs(angles[j]);
+                    const double memory = std::abs(h.memory);
+                    m_crease_scratch[begin + j].second = static_cast<float>(
+                        std::clamp((curvature + memory * 0.3 - 0.08) / 1.8, 0.0, 1.0));
+                }
+                begin += chunk;
             }
-            std::sort(m_crease_scratch.begin(),
-                m_crease_scratch.end(),
-                [](const auto &a, const auto &b) { return a.first < b.first; });
         }
         out.faces.resize(m_topology.faces.size());
         for (std::size_t i = 0; i < out.faces.size(); ++i) {
             auto &face = out.faces[i];
             face.vertex = m_topology.faces[i].v;
             face.crease = {};
-            if (m_phase == Phase::Flat) continue;
+            if (m_phase == Phase::Flat || !direct) continue;
+            const auto edges = m_topology.face_edges(i, generation);
+            if (edges.size() != 3) continue;
             for (unsigned e = 0; e < 3; ++e) {
-                const auto key = edge_key(face.vertex[e], face.vertex[(e + 1) % 3]);
-                const auto found = std::lower_bound(m_crease_scratch.begin(),
-                    m_crease_scratch.end(),
-                    key,
-                    [](const auto &edge, std::uint64_t wanted) { return edge.first < wanted; });
-                if (found != m_crease_scratch.end() && found->first == key)
-                    face.crease[e] = found->second;
+                const auto hinge_index = edges[e];
+                if (hinge_index < m_crease_scratch.size())
+                    face.crease[e] = m_crease_scratch[hinge_index].second;
             }
         }
     }
@@ -1049,6 +1117,7 @@ namespace hyprimate {
     void PaperCrumple::reset() {
         flatten();
         m_contacts.reset();
+        m_initial_shadow = 0;
         m_fraction = m_previous_fraction = m_accumulator = 0;
         m_open_steps_left = 0;
         m_open_quiet_ticks = m_open_flatten_ticks = m_open_stall_ticks = m_open_settle_ticks = 0;
