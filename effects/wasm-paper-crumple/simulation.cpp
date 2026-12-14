@@ -9,8 +9,10 @@
 #include <optional>
 #include <utility>
 
+#include "parameter_indices.hpp"
 #include "hyprimate_window_worker_v1.h"
 #include "hyprimate_window_worker_v3.h"
+#include "shared/CheckpointRing.hpp"
 #include "window/paper/PaperBounds.hpp"
 #include "window/paper/PaperCrumple.hpp"
 #include "window/paper/PaperInteractionHandoff.hpp"
@@ -33,8 +35,7 @@ constexpr double PUBLICATION_SLICE = 1.0 / 240.0;
 struct State {
     PaperCrumple solver, candidate;
     std::uint64_t drawn_serial = 0, candidate_serial = 0;
-    std::array<PaperCrumple, 8> published{};
-    std::array<std::uint64_t, 8> published_serial{};
+    CheckpointRing<PaperCrumple, 8> published;
     PaperSurface surface;
     CPaperRenderMesh mesh;
     PaperParams params;
@@ -62,19 +63,26 @@ bool geometry(const HyprimateWindowObservationV1 &o) {
 }
 // Ascending manifest-name order. Native settings are stored as floats.
 bool parameters(std::array<std::uint32_t, 15> &words, PaperParams &p) {
+    constexpr std::array indices{
+        PARAM_CREASE_PERSISTENCE, PARAM_CRUMPLE_ORIGIN, PARAM_CRUMPLE_SIZE,
+        PARAM_CRUMPLINESS, PARAM_DURATION_MS, PARAM_FOLD_DENSITY,
+        PARAM_FORCE_DIRECTION, PARAM_INERTIA, PARAM_PAPER_STIFFNESS,
+        PARAM_ROTATION_INTENSITY, PARAM_SETTLING, PARAM_SHADING,
+        PARAM_SIMULATION_QUALITY, PARAM_UNFOLD_TENSION, PARAM_VARIATION};
+    static_assert(indices.size() == std::tuple_size_v<std::remove_reference_t<decltype(words)>>);
     for (std::uint32_t i = 0; i < words.size(); ++i) {
         HyprimateParameterV1 value{};
-        const bool integer = i == 1 || i == 6 || i == 12;
-        if (hyprimate_parameter(i, &value) != 0 || value.type != (integer ? HYPRIMATE_INT : HYPRIMATE_FLOAT)) return false;
+        const bool integer = indices[i] == PARAM_CRUMPLE_ORIGIN || indices[i] == PARAM_FORCE_DIRECTION || indices[i] == PARAM_SIMULATION_QUALITY;
+        if (hyprimate_parameter(indices[i], &value) != 0 || value.type != (integer ? HYPRIMATE_INT : HYPRIMATE_FLOAT)) return false;
         words[i] = value.words[0];
         if (integer) {
-            const std::uint32_t lo = i == 12 ? 1 : 0;
-            const std::uint32_t hi = i == 1 ? 6 : i == 6 ? 2 : 3;
+            const std::uint32_t lo = indices[i] == PARAM_SIMULATION_QUALITY ? 1 : 0;
+            const std::uint32_t hi = indices[i] == PARAM_CRUMPLE_ORIGIN ? 6 : indices[i] == PARAM_FORCE_DIRECTION ? 2 : 3;
             if (words[i] < lo || words[i] > hi) return false;
         } else {
             const float f = std::bit_cast<float>(words[i]);
-            const float lo = i == 2 ? .1F : i == 4 ? 1.F : 0.F;
-            const float hi = i == 2 ? .45F : i == 4 ? 60000.F : 1.F;
+            const float lo = indices[i] == PARAM_CRUMPLE_SIZE ? .1F : indices[i] == PARAM_DURATION_MS ? 1.F : 0.F;
+            const float hi = indices[i] == PARAM_CRUMPLE_SIZE ? .45F : indices[i] == PARAM_DURATION_MS ? 60000.F : 1.F;
             if (!std::isfinite(f) || f < lo || f > hi) return false;
         }
     }
@@ -168,21 +176,9 @@ extern "C" HYPRIMATE_ENTRY("simulate") std::int32_t simulate() {
     if (state && state->event == HYPRIMATE_OPEN && publication.last_drawn_serial &&
         publication.last_drawn_serial != state->drawn_serial) {
         if (publication.last_drawn_serial != state->candidate_serial) return -1;
-        std::size_t slot = state->published_serial.size();
-        for (std::size_t i = 0; i < state->published_serial.size(); ++i) {
-            if (!state->published_serial[i]) { slot = i; break; }
-            if (publication.retain_from_serial &&
-                state->published_serial[i] < publication.retain_from_serial &&
-                (slot == state->published_serial.size() ||
-                 state->published_serial[i] < state->published_serial[slot])) slot = i;
-        }
-        if (slot == state->published_serial.size()) {
-            slot = 0;
-            for (std::size_t i = 1; i < state->published_serial.size(); ++i)
-                if (state->published_serial[i] < state->published_serial[slot]) slot = i;
-        }
-        state->published[slot] = std::move(state->candidate);
-        state->published_serial[slot] = state->candidate_serial;
+        // Open checkpoints are best effort: retain the newest eight, as before.
+        state->published.record(state->candidate_serial, 0,
+            [&](PaperCrumple &entry) { entry = std::move(state->candidate); });
         state->drawn_serial = std::exchange(state->candidate_serial, 0);
     }
     Vec2 cursor{.5,.5};
@@ -218,11 +214,9 @@ extern "C" HYPRIMATE_ENTRY("simulate") std::int32_t simulate() {
         const auto close_serial = publication.rollback_serial;
         if (!state || state->event != HYPRIMATE_OPEN || o.event != HYPRIMATE_CLOSE ||
             job.serial <= state->serial || job.advance_s != 0 || !close_serial) return -1;
-        std::size_t found = state->published_serial.size();
-        for (std::size_t i = 0; i < state->published_serial.size(); ++i)
-            if (state->published_serial[i] == close_serial) { found = i; break; }
-        if (found == state->published_serial.size()) return -1;
-        state->solver = std::move(state->published[found]);
+        auto *checkpoint = state->published.find(close_serial);
+        if (!checkpoint) return -1;
+        state->solver = std::move(*checkpoint);
         state->candidate = PaperCrumple{};
         state->drawn_serial = state->candidate_serial = 0;
         state->event = o.event; state->serial = job.serial; state->words = words; state->params = p;

@@ -6,20 +6,13 @@
 #include <optional>
 #include <span>
 
+#include "parameter_indices.hpp"
 #include "hyprimate_window_v1.h"
 #include "window/liquid/LiquidLifecycle.hpp"
 
 using namespace hyprimate;
 
 namespace {
-// Window lifecycle exposes the manifest's configured bank in sorted name order.
-enum Parameter : std::uint32_t {
-    CloseColor, CloseEdgeBounds, CloseElasticity, CloseFallbackEdge, CloseMomentum, CloseSide,
-    CloseSplash, CloseStrength, EmergeDrag, MeniscusColor, MeniscusCount, MovementElasticity,
-    MovementMomentum, MovementStrength, MovementVariation, MovementViscosity, NaturalTiming,
-    OpenColor, OpenEdgeBounds, OpenElasticity, OpenFallbackEdge, OpenMomentum, OpenStrength,
-    SurfaceCount
-};
 static_assert(LIQUID_LATTICE_VERTEX_COUNT == 1089);
 static_assert(LIQUID_RENDER_VERTEX_COUNT == 6144);
 static_assert(LIQUID_MENISCUS_VERTEX_COUNT == 576);
@@ -74,18 +67,18 @@ bool boolean(std::uint32_t index, bool &value) {
 }
 bool read_tunings(double duration_s) {
     bool natural;
-    if (!get(CloseColor, HYPRIMATE_VEC4, tuning.close_color) ||
-        !number(CloseElasticity, tuning.close.elasticity) ||
-        !number(CloseMomentum, tuning.close.momentum) || !boolean(CloseSplash, tuning.splash) ||
-        !number(CloseStrength, tuning.close_strength) || !number(EmergeDrag, tuning.emerge_drag) ||
-        !number(MovementElasticity, tuning.movement.elasticity) ||
-        !number(MovementMomentum, tuning.movement.momentum) ||
-        !number(MovementStrength, tuning.movement_strength) ||
-        !number(MovementVariation, tuning.movement.variation) ||
-        !number(MovementViscosity, tuning.movement.viscosity) || !boolean(NaturalTiming, natural) ||
-        !get(OpenColor, HYPRIMATE_VEC4, tuning.open_color) ||
-        !number(OpenElasticity, tuning.open.elasticity) ||
-        !number(OpenMomentum, tuning.open.momentum) || !number(OpenStrength, tuning.open_strength))
+    if (!get(PARAM_CLOSE_COLOR, HYPRIMATE_VEC4, tuning.close_color) ||
+        !number(PARAM_CLOSE_ELASTICITY, tuning.close.elasticity) ||
+        !number(PARAM_CLOSE_MOMENTUM, tuning.close.momentum) || !boolean(PARAM_CLOSE_SPLASH, tuning.splash) ||
+        !number(PARAM_CLOSE_STRENGTH, tuning.close_strength) || !number(PARAM_EMERGE_DRAG, tuning.emerge_drag) ||
+        !number(PARAM_MOVEMENT_ELASTICITY, tuning.movement.elasticity) ||
+        !number(PARAM_MOVEMENT_MOMENTUM, tuning.movement.momentum) ||
+        !number(PARAM_MOVEMENT_STRENGTH, tuning.movement_strength) ||
+        !number(PARAM_MOVEMENT_VARIATION, tuning.movement.variation) ||
+        !number(PARAM_MOVEMENT_VISCOSITY, tuning.movement.viscosity) || !boolean(PARAM_NATURAL_TIMING, natural) ||
+        !get(PARAM_OPEN_COLOR, HYPRIMATE_VEC4, tuning.open_color) ||
+        !number(PARAM_OPEN_ELASTICITY, tuning.open.elasticity) ||
+        !number(PARAM_OPEN_MOMENTUM, tuning.open.momentum) || !number(PARAM_OPEN_STRENGTH, tuning.open_strength))
         return false;
     tuning.open.duration_ms = tuning.close.duration_ms = natural ? -1.0 : duration_s * 1000.0;
     return true;
@@ -181,7 +174,7 @@ extern "C" HYPRIMATE_ENTRY("project") std::int32_t project() {
                draw_surface ? sizeof(surface) : 0) ||
         hyprimate_window_stage_output(1, draw_meniscus ? meniscus.data() : nullptr,
                draw_meniscus ? sizeof(meniscus) : 0) ||
-        set_int(0, draw_surface ? LIQUID_RENDER_VERTEX_COUNT : 0) ||
-        set_int(1, draw_meniscus ? LIQUID_MENISCUS_VERTEX_COUNT : 0) ||
-        hyprimate_set_parameter(2, &color) || hyprimate_window_pose_result(&result);
+        set_int(PASS_PROJECT_SURFACE_COUNT, draw_surface ? LIQUID_RENDER_VERTEX_COUNT : 0) ||
+        set_int(PASS_PROJECT_MENISCUS_COUNT, draw_meniscus ? LIQUID_MENISCUS_VERTEX_COUNT : 0) ||
+        hyprimate_set_parameter(PASS_PROJECT_MENISCUS_COLOR, &color) || hyprimate_window_pose_result(&result);
 }

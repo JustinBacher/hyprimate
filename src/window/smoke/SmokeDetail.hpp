@@ -3,27 +3,29 @@
 #include <algorithm>
 #include <cmath>
 
+#include "shared/Core.hpp"
 #include "window/smoke/Smoke.hpp"
 
 namespace hyprimate::smoke_detail {
     inline constexpr double STEP = 1.0 / 240.0;
     inline constexpr double MAX_SPEED = 3000.0;
 
+    // Vec2 arithmetic lives in Core.hpp (hyprimate::vec_*); these keep their existing names
+    // because Smoke.cpp/SmokeTransit.cpp call them unqualified inside this namespace.
     inline Vec2 add(Vec2 a, Vec2 b) noexcept {
-        return {.x = a.x + b.x, .y = a.y + b.y};
+        return hyprimate::vec_add(a, b);
     }
     inline Vec2 sub(Vec2 a, Vec2 b) noexcept {
-        return {.x = a.x - b.x, .y = a.y - b.y};
+        return hyprimate::vec_subtract(a, b);
     }
     inline Vec2 mul(Vec2 a, double b) noexcept {
-        return {.x = a.x * b, .y = a.y * b};
+        return hyprimate::vec_scale(a, b);
     }
     inline double length(Vec2 a) noexcept {
-        return std::hypot(a.x, a.y);
+        return hyprimate::vec_length(a);
     }
     inline Vec2 limit(Vec2 a, double maximum) noexcept {
-        const double MAGNITUDE = length(a);
-        return MAGNITUDE > maximum ? mul(a, maximum / MAGNITUDE) : a;
+        return hyprimate::vec_limit(a, maximum);
     }
     inline Vec2 safe_size(Vec2 size) noexcept {
         return {.x = std::isfinite(size.x) ? std::clamp(size.x, 1.0, 32768.0) : 1.0,
@@ -33,7 +35,7 @@ namespace hyprimate::smoke_detail {
         return a + ((b - a) * t);
     }
     inline Vec2 blend(Vec2 a, Vec2 b, double t) noexcept {
-        return {.x = blend(a.x, b.x, t), .y = blend(a.y, b.y, t)};
+        return hyprimate::vec_mix(a, b, t);
     }
 
     // Fully contracted body: roundness evens out the proportions at constant area and

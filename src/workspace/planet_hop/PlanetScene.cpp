@@ -3,6 +3,7 @@
 #include <numbers>
 
 #include "PlanetScene.hpp"
+#include "shared/Core.hpp"
 #include "workspace/WorkspaceDirection.hpp"
 
 namespace hyprimate::workspace::planet_hop {
@@ -33,30 +34,6 @@ namespace hyprimate::workspace::planet_hop {
         }
         double endpoint_envelope(double position) {
             return 16 * position * position * (1 - position) * (1 - position);
-        }
-        Vec3 add(Vec3 first, Vec3 second) {
-            return {.x = first.x + second.x, .y = first.y + second.y, .z = first.z + second.z};
-        }
-        Vec3 scale(Vec3 value, double factor) {
-            return {.x = value.x * factor, .y = value.y * factor, .z = value.z * factor};
-        }
-        Vec3 mix(Vec3 first, Vec3 second, double progress) {
-            return add(scale(first, 1 - progress), scale(second, progress));
-        }
-        double length(Vec3 value) {
-            return std::hypot(value.x, value.y, value.z);
-        }
-        Vec3 normalized(Vec3 value) {
-            const double LENGTH = length(value);
-            return LENGTH > 1e-12 ? scale(value, 1 / LENGTH) : Vec3{.x = 0, .y = 0, .z = 1};
-        }
-        double dot(Vec3 first, Vec3 second) {
-            return (first.x * second.x) + (first.y * second.y) + (first.z * second.z);
-        }
-        Vec3 cross(Vec3 first, Vec3 second) {
-            return {.x = (first.y * second.z) - (first.z * second.y),
-                .y = (first.z * second.x) - (first.x * second.z),
-                .z = (first.x * second.y) - (first.y * second.x)};
         }
         double spacing(const SceneOptions &options) {
             return std::max(options.planet_separation * options.planet_size,
@@ -244,8 +221,8 @@ namespace hyprimate::workspace::planet_hop {
             path.from_angle = std::atan2(FIRST.y, FIRST.x);
             path.angle_delta =
                 std::remainder(std::atan2(LAST.y, LAST.x) - path.from_angle, 2 * CIRCLE_PI);
-            path.from_radius = length(FIRST);
-            path.to_radius = length(LAST);
+            path.from_radius = hyprimate::vec_length(FIRST);
+            path.to_radius = hyprimate::vec_length(LAST);
         }
         if (options.planet_layout == Layout::Monitor || options.planet_layout == Layout::All) {
             // A vertical leg still needs its neighboring horizontal hex column
@@ -280,7 +257,8 @@ namespace hyprimate::workspace::planet_hop {
         const double ENVELOPE = endpoint_envelope(POSITION);
         const double ASPECT = positive(aspect, 1);
         const double RADIUS = options.planet_size;
-        auto center = mix(journey.source_center, journey.destination_center, TRAVEL);
+        auto center = hyprimate::vec_add(hyprimate::vec_scale(journey.source_center, 1 - TRAVEL),
+            hyprimate::vec_scale(journey.destination_center, TRAVEL));
         if (SOLAR && TRAVEL > 0 && TRAVEL < 1) {
             const auto &path = journey.solar_path;
             const double ANGLE = path.from_angle + path.angle_delta * TRAVEL;
@@ -290,7 +268,8 @@ namespace hyprimate::workspace::planet_hop {
             center.y = RADIAL * std::sin(ANGLE) * (1 + options.solar_vertical_spread);
         }
         const Vec3 CENTER = center;
-        const Vec3 DELTA = add(journey.destination_center, scale(journey.source_center, -1));
+        const Vec3 DELTA = hyprimate::vec_add(
+            journey.destination_center, hyprimate::vec_scale(journey.source_center, -1));
         const double REVEAL = smooth(unit((POSITION - .09) / .23));
         // Evaluate from the landing endpoint rather than subtracting a nearly-one
         // polynomial: tiny cancellation errors become visible on very long world legs.
@@ -308,7 +287,8 @@ namespace hyprimate::workspace::planet_hop {
         const double PULLBACK = REVEAL * APPROACH * (SOLAR ? LOCAL_ALTITUDE : (2 * RADIUS) + FIT);
         // A bounded sideways orbital arc makes small solar hops genuinely spatial,
         // while preserving exact native endpoint projection and reversible evaluation.
-        const Vec3 LATERAL = normalized({.x = -DELTA.y, .y = DELTA.x, .z = 0});
+        const Vec3 LATERAL = hyprimate::vec_normalized(
+            Vec3{.x = -DELTA.y, .y = DELTA.x, .z = 0}, 1e-12, Vec3{.x = 0, .y = 0, .z = 1});
         const double ARC = SOLAR ? spacing(options) * .65 * REVEAL * APPROACH : 0;
         const Vec3 CAMERA{
             .x = LATERAL.x * ARC, .y = LATERAL.y * ARC, .z = RADIUS + FOCAL + PULLBACK};
@@ -316,21 +296,23 @@ namespace hyprimate::workspace::planet_hop {
         // the coverage floor prevents any small distant body becoming a plate.
         // Both motions overlap and both endpoint ages use the same quintic law.
         const auto CURVATURE = [&](Vec3 anchor, double age) {
-            const Vec3 RELATIVE = add(anchor, scale(CENTER, -1));
-            const double DISTANCE = length(add(CAMERA, scale(RELATIVE, -1)));
+            const Vec3 RELATIVE = hyprimate::vec_add(anchor, hyprimate::vec_scale(CENTER, -1));
+            const double DISTANCE = hyprimate::vec_length(
+                hyprimate::vec_add(CAMERA, hyprimate::vec_scale(RELATIVE, -1)));
             const double COVERAGE = FOCAL / std::max(.001, DISTANCE - RADIUS);
             return std::max(smooth(unit((1 - COVERAGE) / .18)), smooth(unit(age / .15)));
         };
         const double SOURCE_CURVATURE = CURVATURE(journey.source_center, POSITION);
         const double DESTINATION_CURVATURE = CURVATURE(journey.destination_center, 1 - POSITION);
         const double AIM = .30 + (.70 * smooth(unit((POSITION - .32) / .36)));
-        const Vec3 REMAINING = add(journey.destination_center, scale(CENTER, -1));
+        const Vec3 REMAINING =
+            hyprimate::vec_add(journey.destination_center, hyprimate::vec_scale(CENTER, -1));
         const double LEAD = SOLAR ? std::min(1.0,
                                         .4 * spacing(options) * std::min(1.0, ASPECT) /
-                                            std::max(length(REMAINING), .001))
+                                            std::max(hyprimate::vec_length(REMAINING), .001))
                                   : 1;
-        const Vec3 TARGET = SOLAR ? scale(REMAINING, AIM * REVEAL * LEAD)
-                                  : scale(DELTA, AIM * (1 - TRAVEL) * REVEAL);
+        const Vec3 TARGET = SOLAR ? hyprimate::vec_scale(REMAINING, AIM * REVEAL * LEAD)
+                                  : hyprimate::vec_scale(DELTA, AIM * (1 - TRAVEL) * REVEAL);
         const double SIGN = direction_between(journey.from.numbered,
                                 journey.to.numbered,
                                 journey.from.special,
@@ -348,12 +330,18 @@ namespace hyprimate::workspace::planet_hop {
         const double DEPTH_A = -(FAR + NEAR) / (FAR - NEAR);
         const double DEPTH_B = -2 * FAR * NEAR / (FAR - NEAR);
         const auto SCALAR = [](double value) { return static_cast<float>(value); };
-        const Vec3 BACK = normalized(add(CAMERA, scale(TARGET, -1)));
-        const Vec3 RIGHT = normalized(cross({.x = 0, .y = 1, .z = 0}, BACK));
-        const Vec3 VERTICAL = cross(BACK, RIGHT);
-        const double TRANSLATE_X = -dot(RIGHT, CAMERA);
-        const double TRANSLATE_Y = -dot(VERTICAL, CAMERA);
-        const double TRANSLATE_Z = -dot(BACK, CAMERA);
+        const Vec3 BACK =
+            hyprimate::vec_normalized(hyprimate::vec_add(CAMERA, hyprimate::vec_scale(TARGET, -1)),
+                1e-12,
+                Vec3{.x = 0, .y = 0, .z = 1});
+        const Vec3 RIGHT =
+            hyprimate::vec_normalized(hyprimate::vec_cross({.x = 0, .y = 1, .z = 0}, BACK),
+                1e-12,
+                Vec3{.x = 0, .y = 0, .z = 1});
+        const Vec3 VERTICAL = hyprimate::vec_cross(BACK, RIGHT);
+        const double TRANSLATE_X = -hyprimate::vec_dot(RIGHT, CAMERA);
+        const double TRANSLATE_Y = -hyprimate::vec_dot(VERTICAL, CAMERA);
+        const double TRANSLATE_Z = -hyprimate::vec_dot(BACK, CAMERA);
         // Perspective * look-at; only the aim leads, never the direct translation.
         const std::array<float, 16> VIEW_PROJECTION{SCALAR(FOCAL / ASPECT * RIGHT.x),
             SCALAR(FOCAL * VERTICAL.x),
@@ -391,8 +379,10 @@ namespace hyprimate::workspace::planet_hop {
         return {.world_origin = CENTER,
             .camera_position = CAMERA,
             .camera_target = TARGET,
-            .source_center = add(journey.source_center, scale(CENTER, -1)),
-            .destination_center = add(journey.destination_center, scale(CENTER, -1)),
+            .source_center =
+                hyprimate::vec_add(journey.source_center, hyprimate::vec_scale(CENTER, -1)),
+            .destination_center =
+                hyprimate::vec_add(journey.destination_center, hyprimate::vec_scale(CENTER, -1)),
             .view_projection = VIEW_PROJECTION,
             .inverse_view_projection = INVERSE,
             .source_rotation = SOURCE_ROTATION,
@@ -464,8 +454,11 @@ namespace hyprimate::workspace::planet_hop {
             .y = (ZX * XY) - (XX * ZY),
             .z = ((XX * YY) - (YX * XY)) * Z};
         const Vec3 NORMAL =
-            CURVATURE == 0 ? Vec3{.z = 1}
-                           : (length(CROSSED) > 1e-6 ? normalized(CROSSED) : normalized(SPHERE));
+            CURVATURE == 0
+                ? Vec3{.z = 1}
+                : (hyprimate::vec_length(CROSSED) > 1e-6
+                          ? hyprimate::vec_normalized(CROSSED, 1e-12, Vec3{.x = 0, .y = 0, .z = 1})
+                          : hyprimate::vec_normalized(SPHERE, 1e-12, Vec3{.x = 0, .y = 0, .z = 1}));
         // The material's orientation is a Y rotation; bend and orientation share one amount.
         const double ANGLE = std::atan2(rotation_matrix[6], rotation_matrix[0]) * CURVATURE;
         const double COSINE = std::cos(ANGLE);
@@ -476,9 +469,10 @@ namespace hyprimate::workspace::planet_hop {
                 .z = (-SINE * point.x) + (COSINE * point.z)};
         };
         const Vec3 WORLD_NORMAL = ROTATE(NORMAL);
-        return {.position = add(projection.center,
-                    add(ROTATE(SURFACE),
-                        scale(WORLD_NORMAL, finite(projection.elevation, 0) * CURVATURE))),
+        return {.position = hyprimate::vec_add(projection.center,
+                    hyprimate::vec_add(ROTATE(SURFACE),
+                        hyprimate::vec_scale(
+                            WORLD_NORMAL, finite(projection.elevation, 0) * CURVATURE))),
             .normal = WORLD_NORMAL};
     }
 }  // namespace hyprimate::workspace::planet_hop

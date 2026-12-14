@@ -24,7 +24,7 @@ struct Projection {
 };
 
 void fill(const Swarm &swarm, std::span<const SpriteFrame> frames, double forward, double stride,
-    double core_share, const swarm_geometry::Box &source, const swarm_geometry::Box &output, Vec2 texture_origin,
+    double core_share, const hyprimate::Box &source, const hyprimate::Box &output, Vec2 texture_origin,
     Vec2 texture_size, Projection &p) {
     p.mask.clear(); p.creatures.clear(); p.walking_cut.clear(); p.content.clear();
     p.pieces.clear(); p.bodies.clear();
@@ -34,7 +34,7 @@ void fill(const Swarm &swarm, std::span<const SpriteFrame> frames, double forwar
     const int frame_count = static_cast<int>(frames.size());
     if (agents.empty() || frame_count == 0 || !(size.x > 0.0) || !(size.y > 0.0) ||
         source.empty() || output.empty()) return;
-    const swarm_geometry::Box box = layer_box(source);
+    const hyprimate::Box box = layer_box(source);
     const double sx = source.w / size.x, sy = source.h / size.y;
     const double unit = std::min(sx, sy), width = 2.0 * box.w + LAYER_GAP;
     const double standing_at = box.w + LAYER_GAP;
@@ -64,9 +64,9 @@ void fill(const Swarm &swarm, std::span<const SpriteFrame> frames, double forwar
             {static_cast<float>(standing_at / width), 0.0f, 1.0f, 1.0f}});
     }
     for (const SwarmAgent &a : agents) {
-        const double left = source.x + a.tile.x * sx, right = source.x + (a.tile.x + a.tile.w) * sx;
-        const double top = source.y + a.tile.y * sy, bottom = source.y + (a.tile.y + a.tile.h) * sy;
-        const double home_x = source.x + a.home.x * sx, home_y = source.y + a.home.y * sy;
+        const auto tile = project_tile(a, source, {sx, sy});
+        const auto &[left, top, right, bottom, home] = tile;
+        const auto [home_x, home_y] = home;
         const bool stands = standing(a);
         if (!a.visible) continue;
         Sprite sprite{};
@@ -98,29 +98,19 @@ void fill(const Swarm &swarm, std::span<const SpriteFrame> frames, double forwar
         }
         if (stands) {
             if (a.lock > 0.0 && p.smoothing_radius > 0.0) {
-                const double blend = a.lock * a.lock * (3.0 - 2.0 * a.lock);
-                const double core = core_share * a.fit * unit;
-                const double hw = (right - left) * 0.5, hh = (bottom - top) * 0.5;
-                const double corner = std::min({hw, hh, p.corner_radius});
-                p.bodies.push_back({static_cast<float>(std::lerp(home_x, (left + right) * 0.5, blend) - box.x),
-                    static_cast<float>(std::lerp(home_y, (top + bottom) * 0.5, blend) - box.y),
-                    static_cast<float>(std::lerp(core, hw, blend)), static_cast<float>(std::lerp(core, hh, blend)),
-                    static_cast<float>(std::lerp(core, corner, blend))});
+                p.bodies.push_back(standing_body(tile, box, a.lock, core_share * a.fit * unit,
+                    p.corner_radius));
             }
             continue;
         }
         if (a.lock > 0.0) {
-            const double radius = a.fit * unit, disc_u = (frame_count + 1.5) * CELL_PX / atlas_w;
-            const double ru = 0.5 * FRAME_PX / atlas_w, rv = 0.5 * FRAME_PX / CELL_PX;
+            const double radius = a.fit * unit;
             for (unsigned corner = 0; corner < 4; ++corner) {
-                const bool r = (corner & 1U) != 0, b = (corner & 2U) != 0;
-                const double out_x = r ? right : left, in_x = r ? right - radius : left + radius;
-                const double out_y = b ? bottom : top, in_y = b ? bottom - radius : top + radius;
-                const double out_u = disc_u + (r ? ru : -ru), out_v = 0.5 + (b ? rv : -rv);
-                p.walking_cut.push_back({{static_cast<float>(lx(std::min(out_x, in_x), false)), static_cast<float>(ly(std::min(out_y, in_y))),
-                    static_cast<float>(lx(std::max(out_x, in_x), false)), static_cast<float>(ly(std::max(out_y, in_y)))},
-                    {static_cast<float>(r ? disc_u : out_u), static_cast<float>(b ? 0.5 : out_v),
-                     static_cast<float>(r ? out_u : disc_u), static_cast<float>(b ? out_v : 0.5)}});
+                const auto cut = walking_corner(tile, corner, radius, frame_count, atlas_w);
+                p.walking_cut.push_back({{static_cast<float>(lx(cut.left, false)), static_cast<float>(ly(cut.top)),
+                    static_cast<float>(lx(cut.right, false)), static_cast<float>(ly(cut.bottom))},
+                    {static_cast<float>(cut.left_u), static_cast<float>(cut.top_v),
+                     static_cast<float>(cut.right_u), static_cast<float>(cut.bottom_v)}});
             }
         }
         const double shift_x = (a.position.x - a.home.x) * sx, shift_y = (a.position.y - a.home.y) * sy;

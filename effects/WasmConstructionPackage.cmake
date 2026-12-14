@@ -18,6 +18,7 @@ if(NOT wasm_construction_staged)
 
     hyprimate_add_wasm_package(wasm-construction
         OUTPUT_DIR "${wasm_construction_output}"
+        MANIFEST "${wasm_construction_dir}/effect.json"
         INSTALL
         SOURCES
             "${wasm_construction_dir}/simulation.cpp"

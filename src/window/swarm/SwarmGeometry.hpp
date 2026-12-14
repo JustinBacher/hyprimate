@@ -15,13 +15,6 @@
 
 namespace hyprimate {
     namespace swarm_geometry {
-        struct Box {
-            double x, y, w, h;
-            bool empty() const noexcept {
-                return w == 0.0 || h == 0.0;
-            }
-        };
-
         inline constexpr int FRAME_PX = 192;
         inline constexpr int GUTTER_PX = 2;
         inline constexpr int CELL_PX = FRAME_PX + (2 * GUTTER_PX);
@@ -158,6 +151,70 @@ namespace hyprimate {
             return hyprimate::sprite_rotation(agent.heading, agent.rest, agent.turn);
         }
 
+        struct ProjectedTile {
+            double left, top, right, bottom;
+            Vec2 home;
+        };
+
+        inline ProjectedTile project_tile(const SwarmAgent &agent, const Box &source, Vec2 scale) {
+            return {source.x + agent.tile.x * scale.x,
+                source.y + agent.tile.y * scale.y,
+                source.x + (agent.tile.x + agent.tile.w) * scale.x,
+                source.y + (agent.tile.y + agent.tile.h) * scale.y,
+                {source.x + agent.home.x * scale.x, source.y + agent.home.y * scale.y}};
+        }
+
+        inline SwarmSurfaceBody standing_body(const ProjectedTile &tile,
+            const Box &layer,
+            double lock,
+            double core,
+            double max_corner) {
+            const double blend = lock * lock * (3.0 - 2.0 * lock);
+            const double half_w = (tile.right - tile.left) * 0.5;
+            const double half_h = (tile.bottom - tile.top) * 0.5;
+            const double corner = std::min({half_w, half_h, max_corner});
+            return {
+                .centre_x = static_cast<float>(
+                    std::lerp(tile.home.x, (tile.left + tile.right) * 0.5, blend) - layer.x),
+                .centre_y = static_cast<float>(
+                    std::lerp(tile.home.y, (tile.top + tile.bottom) * 0.5, blend) - layer.y),
+                .half_width = static_cast<float>(std::lerp(core, half_w, blend)),
+                .half_height = static_cast<float>(std::lerp(core, half_h, blend)),
+                .corner_radius = static_cast<float>(std::lerp(core, corner, blend)),
+            };
+        }
+
+        struct CornerCut {
+            double left, top, right, bottom;
+            double left_u, top_v, right_u, bottom_v;
+        };
+
+        inline CornerCut walking_corner(const ProjectedTile &tile,
+            unsigned corner,
+            double radius,
+            int frames,
+            double atlas_width) {
+            const bool right = (corner & 1U) != 0;
+            const bool bottom = (corner & 2U) != 0;
+            const double outer_x = right ? tile.right : tile.left;
+            const double inner_x = right ? tile.right - radius : tile.left + radius;
+            const double outer_y = bottom ? tile.bottom : tile.top;
+            const double inner_y = bottom ? tile.bottom - radius : tile.top + radius;
+            const double disc_u = (frames + 1.5) * CELL_PX / atlas_width;
+            const double radius_u = 0.5 * FRAME_PX / atlas_width;
+            const double radius_v = 0.5 * FRAME_PX / CELL_PX;
+            const double outer_u = disc_u + (right ? radius_u : -radius_u);
+            const double outer_v = 0.5 + (bottom ? radius_v : -radius_v);
+            return {std::min(outer_x, inner_x),
+                std::min(outer_y, inner_y),
+                std::max(outer_x, inner_x),
+                std::max(outer_y, inner_y),
+                right ? disc_u : outer_u,
+                bottom ? 0.5 : outer_v,
+                right ? outer_u : disc_u,
+                bottom ? outer_v : 0.5};
+        }
+
         enum class RotationKind { Silhouette, Piece };
         struct Rotation {
             double cosine, sine;
@@ -271,14 +328,9 @@ namespace hyprimate {
             }
 
             for (const hyprimate::SwarmAgent &creature_agent : AGENTS) {
-                const double TILE_LEFT = source.x + (creature_agent.tile.x * SCALE_X);
-                const double TILE_RIGHT =
-                    source.x + ((creature_agent.tile.x + creature_agent.tile.w) * SCALE_X);
-                const double TILE_TOP = source.y + (creature_agent.tile.y * SCALE_Y);
-                const double TILE_BOTTOM =
-                    source.y + ((creature_agent.tile.y + creature_agent.tile.h) * SCALE_Y);
-                const double HOME_X = source.x + (creature_agent.home.x * SCALE_X);
-                const double HOME_Y = source.y + (creature_agent.home.y * SCALE_Y);
+                const auto TILE = project_tile(creature_agent, source, {SCALE_X, SCALE_Y});
+                const auto &[TILE_LEFT, TILE_TOP, TILE_RIGHT, TILE_BOTTOM, HOME] = TILE;
+                const auto [HOME_X, HOME_Y] = HOME;
                 const bool STANDS = standing(creature_agent);
 
                 if (!creature_agent.visible) {
@@ -363,24 +415,11 @@ namespace hyprimate {
                         // Grow a stable body, not the sprite's raster outline. Gait frames stay on
                         // top until engulfed, without changing the mass's contour as their limbs
                         // move.
-                        const double LOCK_BLEND = creature_agent.lock * creature_agent.lock *
-                                                  (3.0 - (2.0 * creature_agent.lock));
-                        const double CORE = core_share * creature_agent.fit * UNIT;
-                        const double HALF_W = (TILE_RIGHT - TILE_LEFT) * 0.5;
-                        const double HALF_H = (TILE_BOTTOM - TILE_TOP) * 0.5;
-                        const double CORNER = std::min({HALF_W, HALF_H, meshes.corner_radius});
-                        meshes.bodies.push_back({
-                            .centre_x = static_cast<float>(
-                                std::lerp(HOME_X, (TILE_LEFT + TILE_RIGHT) * 0.5, LOCK_BLEND) -
-                                BOX.x),
-                            .centre_y = static_cast<float>(
-                                std::lerp(HOME_Y, (TILE_TOP + TILE_BOTTOM) * 0.5, LOCK_BLEND) -
-                                BOX.y),
-                            .half_width = static_cast<float>(std::lerp(CORE, HALF_W, LOCK_BLEND)),
-                            .half_height = static_cast<float>(std::lerp(CORE, HALF_H, LOCK_BLEND)),
-                            .corner_radius =
-                                static_cast<float>(std::lerp(CORE, CORNER, LOCK_BLEND)),
-                        });
+                        meshes.bodies.push_back(standing_body(TILE,
+                            BOX,
+                            creature_agent.lock,
+                            core_share * creature_agent.fit * UNIT,
+                            meshes.corner_radius));
                     }
                     continue;
                 }
@@ -390,27 +429,17 @@ namespace hyprimate {
                 // before its sprite shrinks away from the tile's boundaries.
                 if (creature_agent.lock > 0.0) {
                     const double RADIUS = creature_agent.fit * UNIT;
-                    const double DISC_U = (FRAMES + 1.5) * CELL_PX / ATLAS_W;
-                    const double RADIUS_U = 0.5 * FRAME_PX / ATLAS_W;
-                    const double RADIUS_V = 0.5 * FRAME_PX / CELL_PX;
                     for (unsigned corner = 0; corner < 4; ++corner) {
-                        const bool RIGHT = (corner & 1U) != 0U;
-                        const bool BOTTOM = (corner & 2U) != 0U;
-                        const double OUTER_X = RIGHT ? TILE_RIGHT : TILE_LEFT;
-                        const double INNER_X = RIGHT ? TILE_RIGHT - RADIUS : TILE_LEFT + RADIUS;
-                        const double OUTER_Y = BOTTOM ? TILE_BOTTOM : TILE_TOP;
-                        const double INNER_Y = BOTTOM ? TILE_BOTTOM - RADIUS : TILE_TOP + RADIUS;
-                        const double OUTER_U = DISC_U + (RIGHT ? RADIUS_U : -RADIUS_U);
-                        const double OUTER_V = 0.5 + (BOTTOM ? RADIUS_V : -RADIUS_V);
+                        const auto cut = walking_corner(TILE, corner, RADIUS, FRAMES, ATLAS_W);
                         push_rect(meshes.walking_cut,
-                            LAYER_X(std::min(OUTER_X, INNER_X), false),
-                            LAYER_Y(std::min(OUTER_Y, INNER_Y)),
-                            LAYER_X(std::max(OUTER_X, INNER_X), false),
-                            LAYER_Y(std::max(OUTER_Y, INNER_Y)),
-                            RIGHT ? DISC_U : OUTER_U,
-                            BOTTOM ? 0.5 : OUTER_V,
-                            RIGHT ? OUTER_U : DISC_U,
-                            BOTTOM ? OUTER_V : 0.5);
+                            LAYER_X(cut.left, false),
+                            LAYER_Y(cut.top),
+                            LAYER_X(cut.right, false),
+                            LAYER_Y(cut.bottom),
+                            cut.left_u,
+                            cut.top_v,
+                            cut.right_u,
+                            cut.bottom_v);
                     }
                 }
 

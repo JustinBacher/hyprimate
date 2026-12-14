@@ -8,6 +8,7 @@
 #include <new>
 #include <optional>
 
+#include "parameter_indices.hpp"
 #include "hyprimate_wasm_v1.h"
 #include "hyprimate_window_worker_v1.h"
 #include "hyprimate_window_worker_v3.h"
@@ -48,18 +49,25 @@ Box box(const double (&values)[4]) { return {values[0], values[1], values[2], va
 
 // The manifest's parameter bank is ordered by name.
 bool parameters(std::array<std::uint32_t, 14> &words) {
+    constexpr std::array indices{
+        PARAM_FLUTTER_AIR_RESISTANCE, PARAM_FLUTTER_FREQUENCY, PARAM_FLUTTER_INTENSITY,
+        PARAM_FLUTTER_LIFT, PARAM_FLUTTER_TORSION, PARAM_GLIDE_CORNER_LIFT,
+        PARAM_GLIDE_EDGE_CURL, PARAM_GLIDE_FRICTION, PARAM_GLIDE_SHADOW_SEPARATION,
+        PARAM_INERTIA, PARAM_MOVE_STYLE, PARAM_SETTLE_DAMPING,
+        PARAM_SHADING, PARAM_STIFFNESS};
+    static_assert(indices.size() == std::tuple_size_v<std::remove_reference_t<decltype(words)>>);
     for (std::uint32_t index = 0; index < words.size(); ++index) {
         HyprimateParameterV1 parameter{};
-        const auto type = index == 10 ? HYPRIMATE_INT : HYPRIMATE_FLOAT;
-        if (hyprimate_parameter(index, &parameter) != 0 || parameter.type != type)
+        const auto type = indices[index] == PARAM_MOVE_STYLE ? HYPRIMATE_INT : HYPRIMATE_FLOAT;
+        if (hyprimate_parameter(indices[index], &parameter) != 0 || parameter.type != type)
             return false;
         words[index] = parameter.words[0];
-        if (index == 10) {
+        if (indices[index] == PARAM_MOVE_STYLE) {
             if (words[index] > 1) return false;
         } else {
             const float value = std::bit_cast<float>(words[index]);
-            if (!std::isfinite(value) || value < (index == 1 ? .1F : 0.F) ||
-                value > (index == 1 ? 4.F : 1.F)) return false;
+            if (!std::isfinite(value) || value < (indices[index] == PARAM_FLUTTER_FREQUENCY ? .1F : 0.F) ||
+                value > (indices[index] == PARAM_FLUTTER_FREQUENCY ? 4.F : 1.F)) return false;
         }
     }
     return true;

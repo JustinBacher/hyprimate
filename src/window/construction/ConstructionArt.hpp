@@ -9,19 +9,19 @@ namespace hyprimate::construction {
     inline constexpr std::array<float, 4> UNIT_UV{0, 0, 1, 1};
 
     constexpr Vec3 operator+(Vec3 a, Vec3 b) noexcept {
-        return {a.x + b.x, a.y + b.y, a.z + b.z};
+        return vec_add(a, b);
     }
     constexpr Vec3 operator-(Vec3 a, Vec3 b) noexcept {
-        return {a.x - b.x, a.y - b.y, a.z - b.z};
+        return vec_subtract(a, b);
     }
     constexpr Vec3 operator*(Vec3 a, double s) noexcept {
-        return {a.x * s, a.y * s, a.z * s};
+        return vec_scale(a, s);
     }
     constexpr Vec3 mix(Vec3 a, Vec3 b, double t) noexcept {
-        return a + (b - a) * t;
+        return vec_mix(a, b, t);
     }
     constexpr double dot(Vec3 a, Vec3 b) noexcept {
-        return a.x * b.x + a.y * b.y + a.z * b.z;
+        return vec_dot(a, b);
     }
     inline double length(Vec3 a) noexcept {
         return std::sqrt(dot(a, a));

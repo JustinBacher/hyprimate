@@ -43,6 +43,7 @@ set(paper_grid_shared_assets
 
 if(NOT paper_worker_staged)
     hyprimate_add_wasm_package(wasm-paper-worker INSTALL
+        MANIFEST "${paper_worker_source}/effect.json"
         OUTPUT_DIR "${paper_worker_output}"
         SOURCES ${paper_worker_source}/simulation.cpp ${paper_interaction_sources}
         ASSETS
@@ -57,6 +58,7 @@ endif()
 
 if(NOT paper_resize_staged)
     hyprimate_add_wasm_package(wasm-paper-resize INSTALL
+        MANIFEST "${paper_resize_source}/effect.json"
         OUTPUT_DIR "${paper_resize_output}"
         SOURCES ${paper_resize_source}/simulation.cpp ${paper_interaction_sources}
         ASSETS
@@ -76,6 +78,7 @@ else()
     set(paper_open_package "${paper_generated_dir}/wasm-paper-crumple")
     set(paper_crumple_target_options -msimd128 -mbulk-memory -mnontrapping-fptoint)
     hyprimate_add_wasm_package(wasm-paper-crumple INSTALL
+        MANIFEST "${paper_crumple_source}/effect.json"
         OUTPUT_DIR "${paper_open_package}"
         SOURCES
             ${paper_crumple_source}/simulation.cpp

@@ -3,8 +3,8 @@ include_guard(GLOBAL)
 # These recipes share the root build graph; the WASI tools are independent of
 # the host compiler and the objects never live in an installable package.
 function(hyprimate_add_wasm_module output)
-    cmake_parse_arguments(PARSE_ARGV 1 module "" "SDK;VARIANT_SOURCE"
-        "SOURCES;COMPILE_OPTIONS;LINK_OPTIONS;INCLUDE_DIRS;DEPENDS;VARIANT_OPTIONS")
+    cmake_parse_arguments(PARSE_ARGV 1 module "" "SDK;VARIANT_SOURCE;PARAMETER_HEADER"
+        "SOURCES;COMPILE_OPTIONS;LINK_OPTIONS;INCLUDE_DIRS;DEPENDS;VARIANT_OPTIONS;PARAMETER_SOURCES")
     if(NOT module_SDK)
         set(module_SDK "${WASI_SDK_PATH}")
     endif()
@@ -32,6 +32,11 @@ function(hyprimate_add_wasm_module output)
         if(NOT module_VARIANT_SOURCE OR source STREQUAL module_VARIANT_SOURCE)
             list(APPEND flags ${extra_includes} ${module_VARIANT_OPTIONS})
             set(dependencies ${module_DEPENDS})
+        endif()
+        if(module_PARAMETER_HEADER AND source IN_LIST module_PARAMETER_SOURCES)
+            get_filename_component(parameter_dir "${module_PARAMETER_HEADER}" DIRECTORY)
+            list(APPEND flags "-I${parameter_dir}")
+            list(APPEND dependencies "${module_PARAMETER_HEADER}")
         endif()
         get_filename_component(source "${source}" ABSOLUTE BASE_DIR "${CMAKE_SOURCE_DIR}")
         string(SHA256 key "${source};${cxx};${flags}")
@@ -89,9 +94,35 @@ function(hyprimate_wasm_package_is_staged name result)
     endif()
 endfunction()
 
+# Generate the deterministic parameter index header of one package. The tool
+# records the manifest in a depfile keyed by the header path, so manifest edits
+# rebuild the header and, through each source's compiler depfile, every
+# consumer of it. The header is a compile input only; it is never installed or
+# listed as a package asset.
+function(hyprimate_generate_parameter_indices output manifest)
+    cmake_parse_arguments(indices "" "PREFIX" "EXTRA_DEPENDS" ${ARGN})
+    if(NOT Python3_EXECUTABLE)
+        find_package(Python3 REQUIRED COMPONENTS Interpreter)
+    endif()
+    if(NOT indices_PREFIX)
+        set(indices_PREFIX "PARAM_")
+    endif()
+    get_filename_component(manifest "${manifest}" ABSOLUTE BASE_DIR "${CMAKE_SOURCE_DIR}")
+    string(SHA256 dep_key "${output}")
+    string(SUBSTRING "${dep_key}" 0 16 dep_stem)
+    set(depfile "${CMAKE_CURRENT_BINARY_DIR}/parameter-indices/${dep_stem}.d")
+    add_custom_command(OUTPUT "${output}"
+        COMMAND "${Python3_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/tools/generate_parameter_indices.py"
+            "${manifest}" --output "${output}" --prefix "${indices_PREFIX}" --depfile "${depfile}"
+        DEPENDS "${manifest}" "${CMAKE_SOURCE_DIR}/tools/generate_parameter_indices.py" ${indices_EXTRA_DEPENDS}
+        DEPFILE "${depfile}"
+        VERBATIM)
+    set(hyprimate_parameter_indices "${output}" PARENT_SCOPE)
+endfunction()
+
 function(hyprimate_add_wasm_package name)
-    cmake_parse_arguments(PARSE_ARGV 1 package "INSTALL" "OUTPUT_DIR;TARGET;VARIANT_SOURCE"
-        "SOURCES;ASSETS;GENERATED_ASSETS;GENERATED_ASSET_TARGETS;COMPILE_OPTIONS;LINK_OPTIONS;INCLUDE_DIRS;DEPENDS;EXTRA_OUTPUTS;VARIANT_OPTIONS")
+    cmake_parse_arguments(PARSE_ARGV 1 package "INSTALL" "OUTPUT_DIR;TARGET;VARIANT_SOURCE;MANIFEST"
+        "SOURCES;ASSETS;GENERATED_ASSETS;GENERATED_ASSET_TARGETS;COMPILE_OPTIONS;LINK_OPTIONS;INCLUDE_DIRS;DEPENDS;EXTRA_OUTPUTS;VARIANT_OPTIONS;PARAMETER_SOURCES")
     if(package_INSTALL)
         hyprimate_wasm_package_is_staged("${name}" staged)
         if(staged)
@@ -108,6 +139,14 @@ function(hyprimate_add_wasm_package name)
     set(variant)
     if(package_VARIANT_SOURCE)
         set(variant VARIANT_SOURCE "${package_VARIANT_SOURCE}" VARIANT_OPTIONS ${package_VARIANT_OPTIONS})
+    endif()
+    if(package_MANIFEST)
+        set(indices_header "${package_OUTPUT_DIR}-build/parameter_indices.hpp")
+        hyprimate_generate_parameter_indices("${indices_header}" "${package_MANIFEST}")
+        if(NOT package_PARAMETER_SOURCES)
+            list(GET package_SOURCES 0 package_PARAMETER_SOURCES)
+        endif()
+        list(APPEND variant PARAMETER_SOURCES ${package_PARAMETER_SOURCES} PARAMETER_HEADER "${indices_header}")
     endif()
     hyprimate_add_wasm_module("${module}"
         SOURCES ${package_SOURCES} COMPILE_OPTIONS ${package_COMPILE_OPTIONS}

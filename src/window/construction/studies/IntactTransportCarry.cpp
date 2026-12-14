@@ -10,13 +10,13 @@ namespace hyprimate::construction::studies {
         using intact_transport_detail::operator*;
 
         constexpr Vec3 operator+(Vec3 a, Vec3 b) noexcept {
-            return {a.x + b.x, a.y + b.y, a.z + b.z};
+            return vec_add(a, b);
         }
         constexpr Vec3 operator-(Vec3 a, Vec3 b) noexcept {
-            return {a.x - b.x, a.y - b.y, a.z - b.z};
+            return vec_subtract(a, b);
         }
         constexpr Vec3 operator*(Vec3 a, double s) noexcept {
-            return {a.x * s, a.y * s, a.z * s};
+            return vec_scale(a, s);
         }
         constexpr Vec2 xy(Vec3 v) noexcept {
             return {v.x, v.y};
@@ -25,7 +25,7 @@ namespace hyprimate::construction::studies {
             return {v.x, v.y, 0};
         }
         constexpr double sum_sq(Vec3 v) noexcept {
-            return v.x * v.x + v.y * v.y + v.z * v.z;
+            return vec_length_squared(v);
         }
         struct Chain {
             Vec3 joint, end;

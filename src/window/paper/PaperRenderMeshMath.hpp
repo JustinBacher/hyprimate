@@ -1,31 +1,33 @@
 #pragma once
 
-#include <cmath>
 #include <cstddef>
 #include <span>
 
+#include "shared/Core.hpp"
 #include "window/paper/PaperSurface.hpp"
 
+// Thin wrappers over the shared hyprimate::vec_* arithmetic in Core.hpp; kept under their
+// existing names because PaperMaterial/PaperRenderMesh call them qualified by this namespace.
 namespace paper_render_mesh_math {
     using hyprimate::Vec3;
     inline Vec3 subtract(Vec3 a, Vec3 b) {
-        return {a.x - b.x, a.y - b.y, a.z - b.z};
+        return hyprimate::vec_subtract(a, b);
     }
     inline Vec3 cross(Vec3 a, Vec3 b) {
-        return {a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x};
+        return hyprimate::vec_cross(a, b);
     }
     inline Vec3 add(Vec3 lhs, Vec3 rhs) {
-        return {lhs.x + rhs.x, lhs.y + rhs.y, lhs.z + rhs.z};
+        return hyprimate::vec_add(lhs, rhs);
     }
     inline Vec3 scale(Vec3 point, double factor) {
-        return {point.x * factor, point.y * factor, point.z * factor};
+        return hyprimate::vec_scale(point, factor);
     }
     inline double dot(Vec3 lhs, Vec3 rhs) {
-        return lhs.x * rhs.x + lhs.y * rhs.y + lhs.z * rhs.z;
+        return hyprimate::vec_dot(lhs, rhs);
     }
     inline Vec3 normalized(Vec3 point) {
-        const double LENGTH = std::sqrt(dot(point, point));
-        return LENGTH > 1e-15 ? scale(point, 1 / LENGTH) : Vec3{0, 0, 1};
+        const double length = std::sqrt(hyprimate::vec_length_squared(point));
+        return length > 1e-15 ? hyprimate::vec_scale(point, 1 / length) : Vec3{0, 0, 1};
     }
     inline Vec3 face_normal(const hyprimate::PaperSurface &surface, std::size_t face) {
         const auto &vertices = surface.faces[face].vertex;

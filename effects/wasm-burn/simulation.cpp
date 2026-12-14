@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <span>
 
+#include "parameter_indices.hpp"
 #include "hyprimate_window_v1.h"
 #include "hyprimate_continuation_v1.h"
 #include "ground_record.hpp"
@@ -13,12 +14,6 @@
 
 using namespace hyprimate;
 namespace {
-// Input and Project parameter slots are sorted independently by name.
-enum Input : std::uint32_t { BodyCapture, Closing, Consume, Curl, DebrisDirection, EmberDensity, FlatCount,
-    FragmentDensity, GravityStrength, GridCount, HealingDuration, MaterialCurl, OpeningRim, ParticleCount, ScorchLifetime,
-    ScorchOpacity, SeedPhase, SmokeDensity, Threshold, Variation, VisualCount, VisualLogicalScreen,
-    WindDirection, WindStrength };
-enum Project : std::uint32_t { OutBodyCapture, OutClosing, OutFlat, OutGrid, OutCurl, OutCount, OutSeed, OutThreshold };
 struct Vertex { float x, y, z, u, v, local_u, local_v, nx, ny, nz, kind, heat, opacity, age; };
 // The flat quad and the 96x96 sheet grid are immutable GPU data (sheet-vertices.f32le); only
 // the detached debris is staged each frame.
@@ -86,13 +81,13 @@ Vec3 rotate(Vec3 point, Vec3 sine, Vec3 cosine) {
 bool read_params(double duration) {
     std::uint32_t consume, direction;
     if (!(duration > 0) || !std::isfinite(duration) ||
-        !integer(Consume, consume) || consume > 1 ||
-        !integer(DebrisDirection, direction) || direction > 3 ||
-        !number(Curl, params.curl) || !number(EmberDensity, params.ember_density) ||
-        !number(FragmentDensity, params.fragment_density) || !number(GravityStrength, params.gravity_strength) ||
-        !number(HealingDuration, params.healing_duration) || !number(ScorchLifetime, params.scorch_lifetime) ||
-        !number(SmokeDensity, params.smoke_density) || !number(Variation, params.variation) ||
-        !number(WindDirection, params.wind_direction) || !number(WindStrength, params.wind_strength)) return false;
+        !integer(PARAM_CONSUME, consume) || consume > 1 ||
+        !integer(PARAM_DEBRIS_DIRECTION, direction) || direction > 3 ||
+        !number(PARAM_CURL, params.curl) || !number(PARAM_EMBER_DENSITY, params.ember_density) ||
+        !number(PARAM_FRAGMENT_DENSITY, params.fragment_density) || !number(PARAM_GRAVITY_STRENGTH, params.gravity_strength) ||
+        !number(PARAM_HEALING_DURATION, params.healing_duration) || !number(PARAM_SCORCH_LIFETIME, params.scorch_lifetime) ||
+        !number(PARAM_SMOKE_DENSITY, params.smoke_density) || !number(PARAM_VARIATION, params.variation) ||
+        !number(PARAM_WIND_DIRECTION, params.wind_direction) || !number(PARAM_WIND_STRENGTH, params.wind_strength)) return false;
     params.duration = duration;
     params.consume = consume != 0;
     params.direction = static_cast<BurnDirection>(direction);
@@ -263,8 +258,8 @@ extern "C" HYPRIMATE_ENTRY("project") std::int32_t project() {
         HyprimateWindowPoseResultV1 pose{};
         pose.bounds[2] = movement_capture.w; pose.bounds[3] = movement_capture.h;
         return hyprimate_window_stage_output(0, nullptr, 0) ||
-            set_vec4(OutBodyCapture, body_capture) || set_int(OutClosing, 0) || set_float(OutCurl, 0) || set_int(OutFlat, 6) || set_int(OutGrid, 0) ||
-            set_int(OutCount, 0) || set_float(OutSeed, burn_phase(movement_seed)) || set_float(OutThreshold, 1) ||
+            set_vec4(PASS_PROJECT_BODY_CAPTURE, body_capture) || set_int(PASS_PROJECT_CLOSING, 0) || set_float(PASS_PROJECT_MATERIAL_CURL, 0) || set_int(PASS_PROJECT_FLAT_COUNT, 6) || set_int(PASS_PROJECT_GRID_COUNT, 0) ||
+            set_int(PASS_PROJECT_PARTICLE_COUNT, 0) || set_float(PASS_PROJECT_SEED_PHASE, burn_phase(movement_seed)) || set_float(PASS_PROJECT_THRESHOLD, 1) ||
             hyprimate_window_pose_result(&pose);
     }
     std::size_t count = 0;
@@ -325,12 +320,12 @@ extern "C" HYPRIMATE_ENTRY("project") std::int32_t project() {
     pose.bounds[2] = bounds.w; pose.bounds[3] = bounds.h;
     return hyprimate_window_stage_output(0, count ? vertices.data() : nullptr,
         static_cast<std::uint32_t>(count * sizeof(Vertex))) ||
-        set_vec4(OutBodyCapture, body_capture) || set_int(OutClosing, simulation.front().closing ? 1 : 0) ||
-        set_float(OutCurl, params.consume ? 0.F : static_cast<float>(params.curl)) ||
-        set_int(OutFlat, static_cast<std::uint32_t>(flat_count)) ||
-        set_int(OutGrid, static_cast<std::uint32_t>(grid_count)) ||
-        set_int(OutCount, static_cast<std::uint32_t>(count)) ||
-        set_float(OutSeed, burn_phase(simulation.front().seed)) ||
-        set_float(OutThreshold, static_cast<float>(simulation.front().progress)) ||
+        set_vec4(PASS_PROJECT_BODY_CAPTURE, body_capture) || set_int(PASS_PROJECT_CLOSING, simulation.front().closing ? 1 : 0) ||
+        set_float(PASS_PROJECT_MATERIAL_CURL, params.consume ? 0.F : static_cast<float>(params.curl)) ||
+        set_int(PASS_PROJECT_FLAT_COUNT, static_cast<std::uint32_t>(flat_count)) ||
+        set_int(PASS_PROJECT_GRID_COUNT, static_cast<std::uint32_t>(grid_count)) ||
+        set_int(PASS_PROJECT_PARTICLE_COUNT, static_cast<std::uint32_t>(count)) ||
+        set_float(PASS_PROJECT_SEED_PHASE, burn_phase(simulation.front().seed)) ||
+        set_float(PASS_PROJECT_THRESHOLD, static_cast<float>(simulation.front().progress)) ||
         hyprimate_window_pose_result(&pose);
 }

@@ -1052,7 +1052,7 @@ namespace {
                         tick));
 
                 hyprimate::SwarmMeshes<Vertex> meshes;
-                const hyprimate::swarm_geometry::Box source_box{0.0,
+                const hyprimate::Box source_box{0.0,
                     0.0,
                     static_cast<double>(source.width),
                     static_cast<double>(source.height)};
@@ -1253,7 +1253,7 @@ namespace {
                     std::string(scenario) + " missing staged pose");
                 compare_box(staged->pose.bounds, padded_native_bounds(native), scenario, wire.tick);
                 hyprimate::SwarmMeshes<Vertex> meshes, native_meshes;
-                const hyprimate::swarm_geometry::Box box{0, 0, source_width, source_height};
+                const hyprimate::Box box{0, 0, source_width, source_height};
                 hyprimate::swarm_geometry::fill(native,
                     atlas.frames,
                     -0.5 * std::numbers::pi,
@@ -1470,7 +1470,7 @@ namespace {
                     tick));
 
             hyprimate::SwarmMeshes<Vertex> meshes;
-            const hyprimate::swarm_geometry::Box source_box{
+            const hyprimate::Box source_box{
                 0.0, 0.0, static_cast<double>(CANVAS_WIDTH), static_cast<double>(CANVAS_HEIGHT)};
             hyprimate::swarm_geometry::fill(native,
                 atlas.frames,
@@ -1871,7 +1871,7 @@ namespace {
                     wire.tick);
                 const auto staged_bounds = std::to_array(staged->pose.bounds);
                 hyprimate::SwarmMeshes<Vertex> meshes;
-                const hyprimate::swarm_geometry::Box source_box{0,
+                const hyprimate::Box source_box{0,
                     0,
                     static_cast<double>(current_source.width),
                     static_cast<double>(current_source.height)};

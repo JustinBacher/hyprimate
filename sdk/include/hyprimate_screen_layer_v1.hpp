@@ -208,8 +208,21 @@ class Layer {
     static constexpr std::size_t MaxOwners = Policy::MaxOwners, MaxRecords = Policy::MaxRecords;
     static_assert(std::is_trivially_copyable_v<Record>);
 
+    Layer() = default;
+    Layer(const Layer &) = delete;
+    Layer &operator=(const Layer &) = delete;
+    Layer(Layer &&) = delete;
+    Layer &operator=(Layer &&) = delete;
+
+    // Owners live in slot storage until step() retires them; destroy any that remain.
+    ~Layer() {
+        for (auto &slot : slots_) if (slot.state) Policy::destroy(*slot.state);
+    }
+
     int begin() {
         if (started_) return -1;
+        records_.start();
+        batch_.start();
         started_ = true;
         return 0;
     }
@@ -356,16 +369,17 @@ class Layer {
     }
 
     std::array<Slot, MaxOwners> slots_{};
-    // Raw storage: a Record with default member values would make the whole layer non-zero
-    // initialized data (hundreds of KB per owner slot) instead of BSS.
-    template <std::size_t N>
+    // Explicit placement construction at begin starts the record array lifetime without storing
+    // nonzero defaults in the guest's static data segment.
     struct RecordArray {
-        alignas(Record) unsigned char bytes[sizeof(Record) * N]{};
-        Record *data() { return std::launder(reinterpret_cast<Record *>(bytes)); }
-        Record &operator[](std::size_t i) { return data()[i]; }
-        static constexpr std::size_t size() { return N; }
+        alignas(Record) std::byte storage[sizeof(Record) * MaxRecords]{};
+        Record *records = nullptr;
+        void start() { records = ::new (static_cast<void *>(storage)) Record[MaxRecords]; }
+        Record *data() { return records; }
+        Record &operator[](std::size_t index) { return records[index]; }
+        static constexpr std::size_t size() { return MaxRecords; }
     };
-    RecordArray<MaxRecords> records_{}, batch_{};
+    RecordArray records_{}, batch_{};
     std::array<HyprimateContinuationRecordInfoV1, MaxRecords> info_{};
     std::array<HyprimateContinuationNoticeV1, MaxRecords> notices_{};
     std::uint64_t stream_seed_ = 0, last_tick_ = 0;

@@ -6,6 +6,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <new>
+#include "parameter_indices.hpp"
 #include "ground_model.hpp"
 #include "hyprimate_continuation_v1.h"
 
@@ -242,8 +243,8 @@ static std::int32_t update(bool visual) {
                 std::bit_cast<std::uint32_t>(static_cast<float>(box.y)),
                 std::bit_cast<std::uint32_t>(static_cast<float>(box.w)),
                 std::bit_cast<std::uint32_t>(static_cast<float>(box.h))}};
-        if (hyprimate_set_parameter(0, &visual_parameter) ||
-                hyprimate_set_parameter(1, &logical_screen_parameter) ||
+        if (hyprimate_set_parameter(PASS_VISUAL_UPDATE_VISUAL_COUNT, &visual_parameter) ||
+                hyprimate_set_parameter(PASS_VISUAL_UPDATE_VISUAL_LOGICAL_SCREEN, &logical_screen_parameter) ||
                 hyprimate_upload(0, visual_instances.data(), visual_count * sizeof(VisualInstance))) return -1;
         struct Result { HyprimateContinuationFrameResultV1 header; HyprimateContinuationDrawV1 draw; } result{};
         result.header.version = 1;

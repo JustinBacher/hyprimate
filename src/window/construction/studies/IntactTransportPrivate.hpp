@@ -8,13 +8,13 @@
 // Shared episode math; mode-specific solvers and constants stay in their own units.
 namespace hyprimate::construction::studies::intact_transport_detail {
     constexpr Vec2 operator+(Vec2 a, Vec2 b) noexcept {
-        return {a.x + b.x, a.y + b.y};
+        return vec_add(a, b);
     }
     constexpr Vec2 operator-(Vec2 a, Vec2 b) noexcept {
-        return {a.x - b.x, a.y - b.y};
+        return vec_subtract(a, b);
     }
     constexpr Vec2 operator*(Vec2 a, double s) noexcept {
-        return {a.x * s, a.y * s};
+        return vec_scale(a, s);
     }
     constexpr double right(Box b) noexcept {
         return b.x + b.w;
@@ -23,10 +23,10 @@ namespace hyprimate::construction::studies::intact_transport_detail {
         return b.y + b.h;
     }
     constexpr double dot(Vec2 a, Vec2 b) noexcept {
-        return a.x * b.x + a.y * b.y;
+        return vec_dot(a, b);
     }
     inline double length(Vec2 v) noexcept {
-        return std::hypot(v.x, v.y);
+        return vec_length(v);
     }
     inline bool usable(Box b) noexcept {
         return is_usable(b) && std::isfinite(right(b)) && std::isfinite(bottom(b));

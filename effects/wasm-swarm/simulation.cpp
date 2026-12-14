@@ -6,6 +6,7 @@
 #include <numbers>
 #include <vector>
 
+#include "parameter_indices.hpp"
 #include "hyprimate_window_v1.h"
 #include "hyprimate_math_v1.h"
 #include "projection.hpp"
@@ -13,12 +14,6 @@
 using namespace hyprimate;
 
 namespace {
-enum Parameter : std::uint32_t {
-    BodyCount, Cohesion, ContentCount, CornerRadius, Count, CreatureCount, CutCount,
-    LayerData, LoneWindowSides, MaskCount, OutputInverseSize, PieceCount, Responsiveness, Separation,
-    Settling, SmoothingPresent, Speed, SpriteCoreShare, SpriteFrame0, Stagger = SpriteFrame0 + 32,
-    StandingPresent, Variation, Wander
-};
 // Guest policy rejections are distinct from -1 (failed imports or output publication).
 // These statuses identify the unsupported contract at the failing observation.
 enum Rejection : std::int32_t {
@@ -94,24 +89,34 @@ bool encoded_double(std::uint32_t index, double &result) {
     return std::isfinite(result);
 }
 bool read_sprite() {
-    if (!encoded_double(SpriteCoreShare, state->core_share)) return false;
+    if (!encoded_double(PARAM_SPRITE_CORE_SHARE, state->core_share)) return false;
+    constexpr std::array frame_slots{
+        std::array{PARAM_SPRITE_FRAME_0_CENTRE_X, PARAM_SPRITE_FRAME_0_CENTRE_Y, PARAM_SPRITE_FRAME_0_CORE, PARAM_SPRITE_FRAME_0_REACH},
+        std::array{PARAM_SPRITE_FRAME_1_CENTRE_X, PARAM_SPRITE_FRAME_1_CENTRE_Y, PARAM_SPRITE_FRAME_1_CORE, PARAM_SPRITE_FRAME_1_REACH},
+        std::array{PARAM_SPRITE_FRAME_2_CENTRE_X, PARAM_SPRITE_FRAME_2_CENTRE_Y, PARAM_SPRITE_FRAME_2_CORE, PARAM_SPRITE_FRAME_2_REACH},
+        std::array{PARAM_SPRITE_FRAME_3_CENTRE_X, PARAM_SPRITE_FRAME_3_CENTRE_Y, PARAM_SPRITE_FRAME_3_CORE, PARAM_SPRITE_FRAME_3_REACH},
+        std::array{PARAM_SPRITE_FRAME_4_CENTRE_X, PARAM_SPRITE_FRAME_4_CENTRE_Y, PARAM_SPRITE_FRAME_4_CORE, PARAM_SPRITE_FRAME_4_REACH},
+        std::array{PARAM_SPRITE_FRAME_5_CENTRE_X, PARAM_SPRITE_FRAME_5_CENTRE_Y, PARAM_SPRITE_FRAME_5_CORE, PARAM_SPRITE_FRAME_5_REACH},
+        std::array{PARAM_SPRITE_FRAME_6_CENTRE_X, PARAM_SPRITE_FRAME_6_CENTRE_Y, PARAM_SPRITE_FRAME_6_CORE, PARAM_SPRITE_FRAME_6_REACH},
+        std::array{PARAM_SPRITE_FRAME_7_CENTRE_X, PARAM_SPRITE_FRAME_7_CENTRE_Y, PARAM_SPRITE_FRAME_7_CORE, PARAM_SPRITE_FRAME_7_REACH}};
+    static_assert(frame_slots.size() == std::tuple_size_v<decltype(state->frames)>);
     for (std::uint32_t i = 0; i < state->frames.size(); ++i) {
         auto &frame = state->frames[i];
-        const auto base = SpriteFrame0 + 4 * i;
-        if (!encoded_double(base, frame.centre.x) || !encoded_double(base + 1, frame.centre.y) ||
-            !encoded_double(base + 2, frame.core) || !encoded_double(base + 3, frame.reach)) return false;
+        const auto [x, y, core, reach] = frame_slots[i];
+        if (!encoded_double(x, frame.centre.x) || !encoded_double(y, frame.centre.y) ||
+            !encoded_double(core, frame.core) || !encoded_double(reach, frame.reach)) return false;
     }
     return true;
 }
 bool read_params() {
     std::uint32_t count = 0;
     auto &params = state->params;
-    if (!integer(Count, count) || count < 1 || count > SWARM_MAX_AGENTS ||
-        !integer(LoneWindowSides, state->lone_sides) || state->lone_sides > 15 ||
-        !number(Cohesion, params.cohesion) || !number(Responsiveness, params.responsiveness) ||
-        !number(Separation, params.separation) || !number(Settling, params.settling) ||
-        !number(Speed, params.speed) || !number(Stagger, params.stagger) ||
-        !number(Variation, params.variation) || !number(Wander, params.wander)) return false;
+    if (!integer(PARAM_COUNT, count) || count < 1 || count > SWARM_MAX_AGENTS ||
+        !integer(PARAM_LONE_WINDOW_SIDES, state->lone_sides) || state->lone_sides > 15 ||
+        !number(PARAM_COHESION, params.cohesion) || !number(PARAM_RESPONSIVENESS, params.responsiveness) ||
+        !number(PARAM_SEPARATION, params.separation) || !number(PARAM_SETTLING, params.settling) ||
+        !number(PARAM_SPEED, params.speed) || !number(PARAM_STAGGER, params.stagger) ||
+        !number(PARAM_VARIATION, params.variation) || !number(PARAM_WANDER, params.wander)) return false;
     params.count = static_cast<int>(count);
     return true;
 }
@@ -265,7 +270,7 @@ extern "C" HYPRIMATE_ENTRY("project") std::int32_t project() {
     if (observation.scale != state->scale || !fixed_capture(observation, capture)) return CaptureGeometry;
     const double width = capture[2] * observation.scale;
     const double height = capture[3] * observation.scale;
-    const swarm_geometry::Box source{0, 0, width, height};
+    const Box source{0, 0, width, height};
     auto &meshes = state->meshes;
     constexpr double forward = -0.5 * std::numbers::pi;
     swarm_projection::fill(state->swarm, state->frames, forward, 1.0,
@@ -293,22 +298,21 @@ extern "C" HYPRIMATE_ENTRY("project") std::int32_t project() {
     const bool standing_present =
         std::ranges::any_of(state->swarm.agents(), swarm_geometry::visible_standing);
     // Publish the same ordered values with one bounded SDK crossing, not eleven.
-    const std::array values{
-        int_value(meshes.bodies.size()),
-        int_value(meshes.content.size()),
-        int_value(meshes.creatures.size()),
-        int_value(meshes.walking_cut.size()),
-        HyprimateParameterV1{HYPRIMATE_FLOAT, 0, {float_word(meshes.corner_radius), 0, 0, 0}},
-        HyprimateParameterV1{HYPRIMATE_VEC4, 0,
-            {float_word(size.x), float_word(size.y), float_word(meshes.standing_at),
-             float_word(meshes.smoothing_radius)}},
-        int_value(meshes.mask.size()),
-        int_value(meshes.pieces.size()),
-        int_value(standing_present ? 1 : 0),
-        int_value(meshes.smoothing_radius > 0.0 ? 1 : 0),
-        HyprimateParameterV1{HYPRIMATE_VEC2, 0,
-            {float_word(1.0 / source.w), float_word(1.0 / source.h), 0, 0}},
-    };
+    std::array<HyprimateParameterV1, PASS_PROJECT_PARAMETER_COUNT> values{};
+    values[PASS_PROJECT_BODY_COUNT] = int_value(meshes.bodies.size());
+    values[PASS_PROJECT_CONTENT_COUNT] = int_value(meshes.content.size());
+    values[PASS_PROJECT_CREATURE_COUNT] = int_value(meshes.creatures.size());
+    values[PASS_PROJECT_CUT_COUNT] = int_value(meshes.walking_cut.size());
+    values[PASS_PROJECT_CORNER_RADIUS] = {HYPRIMATE_FLOAT, 0, {float_word(meshes.corner_radius), 0, 0, 0}};
+    values[PASS_PROJECT_LAYER_DATA] = {HYPRIMATE_VEC4, 0,
+        {float_word(size.x), float_word(size.y), float_word(meshes.standing_at),
+         float_word(meshes.smoothing_radius)}};
+    values[PASS_PROJECT_MASK_COUNT] = int_value(meshes.mask.size());
+    values[PASS_PROJECT_PIECE_COUNT] = int_value(meshes.pieces.size());
+    values[PASS_PROJECT_STANDING_PRESENT] = int_value(standing_present ? 1 : 0);
+    values[PASS_PROJECT_SMOOTHING_PRESENT] = int_value(meshes.smoothing_radius > 0.0 ? 1 : 0);
+    values[PASS_PROJECT_OUTPUT_INVERSE_SIZE] = {HYPRIMATE_VEC2, 0,
+        {float_word(1.0 / source.w), float_word(1.0 / source.h), 0, 0}};
     return stage(0, meshes.mask) || stage(1, meshes.walking_cut) ||
         stage(2, meshes.creatures) || stage(3, meshes.content) ||
         stage(4, meshes.pieces) || stage(5, meshes.bodies) ||

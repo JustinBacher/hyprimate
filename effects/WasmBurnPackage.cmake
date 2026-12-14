@@ -14,6 +14,8 @@ if(NOT burn_is_staged)
         VERBATIM)
 
     hyprimate_add_wasm_package(wasm-burn OUTPUT_DIR "${burn_output}" INSTALL
+        MANIFEST "${burn_source}/effect.json"
+        PARAMETER_SOURCES "${burn_source}/simulation.cpp" "${burn_source}/ground.cpp"
         SOURCES
             "${burn_source}/simulation.cpp"
             "${burn_source}/ground.cpp"

@@ -8,6 +8,7 @@
 #include <new>
 #include <optional>
 
+#include "parameter_indices.hpp"
 #include "hyprimate_wasm_v1.h"
 #include "hyprimate_window_worker_v1.h"
 #include "hyprimate_window_worker_v3.h"
@@ -47,17 +48,25 @@ Box box(const double (&values)[4]) { return {values[0], values[1], values[2], va
 
 // Parameters are sorted by name in the host bank; defaults mirror native floats.
 bool configure(State &value, std::array<std::uint32_t, 17> &words) {
+    constexpr std::array indices{
+        PARAM_FLUTTER_AIR_RESISTANCE, PARAM_FLUTTER_FREQUENCY, PARAM_FLUTTER_INTENSITY,
+        PARAM_FLUTTER_LIFT, PARAM_FLUTTER_TORSION, PARAM_GLIDE_CORNER_LIFT,
+        PARAM_GLIDE_EDGE_CURL, PARAM_GLIDE_FRICTION, PARAM_GLIDE_SHADOW_SEPARATION,
+        PARAM_INERTIA, PARAM_MOVE_STYLE, PARAM_RESIZE_CREASE_DENSITY,
+        PARAM_RESIZE_CURL_INTENSITY, PARAM_RESIZE_FOLD_INTENSITY, PARAM_SETTLE_DAMPING,
+        PARAM_SHADING, PARAM_STIFFNESS};
+    static_assert(indices.size() == std::tuple_size_v<std::remove_reference_t<decltype(words)>>);
     for (std::uint32_t i = 0; i < words.size(); ++i) {
         HyprimateParameterV1 parameter{};
-        const auto expected = i == 10 ? HYPRIMATE_INT : HYPRIMATE_FLOAT;
-        if (hyprimate_parameter(i, &parameter) != 0 || parameter.type != expected) return false;
+        const auto expected = indices[i] == PARAM_MOVE_STYLE ? HYPRIMATE_INT : HYPRIMATE_FLOAT;
+        if (hyprimate_parameter(indices[i], &parameter) != 0 || parameter.type != expected) return false;
         words[i] = parameter.words[0];
-        if (i == 10) {
+        if (indices[i] == PARAM_MOVE_STYLE) {
             if (words[i] > 1) return false;
         } else {
             const float number = std::bit_cast<float>(words[i]);
-            const float lo = i == 1 ? .1F : 0.F;
-            const float hi = i == 1 ? 4.F : 1.F;
+            const float lo = indices[i] == PARAM_FLUTTER_FREQUENCY ? .1F : 0.F;
+            const float hi = indices[i] == PARAM_FLUTTER_FREQUENCY ? 4.F : 1.F;
             if (!std::isfinite(number) || number < lo || number > hi) return false;
         }
     }

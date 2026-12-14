@@ -43,6 +43,7 @@ add_custom_command(OUTPUT "${swarm_manifest}"
     VERBATIM)
 
 hyprimate_add_wasm_package(wasm-swarm INSTALL OUTPUT_DIR "${swarm_guest_output}"
+    MANIFEST "${swarm_manifest_template}"
     SOURCES
         "${swarm_guest_dir}/simulation.cpp"
         "${swarm_guest_dir}/math.cpp"

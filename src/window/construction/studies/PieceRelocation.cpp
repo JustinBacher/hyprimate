@@ -16,28 +16,28 @@ namespace hyprimate::construction::studies {
         constexpr double THIGH = .232, SHIN = .247;
 
         Vec2 operator+(Vec2 a, Vec2 b) noexcept {
-            return {a.x + b.x, a.y + b.y};
+            return vec_add(a, b);
         }
         Vec2 operator-(Vec2 a, Vec2 b) noexcept {
-            return {a.x - b.x, a.y - b.y};
+            return vec_subtract(a, b);
         }
         Vec2 operator*(Vec2 a, double s) noexcept {
-            return {a.x * s, a.y * s};
+            return vec_scale(a, s);
         }
         Vec3 operator+(Vec3 a, Vec3 b) noexcept {
-            return {a.x + b.x, a.y + b.y, a.z + b.z};
+            return vec_add(a, b);
         }
         Vec3 operator-(Vec3 a, Vec3 b) noexcept {
-            return {a.x - b.x, a.y - b.y, a.z - b.z};
+            return vec_subtract(a, b);
         }
         Vec3 operator*(Vec3 a, double s) noexcept {
-            return {a.x * s, a.y * s, a.z * s};
+            return vec_scale(a, s);
         }
         Vec3 mix(Vec3 a, Vec3 b, double t) noexcept {
-            return a + (b - a) * t;
+            return vec_mix(a, b, t);
         }
         double length(Vec2 a) noexcept {
-            return std::hypot(a.x, a.y);
+            return vec_length(a);
         }
 
         void follow(Vec2 &position,

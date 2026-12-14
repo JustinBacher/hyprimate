@@ -15,7 +15,7 @@ enum HyprimateMathOperationV1 {
 extern "C" {
 #endif
 
-#if defined(__wasi__)
+#if defined(__wasm32__)
 #define HYPRIMATE_MATH_IMPORT(name) __attribute__((import_module("hyprimate_math_v1"), import_name(name)))
 double hyprimate_math_sin(double x) HYPRIMATE_MATH_IMPORT("sin");
 double hyprimate_math_cos(double x) HYPRIMATE_MATH_IMPORT("cos");

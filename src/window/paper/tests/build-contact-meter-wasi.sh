@@ -10,12 +10,14 @@ LIMIT="${3:-1000000}"
 mkdir -p "$OUT"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
+python3 "$ROOT/tools/generate_parameter_indices.py" "$ROOT/effects/wasm-paper-crumple/effect.json" \
+    --output "$WORK/parameter_indices.hpp"
 CXX="$WASI_SDK_PATH/bin/clang++"
 COMMON=(--target=wasm32-wasi --sysroot="$WASI_SDK_PATH/share/wasi-sysroot" -std=c++23 -O2 -DNDEBUG
     -fno-exceptions -fno-rtti -fno-threadsafe-statics -fno-use-cxa-atexit -ffreestanding
     -D'_LIBCPP_VERBOSE_ABORT(...)=(__builtin_trap())' -DHYPRIMATE_PAPER_CONTACT_METER
     "-DPAPER_METER_SERIAL=${SERIAL}ULL" "-DPAPER_METER_LIMIT=${LIMIT}ULL"
-    -ffunction-sections -fdata-sections -I"$ROOT/src" -I"$ROOT/sdk/include")
+    -ffunction-sections -fdata-sections -I"$ROOT/src" -I"$ROOT/sdk/include" -I"$WORK")
 SOURCES=("$ROOT/src/window/paper/tests/PaperContactMeterGuest.cpp"
     "$ROOT/src/window/paper/PaperCrumple.cpp" "$ROOT/src/window/paper/PaperTopology.cpp"
     "$ROOT/src/window/paper/PaperContact.cpp" "$ROOT/src/window/paper/PaperInteraction.cpp"

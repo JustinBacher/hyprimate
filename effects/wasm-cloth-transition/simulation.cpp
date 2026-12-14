@@ -10,6 +10,7 @@
 #include <optional>
 #include <utility>
 
+#include "parameter_indices.hpp"
 #include "hyprimate_window_worker_v3.h"
 #include "hyprimate_wasm_v1.h"
 #include "window/cloth/ClothHandoff.hpp"
@@ -58,7 +59,7 @@ bool parameters(const HyprimateWindowObservationV1 &o, ClothParams &params,
         !std::isfinite(TRANSITION_LENGTH / o.requested_duration_s)) return false;
     params.duration = o.requested_duration_s;
     // Manifest parameters are indexed in sorted-name order; edge policy is resolved by the host.
-    constexpr std::array<std::uint32_t, 4> indices{3, 6, 7, 8};
+    constexpr std::array<std::uint32_t, 4> indices{PARAM_FLUTTER, PARAM_SHADING, PARAM_SHINE, PARAM_VARIATION};
     for (std::uint32_t i = 0; i < words.size(); ++i) {
         HyprimateParameterV1 value{};
         if (hyprimate_parameter(indices[i], &value) != 0 || value.type != HYPRIMATE_FLOAT) return false;

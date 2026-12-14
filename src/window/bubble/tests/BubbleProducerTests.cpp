@@ -38,12 +38,12 @@ namespace {
 }  // namespace
 extern "C" {
 int32_t hyprimate_parameter(uint32_t slot, HyprimateParameterV1 *v) {
-    const bool integer = slot == MovementShape || slot == OpenCount;
+    const bool integer = slot == PARAM_MOVEMENT_SHAPE || slot == PARAM_OPEN_COUNT;
     *v = {static_cast<uint32_t>(integer ? HYPRIMATE_INT : HYPRIMATE_FLOAT), 0, {0, 0, 0, 0}};
     if (integer)
-        v->words[0] = slot == OpenCount ? 140 : 0;
+        v->words[0] = slot == PARAM_OPEN_COUNT ? 140 : 0;
     else
-        v->words[0] = std::bit_cast<uint32_t>(slot == MovementShapeSpeed ? 1200.F : 1.F);
+        v->words[0] = std::bit_cast<uint32_t>(slot == PARAM_MOVEMENT_SHAPE_SPEED ? 1200.F : 1.F);
     return 0;
 }
 int32_t hyprimate_set_parameter(uint32_t, const HyprimateParameterV1 *) {

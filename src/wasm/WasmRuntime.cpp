@@ -1050,9 +1050,9 @@ namespace hyprimate::wasm {
                 length = static_cast<std::uint32_t>(
                     count * stride + (operation == Operation::ContinuationStageRecordsV3 ||
                                                  operation == Operation::ContinuationStageRecordsV4
-                                             ? 2 * sizeof(std::uint64_t)
+                                             ? sizeof(HyprimateContinuationBatchV3)
                                          : operation == Operation::ContinuationStageRecordsV2
-                                             ? sizeof(std::uint64_t)
+                                             ? sizeof(HyprimateContinuationBatchV2)
                                              : 0));
             } else {
                 slot = static_cast<std::uint32_t>(args[0].of.i32);
@@ -1927,8 +1927,8 @@ namespace hyprimate::wasm {
                         op == Operation::ContinuationStageRecordsV3 ||
                         op == Operation::ContinuationStageRecordsV4) {
                         const auto header = op == Operation::ContinuationStageRecordsV2
-                                                ? sizeof correlation
-                                                : 2 * sizeof correlation;
+                                                ? sizeof(HyprimateContinuationBatchV2)
+                                                : sizeof(HyprimateContinuationBatchV3);
                         if (data.size() < header ||
                             slot >= call.exchange->publication_receipts.size() ||
                             !call.exchange->publication_receipts[slot])
@@ -1963,18 +1963,18 @@ namespace hyprimate::wasm {
                 }
                 case Operation::WorkerPublication: {
                     if (!call.exchange || call.read_publication) return -1;
-                    const std::uint32_t eligible = call.exchange->publish_eligible;
-                    const std::uint32_t transition = call.exchange->open_to_close;
-                    const std::uint64_t zero = 0;
-                    std::memcpy(data.data(), &eligible, 4);
-                    std::memcpy(data.data() + 4, &transition, 4);
-                    std::memcpy(data.data() + 8, &call.exchange->last_drawn_serial, 8);
-                    std::memcpy(data.data() + 16, &zero, 8);
+                    // Explicit 24-byte base or 48-byte checkpoint publication layout: fill the
+                    // pinned struct and copy the worker_publication_bytes prefix handed to data.
+                    HyprimateWindowWorkerPublicationV3 publication{};
+                    publication.publish_eligible = call.exchange->publish_eligible;
+                    publication.open_to_close = call.exchange->open_to_close;
+                    publication.last_drawn_serial = call.exchange->last_drawn_serial;
                     if (call.exchange->presentation_checkpoints) {
-                        std::memcpy(data.data() + 24, &call.exchange->confirmed_serial, 8);
-                        std::memcpy(data.data() + 32, &call.exchange->rollback_serial, 8);
-                        std::memcpy(data.data() + 40, &call.exchange->retain_from_serial, 8);
+                        publication.confirmed_serial = call.exchange->confirmed_serial;
+                        publication.rollback_serial = call.exchange->rollback_serial;
+                        publication.retain_from_serial = call.exchange->retain_from_serial;
                     }
+                    std::memcpy(data.data(), &publication, data.size());
                     call.read_publication = true;
                     return 0;
                 }
@@ -2259,7 +2259,7 @@ namespace hyprimate::wasm {
             state.worker_publication_bytes =
                 v3 ? (exchange->presentation_checkpoints
                              ? sizeof(HyprimateWindowWorkerPublicationV3)
-                             : offsetof(HyprimateWindowWorkerPublicationV3, confirmed_serial))
+                             : sizeof(HyprimateWindowWorkerPublicationV3Prefix))
                    : 0;
             state.window_host = worker_callback;
             state.host_context = &impl_->worker->call;

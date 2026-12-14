@@ -20,6 +20,7 @@
 #include <numbers>
 #include <optional>
 
+#include "parameter_indices.hpp"
 #include "hyprimate_window_worker_v3.h"
 #include "hyprimate_window_worker_v1.h"
 #include "hyprimate_wasm_v1.h"
@@ -128,9 +129,9 @@ bool parameter(std::uint32_t index, double &out) {
 }
 // Parameter order is the manifest's sorted key order.
 bool read_params(ClothMovementParams &p) {
-    return parameter(0, p.flutter) && parameter(1, p.gravity) && parameter(2, p.shading) &&
-           parameter(3, p.shine) && parameter(4, p.springiness) && parameter(5, p.strength) &&
-           parameter(6, p.variation);
+    return parameter(PARAM_FLUTTER, p.flutter) && parameter(PARAM_GRAVITY, p.gravity) && parameter(PARAM_SHADING, p.shading) &&
+           parameter(PARAM_SHINE, p.shine) && parameter(PARAM_SPRINGINESS, p.springiness) && parameter(PARAM_STRENGTH, p.strength) &&
+           parameter(PARAM_VARIATION, p.variation);
 }
 bool same(const ClothMovementParams &l, const ClothMovementParams &r) {
     return l.strength == r.strength && l.flutter == r.flutter && l.shading == r.shading &&

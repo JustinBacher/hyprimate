@@ -92,6 +92,7 @@ if(NOT bubble_staged)
         set(bubble_probe_outputs EXTRA_OUTPUTS "${bubble_probe_dir}/fuel-probe.wasm" "${bubble_probe_dir}/screen-oracle.wasm")
     endif()
     hyprimate_add_wasm_package(wasm-bubble INSTALL
+        MANIFEST "${bubble_recipe}/effect.json"
         SOURCES "${bubble_recipe}/simulation.cpp" "${bubble_recipe}/screen.cpp"
             ${bubble_guest_model} ${bubble_screen_model}
         VARIANT_SOURCE "${bubble_recipe}/screen.cpp" VARIANT_OPTIONS -DBUBBLE_DRAWABLE
@@ -112,6 +113,7 @@ if(BUILD_TESTING)
         "${bubble_glsl}/microbubble-film-inputs.glsl" ${bubble_soap} "${bubble_micro_material}"
         "${formation_recipe}/microbubble-main.glsl" "${bubble_micro_paint}")
     hyprimate_add_wasm_package(wasm-bubble-formation
+        MANIFEST "${formation_recipe}/effect.json"
         SOURCES "${formation_recipe}/simulation.cpp" "${bubble_model}/BubbleFormation.cpp" "${bubble_model}/BubbleFoam.cpp"
         LINK_OPTIONS -Wl,--strip-all
         ASSETS "${formation_recipe}/effect.json" "${formation_recipe}/microbubble.vert" "${formation_recipe}/copy.frag"

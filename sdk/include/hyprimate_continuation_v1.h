@@ -1,6 +1,7 @@
 #ifndef HYPRIMATE_CONTINUATION_V1_H
 #define HYPRIMATE_CONTINUATION_V1_H
 
+#include <stddef.h>
 #include <stdint.h>
 
 #ifdef __cplusplus
@@ -104,19 +105,77 @@ typedef struct { uint64_t id, source_token; } HyprimateContinuationBatchV3;
 
 #ifdef __cplusplus
 #define HYPRIMATE_CONTINUATION_ASSERT(c, m) static_assert(c, m)
+#define HYPRIMATE_CONTINUATION_ALIGNOF(t) alignof(t)
 #else
 #define HYPRIMATE_CONTINUATION_ASSERT(c, m) _Static_assert(c, m)
+#define HYPRIMATE_CONTINUATION_ALIGNOF(t) _Alignof(t)
 #endif
+// Wire layout is explicit and identical for C and C++: size, alignment and every field offset.
 HYPRIMATE_CONTINUATION_ASSERT(sizeof(HyprimateContinuationScreenV1) == 40, "screen wire size");
+HYPRIMATE_CONTINUATION_ASSERT(HYPRIMATE_CONTINUATION_ALIGNOF(HyprimateContinuationScreenV1) == 8, "screen wire alignment");
+HYPRIMATE_CONTINUATION_ASSERT(offsetof(HyprimateContinuationScreenV1, tick) == 0, "screen tick offset");
+HYPRIMATE_CONTINUATION_ASSERT(offsetof(HyprimateContinuationScreenV1, elapsed_s) == 8, "screen elapsed offset");
+HYPRIMATE_CONTINUATION_ASSERT(offsetof(HyprimateContinuationScreenV1, delta_s) == 16, "screen delta offset");
+HYPRIMATE_CONTINUATION_ASSERT(offsetof(HyprimateContinuationScreenV1, width) == 24, "screen width offset");
+HYPRIMATE_CONTINUATION_ASSERT(offsetof(HyprimateContinuationScreenV1, height) == 28, "screen height offset");
+HYPRIMATE_CONTINUATION_ASSERT(offsetof(HyprimateContinuationScreenV1, reserved) == 32, "screen reserved offset");
 HYPRIMATE_CONTINUATION_ASSERT(sizeof(HyprimateContinuationOutputV1) == 56, "output wire size");
+HYPRIMATE_CONTINUATION_ASSERT(HYPRIMATE_CONTINUATION_ALIGNOF(HyprimateContinuationOutputV1) == 8, "output wire alignment");
+HYPRIMATE_CONTINUATION_ASSERT(offsetof(HyprimateContinuationOutputV1, logical) == 0, "output logical offset");
+HYPRIMATE_CONTINUATION_ASSERT(offsetof(HyprimateContinuationOutputV1, scale) == 32, "output scale offset");
+HYPRIMATE_CONTINUATION_ASSERT(offsetof(HyprimateContinuationOutputV1, regular_scope) == 40, "output regular scope offset");
+HYPRIMATE_CONTINUATION_ASSERT(offsetof(HyprimateContinuationOutputV1, special_scope) == 44, "output special scope offset");
+HYPRIMATE_CONTINUATION_ASSERT(offsetof(HyprimateContinuationOutputV1, stream_seed) == 48, "output stream seed offset");
 HYPRIMATE_CONTINUATION_ASSERT(sizeof(HyprimateContinuationRecordInfoV1) == 24, "record metadata wire size");
+HYPRIMATE_CONTINUATION_ASSERT(HYPRIMATE_CONTINUATION_ALIGNOF(HyprimateContinuationRecordInfoV1) == 8, "record metadata wire alignment");
+HYPRIMATE_CONTINUATION_ASSERT(offsetof(HyprimateContinuationRecordInfoV1, producer_token) == 0, "record metadata token offset");
+HYPRIMATE_CONTINUATION_ASSERT(offsetof(HyprimateContinuationRecordInfoV1, progress) == 8, "record metadata progress offset");
+HYPRIMATE_CONTINUATION_ASSERT(offsetof(HyprimateContinuationRecordInfoV1, scope_tag) == 12, "record metadata scope offset");
+HYPRIMATE_CONTINUATION_ASSERT(offsetof(HyprimateContinuationRecordInfoV1, reserved) == 16, "record metadata reserved offset");
 HYPRIMATE_CONTINUATION_ASSERT(sizeof(HyprimateContinuationDrawV1) == 40, "draw wire size");
+HYPRIMATE_CONTINUATION_ASSERT(HYPRIMATE_CONTINUATION_ALIGNOF(HyprimateContinuationDrawV1) == 8, "draw wire alignment");
+HYPRIMATE_CONTINUATION_ASSERT(offsetof(HyprimateContinuationDrawV1, producer_token) == 0, "draw token offset");
+HYPRIMATE_CONTINUATION_ASSERT(offsetof(HyprimateContinuationDrawV1, placement) == 8, "draw placement offset");
+HYPRIMATE_CONTINUATION_ASSERT(offsetof(HyprimateContinuationDrawV1, first) == 12, "draw first offset");
+HYPRIMATE_CONTINUATION_ASSERT(offsetof(HyprimateContinuationDrawV1, count) == 16, "draw count offset");
+HYPRIMATE_CONTINUATION_ASSERT(offsetof(HyprimateContinuationDrawV1, reserved) == 20, "draw reserved offset");
+HYPRIMATE_CONTINUATION_ASSERT(offsetof(HyprimateContinuationDrawV1, clip) == 24, "draw clip offset");
 HYPRIMATE_CONTINUATION_ASSERT(sizeof(HyprimateContinuationFrameResultV1) == 32, "frame result wire size");
+HYPRIMATE_CONTINUATION_ASSERT(HYPRIMATE_CONTINUATION_ALIGNOF(HyprimateContinuationFrameResultV1) == 4, "frame result wire alignment");
+HYPRIMATE_CONTINUATION_ASSERT(offsetof(HyprimateContinuationFrameResultV1, version) == 0, "frame result version offset");
+HYPRIMATE_CONTINUATION_ASSERT(offsetof(HyprimateContinuationFrameResultV1, status) == 4, "frame result status offset");
+HYPRIMATE_CONTINUATION_ASSERT(offsetof(HyprimateContinuationFrameResultV1, draw_count) == 8, "frame result draw count offset");
+HYPRIMATE_CONTINUATION_ASSERT(offsetof(HyprimateContinuationFrameResultV1, reserved) == 12, "frame result reserved offset");
+HYPRIMATE_CONTINUATION_ASSERT(offsetof(HyprimateContinuationFrameResultV1, footprint) == 16, "frame result footprint offset");
 HYPRIMATE_CONTINUATION_ASSERT(sizeof(HyprimateContinuationObserveGeometryV1) == 120, "observe geometry wire size");
+HYPRIMATE_CONTINUATION_ASSERT(HYPRIMATE_CONTINUATION_ALIGNOF(HyprimateContinuationObserveGeometryV1) == 8, "observe geometry wire alignment");
+HYPRIMATE_CONTINUATION_ASSERT(offsetof(HyprimateContinuationObserveGeometryV1, presentation_offset) == 0, "observe presentation offset");
+HYPRIMATE_CONTINUATION_ASSERT(offsetof(HyprimateContinuationObserveGeometryV1, body) == 16, "observe body offset");
+HYPRIMATE_CONTINUATION_ASSERT(offsetof(HyprimateContinuationObserveGeometryV1, capture) == 48, "observe capture offset");
+HYPRIMATE_CONTINUATION_ASSERT(offsetof(HyprimateContinuationObserveGeometryV1, from_capture) == 80, "observe from capture offset");
+HYPRIMATE_CONTINUATION_ASSERT(offsetof(HyprimateContinuationObserveGeometryV1, flags) == 112, "observe flags offset");
+HYPRIMATE_CONTINUATION_ASSERT(offsetof(HyprimateContinuationObserveGeometryV1, reserved) == 116, "observe reserved offset");
 HYPRIMATE_CONTINUATION_ASSERT(sizeof(HyprimateContinuationNoticeV1) == 40, "notice wire size");
+HYPRIMATE_CONTINUATION_ASSERT(HYPRIMATE_CONTINUATION_ALIGNOF(HyprimateContinuationNoticeV1) == 8, "notice wire alignment");
+HYPRIMATE_CONTINUATION_ASSERT(offsetof(HyprimateContinuationNoticeV1, producer_token) == 0, "notice token offset");
+HYPRIMATE_CONTINUATION_ASSERT(offsetof(HyprimateContinuationNoticeV1, revision) == 8, "notice revision offset");
+HYPRIMATE_CONTINUATION_ASSERT(offsetof(HyprimateContinuationNoticeV1, event_seed) == 16, "notice event seed offset");
+HYPRIMATE_CONTINUATION_ASSERT(offsetof(HyprimateContinuationNoticeV1, scope_tag) == 24, "notice scope offset");
+HYPRIMATE_CONTINUATION_ASSERT(offsetof(HyprimateContinuationNoticeV1, kind) == 28, "notice kind offset");
+HYPRIMATE_CONTINUATION_ASSERT(offsetof(HyprimateContinuationNoticeV1, progress) == 32, "notice progress offset");
+HYPRIMATE_CONTINUATION_ASSERT(offsetof(HyprimateContinuationNoticeV1, reserved) == 36, "notice reserved offset");
 HYPRIMATE_CONTINUATION_ASSERT(sizeof(HyprimateContinuationPublicationV2) == 16, "publication wire size");
+HYPRIMATE_CONTINUATION_ASSERT(HYPRIMATE_CONTINUATION_ALIGNOF(HyprimateContinuationPublicationV2) == 8, "publication wire alignment");
+HYPRIMATE_CONTINUATION_ASSERT(offsetof(HyprimateContinuationPublicationV2, id) == 0, "publication id offset");
+HYPRIMATE_CONTINUATION_ASSERT(offsetof(HyprimateContinuationPublicationV2, result) == 8, "publication result offset");
+HYPRIMATE_CONTINUATION_ASSERT(offsetof(HyprimateContinuationPublicationV2, reserved) == 12, "publication reserved offset");
+HYPRIMATE_CONTINUATION_ASSERT(sizeof(HyprimateContinuationBatchV2) == 8, "correlation batch wire size");
 HYPRIMATE_CONTINUATION_ASSERT(sizeof(HyprimateContinuationBatchV3) == 16, "reserved batch wire size");
+HYPRIMATE_CONTINUATION_ASSERT(HYPRIMATE_CONTINUATION_ALIGNOF(HyprimateContinuationBatchV3) == 8, "reserved batch wire alignment");
+HYPRIMATE_CONTINUATION_ASSERT(offsetof(HyprimateContinuationBatchV3, id) == 0, "reserved batch id offset");
+HYPRIMATE_CONTINUATION_ASSERT(offsetof(HyprimateContinuationBatchV3, source_token) == 8, "reserved batch token offset");
 #undef HYPRIMATE_CONTINUATION_ASSERT
+#undef HYPRIMATE_CONTINUATION_ALIGNOF
 
 #if defined(__wasm32__)
 #define HYPRIMATE_CONTINUATION_IMPORT(name) __attribute__((import_module("hyprimate_continuation_v1"), import_name(name)))

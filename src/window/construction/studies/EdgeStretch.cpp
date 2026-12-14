@@ -24,19 +24,20 @@ namespace hyprimate::construction::studies {
             return edge == Edge::Left || edge == Edge::Top;
         }
         constexpr Vec3 operator+(Vec3 a, Vec3 b) noexcept {
-            return {a.x + b.x, a.y + b.y, a.z + b.z};
+            return vec_add(a, b);
         }
         constexpr Vec3 operator-(Vec3 a, Vec3 b) noexcept {
-            return {a.x - b.x, a.y - b.y, a.z - b.z};
+            return vec_subtract(a, b);
         }
         constexpr Vec3 operator*(Vec3 a, double scale) noexcept {
-            return {a.x * scale, a.y * scale, a.z * scale};
+            return vec_scale(a, scale);
         }
+        // No shared division exists; component-wise / is kept exact, not mul-by-reciprocal.
         constexpr Vec3 operator/(Vec3 a, double scale) noexcept {
             return {a.x / scale, a.y / scale, a.z / scale};
         }
         double length(Vec3 v) noexcept {
-            return std::hypot(v.x, v.y, v.z);
+            return vec_length(v);
         }
         Vec3 toward(Vec3 from, Vec3 to, double distance) noexcept {
             const Vec3 delta = to - from;

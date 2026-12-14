@@ -22,6 +22,7 @@ foreach(cloth_package IN ITEMS wasm-cloth wasm-cloth-resize wasm-cloth-transitio
         endif()
     endif()
     hyprimate_add_wasm_package(${cloth_package} INSTALL
+        MANIFEST "${CMAKE_CURRENT_SOURCE_DIR}/effects/${cloth_package}/effect.json"
         SOURCES ${cloth_entry} ${cloth_step} ${cloth_shared_sources}
         ASSETS "${CMAKE_CURRENT_SOURCE_DIR}/effects/${cloth_package}/effect.json"
             "${cloth_shader_dir}/cloth.vert" "${cloth_shader_dir}/cloth.frag"
@@ -43,6 +44,7 @@ if(NOT liquid_is_staged)
         DEPENDS "${liquid_index_generator}"
         VERBATIM)
     hyprimate_add_wasm_package(wasm-liquid INSTALL OUTPUT_DIR "${liquid_output_dir}"
+        MANIFEST "${liquid_source_dir}/effect.json"
         SOURCES effects/wasm-liquid/simulation.cpp
             src/window/liquid/LiquidLifecycle.cpp
             src/window/liquid/LiquidMesh.cpp

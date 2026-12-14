@@ -2,6 +2,8 @@
 
 #include <cmath>
 
+#include "shared/Core.hpp"
+
 #ifdef __wasi__
 #include "hyprimate_math_v1.h"
 #endif
@@ -63,5 +65,14 @@ namespace hyprimate::paper::math {
         if (scale == 0) return 0;
         return scale * std::sqrt((x / scale) * (x / scale) + (y / scale) * (y / scale) +
                                  (z / scale) * (z / scale));
+    }
+
+    // Vector lengths go through the scalar overloads above (not hyprimate::vec_length) so
+    // the guest/host scaling behaviour of the three-argument hypot is preserved.
+    inline double length(Vec2 value) noexcept {
+        return hypot(value.x, value.y);
+    }
+    inline double length(Vec3 value) noexcept {
+        return hypot(value.x, value.y, value.z);
     }
 }  // namespace hyprimate::paper::math

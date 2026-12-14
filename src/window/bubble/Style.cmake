@@ -64,10 +64,14 @@ if(BUILD_TESTING)
     target_link_libraries(bubble-motion-tests PRIVATE bubble-oracle)
     target_include_directories(bubble-motion-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
     add_test(NAME bubble-motion-tests COMMAND bubble-motion-tests)
+    set(bubble_test_parameter_dir "${CMAKE_CURRENT_BINARY_DIR}/bubble-producer-test-parameters")
+    set(bubble_test_parameter_header "${bubble_test_parameter_dir}/parameter_indices.hpp")
+    hyprimate_generate_parameter_indices("${bubble_test_parameter_header}" effects/wasm-bubble/effect.json)
     add_executable(bubble-producer-tests
+        "${bubble_test_parameter_header}"
         src/window/bubble/tests/BubbleProducerTests.cpp
         src/window/bubble/BubblePackage.cpp)
-    target_include_directories(bubble-producer-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/sdk/include)
+    target_include_directories(bubble-producer-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/sdk/include "${bubble_test_parameter_dir}")
     target_link_libraries(bubble-producer-tests PRIVATE bubble-oracle)
     add_test(NAME bubble-producer-tests COMMAND bubble-producer-tests)
 

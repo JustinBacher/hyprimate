@@ -1,8 +1,8 @@
 #pragma once
 
-#include <array>
 #include <cstdint>
 
+#include "shared/CheckpointRing.hpp"
 #include "window/paper/PaperInteractionHandoff.hpp"
 
 namespace hyprimate {
@@ -15,15 +15,11 @@ namespace hyprimate {
         };
 
         [[nodiscard]] const Checkpoint *find(std::uint64_t serial) const {
-            for (const auto &entry : m_entries)
-                if (entry.serial == serial) return &entry;
-            return nullptr;
+            return m_ring.find(serial);
         }
 
         void discard_before(std::uint64_t retain_from) {
-            if (!retain_from) return;
-            for (auto &entry : m_entries)
-                if (entry.serial < retain_from) entry.serial = 0;
+            m_ring.discard_before(retain_from);
         }
 
         // Published serials increase. Without a fence, reuse the oldest slot;
@@ -32,21 +28,14 @@ namespace hyprimate {
             std::uint64_t retain_from,
             const PaperInteraction &interaction,
             const paper_interaction_handoff::V3Buffer &handoff) {
-            auto *slot = &m_entries.front();
-            for (auto &entry : m_entries) {
-                if (entry.serial == serial) {
-                    slot = &entry;
-                    break;
-                }
-                if (entry.serial < slot->serial) slot = &entry;
-            }
-            if (retain_from && slot->serial >= retain_from && slot->serial != serial) return;
-            slot->serial = serial;
-            slot->interaction = interaction.snapshot();
-            slot->handoff = handoff;
+            m_ring.record(serial, retain_from, [&](Checkpoint &entry) {
+                entry.serial = serial;
+                entry.interaction = interaction.snapshot();
+                entry.handoff = handoff;
+            });
         }
 
       private:
-        std::array<Checkpoint, 8> m_entries{};
+        CheckpointRing<Checkpoint, 8> m_ring;
     };
 }  // namespace hyprimate

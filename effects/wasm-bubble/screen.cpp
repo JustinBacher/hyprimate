@@ -4,6 +4,7 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <cstddef>
 #include <new>
 
 #include "hyprimate_wasm_v1.h"
@@ -152,13 +153,18 @@ struct Policy {
     }
 };
 
-BubbleLayer layer;
+// Freestanding Wasm stores own the memory, so construct at screen begin without registering a process-wide destructor.
+alignas(BubbleLayer) std::byte layer_storage[sizeof(BubbleLayer)];
+BubbleLayer *layer = nullptr;
+
+int begin_layer() { if (layer) return -1; layer = ::new (static_cast<void *>(layer_storage)) BubbleLayer; return layer->begin(); }
+int step_layer() { return layer ? layer->step() : -1; }
 }
 
 #ifdef BUBBLE_DRAWABLE
-extern "C" HYPRIMATE_ENTRY("screen_begin") std::int32_t screen_begin() { return layer.begin(); }
-extern "C" HYPRIMATE_ENTRY("screen_step") std::int32_t screen_step() { return layer.step(); }
+extern "C" HYPRIMATE_ENTRY("screen_begin") std::int32_t screen_begin() { return begin_layer(); }
+extern "C" HYPRIMATE_ENTRY("screen_step") std::int32_t screen_step() { return step_layer(); }
 #else
-extern "C" HYPRIMATE_ENTRY("begin") std::int32_t begin() { return layer.begin(); }
-extern "C" HYPRIMATE_ENTRY("step") std::int32_t step() { return layer.step(); }
+extern "C" HYPRIMATE_ENTRY("begin") std::int32_t begin() { return begin_layer(); }
+extern "C" HYPRIMATE_ENTRY("step") std::int32_t step() { return step_layer(); }
 #endif

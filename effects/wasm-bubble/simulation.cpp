@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <new>
 
+#include "parameter_indices.hpp"
 #include "hyprimate_window_v1.h"
 #include "hyprimate_screen_layer_v1.hpp"
 #include "window/bubble/BubblePackage.hpp"
@@ -112,10 +113,6 @@ bool stage_emissions(const HyprimateWindowObservationV1 &o) {
     return true;
 }
 // Manifest parameter indices are lexicographic.
-enum Parameter : unsigned { CurlCount, FormationCount, MicroCount, MovementMicrobubbles,
-    MovementRoundness, MovementShape, MovementShapeSpeed, MovementStrength, MovementTrail,
-    MovementTransparency, OpenBirthRate, OpenBuoyancy, OpenCount, OpenDamping,
-    OpenGrowthVariation, OpenInteraction, OpenLinger, OpenSizeVariation, ParticleCount };
 bool number(unsigned index, double &out) {
     HyprimateParameterV1 value{};
     if (hyprimate_parameter(index,&value) || value.type != HYPRIMATE_FLOAT) return false;
@@ -130,16 +127,16 @@ bool integer(unsigned index, int &out) {
 }
 bool tunings() {
     int shape=0;
-    if (!number(MovementMicrobubbles,movement.microbubbles) ||
-        !number(MovementRoundness,movement.roundness) || !integer(MovementShape,shape) ||
-        shape<0 || shape>2 || !number(MovementShapeSpeed,movement.shape_speed) ||
-        !number(MovementStrength,movement.strength) || !number(MovementTrail,movement.trail) ||
-        !number(MovementTransparency,movement.transparency) ||
-        !number(OpenBirthRate,formation.birthRate) || !number(OpenBuoyancy,formation.buoyancy) ||
-        !integer(OpenCount,formation.count) || !number(OpenDamping,formation.damping) ||
-        !number(OpenGrowthVariation,formation.growthVariation) ||
-        !number(OpenInteraction,formation.interaction) || !number(OpenLinger,formation.linger) ||
-        !number(OpenSizeVariation,formation.sizeVariation)) return false;
+    if (!number(PARAM_MOVEMENT_MICROBUBBLES,movement.microbubbles) ||
+        !number(PARAM_MOVEMENT_ROUNDNESS,movement.roundness) || !integer(PARAM_MOVEMENT_SHAPE,shape) ||
+        shape<0 || shape>2 || !number(PARAM_MOVEMENT_SHAPE_SPEED,movement.shape_speed) ||
+        !number(PARAM_MOVEMENT_STRENGTH,movement.strength) || !number(PARAM_MOVEMENT_TRAIL,movement.trail) ||
+        !number(PARAM_MOVEMENT_TRANSPARENCY,movement.transparency) ||
+        !number(PARAM_OPEN_BIRTH_RATE,formation.birthRate) || !number(PARAM_OPEN_BUOYANCY,formation.buoyancy) ||
+        !integer(PARAM_OPEN_COUNT,formation.count) || !number(PARAM_OPEN_DAMPING,formation.damping) ||
+        !number(PARAM_OPEN_GROWTH_VARIATION,formation.growthVariation) ||
+        !number(PARAM_OPEN_INTERACTION,formation.interaction) || !number(PARAM_OPEN_LINGER,formation.linger) ||
+        !number(PARAM_OPEN_SIZE_VARIATION,formation.sizeVariation)) return false;
     movement.shape=static_cast<BubbleShape>(shape);
     return true;
 }
@@ -219,9 +216,9 @@ extern "C" HYPRIMATE_ENTRY("project") std::int32_t project() {
             packet.micro_count*sizeof(packet.micro[0])) ||
         hyprimate_window_stage_output(4,packet.particle_count ? packet.particles.data() : nullptr,
             packet.particle_count*sizeof(packet.particles[0])) ||
-        count(0,packet.curl_vertices) || count(1,packet.formation_count) ||
-        count(2,packet.micro_count) || count(3,packet.particle_count) ||
-        hyprimate_set_parameter(4,&blur) ||
+        count(PASS_PROJECT_CURL_COUNT,packet.curl_vertices) || count(PASS_PROJECT_FORMATION_COUNT,packet.formation_count) ||
+        count(PASS_PROJECT_MICRO_COUNT,packet.micro_count) || count(PASS_PROJECT_PARTICLE_COUNT,packet.particle_count) ||
+        hyprimate_set_parameter(PASS_PROJECT_Z_BLUR_WEIGHT,&blur) ||
         hyprimate_window_pose_result(&pose)) return -1;
     return stage_emissions(o) ? 0 : -1;
 }

@@ -2,6 +2,7 @@
 #include <cstdint>
 #include <span>
 
+#include "parameter_indices.hpp"
 #include "hyprimate_wasm_v1.h"
 #include "window/bubble/Bubble.hpp"
 
@@ -34,6 +35,6 @@ extern "C" HYPRIMATE_ENTRY("step") std::int32_t step() {
             float(b.squash.x), float(b.squash.y), 0, 0};
     }
     HyprimateParameterV1 value{HYPRIMATE_INT, 0, {count, 0, 0, 0}};
-    return hyprimate_set_parameter(0, &value) ||
+    return hyprimate_set_parameter(PASS_STEP_INSTANCE_COUNT, &value) ||
         hyprimate_upload(0, instances.data(), sizeof(instances)) ? -1 : 0;
 }

@@ -7,6 +7,7 @@
 #include <new>
 #include <optional>
 
+#include "parameter_indices.hpp"
 #include "hyprimate_window_v1.h"
 #include "window/construction/ConstructionCloseSite.hpp"
 #include "window/construction/ConstructionMotionSite.hpp"
@@ -19,7 +20,6 @@ namespace {
 using construction::MotionSite;
 using construction::TransportVariant;
 using CloseMesh = construction::studies::RegionalClose::Frame;
-enum Parameter : std::uint32_t { Count, Geometry, Identity, MeshCount, Transport, WorkerSize };
 struct Instance {
     std::array<float, 4> origin, u, v, uv, tint;
 };
@@ -103,7 +103,7 @@ bool same_scope(const HyprimateWindowObservationV1 &o) {
 }
 std::optional<float> worker_size() {
     HyprimateParameterV1 worker{};
-    if (hyprimate_parameter(WorkerSize, &worker) != 0 || worker.type != HYPRIMATE_FLOAT)
+    if (hyprimate_parameter(PARAM_WORKER_SIZE, &worker) != 0 || worker.type != HYPRIMATE_FLOAT)
         return std::nullopt;
     const auto value = std::bit_cast<float>(worker.words[0]);
     if (!std::isfinite(value) || value < 0 || value > 2) return std::nullopt;
@@ -111,7 +111,7 @@ std::optional<float> worker_size() {
 }
 std::optional<TransportVariant> transport() {
     HyprimateParameterV1 parameter{};
-    if (hyprimate_parameter(Transport, &parameter) != 0 || parameter.type != HYPRIMATE_INT)
+    if (hyprimate_parameter(PARAM_TRANSPORT, &parameter) != 0 || parameter.type != HYPRIMATE_INT)
         return std::nullopt;
     switch (parameter.words[0]) {
         case 0: return TransportVariant::Native;
@@ -183,7 +183,7 @@ int set_geometry(float x, float y, float focal) {
     const HyprimateParameterV1 value{HYPRIMATE_VEC4, 0,
         {std::bit_cast<std::uint32_t>(x), std::bit_cast<std::uint32_t>(y),
          std::bit_cast<std::uint32_t>(focal), 0}};
-    return hyprimate_set_parameter(Geometry, &value);
+    return hyprimate_set_parameter(PASS_PROJECT_GEOMETRY, &value);
 }
 int stage_quads(const ConstructionBatch &batch, unsigned slot) {
     if (batch.overflow || batch.count > state->instances.size()) return -1;
@@ -197,7 +197,7 @@ int stage_quads(const ConstructionBatch &batch, unsigned slot) {
     }
     return hyprimate_window_stage_output(slot, batch.count ? state->instances.data() : nullptr,
         static_cast<std::uint32_t>(batch.count * sizeof(Instance))) ||
-        set_int(Count, static_cast<std::uint32_t>(batch.count));
+        set_int(PASS_PROJECT_COUNT, static_cast<std::uint32_t>(batch.count));
 }
 
 bool start_close(const HyprimateWindowObservationV1 &o, Box body, Box capture, bool retained) {
@@ -417,7 +417,7 @@ int project_pose(bool mesh) {
         unsigned on_grid = 0, count = 0;
         if (closing ? !project_close(on_grid, count) :
                 hyprimate_window_stage_output(0, nullptr, 0) != 0) return -1;
-        if (set_int(Identity, on_grid) || set_int(MeshCount, count)) return -1;
+        if (set_int(PARAM_IDENTITY, on_grid) || set_int(PARAM_MESH_COUNT, count)) return -1;
     }
     const auto &batch = closing ? state->close->effects : mapped_batch();
     const auto bounds = state->frame.bounds;
