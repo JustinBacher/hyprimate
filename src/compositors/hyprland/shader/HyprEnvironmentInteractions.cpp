@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <deque>
 #include <optional>
 
 #include <hyprland/src/desktop/state/WindowState.hpp>
@@ -20,6 +21,7 @@
 
 #include "compositors/hyprland/shader/HyprEnvironmentInteractions.hpp"
 #include "compositors/hyprland/window/HyprWindowPort.hpp"
+#include "shared/Core.hpp"
 
 namespace hyprimate::shader {
     namespace {
@@ -27,8 +29,27 @@ namespace hyprimate::shader {
         constexpr std::size_t MAX_TRACKED_OUTPUTS = 32;
         constexpr std::uint64_t MAX_EXACT_FLOAT_ID = 0x00ff'ffffULL;
 
+        // Share common geometry; alias avoids Hyprland's namesake.
+        using BodyBox = hyprimate::Box;
+
+        constexpr double MIN_SAMPLE_SECONDS = 0.001;
+
+        // Monotonic, finite intervals only; very short intervals clamp to 1ms
+        // so heading/velocity cannot blow up on back-to-back samples.
+        [[nodiscard]] std::optional<double> clamped_sample_dt(
+            bool valid, Clock::time_point previous, Clock::time_point now) noexcept {
+            if (!valid || now < previous) {
+                return std::nullopt;
+            }
+            const double seconds = std::chrono::duration<double>(now - previous).count();
+            if (!std::isfinite(seconds)) {
+                return std::nullopt;
+            }
+            return std::max(seconds, MIN_SAMPLE_SECONDS);
+        }
+
         struct Snapshot {
-            Box body;
+            BodyBox body;
             PHLWORKSPACEREF workspace;
             PHLMONITORREF owner;
         };
@@ -36,7 +57,7 @@ namespace hyprimate::shader {
         struct OutputHistory {
             PHLMONITORREF monitor;
             PHLWORKSPACEREF close_workspace, close_special;
-            Box previous;
+            BodyBox previous;
             Clock::time_point sampled{};
             bool used = false;
             bool previous_valid = false;
@@ -52,8 +73,10 @@ namespace hyprimate::shader {
 
         struct Track {
             PHLWINDOWREF window;
-            std::array<OutputHistory, MAX_TRACKED_OUTPUTS> outputs{};
-            Box close_body;
+            // Lazy and stable: grows only with outputs this track actually
+            // observes, bounded by MAX_TRACKED_OUTPUTS in output_for().
+            std::deque<OutputHistory> outputs{};
+            BodyBox close_body;
             PHLWORKSPACEREF workspace;
             PHLMONITORREF owner;
             std::uint64_t token = 0, last_active_sample = 0;
@@ -92,7 +115,7 @@ namespace hyprimate::shader {
             return g_pSessionLockManager && !g_pSessionLockManager->isSessionLocked();
         }
 
-        Box sweep_box(const Box &previous, const Box &current) {
+        BodyBox sweep_box(const BodyBox &previous, const BodyBox &current) {
             const double left = std::min(previous.x, current.x);
             const double top = std::min(previous.y, current.y);
             const double right = std::max(previous.x + previous.w, current.x + current.w);
@@ -100,7 +123,7 @@ namespace hyprimate::shader {
             return {left, top, right - left, bottom - top};
         }
 
-        Box presented_body(
+        BodyBox presented_body(
             const PHLWINDOW &window, const Render::SWindowRenderPresentation &presentation) {
             const auto body = window->geometricBox(Desktop::View::IGeometric::GEOMETRIC_CURRENT);
             return {body.x + presentation.workspaceOffset.x + presentation.floatingOffset.x,
@@ -131,7 +154,7 @@ namespace hyprimate::shader {
                    window->m_ruleApplicator->noScreenShare().valueOrDefault();
         }
 
-        std::array<float, 4> normalized(const Box &box, const Box &output) {
+        std::array<float, 4> normalized(const BodyBox &box, const BodyBox &output) {
             return {static_cast<float>((box.x - output.x) / output.w),
                 static_cast<float>((box.y - output.y) / output.h),
                 static_cast<float>(box.w / output.w),
@@ -224,7 +247,7 @@ namespace hyprimate::shader {
             }
 
             const auto output_box_native = monitor->logicalBox();
-            const Box output_box{
+            const BodyBox output_box{
                 output_box_native.x, output_box_native.y, output_box_native.w, output_box_native.h};
             const auto now = Clock::now();
             const auto &windows = Desktop::windowState()->windows();
@@ -250,7 +273,7 @@ namespace hyprimate::shader {
                         window->presentation().renderPresentation(Render::eSceneMode::MONITOR);
                     if (visible_for_monitor(window, owner, presentation)) {
                         const auto body = presented_body(window, presentation);
-                        if (is_usable(body)) {
+                        if (hyprimate::is_usable(body)) {
                             snapshot = Snapshot{
                                 body, PHLWORKSPACEREF{window->m_workspace}, PHLMONITORREF{owner}};
                         }
@@ -320,7 +343,8 @@ namespace hyprimate::shader {
                 if (!history) {
                     continue;
                 }
-                const Box previous = history->previous_valid ? history->previous : snapshot->body;
+                const BodyBox previous =
+                    history->previous_valid ? history->previous : snapshot->body;
                 const bool moved = previous != snapshot->body;
                 const bool resized =
                     previous.w != snapshot->body.w || previous.h != snapshot->body.h;
@@ -342,21 +366,19 @@ namespace hyprimate::shader {
                 }
 
                 if (emit && batch.count < MAX_INTERACTIONS) {
-                    const Box travel = history->previous_valid ? sweep_box(previous, snapshot->body)
-                                                               : snapshot->body;
+                    const BodyBox travel = history->previous_valid
+                                               ? sweep_box(previous, snapshot->body)
+                                               : snapshot->body;
                     if (travel.overlaps(output_box)) {
                         const auto current = normalized(snapshot->body, output_box);
                         const auto old = normalized(previous, output_box);
                         auto &record = batch.records[batch.count];
                         record[0] = current;
                         record[1] = old;
-                        const double seconds =
-                            history->previous_valid
-                                ? std::chrono::duration<double>(now - history->sampled).count()
-                                : 0.0;
-                        if (seconds > 0 && std::isfinite(seconds)) {
+                        if (const auto seconds =
+                                clamped_sample_dt(history->previous_valid, history->sampled, now)) {
                             for (std::size_t i = 0; i < 4; ++i) {
-                                record[2][i] = static_cast<float>((current[i] - old[i]) / seconds);
+                                record[2][i] = static_cast<float>((current[i] - old[i]) / *seconds);
                             }
                         }
                         record[3] = {
@@ -520,7 +542,7 @@ namespace hyprimate::shader {
                     window->presentation().renderPresentation(Render::eSceneMode::MONITOR);
                 if (visible_for_monitor(window, owner, presentation)) {
                     track->close_body = presented_body(window, presentation);
-                    track->close_body_valid = is_usable(track->close_body);
+                    track->close_body_valid = hyprimate::is_usable(track->close_body);
                     track->workspace = PHLWORKSPACEREF{window->m_workspace};
                     track->workspace_known = true;
                     if (track->close_body_valid) {
@@ -529,7 +551,7 @@ namespace hyprimate::shader {
                                 continue;
                             }
                             const auto native = monitor->logicalBox();
-                            const Box output{native.x, native.y, native.w, native.h};
+                            const BodyBox output{native.x, native.y, native.w, native.h};
                             if (!track->close_body.overlaps(output)) {
                                 continue;
                             }
@@ -578,7 +600,19 @@ namespace hyprimate::shader {
                     return &output;
                 }
             }
-            return nullptr;
+            if (track.outputs.size() >= MAX_TRACKED_OUTPUTS) {
+                return nullptr;
+            }
+            try {
+                track.outputs.emplace_back();
+            } catch (...) {
+                return nullptr;
+            }
+            // Re-acquire after growth; no reference is held across emplace_back().
+            auto &output = track.outputs.back();
+            output.used = true;
+            output.monitor = PHLMONITORREF{monitor};
+            return &output;
         }
 
         OutputEpoch *epoch_for(const PHLMONITOR &monitor) {
@@ -596,7 +630,20 @@ namespace hyprimate::shader {
                     return &output;
                 }
             }
-            return nullptr;
+            if (m_outputs.size() >= MAX_TRACKED_OUTPUTS) {
+                return nullptr;
+            }
+            try {
+                m_outputs.emplace_back();
+            } catch (...) {
+                return nullptr;
+            }
+            // Re-acquire after growth; no reference is held across emplace_back().
+            auto &output = m_outputs.back();
+            output.used = true;
+            output.monitor = PHLMONITORREF{monitor};
+            output.privacy_epoch = m_privacy_epoch;
+            return &output;
         }
 
         void invalidate(Track &track) {
@@ -619,7 +666,7 @@ namespace hyprimate::shader {
         }
 
         void emit_closes(const PHLMONITOR &monitor,
-            const Box &output_box,
+            const BodyBox &output_box,
             Clock::time_point now,
             HyprEnvironmentInteractions::Batch &batch) {
             for (auto &track : m_tracks) {
@@ -648,13 +695,10 @@ namespace hyprimate::shader {
                     history->previous_valid ? normalized(history->previous, output_box) : current;
                 record[0] = current;
                 record[1] = previous;
-                const double seconds =
-                    history->previous_valid
-                        ? std::chrono::duration<double>(now - history->sampled).count()
-                        : 0.0;
-                if (seconds > 0 && std::isfinite(seconds)) {
+                if (const auto seconds =
+                        clamped_sample_dt(history->previous_valid, history->sampled, now)) {
                     for (std::size_t i = 0; i < 4; ++i) {
-                        record[2][i] = static_cast<float>((current[i] - previous[i]) / seconds);
+                        record[2][i] = static_cast<float>((current[i] - previous[i]) / *seconds);
                     }
                 }
                 record[3] = {static_cast<float>(Event::Close), 1.F, track.opaque_id, 0.F};
@@ -687,7 +731,7 @@ namespace hyprimate::shader {
 
         CHyprWindowPort &m_port;
         std::array<Track, MAX_INTERACTIONS> m_tracks{};
-        std::array<OutputEpoch, MAX_TRACKED_OUTPUTS> m_outputs{};
+        std::deque<OutputEpoch> m_outputs{};
         std::uint64_t m_epoch = 1, m_privacy_epoch = 1;
         std::uint64_t m_sample_serial = 0;
         std::uint32_t m_next_opaque_id = 1;
