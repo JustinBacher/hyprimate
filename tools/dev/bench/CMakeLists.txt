@@ -15,6 +15,7 @@ add_executable(hyprimate-bench BenchMain.cpp BenchGeometry.cpp BenchBubble.cpp B
 link_benchmark_oracles(hyprimate-bench liquid-oracle paper-oracle bubble-oracle construction-oracle
     cloth-oracle sheet-oracle swarm-oracle)
 target_compile_options(hyprimate-bench PRIVATE -Wall -Wextra)
+target_compile_features(hyprimate-bench PRIVATE cxx_std_26)
 
 # Paced pose publication is not a throughput microbenchmark: the CPU scheduler and wall clock
 # are part of the measurement. Keep it out of deterministic checksum/allocation comparisons.

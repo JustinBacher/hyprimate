@@ -275,7 +275,7 @@ namespace {
             unsigned shift = 0;
             while (at < wasm.size()) {
                 const auto byte = static_cast<unsigned char>(wasm[at++]);
-                value |= std::uint64_t{byte & 0x7f} << shift;
+                value |= static_cast<std::uint64_t>(byte & 0x7f) << shift;
                 if (!(byte & 0x80)) return true;
                 shift += 7;
             }
