@@ -21,12 +21,6 @@ namespace hyprimate::compute {
             return signed_format(format) ? GL_INT : GL_UNSIGNED_INT;
         }
 
-        struct TextureBinding {
-            GLuint previous = static_cast<GLuint>(integer(GL_TEXTURE_BINDING_2D));
-            ~TextureBinding() {
-                glBindTexture(GL_TEXTURE_2D, previous);
-            }
-        };
         struct Attachment {
             GLenum target;
             GLuint previous;
@@ -100,7 +94,7 @@ namespace hyprimate::compute {
             }
         };
         Result<GLuint> texture_2d(GLenum format, unsigned width, unsigned height) {
-            TextureBinding save;
+            const gl::ScopedTextureBinding save;
             GLuint name{};
             glGenTextures(1, &name);
             if (!name) return std::unexpected("cannot generate a compute field texture");
@@ -349,7 +343,7 @@ namespace hyprimate::compute {
         const bool pad = desc.type.lanes == 2 || desc.type.lanes == 3;
         if (pad && !staging)
             staging = std::make_unique_for_overwrite<std::uint32_t[]>(STAGING_WORDS);
-        const TextureBinding saved;
+        const gl::ScopedTextureBinding saved;
         const gl::ClientPixelUnpack unpack;
         glBindTexture(GL_TEXTURE_2D, storage.name);
         synchronize(write_hazard(storage, UPDATE_BARRIER));

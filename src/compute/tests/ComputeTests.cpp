@@ -1124,6 +1124,112 @@ namespace {
         return true;
     }
 
+    bool pixel_transfer_state_test(Device &device) {
+        const Type type{Element::Uint, 1};
+        const Domain domain{8, 2, 1};
+        std::vector<std::uint32_t> values;
+        for (std::uint32_t i = 0; i < 16; ++i) values.push_back(0x11111111U * (i + 1));
+        GLuint unpack_pbo = 0, pack_pbo = 0, sentinel_texture = 0;
+        glGenBuffers(1, &unpack_pbo);
+        glGenBuffers(1, &pack_pbo);
+        glGenTextures(1, &sentinel_texture);
+        REQUIRE(unpack_pbo && pack_pbo && sentinel_texture,
+            "could not create pixel-state fixture objects");
+        glBindBuffer(GL_PIXEL_UNPACK_BUFFER, unpack_pbo);
+        glBufferData(GL_PIXEL_UNPACK_BUFFER, 256, nullptr, GL_STREAM_COPY);
+        glBindBuffer(GL_PIXEL_PACK_BUFFER, pack_pbo);
+        glBufferData(GL_PIXEL_PACK_BUFFER, 256, nullptr, GL_STREAM_COPY);
+        glPixelStorei(GL_UNPACK_ALIGNMENT, 8);
+        glPixelStorei(GL_UNPACK_ROW_LENGTH, 7);
+        glPixelStorei(GL_UNPACK_SKIP_PIXELS, 1);
+        glPixelStorei(GL_UNPACK_SKIP_ROWS, 1);
+        glPixelStorei(GL_PACK_ALIGNMENT, 8);
+        glPixelStorei(GL_PACK_ROW_LENGTH, 7);
+        glPixelStorei(GL_PACK_SKIP_PIXELS, 1);
+        glPixelStorei(GL_PACK_SKIP_ROWS, 1);
+        const bool reverse_rows = has_extension("GL_ANGLE_pack_reverse_row_order");
+        if (reverse_rows) glPixelStorei(0x93A4, GL_TRUE);
+        glActiveTexture(GL_TEXTURE3);
+        glBindTexture(GL_TEXTURE_2D, sentinel_texture);
+        glTexStorage2D(GL_TEXTURE_2D, 1, GL_RGBA8, 2, 2);
+        REQUIRE(glGetError() == GL_NO_ERROR, "pixel-state fixture left a GL error");
+        const auto texture_state_restored = [&](const char *operation) {
+            GLint actual = 0;
+            glGetIntegerv(GL_ACTIVE_TEXTURE, &actual);
+            if (actual != GL_TEXTURE3) {
+                std::fprintf(stderr,
+                    "compute test: %s left active texture at %#x instead of GL_TEXTURE3\n",
+                    operation,
+                    actual);
+                return false;
+            }
+            glGetIntegerv(GL_TEXTURE_BINDING_2D, &actual);
+            if (actual != static_cast<GLint>(sentinel_texture)) {
+                std::fprintf(stderr,
+                    "compute test: %s left texture binding %d instead of the sentinel\n",
+                    operation,
+                    actual);
+                return false;
+            }
+            return true;
+        };
+        Field field;
+        REQUIRE(allocate<std::uint32_t>(device, {type, domain}, field),
+            "could not allocate pixel-state field");
+        REQUIRE(texture_state_restored("allocation"), "allocation changed caller texture state");
+        REQUIRE(upload(device, field, values), "upload under hostile pixel state failed");
+        GLint restored = 0;
+        glGetIntegerv(GL_PIXEL_UNPACK_BUFFER_BINDING, &restored);
+        REQUIRE(restored == static_cast<GLint>(unpack_pbo),
+            "upload did not restore the caller pixel-unpack buffer binding");
+        glGetIntegerv(GL_UNPACK_ALIGNMENT, &restored);
+        REQUIRE(restored == 8, "upload did not restore GL_UNPACK_ALIGNMENT");
+        glGetIntegerv(GL_UNPACK_ROW_LENGTH, &restored);
+        REQUIRE(restored == 7, "upload did not restore GL_UNPACK_ROW_LENGTH");
+        glGetIntegerv(GL_UNPACK_SKIP_PIXELS, &restored);
+        REQUIRE(restored == 1, "upload did not restore GL_UNPACK_SKIP_PIXELS");
+        glGetIntegerv(GL_UNPACK_SKIP_ROWS, &restored);
+        REQUIRE(restored == 1, "upload did not restore GL_UNPACK_SKIP_ROWS");
+        REQUIRE(texture_state_restored("upload"), "upload changed caller texture state");
+        std::vector<std::uint32_t> actual(values.size());
+        REQUIRE(readback(device, field, actual), "readback under hostile pixel state failed");
+        REQUIRE(actual == values, "hostile pixel state corrupted transferred rows");
+        glGetIntegerv(GL_PIXEL_PACK_BUFFER_BINDING, &restored);
+        REQUIRE(restored == static_cast<GLint>(pack_pbo),
+            "readback did not restore the caller pixel-pack buffer binding");
+        glGetIntegerv(GL_PACK_ALIGNMENT, &restored);
+        REQUIRE(restored == 8, "readback did not restore GL_PACK_ALIGNMENT");
+        glGetIntegerv(GL_PACK_ROW_LENGTH, &restored);
+        REQUIRE(restored == 7, "readback did not restore GL_PACK_ROW_LENGTH");
+        glGetIntegerv(GL_PACK_SKIP_PIXELS, &restored);
+        REQUIRE(restored == 1, "readback did not restore GL_PACK_SKIP_PIXELS");
+        glGetIntegerv(GL_PACK_SKIP_ROWS, &restored);
+        REQUIRE(restored == 1, "readback did not restore GL_PACK_SKIP_ROWS");
+        if (reverse_rows) {
+            glGetIntegerv(0x93A4, &restored);
+            REQUIRE(restored == GL_TRUE, "readback did not restore pack reverse row order");
+        }
+        REQUIRE(texture_state_restored("readback"), "readback changed caller texture state");
+        glBindBuffer(GL_PIXEL_UNPACK_BUFFER, 0);
+        glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
+        glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+        glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
+        glPixelStorei(GL_UNPACK_SKIP_PIXELS, 0);
+        glPixelStorei(GL_UNPACK_SKIP_ROWS, 0);
+        glPixelStorei(GL_PACK_ALIGNMENT, 4);
+        glPixelStorei(GL_PACK_ROW_LENGTH, 0);
+        glPixelStorei(GL_PACK_SKIP_PIXELS, 0);
+        glPixelStorei(GL_PACK_SKIP_ROWS, 0);
+        if (reverse_rows) glPixelStorei(0x93A4, GL_FALSE);
+        glBindTexture(GL_TEXTURE_2D, 0);
+        glActiveTexture(GL_TEXTURE0);
+        glDeleteBuffers(1, &unpack_pbo);
+        glDeleteBuffers(1, &pack_pbo);
+        glDeleteTextures(1, &sentinel_texture);
+        REQUIRE(glGetError() == GL_NO_ERROR, "pixel-state test left a GL error");
+        return true;
+    }
+
     GLuint build_feedback_program() {
         const std::string vertex =
             "#version 300 es\nin highp float inputValue;\nout highp float captured;\n"
@@ -2124,6 +2230,7 @@ namespace {
         REQUIRE(dependency_and_copy_tests(device, caps, preference), "dependency/copy test failed");
         REQUIRE(raster_and_native_state_test(device, caps, preference),
             "state restoration test failed");
+        REQUIRE(pixel_transfer_state_test(device), "pixel-transfer state restoration test failed");
         KernelDesc safe_state_kernel{"caller_state_gate",
             "void kernel(ivec3 id, inout uint result) { result = uint(id.x); }",
             {},

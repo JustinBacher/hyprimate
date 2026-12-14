@@ -56,6 +56,28 @@ namespace hyprimate::gl {
         GLint m_binding = 0;
     };
 
+    // Allocation/upload scopes that bind on the caller's active unit without ever
+    // switching units (and without callbacks that could delete the saved binding)
+    // only need that unit's binding saved and restored directly: one query, one
+    // bind. Use TextureUploadBinding above where the active unit may change or
+    // the saved binding may be deleted during the scope.
+    class ScopedTextureBinding {
+      public:
+        ScopedTextureBinding() {
+            glGetIntegerv(GL_TEXTURE_BINDING_2D, &m_binding);
+        }
+        ~ScopedTextureBinding() {
+            glBindTexture(GL_TEXTURE_2D, static_cast<GLuint>(m_binding));
+        }
+        ScopedTextureBinding(const ScopedTextureBinding &) = delete;
+        ScopedTextureBinding &operator=(const ScopedTextureBinding &) = delete;
+        ScopedTextureBinding(ScopedTextureBinding &&) = delete;
+        ScopedTextureBinding &operator=(ScopedTextureBinding &&) = delete;
+
+      private:
+        GLint m_binding = 0;
+    };
+
     // Native mesh rendering samples the source on unit 0 and an optional ICC LUT
     // on unit 8. Sampler objects would override Hyprland's texture parameters.
     class NativeMeshSamplers {
