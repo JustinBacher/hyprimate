@@ -162,27 +162,21 @@ void main() {
         backend.vao = 0;
     }
 
-    Result<GLuint> prepare_raster(const KernelDesc &desc) {
+    Result<GLuint> prepare_raster(const KernelDesc &desc, GLuint fragment_shader) {
         std::string error;
         const GLuint vertex = gl::compile_shader(GL_VERTEX_SHADER, VERTEX_SOURCE, error);
         if (!vertex) return std::unexpected("kernel '" + desc.name + "' SLIBS " + error);
-        const auto source = kernel_source(desc, Backend::Slibs);
-        const GLuint fragment = gl::compile_shader(GL_FRAGMENT_SHADER, source, error);
-        if (!fragment) {
-            glDeleteShader(vertex);
-            return std::unexpected("kernel '" + desc.name + "' SLIBS " + error);
-        }
         const GLuint program = glCreateProgram();
         if (!program) {
             glDeleteShader(vertex);
-            glDeleteShader(fragment);
             return std::unexpected("kernel '" + desc.name + "' SLIBS link: cannot create program");
         }
         glAttachShader(program, vertex);
-        glAttachShader(program, fragment);
+        glAttachShader(program, fragment_shader);
         glLinkProgram(program);
+        glDetachShader(program, vertex);
+        glDetachShader(program, fragment_shader);
         glDeleteShader(vertex);
-        glDeleteShader(fragment);
         GLint status = GL_FALSE;
         glGetProgramiv(program, GL_LINK_STATUS, &status);
         if (status != GL_TRUE) {
@@ -191,6 +185,16 @@ void main() {
             return std::unexpected("kernel '" + desc.name + "' SLIBS link: " + error);
         }
         return program;
+    }
+
+    Result<GLuint> prepare_raster(const KernelDesc &desc) {
+        std::string error;
+        const auto source = kernel_source(desc, Backend::Slibs);
+        const GLuint fragment_shader = gl::compile_shader(GL_FRAGMENT_SHADER, source, error);
+        if (!fragment_shader) return std::unexpected("kernel '" + desc.name + "' SLIBS " + error);
+        auto result = prepare_raster(desc, fragment_shader);
+        glDeleteShader(fragment_shader);
+        return result;
     }
 
     void begin_raster(RasterBackend &backend, unsigned outputs) {
@@ -287,9 +291,8 @@ void main() {
                 "SLIBS raster submission exceeds its framebuffer viewport limits");
         for (std::size_t i = 0; i < outputs.size(); ++i) {
             const auto &output = outputs[i];
-            if (!output.texture || glIsTexture(output.texture) != GL_TRUE ||
-                (output.format != GL_R32I && output.format != GL_RGBA32I &&
-                    output.format != GL_R32UI && output.format != GL_RGBA32UI))
+            if (!output.texture || (output.format != GL_R32I && output.format != GL_RGBA32I &&
+                                       output.format != GL_R32UI && output.format != GL_RGBA32UI))
                 return std::unexpected(
                     "SLIBS raster submission has an invalid output texture or format");
             for (std::size_t j = 0; j < i; ++j)

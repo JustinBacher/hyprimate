@@ -325,20 +325,21 @@ namespace hyprimate::compute {
             caps.version[10] < '3')
             return std::unexpected(
                 "portable compute requires OpenGL ES 3.0+; current API: " + caps.version);
-        caps.major = integer(GL_MAJOR_VERSION);
-        caps.minor = integer(GL_MINOR_VERSION);
+        caps.major = static_cast<unsigned>(std::max(integer(GL_MAJOR_VERSION), 0));
+        caps.minor = static_cast<unsigned>(std::max(integer(GL_MINOR_VERSION), 0));
         caps.vendor = gl_string(GL_VENDOR);
         caps.renderer = gl_string(GL_RENDERER);
-        caps.texture_size = integer(GL_MAX_TEXTURE_SIZE);
+        caps.texture_size = static_cast<unsigned>(std::max(integer(GL_MAX_TEXTURE_SIZE), 0));
         std::array<GLint, 2> viewport{};
         glGetIntegerv(GL_MAX_VIEWPORT_DIMS, viewport.data());
-        caps.viewport_width = viewport[0];
-        caps.viewport_height = viewport[1];
+        caps.viewport_width = static_cast<unsigned>(std::max(viewport[0], 0));
+        caps.viewport_height = static_cast<unsigned>(std::max(viewport[1], 0));
         caps.width = std::min({caps.texture_size, caps.viewport_width, MAX_EXTENT});
         caps.height = std::min({caps.texture_size, caps.viewport_height, MAX_EXTENT});
-        caps.combined_samplers = integer(GL_MAX_COMBINED_TEXTURE_IMAGE_UNITS);
+        caps.combined_samplers =
+            static_cast<unsigned>(std::max(integer(GL_MAX_COMBINED_TEXTURE_IMAGE_UNITS), 0));
         std::vector<std::string_view> extensions;
-        const auto extension_count = integer(GL_NUM_EXTENSIONS);
+        const auto extension_count = std::max(integer(GL_NUM_EXTENSIONS), 0);
         extensions.reserve(static_cast<std::size_t>(extension_count));
         for (GLint i = 0; i < extension_count; ++i) {
             const auto *ext = glGetStringi(GL_EXTENSIONS, static_cast<GLuint>(i));
@@ -406,6 +407,7 @@ namespace hyprimate::compute {
         if (!state_->current())
             return std::unexpected(
                 "release requires the owner context and thread; abandon on context loss");
+        state_->drain_retirements();
         state_->release_gl();
         abandon();
         return {};
@@ -440,6 +442,12 @@ namespace hyprimate::compute {
                         "'");
             }
         }
+        std::string error;
+        const auto validation =
+            gl::compile_shader(GL_FRAGMENT_SHADER, kernel_source(desc, Backend::Slibs), error);
+        if (!validation)
+            return std::unexpected(
+                "kernel '" + desc.name + "': ES 3.00 portability check: " + error);
         const auto try_backend = [&](Backend route) -> Result<GLuint> {
             const auto &stage = route == Backend::Native ? state.caps.native : state.caps.slibs;
             if (auto limit = candidate_limit(stage, desc); !limit.empty())
@@ -447,15 +455,8 @@ namespace hyprimate::compute {
             if (route == Backend::Native) return state.native.prepare(desc);
             if (auto formats = state.preflight_outputs(desc.outputs); !formats)
                 return std::unexpected(std::move(formats.error()));
-            return prepare_raster(desc);
+            return prepare_raster(desc, validation);
         };
-        std::string error;
-        const auto validation = gl::compile_shader(
-            GL_FRAGMENT_SHADER, kernel_source(desc, Backend::Slibs, true), error);
-        if (!validation)
-            return std::unexpected(
-                "kernel '" + desc.name + "': ES 3.00 portability check: " + error);
-        glDeleteShader(validation);
 
         std::string fallback;
         Backend route = state.preference == Backend::Slibs ? Backend::Slibs : Backend::Native;
@@ -465,6 +466,7 @@ namespace hyprimate::compute {
             route = Backend::Slibs;
             compiled = try_backend(route);
         }
+        glDeleteShader(validation);
         if (!compiled) {
             const std::string route_label = route == Backend::Native ? "native: " : "SLIBS: ";
             return std::unexpected("kernel '" + desc.name +

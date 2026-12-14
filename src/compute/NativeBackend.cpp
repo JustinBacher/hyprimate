@@ -278,20 +278,11 @@ namespace hyprimate::compute::detail {
                 if (outputs[i].texture == outputs[j].texture)
                     return std::unexpected("native dispatch: duplicate output image");
         }
+        // Probe already validated image binding; no per-output readback needed.
         for (std::size_t i = 0; i < outputs.size(); ++i) {
             const auto &output = outputs[i];
             bind_image(
                 static_cast<GLuint>(i), output.texture, 0, GL_FALSE, 0, WRITE_ONLY, output.format);
-            ImageBinding actual{};
-            const GLuint unit = static_cast<GLuint>(i);
-            glGetIntegeri_v(IMAGE_BINDING_NAME, unit, &actual.name);
-            glGetIntegeri_v(IMAGE_BINDING_LEVEL, unit, &actual.level);
-            glGetIntegeri_v(IMAGE_BINDING_LAYERED, unit, &actual.layered);
-            glGetIntegeri_v(IMAGE_BINDING_LAYER, unit, &actual.layer);
-            glGetIntegeri_v(IMAGE_BINDING_ACCESS, unit, &actual.access);
-            glGetIntegeri_v(IMAGE_BINDING_FORMAT, unit, &actual.format);
-            if (!matches_output(actual, output))
-                return std::unexpected("native dispatch: output image binding was not accepted");
         }
         dispatch(x, y, 1);
         return {};

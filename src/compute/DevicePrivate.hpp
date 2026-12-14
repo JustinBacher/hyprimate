@@ -92,4 +92,5 @@ namespace hyprimate::compute::detail {
         [[nodiscard]] Result<void> readback(Storage &, FieldDesc, Layout, std::span<std::byte>);
         [[nodiscard]] Result<void> copy(Storage &, Storage &);
     };
+    [[nodiscard]] Result<GLuint> prepare_raster(const KernelDesc &, GLuint fragment_shader);
 }  // namespace hyprimate::compute::detail
