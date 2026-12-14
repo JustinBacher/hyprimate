@@ -57,6 +57,11 @@ namespace hyprimate {
         constexpr double QUIET_SPREAD = 1e-4,
                          QUIET_SPREAD_PER_SECOND =
                              1e-3;  // spreads are unitless; ~0.1 px on a 1000 px half-extent
+        // Ceiling for the requested-duration settling probe in begin(): 10 simulated seconds at
+        // the 240 Hz substep. The slowest natural settling (loosest elasticity/momentum) takes
+        // only a few seconds, so normal trajectories keep their exact step count; the cap only
+        // guarantees the probe terminates and m_total_steps cannot overflow.
+        constexpr int REQUESTED_PROBE_MAX_STEPS = 2400;
 
         double lerp(double start, double end, double fraction) {
             return start + ((end - start) * fraction);
@@ -210,11 +215,47 @@ namespace hyprimate {
         if (params.duration_ms > 0.0) {
             // The solver's endpoint depends on settling, and may include an inherited recoil.
             // Count the fixed steps once, then play that exact trajectory on the requested clock.
+            // The probe is bounded twice over: REQUESTED_PROBE_MAX_STEPS caps the counted steps
+            // (normal settling is far below it), and a probe state that leaves the finite domain
+            // -- huge admitted frames can overflow the centre/spread arithmetic -- refuses the
+            // transition instead of counting a non-convergent or non-finite trajectory. Refusal
+            // resets to idle as for invalid input, so callers fall back to no edge transition.
+            const auto PROBE_FINITE = [](const EdgeTransition &candidate) {
+                const std::array VALUES = {
+                    candidate.m_nc,
+                    candidate.tangent_centre(),
+                    candidate.e_normal(),
+                    candidate.near_side(),
+                    candidate.far_side(),
+                    candidate.m_hop.value,
+                    candidate.m_hop.velocity,
+                    candidate.m_spread_t.value,
+                    candidate.m_spread_t.velocity,
+                    candidate.m_spread_n.value,
+                    candidate.m_spread_n.velocity,
+                    candidate.m_recoil.value,
+                    candidate.m_recoil.velocity,
+                };
+                for (const double VALUE : VALUES) {
+                    if (!std::isfinite(VALUE)) {
+                        return false;
+                    }
+                }
+                return true;
+            };
             EdgeTransition probe = *this;
-            do {
+            while (probe.active()) {
+                if (m_total_steps >= REQUESTED_PROBE_MAX_STEPS || !PROBE_FINITE(probe)) {
+                    reset();
+                    return;
+                }
                 probe.step_and_refresh();
                 ++m_total_steps;
-            } while (probe.active());
+            }
+            if (!PROBE_FINITE(probe)) {
+                reset();
+                return;
+            }
             m_requested_ms = params.duration_ms;
         }
     }

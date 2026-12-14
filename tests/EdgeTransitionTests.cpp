@@ -1159,6 +1159,62 @@ namespace {
         }
     }
 
+    // With a requested duration, begin() probes the whole settling trajectory before playing it.
+    // That probe must be bounded: a huge finite frame whose centre arithmetic leaves the finite
+    // domain refuses (idle/reset, like invalid input) instead of counting without bound, while
+    // the slowest legitimate damping on a normal frame still settles and plays to its terminal.
+    void test_requested_duration_probe_is_bounded() {
+        EdgeFrame huge = QUARTER;
+        huge.edge_distance = 1.7e308;
+        huge.capture_far = 1.75e308;
+        huge.body_near = 1.68e308;
+        huge.body_far = 1.72e308;
+
+        // Loose momentum overshoots the normal spread to ~1.16, so edge_distance * spread passes
+        // the double range during the probe.
+        EdgeTransition opening;
+        opening.begin(Transition::Open,
+            huge,
+            TransitionParams{.momentum = 1.0, .duration_ms = 500.0},
+            STRENGTH);
+        CHECK(!opening.active());
+        CHECK(!opening.closed());
+        CHECK(
+            opening.map({0.0, 0.0}, CAPTURE).x == 0.0 && opening.map({0.0, 0.0}, CAPTURE).y == 0.0);
+        CHECK(std::isfinite(opening.bead_centre().x) && std::isfinite(opening.bead_centre().y));
+        CHECK(opening.meniscus_peak() == 0.0);
+
+        // The same frame closing interpolates towards the edge inside the finite range and
+        // finishes closed on the requested clock.
+        EdgeTransition closing;
+        closing.begin(Transition::Close,
+            huge,
+            TransitionParams{.momentum = 1.0, .duration_ms = 500.0},
+            STRENGTH);
+        CHECK(closing.active());
+        for (int i = 0; i < 4; ++i) {
+            closing.advance(0.125);
+        }
+        CHECK(!closing.active());
+        CHECK(closing.closed());
+
+        // Slowest legitimate settling (elasticity 0, momentum 1) on a normal frame is far below
+        // the probe ceiling: both kinds settle and reach their terminal states.
+        for (const Transition KIND : {Transition::Open, Transition::Close}) {
+            EdgeTransition slow;
+            slow.begin(KIND,
+                QUARTER,
+                TransitionParams{.elasticity = 0.0, .momentum = 1.0, .duration_ms = 750.0},
+                STRENGTH);
+            CHECK(slow.active());
+            for (int i = 0; i < 6; ++i) {
+                slow.advance(0.125);
+            }
+            CHECK(!slow.active());
+            CHECK(slow.closed() == (KIND == Transition::Close));
+        }
+    }
+
     void test_tangential_midpoint_numeric_domain() {
         const double NAN_VALUE = std::numeric_limits<double>::quiet_NaN();
         const double INF = std::numeric_limits<double>::infinity();
@@ -1261,6 +1317,7 @@ int main() try {
     test_close_interrupting_open_neck_decays_then_splashes();
     test_close_splash_agrees_across_refresh_rates();
     test_duration_retimes_the_visible_transition();
+    test_requested_duration_probe_is_bounded();
     test_tangential_midpoint_numeric_domain();
     test_invalid_inputs();
     return g_failures == 0 ? 0 : 1;
