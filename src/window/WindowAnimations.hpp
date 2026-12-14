@@ -6,10 +6,12 @@
 #include <cstring>
 #endif
 #include <optional>
+#include <ranges>
 #include <span>
 #include <vector>
 
 #include "CloseBatch.hpp"
+#include "SlotPool.hpp"
 #include "WindowAnimationPort.hpp"
 #include "WindowStyle.hpp"
 #include "shared/WindowStyleList.hpp"
@@ -42,7 +44,7 @@ namespace hyprimate::animation {
             : m_port(port), m_resources(resources), m_seed(initial_seed) {
         }
         ~CWindowAnimations() {
-            assert(m_entries.empty());
+            assert(m_records.size() == 0);
         }
         CWindowAnimations(const CWindowAnimations &) = delete;
         CWindowAnimations &operator=(const CWindowAnimations &) = delete;
@@ -157,8 +159,7 @@ namespace hyprimate::animation {
             Box goal{}, last_warp{};
         };
         struct Record {
-            WindowId origin = 0;
-            std::uint64_t serial = 0;
+            const WindowId origin;
             MonitorId monitor = 0;
             WorkspaceId workspace = 0;
             Clock::time_point last_step, pending_since;
@@ -180,7 +181,7 @@ namespace hyprimate::animation {
             std::optional<ContinuationCloseIdentity> continuation_close_owner;
             Place close_place{};
             float captured_alpha = 1;
-            Handle handle;
+            const Handle handle;
             Life life = Life::Mapped;
             bool stepped = false;
             CloseStart ownership = CloseStart::Declined;
@@ -219,6 +220,12 @@ namespace hyprimate::animation {
             bool ending = false;
             std::optional<End> warp_end;
         };
+        using RecordPool = CSlotPool<Record>;
+        struct OrderedRecord {
+            std::uint64_t serial;
+            Handle handle;
+            typename RecordPool::SHandle slot;
+        };
         struct FadeoutTombstone {
             std::uint64_t fadeout;
             bool blank_open;
@@ -233,6 +240,14 @@ namespace hyprimate::animation {
         template <class Function>
         void for_each_entry_reverse(Function &&function);
         const Tracked *tracked(WindowId window_id) const;
+        const Record *record_including_ending(Handle handle) const;
+        // For read-only, non-mutating scans. Callback iteration uses a serial cursor.
+        auto entries() const {
+            return m_entry_order |
+                   std::views::transform([this](const OrderedRecord &item) -> const Record & {
+                       return *m_records.get(item.slot);
+                   });
+        }
         Record *record(Handle handle);
         const Record *record(Handle handle) const;
         DyingView dying_view(const Record &entry) const;
@@ -328,14 +343,15 @@ namespace hyprimate::animation {
         Resources &m_resources;
         Policy m_policy{};
         std::vector<Tracked> m_tracked;
-        std::vector<Record> m_entries;
+        RecordPool m_records;
+        // Admission order, including retiring records until teardown completes.
+        std::vector<OrderedRecord> m_entry_order;
         std::vector<FadeoutTombstone> m_tombstones;
         std::vector<std::pair<MonitorId, FrameId>> m_screen_frames;
         std::uint64_t m_configure_revision = 0;
         // Continuation authority is revoked even when reload preserves a
         // pinned animation and its general callback ticket remains valid.
         std::uint64_t m_continuation_revision = 0;
-        std::uint64_t m_tracked_revision = 0;
         std::uint64_t m_seed = 0;
         std::uint64_t m_next_incarnation = 0;
         std::uint64_t m_next_record = 0;

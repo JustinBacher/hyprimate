@@ -80,6 +80,9 @@ namespace hyprimate::animation {
     template <class Port, class... Styles>
     bool CWindowAnimations<Port, StyleList<Styles...>>::draw(
         Handle handle, const Draw<Canvas> &draw_info) {
+        const auto CALLBACK = callback_ticket();
+        const bool ALLOWED = draw_info.canvas && allows_draw(*draw_info.canvas);
+        if (!CALLBACK.valid()) return false;
         auto *entry = record(handle);
 #ifdef HYPRIMATE_DIAGNOSTICS
         // The transformer opens this scope only for a live, non-capture shader pass.
@@ -120,12 +123,12 @@ namespace hyprimate::animation {
                 bounds.x, bounds.y, bounds.w, bounds.h);
         };
 #endif
-        if (draw_info.canvas == nullptr || !allows_draw(*draw_info.canvas) || entry == nullptr ||
+        if (!ALLOWED || entry == nullptr ||
             !entry->current.running || entry->mapped_failed ||
             (entry->life == Life::Mapped && entry->current.native_presentation)) {
 #ifdef HYPRIMATE_DIAGNOSTICS
             refuse(draw_info.canvas == nullptr ? "no-canvas" :
-                !allows_draw(*draw_info.canvas) ? "workspace-bypass" :
+                !ALLOWED ? "workspace-bypass" :
                 entry == nullptr ? "no-record" : !entry->current.running ? "not-running" :
                 entry->mapped_failed ? "mapped-failed" : "native-presentation");
 #endif
@@ -134,6 +137,13 @@ namespace hyprimate::animation {
         if (entry->public_close_only && entry->life == Life::PendingCapture) {
             return false;
         }
+        const auto PHASE = entry->life;
+        const auto ORIGIN = entry->origin;
+        const auto entry_current = [&] {
+            if (!CALLBACK.valid()) return false;
+            const auto *current = record(handle);
+            return current && current->life == PHASE;
+        };
         const bool PUBLIC_OWNED = entry->public_close_only && entry->life == Life::DyingOwned;
         const bool BRIDGE_REQUEST = PUBLIC_OWNED && entry->current.owner_pending;
         const auto bridge = BRIDGE_REQUEST ? dying_view(*entry).bridge : std::nullopt;
@@ -165,19 +175,33 @@ namespace hyprimate::animation {
             }
             return false;
         }
+        if (!entry_current()) return false;
         const bool PUBLIC_MAPPED = entry->life == Life::Mapped && entry->public_mapped_only;
         std::optional<Observation> capture_observation;
         const auto mapped_source_allowed = [&] {
             capture_observation.reset();
-            const auto *window = tracked(entry->origin);
-            const auto observation = window != nullptr ? m_port.observe(window->window) : std::nullopt;
-            if (!observation || !public_mapped_source_allowed(*window, *observation)) {
+            const auto *window = tracked(ORIGIN);
+            if (!window || window->handle != handle) return false;
+            const auto INCARNATION = window->incarnation;
+            const auto WINDOW = window->window;
+            const auto reborrow_window = [&] {
+                if (!entry_current()) return false;
+                window = tracked(ORIGIN);
+                return window && window->incarnation == INCARNATION && window->handle == handle;
+            };
+            const auto observation = m_port.observe(WINDOW);
+            if (!reborrow_window()) return false;
+            const bool allowed_source = observation && public_mapped_source_allowed(*window, *observation);
+            if (!reborrow_window()) return false;
+            if (!allowed_source) {
 #ifdef HYPRIMATE_DIAGNOSTICS
                 refuse(!observation ? "no-observation" : "source-admission");
 #endif
                 return false;
             }
-            if (!entry->allows_mapped_blur && m_port.mapped_blur_required(window->window)) {
+            const bool needs_blur = !entry->allows_mapped_blur && m_port.mapped_blur_required(WINDOW);
+            if (!reborrow_window()) return false;
+            if (needs_blur) {
 #ifdef HYPRIMATE_DIAGNOSTICS
                 refuse("blur-required", &*observation,
                     window->previous ? &*window->previous : nullptr);
@@ -233,19 +257,20 @@ namespace hyprimate::animation {
                 detail::same_observation(*observation, *window->previous) &&
                 detail::same_box(draw_info.source, detail::source_device(*observation))) {
                 const auto output = m_port.monitor_facts(observation->monitor);
+                if (!reborrow_window()) return false;
                 if (output && output->monitor == observation->monitor && output->scale == observation->scale &&
                     detail::same_box(output->screen, observation->screen)) capture_observation = *observation;
             }
             return allowed;
         };
         if (PUBLIC_MAPPED && !mapped_source_allowed()) {
-            if (entry->window_lifecycle && REAL_PASS && !draw_info.canvas->captures_pixels() &&
+            if (entry_current() && entry->window_lifecycle && REAL_PASS && !draw_info.canvas->captures_pixels() &&
                 draw_info.monitor != 0 && draw_info.monitor == entry->monitor) {
                 fail_mapped_lifecycle(handle, entry->monitor);
             }
             return false;
         }
-        const auto CALLBACK = callback_ticket();
+        if (!entry_current()) return false;
         auto isolated_draw = draw_info;
         if (entry->life == Life::Mapped && draw_info.canvas->pass() == PassKind::WorkspaceSource &&
             draw_info.canvas->captures_pixels()) {
@@ -289,22 +314,28 @@ namespace hyprimate::animation {
             entry->open_pending_owned = true;
             return true; // Transformer clears an independent work buffer.
         }
+        // Style code and render hooks may retire the instance while still using its visuals.
+        InFlightDraw flight{*this, handle};
         isolated_draw.backdrop =
             entry->current.backdrop ? m_port.backdrop(handle, draw_info.canvas->pass()) : nullptr;
-        if (entry->life == Life::Mapped && entry->current.tail && REAL_PASS &&
-            !draw_info.canvas->captures_pixels()) {
-            if (const auto *window = tracked(entry->origin);
-                window != nullptr && m_port.session_unlocked()) {
-                const auto observation = m_port.observe(window->window);
-                if (observation && observation->window == entry->origin &&
+        if (!entry_current()) return false;
+        if (PHASE == Life::Mapped && entry->current.tail && REAL_PASS &&
+            !draw_info.canvas->captures_pixels() && draw_info.image && m_port.session_unlocked()) {
+            if (!entry_current()) return false;
+            if (const auto *window = tracked(ORIGIN); window && window->handle == handle) {
+                const auto WINDOW = window->window;
+                const auto observation = m_port.observe(WINDOW);
+                if (!entry_current()) return false;
+                if (observation && observation->window == ORIGIN &&
                     observation->workspace_visible && observation->mapped &&
-                    m_port.identity(window->window) == entry->origin) {
+                    m_port.identity(WINDOW) == ORIGIN) {
+                    if (!entry_current()) return false;
                     const Vec2 OFFSET{
                         observation->workspace_offset.x + observation->floating_offset.x,
                         observation->workspace_offset.y + observation->floating_offset.y};
-                    if (!m_port.retained_mapped_image(handle)) {
-                        entry->retained_no_screen_share = false;
-                    }
+                    const bool retained = bool(m_port.retained_mapped_image(handle));
+                    if (!entry_current()) return false;
+                    if (!retained) entry->retained_no_screen_share = false;
                     // Retained framebuffers are shared, not immutable pixel copies.
                     // A later private draw can update storage retained by an earlier frame.
                     entry->retained_no_screen_share |= observation->no_screen_share ||
@@ -317,6 +348,7 @@ namespace hyprimate::animation {
                 }
             }
         }
+        if (!entry_current()) return false;
         if (!is_usable(entry->current.bounds)) {
 #ifdef HYPRIMATE_DIAGNOSTICS
             refuse("unusable-bounds");
@@ -327,7 +359,6 @@ namespace hyprimate::animation {
             (!draw_info.canvas->captures_pixels() && isolated_draw.monitor == entry->monitor)) &&
             (!entry->window_lifecycle || entry->life != Life::Mapped || MAPPED_OWNER);
         bool drawn = false;
-        InFlightDraw flight{*this, handle};
         visit(handle, [&]<class Style>(auto &slot, auto &resources) {
             const auto PROFILE_KEY = profile_key(Style::KIND,
                 entry->life == Life::Mapped ? "shared" : "close");
@@ -335,7 +366,7 @@ namespace hyprimate::animation {
             if constexpr (requires { Style::warm(resources); }) {
                 Style::warm(resources);
             }
-            if (!CALLBACK.valid() || record(handle) == nullptr) {
+            if (!entry_current()) {
                 return;
             }
             if constexpr (requires { Style::invalidate_mapped_publication(slot.state, resources); }) {
@@ -347,6 +378,7 @@ namespace hyprimate::animation {
                 drawn = Style::draw(slot.state, isolated_draw, resources);
             } else if constexpr (MeshWindowPort<Port>) {
                 auto &cache = m_port.visual_cache(handle);
+                if (!entry_current()) return;
                 auto &buffers = draw_info.canvas->pass() == PassKind::Live ? cache.buffers
                                                                            : cache.scratch_buffers;
                 if (perf::enabled()) {
@@ -371,22 +403,18 @@ namespace hyprimate::animation {
                         perf::Domain::Window, "sheet", "mesh-fill"}));
                     return Style::mesh(slot.state, TARGET, resources);
                 }();
-                drawn = draw_info.canvas->submit_mesh(MESH, isolated_draw);
+                if (entry_current()) drawn = draw_info.canvas->submit_mesh(MESH, isolated_draw);
             } else {
                 static_assert(MeshWindowPort<Port>, "Mesh-drawn window styles require a mesh window port");
             }
         });
-        // Style/canvas callbacks can erase or grow m_entries, including ending this handle.
-        // Never consult the borrowed pre-draw entry after returning from them.
-        if (!CALLBACK.valid()) {
-            return false;
-        }
+        // Stable storage preserves the address on append, not the instance on retirement.
+        if (!entry_current()) return false;
         auto *current = record(handle);
-        if (current == nullptr ||
-            (current->life == Life::Mapped && current->current.native_presentation)) {
+        if (current->life == Life::Mapped && current->current.native_presentation) {
 #ifdef HYPRIMATE_DIAGNOSTICS
             entry = current;
-            refuse(current == nullptr ? "record-lost-after-draw" : "native-after-draw");
+            refuse("native-after-draw");
 #endif
             return false;
         }
@@ -394,7 +422,7 @@ namespace hyprimate::animation {
             const auto admitted_capture = capture_observation;
             entry = current;
             if (!mapped_source_allowed()) {
-                if (MAPPED_OWNER && current->window_lifecycle) {
+                if (entry_current() && MAPPED_OWNER && current->window_lifecycle) {
                     fail_mapped_lifecycle(handle, isolated_draw.monitor);
                 }
                 return false;
@@ -403,6 +431,7 @@ namespace hyprimate::animation {
                 !detail::same_observation(*admitted_capture, *capture_observation) ||
                 admitted_capture->output_transform != capture_observation->output_transform)) return false;
         }
+        if (!entry_current()) return false;
         if (drawn && MAPPED_OWNER && current->open_pending_owned)
             current->open_visible_pose = true;
         if (MAPPED_OWNER && current->window_lifecycle && !drawn) {
@@ -422,6 +451,7 @@ namespace hyprimate::animation {
                 return false;
             }
         }
+        if (!entry_current()) return false;
         if (PUBLIC_OWNED) {
             const bool REVOKED = public_close_revoked(*current);
             if (REAL_PASS && (!drawn || REVOKED)) {
