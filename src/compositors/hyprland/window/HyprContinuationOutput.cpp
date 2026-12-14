@@ -489,7 +489,7 @@ void CHyprFenceContinuationOutput::Fence::event(const Event &event) {
             !event.submission.pass || !event.submission.mainFB || !event.submission.mainColor ||
             !event.submission.outFB)
             return;
-        const Frame *frame = nullptr;
+        const Shared::Frame *frame = nullptr;
         for (const auto &item : shared.frames)
             if (item.monitor.lock() == monitor) {
                 frame = &item;
@@ -1737,7 +1737,7 @@ bool CHyprFenceContinuationOutput::begin_paint(const SubmissionWitness &w,
             const CBodyDrawState saved{*ctx};
             ctx->m_data.currentWindow.reset();
             ctx->m_data.surface.reset();
-            Render::GL::CHyprOpenGLShared::STextureRenderData data{};
+            Render::GL::CHyprOpenGLImpl::STextureRenderData data{};
             data.damage = &damage;
             data.allowDim = false;
             data.allowCustomUV = false;
@@ -1787,7 +1787,7 @@ bool CHyprFenceContinuationOutput::begin_paint(const SubmissionWitness &w,
         m_fence->api->invalidate(m->plugin, out->monitor);
         return false;
     }
-    Render::GL::CHyprOpenGLShared::STextureRenderData data{};
+    Render::GL::CHyprOpenGLImpl::STextureRenderData data{};
     data.damage = &damage;
     data.a = 1.F;
     const hyprimate::gl::NativeMeshSamplers samplers;
