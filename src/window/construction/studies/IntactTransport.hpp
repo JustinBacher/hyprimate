@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <optional>
 #include <span>
+#include <variant>
 
 #include "window/WindowAnimationFacts.hpp"
 
@@ -77,58 +78,106 @@ namespace hyprimate::construction::studies {
             return m_face;
         }
         [[nodiscard]] std::span<const CarryBearerPose> bearers() const noexcept {
-            return {m_bearers.data(), m_worker_size == 0 ? 0 : m_bearer_count};
+            const auto *carry = std::get_if<CarryState>(&m_mode);
+            if (!carry) return {};
+            return {carry->bearers.data(), carry->worker_size == 0 ? 0 : carry->bearer_count};
         }
         [[nodiscard]] const std::optional<CarryCranePose> &crane() const noexcept {
-            return m_crane_pose;
+            static constexpr std::optional<CarryCranePose> EMPTY{};
+            const auto *crane = std::get_if<CraneState>(&m_mode);
+            return crane ? crane->pose : EMPTY;
         }
         [[nodiscard]] Box load_shadow() const noexcept {
             return m_shadow;
         }
 
       private:
-        enum class Route { Waiting, Approach, Grip, Leave, Gone };
-        struct Foot {
-            Vec3 sole, origin;
-            double elapsed = 0, duration = 0, pitch = 0, strike_x = 0;
-        };
-        struct Bearer {
-            std::array<Vec2, 2>
-                sockets;  // Fractions of the body, kept through a concurrent resize.
-            Vec2 stance_offset, staging, root, start, end, velocity;
-            std::array<Foot, 2> feet;
-            double height = 0, delay = 0, stride = 0, trigger = 0;
-            double age = 0, duration = 0, alpha = 0, reach = 0, brace = 0, shift = 0;
-            double initial_alpha = 0, initial_reach = 0;
-            int facing = 1, swing = -1, next_foot = 0, contacts = 0;
-            unsigned vest = 0;
-            Route route = Route::Waiting;
-            bool side = false, side_pair = false, rear = false;
+        struct CarryState {
+            enum class Route { Waiting, Approach, Grip, Leave, Gone };
+            struct Foot {
+                Vec3 sole, origin;
+                double elapsed = 0, duration = 0, pitch = 0, strike_x = 0;
+            };
+            struct Bearer {
+                std::array<Vec2, 2>
+                    sockets;  // Fractions of the body, kept through a concurrent resize.
+                Vec2 stance_offset, staging, root, start, end, velocity;
+                std::array<Foot, 2> feet;
+                double height = 0, delay = 0, stride = 0, trigger = 0;
+                double age = 0, duration = 0, alpha = 0, reach = 0, brace = 0, shift = 0;
+                double initial_alpha = 0, initial_reach = 0;
+                int facing = 1, swing = -1, next_foot = 0, contacts = 0;
+                unsigned vest = 0;
+                Route route = Route::Waiting;
+                bool side = false, side_pair = false, rear = false;
 
-            [[nodiscard]] Vec2 station(Box body) const noexcept;
-            [[nodiscard]] Vec3 neutral(int i) const noexcept;
-            void enter(Vec2 target, bool fresh) noexcept;
-            void walk(double dt, Vec2 velocity) noexcept;
-            void advance(
-                double dt, Box body, bool working, double age, double settle, double exit) noexcept;
-            void publish(
-                CarryBearerPose &pose, const IntactTransportFace &face, double pressure) noexcept;
+                [[nodiscard]] Vec2 station(Box body) const noexcept;
+                [[nodiscard]] Vec3 neutral(int i) const noexcept;
+                void enter(Vec2 target, bool fresh) noexcept;
+                void walk(double dt, Vec2 velocity) noexcept;
+                void advance(double dt,
+                    Box body,
+                    bool working,
+                    double age,
+                    double settle,
+                    double exit) noexcept;
+                void publish(CarryBearerPose &pose,
+                    const IntactTransportFace &face,
+                    double pressure) noexcept;
+            };
+
+            static constexpr std::size_t MAX_BEARERS = 6;
+            explicit CarryState(double size) noexcept : worker_size(size) {
+            }
+
+            const double worker_size;
+            std::array<Bearer, MAX_BEARERS> crew;
+            std::array<CarryBearerPose, MAX_BEARERS> bearers;
+            std::size_t crew_count = 0, bearer_count = 0;
+            unsigned crew_roster = 0;
+            double pressure = 0, release_pressure = 0, settle = 0, exit = 0;
+
+            void clear() noexcept {
+                // Slots are initialized on placement and hidden until published.
+                crew_count = bearer_count = 0;
+                crew_roster = 0;
+                pressure = release_pressure = settle = exit = 0;
+            }
+            void resize(double ratio) noexcept;
+            void begin_release(double work_age) noexcept;
         };
-        struct Crane {
-            Vec2 base, base_v, aim, aim_v, pin;
-            std::array<Vec2, 2> anchor;
-            double extend = 0, payout = 0, slack = 1, lift = 0;
-            double home_bottom = 0;
-            int side = 1;
-            bool attached = false;
+        struct CraneState {
+            struct Rig {
+                Vec2 base, base_v, aim, aim_v, pin;
+                std::array<Vec2, 2> anchor;
+                double extend = 0, payout = 0, slack = 1, lift = 0;
+                double home_bottom = 0;
+                int side = 1;
+                bool attached = false;
+            };
+
+            Rig rig{};
+            std::optional<CarryCranePose> pose;
+
+            void clear() noexcept {
+                rig = {};
+                pose.reset();
+            }
         };
+
+        using Mode = std::variant<CarryState, CraneState>;
 
         void reset() noexcept;
         void pose_face(double lift, double radians) noexcept;
-        void place_crew(Box apron) noexcept;
-        void advance_crew(
-            double dt, Vec2 velocity, bool working, bool regrab, bool resizing) noexcept;
-        bool advance_crane(double dt,
+        void place_crew(CarryState &carry, Box apron) noexcept;
+        void advance_crew(CarryState &carry,
+            double dt,
+            Vec2 velocity,
+            bool working,
+            bool regrab,
+            bool resizing) noexcept;
+        bool advance_crane(CraneState &state,
+            double dt,
             Box apron,
             std::span<const Box> outputs,
             bool mapped,
@@ -138,21 +187,12 @@ namespace hyprimate::construction::studies {
             bool pickup_started,
             bool resizing) noexcept;
 
-        static constexpr std::size_t MAX_BEARERS = 6;
-        const IntactTransportKind m_kind;
+        Mode m_mode;
         const std::uint64_t m_seed;
-        const double m_worker_size;
         IntactTransportFace m_face;
         Box m_shadow;
-        std::array<Bearer, MAX_BEARERS> m_crew;
-        std::array<CarryBearerPose, MAX_BEARERS> m_bearers;
-        std::size_t m_crew_count = 0, m_bearer_count = 0;
-        unsigned m_crew_roster = 0;
-        Crane m_crane;
-        std::optional<CarryCranePose> m_crane_pose;
         Vec2 m_velocity;
         double m_work_age = 0, m_release_age = 0, m_coast = 0, m_pickup_remaining = 0;
-        double m_pressure = 0, m_release_pressure = 0, m_settle = 0, m_exit = 0;
         double m_angle = 0, m_angular_velocity = 0;
         animation::WorkspaceId m_workspace = 0;
         bool m_active = false, m_working = false, m_was_held = false, m_observed = false;

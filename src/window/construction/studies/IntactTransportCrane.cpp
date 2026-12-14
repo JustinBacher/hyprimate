@@ -148,7 +148,8 @@ namespace hyprimate::construction::studies {
             speed = (speed - rate * c * dt) * decay;
         }
     }  // namespace
-    bool IntactTransport::advance_crane(double dt,
+    bool IntactTransport::advance_crane(CraneState &state,
+        double dt,
         Box apron,
         std::span<const Box> outputs,
         bool mapped,
@@ -158,7 +159,7 @@ namespace hyprimate::construction::studies {
         bool pickup_started,
         bool resizing) noexcept {
         const Box body = m_face.source;
-        auto &crane = m_crane;
+        auto &crane = state.rig;
         if (fresh) crane.home_bottom = bottom(body);
         const auto rail_outputs = mapped ? std::span<const Box>{&apron, 1} : outputs;
         const Rail rail = rail_for(body, crane.home_bottom, apron, rail_outputs);
@@ -306,8 +307,8 @@ namespace hyprimate::construction::studies {
         }
         const Vec2 stowed = stowed_pin(crane.base, side);
         crane.pin = stowed + (crane.aim - stowed) * ease(crane.extend);
-        if (!m_crane_pose) m_crane_pose.emplace();
-        auto &pose = *m_crane_pose;
+        if (!state.pose) state.pose.emplace();
+        auto &pose = *state.pose;
         crane_geometry(pose, crane.base, crane.pin, side);
         pose.wire_count = 0;
         pose.extension = crane.extend;

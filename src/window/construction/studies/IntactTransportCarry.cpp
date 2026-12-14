@@ -96,17 +96,17 @@ namespace hyprimate::construction::studies {
             return best;
         }
     }  // namespace
-    Vec2 IntactTransport::Bearer::station(Box body) const noexcept {
+    Vec2 IntactTransport::CarryState::Bearer::station(Box body) const noexcept {
         return Vec2{body.x + sockets[0].x * body.w, body.y + sockets[0].y * body.h} + stance_offset;
     }
 
-    Vec3 IntactTransport::Bearer::neutral(int i) const noexcept {
+    Vec3 IntactTransport::CarryState::Bearer::neutral(int i) const noexcept {
         return {root.x + facing * height * (i == 0 ? .102 : -.115),
             root.y + height * (i == 0 ? .025 : -.035),
             height * (i == 0 ? .046 : -.055)};
     }
 
-    void IntactTransport::Bearer::enter(Vec2 target, bool fresh) noexcept {
+    void IntactTransport::CarryState::Bearer::enter(Vec2 target, bool fresh) noexcept {
         if (fresh) {
             root = target + staging;
             feet[0].sole = neutral(0);
@@ -121,7 +121,7 @@ namespace hyprimate::construction::studies {
         route = Route::Approach;
     }
 
-    void IntactTransport::Bearer::walk(double dt, Vec2 v) noexcept {
+    void IntactTransport::CarryState::Bearer::walk(double dt, Vec2 v) noexcept {
         const double speed = length(v);
         const Vec2 dir = speed > 1e-6 ? v * (1 / speed) : Vec2{};
         const std::array homes{neutral(0), neutral(1)};
@@ -170,7 +170,7 @@ namespace hyprimate::construction::studies {
         }
     }
 
-    void IntactTransport::Bearer::advance(double dt,
+    void IntactTransport::CarryState::Bearer::advance(double dt,
         Box body,
         bool working,
         double episode_age,
@@ -234,7 +234,7 @@ namespace hyprimate::construction::studies {
         walk(dt, v);
     }
 
-    void IntactTransport::Bearer::publish(
+    void IntactTransport::CarryState::Bearer::publish(
         CarryBearerPose &pose, const IntactTransportFace &face, double pressure) noexcept {
         const double s = height, f = facing, push = std::tanh(velocity.x / 190);
         Vec3 hips{root.x + s * (.025 * f + .034 * push),
@@ -325,13 +325,33 @@ namespace hyprimate::construction::studies {
         }
     }
 
-    void IntactTransport::place_crew(Box apron) noexcept {
+    void IntactTransport::CarryState::resize(double ratio) noexcept {
+        for (std::size_t i = 0; i < crew_count; ++i) {
+            auto &a = crew[i];
+            a.height *= ratio;
+            a.stance_offset = a.stance_offset * ratio;
+            a.staging = a.staging * ratio;
+            a.stride *= ratio;
+            a.trigger *= ratio;
+        }
+    }
+
+    void IntactTransport::CarryState::begin_release(double work_age) noexcept {
+        const double long_hold = ease((work_age - .66) / 2);
+        settle = std::lerp(.108, .184, long_hold);
+        exit = std::lerp(.378, .612, long_hold);
+        release_pressure = pressure;
+    }
+
+    void IntactTransport::place_crew(CarryState &carry, Box apron) noexcept {
+        if (carry.crew_count == CarryState::MAX_BEARERS) return;
         const Box body = m_face.source;
         const double w = body.w, h = body.h, room_b = bottom(apron) - bottom(body);
-        const double size = .075 * std::min(w, h) * (m_worker_size == 0 ? 1 : m_worker_size);
+        const double size =
+            .075 * std::min(w, h) * (carry.worker_size == 0 ? 1 : carry.worker_size);
         std::uint64_t rng = m_seed ^ 0x57BAE2;
         const auto draw = [&](double lo, double hi) { return std::lerp(lo, hi, unit_draw(rng)); };
-        const auto filled = [&](unsigned slot) { return (m_crew_roster & (1U << slot)) != 0; };
+        const auto filled = [&](unsigned slot) { return (carry.crew_roster & (1U << slot)) != 0; };
         // Append newly feasible stations; existing grips, gait, assignment and entrance timing
         // stand.
         const auto add = [&](unsigned slot,
@@ -343,8 +363,8 @@ namespace hyprimate::construction::studies {
                              double s,
                              bool side,
                              bool rear) {
-            m_crew_roster |= 1U << slot;
-            auto &a = m_crew[m_crew_count];
+            carry.crew_roster |= 1U << slot;
+            auto &a = carry.crew[carry.crew_count];
             a = {};
             a.sockets = {{{near.x / w, near.y / h}, {far.x / w, far.y / h}}};
             a.stance_offset = stance - near;
@@ -354,12 +374,12 @@ namespace hyprimate::construction::studies {
             a.side = side;
             a.side_pair = side && near.x == far.x;
             a.rear = rear;
-            a.vest = static_cast<unsigned>(m_crew_count % 4);
-            a.delay = .014 + .027 * static_cast<double>(m_crew_count) + draw(0, .013);
+            a.vest = static_cast<unsigned>(carry.crew_count % 4);
+            a.delay = .014 + .027 * static_cast<double>(carry.crew_count) + draw(0, .013);
             a.stride = s * draw(.465, .555);
             a.trigger = s * draw(.146, .185);
             a.next_foot = static_cast<int>(splitmix64(rng) & 1U);
-            ++m_crew_count;
+            ++carry.crew_count;
         };
         for (const int facing : {1, -1}) {
             const double room = facing == 1 ? body.x - apron.x : right(apron) - right(body);
@@ -393,8 +413,8 @@ namespace hyprimate::construction::studies {
             const unsigned slot = 2U + static_cast<unsigned>(i);
             if (filled(slot)) continue;
             const double sx = std::lerp(lo, hi, (i + .5) / count);
-            const auto roster = std::span{m_crew.data(), m_crew_count};
-            if (std::ranges::any_of(roster, [=](const Bearer &a) {
+            const auto roster = std::span{carry.crew.data(), carry.crew_count};
+            if (std::ranges::any_of(roster, [=](const CarryState::Bearer &a) {
                     return !a.side && std::abs(a.sockets[0].x * w - sx) < .85 * size;
                 }))
                 continue;
@@ -413,15 +433,20 @@ namespace hyprimate::construction::studies {
         }
     }
 
-    void IntactTransport::advance_crew(
-        double dt, Vec2 velocity, bool work, bool regrab, bool resizing) noexcept {
+    void IntactTransport::advance_crew(CarryState &carry,
+        double dt,
+        Vec2 velocity,
+        bool work,
+        bool regrab,
+        bool resizing) noexcept {
+        using Route = CarryState::Route;
         const Box body = m_face.source;
         const double age = work ? m_work_age : m_release_age;
         bool any = false;
         int supporting = 0;
         double imbalance = 0;
-        for (std::size_t i = 0; i < m_crew_count; ++i) {
-            auto &a = m_crew[i];
+        for (std::size_t i = 0; i < carry.crew_count; ++i) {
+            auto &a = carry.crew[i];
             if (regrab && (a.route == Route::Leave || a.route == Route::Gone))
                 a.enter(a.station(body), a.route == Route::Gone && a.alpha == 0);
             const Vec2 target = a.station(body);
@@ -433,17 +458,17 @@ namespace hyprimate::construction::studies {
                 body,
                 work,
                 age,
-                m_settle + (i % 2 != 0 ? .008 : 0),
-                m_exit - .011 * static_cast<double>(i % 3));
+                carry.settle + (i % 2 != 0 ? .008 : 0),
+                carry.exit - .011 * static_cast<double>(i % 3));
             any |= a.route != Route::Gone;
             if (a.route == Route::Grip && a.contacts > 0) {
                 ++supporting;
                 imbalance += (2 * a.sockets[0].x - 1) * (a.swing >= 0 ? 1 : .23);
             }
         }
-        m_pressure = work ? approach(m_pressure, supporting >= 2 ? 1 : 0, 5.45 * dt)
-                          : m_release_pressure * (1 - ease(age / m_settle));
-        const double pressure = ease(m_pressure);
+        carry.pressure = work ? approach(carry.pressure, supporting >= 2 ? 1 : 0, 5.45 * dt)
+                              : carry.release_pressure * (1 - ease(age / carry.settle));
+        const double pressure = ease(carry.pressure);
         if (dt > 0) {
             const Vec2 change = (velocity - m_velocity) * (-std::expm1(-19 * dt));
             m_velocity = m_velocity + change;
@@ -468,13 +493,13 @@ namespace hyprimate::construction::studies {
         pose_face(resizing ? 0 : 2.78 * pressure, radians * pressure);
         const auto publish_bearers = [&](double load) {
             int attached = 0;
-            m_bearer_count = 0;
-            for (std::size_t i = 0; i < m_crew_count; ++i) {
-                auto &a = m_crew[i];
+            carry.bearer_count = 0;
+            for (std::size_t i = 0; i < carry.crew_count; ++i) {
+                auto &a = carry.crew[i];
                 if (a.route == Route::Gone || a.alpha <= 0)
                     a.contacts = 0;
                 else
-                    a.publish(m_bearers[m_bearer_count++], m_face, load);
+                    a.publish(carry.bearers[carry.bearer_count++], m_face, load);
                 attached += a.contacts > 0;
             }
             return attached;
@@ -483,13 +508,13 @@ namespace hyprimate::construction::studies {
         if (m_face.lift > 0 && current_support < 2) {
             // Reversals can put the load beyond today's palms even when yesterday's lift was full.
             // The displayed face and hands must agree on support this tick, not on the next sample.
-            m_pressure = m_release_pressure = 0;
+            carry.pressure = carry.release_pressure = 0;
             pose_face(0, 0);
             publish_bearers(0);
         }
         if (m_face.lift > 0)
             m_shadow = {body.x - body.w * .02, bottom(body) - 2, body.w * 1.04, 14};
-        m_active = work || any || m_pressure > 0;
+        m_active = work || any || carry.pressure > 0;
     }
 
 }  // namespace hyprimate::construction::studies

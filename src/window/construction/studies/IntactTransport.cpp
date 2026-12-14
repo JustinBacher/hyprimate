@@ -50,18 +50,21 @@ namespace hyprimate::construction::studies {
 
     IntactTransport::IntactTransport(
         IntactTransportKind kind, std::uint64_t seed, double worker_size) noexcept
-        : m_kind(kind), m_seed(seed), m_worker_size(worker_size) {
+        : m_mode(kind == IntactTransportKind::CrewCarry
+                     ? Mode(std::in_place_type<CarryState>, worker_size)
+                     : Mode(std::in_place_type<CraneState>)),
+          m_seed(seed) {
     }
 
     void IntactTransport::reset() noexcept {
         m_active = m_working = m_was_held = m_drag_translated = false;
         m_shadow = {};
-        m_bearer_count = m_crew_count = 0;
-        m_crew_roster = 0;
-        m_crane = {};
-        m_crane_pose.reset();
+        if (auto *carry = std::get_if<CarryState>(&m_mode))
+            carry->clear();
+        else
+            std::get<CraneState>(m_mode).clear();
         m_velocity = {};
-        m_pressure = m_angle = m_angular_velocity = m_coast = m_pickup_remaining = 0;
+        m_angle = m_angular_velocity = m_coast = m_pickup_remaining = 0;
     }
 
     void IntactTransport::pose_face(double lift, double radians) noexcept {
@@ -113,12 +116,13 @@ namespace hyprimate::construction::studies {
             (m_active || moved || (!resized && !(step.motion && step.motion->workspace_shifted)));
         // A short translation gets one bounded pickup even if the grab ends before the crew
         // arrives. The deadline is never renewed by the release or by repeated motion samples.
+        auto *carry = std::get_if<CarryState>(&m_mode);
         const bool fully_raised =
-            m_kind == IntactTransportKind::CrewCarry ? m_pressure == 1 : m_crane.lift == 1;
+            carry ? carry->pressure == 1 : std::get<CraneState>(m_mode).rig.lift == 1;
         const bool pickup_started =
             moved && !fully_raised && (step.held || release ? !m_drag_translated : !m_working);
         if (pickup_started)
-            m_pickup_remaining = m_kind == IntactTransportKind::CrewCarry ? .80 : 1.25;
+            m_pickup_remaining = carry ? .80 : 1.25;
         else if (fully_raised)
             m_pickup_remaining = 0;
         else
@@ -144,12 +148,7 @@ namespace hyprimate::construction::studies {
         } else if (work) {
             m_work_age += dt;
         } else {
-            if (m_working) {
-                const double long_hold = ease((m_work_age - .66) / 2);
-                m_settle = std::lerp(.108, .184, long_hold);
-                m_exit = std::lerp(.378, .612, long_hold);
-                m_release_pressure = m_pressure;
-            }
+            if (m_working && carry) carry->begin_release(m_work_age);
             m_release_age += dt;
         }
         m_working = work;
@@ -158,27 +157,18 @@ namespace hyprimate::construction::studies {
         const double sample = step.motion ? step.motion->sample_seconds : 0;
         const double interval =
             step.motion ? (sample > 0 && sample <= STALL_SECONDS ? sample : 0) : dt;
-        const double max_speed = m_kind == IntactTransportKind::Crane ? 2400 : 1200;
+        const double max_speed = carry ? 1200 : 2400;
         const double distance = length(shift);
         const Vec2 velocity = interval > 0 && distance > 0
                                   ? shift * (std::min(max_speed, distance / interval) / distance)
                                   : Vec2{};
-        if (resized && usable(previous)) {
-            const double ratio = std::min(body.w, body.h) / std::min(previous.w, previous.h);
-            for (std::size_t i = 0; i < m_crew_count; ++i) {
-                auto &a = m_crew[i];
-                a.height *= ratio;
-                a.stance_offset = a.stance_offset * ratio;
-                a.staging = a.staging * ratio;
-                a.stride *= ratio;
-                a.trigger *= ratio;
-            }
-        }
-        if (m_kind == IntactTransportKind::CrewCarry) {
-            if (fresh || (work && (moved || resized) && m_crew_count < MAX_BEARERS))
-                place_crew(apron);
-            advance_crew(dt, velocity, work, regrab, resized);
-        } else if (!advance_crane(dt,
+        if (carry) {
+            if (resized && usable(previous))
+                carry->resize(std::min(body.w, body.h) / std::min(previous.w, previous.h));
+            if (fresh || (work && (moved || resized))) place_crew(*carry, apron);
+            advance_crew(*carry, dt, velocity, work, regrab, resized);
+        } else if (!advance_crane(std::get<CraneState>(m_mode),
+                       dt,
                        apron,
                        outputs,
                        owner.has_value(),
