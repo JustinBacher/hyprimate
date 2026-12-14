@@ -1,5 +1,7 @@
 #include <algorithm>
 #include <cmath>
+#include <optional>
+#include <utility>
 
 #include "window/bubble/BubbleScreen.hpp"
 
@@ -42,6 +44,64 @@ namespace hyprimate::bubble_screen {
             box.x = x;
             box.y = y;
         }
+        BubbleTrailPoint trail_point(const Record &record) {
+            return {.position = {record.position[0], record.position[1]},
+                .velocity = {record.velocity[0], record.velocity[1]},
+                .half_width = record.width,
+                .thickness = record.thickness,
+                .strand = record.strand,
+                .provisional = bool(record.flags & Provisional),
+                .last = bool(record.flags & Last)};
+        }
+        BubbleRelease release_bubble(const Record &record) {
+            BubbleRelease release{};
+            release.micro.centre = {record.position[0], record.position[1]};
+            release.micro.anchor = {record.anchor[0], record.anchor[1]};
+            release.micro.radius = record.radius;
+            release.micro.growth = 1;
+            release.micro.thickness = record.thickness;
+            release.micro.seed = record.seed;
+            release.micro.flow = record.flow;
+            release.micro.attach = record.attach;
+            release.micro.visibility = 1;
+            release.micro.squash = {record.squash[0], record.squash[1]};
+            release.velocity = {record.velocity[0], record.velocity[1]};
+            release.squash_rate = {record.squash_rate[0], record.squash_rate[1]};
+            release.life = record.life;
+            return release;
+        }
+        double bead_lifetime(float radius) {
+            return std::clamp(.35 + .07 * double(radius), .35, .7);
+        }
+        struct StagedTrail {
+            BubbleTrailPoint point;
+            Vec2 origin;
+        };
+        struct StagedRelease {
+            BubbleRelease release;
+            Vec2 origin;
+        };
+        // Rare exact path, taken only when the cheap foam bound cannot prove the staged
+        // releases fit but advance() might free a slot (burst or coalescence): copy only
+        // the wake, advance the copy exactly once and apply the staged ingress to it, and
+        // move it back only if every release fits. On failure the caller's wake, seeds and
+        // revision are untouched. noinline keeps this scratch out of Store::advance's frame.
+        [[gnu::noinline]] bool apply_wake_exact(BubbleWake &wake,
+            double delta,
+            std::span<const StagedTrail> trails,
+            std::span<const StagedRelease> releases) noexcept {
+            BubbleWake candidate = wake;
+            candidate.advance(delta);
+            if (candidate.free_bubbles_after(0) < releases.size()) return false;
+            for (const auto &trail : trails) {
+                if (!candidate.extend(trail.point, trail.origin)) return false;
+            }
+            for (const auto &release : releases) {
+                if (!candidate.release(release.release, release.origin)) return false;
+            }
+            wake = std::move(candidate);
+            return true;
+        }
     }  // namespace
     Store::Store(std::uint64_t serial) noexcept : wake(serial * 0x9E3779B97F4A7C15ULL) {
     }
@@ -59,98 +119,125 @@ namespace hyprimate::bubble_screen {
             impacts += r.kind == static_cast<unsigned>(Kind::Impact);
         }
         if (trails > 16 || releases > 16 || impacts > 8) return false;
-        const auto update = [&](Store &next) {
-            const double delta = std::min(frame.delta, STALL_SECONDS);
-            next.wake.advance(delta);
-            std::size_t kept = 0;
-            for (std::size_t i = 0; i < next.bead_count; ++i) {
-                auto bead = next.beads[i];
-                if (bead.pending && frame.cancelled) continue;
-                if (bead.pending) {
-                    bead.age = frame.producer_progress - bead.land;
-                    if (bead.age >= 0 || frame.ended) bead.pending = false;
-                } else
-                    bead.age += delta;
-                if (bead.age < bead.lifetime) next.beads[kept++] = bead;
+        const double delta = std::min(frame.delta, STALL_SECONDS);
+        // Stage only the new content, and preflight its capacity against the state
+        // advance(delta) will leave, before any mutation: a rejected frame leaves the
+        // wake, the beads, the revision and every random seed untouched, with no full
+        // Store copy. Dropped records (ones the wake itself would ignore, an impact
+        // already past its lifetime) consume no slot and draw no seed. Trails, releases
+        // and impacts draw on independent capacities and random streams, so applying
+        // the staged groups in record order within each kind matches applying the
+        // records interleaved, and slot allocation stays in record order.
+        std::array<StagedTrail, 16> staged_trails{};
+        std::array<StagedRelease, 16> staged_releases{};
+        std::array<Bead, 8> staged_beads{};
+        std::array<std::uint32_t, 16> new_strands{};
+        std::size_t trail_count = 0, release_count = 0, staged_bead_count = 0, new_strand_count = 0;
+        for (const auto &record : records) {
+            const Vec2 origin{record.origin[0], record.origin[1]};
+            if (record.kind == static_cast<unsigned>(Kind::Trail)) {
+                const auto point = trail_point(record);
+                if (!wake.accepts_trail(point, origin)) continue;
+                staged_trails[trail_count++] = {point, origin};
+                const auto known = std::find(new_strands.begin(),
+                    new_strands.begin() + static_cast<std::ptrdiff_t>(new_strand_count),
+                    point.strand);
+                if (!wake.strand_live_after(point.strand, delta) &&
+                    known == new_strands.begin() + static_cast<std::ptrdiff_t>(new_strand_count))
+                    new_strands[new_strand_count++] = point.strand;
+            } else if (record.kind == static_cast<unsigned>(Kind::Release)) {
+                const auto release = release_bubble(record);
+                if (!wake.accepts_release(release, origin)) continue;
+                staged_releases[release_count++] = {release, origin};
+            } else {
+                const double lifetime = bead_lifetime(record.radius);
+                if (record.delay <= -lifetime) continue;
+                staged_beads[staged_bead_count++] = {
+                    .position = {origin.x + record.position[0], origin.y + record.position[1]},
+                    .drift = {record.velocity[0], record.velocity[1]},
+                    .radius = record.radius,
+                    .age = -record.delay,
+                    .lifetime = lifetime,
+                    .land = frame.producer_progress + record.delay,
+                    .pending = record.delay > 0};
             }
-            next.bead_count = kept;
-            for (const auto &record : records) {
-                const Vec2 origin{record.origin[0], record.origin[1]};
-                if (record.kind == static_cast<unsigned>(Kind::Trail)) {
-                    BubbleTrailPoint point{.position = {record.position[0], record.position[1]},
-                        .velocity = {record.velocity[0], record.velocity[1]},
-                        .half_width = record.width,
-                        .thickness = record.thickness,
-                        .strand = record.strand,
-                        .provisional = bool(record.flags & Provisional),
-                        .last = bool(record.flags & Last)};
-                    if (!next.wake.extend(point, origin)) return false;
-                } else if (record.kind == static_cast<unsigned>(Kind::Release)) {
-                    BubbleRelease release{};
-                    release.micro.centre = {record.position[0], record.position[1]};
-                    release.micro.anchor = {record.anchor[0], record.anchor[1]};
-                    release.micro.radius = record.radius;
-                    release.micro.growth = 1;
-                    release.micro.thickness = record.thickness;
-                    release.micro.seed = record.seed;
-                    release.micro.flow = record.flow;
-                    release.micro.attach = record.attach;
-                    release.micro.visibility = 1;
-                    release.micro.squash = {record.squash[0], record.squash[1]};
-                    release.velocity = {record.velocity[0], record.velocity[1]};
-                    release.squash_rate = {record.squash_rate[0], record.squash_rate[1]};
-                    release.life = record.life;
-                    if (!next.wake.release(release, origin)) return false;
-                } else {
-                    const double lifetime = std::clamp(.35 + .07 * record.radius, .35, .7);
-                    if (record.delay <= -lifetime) continue;
-                    if (next.bead_count >= MAX_BEADS) return false;
-                    next.beads[next.bead_count++] = {
-                        .position = {origin.x + record.position[0], origin.y + record.position[1]},
-                        .drift = {record.velocity[0], record.velocity[1]},
-                        .radius = record.radius,
-                        .age = -record.delay,
-                        .lifetime = lifetime,
-                        .land = frame.producer_progress + record.delay,
-                        .pending = record.delay > 0};
-                }
-            }
-            next.last_revision = frame.revision;
-            next.last_progress = frame.producer_progress;
-            return true;
+        }
+        // Beads surviving this frame's ageing, computed exactly as the commit below
+        // computes them, free their slots for staged impacts in the same frame.
+        const auto aged = [&](const Bead &input) -> std::optional<Bead> {
+            auto bead = input;
+            if (bead.pending && frame.cancelled) return std::nullopt;
+            if (bead.pending) {
+                bead.age = frame.producer_progress - bead.land;
+                if (bead.age >= 0 || frame.ended) bead.pending = false;
+            } else
+                bead.age += delta;
+            if (bead.age < bead.lifetime) return bead;
+            return std::nullopt;
         };
-        // Advancing without ingress cannot fail and needs no state copy. Ingress is
-        // transactional because a later strand or foam slot can exhaust capacity.
-        if (records.empty()) return update(*this);
-        auto candidate = *this;
-        if (!update(candidate)) return false;
-        *this = candidate;
+        std::size_t kept = 0;
+        for (std::size_t i = 0; i < bead_count; ++i) {
+            kept += aged(beads[i]).has_value();
+        }
+        if (new_strand_count > wake.free_strands_after(delta) ||
+            kept + staged_bead_count > MAX_BEADS)
+            return false;
+        // Fast path when no release needs a slot or the cheap bound already proves the
+        // releases fit after advance(). Only the inconclusive remainder takes the exact
+        // wake-copy path, which commits the wake atomically on success.
+        if (release_count == 0 || release_count <= wake.free_bubbles_after(delta)) {
+            wake.advance(delta);
+            for (std::size_t i = 0; i < trail_count; ++i)
+                wake.extend(staged_trails[i].point, staged_trails[i].origin);
+            for (std::size_t i = 0; i < release_count; ++i)
+                wake.release(staged_releases[i].release, staged_releases[i].origin);
+        } else if (!apply_wake_exact(wake,
+                       delta,
+                       std::span<const StagedTrail>{staged_trails}.first(trail_count),
+                       std::span<const StagedRelease>{staged_releases}.first(release_count))) {
+            return false;
+        }
+        std::size_t kept_count = 0;
+        for (std::size_t i = 0; i < bead_count; ++i) {
+            if (auto bead = aged(beads[i])) beads[kept_count++] = *bead;
+        }
+        bead_count = kept_count;
+        for (std::size_t i = 0; i < staged_bead_count; ++i) beads[bead_count++] = staged_beads[i];
+        last_revision = frame.revision;
+        last_progress = frame.producer_progress;
         return true;
     }
     void Store::view(View &out) const noexcept {
         out = {};
-        BubbleWakeView view{};
-        wake.view(view);
-        Box bounds = wake.bounds();
+        // Stream the wake straight into the wire lanes: no BubbleWakeView is
+        // materialized on the stack. Counts and lane order match the old conversion.
+        std::size_t node_count = 0, segment_count = 0, bubble_count = 0;
+        const auto facts = wake.for_each_view(
+            [&](const BubbleWakeView::Node &node) {
+                if (node_count >= K_BUBBLE_WAKE_NODES) return;
+                out.nodes[2 * node_count] =
+                    lane(node.position.x, node.position.y, node.direction.x, node.direction.y);
+                out.nodes[2 * node_count + 1] =
+                    lane(node.half_width, node.arc, node.thickness, node.evaporated);
+                ++node_count;
+            },
+            [&](const BubbleWakeView::Segment &segment) {
+                if (segment_count < out.segments.size())
+                    out.segments[segment_count++] =
+                        lane(segment.first, segment.count, segment.from, segment.to);
+            },
+            [&](const BubbleMicro &bubble) {
+                if (bubble_count < out.bubbles.size())
+                    out.bubbles[bubble_count++] = {
+                        lane(bubble.centre.x, bubble.centre.y, bubble.radius, bubble.growth),
+                        lane(bubble.anchor.x, bubble.anchor.y, bubble.attach, bubble.collapse),
+                        lane(bubble.thickness, bubble.seed, bubble.flow, bubble.visibility),
+                        lane(bubble.squash.x, bubble.squash.y, 0, 0)};
+            });
+        Box bounds = facts.bounds;
         out.wake_bounds = lane(bounds.x, bounds.y, bounds.w, bounds.h);
-        out.material = lane(view.seed, 0, 0, 0);
-        out.counts = lane(view.node_count, view.segment_count, view.bubble_count, 0);
-        for (std::size_t i = 0; i < view.node_count; ++i) {
-            const auto &n = view.nodes[i];
-            out.nodes[2 * i] = lane(n.position.x, n.position.y, n.direction.x, n.direction.y);
-            out.nodes[2 * i + 1] = lane(n.half_width, n.arc, n.thickness, n.evaporated);
-        }
-        for (std::size_t i = 0; i < view.segment_count; ++i) {
-            const auto &s = view.segments[i];
-            out.segments[i] = lane(s.first, s.count, s.from, s.to);
-        }
-        for (std::size_t i = 0; i < view.bubble_count; ++i) {
-            const auto &b = view.bubbles[i];
-            out.bubbles[i] = {lane(b.centre.x, b.centre.y, b.radius, b.growth),
-                lane(b.anchor.x, b.anchor.y, b.attach, b.collapse),
-                lane(b.thickness, b.seed, b.flow, b.visibility),
-                lane(b.squash.x, b.squash.y, 0, 0)};
-        }
+        out.material = lane(facts.seed, 0, 0, 0);
+        out.counts = lane(node_count, segment_count, bubble_count, 0);
         std::size_t count = 0;
         for (std::size_t i = 0; i < bead_count; ++i) {
             const auto &b = beads[i];

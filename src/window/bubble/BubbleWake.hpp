@@ -1,6 +1,8 @@
 #pragma once
 
+#include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 
@@ -65,6 +67,113 @@ namespace hyprimate {
         [[nodiscard]] Box bounds() const noexcept;
         void view(BubbleWakeView &out) const noexcept;
 
+        // True when extend() would lay the point (false: the point is dropped without
+        // consuming a strand slot or a random draw). Mirrors extend()'s own check.
+        [[nodiscard]] bool accepts_trail(const BubbleTrailPoint &point, Vec2 origin) const noexcept;
+        // True when release() would take the bubble (false: dropped without consuming a
+        // foam slot or a random draw). Mirrors release()'s own check.
+        [[nodiscard]] bool accepts_release(const BubbleRelease &bubble, Vec2 origin) const noexcept;
+        // Capacity left once advance(elapsed) has run, predicted before it runs. Strand
+        // slots freed by that advance count exactly. The foam figure is a cheap sound
+        // lower bound: slots free now minus the thread-break spawns advance() could make;
+        // retirements during advance() (burst or coalescence) are not credited.
+        [[nodiscard]] std::size_t free_strands_after(double elapsed) const noexcept;
+        [[nodiscard]] bool strand_live_after(
+            std::uint32_t strand_id, double elapsed) const noexcept;
+        [[nodiscard]] std::size_t free_bubbles_after(double elapsed) const noexcept;
+
+        struct ViewFacts {
+            Box bounds{};
+            Vec2 size{};
+            double seed = 0;
+        };
+        // Streams the same nodes, segments and bubbles view() materializes, in the same
+        // order, without a BubbleWakeView on the caller's stack: the caller converts or
+        // collects each item as it is emitted. Bubbles pass through one bounded scratch
+        // span of BubbleMicro (K_BUBBLE_WAKE_BUBBLES). Node positions are relative to the
+        // centre of `bounds`, as in BubbleWakeView.
+        template <typename EmitNode, typename EmitSegment, typename EmitBubble>
+        [[nodiscard]] ViewFacts for_each_view(EmitNode &&emit_node,
+            EmitSegment &&emit_segment,
+            EmitBubble &&emit_bubble) const noexcept {
+            const Box BOX = bounds();
+            ViewFacts facts{.bounds = BOX, .size = {.x = BOX.w, .y = BOX.h}, .seed = seed};
+            const Vec2 CENTRE{.x = BOX.x + (BOX.w * .5), .y = BOX.y + (BOX.h * .5)};
+            std::size_t base = 0;
+            for (const auto &item : strands) {
+                if (item.count < 2) {
+                    continue;
+                }
+                const auto ACTIVE = std::span{item.nodes}.first(item.count);
+                std::array<double, K_BUBBLE_WAKE_STRAND_NODES> arcs{};
+                double arc = 0;
+                for (std::size_t i = 0; i < item.count; ++i) {
+                    const auto &node = ACTIVE[i];
+                    if (i > 0) {
+                        arc += std::hypot(node.position.x - ACTIVE[i - 1].position.x,
+                            node.position.y - ACTIVE[i - 1].position.y);
+                    }
+                    arcs[i] = arc;
+                    const auto &before = ACTIVE[i > 0 ? i - 1 : i].position;
+                    const auto &after = ACTIVE[std::min(i + 1, item.count - 1)].position;
+                    const Vec2 SPAN{.x = after.x - before.x, .y = after.y - before.y};
+                    const double LENGTH = std::hypot(SPAN.x, SPAN.y);
+                    emit_node(BubbleWakeView::Node{.position = {.x = node.position.x - CENTRE.x,
+                                                       .y = node.position.y - CENTRE.y},
+                        .direction = LENGTH > 1e-6
+                                         ? Vec2{.x = SPAN.x / LENGTH, .y = SPAN.y / LENGTH}
+                                         : Vec2{.x = 1, .y = 0},
+                        .half_width = node.half_width,
+                        .arc = arc,
+                        .thickness = node.thickness,
+                        .evaporated = node.evaporated});
+                }
+                // Runs of film between breaks and fully dried patches.
+                const auto CLOSE = [&](std::size_t first,
+                                       std::size_t last,
+                                       double from,
+                                       double end) {
+                    if (last <= first || end - from < 2) {
+                        return;
+                    }
+                    emit_segment(BubbleWakeView::Segment{
+                        .first = base + first, .count = last - first + 1, .from = from, .to = end});
+                };
+                std::size_t first = 0;
+                double from = arcs.front() + item.tail;
+                for (std::size_t i = 1; i < item.count; ++i) {
+                    const auto &node = ACTIVE[i];
+                    const double ARC = arcs[i];
+                    if (dry(node) && !node.provisional) {
+                        CLOSE(first, i, from, ARC);
+                        first = i;
+                        from = ARC;
+                    } else if (node.cut > 0 && i + 1 < item.count) {
+                        CLOSE(first, i, from, ARC - node.cut);
+                        first = i;
+                        from = ARC + node.cut;
+                    }
+                }
+                CLOSE(first, item.count - 1, from, arcs.back() - item.head);
+                base += item.count;
+            }
+            std::array<BubbleMicro, K_BUBBLE_WAKE_BUBBLES> bubbles{};
+            const std::size_t count =
+                foam.write(std::span<BubbleMicro>{bubbles}, 1, {.x = 1, .y = 1}, 0);
+            for (std::size_t i = 0; i < count; ++i) {
+                auto &micro = bubbles[i];
+                if (micro.visibility > 0) {
+                    micro.centre = {.x = micro.centre.x - CENTRE.x, .y = micro.centre.y - CENTRE.y};
+                    micro.anchor = necks[i].attach > 0 ? Vec2{.x = necks[i].anchor.x - CENTRE.x,
+                                                             .y = necks[i].anchor.y - CENTRE.y}
+                                                       : micro.centre;
+                    micro.attach = necks[i].attach;
+                }
+                emit_bubble(micro);
+            }
+            return facts;
+        }
+
       private:
         struct Node {
             Vec2 position{}, velocity{};
@@ -92,9 +201,10 @@ namespace hyprimate {
         };
         Strand *strand(std::uint32_t strand_id) noexcept;
         static bool dry(const Node &node) noexcept;
+        static std::size_t remaining_after(const Strand &item, double delta_time) noexcept;
 
         std::array<Strand, K_BUBBLE_WAKE_STRANDS> strands{};
-        BubbleFoam foam{};
+        WakeBubbleFoam foam{};
         std::array<Neck, K_BUBBLE_WAKE_BUBBLES>
             necks{};  // per foam slot: the neck it pinched off on
         std::uint64_t random;

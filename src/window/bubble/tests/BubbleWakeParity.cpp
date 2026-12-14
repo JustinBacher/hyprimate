@@ -611,6 +611,9 @@ namespace {
         s::ContinuationConsumer consumer(host, host.scope);
         Image footprint;  // native pooled layer, reallocated when its size changes
         Image native_output(host.output.width, host.output.height);
+        // Scoped scratch reused every frame; draw_wake reads only the counted entries
+        // view() rewrites each frame, so no per-frame BubbleWakeView is constructed.
+        BubbleWakeView wake_view{};
         BubbleWake wake((STREAM_SEED ^ PRODUCER_TOKEN) * 0x9E3779B97F4A7C15ULL);
         std::vector<bs::Record> pending, delivering;
         bool first_tick_done = false, scope_reserved = false, detached = false, completed = false;
@@ -779,8 +782,7 @@ namespace {
                 if (x1 > x0 && y1 > y0) {
                     const unsigned cw = x1 - x0, ch = y1 - y0;
                     if (footprint.width != cw || footprint.height != ch) footprint = Image(cw, ch);
-                    BubbleWakeView view{};
-                    wake.view(view);
+                    wake.view(wake_view);
                     glBindFramebuffer(GL_FRAMEBUFFER, footprint.framebuffer);
                     glViewport(0, 0, cw, ch);
                     glDisable(GL_BLEND);
@@ -792,7 +794,7 @@ namespace {
                         .origin = {.x = double(x0), .y = double(y0)},
                         .source_pos = {.x = sx, .y = sy},
                         .source_size = {.x = sw, .y = sh}};
-                    native.material.draw_wake(view, target);
+                    native.material.draw_wake(wake_view, target);
                     glDisable(GL_BLEND);
                     glBindFramebuffer(GL_READ_FRAMEBUFFER, footprint.framebuffer);
                     glBindFramebuffer(GL_DRAW_FRAMEBUFFER, native_output.framebuffer);

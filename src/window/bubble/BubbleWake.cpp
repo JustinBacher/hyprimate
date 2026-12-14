@@ -38,9 +38,6 @@ namespace hyprimate {
             constexpr double LIMIT = 1e9;
             return std::isfinite(value) && std::abs(value) <= LIMIT;
         }
-        Vec2 sub(Vec2 left, Vec2 right) {
-            return {.x = left.x - right.x, .y = left.y - right.y};
-        }
         double distance(Vec2 left, Vec2 right) {
             return std::hypot(left.x - right.x, left.y - right.y);
         }
@@ -65,10 +62,15 @@ namespace hyprimate {
         return nullptr;
     }
 
+    bool BubbleWake::accepts_trail(const BubbleTrailPoint &point, Vec2 origin) const noexcept {
+        const Vec2 POSITION{.x = origin.x + point.position.x, .y = origin.y + point.position.y};
+        return finite(POSITION) && finite(point.velocity) && std::isfinite(point.half_width) &&
+               std::isfinite(point.thickness) && point.half_width > 0 && point.thickness > 0;
+    }
+
     bool BubbleWake::extend(const BubbleTrailPoint &point, Vec2 origin) noexcept {
         const Vec2 POSITION{.x = origin.x + point.position.x, .y = origin.y + point.position.y};
-        if (!finite(POSITION) || !finite(point.velocity) || !std::isfinite(point.half_width) ||
-            !std::isfinite(point.thickness) || point.half_width <= 0 || point.thickness <= 0) {
+        if (!accepts_trail(point, origin)) {
             return true;
         }
         Strand *current = strand(point.strand);
@@ -127,20 +129,28 @@ namespace hyprimate {
         return true;
     }
 
+    bool BubbleWake::accepts_release(const BubbleRelease &bubble, Vec2 origin) const noexcept {
+        constexpr double LIMIT = 1e9;
+        const auto &micro = bubble.micro;
+        const Vec2 CENTRE{.x = origin.x + micro.centre.x, .y = origin.y + micro.centre.y};
+        const Vec2 ANCHOR{.x = origin.x + micro.anchor.x, .y = origin.y + micro.anchor.y};
+        return finite(CENTRE) && finite(ANCHOR) && finite(bubble.velocity) &&
+               within_domain(CENTRE.x) && within_domain(CENTRE.y) && within_domain(ANCHOR.x) &&
+               within_domain(ANCHOR.y) && within_domain(bubble.velocity.x) &&
+               within_domain(bubble.velocity.y) && std::isfinite(micro.radius) &&
+               micro.radius > 0 && micro.radius <= LIMIT && within_domain(micro.thickness) &&
+               micro.thickness > 0 && within_domain(micro.flow) && std::isfinite(micro.seed) &&
+               within_domain(micro.squash.x) && within_domain(micro.squash.y) &&
+               std::isfinite(micro.attach) && std::isfinite(bubble.life) &&
+               std::abs(bubble.life) <= LIMIT;
+    }
+
     bool BubbleWake::release(const BubbleRelease &bubble, Vec2 origin) noexcept {
         constexpr double LIMIT = 1e9;
         const auto &micro = bubble.micro;
         const Vec2 CENTRE{.x = origin.x + micro.centre.x, .y = origin.y + micro.centre.y};
         const Vec2 ANCHOR{.x = origin.x + micro.anchor.x, .y = origin.y + micro.anchor.y};
-        if (!finite(CENTRE) || !finite(ANCHOR) || !finite(bubble.velocity) ||
-            !within_domain(CENTRE.x) || !within_domain(CENTRE.y) || !within_domain(ANCHOR.x) ||
-            !within_domain(ANCHOR.y) || !within_domain(bubble.velocity.x) ||
-            !within_domain(bubble.velocity.y) || !std::isfinite(micro.radius) ||
-            micro.radius <= 0 || micro.radius > LIMIT || !within_domain(micro.thickness) ||
-            micro.thickness <= 0 || !within_domain(micro.flow) || !std::isfinite(micro.seed) ||
-            !within_domain(micro.squash.x) || !within_domain(micro.squash.y) ||
-            !std::isfinite(micro.attach) || !std::isfinite(bubble.life) ||
-            std::abs(bubble.life) > LIMIT) {
+        if (!accepts_release(bubble, origin)) {
             return true;
         }
         const int SLOT = foam.spawn(
@@ -164,6 +174,77 @@ namespace hyprimate {
 
     void BubbleWake::hurry() noexcept {
         pace = 4;
+    }
+
+    std::size_t BubbleWake::remaining_after(const Strand &item, double delta_time) noexcept {
+        if (item.count == 0) {
+            return 0;
+        }
+        // advance() closes an idle open strand and clears its newest point's provisional
+        // flag before the film dries; both effects decide which leading nodes are gone.
+        const bool idle_closed = item.open && item.idle + delta_time > .1;
+        const bool open = item.open && !idle_closed;
+        std::size_t gone = 0;
+        while (gone < item.count) {
+            const auto &node = item.nodes[gone];
+            const bool provisional = node.provisional && !(idle_closed && gone + 1 == item.count);
+            if (provisional) {
+                break;
+            }
+            if (node.evaporated + (node.evaporation * delta_time) < node.thickness * DRY_MARGIN) {
+                break;
+            }
+            ++gone;
+        }
+        const std::size_t remaining = item.count - gone;
+        return remaining == 1 && !open ? 0 : remaining;
+    }
+
+    std::size_t BubbleWake::free_strands_after(double elapsed) const noexcept {
+        std::size_t free_count = 0;
+        if (!std::isfinite(elapsed) || elapsed <= 0) {
+            for (const auto &item : strands) {
+                free_count += item.count == 0;
+            }
+            return free_count;
+        }
+        const double delta_time = std::min(elapsed, STALL_SECONDS) * pace;
+        for (const auto &item : strands) {
+            free_count += remaining_after(item, delta_time) == 0;
+        }
+        return free_count;
+    }
+
+    bool BubbleWake::strand_live_after(std::uint32_t strand_id, double elapsed) const noexcept {
+        for (const auto &item : strands) {
+            if (item.count == 0 || item.id != strand_id) {
+                continue;
+            }
+            if (!std::isfinite(elapsed) || elapsed <= 0) {
+                return true;
+            }
+            return remaining_after(item, std::min(elapsed, STALL_SECONDS) * pace) > 0;
+        }
+        return false;
+    }
+
+    std::size_t BubbleWake::free_bubbles_after(double elapsed) const noexcept {
+        const std::size_t budget = foam.capacity();
+        const std::size_t live = foam.live_count();
+        const std::size_t free_before = live < budget ? budget - live : 0;
+        if (!std::isfinite(elapsed) || elapsed <= 0) {
+            return free_before;
+        }
+        const double delta_time = std::min(elapsed, STALL_SECONDS) * pace;
+        // Cheap sound lower bound: advance() spawns at most one bubble per eligible
+        // thread strand (and only while a slot is free), and its retirements -- burst or
+        // coalescence -- only free further slots, so none of them are credited here.
+        // Callers that need exactness when this bound is inconclusive check a copy.
+        std::size_t spawns = 0;
+        for (const auto &item : strands) {
+            spawns += item.thread && item.count > 3 && item.age + delta_time > .12;
+        }
+        return free_before - std::min(spawns, free_before);
     }
 
     void BubbleWake::advance(double elapsed) noexcept {
@@ -318,75 +399,26 @@ namespace hyprimate {
     }
 
     void BubbleWake::view(BubbleWakeView &out) const noexcept {
-        const auto BOX = bounds();
-        out.size = {.x = BOX.w, .y = BOX.h};
-        out.seed = seed;
-        out.node_count = out.segment_count = 0;
-        const Vec2 CENTRE{.x = BOX.x + (BOX.w * .5), .y = BOX.y + (BOX.h * .5)};
-        for (const auto &item : strands) {
-            if (item.count < 2) {
-                continue;
-            }
-            const std::size_t BASE = out.node_count;
-            const auto ACTIVE = std::span{item.nodes}.first(item.count);
-            const auto OUTPUT = std::span{out.nodes}.subspan(BASE, item.count);
-            double arc = 0;
-            for (std::size_t i = 0; i < item.count; ++i) {
-                const auto &node = ACTIVE[i];
-                if (i > 0) {
-                    arc += distance(node.position, ACTIVE[i - 1].position);
+        out.node_count = out.segment_count = out.bubble_count = 0;
+        // Materialize the streamed view, dropping only items past the fixed arrays.
+        const auto facts = for_each_view(
+            [&](const BubbleWakeView::Node &node) {
+                if (out.node_count < out.nodes.size()) {
+                    out.nodes[out.node_count++] = node;
                 }
-                auto &view_node = OUTPUT[i];
-                view_node.position = sub(node.position, CENTRE);
-                // The strand turns with its path: the tangent spans the neighbouring points.
-                const auto &before = ACTIVE[i > 0 ? i - 1 : i].position;
-                const auto &after = ACTIVE[std::min(i + 1, item.count - 1)].position;
-                const Vec2 SPAN = sub(after, before);
-                const double LENGTH = std::hypot(SPAN.x, SPAN.y);
-                view_node.direction = LENGTH > 1e-6
-                                          ? Vec2{.x = SPAN.x / LENGTH, .y = SPAN.y / LENGTH}
-                                          : Vec2{.x = 1, .y = 0};
-                view_node.half_width = node.half_width;
-                view_node.arc = arc;
-                view_node.thickness = node.thickness;
-                view_node.evaporated = node.evaporated;
-            }
-            out.node_count += item.count;
-            // Runs of film between breaks and fully dried patches.
-            const auto CLOSE = [&](std::size_t first, std::size_t last, double from, double end) {
-                if (out.segment_count >= out.segments.size() || last <= first || end - from < 2) {
-                    return;
+            },
+            [&](const BubbleWakeView::Segment &segment) {
+                if (out.segment_count < out.segments.size()) {
+                    out.segments[out.segment_count++] = segment;
                 }
-                out.segments[out.segment_count++] = {
-                    .first = BASE + first, .count = last - first + 1, .from = from, .to = end};
-            };
-            std::size_t first = 0;
-            double from = OUTPUT.front().arc + item.tail;
-            for (std::size_t i = 1; i < item.count; ++i) {
-                const auto &node = ACTIVE[i];
-                const double ARC = OUTPUT[i].arc;
-                if (dry(node) && !node.provisional) {
-                    CLOSE(first, i, from, ARC);
-                    first = i;
-                    from = ARC;
-                } else if (node.cut > 0 && i + 1 < item.count) {
-                    CLOSE(first, i, from, ARC - node.cut);
-                    first = i;
-                    from = ARC + node.cut;
+            },
+            [&](const BubbleMicro &micro) {
+                if (out.bubble_count < out.bubbles.size()) {
+                    out.bubbles[out.bubble_count++] = micro;
                 }
-            }
-            CLOSE(first, item.count - 1, from, OUTPUT.back().arc - item.head);
-        }
-        out.bubble_count = foam.write(std::span(out.bubbles), 1, {.x = 1, .y = 1}, 0);
-        for (std::size_t i = 0; i < out.bubble_count; ++i) {
-            auto &micro = out.bubbles[i];
-            if (micro.visibility <= 0) {
-                continue;
-            }
-            micro.centre = sub(micro.centre, CENTRE);
-            micro.anchor = necks[i].attach > 0 ? sub(necks[i].anchor, CENTRE) : micro.centre;
-            micro.attach = necks[i].attach;
-        }
+            });
+        out.size = facts.size;
+        out.seed = facts.seed;
     }
 
 }  // namespace hyprimate
