@@ -31,7 +31,7 @@ std::array<std::string, SShaderModule::EVENT_COUNT> SShaderModule::refresh(
                     errors[i] = "invalid effect duration";
                 } else {
                     candidate = shader::prepare_window_selection(
-                        EVENTS[i], request.path, request.parameters, errors[i]);
+                        EVENTS[i], request.path, request.parameters, errors[i], request.mapped);
                     const auto *profile =
                         candidate.program && candidate.program->program.package().window_lifecycle
                             ? &*candidate.program->program.package().window_lifecycle
@@ -59,7 +59,8 @@ std::array<std::string, SShaderModule::EVENT_COUNT> SShaderModule::refresh(
                 next[i] = {.program = std::move(candidate.program),
                     .values = std::move(candidate.values),
                     .duration = static_cast<float>(request.duration * 0.001),
-                    .selected = true};
+                    .selected = true,
+                    .wallpaper = resources.wallpaper};
             } else {
                 // Keep the explicit event selected, but never reuse a different
                 // prepared package when this request cannot be prepared.

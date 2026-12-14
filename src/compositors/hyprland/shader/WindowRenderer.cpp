@@ -22,13 +22,16 @@
 #include "compositors/hyprland/shader/HyprEnvironment.hpp"
 #include "compositors/hyprland/shader/HyprShaderProgram.hpp"
 #include "compositors/hyprland/shader/HyprShaderTarget.hpp"
+#include "compositors/hyprland/shader/ShaderWallpaper.hpp"
 #include "compositors/hyprland/shader/WindowRenderer.hpp"
 #include "compositors/hyprland/window/HyprContinuationOutput.hpp"
 #include "compositors/hyprland/window/bubble/BubbleWallpaper.hpp"
+#include "diagnostics/ClothResizeTrace.hpp"
+#include "diagnostics/SmokeEvidence.hpp"
 #include "gl/AlphaMatte.hpp"
 #include "gl/CloseSourceCrop.hpp"
+#include "gl/Storage.hpp"
 #include "perf/LiveProfiler.hpp"
-#include "perf/SmokeEvidence.hpp"
 #include "shader/GlesRuntime.hpp"
 #include "shader/WindowReceiptViewport.hpp"
 #include "window/construction/ConstructionGpuDiagnostics.hpp"
@@ -143,8 +146,10 @@ namespace hyprimate::shader {
     }
 
     struct WindowRenderer::Impl {
-        explicit Impl(std::shared_ptr<WindowProgram> prepared, std::uint64_t seed)
+        explicit Impl(
+            std::shared_ptr<WindowProgram> prepared, std::uint64_t seed, ShaderWallpaper *wallpaper)
             : program(std::move(prepared)),
+              wallpaper(wallpaper),
               receipt_id(next_compute_instance_id()),
               diagnostic_seed(seed),
               diagnostic_tracked(ownership_diagnostics::enabled()) {
@@ -160,6 +165,7 @@ namespace hyprimate::shader {
             }
         }
         std::shared_ptr<WindowProgram> program;
+        ShaderWallpaper *const wallpaper;
         Instance instance;
         const std::uint64_t receipt_id;
         std::uint64_t diagnostic_seed = 0, diagnostic_owner = 0;
@@ -184,9 +190,10 @@ namespace hyprimate::shader {
         bool direct_reported = false;
     };
 
-    WindowRenderer::WindowRenderer(
-        std::shared_ptr<WindowProgram> program, std::uint64_t diagnostic_seed)
-        : m_impl(std::make_unique<Impl>(std::move(program), diagnostic_seed)) {
+    WindowRenderer::WindowRenderer(std::shared_ptr<WindowProgram> program,
+        std::uint64_t diagnostic_seed,
+        ShaderWallpaper *wallpaper)
+        : m_impl(std::make_unique<Impl>(std::move(program), diagnostic_seed, wallpaper)) {
     }
 
     WindowRenderer::~WindowRenderer() {
@@ -638,7 +645,7 @@ namespace hyprimate::shader {
             if (!m_impl->instance.fits_ancillary(m_impl->close_copy_bytes, copy_storage_bytes))
                 return fail(error, "close crop exceeds native shader storage budget");
 
-            if (!gl::detail::clear_preexisting_gl_errors()) {
+            if (!gl::clear_preexisting_gl_errors()) {
                 return fail(error, "snapshot framebuffer unavailable for isolation");
             }
             GLboolean feedback_active = GL_FALSE, feedback_paused = GL_FALSE;
@@ -974,7 +981,8 @@ namespace hyprimate::shader {
                 return declaration.wallpaper == ContinuationWallpaper::Original;
             });
         const auto &request = package.environment;
-        if (!bridge && !continuation_original && request.used() && draw.canvas->captures_pixels())
+        if (m_impl->wallpaper && !bridge && !continuation_original && request.used() &&
+            draw.canvas->captures_pixels())
             return fail(error,
                 "environment-aware window presentation is not available in a workspace capture");
         if (capture) {
@@ -1052,8 +1060,8 @@ namespace hyprimate::shader {
                 static_cast<GLsizei>(raster->height)};
         }
         WindowEnvironment environment;
-        if (!bridge && !continuation_original && request.used()) {
-            environment = window_environment(ctx,
+        if (m_impl->wallpaper && !bridge && !continuation_original && request.used()) {
+            environment = m_impl->wallpaper->window_environment(ctx,
                 request,
                 {float(draw.source.x),
                     float(draw.source.y),
@@ -1062,8 +1070,8 @@ namespace hyprimate::shader {
             source.environment = environment.inputs;
         }
         const auto emit = [&] {
-            if (!bridge && !continuation_original && live && request.emit) {
-                emit_environment(
+            if (m_impl->wallpaper && !bridge && !continuation_original && live && request.emit) {
+                m_impl->wallpaper->emit_environment(
                     ctx, request, draw.window, m_impl->instance.exported_texture(*request.emit));
             }
         };
@@ -1328,7 +1336,7 @@ namespace hyprimate::shader {
                     receipt_tick,
                     static_cast<int>(pose->frame.width),
                     static_cast<int>(pose->frame.height));
-            if (!bridge && normalized && std::getenv("HYPRIMATE_CLOTH_RESIZE_TRACE"))
+            if (!bridge && normalized && hyprimate::diagnostics::cloth_resize_trace_enabled())
                 LOG(Log::INFO,
                     "[hyprimate] cloth resize raster tick={} serial={} receipt={}x{} "
                     "source={},{},{},{}",

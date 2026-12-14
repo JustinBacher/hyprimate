@@ -8,12 +8,16 @@
 #include <string>
 
 #include "compositors/hyprland/shader/WindowRenderer.hpp"
+#include "shader/BackendParameterValues.hpp"
 #include "window/WindowStyle.hpp"
 #include "window/shared/EdgeFrame.hpp"
 
 struct SPackageWindowRequest {
     std::string path, parameters;
     double duration = 0;
+    // Mapped from existing config for automatic bundles only; the explicit
+    // JSON in parameters keeps per-key precedence at selection time.
+    hyprimate::backend::NamedValues mapped;
     bool fixed_close_only = false;
     bool operator==(const SPackageWindowRequest &) const = default;
 };
@@ -26,6 +30,7 @@ struct SPackageWindowSelection {
     bool request_valid = true;
     // Cached per schema; only these parameter slots follow live settings.
     std::uint64_t live_parameter_mask = UINT64_MAX;
+    hyprimate::shader::ShaderWallpaper *wallpaper = nullptr;
     bool operator==(const SPackageWindowSelection &) const = default;
 };
 
@@ -84,6 +89,7 @@ struct SPackageWindowBackend {
     struct ResourceData : hyprimate::animation::ResourcesData<Settings, Prepared> {
         std::shared_ptr<hyprimate::wasm::WindowWorkerPool> workers;
         std::array<std::optional<Request>, EVENT_COUNT> requested{};
+        hyprimate::shader::ShaderWallpaper *wallpaper = nullptr;
     };
 
     static constexpr bool FIXED_CLOSE_PLACEMENT = true;

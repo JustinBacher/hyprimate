@@ -8,16 +8,16 @@
 #include <cstdio>
 #include <cstdlib>
 
-namespace hyprimate::perf::worker_receipt {
+namespace hyprimate::diagnostics::worker_receipt {
     struct Receipt {
         std::uint64_t serial = 0, tick = 0, monitor = 0, revision = 0;
         std::uint32_t event = 0, index = 0, generation = 0, marker = 0;
         bool valid = false;
     };
-    inline thread_local Receipt staged{}, accepted{};
-    inline thread_local std::uint32_t next_marker = 0;
-    inline thread_local Receipt dual_accepted[2]{};
-    inline thread_local std::uint64_t next_batch = 0;
+    extern thread_local Receipt staged, accepted;
+    extern thread_local std::uint32_t next_marker;
+    extern thread_local Receipt dual_accepted[2];
+    extern thread_local std::uint64_t next_batch;
     inline bool enabled() noexcept {
         static const bool ENABLED = std::getenv("HYPRIMATE_WINDOW_WORKER_RECEIPT_TRACE") != nullptr;
         return ENABLED;
@@ -110,5 +110,5 @@ namespace hyprimate::perf::worker_receipt {
             entry.valid = false;
         }
     }
-}  // namespace hyprimate::perf::worker_receipt
+}  // namespace hyprimate::diagnostics::worker_receipt
 #endif

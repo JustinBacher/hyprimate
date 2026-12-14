@@ -1,6 +1,7 @@
 #include <algorithm>
 #include <charconv>
 #include <cmath>
+#include <cstdio>
 #include <cstring>
 #include <limits>
 #include <optional>
@@ -12,24 +13,13 @@
 
 #include "GlesRuntimePrivate.hpp"
 #include "compute/Compute.hpp"
-#include "perf/WorkerReceiptMarker.hpp"
-#ifdef HYPRIMATE_SMOKE_DIAGNOSTICS
-#include <cstdio>
-#include <cstdlib>
-#include <ctime>
-#endif
+#include "diagnostics/SmokeRasterObserver.hpp"
+#include "diagnostics/WorkerReceiptMarker.hpp"
 
 namespace hyprimate::shader {
     using namespace gles_detail;
 
     namespace {
-#ifdef HYPRIMATE_SMOKE_DIAGNOSTICS
-        double thread_cpu_ms() noexcept {
-            timespec value{};
-            if (clock_gettime(CLOCK_THREAD_CPUTIME_ID, &value) != 0) return 0;
-            return double(value.tv_sec) * 1000.0 + double(value.tv_nsec) / 1'000'000.0;
-        }
-#endif
 
         GLint attachment(GLenum point, GLenum parameter) {
             GLint value = 0;
@@ -613,9 +603,8 @@ namespace hyprimate::shader {
         std::chrono::steady_clock::time_point live_start;
         double live_cpu_start = 0;
         if (live_composite) {
-            glFinish();
-            live_start = std::chrono::steady_clock::now();
-            live_cpu_start = smoke_thread_cpu_ms();
+            live_start = diagnostics::smoke_raster::finish_now();
+            live_cpu_start = HYPRIMATE_SMOKE_THREAD_CPU_MS();
         }
 #endif
         const auto size = final                     ? Extent{target.width, target.height}
@@ -682,8 +671,7 @@ namespace hyprimate::shader {
 #ifdef HYPRIMATE_SMOKE_DIAGNOSTICS
             std::chrono::steady_clock::time_point clear_start;
             if (timed_composite) {
-                glFinish();
-                clear_start = std::chrono::steady_clock::now();
+                clear_start = diagnostics::smoke_raster::finish_now();
             }
 #endif
             if (clear) {
@@ -693,12 +681,10 @@ namespace hyprimate::shader {
             }
 #ifdef HYPRIMATE_SMOKE_DIAGNOSTICS
             if (timed_composite) {
-                glFinish();
-                composite_start = std::chrono::steady_clock::now();
+                composite_start = diagnostics::smoke_raster::finish_now();
                 if (clear)
                     diagnostic_result.clear_wall_ms +=
-                        std::chrono::duration<double, std::milli>(composite_start - clear_start)
-                            .count();
+                        diagnostics::smoke_raster::duration_ms(clear_start, composite_start);
             }
 #endif
             if (viewport) {
@@ -738,10 +724,7 @@ namespace hyprimate::shader {
                     right = left + target.private_clip->width;
                     top = bottom + target.private_clip->height;
                 }
-                std::fprintf(stderr,
-                    "smoke-live-target framebuffer=%u texture=%u origin=%d,%d extent=%u,%u "
-                    "viewport=%d,%d,%u,%u scissor=%d,%d,%d,%d direct_clips=%zu\n",
-                    target.framebuffer,
+                HYPRIMATE_SMOKE_LIVE_TARGET(target.framebuffer,
                     target.texture,
                     target.origin_x,
                     target.origin_y,
@@ -758,12 +741,8 @@ namespace hyprimate::shader {
                     target.clips.size());
                 if (target.composite)
                     for (const auto &clip : target.clips)
-                        std::fprintf(stderr,
-                            "smoke-live-direct-scissor %d,%d,%d,%d\n",
-                            clip.x,
-                            clip.y,
-                            clip.width,
-                            clip.height);
+                        HYPRIMATE_SMOKE_LIVE_DIRECT_SCISSOR(
+                            clip.x, clip.y, clip.width, clip.height);
             }
 #endif
         }
@@ -966,24 +945,14 @@ namespace hyprimate::shader {
         }
 #ifdef HYPRIMATE_SMOKE_DIAGNOSTICS
         if (live_composite) {
-            glFinish();
-            const auto wall = std::chrono::duration<double, std::milli>(
-                std::chrono::steady_clock::now() - live_start)
-                                  .count();
-            std::fprintf(stderr,
-                "smoke-live-composite intrusive_finish_wall_ms=%.9f thread_cpu_ms=%.9f "
-                "draws=%llu\n",
-                wall,
-                smoke_thread_cpu_ms() - live_cpu_start,
-                static_cast<unsigned long long>(submitted_draws));
+            HYPRIMATE_SMOKE_LIVE_COMPOSITE_FINISH(
+                live_start, live_cpu_start, static_cast<unsigned long long>(submitted_draws));
         }
 #endif
 #ifdef HYPRIMATE_SMOKE_DIAGNOSTICS
         if (timed_composite) {
-            glFinish();
-            diagnostic_result.composite_wall_ms += std::chrono::duration<double, std::milli>(
-                std::chrono::steady_clock::now() - composite_start)
-                                                       .count();
+            diagnostic_result.composite_wall_ms += diagnostics::smoke_raster::duration_ms(
+                composite_start, diagnostics::smoke_raster::finish_now());
         }
 #endif
         if (!gl_ok(error, "executing native shader pass")) {
@@ -1060,10 +1029,7 @@ namespace hyprimate::shader {
         std::size_t start_index) {
         const auto &passes = owner->package.passes;
 #ifdef HYPRIMATE_SMOKE_DIAGNOSTICS
-        static const bool profile_render = [] {
-            const auto *value = std::getenv("HYPRIMATE_RASTER_PASS_PROFILE");
-            return value && std::string_view{value} == "1";
-        }();
+        const bool profile_render = diagnostics::smoke_raster::raster_pass_profile_enabled();
 #endif
         const auto range = phase_range(phase);
         if (!range) return fail(error, "undeclared continuation placement");
@@ -1155,9 +1121,8 @@ namespace hyprimate::shader {
             double solver_cpu_start = 0;
             const auto solver_draws_before = stats.draws;
             if (timed_solver || timed_raster) {
-                glFinish();
-                solver_start = std::chrono::steady_clock::now();
-                solver_cpu_start = thread_cpu_ms();
+                solver_start = diagnostics::smoke_raster::finish_now();
+                solver_cpu_start = HYPRIMATE_SMOKE_THREAD_CPU_MS();
             }
 #endif
             for (unsigned iteration = 0; iteration < passes[i].iterations; ++iteration) {
@@ -1176,15 +1141,11 @@ namespace hyprimate::shader {
             }
 #ifdef HYPRIMATE_SMOKE_DIAGNOSTICS
             if (timed_solver || timed_raster) {
-                const double cpu = thread_cpu_ms() - solver_cpu_start;
-                glFinish();
-                const double wall = std::chrono::duration<double, std::milli>(
-                    std::chrono::steady_clock::now() - solver_start)
-                                        .count();
+                const double cpu = HYPRIMATE_SMOKE_THREAD_CPU_MS() - solver_cpu_start;
+                const double wall = diagnostics::smoke_raster::duration_ms(
+                    solver_start, diagnostics::smoke_raster::finish_now());
                 if (timed_raster) {
-                    std::fprintf(stderr,
-                        "shader-raster-pass name=%s wall_ms=%.9f cpu_ms=%.9f draws=%llu\n",
-                        passes[i].name.c_str(),
+                    HYPRIMATE_SMOKE_RASTER_PASS(passes[i].name.c_str(),
                         wall,
                         cpu,
                         static_cast<unsigned long long>(stats.draws - solver_draws_before));
@@ -1397,8 +1358,8 @@ namespace hyprimate::shader {
         auto &self = *m_impl;
         self.solver_ready = false;
         const auto canonical = self.solver_canonical.lock();
-        const auto *profile = std::getenv("HYPRIMATE_RASTER_PASS_PROFILE");
-        if (!canonical || canonical->faulted || profile ||
+        if (!canonical || canonical->faulted ||
+            diagnostics::smoke_raster::raster_pass_profile_requested() ||
             canonical->owns_texture(source.texture) || canonical->owns_texture(target.texture) ||
             source.destination_texture || source.lower_scene || source.environment.original ||
             source.environment.processed || source.environment.state ||
@@ -2060,11 +2021,7 @@ namespace hyprimate::shader {
             auto &live = instance.smoke_live;
             ++live.frames;
             live.active = true;
-            std::fprintf(stderr,
-                "smoke-live-frame number=%u observation_tick=%llu observe_wall_ms=%.9f "
-                "observe_thread_cpu_ms=%.9f project_wall_ms=%.9f project_thread_cpu_ms=%.9f "
-                "intrusive=1 watchdog_inference=invalid\n",
-                live.frames,
+            HYPRIMATE_SMOKE_LIVE_FRAME(live.frames,
                 static_cast<unsigned long long>(live.tick),
                 live.observe_wall,
                 live.observe_cpu,
@@ -2076,16 +2033,13 @@ namespace hyprimate::shader {
             for (unsigned i = 0; i < instance.owner->package.textures.size(); ++i) {
                 if (!(live.first_owner_textures & (std::uint32_t{1} << i))) continue;
                 const auto &desc = instance.owner->package.textures[i];
-                std::fprintf(stderr,
-                    "smoke-live-first-owner texture=%u extent=%u,%u internal_format=0x%x "
-                    "ping_pong=%u\n",
-                    i,
+                HYPRIMATE_SMOKE_LIVE_FIRST_OWNER(i,
                     live.first_owner_extent.width,
                     live.first_owner_extent.height,
                     pixel_format(desc.format).internal,
-                    desc.ping_pong ? 1U : 0U);
+                    desc.ping_pong);
             }
-            std::fprintf(stderr, "smoke-live-frame-result success=%u\n", result ? 1U : 0U);
+            HYPRIMATE_SMOKE_LIVE_FRAME_RESULT(result);
             return result;
         }
         if (m_impl && m_impl->diagnostic_enabled && mode == WindowDrawMode::Owner) {
@@ -2093,11 +2047,11 @@ namespace hyprimate::shader {
             instance.diagnostic_result = {};
             instance.diagnostic_phase_cpu_ms = 0;
             instance.diagnostic_active = true;
-            const double start = thread_cpu_ms();
+            const double start = HYPRIMATE_SMOKE_THREAD_CPU_MS();
             const bool result =
                 render_impl(source, target, false, error, true, mode, expected_tick);
-            instance.diagnostic_result.bookkeeping_cpu_ms =
-                std::max(0.0, thread_cpu_ms() - start - instance.diagnostic_phase_cpu_ms);
+            instance.diagnostic_result.bookkeeping_cpu_ms = std::max(
+                0.0, HYPRIMATE_SMOKE_THREAD_CPU_MS() - start - instance.diagnostic_phase_cpu_ms);
             instance.diagnostic_active = false;
             return result;
         }
@@ -2230,7 +2184,7 @@ namespace hyprimate::shader {
             m_impl->promote_window_owner();
 #ifdef HYPRIMATE_WORKER_RECEIPT_MARKER
             if (profile.worker_version)
-                perf::worker_receipt::stage(static_cast<std::uint32_t>(pose->frame.event),
+                diagnostics::worker_receipt::stage(static_cast<std::uint32_t>(pose->frame.event),
                     window_worker_serial(false),
                     expected_tick);
 #endif
@@ -2362,7 +2316,7 @@ namespace hyprimate::shader {
         const auto *selected = worker ? worker->presentation.select_continuation() : nullptr;
         if (!selected) return 0;
 #ifdef HYPRIMATE_WORKER_RECEIPT_MARKER
-        if (perf::worker_receipt::enabled())
+        if (diagnostics::worker_receipt::enabled())
             std::fprintf(stderr,
                 "[hyprimate] window worker continuation provenance=%s serial=%llu monitor=%llu "
                 "frame=%llu\n",
@@ -3250,15 +3204,12 @@ namespace hyprimate::shader {
                     bool result;
                     double wall_time = 0, cpu_time = 0;
                     if (instance.solver_measure) {
-                        glFinish();
-                        const auto start = std::chrono::steady_clock::now();
-                        const double cpu_start = thread_cpu_ms();
+                        const auto start = diagnostics::smoke_raster::finish_now();
+                        const double cpu_start = HYPRIMATE_SMOKE_THREAD_CPU_MS();
                         result = run();
-                        cpu_time = thread_cpu_ms() - cpu_start;
-                        glFinish();
-                        wall_time = std::chrono::duration<double, std::milli>(
-                            std::chrono::steady_clock::now() - start)
-                                        .count();
+                        cpu_time = HYPRIMATE_SMOKE_THREAD_CPU_MS() - cpu_start;
+                        wall_time = diagnostics::smoke_raster::duration_ms(
+                            start, diagnostics::smoke_raster::finish_now());
                     } else {
                         result = run();
                     }
@@ -3284,7 +3235,7 @@ namespace hyprimate::shader {
                         clear_final,
                         error,
                         raster_begin);
-                const double cpu_start = thread_cpu_ms();
+                const double cpu_start = HYPRIMATE_SMOKE_THREAD_CPU_MS();
                 if (phase == Phase::Update) glFinish();
                 const auto start = std::chrono::steady_clock::now();
                 const auto before = instance.stats.draws;
@@ -3298,13 +3249,11 @@ namespace hyprimate::shader {
                     error,
                     raster_begin);
                 if (phase == Phase::Update) {
-                    glFinish();
-                    wall = std::chrono::duration<double, std::milli>(
-                        std::chrono::steady_clock::now() - start)
-                               .count();
+                    wall = diagnostics::smoke_raster::duration_ms(
+                        start, diagnostics::smoke_raster::finish_now());
                 }
                 draws = instance.stats.draws - before;
-                instance.diagnostic_phase_cpu_ms += thread_cpu_ms() - cpu_start;
+                instance.diagnostic_phase_cpu_ms += HYPRIMATE_SMOKE_THREAD_CPU_MS() - cpu_start;
                 return result;
             };
             const auto live_update = [&] {
@@ -3312,31 +3261,21 @@ namespace hyprimate::shader {
                     return timed_phase(Phase::Update,
                         instance.diagnostic_result.solver_wall_ms,
                         instance.diagnostic_result.solver_draws);
-                glFinish();
-                const auto start = std::chrono::steady_clock::now();
-                const double cpu_start = smoke_thread_cpu_ms();
+                const auto start = diagnostics::smoke_raster::finish_now();
+                const double cpu_start = HYPRIMATE_SMOKE_THREAD_CPU_MS();
                 const auto before = instance.stats.draws;
                 const bool result = timed_phase(Phase::Update,
                     instance.diagnostic_result.solver_wall_ms,
                     instance.diagnostic_result.solver_draws);
-                glFinish();
-                const auto wall = std::chrono::duration<double, std::milli>(
-                    std::chrono::steady_clock::now() - start)
-                                      .count();
-                std::fprintf(stderr,
-                    "smoke-live-update ran=1 primed=%u intrusive_finish_wall_ms=%.9f "
-                    "thread_cpu_ms=%.9f draws=%llu success=%u\n",
-                    instance.primed ? 1U : 0U,
-                    wall,
-                    smoke_thread_cpu_ms() - cpu_start,
+                HYPRIMATE_SMOKE_LIVE_UPDATE_FINISH(instance.primed,
+                    start,
+                    cpu_start,
                     static_cast<unsigned long long>(instance.stats.draws - before),
-                    result ? 1U : 0U);
+                    result);
                 return result;
             };
             if (instance.smoke_live.active && !step_window_update)
-                std::fprintf(stderr,
-                    "smoke-live-update ran=0 primed=%u draws=0 reason=no_update\n",
-                    instance.primed ? 1U : 0U);
+                HYPRIMATE_SMOKE_LIVE_UPDATE_SKIPPED(instance.primed);
             if (step_window_update && instance.defer_pair_promotion &&
                 std::ranges::any_of(program.package.passes, [](const Pass &pass) {
                     return pass.phase == Phase::Update && pass.cpu.empty() && !pass.outputs.empty();
@@ -3392,7 +3331,7 @@ namespace hyprimate::shader {
             if (mode == WindowDrawMode::Owner && w.worker && !instance.defer_pair_promotion) {
                 const auto serial =
                     promote && w.worker->pin ? w.worker->pin.serial() : w.worker->committed_serial;
-                perf::worker_receipt::stage(
+                diagnostics::worker_receipt::stage(
                     static_cast<std::uint32_t>(pose.frame.event), serial, expected_tick);
             }
 #endif

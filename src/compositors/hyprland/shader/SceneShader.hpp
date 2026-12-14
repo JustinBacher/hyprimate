@@ -1,17 +1,22 @@
 #pragma once
 
 #include <memory>
+#include <span>
 #include <string>
 
 #include <hyprland/src/render/Context.hpp>
 #include <hyprland/src/render/Framebuffer.hpp>
 
+#include "shader/BackendParameterValues.hpp"
 #include "shader/GlesRuntime.hpp"
 
 namespace hyprimate::shader {
     class SceneProgram;
-    std::shared_ptr<SceneProgram> prepare_scene_program(
-        Event event, const std::string &path, const std::string &parameters, std::string &error);
+    std::shared_ptr<SceneProgram> prepare_scene_program(Event event,
+        const std::string &path,
+        const std::string &parameters,
+        std::string &error,
+        std::span<const backend::NamedValue> mapped = {});
 
     std::shared_ptr<SceneProgram> prepare_workspace_program(
         Package package, Values values, std::string &error);

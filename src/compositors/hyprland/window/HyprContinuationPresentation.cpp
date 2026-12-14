@@ -464,6 +464,7 @@ void CHyprContinuationPresentation::on_draw(
             unsigned(s->id.key.declaration),
             monotonic_ns());
 #endif
+#ifdef HYPRIMATE_DIAGNOSTICS
         if (!s->reported_draw) {
             std::fprintf(stderr,
                 "hyprimate continuation candidate painted output=%llu incarnation=%llu "
@@ -476,6 +477,7 @@ void CHyprContinuationPresentation::on_draw(
                 unsigned(s->id.key.declaration));
             s->reported_draw = true;
         }
+#endif
         return;
     }
 }
@@ -562,6 +564,7 @@ void CHyprContinuationPresentation::on_result(const CommitReceipt &receipt) noex
             unsigned(s->id.key.declaration),
             monotonic_ns());
 #endif
+#if defined(HYPRIMATE_DIAGNOSTICS) || defined(HYPRIMATE_CONTINUATION_WITNESS)
         if (m_output.body_witness()) {
             std::fprintf(stderr,
                 "hyprimate continuation body committed output=%llu incarnation=%llu "
@@ -588,6 +591,7 @@ void CHyprContinuationPresentation::on_result(const CommitReceipt &receipt) noex
                 unsigned(s->id.key.declaration));
             s->reported_commit = true;
         }
+#endif
         if (!m_output.retained_work(s->id)) {
 #ifdef HYPRIMATE_DIAGNOSTICS
             m_output.report_sealed_complete(s->id);

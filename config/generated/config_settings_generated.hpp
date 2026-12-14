@@ -13,15 +13,18 @@ template <class E> struct Flags {
     constexpr bool operator==(const Flags &) const = default;
 };
 
-enum class Shape : std::uint8_t { Pillow, Ellipse, Circle };
-enum class DefaultAnimationEdge : std::uint8_t { Bottom, Top, Left, Right };
-enum class EdgeBounds : std::uint8_t { Screen, WorkArea };
-enum class CrumpleOrigin : std::uint8_t { Center, Random, Cursor, Left, Right, Top, Bottom };
-enum class ForceDirection : std::uint8_t { Inward, Directional, Rotational };
-enum class SimulationQuality : std::uint8_t { Adaptive, Low, Medium, High };
-enum class LoneWindowSides : std::uint8_t { Top = 1, Bottom = 2, Left = 4, Right = 8 };
-enum class Direction : std::uint8_t { Inside, Top, Bottom, Left, Right };
-enum class Side : std::uint8_t { Auto, Nearest, Origin, Top, Bottom, Left, Right };
+enum class BubbleShape : std::uint8_t { Pillow, Ellipse, Circle };
+enum class LiquidDefaultAnimationEdge : std::uint8_t { Bottom, Top, Left, Right };
+enum class LiquidEdgeBounds : std::uint8_t { Screen, WorkArea };
+enum class PaperCrumpleOrigin : std::uint8_t { Center, Random, Cursor, Left, Right, Top, Bottom };
+enum class PaperForceDirection : std::uint8_t { Inward, Directional, Rotational };
+enum class PaperSimulationQuality : std::uint8_t { Adaptive, Low, Medium, High };
+enum class ClothDefaultAnimationEdge : std::uint8_t { Bottom, Top, Left, Right };
+enum class ClothEdgeBounds : std::uint8_t { Screen, WorkArea };
+enum class SwarmLoneWindowSides : std::uint8_t { Top = 1, Bottom = 2, Left = 4, Right = 8 };
+enum class SmokeDirection : std::uint8_t { Inside, Top, Bottom, Left, Right };
+enum class LiquidSide : std::uint8_t { Auto, Nearest, Origin, Top, Bottom, Left, Right };
+enum class ClothSide : std::uint8_t { Auto, Nearest, Origin, Top, Bottom, Left, Right };
 enum class WorkspaceStyle : std::uint8_t { Rotation, PlanetHop, Cube, Lava };
 inline constexpr std::array WORKSPACE_STYLES{WorkspaceStyle::Rotation, WorkspaceStyle::PlanetHop, WorkspaceStyle::Cube, WorkspaceStyle::Lava};
 enum class RotationGapFillStyle : std::uint8_t { Morph, Background, Wallpaper, Still };
@@ -32,10 +35,11 @@ enum class CubeVariant : std::uint8_t { Solid, InsideOut };
 enum class LavaVariant : std::uint8_t { CoolingFlow, BasaltFlow, Pahoehoe, CrustPlates };
 enum class LavaWindowBehavior : std::uint8_t { MeltWithWorkspace, BurnUp };
 enum class Style : std::uint8_t { Liquid, Paper, Cloth, Swarm, Bubble, Smoke, Burn, Construction, Shader };
-enum class ClosingStyle : std::uint8_t { Consume, Curl };
-enum class DebrisDirection : std::uint8_t { Natural, Fall, Rise, Wind };
+inline constexpr std::array WINDOW_STYLES{Style::Liquid, Style::Paper, Style::Cloth, Style::Swarm, Style::Bubble, Style::Smoke, Style::Burn, Style::Construction};
+enum class BurnClosingStyle : std::uint8_t { Consume, Curl };
+enum class BurnDebrisDirection : std::uint8_t { Natural, Fall, Rise, Wind };
 enum class PaperMoveStyle : std::uint8_t { Flutter, Glide };
-enum class Variant : std::uint8_t { Native, CrewCarry, Crane, PieceByPiece };
+enum class ConstructionVariant : std::uint8_t { Native, CrewCarry, Crane, PieceByPiece };
 
 struct SConstructionShared {
     double duration{};
@@ -49,7 +53,7 @@ struct SConstructionTransition {
 };
 
 struct SConstructionMovement {
-    Variant variant{};
+    ConstructionVariant variant{};
     bool operator==(const SConstructionMovement &) const = default;
 };
 
@@ -81,8 +85,8 @@ struct SBurnMovement {
 
 struct SBurnTransition {
     double duration{};
-    ClosingStyle closingStyle{};
-    DebrisDirection debrisDirection{};
+    BurnClosingStyle closingStyle{};
+    BurnDebrisDirection debrisDirection{};
     double curlIntensity{};
     bool operator==(const SBurnTransition &) const = default;
 };
@@ -103,10 +107,10 @@ struct SLiquidShared {
     double variation{};
     double duration{};
     std::uint32_t color{};
-    DefaultAnimationEdge defaultAnimationEdge{};
-    EdgeBounds edgeBounds{};
+    LiquidDefaultAnimationEdge defaultAnimationEdge{};
+    LiquidEdgeBounds edgeBounds{};
     double emergeDrag{};
-    Side side{};
+    LiquidSide side{};
     bool splash{};
     bool operator==(const SLiquidShared &) const = default;
 };
@@ -124,12 +128,12 @@ struct SLiquidTransition {
     double duration{};
     double strength{};
     std::uint32_t color{};
-    DefaultAnimationEdge defaultAnimationEdge{};
-    EdgeBounds edgeBounds{};
+    LiquidDefaultAnimationEdge defaultAnimationEdge{};
+    LiquidEdgeBounds edgeBounds{};
     double emergeDrag{};
     double elasticity{};
     double momentum{};
-    Side side{};
+    LiquidSide side{};
     bool splash{};
     bool operator==(const SLiquidTransition &) const = default;
 };
@@ -151,9 +155,9 @@ struct SClothShared {
     double shine{};
     double variation{};
     double duration{};
-    DefaultAnimationEdge defaultAnimationEdge{};
-    EdgeBounds edgeBounds{};
-    Side side{};
+    ClothDefaultAnimationEdge defaultAnimationEdge{};
+    ClothEdgeBounds edgeBounds{};
+    ClothSide side{};
     bool operator==(const SClothShared &) const = default;
 };
 
@@ -170,13 +174,13 @@ struct SClothMovement {
 
 struct SClothTransition {
     double duration{};
-    DefaultAnimationEdge defaultAnimationEdge{};
-    EdgeBounds edgeBounds{};
+    ClothDefaultAnimationEdge defaultAnimationEdge{};
+    ClothEdgeBounds edgeBounds{};
     double flutter{};
     double shading{};
     double shine{};
     double variation{};
-    Side side{};
+    ClothSide side{};
     bool operator==(const SClothTransition &) const = default;
 };
 
@@ -192,7 +196,7 @@ struct SBubbleShared {
     double strength{};
     double microbubbles{};
     double trail{};
-    Shape shape{};
+    BubbleShape shape{};
     double roundness{};
     double shapeSpeed{};
     double transparency{};
@@ -204,7 +208,7 @@ struct SBubbleMovement {
     double strength{};
     double microbubbles{};
     double trail{};
-    Shape shape{};
+    BubbleShape shape{};
     double roundness{};
     double shapeSpeed{};
     double transparency{};
@@ -237,7 +241,7 @@ struct SSmokeShared {
     double turbulence{};
     double trail{};
     double duration{};
-    Direction direction{};
+    SmokeDirection direction{};
     std::uint32_t color{};
     double density{};
     double variation{};
@@ -262,7 +266,7 @@ struct SSmokeMovement {
 struct SSmokeTransition {
     double duration{};
     double turbulence{};
-    Direction direction{};
+    SmokeDirection direction{};
     bool operator==(const SSmokeTransition &) const = default;
 };
 
@@ -282,11 +286,11 @@ struct SPaperShared {
     double foldDensity{};
     double paperStiffness{};
     double crumpleSize{};
-    CrumpleOrigin crumpleOrigin{};
-    ForceDirection forceDirection{};
+    PaperCrumpleOrigin crumpleOrigin{};
+    PaperForceDirection forceDirection{};
     double rotationIntensity{};
     double settling{};
-    SimulationQuality simulationQuality{};
+    PaperSimulationQuality simulationQuality{};
     double stiffness{};
     double inertia{};
     double settleDamping{};
@@ -332,13 +336,13 @@ struct SPaperTransition {
     double foldDensity{};
     double paperStiffness{};
     double crumpleSize{};
-    CrumpleOrigin crumpleOrigin{};
-    ForceDirection forceDirection{};
+    PaperCrumpleOrigin crumpleOrigin{};
+    PaperForceDirection forceDirection{};
     double rotationIntensity{};
     double unfoldTension{};
     double settling{};
     double creasePersistence{};
-    SimulationQuality simulationQuality{};
+    PaperSimulationQuality simulationQuality{};
     bool operator==(const SPaperTransition &) const = default;
 };
 
@@ -353,7 +357,7 @@ struct SPaperSettings {
 
 struct SSwarmShared {
     double duration{};
-    Flags<LoneWindowSides> loneWindowSides{};
+    Flags<SwarmLoneWindowSides> loneWindowSides{};
     std::string sprite;
     int count{};
     double speed{};
@@ -369,7 +373,7 @@ struct SSwarmShared {
 
 struct SSwarmTransition {
     double duration{};
-    Flags<LoneWindowSides> loneWindowSides{};
+    Flags<SwarmLoneWindowSides> loneWindowSides{};
     std::string sprite;
     int count{};
     double speed{};

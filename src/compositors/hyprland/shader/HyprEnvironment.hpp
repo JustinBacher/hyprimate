@@ -13,11 +13,7 @@ namespace hyprimate::shader {
         EnvironmentInputs inputs;
         SP<Render::ITexture> original;
     };
-    WindowEnvironment window_environment(Render::CRenderContext &ctx,
-        const Environment &request,
-        const std::array<float, 4> &physical_box);
-    void emit_environment(Render::CRenderContext &ctx,
-        const Environment &request,
-        std::uint64_t window,
-        GLuint texture);
+    // No namespace-global backend: window_environment()/emit_environment() are
+    // object-owned ShaderWallpaper member functions (see ShaderWallpaper.hpp).
+    // Callers must hold the owning ShaderWallpaper; see its lifetime notes.
 }  // namespace hyprimate::shader

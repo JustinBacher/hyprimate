@@ -27,10 +27,6 @@ namespace hyprimate::shader {
         constexpr std::size_t MAX_TRACKED_OUTPUTS = 32;
         constexpr std::uint64_t MAX_EXACT_FLOAT_ID = 0x00ff'ffffULL;
 
-        struct Box {
-            double x = 0, y = 0, w = 0, h = 0;
-        };
-
         struct Snapshot {
             Box body;
             PHLWORKSPACEREF workspace;
@@ -96,26 +92,12 @@ namespace hyprimate::shader {
             return g_pSessionLockManager && !g_pSessionLockManager->isSessionLocked();
         }
 
-        bool usable_box(const Box &box) {
-            return std::isfinite(box.x) && std::isfinite(box.y) && std::isfinite(box.w) &&
-                   std::isfinite(box.h) && box.w > 0 && box.h > 0;
-        }
-
-        bool overlaps(const Box &lhs, const Box &rhs) {
-            return lhs.x < rhs.x + rhs.w && rhs.x < lhs.x + lhs.w && lhs.y < rhs.y + rhs.h &&
-                   rhs.y < lhs.y + lhs.h;
-        }
-
         Box sweep_box(const Box &previous, const Box &current) {
             const double left = std::min(previous.x, current.x);
             const double top = std::min(previous.y, current.y);
             const double right = std::max(previous.x + previous.w, current.x + current.w);
             const double bottom = std::max(previous.y + previous.h, current.y + current.h);
             return {left, top, right - left, bottom - top};
-        }
-
-        bool same_box(const Box &lhs, const Box &rhs) {
-            return lhs.x == rhs.x && lhs.y == rhs.y && lhs.w == rhs.w && lhs.h == rhs.h;
         }
 
         Box presented_body(
@@ -268,7 +250,7 @@ namespace hyprimate::shader {
                         window->presentation().renderPresentation(Render::eSceneMode::MONITOR);
                     if (visible_for_monitor(window, owner, presentation)) {
                         const auto body = presented_body(window, presentation);
-                        if (usable_box(body)) {
+                        if (is_usable(body)) {
                             snapshot = Snapshot{
                                 body, PHLWORKSPACEREF{window->m_workspace}, PHLMONITORREF{owner}};
                         }
@@ -339,7 +321,7 @@ namespace hyprimate::shader {
                     continue;
                 }
                 const Box previous = history->previous_valid ? history->previous : snapshot->body;
-                const bool moved = !same_box(previous, snapshot->body);
+                const bool moved = previous != snapshot->body;
                 const bool resized =
                     previous.w != snapshot->body.w || previous.h != snapshot->body.h;
                 const bool opening = track->open_pending && !history->open_delivered;
@@ -362,7 +344,7 @@ namespace hyprimate::shader {
                 if (emit && batch.count < MAX_INTERACTIONS) {
                     const Box travel = history->previous_valid ? sweep_box(previous, snapshot->body)
                                                                : snapshot->body;
-                    if (overlaps(travel, output_box)) {
+                    if (travel.overlaps(output_box)) {
                         const auto current = normalized(snapshot->body, output_box);
                         const auto old = normalized(previous, output_box);
                         auto &record = batch.records[batch.count];
@@ -538,7 +520,7 @@ namespace hyprimate::shader {
                     window->presentation().renderPresentation(Render::eSceneMode::MONITOR);
                 if (visible_for_monitor(window, owner, presentation)) {
                     track->close_body = presented_body(window, presentation);
-                    track->close_body_valid = usable_box(track->close_body);
+                    track->close_body_valid = is_usable(track->close_body);
                     track->workspace = PHLWORKSPACEREF{window->m_workspace};
                     track->workspace_known = true;
                     if (track->close_body_valid) {
@@ -548,7 +530,7 @@ namespace hyprimate::shader {
                             }
                             const auto native = monitor->logicalBox();
                             const Box output{native.x, native.y, native.w, native.h};
-                            if (!overlaps(track->close_body, output)) {
+                            if (!track->close_body.overlaps(output)) {
                                 continue;
                             }
                             if (auto *history = output_for(*track, monitor)) {
@@ -651,7 +633,7 @@ namespace hyprimate::shader {
                 }
                 auto *history = find_output(track, monitor);
                 if (!history || !history->can_deliver_close(monitor) ||
-                    !overlaps(track.close_body, output_box)) {
+                    !track.close_body.overlaps(output_box)) {
                     if (history) {
                         history->close_pending = false;
                     }

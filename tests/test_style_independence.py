@@ -128,7 +128,7 @@ class StyleIndependenceTests(unittest.TestCase):
         self.assertFalse(violations, '\n' + '\n'.join(violations))
 
     def test_workspace_capture_scope_is_style_neutral(self):
-        source = (ROOT / 'src/compositors/hyprland/workspace/WorkspaceCaptureScope.hpp').read_text(encoding='utf-8')
+        source = (ROOT / 'src/compositors/hyprland/CaptureScope.hpp').read_text(encoding='utf-8')
         self.assertNotRegex(source, r'window/(?:bubble|swarm)/|\b[CS]Bubble\w*|\b[CS]Swarm\w*')
 
     def test_legacy_state_and_runtime_friendship_are_absent(self):

@@ -5,7 +5,7 @@
 #include <cmath>
 #include <optional>
 
-#include "perf/SmokeEvidence.hpp"
+#include "diagnostics/SmokeEvidence.hpp"
 
 namespace hyprimate::animation {
     template <class Port, class... Styles>

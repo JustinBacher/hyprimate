@@ -3,6 +3,7 @@
 #include <functional>
 #include <memory>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 #include "Check.hpp"
@@ -13,22 +14,24 @@ using namespace hyprimate::workspace::test;
 
 namespace {
     using Image = std::shared_ptr<int>;
-    using Fact = InventoryWorkspace<FakeWorkspacePort::Workspace, Image>;
 
-    struct InventoryFakePort : FakeWorkspacePort {
+    // Bridges the recording fake port to the compiled core's typed turn and
+    // inventory ports. Associations are minted here and resolved back to fake
+    // workspaces only inside this adapter; the core only echoes opaque tokens.
+    struct InventoryFakePort : FakeWorkspacePort, IWorkspaceTurnPort, IWorkspaceInventoryPort {
+        using Composition = TurnComposition<WorkspaceAssociation>;
         struct Command {
             int workspace = 0;
-            Image wallpaper;
+            std::shared_ptr<void> wallpaper;
             PreviewCapturePlan plan;
         };
-        using FakeWorkspacePort::capture;
-        std::vector<Fact> facts;
-        std::vector<Command> commands;
-        std::vector<int> wallpaper_sides;
-        std::shared_ptr<std::vector<Preview>> previews;
-        CompositionPlacements placement_registry;
+        std::vector<InventoryWorkspaceFact> facts;
+        mutable std::vector<Command> commands;
+        mutable std::vector<int> wallpaper_sides;
+        mutable std::shared_ptr<std::vector<InventoryPreview>> previews;
+        mutable CompositionPlacements placement_registry;
         std::uint64_t inventory_revision = 1;
-        std::size_t index_reads = 0;
+        mutable std::size_t index_reads = 0;
         std::size_t native_count = 0;
         double remote_pixels = 1920.0 * 1080.0;
         bool thumbnail_succeeds = true;
@@ -38,70 +41,198 @@ namespace {
         bool inventory_current = true;
         std::function<void()> during_capture;
         std::function<void()> during_fallback;
-        [[nodiscard]] bool allowed() const {
-            return inventory_current && scene_safe();
-        }
-        [[nodiscard]] bool owns(const Workspace &workspace, std::uint64_t owner) const {
-            const auto FOUND = std::ranges::find_if(
-                facts, [&](const auto &fact) { return fact.workspace.lock() == workspace.lock(); });
-            return FOUND != facts.end() && !workspace.expired() &&
-                   FOUND->endpoint.owner != UINT64_MAX && FOUND->endpoint.owner == owner;
-        }
-        bool includes(const JourneyEndpoint &candidate,
-            const JourneyEndpoint &source,
-            const JourneyEndpoint &destination) const {
-            return !monitor_scope || candidate.owner == source.owner ||
-                   candidate.owner == destination.owner;
+
+        Composition composition(const std::shared_ptr<FakeWorkspace> &normal,
+            const std::shared_ptr<FakeWorkspace> &special = {}) {
+            const auto fake = FakeWorkspacePort::composition(normal, special);
+            return {.identity = fake.identity,
+                .workspace = association_for(special ? special : normal),
+                .numbered = fake.numbered,
+                .special = fake.special,
+                .logical_order = fake.logical_order,
+                .placement = fake.placement,
+                .owner = fake.owner,
+                .monitor_x = fake.monitor_x,
+                .monitor_y = fake.monitor_y,
+                .monitor_width = fake.monitor_width,
+                .monitor_height = fake.monitor_height};
         }
 
-        [[nodiscard]] std::uint64_t revision() const {
+        // IWorkspaceInventoryPort.
+        [[nodiscard]] bool owns(
+            WorkspaceAssociation workspace, std::uint64_t owner) const override {
+            const auto FOUND = std::ranges::find_if(
+                facts, [&](const auto &fact) { return fact.workspace == workspace; });
+            return FOUND != facts.end() && FOUND->endpoint.owner != UINT64_MAX &&
+                   FOUND->endpoint.owner == owner;
+        }
+        [[nodiscard]] bool allowed() const override {
+            return inventory_current && FakeWorkspacePort::scene_safe();
+        }
+        [[nodiscard]] std::uint64_t revision() const override {
             return inventory_revision;
         }
-        [[nodiscard]] std::size_t workspace_count() const {
+        [[nodiscard]] std::size_t workspace_count() const override {
             return native_count == 0 ? facts.size() : native_count;
         }
-        const std::vector<Fact> &workspaces() {
+        [[nodiscard]] std::vector<InventoryWorkspaceFact> workspaces() const override {
             ++index_reads;
             return facts;
         }
-        CompositionPlacements &placements() {
-            return placement_registry;
+        [[nodiscard]] bool includes(const JourneyEndpoint &candidate,
+            const JourneyEndpoint &source,
+            const JourneyEndpoint &destination) const override {
+            return !monitor_scope || candidate.owner == source.owner ||
+                   candidate.owner == destination.owner;
         }
-        [[nodiscard]] PreviewCaptureFacts capture_facts(const Workspace &workspace) const {
+        [[nodiscard]] PreviewCaptureFacts capture_facts(
+            WorkspaceAssociation workspace) const override {
             const auto FOUND = std::ranges::find_if(
-                facts, [&](const auto &fact) { return fact.workspace.lock() == workspace.lock(); });
+                facts, [&](const auto &fact) { return fact.workspace == workspace; });
             return FOUND == facts.end() ? PreviewCaptureFacts{}
                                         : PreviewCaptureFacts{.ready = FOUND->owner_ready,
                                               .local = FOUND->local,
                                               .pixels = remote_pixels};
         }
-        Image local_wallpaper(int side) {
+        [[nodiscard]] CompositionPlacements &placements() const override {
+            return placement_registry;
+        }
+        [[nodiscard]] std::shared_ptr<void> local_wallpaper(int side) const override {
             wallpaper_sides.push_back(side);
             if (during_fallback) {
                 during_fallback();
             }
             return fallback_succeeds ? fallback : Image{};
         }
-        Image capture(const Workspace &workspace, const Image &wallpaper, PreviewCapturePlan plan) {
-            const auto WORKSPACE = workspace.lock();
-            if (!WORKSPACE) {
+        [[nodiscard]] std::shared_ptr<void> capture(WorkspaceAssociation workspace,
+            const std::shared_ptr<void> &wallpaper,
+            PreviewCapturePlan plan) const override {
+            const auto FAKE = fake_for(workspace);
+            if (!FAKE) {
                 return {};
             }
-            commands.push_back(
-                {.workspace = WORKSPACE->number, .wallpaper = wallpaper, .plan = plan});
+            commands.push_back({.workspace = FAKE->number, .wallpaper = wallpaper, .plan = plan});
             if (during_capture) {
                 during_capture();
             }
-            return thumbnail_succeeds ? std::make_shared<int>(WORKSPACE->number) : Image{};
+            return thumbnail_succeeds ? std::make_shared<int>(FAKE->number) : Image{};
         }
-        void publish(const std::shared_ptr<std::vector<Preview>> &value) {
-            previews = value;
+        void publish(std::shared_ptr<std::vector<InventoryPreview>> value) const override {
+            this->previews = std::move(value);
         }
+
+        // IWorkspaceTurnPort.
+        bool buffers(bool active) override {
+            return FakeWorkspacePort::buffers(active);
+        }
+        double duration(
+            const JourneyEndpoint &from, const JourneyEndpoint &destination, double base) override {
+            return FakeWorkspacePort::duration(from, destination, base);
+        }
+        std::optional<std::pair<double, Transition::Curve>> next_pair(
+            const JourneyEndpoint &, const JourneyEndpoint &) override {
+            return next_pair_timing;
+        }
+        [[nodiscard]] WorkspaceTravel travel() const override {
+            return FakeWorkspacePort::travel();
+        }
+        [[nodiscard]] double live_boundary() const override {
+            return FakeWorkspacePort::live_boundary();
+        }
+        [[nodiscard]] bool reuse_captures() const override {
+            return FakeWorkspacePort::reuse_captures();
+        }
+        [[nodiscard]] double max_frame_gap() const override {
+            return FakeWorkspacePort::max_frame_gap();
+        }
+        [[nodiscard]] bool layered() const override {
+            return FakeWorkspacePort::layered();
+        }
+        [[nodiscard]] bool native_hud() const override {
+            return FakeWorkspacePort::native_hud();
+        }
+        [[nodiscard]] double now() const override {
+            return FakeWorkspacePort::now();
+        }
+        bool scene_safe() override {
+            return FakeWorkspacePort::scene_safe();
+        }
+        bool hud_safe() override {
+            return FakeWorkspacePort::hud_safe();
+        }
+        InactiveSourceFacts inactive_source_facts(const Composition &composition) override {
+            return FakeWorkspacePort::inactive_source_facts(to_fake(composition));
+        }
+        bool clone_capture(CaptureKind kind) override {
+            return FakeWorkspacePort::clone_capture(kind);
+        }
+        void release_blend(CaptureKind kind) override {
+            FakeWorkspacePort::release_blend(kind);
+        }
+        bool capture_inactive_source(const Composition &composition) override {
+            return FakeWorkspacePort::capture_inactive_source(to_fake(composition));
+        }
+        bool capture(CaptureKind kind, const Composition &composition) override {
+            return FakeWorkspacePort::capture(kind, to_fake(composition));
+        }
+        void swap_slots() override {
+            FakeWorkspacePort::swap_slots();
+        }
+        void damage() override {
+            FakeWorkspacePort::damage();
+        }
+        void diagnostic(std::string_view reason) override {
+            FakeWorkspacePort::diagnostic(reason);
+        }
+        void landed() override {
+            FakeWorkspacePort::landed();
+        }
+
+      private:
+        [[nodiscard]] FakeWorkspacePort::Composition to_fake(const Composition &composition) const {
+            FakeWorkspacePort::Composition fake;
+            fake.identity = composition.identity;
+            const auto found = m_workspaces.find(composition.workspace.value);
+            if (found != m_workspaces.end()) {
+                fake.workspace = found->second;
+            }
+            fake.numbered = composition.numbered;
+            fake.special = composition.special;
+            fake.logical_order = composition.logical_order;
+            fake.placement = composition.placement;
+            fake.owner = composition.owner;
+            fake.monitor_x = composition.monitor_x;
+            fake.monitor_y = composition.monitor_y;
+            fake.monitor_width = composition.monitor_width;
+            fake.monitor_height = composition.monitor_height;
+            return fake;
+        }
+        WorkspaceAssociation association_for(const std::shared_ptr<FakeWorkspace> &workspace) {
+            if (!workspace) {
+                return {};
+            }
+            const auto found = m_associations.find(workspace.get());
+            if (found != m_associations.end()) {
+                return found->second;
+            }
+            const auto association = WorkspaceAssociation{++m_next_association};
+            m_associations.emplace(workspace.get(), association);
+            m_workspaces.emplace(association.value, workspace);
+            return association;
+        }
+        [[nodiscard]] std::shared_ptr<FakeWorkspace> fake_for(
+            WorkspaceAssociation association) const {
+            const auto found = m_workspaces.find(association.value);
+            return found == m_workspaces.end() ? nullptr : found->second;
+        }
+        std::unordered_map<FakeWorkspace *, WorkspaceAssociation> m_associations;
+        std::unordered_map<std::uint64_t, std::shared_ptr<FakeWorkspace>> m_workspaces;
+        std::uint64_t m_next_association = 0;
     };
 
     struct Fixture {
         InventoryFakePort port;
-        WorkspaceTurn<InventoryFakePort> turn{port};
+        WorkspaceTurn turn{port};
         std::vector<std::shared_ptr<FakeWorkspace>> retained;
         InventoryFakePort::Composition source;
         InventoryFakePort::Composition destination;
@@ -116,7 +247,7 @@ namespace {
             auto workspace = std::make_shared<FakeWorkspace>(number);
             retained.push_back(workspace);
             const auto COMPOSITION = port.composition(workspace);
-            port.facts.push_back({.workspace = workspace,
+            port.facts.push_back({.workspace = COMPOSITION.workspace,
                 .endpoint = COMPOSITION.endpoint(),
                 .name = std::to_string(number),
                 .wallpaper = {},
@@ -134,7 +265,7 @@ namespace {
         void prepare() {
             turn.prepare_inventory(port);
         }
-        const InventoryFakePort::Preview &preview(int number) const {
+        const InventoryPreview &preview(int number) const {
             const auto FOUND = std::ranges::find_if(*port.previews, [&](const auto &value) {
                 return value.endpoint.numbered == static_cast<std::uint32_t>(number);
             });
@@ -264,7 +395,7 @@ namespace {
         fixture.prepare();
         CHECK(fixture.port.commands.empty());
         CHECK(fixture.preview(2).image == fixture.port.fallback);
-        CHECK(*fixture.preview(3).image == 33);
+        CHECK(*std::static_pointer_cast<int>(fixture.preview(3).image) == 33);
         CHECK(!fixture.preview(4).image);
         CHECK(!fixture.preview(6).image);
 
@@ -491,8 +622,8 @@ namespace {
     void retained_inventory_validation_precedes_reprepare() {
         Fixture fixture;
         fixture.add(2);
-        WorkspaceInventory<InventoryFakePort::Workspace, InventoryFakePort::Preview> inventory;
-        const auto OWNS = [&](const auto &workspace, auto owner) {
+        WorkspaceInventory inventory;
+        const auto OWNS = [&](WorkspaceAssociation workspace, std::uint64_t owner) {
             return fixture.port.owns(workspace, owner);
         };
         CHECK(!inventory.current(fixture.port.revision(), OWNS));
@@ -530,7 +661,7 @@ namespace {
                                  auto &&copy) {
             const WallpaperObservation<WeakWorkspace, WeakMonitor, HistorySignature> OBSERVATION{
                 .workspace = workspace, .monitor = MONITOR, .signature = signature};
-            WorkspaceTurn<InventoryFakePort>::observe_wallpaper(
+            WorkspaceTurn::observe_wallpaper(
                 history, OBSERVATION, std::forward<decltype(copy)>(copy));
         };
         std::vector<std::shared_ptr<FakeWorkspace>> retained;

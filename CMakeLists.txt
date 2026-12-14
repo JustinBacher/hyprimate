@@ -77,21 +77,7 @@ add_compile_options(
 )
 
 set(CONFIG_SNAPSHOT_DIR ${CMAKE_CURRENT_SOURCE_DIR}/config/generated)
-set(CONFIG_SNAPSHOTS
-    ${CONFIG_SNAPSHOT_DIR}/config_settings_generated.hpp
-    ${CONFIG_SNAPSHOT_DIR}/config_parse_generated.hpp
-)
 set(CONFIG_GENERATED_DIR ${CMAKE_CURRENT_BINARY_DIR}/generated)
-add_custom_command(
-    OUTPUT ${CONFIG_GENERATED_DIR}/config_settings_generated.hpp
-           ${CONFIG_GENERATED_DIR}/config_parse_generated.hpp
-    COMMAND ${CMAKE_COMMAND} -E make_directory ${CONFIG_GENERATED_DIR}
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different ${CONFIG_SNAPSHOTS} ${CONFIG_GENERATED_DIR}
-    DEPENDS ${CONFIG_SNAPSHOTS}
-    VERBATIM
-)
-add_custom_target(generate-config DEPENDS ${CONFIG_GENERATED_DIR}/config_settings_generated.hpp
-    ${CONFIG_GENERATED_DIR}/config_parse_generated.hpp)
 
 if(BUILD_TESTING)
     set(HYPRIMATE_WIKI_DIR "" CACHE PATH
@@ -124,6 +110,7 @@ add_library(hyprimate-core STATIC
     src/window/WindowAnimationGeometry.cpp
     src/window/shared/EdgeFrame.cpp
     src/workspace/WorkspaceTransition.cpp
+    src/workspace/WorkspaceTurn.cpp
     src/window/WindowTracker.cpp
     src/perf/LiveProfiler.cpp
     src/workspace/planet_hop/PlanetScene.cpp
@@ -143,7 +130,6 @@ if(BUILD_TESTING)
                 --build-dir ${CMAKE_BINARY_DIR}
         WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
         COMMENT "Checking project translation units with clang-tidy"
-        DEPENDS generate-config
         VERBATIM
     )
 endif()
@@ -273,8 +259,7 @@ if(BUILD_TESTING)
     add_test(NAME style-independence-tests COMMAND ${Python3_EXECUTABLE} -m unittest discover -s ${CMAKE_CURRENT_SOURCE_DIR}/tests -p test_style_independence.py)
     add_test(NAME compositor-independence-tests COMMAND ${Python3_EXECUTABLE} -m unittest discover -s ${CMAKE_CURRENT_SOURCE_DIR}/tests -p test_compositor_independence.py)
     add_executable(config-inheritance-tests tests/ConfigInheritanceTests.cpp)
-    add_dependencies(config-inheritance-tests generate-config)
-    target_include_directories(config-inheritance-tests PRIVATE ${CONFIG_GENERATED_DIR} ${CONFIG_SNAPSHOT_DIR})
+    target_include_directories(config-inheritance-tests PRIVATE ${CONFIG_SNAPSHOT_DIR})
     add_test(NAME config-inheritance-tests COMMAND config-inheritance-tests)
 
     add_executable(edge-transition-tests tests/EdgeTransitionTests.cpp)
@@ -315,9 +300,8 @@ if(BUILD_TESTING)
     if(HYPRIMATE_DIAGNOSTICS)
         target_compile_definitions(window-animations-tests PRIVATE HYPRIMATE_DIAGNOSTICS=1)
     endif()
-    add_dependencies(window-animations-tests generate-config)
     target_link_libraries(window-animations-tests PRIVATE hyprimate-core)
-    target_include_directories(window-animations-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src ${CMAKE_CURRENT_SOURCE_DIR}/tests ${CONFIG_GENERATED_DIR})
+    target_include_directories(window-animations-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src ${CMAKE_CURRENT_SOURCE_DIR}/tests ${CONFIG_SNAPSHOT_DIR})
     add_test(NAME window-animations-tests COMMAND window-animations-tests)
 
 
@@ -356,7 +340,7 @@ foreach(compositor IN LISTS HYPRIMATE_ENABLED_COMPOSITORS)
 endforeach()
 
 add_custom_target(generate-all)
-foreach(generator generate-config generate-hyprland-config generate-bubble-shaders generate-swarm-shaders
+foreach(generator generate-bubble-shaders generate-swarm-shaders
         generate-swarm-sprites generate-construction-atlas generate-smoke-shaders generate-planet-shaders)
     if(TARGET ${generator})
         add_dependencies(generate-all ${generator})

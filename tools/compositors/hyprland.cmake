@@ -49,20 +49,8 @@ endfunction()
 hyprimate_check_continuation_fence()
 hyprimate_check_snapshot_paint()
 
-set(HYPRLAND_CONFIG_SNAPSHOT ${CONFIG_SNAPSHOT_DIR}/hyprland_config_generated.hpp)
-add_custom_command(
-    OUTPUT ${CONFIG_GENERATED_DIR}/hyprland_config_generated.hpp
-    COMMAND ${CMAKE_COMMAND} -E make_directory ${CONFIG_GENERATED_DIR}
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different ${HYPRLAND_CONFIG_SNAPSHOT} ${CONFIG_GENERATED_DIR}
-    DEPENDS ${HYPRLAND_CONFIG_SNAPSHOT}
-    VERBATIM
-)
-add_custom_target(generate-hyprland-config DEPENDS ${CONFIG_GENERATED_DIR}/hyprland_config_generated.hpp)
-if(TARGET clang-tidy-check)
-    add_dependencies(clang-tidy-check generate-hyprland-config)
-endif()
-
 add_library(hyprimate SHARED
+    ${CONFIG_SNAPSHOT_DIR}/hyprland_config_generated.cpp
     src/compositors/hyprland/main.cpp
     src/compositors/hyprland/PluginRuntime.cpp
     src/perf/GpuTimer.cpp
@@ -83,7 +71,6 @@ add_library(hyprimate SHARED
     src/compositors/hyprland/window/StyleContract.cpp
     src/compositors/hyprland/window/NativeFadeoutPass.cpp
     src/compositors/hyprland/gl/CompositorContext.cpp
-    src/gl/GlProgram.cpp
     src/compositors/hyprland/gl/NativeFramebuffer.cpp
     src/compositors/hyprland/gl/NativeResource.cpp
     src/compositors/hyprland/window/shared/PackageWindowStyle.cpp
@@ -120,7 +107,7 @@ if(HYPRIMATE_HAS_SCENE_CAPTURE_FENCE)
 endif()
 if(HYPRIMATE_DIAGNOSTICS)
     target_sources(hyprimate PRIVATE src/perf/GpuStopwatch.cpp)
-    target_compile_definitions(hyprimate PRIVATE HYPRIMATE_DIAGNOSTICS=1)
+    target_compile_definitions(hyprimate PRIVATE HYPRIMATE_DIAGNOSTICS=1 HYPRIMATE_BURN_TAIL_DIAGNOSTICS=1)
 endif()
 if(HYPRIMATE_WORKER_RECEIPT_MARKER)
     target_compile_definitions(hyprimate PRIVATE HYPRIMATE_WORKER_RECEIPT_MARKER=1)
@@ -139,11 +126,9 @@ install(FILES ${swarm_sprite_files} DESTINATION "${CMAKE_INSTALL_DATADIR}/hyprim
 install(FILES LICENSE NOTICE THIRD_PARTY_NOTICES.md CREDITS.md
     DESTINATION "${CMAKE_INSTALL_DATADIR}/licenses/hyprimate")
 add_dependencies(hyprimate
-    generate-config
-    generate-hyprland-config
     hyprimate-packages
 )
-target_include_directories(hyprimate PRIVATE ${CONFIG_GENERATED_DIR})
+target_include_directories(hyprimate PRIVATE ${CONFIG_SNAPSHOT_DIR})
 target_link_libraries(hyprimate PRIVATE
     hyprimate-plugin-options
     PkgConfig::HYPRLAND
@@ -213,8 +198,7 @@ if(BUILD_TESTING)
         src/compositors/hyprland/window/bubble/tests/BubbleVestigeTests.cpp
         src/compositors/hyprland/window/bubble/tests/BubbleLiveStyle.cpp
         src/compositors/hyprland/window/bubble/tests/BubbleVestige.cpp)
-    add_dependencies(bubble-vestige-tests generate-config generate-hyprland-config)
-    target_include_directories(bubble-vestige-tests PRIVATE ${CONFIG_GENERATED_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/tests)
+    target_include_directories(bubble-vestige-tests PRIVATE ${CONFIG_SNAPSHOT_DIR} ${CONFIG_GENERATED_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/tests)
     target_compile_options(bubble-vestige-tests PRIVATE -ffunction-sections -fdata-sections)
     target_link_options(bubble-vestige-tests PRIVATE -Wl,--gc-sections)
     target_link_libraries(bubble-vestige-tests PRIVATE bubble-oracle PkgConfig::HYPRLAND PkgConfig::BUBBLE_TEST_PIXMAN)
@@ -229,9 +213,9 @@ if(BUILD_TESTING)
         src/window/swarm/tests/SwarmAcceptanceFixture.cpp
         src/compositors/hyprland/window/swarm/tests/SwarmHostSelectionProbe.cpp)
     set_target_properties(swarm-native-pass-probe PROPERTIES PREFIX "")
-    add_dependencies(swarm-native-pass-probe generate-config generate-hyprland-config generate-swarm-shaders)
+    add_dependencies(swarm-native-pass-probe generate-swarm-shaders)
     target_include_directories(swarm-native-pass-probe PRIVATE
-        ${CMAKE_CURRENT_SOURCE_DIR}/src ${CONFIG_GENERATED_DIR})
+        ${CMAKE_CURRENT_SOURCE_DIR}/src ${CONFIG_SNAPSHOT_DIR} ${CONFIG_GENERATED_DIR})
     target_link_libraries(swarm-native-pass-probe PRIVATE
         hyprimate-plugin-options hyprimate swarm-oracle shader-gles swarm-sprite-assets
         PkgConfig::HYPRLAND PkgConfig::HYPRLAND_LUA PkgConfig::TEST_EGL nlohmann_json::nlohmann_json)
@@ -270,8 +254,7 @@ if(BUILD_TESTING)
     target_link_libraries(window-mesh-abi-tests PRIVATE PkgConfig::HYPRLAND)
 
     add_library(workspace-style-coverage-tests OBJECT src/compositors/hyprland/workspace/tests/WorkspaceStyleCoverageTests.cpp)
-    add_dependencies(workspace-style-coverage-tests generate-config)
-    target_include_directories(workspace-style-coverage-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src ${CONFIG_GENERATED_DIR})
+    target_include_directories(workspace-style-coverage-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src ${CONFIG_SNAPSHOT_DIR})
     target_link_libraries(workspace-style-coverage-tests PRIVATE PkgConfig::HYPRLAND shader-gles)
     add_library(workspace-swipe-probe SHARED tests/nested/WorkspaceSwipeProbe.cpp)
     set_target_properties(workspace-swipe-probe PROPERTIES PREFIX "")

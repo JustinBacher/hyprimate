@@ -38,8 +38,8 @@
 #include "NativeFadeoutPass.hpp"
 #include "StyleTypes.hpp"
 #include "WindowAnimationPass.hpp"
-#include "compositors/hyprland/workspace/WorkspaceCaptureScope.hpp"
-#include "perf/SmokeEvidence.hpp"
+#include "compositors/hyprland/CaptureScope.hpp"
+#include "diagnostics/SmokeEvidence.hpp"
 #include "window/WindowAnimations.hpp"
 
 namespace hyprimate::animation::close_detail {
@@ -494,6 +494,7 @@ void CAnimationCloseRenderer::draw_item(
                             .alpha = 1.F,
                             .frame = guard.bridge->frame,
                             .monitor = FOUND->monitor,
+                            .native_monitor = guard.monitor,
                             .damage = native.damage(),
                             .close_guard = guard});
                 },
@@ -679,6 +680,7 @@ void CAnimationCloseRenderer::draw_item(
                         // Stock MONITOR capture already premultiplied these host alpha channels.
                         .alpha = FOUND->public_close_only ? 1.F : FOUND->alpha,
                         .monitor = FOUND->monitor,
+                        .native_monitor = guard.monitor,
                         .damage = native.damage(),
                         .posed_blur = FOUND->public_close_only && !NATIVE_BLUR && guard.pose &&
                                       guard.pose->pre_blur.has_value(),

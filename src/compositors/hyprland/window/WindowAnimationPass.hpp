@@ -27,6 +27,7 @@ class CWindowAnimationPass final : public IPassElement {
         float alpha = 1;
         hyprimate::animation::FrameId frame = 0;
         hyprimate::animation::MonitorId monitor = 0;
+        PHLMONITORREF native_monitor;
         CRegion damage;
         bool retained_tail = false;
         bool no_screen_share = false;

@@ -67,6 +67,9 @@ target_link_libraries(shader-gles PUBLIC shader-package compute-gles)
 if(HYPRIMATE_WORKER_RECEIPT_MARKER)
     target_compile_definitions(shader-gles PRIVATE HYPRIMATE_WORKER_RECEIPT_MARKER=1)
 endif()
+if(HYPRIMATE_DIAGNOSTICS)
+    target_compile_definitions(shader-gles PRIVATE HYPRIMATE_DIAGNOSTICS=1 HYPRIMATE_BURN_TAIL_DIAGNOSTICS=1)
+endif()
 if(BUILD_TESTING AND HYPRIMATE_CONTINUATION_WITNESS)
     target_compile_definitions(shader-gles PRIVATE HYPRIMATE_WORKER_TIMING_TRACE=1)
 endif()
@@ -137,16 +140,15 @@ if(BUILD_TESTING)
 
     add_executable(backend-selection-tests src/shader/tests/BackendSelectionTests.cpp)
     target_link_libraries(backend-selection-tests PRIVATE shader-package)
-    add_dependencies(backend-selection-tests generate-config)
-    target_include_directories(backend-selection-tests PRIVATE ${CONFIG_GENERATED_DIR})
+    target_include_directories(backend-selection-tests PRIVATE ${CONFIG_SNAPSHOT_DIR})
     target_compile_definitions(backend-selection-tests PRIVATE
         HYPRIMATE_SHADER_EXAMPLES="${CMAKE_CURRENT_SOURCE_DIR}/effects")
     add_test(NAME backend-selection-tests COMMAND backend-selection-tests)
 
     add_executable(shader-package-selection-tests src/shader/tests/PackageSelectionTests.cpp)
     target_link_libraries(shader-package-selection-tests PRIVATE shader-package)
-    add_dependencies(shader-package-selection-tests generate-config hyprimate-packages)
-    target_include_directories(shader-package-selection-tests PRIVATE ${CONFIG_GENERATED_DIR})
+    add_dependencies(shader-package-selection-tests hyprimate-packages)
+    target_include_directories(shader-package-selection-tests PRIVATE ${CONFIG_SNAPSHOT_DIR})
     add_test(NAME shader-package-installation-tests COMMAND ${CMAKE_COMMAND}
         "-Dbuild_dir=${CMAKE_CURRENT_BINARY_DIR}"
         "-Dstaging=${CMAKE_CURRENT_BINARY_DIR}/shader-install-test"

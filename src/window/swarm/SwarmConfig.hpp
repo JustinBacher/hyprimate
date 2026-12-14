@@ -21,20 +21,20 @@ inline hyprimate::SwarmParams swarm_params(const SwarmConfig &swarm) {
 }
 
 inline hyprimate::EdgeSet swarm_sides(
-    hyprimate::config::Flags<hyprimate::config::LoneWindowSides> sides) {
+    hyprimate::config::Flags<hyprimate::config::SwarmLoneWindowSides> sides) {
     using hyprimate::Edge;
-    using hyprimate::config::LoneWindowSides;
+    using hyprimate::config::SwarmLoneWindowSides;
     hyprimate::EdgeSet out;
-    if (sides.has(LoneWindowSides::Top)) {
+    if (sides.has(SwarmLoneWindowSides::Top)) {
         out.add(Edge::Top);
     }
-    if (sides.has(LoneWindowSides::Bottom)) {
+    if (sides.has(SwarmLoneWindowSides::Bottom)) {
         out.add(Edge::Bottom);
     }
-    if (sides.has(LoneWindowSides::Left)) {
+    if (sides.has(SwarmLoneWindowSides::Left)) {
         out.add(Edge::Left);
     }
-    if (sides.has(LoneWindowSides::Right)) {
+    if (sides.has(SwarmLoneWindowSides::Right)) {
         out.add(Edge::Right);
     }
     return out;

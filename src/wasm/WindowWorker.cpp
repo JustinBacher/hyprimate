@@ -12,7 +12,7 @@
 #include <utility>
 #include <vector>
 
-#include "perf/WorkerReceiptMarker.hpp"
+#include "diagnostics/WorkerReceiptMarker.hpp"
 #include "wasm/WindowWorker.hpp"
 
 #ifdef HYPRIMATE_WORKER_TIMING_TRACE
@@ -550,14 +550,14 @@ namespace hyprimate::wasm {
                                     (open_pose && ((progress != 0 && progress != 1) ||
                                                       (item->open_ready && progress != 1)))) {
 #ifdef HYPRIMATE_WORKER_RECEIPT_MARKER
-                                    if (!result && perf::worker_receipt::enabled()) {
+                                    if (!result && diagnostics::worker_receipt::enabled()) {
                                         const auto &o = job.observation;
                                         std::fprintf(stderr,
                                             "[hyprimate] window worker fault event=%s seed=%llu "
                                             "serial=%llu "
                                             "source=%.0fx%.0f duration_s=%.9g prior=%llu "
                                             "reason=%s\n",
-                                            perf::worker_receipt::event_name(o.event),
+                                            diagnostics::worker_receipt::event_name(o.event),
                                             static_cast<unsigned long long>(o.event_seed),
                                             static_cast<unsigned long long>(job.serial),
                                             o.capture[2],

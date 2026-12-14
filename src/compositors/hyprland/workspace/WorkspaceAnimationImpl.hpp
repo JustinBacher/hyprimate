@@ -43,6 +43,7 @@
 #include <hyprland/src/managers/input/UnifiedWorkspaceSwipeGesture.hpp>
 #include <hyprland/src/output/Monitor.hpp>
 #include <hyprland/src/output/MonitorResources.hpp>
+#include <hyprland/src/protocols/InputMethodV2.hpp>
 #include <hyprland/src/protocols/core/Compositor.hpp>
 #include <hyprland/src/render/Context.hpp>
 #include <hyprland/src/render/OpenGL.hpp>
@@ -136,25 +137,58 @@ namespace workspace_animation_detail {
         bool downsample = false);
 }  // namespace workspace_animation_detail
 
-using workspace_animation_detail::capture_format;
-using workspace_animation_detail::Clock;
-using workspace_animation_detail::copy_capture;
-using workspace_animation_detail::copy_opaque;
-using workspace_animation_detail::CopySource;
-using workspace_animation_detail::Coverage;
-using workspace_animation_detail::Direction;
-using workspace_animation_detail::DragFn;
-using workspace_animation_detail::framebuffer_bytes;
-using workspace_animation_detail::numbered;
-using workspace_animation_detail::PreviewDrawAccess;
-using workspace_animation_detail::RenderFn;
-using workspace_animation_detail::safe_scene;
-using workspace_animation_detail::ScopedCapture;
-using workspace_animation_detail::TurnKind;
-
 class CWorkspaceAnimation::Impl : public std::enable_shared_from_this<Impl> {
   public:
-    explicit Impl(HANDLE handle);
+    using Clock = workspace_animation_detail::Clock;
+    using TurnKind = workspace_animation_detail::TurnKind;
+    using Direction = workspace_animation_detail::Direction;
+    using RenderFn = workspace_animation_detail::RenderFn;
+    using DragFn = workspace_animation_detail::DragFn;
+
+    // An input method only collides with a captured-and-replayed scene while it shows
+    // on-screen UI: a live preedit or a mapped popup. A connected idle IME (e.g. a
+    // passthrough engine) exposes no surfaces. Popups are tracked by weak reference and
+    // their public m_mapped is read at check time, so destroyed popups self-heal.
+    class InputMethodWatcher {
+      public:
+        bool composing();
+        void install();
+        void clear();
+
+      private:
+        struct WatchedIme {
+            WP<CInputMethodV2> ime;
+            CHyprSignalListener new_popup;
+        };
+
+        static SP<CInputMethodV2> relay_ime();
+        void watch_relay_ime();
+        void prune_watched_imes();
+        void watch_ime(const SP<CInputMethodV2> &ime);
+        bool popup_mapped();
+
+        CHyprSignalListener m_new_ime;
+        std::vector<WatchedIme> m_watched_imes;
+        std::vector<WP<CInputMethodPopupV2>> m_popups;
+        bool m_installed = false;
+    };
+
+    // The renderer reuses its context and work buffers. A serial, reset at each
+    // normal RENDER_BEGIN, distinguishes their use in this output submission.
+    struct OutputSubmission {
+        std::uint64_t serial = 0;
+        hyprimate::workspace::TurnTicket replacement{};
+        Render::CRenderContext *context = nullptr;
+        PHLMONITORREF monitor;
+        WP<Aquamarine::IOutput> output;
+        WP<Aquamarine::IBuffer> buffer;
+        WP<Render::IRenderbuffer> renderbuffer;
+        WP<Render::IFramebuffer> work;
+        WP<Render::IFramebuffer> out;
+        bool native_queued = false;
+    };
+
+    explicit Impl(HANDLE handle, CHyprWindowPort &port);
     std::function<bool(const PHLMONITOR &)> prepare_capture;
     ~Impl() {
         shutdown();
@@ -181,52 +215,54 @@ class CWorkspaceAnimation::Impl : public std::enable_shared_from_this<Impl> {
     };
 
     struct MonitorState;
-    struct TurnPort {
-        using Workspace = PHLWORKSPACEREF;
+    struct TurnPort : public hyprimate::workspace::IWorkspaceTurnPort {
+        using Workspace = hyprimate::workspace::WorkspaceAssociation;
         using Preview = hyprimate::workspace::WorkspacePreview;
+        TurnPort(Impl *owner_, MonitorState *entry_) : owner(owner_), entry(entry_) {
+        }
         Impl *owner;
         MonitorState *entry;
-        [[nodiscard]] bool buffers(bool active) const;
-        [[nodiscard]] static bool scene_safe();
-        [[nodiscard]] bool hud_safe() const;
+        [[nodiscard]] bool buffers(bool active) override;
+        [[nodiscard]] bool scene_safe() override;
+        [[nodiscard]] bool hud_safe() override;
         [[nodiscard]] bool capture(TurnKind kind,
-            const hyprimate::workspace::TurnComposition<Workspace> &composition) const;
+            const hyprimate::workspace::TurnComposition<Workspace> &composition) override;
         [[nodiscard]] double duration(const hyprimate::workspace::JourneyEndpoint &from,
             const hyprimate::workspace::JourneyEndpoint &destination,
-            double base) const;
+            double base) override;
         [[nodiscard]] std::optional<std::pair<double, hyprimate::workspace::Transition::Curve>>
         next_pair(const hyprimate::workspace::JourneyEndpoint &from,
-            const hyprimate::workspace::JourneyEndpoint &destination) const;
-        [[nodiscard]] hyprimate::workspace::WorkspaceTravel travel() const {
+            const hyprimate::workspace::JourneyEndpoint &destination) override;
+        [[nodiscard]] hyprimate::workspace::WorkspaceTravel travel() const override {
             return owner->m_travel;
         }
-        [[nodiscard]] double live_boundary() const;
-        [[nodiscard]] bool reuse_captures() const;
-        [[nodiscard]] double max_frame_gap() const {
+        [[nodiscard]] double live_boundary() const override;
+        [[nodiscard]] bool reuse_captures() const override;
+        [[nodiscard]] double max_frame_gap() const override {
             return owner->m_max_frame_gap;
         }
-        [[nodiscard]] bool layered() const {
+        [[nodiscard]] bool layered() const override {
             return owner->m_layered;
         }
-        [[nodiscard]] bool native_hud() const {
+        [[nodiscard]] bool native_hud() const override {
             return owner->replays_layers();
         }
-        [[nodiscard]] static double now() {
+        [[nodiscard]] double now() const override {
             return std::chrono::duration<double>(Clock::now().time_since_epoch()).count();
         }
-        [[nodiscard]] bool clone_capture(TurnKind kind) const;
-        void release_blend(TurnKind kind) const;
+        [[nodiscard]] bool clone_capture(TurnKind kind) override;
+        void release_blend(TurnKind kind) override;
         [[nodiscard]] hyprimate::workspace::InactiveSourceFacts inactive_source_facts(
-            const hyprimate::workspace::TurnComposition<Workspace> &composition) const;
+            const hyprimate::workspace::TurnComposition<Workspace> &composition) override;
         [[nodiscard]] bool capture_inactive_source(
-            const hyprimate::workspace::TurnComposition<Workspace> &composition) const;
-        void swap_slots() const;
-        void damage() const;
-        void diagnostic(std::string_view reason) const;
-        void landed() const;
+            const hyprimate::workspace::TurnComposition<Workspace> &composition) override;
+        void swap_slots() override;
+        void damage() override;
+        void diagnostic(std::string_view reason) override;
+        void landed() override;
     };
     struct MonitorState {
-        explicit MonitorState(Impl *owner) : port{.owner = owner, .entry = this} {
+        explicit MonitorState(Impl *owner) : port(owner, this) {
         }
         void latch_effect() {
             effect_program = port.owner->m_effect_program;
@@ -292,38 +328,59 @@ class CWorkspaceAnimation::Impl : public std::enable_shared_from_this<Impl> {
         Clock::time_point last = Clock::now();
         TurnPort port;
     };
-    struct InventoryPort {
-        using Fact =
-            hyprimate::workspace::InventoryWorkspace<PHLWORKSPACEREF, SP<Render::IFramebuffer>>;
+    [[nodiscard]] static std::shared_ptr<void> image_handle(const SP<Render::IFramebuffer> &image) {
+        return image ? std::shared_ptr<void>{std::make_shared<SP<Render::IFramebuffer>>(image)}
+                     : std::shared_ptr<void>{};
+    }
+    [[nodiscard]] static SP<Render::IFramebuffer> image_from_handle(
+        const std::shared_ptr<void> &handle) {
+        return handle ? *std::static_pointer_cast<const SP<Render::IFramebuffer>>(handle)
+                      : SP<Render::IFramebuffer>{};
+    }
+    struct InventoryPort : public hyprimate::workspace::IWorkspaceInventoryPort {
+        InventoryPort(Impl *owner_,
+            MonitorState *entry_,
+            const PHLMONITOR &monitor_,
+            hyprimate::workspace::WorkspaceTurn *turn_identity_,
+            std::uint64_t turn_revision_,
+            std::uint64_t inventory_revision_,
+            std::int64_t composition_identity_)
+            : owner(owner_),
+              entry(entry_),
+              monitor(monitor_),
+              turn_identity(turn_identity_),
+              turn_revision(turn_revision_),
+              inventory_revision(inventory_revision_),
+              composition_identity(composition_identity_) {
+        }
         Impl *owner;
         MonitorState *entry;
         PHLMONITOR monitor;
-        hyprimate::workspace::WorkspaceTurn<TurnPort> *turn_identity = nullptr;
+        hyprimate::workspace::WorkspaceTurn *turn_identity = nullptr;
         std::uint64_t turn_revision = 0;
         std::uint64_t inventory_revision = 0;
         std::int64_t composition_identity = 0;
         mutable bool revoked = false;
-        [[nodiscard]] static bool owns(const PHLWORKSPACEREF &workspace, std::uint64_t identity) {
-            const auto WORKSPACE = workspace.lock();
-            const auto MONITOR = WORKSPACE ? WORKSPACE->m_monitor.lock() : nullptr;
-            return MONITOR && MONITOR->m_enabled && MONITOR->m_output &&
-                   static_cast<std::uint64_t>(MONITOR->m_id) == identity;
+        [[nodiscard]] bool owns(hyprimate::workspace::WorkspaceAssociation workspace,
+            std::uint64_t identity) const override {
+            return owner->owns_workspace(workspace, identity);
         }
-        [[nodiscard]] bool allowed() const;
-        [[nodiscard]] std::uint64_t revision() const {
+        [[nodiscard]] bool allowed() const override;
+        [[nodiscard]] std::uint64_t revision() const override {
             return owner->m_inventory_revision;
         }
-        [[nodiscard]] static double now() {
+        [[nodiscard]] double now() const override {
             return std::chrono::duration<double>(Clock::now().time_since_epoch()).count();
         }
-        [[nodiscard]] static std::size_t workspace_count() {
+        [[nodiscard]] std::size_t workspace_count() const override {
             return static_cast<std::size_t>(
                 std::ranges::distance(State::Workspace::state()->workspaces()));
         }
-        [[nodiscard]] std::vector<Fact> workspaces() const;
+        [[nodiscard]] std::vector<hyprimate::workspace::InventoryWorkspaceFact> workspaces()
+            const override;
         [[nodiscard]] bool includes(const hyprimate::workspace::JourneyEndpoint &candidate,
             const hyprimate::workspace::JourneyEndpoint &source,
-            const hyprimate::workspace::JourneyEndpoint &destination) const {
+            const hyprimate::workspace::JourneyEndpoint &destination) const override {
             bool included = false;
             owner->m_styles.for_each([&]<class Style>(const auto &resources) {
                 if (Style::KIND != owner->m_style_kind) {
@@ -339,19 +396,31 @@ class CWorkspaceAnimation::Impl : public std::enable_shared_from_this<Impl> {
             return included;
         }
         [[nodiscard]] hyprimate::workspace::PreviewCaptureFacts capture_facts(
-            const PHLWORKSPACEREF &workspace) const;
-        [[nodiscard]] hyprimate::workspace::CompositionPlacements &placements() const {
+            hyprimate::workspace::WorkspaceAssociation workspace) const override;
+        [[nodiscard]] hyprimate::workspace::CompositionPlacements &placements() const override {
             return owner->m_placements;
         }
-        [[nodiscard]] SP<Render::IFramebuffer> local_wallpaper(int side) const;
-        [[nodiscard]] SP<Render::IFramebuffer> capture(const PHLWORKSPACEREF &workspace,
-            const SP<Render::IFramebuffer> &wallpaper,
-            hyprimate::workspace::PreviewCapturePlan plan) const;
-        void publish(
-            const std::shared_ptr<std::vector<hyprimate::workspace::WorkspacePreview>> &previews)
-            const {
+        [[nodiscard]] std::shared_ptr<void> local_wallpaper(int side) const override;
+        [[nodiscard]] std::shared_ptr<void> capture(
+            hyprimate::workspace::WorkspaceAssociation workspace,
+            const std::shared_ptr<void> &wallpaper,
+            hyprimate::workspace::PreviewCapturePlan plan) const override;
+        void publish(std::shared_ptr<std::vector<hyprimate::workspace::InventoryPreview>> previews)
+            const override {
             // prepare() has authorized the retained vector after its last callback.
-            entry->neighbors = previews;
+            auto converted =
+                std::make_shared<std::vector<hyprimate::workspace::WorkspacePreview>>();
+            if (previews) {
+                converted->reserve(previews->size());
+                for (const auto &preview : *previews) {
+                    converted->push_back({.endpoint = preview.endpoint,
+                        .image = CWorkspaceAnimation::Impl::image_from_handle(preview.image),
+                        .previous_image =
+                            CWorkspaceAnimation::Impl::image_from_handle(preview.previous_image),
+                        .live_mix = preview.live_mix});
+                }
+            }
+            entry->neighbors = std::move(converted);
         }
     };
     [[nodiscard]] bool replays_layers() const {
@@ -369,19 +438,20 @@ class CWorkspaceAnimation::Impl : public std::enable_shared_from_this<Impl> {
                 m_capture_profile == hyprimate::shader::WorkspaceCaptureProfile::SceneStack};
     }
 
-    using Composition = hyprimate::workspace::TurnComposition<PHLWORKSPACEREF>;
+    using Composition =
+        hyprimate::workspace::TurnComposition<hyprimate::workspace::WorkspaceAssociation>;
     struct Snapshot {
         PHLMONITOR monitor;
         Composition composition;
         bool ready = false;
         std::shared_ptr<MonitorState> state;
-        std::shared_ptr<hyprimate::workspace::WorkspaceTurn<TurnPort>> turn;
+        std::shared_ptr<hyprimate::workspace::WorkspaceTurn> turn;
         std::uint64_t revision = 0;
         std::uint64_t lifecycle = 0;
         std::optional<Direction> native_direction = std::nullopt;
     };
     Composition composition(const PHLMONITOR &monitor, bool ordered = false) {
-        const auto NUMBER = numbered(monitor->m_activeWorkspace);
+        const auto NUMBER = workspace_animation_detail::numbered(monitor->m_activeWorkspace);
         std::uint32_t order = 0;
         if (ordered && NUMBER) {
             for (const auto &candidate : State::Workspace::state()->workspaces()) {
@@ -407,7 +477,7 @@ class CWorkspaceAnimation::Impl : public std::enable_shared_from_this<Impl> {
             }
         }
         return {.identity = composition_id(monitor),
-            .workspace = monitor->m_activeWorkspace,
+            .workspace = association_for(monitor->m_activeWorkspace),
             .numbered = NUMBER,
             .special = monitor->m_activeSpecialWorkspace != nullptr,
             .logical_order = order,
@@ -417,6 +487,16 @@ class CWorkspaceAnimation::Impl : public std::enable_shared_from_this<Impl> {
             .monitor_y = monitor->m_position.y,
             .monitor_width = monitor->m_size.x,
             .monitor_height = monitor->m_size.y};
+    }
+    hyprimate::workspace::WorkspaceAssociation association_for(const PHLWORKSPACE &workspace);
+    [[nodiscard]] PHLWORKSPACE resolve_workspace(
+        hyprimate::workspace::WorkspaceAssociation association) const;
+    [[nodiscard]] bool owns_workspace(
+        hyprimate::workspace::WorkspaceAssociation workspace, std::uint64_t identity) const {
+        const auto WORKSPACE = resolve_workspace(workspace);
+        const auto MONITOR = WORKSPACE ? WORKSPACE->m_monitor.lock() : nullptr;
+        return MONITOR && MONITOR->m_enabled && MONITOR->m_output &&
+               static_cast<std::uint64_t>(MONITOR->m_id) == identity;
     }
     std::int64_t composition_id(const PHLMONITOR &monitor) {
         return monitor ? m_compositions.get(
@@ -435,7 +515,7 @@ class CWorkspaceAnimation::Impl : public std::enable_shared_from_this<Impl> {
     void pre_checks(const PHLMONITOR &monitor);
     void pre_render(const PHLMONITOR &monitor);
     void remove_monitor(const PHLMONITOR &monitor);
-    void clear();
+    std::uint64_t clear();
 
     std::vector<Snapshot> snapshot(std::initializer_list<PHLMONITOR> monitors);
     void finish(std::vector<Snapshot> &snapshots);
@@ -454,7 +534,7 @@ class CWorkspaceAnimation::Impl : public std::enable_shared_from_this<Impl> {
     void expire_unlatched_turns();
     void capture_gesture(const PHLMONITOR &monitor);
     void clear_gesture();
-    std::uint64_t queue(Render::CRenderContext &ctx,
+    std::optional<hyprimate::workspace::TurnTicket> queue(Render::CRenderContext &ctx,
         const PHLMONITOR &monitor,
         const Time::steady_tp &now,
         std::uint64_t output_serial);
@@ -491,7 +571,7 @@ class CWorkspaceAnimation::Impl : public std::enable_shared_from_this<Impl> {
         });
         return key;
     }
-    hyprimate::workspace::WorkspaceTurn<TurnPort> *turn(const PHLMONITOR &monitor) {
+    hyprimate::workspace::WorkspaceTurn *turn(const PHLMONITOR &monitor) {
         return monitor ? m_turns.find(monitor_key(monitor)) : nullptr;
     }
     const std::shared_ptr<MonitorState> *state_slot(const PHLMONITOR &monitor) const;
@@ -546,6 +626,7 @@ class CWorkspaceAnimation::Impl : public std::enable_shared_from_this<Impl> {
     static void damage(const PHLMONITOR &monitor);
 
     HANDLE m_handle = nullptr;
+    CHyprWindowPort &m_window_port;
     hyprimate::workspace::WorkspaceHookLifetime m_hook_lifetime;
     std::uint64_t m_lifecycle = 0;
     std::uint64_t m_gesture_revision = 0;
@@ -608,13 +689,22 @@ class CWorkspaceAnimation::Impl : public std::enable_shared_from_this<Impl> {
     };
     std::vector<ReadyOutput> m_ready_monitors;
     std::vector<PHLMONITORREF> m_scanout_inhibited;
-    hyprimate::workspace::WorkspaceTurns<std::uintptr_t, TurnPort> m_turns;
+    struct WorkspaceAssociationEntry {
+        PHLWORKSPACEREF workspace;
+        hyprimate::workspace::WorkspaceAssociation association;
+    };
+    std::vector<WorkspaceAssociationEntry> m_workspace_associations;
+    std::uint64_t m_next_workspace_association = 0;
+    hyprimate::workspace::WorkspaceTurns m_turns;
     hyprimate::workspace::CompositionIdentities<PHLWORKSPACE, PHLWORKSPACEREF> m_compositions;
     hyprimate::workspace::CompositionPlacements m_placements;
     hyprimate::config::WorkspaceStyle m_style_kind{};
     hyprimate::animation::StyleResources<hyprimate::workspace::WorkspaceStyles> m_styles;
     hyprimate::workspace::CompositionIdentities<PHLWINDOW, PHLWINDOWREF> m_window_identities;
     hyprimate::workspace::BeginRender m_begin_render = nullptr;
+    InputMethodWatcher m_input_method_watcher;
+    OutputSubmission m_output_submission;
+    std::uint64_t m_output_serial = 0;
 
     CFunctionHook *m_change_hook = nullptr;
     // Native optimized callers may lend their shared-pointer argument storage.
@@ -637,4 +727,3 @@ namespace workspace_animation_detail {
     void sample_resources(
         hyprimate::perf::Key key, CWorkspaceAnimation::Impl::MonitorState &entry) noexcept;
 }
-using workspace_animation_detail::sample_resources;

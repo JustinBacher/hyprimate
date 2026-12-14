@@ -2,10 +2,12 @@
 
 #include <cstdint>
 #include <memory>
+#include <span>
 #include <string>
 
 #include "compositors/hyprland/gl/CompositorContext.hpp"
 #include "compute/Compute.hpp"
+#include "shader/BackendParameterValues.hpp"
 #include "shader/GlesRuntime.hpp"
 
 namespace hyprimate::shader {
@@ -34,16 +36,22 @@ namespace hyprimate::shader {
     };
     std::uint64_t next_compute_instance_id() noexcept;
 
-    std::shared_ptr<WindowProgram> prepare_window_program(
-        Event event, const std::string &path, const std::string &parameters, std::string &error);
+    std::shared_ptr<WindowProgram> prepare_window_program(Event event,
+        const std::string &path,
+        const std::string &parameters,
+        std::string &error,
+        std::span<const backend::NamedValue> mapped = {});
     // Window profiles share a structural generation, while each selection keeps
     // its own immutable resolved parameter bank.
     struct WindowSelection {
         std::shared_ptr<WindowProgram> program;
         Values values;
     };
-    WindowSelection prepare_window_selection(
-        Event event, const std::string &path, const std::string &parameters, std::string &error);
+    WindowSelection prepare_window_selection(Event event,
+        const std::string &path,
+        const std::string &parameters,
+        std::string &error,
+        std::span<const backend::NamedValue> mapped = {});
     WindowSelection prepare_window_selection_from_package(Event event,
         Package package,
         Values values,

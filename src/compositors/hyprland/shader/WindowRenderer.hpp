@@ -11,12 +11,17 @@
 namespace hyprimate::shader {
     void release_window_alpha_matte() noexcept;
 
+    class ShaderWallpaper;
+
     // One instance per window transition. The render callback borrows the mapped
     // framebuffer or an isolated copy of the authorized native close snapshot.
+    // The borrowed ShaderWallpaper supplies the environment reads and emits;
+    // a null wallpaper (test-only direct callers) leaves them disabled.
     class WindowRenderer {
       public:
-        explicit WindowRenderer(
-            std::shared_ptr<WindowProgram> program, std::uint64_t diagnostic_seed);
+        explicit WindowRenderer(std::shared_ptr<WindowProgram> program,
+            std::uint64_t diagnostic_seed,
+            ShaderWallpaper *wallpaper = nullptr);
         ~WindowRenderer();
         WindowRenderer(const WindowRenderer &) = delete;
         WindowRenderer &operator=(const WindowRenderer &) = delete;

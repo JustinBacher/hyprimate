@@ -44,6 +44,7 @@ namespace {
             };
             struct Entry {
                 bool specified = false;
+                std::function<std::expected<void, std::string>(const STRING &)> validator;
                 Entry() = default;
                 virtual ~Entry() = default;
                 Entry(const Entry &) = default;
@@ -65,6 +66,13 @@ namespace {
                     [[maybe_unused]] Options &&...options)
                     : current(std::move(initial)) {
                     entries()[key] = this;
+                    (
+                        [&] {
+                            if constexpr (std::is_same_v<std::remove_cvref_t<Options>,
+                                              SStringValueOptions>)
+                                this->validator = options.validator;
+                        }(),
+                        ...);
                 }
                 [[nodiscard]] T value() const {
                     return current;
@@ -96,15 +104,18 @@ namespace {
     };
     // NOLINTNEXTLINE(readability-identifier-naming): mirrors Hyprland's HyprlandAPI namespace.
     namespace HyprlandAPI {
+        std::size_t add_calls = 0, fail_on_call = 0;
         // NOLINTNEXTLINE(readability-identifier-naming): mirrors HyprlandAPI::addConfigValueV2.
         template <typename T>
         bool addConfigValueV2(HANDLE /*handle*/, const SP<T> & /*value*/) {
-            return true;
+            return ++add_calls != fail_on_call;
         }
     }  // namespace HyprlandAPI
 }  // namespace
 
-#include "hyprland_config_generated.hpp"
+#define HYPRIMATE_CONFIG_FAKE_HOST
+#include "hyprland_config_generated.cpp"
+#undef HYPRIMATE_CONFIG_FAKE_HOST
 
 using namespace hyprimate::config;
 namespace {
@@ -118,6 +129,38 @@ namespace {
     }
     [[maybe_unused]] bool near(double first, double second) {
         return std::abs(first - second) < 0.00001;
+    }
+
+    bool registration_contract() {
+        SConfigValues values;
+        HyprlandAPI::add_calls = 0;
+        registerConfigValues(nullptr, values);
+        const auto count = HyprlandAPI::add_calls;
+        if (count < 3) return false;
+        const auto check = [](const char *key, const char *value) {
+            return bool(Config::Values::entries().at(key)->validator(value));
+        };
+        if (!check("plugin:hyprimate:window:style", "liquid") ||
+            check("plugin:hyprimate:window:style", "rotation") ||
+            !check("plugin:hyprimate:workspace:style", "rotation") ||
+            check("plugin:hyprimate:workspace:style", "liquid") ||
+            !check("plugin:hyprimate:window:options:swarm:lone_window_sides", " top, bottom ") ||
+            check("plugin:hyprimate:window:options:swarm:lone_window_sides", "top,") ||
+            check("plugin:hyprimate:window:options:swarm:lone_window_sides", "top,,bottom"))
+            return false;
+        for (const auto failure : {std::size_t{1}, count / 2, count}) {
+            HyprlandAPI::add_calls = 0;
+            HyprlandAPI::fail_on_call = failure;
+            bool threw = false;
+            try {
+                registerConfigValues(nullptr, values);
+            } catch (const std::runtime_error &) {
+                threw = true;
+            }
+            if (!threw || HyprlandAPI::add_calls != failure) return false;
+        }
+        HyprlandAPI::fail_on_call = 0;
+        return true;
     }
 
     bool package_requests_stay_independent() {
@@ -149,6 +192,7 @@ namespace {
 }  // namespace
 
 int main() try {
+    if (!registration_contract()) return 1;
     if (!package_requests_stay_independent()) return 1;
     SConfigValues values;
     registerConfigValues(nullptr, values);
@@ -323,7 +367,7 @@ int main() try {
     assert(near(config.paper.close.duration, 500));
     if (!near(config.construction.open.duration, 620) ||
         !near(config.construction.close.duration, 850) ||
-        config.construction.movement.variant != Variant::CrewCarry)
+        config.construction.movement.variant != ConstructionVariant::CrewCarry)
         return 1;
     set("window:options:construction:duration", 4250.0F);
     config = readConfig(values);
@@ -338,13 +382,16 @@ int main() try {
     set("window:close:options:construction:duration", 970.5F);
     if (!near(readConfig(values).construction.close.duration, 970.5)) return 1;
     set("window:movement:options:construction:variant", std::string("crew_carry"));
-    if (readConfig(values).construction.movement.variant != Variant::CrewCarry) return 1;
+    if (readConfig(values).construction.movement.variant != ConstructionVariant::CrewCarry)
+        return 1;
     set("window:movement:options:construction:variant", std::string("crane"));
-    if (readConfig(values).construction.movement.variant != Variant::Crane) return 1;
+    if (readConfig(values).construction.movement.variant != ConstructionVariant::Crane) return 1;
     set("window:movement:options:construction:variant", std::string("piece_by_piece"));
-    if (readConfig(values).construction.movement.variant != Variant::PieceByPiece) return 1;
+    if (readConfig(values).construction.movement.variant != ConstructionVariant::PieceByPiece)
+        return 1;
     set("window:movement:options:construction:variant", std::string("unsupported"));
-    if (readConfig(values).construction.movement.variant != Variant::CrewCarry) return 1;
+    if (readConfig(values).construction.movement.variant != ConstructionVariant::CrewCarry)
+        return 1;
     assert(near(config.paper.open.paperStiffness, .72) &&
            near(config.paper.close.paperStiffness, .72));
     assert(near(config.paper.open.settling, .45) && near(config.paper.close.settling, .45));
@@ -436,11 +483,11 @@ int main() try {
     set("window:open:options:paper:simulation_quality", std::string("high"));
     set("window:open:options:paper:unfold_tension", 0.81F);
     config = readConfig(values);
-    assert(config.paper.open.crumpleOrigin == CrumpleOrigin::Cursor);
-    assert(config.paper.close.crumpleOrigin == CrumpleOrigin::Left);
-    assert(config.paper.close.forceDirection == ForceDirection::Rotational);
-    assert(config.paper.open.simulationQuality == SimulationQuality::High);
-    assert(config.paper.close.simulationQuality == SimulationQuality::Adaptive);
+    assert(config.paper.open.crumpleOrigin == PaperCrumpleOrigin::Cursor);
+    assert(config.paper.close.crumpleOrigin == PaperCrumpleOrigin::Left);
+    assert(config.paper.close.forceDirection == PaperForceDirection::Rotational);
+    assert(config.paper.open.simulationQuality == PaperSimulationQuality::High);
+    assert(config.paper.close.simulationQuality == PaperSimulationQuality::Adaptive);
     assert(near(config.paper.open.unfoldTension, 0.81));
 
     // Non-numeric styles and direction-specific options inherit too.
@@ -450,23 +497,23 @@ int main() try {
     set("window:options:swarm:lone_window_sides", std::string("top,left"));
     set("window:options:liquid:default_animation_edge", std::string("top"));
     config = readConfig(values);
-    assert(config.bubble.movement.shape == Shape::Circle);
+    assert(config.bubble.movement.shape == BubbleShape::Circle);
     assert(config.liquid.open.color == 0xff123456U && config.liquid.close.color == 0xff123456U);
-    assert(config.liquid.open.defaultAnimationEdge == DefaultAnimationEdge::Top);
-    assert(config.liquid.close.defaultAnimationEdge == DefaultAnimationEdge::Top);
+    assert(config.liquid.open.defaultAnimationEdge == LiquidDefaultAnimationEdge::Top);
+    assert(config.liquid.close.defaultAnimationEdge == LiquidDefaultAnimationEdge::Top);
     assert(!config.liquid.close.splash);
-    assert(config.swarm.open.loneWindowSides.has(LoneWindowSides::Top));
-    assert(!config.swarm.open.loneWindowSides.has(LoneWindowSides::Bottom));
-    assert(config.swarm.close.loneWindowSides.has(LoneWindowSides::Left));
+    assert(config.swarm.open.loneWindowSides.has(SwarmLoneWindowSides::Top));
+    assert(!config.swarm.open.loneWindowSides.has(SwarmLoneWindowSides::Bottom));
+    assert(config.swarm.close.loneWindowSides.has(SwarmLoneWindowSides::Left));
     set("window:close:options:liquid:splash", true);
     set("window:open:options:swarm:lone_window_sides", std::string("all"));
     set("window:close:options:liquid:default_animation_edge", std::string("right"));
     config = readConfig(values);
     assert(config.liquid.close.splash);
-    assert(config.liquid.open.defaultAnimationEdge == DefaultAnimationEdge::Top);
-    assert(config.liquid.close.defaultAnimationEdge == DefaultAnimationEdge::Right);
-    assert(config.swarm.open.loneWindowSides.has(LoneWindowSides::Bottom));
-    assert(!config.swarm.close.loneWindowSides.has(LoneWindowSides::Bottom));
+    assert(config.liquid.open.defaultAnimationEdge == LiquidDefaultAnimationEdge::Top);
+    assert(config.liquid.close.defaultAnimationEdge == LiquidDefaultAnimationEdge::Right);
+    assert(config.swarm.open.loneWindowSides.has(SwarmLoneWindowSides::Bottom));
+    assert(!config.swarm.close.loneWindowSides.has(SwarmLoneWindowSides::Bottom));
 
     // Liquid and cloth choose opening origins and closing exits independently.
     set("window:open:options:liquid:edge_bounds", std::string("work_area"));
@@ -478,16 +525,16 @@ int main() try {
     set("window:close:options:cloth:default_animation_edge", std::string("top"));
     set("window:close:options:cloth:edge_bounds", std::string("screen"));
     config = readConfig(values);
-    assert(config.liquid.open.defaultAnimationEdge == DefaultAnimationEdge::Top);
-    assert(config.liquid.open.edgeBounds == EdgeBounds::WorkArea);
-    assert(config.cloth.open.defaultAnimationEdge == DefaultAnimationEdge::Left);
-    assert(config.cloth.open.edgeBounds == EdgeBounds::Screen);
-    assert(config.liquid.close.side == Side::Right);
-    assert(config.liquid.close.defaultAnimationEdge == DefaultAnimationEdge::Right);
-    assert(config.liquid.close.edgeBounds == EdgeBounds::WorkArea);
-    assert(config.cloth.close.side == Side::Origin);
-    assert(config.cloth.close.defaultAnimationEdge == DefaultAnimationEdge::Top);
-    assert(config.cloth.close.edgeBounds == EdgeBounds::Screen);
+    assert(config.liquid.open.defaultAnimationEdge == LiquidDefaultAnimationEdge::Top);
+    assert(config.liquid.open.edgeBounds == LiquidEdgeBounds::WorkArea);
+    assert(config.cloth.open.defaultAnimationEdge == ClothDefaultAnimationEdge::Left);
+    assert(config.cloth.open.edgeBounds == ClothEdgeBounds::Screen);
+    assert(config.liquid.close.side == LiquidSide::Right);
+    assert(config.liquid.close.defaultAnimationEdge == LiquidDefaultAnimationEdge::Right);
+    assert(config.liquid.close.edgeBounds == LiquidEdgeBounds::WorkArea);
+    assert(config.cloth.close.side == ClothSide::Origin);
+    assert(config.cloth.close.defaultAnimationEdge == ClothDefaultAnimationEdge::Top);
+    assert(config.cloth.close.edgeBounds == ClothEdgeBounds::Screen);
 
     // Explicit values equal to old defaults still take precedence over global settings.
     set("window:open:options:paper:duration", 600.0F);

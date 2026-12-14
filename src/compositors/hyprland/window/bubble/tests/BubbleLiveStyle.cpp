@@ -5,13 +5,13 @@
 #include "BubbleStyle.hpp"
 
 namespace {
-    hyprimate::BubbleShape bubble_shape(hyprimate::config::Shape shape) {
+    hyprimate::BubbleShape bubble_shape(hyprimate::config::BubbleShape shape) {
         switch (shape) {
-            case hyprimate::config::Shape::Ellipse:
+            case hyprimate::config::BubbleShape::Ellipse:
                 return hyprimate::BubbleShape::Ellipse;
-            case hyprimate::config::Shape::Circle:
+            case hyprimate::config::BubbleShape::Circle:
                 return hyprimate::BubbleShape::Circle;
-            case hyprimate::config::Shape::Pillow:
+            case hyprimate::config::BubbleShape::Pillow:
                 return hyprimate::BubbleShape::Pillow;
         }
         return hyprimate::BubbleShape::Pillow;

@@ -8,7 +8,7 @@
 #include <cstdlib>
 #include <cstring>
 
-#include "window/WindowAnimationFacts.hpp"
+#include "shared/Core.hpp"
 
 namespace hyprimate::smoke_evidence {
     inline bool enabled() noexcept {

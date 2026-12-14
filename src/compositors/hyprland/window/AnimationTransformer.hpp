@@ -13,7 +13,7 @@
 #include "HyprWindowAnimations.hpp"
 #include "window/WindowAnimationEntry.hpp"
 #ifdef HYPRIMATE_WORKER_RECEIPT_MARKER
-#include "perf/WorkerReceiptMarker.hpp"
+#include "diagnostics/WorkerReceiptMarker.hpp"
 #endif
 
 inline hyprimate::Box to_box(const CBox &box) {
@@ -38,9 +38,15 @@ class CAnimationTransformer final : public Render::IWindowTransformer {
     Render::SWindowTransformBuffer transform(Render::CRenderContext &ctx,
         const Render::SWindowTransformBuffer &input,
         const Render::SWindowTransformContext &context) override;
-    // A matching method is virtual only in the private native receipt SDK.
+#ifdef HYPRLAND_TRANSFORM_SCENE_RECEIPT_ABI
+    // The private native receipt SDK declares this virtual; override it.
+    void onSceneComposite(
+        Render::CRenderContext &, const Render::SWindowTransformBuffer &) noexcept override;
+#else
+    // The stock transformer ABI has no matching virtual; this is a plain member.
     void onSceneComposite(
         Render::CRenderContext &, const Render::SWindowTransformBuffer &) noexcept;
+#endif
     [[nodiscard]] int priority() const override;
     [[nodiscard]] bool active() const override;
     [[nodiscard]] bool blocksDirectScanout() const override;
@@ -95,7 +101,7 @@ class CAnimationTransformer final : public Render::IWindowTransformer {
         hyprimate::Vec2 output_extent{};
         std::uint32_t input_texture = 0, output_texture = 0;
 #ifdef HYPRIMATE_WORKER_RECEIPT_MARKER
-        hyprimate::perf::worker_receipt::Receipt marker;
+        hyprimate::diagnostics::worker_receipt::Receipt marker;
 #endif
     };
     std::optional<MappedSceneCandidate> m_scene_candidate;
@@ -117,7 +123,7 @@ class CAnimationTransformer final : public Render::IWindowTransformer {
     struct PendingPresent {
         std::uint64_t serial = 0, monitor = 0, frame = 0;
 #ifdef HYPRIMATE_WORKER_RECEIPT_MARKER
-        hyprimate::perf::worker_receipt::Receipt marker{};
+        hyprimate::diagnostics::worker_receipt::Receipt marker{};
 #endif
     };
     std::array<PendingPresent, 8> m_pending_present{};

@@ -27,11 +27,12 @@
 #include "HyprContinuationOutput.hpp"
 #include "HyprWindowPort.hpp"
 #include "StyleTypes.hpp"
+#include "compositors/hyprland/CaptureScope.hpp"
 #include "compositors/hyprland/gl/NativeFramebuffer.hpp"
-#include "compositors/hyprland/workspace/WorkspaceCaptureScope.hpp"
+#include "diagnostics/ClothResizeTrace.hpp"
+#include "diagnostics/WorkerReceiptMarker.hpp"
 #include "perf/Diagnostics.hpp"
 #include "perf/GpuTimer.hpp"
-#include "perf/WorkerReceiptMarker.hpp"
 #include "shader/PresentationTracker.hpp"
 #include "window/WindowAnimations.hpp"
 
@@ -182,7 +183,7 @@ CAnimationTransformer::CAnimationTransformer(
     PHLWINDOWREF window, HyprWindowAnimations &animations, CHyprWindowPort &port, Handle handle)
     : m_window(std::move(window)), m_animations(animations), m_port(port), m_handle(handle) {
 #if defined(HYPRIMATE_WORKER_RECEIPT_MARKER) && !defined(HYPRLAND_TRANSFORM_SCENE_RECEIPT_ABI)
-    if (hyprimate::perf::worker_receipt::enabled()) {
+    if (hyprimate::diagnostics::worker_receipt::enabled()) {
         static bool reported = false;
         if (!std::exchange(reported, true))
             std::fprintf(stderr,
@@ -243,7 +244,7 @@ void CAnimationTransformer::stock_best_effort_draw(
                                                m_animations.confirm_mapped_worker_best_effort(
                                                    m_handle, draw.serial, draw.monitor, draw.frame);
 #ifdef HYPRIMATE_WORKER_RECEIPT_MARKER
-                        if (confirmed && hyprimate::perf::worker_receipt::enabled()) {
+                        if (confirmed && hyprimate::diagnostics::worker_receipt::enabled()) {
                             std::fprintf(stderr,
                                 "[hyprimate] window worker best-effort-present serial=%llu "
                                 "monitor=%llu frame=%llu handle=%u:%u\n",
@@ -253,8 +254,8 @@ void CAnimationTransformer::stock_best_effort_draw(
                                 m_handle.index,
                                 m_handle.generation);
                             if (draw.marker.valid) {
-                                hyprimate::perf::worker_receipt::staged = draw.marker;
-                                hyprimate::perf::worker_receipt::accept(
+                                hyprimate::diagnostics::worker_receipt::staged = draw.marker;
+                                hyprimate::diagnostics::worker_receipt::accept(
                                     m_handle.index, m_handle.generation, draw.monitor, 0, false);
                             }
                         }
@@ -273,7 +274,7 @@ void CAnimationTransformer::stock_best_effort_draw(
             pending = {
                 .serial = serial, .monitor = m_port.monitor_identity(monitor), .frame = frame};
 #ifdef HYPRIMATE_WORKER_RECEIPT_MARKER
-            pending.marker = hyprimate::perf::worker_receipt::staged;
+            pending.marker = hyprimate::diagnostics::worker_receipt::staged;
 #endif
             return;
         }
@@ -398,8 +399,8 @@ void CAnimationTransformer::onSceneComposite(
         const bool promoted = m_animations.confirm_mapped_worker_presented(m_handle, draw);
 #ifdef HYPRIMATE_WORKER_RECEIPT_MARKER
         if (promoted && candidate->marker.valid) {
-            hyprimate::perf::worker_receipt::staged = candidate->marker;
-            hyprimate::perf::worker_receipt::accept(
+            hyprimate::diagnostics::worker_receipt::staged = candidate->marker;
+            hyprimate::diagnostics::worker_receipt::accept(
                 m_handle.index, m_handle.generation, draw.monitor, 0, false);
         }
 #endif
@@ -483,7 +484,7 @@ SWindowTransformBuffer CAnimationTransformer::transform(CRenderContext &ctx,
                         if (m_animations.confirm_mapped_worker_drawn(m_handle, draw)) {
 #ifndef HYPRLAND_TRANSFORM_SCENE_RECEIPT_ABI
 #ifdef HYPRIMATE_WORKER_RECEIPT_MARKER
-                            hyprimate::perf::worker_receipt::staged = c.marker;
+                            hyprimate::diagnostics::worker_receipt::staged = c.marker;
 #endif
                             stock_best_effort_draw(monitor, c.raster.serial, c.raster.frame);
 #endif
@@ -627,7 +628,7 @@ SWindowTransformBuffer CAnimationTransformer::transform(CRenderContext &ctx,
     }
     m_scene_candidate.reset();
 #ifdef HYPRIMATE_WORKER_RECEIPT_MARKER
-    if (SHADER) hyprimate::perf::worker_receipt::staged = {};
+    if (SHADER) hyprimate::diagnostics::worker_receipt::staged = {};
 #endif
     CHyprAnimationCanvas canvas{ctx, m_port.canvas_resources()};
     if (PAIRED_BLUR) {
@@ -700,7 +701,7 @@ SWindowTransformBuffer CAnimationTransformer::transform(CRenderContext &ctx,
     const bool owner_drew = SHADER && input.success && !canvas.captures_pixels();
     if (owner_drew && !PAIRED_BLUR) m_port.continuation_owner_drew(m_handle, m_window, ctx);
 #ifdef HYPRIMATE_WORKER_RECEIPT_MARKER
-    const auto worker_marker = hyprimate::perf::worker_receipt::staged;
+    const auto worker_marker = hyprimate::diagnostics::worker_receipt::staged;
 #endif
     const bool TRANSFORMED = canvas.layer() != nullptr;
     if (!canvas.layer()) {
@@ -812,7 +813,7 @@ SWindowTransformBuffer CAnimationTransformer::transform(CRenderContext &ctx,
 #endif
     }
     if (SHADER && TRANSFORMED && !canvas.captures_pixels() &&
-        std::getenv("HYPRIMATE_CLOTH_RESIZE_TRACE"))
+        hyprimate::diagnostics::cloth_resize_trace_enabled())
         LOG(Log::INFO,
             "[hyprimate] cloth resize outer handle={}:{} source={},{},{},{}",
             m_handle.index,

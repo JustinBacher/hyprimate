@@ -89,6 +89,7 @@ void CHyprWindowPort::queue_tail(
     data.window_rounding_power = draw.window_rounding_power;
     data.alpha = draw.alpha;
     data.monitor = draw.monitor;
+    data.native_monitor = canvas.context().m_data.pMonitor;
     data.frame = draw.frame;
     data.damage = CRegion{host_box(draw.canvas_box)};
     Render::IHyprRenderer::addPassElement(

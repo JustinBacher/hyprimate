@@ -7,7 +7,7 @@
 #include <EGL/egl.h>
 #include <time.h>
 
-#include "perf/SmokeEvidence.hpp"
+#include "diagnostics/SmokeEvidence.hpp"
 
 namespace hyprimate::construction::gpu_diagnostics {
     inline std::atomic<std::uint64_t> next_allocation{1};

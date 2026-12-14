@@ -21,9 +21,9 @@
 #include "CornerRadiiCompat.hpp"
 #include "HyprWindowPort.hpp"
 #include "StyleTypes.hpp"
-#include "compositors/hyprland/workspace/WorkspaceCaptureScope.hpp"
+#include "compositors/hyprland/CaptureScope.hpp"
+#include "diagnostics/SmokeEvidence.hpp"
 #include "perf/LiveProfiler.hpp"
-#include "perf/SmokeEvidence.hpp"
 #include "window/WindowAnimations.hpp"
 
 using namespace hyprimate::animation::close_detail;

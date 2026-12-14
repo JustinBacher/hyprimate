@@ -85,14 +85,17 @@ namespace hyprimate::shader {
         return prepared;
     }
 
-    std::shared_ptr<SceneProgram> prepare_scene_program(
-        Event event, const std::string &path, const std::string &parameters, std::string &error) {
+    std::shared_ptr<SceneProgram> prepare_scene_program(Event event,
+        const std::string &path,
+        const std::string &parameters,
+        std::string &error,
+        std::span<const backend::NamedValue> mapped) {
         if (event != Event::Workspace && event != Event::Wallpaper) {
             fail(error, "not a scene shader event");
             return {};
         }
         return retain_scene_program(
-            event, prepare_window_program(event, path, parameters, error), error);
+            event, prepare_window_program(event, path, parameters, error, mapped), error);
     }
 
     std::shared_ptr<SceneProgram> prepare_workspace_program(

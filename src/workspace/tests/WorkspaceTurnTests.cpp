@@ -18,25 +18,47 @@ namespace {
     const auto LINEAR = [](double time) { return time; };
     const auto SQUARE = [](double time) { return time * time; };
 
+    struct FloatingTestPort : FakeWorkspacePort::PresentationPort, IFloatingPresentationPort {
+        [[nodiscard]] std::size_t old_count() const override {
+            return FakeWorkspacePort::PresentationPort::old_count();
+        }
+        [[nodiscard]] std::size_t live_count() const override {
+            return FakeWorkspacePort::PresentationPort::live_count();
+        }
+        [[nodiscard]] FloatingFacts old_window(std::size_t index) const override {
+            return FakeWorkspacePort::PresentationPort::old_window(index);
+        }
+        [[nodiscard]] FloatingFacts live_window(std::size_t index) const override {
+            return FakeWorkspacePort::PresentationPort::live_window(index);
+        }
+        void begin(std::size_t count) override {
+            FakeWorkspacePort::PresentationPort::begin(count);
+        }
+        void emit(const FloatingPresentation &command) override {
+            FakeWorkspacePort::PresentationPort::emit(command);
+        }
+    };
+
     struct Fixture {
-        FakeWorkspacePort port;
-        WorkspaceTurn<FakeWorkspacePort> turn{port};
+        FakeWorkspaceTurnPort port;
+        WorkspaceTurn turn{port};
         std::shared_ptr<FakeWorkspace> one = std::make_shared<FakeWorkspace>(1);
         std::shared_ptr<FakeWorkspace> two = std::make_shared<FakeWorkspace>(2);
         std::shared_ptr<FakeWorkspace> three = std::make_shared<FakeWorkspace>(3);
         std::shared_ptr<FakeWorkspace> four = std::make_shared<FakeWorkspace>(4);
-        FakeWorkspacePort::Composition a = port.composition(one);
-        FakeWorkspacePort::Composition b = port.composition(two);
-        FakeWorkspacePort::Composition c = port.composition(three);
-        FakeWorkspacePort::Composition d = port.composition(four);
+        FakeWorkspaceTurnPort::Composition a = port.composition(one);
+        FakeWorkspaceTurnPort::Composition b = port.composition(two);
+        FakeWorkspaceTurnPort::Composition c = port.composition(three);
+        FakeWorkspaceTurnPort::Composition d = port.composition(four);
 
         void start() {
             CHECK(turn.stage(a));
             turn.begin(a, b, 1.0, LINEAR);
             CHECK(turn.active());
         }
-        void frame(
-            const FakeWorkspacePort::Composition &current, double elapsed, bool display = true) {
+        void frame(const FakeWorkspaceTurnPort::Composition &current,
+            double elapsed,
+            bool display = true) {
             port.advance(elapsed);
             turn.frame(current, elapsed);
             if (display && turn.presented_once() && turn.drawable()) {
@@ -67,11 +89,11 @@ namespace {
         }
     };
 
-    struct LandingCallbackPort : FakeWorkspacePort {
+    struct LandingCallbackPort : FakeWorkspaceTurnPort {
         std::function<void()> on_landed;
 
-        void landed() {
-            FakeWorkspacePort::landed();
+        void landed() override {
+            FakeWorkspaceTurnPort::landed();
             if (on_landed) {
                 on_landed();
             }
@@ -81,7 +103,7 @@ namespace {
     void landing_revision_distinguishes_supersession() {
         for (const bool SUPERSEDE : {false, true}) {
             LandingCallbackPort port;
-            WorkspaceTurn<LandingCallbackPort> turn{port};
+            WorkspaceTurn turn{port};
             const auto ONE = std::make_shared<FakeWorkspace>(1);
             const auto TWO = std::make_shared<FakeWorkspace>(2);
             const auto FROM = port.composition(ONE);
@@ -95,7 +117,7 @@ namespace {
                 port.on_landed = [&] { turn.begin(TARGET, FROM, 1.0, LINEAR); };
             }
             auto landing_revision = std::uint64_t{0};
-            auto outcome = WorkspaceTurn<LandingCallbackPort>::FrameOutcome::Continued;
+            auto outcome = WorkspaceTurn::FrameOutcome::Continued;
             for (int i = 0; i < 40 && port.landings == 0; ++i) {
                 port.advance(.05);
                 landing_revision = turn.revision();
@@ -106,11 +128,11 @@ namespace {
             }
             CHECK(port.landings == 1);
             if (SUPERSEDE) {
-                CHECK(outcome == WorkspaceTurn<LandingCallbackPort>::FrameOutcome::Superseded);
+                CHECK(outcome == WorkspaceTurn::FrameOutcome::Superseded);
                 CHECK(turn.active());
                 CHECK(turn.revision() > landing_revision + 1);
             } else {
-                CHECK(outcome == WorkspaceTurn<LandingCallbackPort>::FrameOutcome::Finished);
+                CHECK(outcome == WorkspaceTurn::FrameOutcome::Finished);
                 CHECK(!turn.active());
                 CHECK(turn.revision() == landing_revision + 1);
             }
@@ -118,17 +140,17 @@ namespace {
     }
 
     void frame_damage_reentrancy_is_superseded() {
-        struct DamageCallbackPort : FakeWorkspacePort {
+        struct DamageCallbackPort : FakeWorkspaceTurnPort {
             std::function<void()> on_damage;
 
-            void damage() {
-                FakeWorkspacePort::damage();
+            void damage() override {
+                FakeWorkspaceTurnPort::damage();
                 if (auto callback = std::exchange(on_damage, {})) {
                     callback();
                 }
             }
         } port;
-        WorkspaceTurn<DamageCallbackPort> turn{port};
+        WorkspaceTurn turn{port};
         const auto SOURCE_WORKSPACE = std::make_shared<FakeWorkspace>(1);
         const auto DESTINATION_WORKSPACE = std::make_shared<FakeWorkspace>(2);
         const auto SOURCE = port.composition(SOURCE_WORKSPACE);
@@ -140,7 +162,7 @@ namespace {
         turn.presented(true);
         port.on_damage = [&] { turn.cancel(); };
         const auto OUTCOME = turn.frame(DESTINATION, .1);
-        CHECK(OUTCOME == WorkspaceTurn<DamageCallbackPort>::FrameOutcome::Superseded);
+        CHECK(OUTCOME == WorkspaceTurn::FrameOutcome::Superseded);
         CHECK(!turn.active());
     }
     void identity_and_direction() {
@@ -248,7 +270,7 @@ namespace {
 
     void latched_shader_pair_lands_after_effect_disable() {
         Fixture fixture;
-        WorkspaceTurns<int, FakeWorkspacePort> turns;
+        WorkspaceTurns turns;
         const auto RESOLVE = [](std::string_view) -> Transition::Curve { return LINEAR; };
         turns.configure(true, 1, .6, "curve", true, RESOLVE);
         const auto ACTIVE = turns.get(1, fixture.port);
@@ -359,7 +381,7 @@ namespace {
         CHECK(fixture.draw(style, false));
         fixture.frame(fixture.b, .25, false);
         const auto discarded = fixture.turn.queue(true, [] { return true; });
-        CHECK(discarded != 0);
+        CHECK(discarded.has_value());
         fixture.turn.begin(fixture.b, fixture.a, 1.0, LINEAR);
         CHECK(std::abs(fixture.turn.progress() - .25) < 1e-12);
         CHECK(fixture.turn.draw_queued(
@@ -670,7 +692,7 @@ namespace {
 
     void replacement_during_package_draw_cannot_present_the_old_frame() {
         Fixture fixture;
-        WorkspaceTurns<int, FakeWorkspacePort> turns;
+        WorkspaceTurns turns;
         const auto queue = [&] {
             auto &turn = *turns.get(1, fixture.port);
             CHECK(turn.stage(fixture.a));
@@ -680,7 +702,7 @@ namespace {
         };
         const auto ticket = queue();
         CHECK(ticket);
-        std::uint64_t replacement = 0;
+        std::optional<TurnTicket> replacement;
         using Turn = decltype(fixture.turn);
         const auto current = [&] { return turns.find(1); };
         const auto draw = [&](const auto &, const auto &may_present) {
@@ -735,7 +757,7 @@ namespace {
         fixture.port.safety_facts = {};
         fixture.start();
         fixture.present();
-        std::uint64_t inner_ticket = 0;
+        std::optional<TurnTicket> inner_ticket;
         CHECK(!fixture.turn.queue(true, [&] {
             inner_ticket = fixture.turn.queue(true, [] { return true; });
             return true;
@@ -764,17 +786,17 @@ namespace {
     }
 
     void capture_and_curve_callbacks_cannot_revive_cancelled_turns() {
-        struct Port : FakeWorkspacePort {
+        struct Port : FakeWorkspaceTurnPort {
             std::function<void()> callback;
-            bool capture(CaptureKind kind, const Composition &composition) {
-                const bool result = FakeWorkspacePort::capture(kind, composition);
+            bool capture(CaptureKind kind, const Composition &composition) override {
+                const bool result = FakeWorkspacePort::capture(kind, to_fake(composition));
                 if (auto call = std::exchange(callback, {})) {
                     call();
                 }
                 return result;
             }
         } port;
-        WorkspaceTurn<Port> turn{port};
+        WorkspaceTurn turn{port};
         const auto one = std::make_shared<FakeWorkspace>(1);
         const auto two = std::make_shared<FakeWorkspace>(2);
         const auto a = port.composition(one);
@@ -823,7 +845,7 @@ namespace {
         CHECK(turn.drawable() && std::abs(turn.progress() - .1) < 1e-9);
         throw_during_sample = true;
         const auto CURVE_OUTCOME = turn.frame(b, .1);
-        CHECK(CURVE_OUTCOME == WorkspaceTurn<Port>::FrameOutcome::Finished);
+        CHECK(CURVE_OUTCOME == WorkspaceTurn::FrameOutcome::Finished);
         CHECK(!turn.active());
         port.callback = [&] {
             CHECK(turn.stage(a));
@@ -832,7 +854,7 @@ namespace {
         CHECK(!turn.stage(a));
         CHECK(turn.active() && turn.destination().identity == b.identity);
 
-        WorkspaceTurns<int, FakeWorkspacePort> turns;
+        WorkspaceTurns turns;
         const auto linear = [](std::string_view) -> Transition::Curve { return LINEAR; };
         turns.configure(
             true, 1, 1.0, "initial", true, [&](std::string_view name) -> Transition::Curve {
@@ -850,7 +872,7 @@ namespace {
         const auto queued = retained->queue(true, [] { return true; });
         turns.reload();
         int displays = 0;
-        using Turn = WorkspaceTurn<FakeWorkspacePort>;
+        using Turn = WorkspaceTurn;
         CHECK(Turn::Presentation::Skipped == Turn::draw_queued(
                                                  queued,
                                                  [&] { return retained.get(); },
@@ -863,9 +885,9 @@ namespace {
     }
 
     void registry_settings_and_reload() {
-        FakeWorkspacePort first;
-        FakeWorkspacePort second;
-        WorkspaceTurns<int, FakeWorkspacePort> turns;
+        FakeWorkspaceTurnPort first;
+        FakeWorkspaceTurnPort second;
+        WorkspaceTurns turns;
         int resolutions = 0;
         bool use_square = false;
         const auto RESOLVE = [&](std::string_view) -> Transition::Curve {
@@ -914,7 +936,7 @@ namespace {
         turns.configure(false, 2, 2.0, "curve", false, RESOLVE);
         CHECK(!turns.enabled());
         CHECK(turns.find(2) == nullptr);
-        WorkspaceTurns<int, FakeWorkspacePort> delayed;
+        WorkspaceTurns delayed;
         int attempts = 0;
         const auto DELAYED_RESOLVE = [&](std::string_view) -> Transition::Curve {
             ++attempts;
@@ -931,7 +953,7 @@ namespace {
 
     void zero_duration_releases_turn_to_native() {
         Fixture fixture;
-        WorkspaceTurns<int, FakeWorkspacePort> turns;
+        WorkspaceTurns turns;
         int resolutions = 0;
         const auto RESOLVE = [&](std::string_view) -> Transition::Curve {
             ++resolutions;
@@ -1059,7 +1081,7 @@ namespace {
     }
 
     void context_and_safety_gates() {
-        using Turn = WorkspaceTurn<FakeWorkspacePort>;
+        using Turn = WorkspaceTurn;
         CHECK(Turn::prime_native({.enabled = true, .output_configured = true}));
         CHECK(!Turn::prime_native({.output_configured = true}));
         CHECK(!Turn::prime_native({.enabled = true}));
@@ -1202,12 +1224,12 @@ namespace {
 
     void floating_presentation_commands() {
         Fixture fixture;
-        FakeWorkspacePort::PresentationPort presentation{
-            .old = {{.identity = 10, .rect = {0., 1., 2., 3.}, .order = 3.},
-                {.identity = 20, .opacity = .8F, .order = 0.}},
-            .live = {{.identity = 10, .rect = {4., 5., 6., 7.}, .opacity = .9F, .order = 1.},
-                {.identity = 30, .opacity = .5F, .order = 2.}},
-            .emitted = {}};
+        FloatingTestPort presentation;
+        presentation.old = {{.identity = 10, .rect = {0., 1., 2., 3.}, .order = 3.},
+            {.identity = 20, .opacity = .8F, .order = 0.}};
+        presentation.live = {
+            {.identity = 10, .rect = {4., 5., 6., 7.}, .opacity = .9F, .order = 1.},
+            {.identity = 30, .opacity = .5F, .order = 2.}};
         CHECK(fixture.turn.present_floating(CaptureKind::SourceIsolated, presentation, .25));
         CHECK(presentation.emitted.size() == 3);
         const auto &retired = presentation.emitted[0];
@@ -1232,7 +1254,7 @@ namespace {
         presentation.allocation_succeeds = false;
         CHECK(!fixture.turn.present_floating(CaptureKind::SourceIsolated, presentation, .75));
 
-        FakeWorkspacePort::PresentationPort empty;
+        FloatingTestPort empty;
         CHECK(fixture.turn.present_floating(CaptureKind::DestinationLive, empty, .5));
         CHECK(empty.emitted.empty());
     }
@@ -1272,6 +1294,7 @@ namespace {
         fixture.start();
         fixture.present();
         auto ticket = fixture.turn.queue(true, [] { return true; });
+        CHECK(ticket && ticket->ticket != 0 && ticket->revision == fixture.turn.revision());
         int nested_submissions = 0;
         const auto nested = [&] {
             return Turn::draw_queued(ticket, current, [&](const auto &, const auto &may_present) {
@@ -1307,7 +1330,7 @@ namespace {
         fixture.start();
         fixture.present();
         ticket = fixture.turn.queue(true, [] { return true; });
-        std::uint64_t replacement = 0;
+        std::optional<TurnTicket> replacement;
         CHECK(Turn::draw_queued(ticket, current, [&](const auto &, const auto &) -> bool {
             replacement = fixture.turn.queue(true, [] { return true; });
             throw 1;

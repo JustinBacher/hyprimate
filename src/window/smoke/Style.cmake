@@ -41,9 +41,9 @@ endif()
     add_executable(smoke-visual-qualification EXCLUDE_FROM_ALL
         src/window/smoke/tests/SmokeVisualQualification.cpp
         src/window/smoke/SmokeMaterial.cpp)
-    add_dependencies(smoke-visual-qualification generate-config generate-smoke-shaders)
+    add_dependencies(smoke-visual-qualification generate-smoke-shaders)
     target_include_directories(smoke-visual-qualification PRIVATE
-        ${CONFIG_GENERATED_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/src ${CMAKE_CURRENT_SOURCE_DIR}/tests)
+        ${CONFIG_GENERATED_DIR} ${CONFIG_SNAPSHOT_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/src ${CMAKE_CURRENT_SOURCE_DIR}/tests)
     target_link_libraries(smoke-visual-qualification PRIVATE
         smoke-test-model PkgConfig::TEST_EGL gl-allocation-fault shader-gles shader-wasm)
     foreach(call glGenTextures glDeleteTextures glGenFramebuffers glDeleteFramebuffers

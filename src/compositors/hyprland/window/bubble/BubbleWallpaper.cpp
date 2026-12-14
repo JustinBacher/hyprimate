@@ -27,11 +27,12 @@
 #include <hyprutils/memory/UniquePtr.hpp>
 
 #include "BubbleWallpaper.hpp"
+#include "compositors/hyprland/CaptureScope.hpp"
 #include "compositors/hyprland/RenderPassCleanup.hpp"
 #include "compositors/hyprland/gl/NativeFramebuffer.hpp"
 #include "compositors/hyprland/gl/NativeResource.hpp"
 #include "compositors/hyprland/gl/RawGlBracket.hpp"
-#include "compositors/hyprland/workspace/WorkspaceCaptureScope.hpp"
+#include "gl/GlScopes.hpp"
 #include "perf/GpuTimer.hpp"
 
 namespace {
@@ -145,10 +146,6 @@ namespace {
             // framebuffer backend.
             const auto SOURCE_ID =
                 static_cast<Render::GL::CGLFramebuffer *>(SOURCE.get())->getFBID();
-            const hyprimate::gl::CRawGlBracket<1> BRACKET{
-                {.viewport_width = static_cast<GLsizei>(SOURCE->m_size.x),
-                    .viewport_height = static_cast<GLsizei>(SOURCE->m_size.y),
-                    .framebuffer = SOURCE_ID}};
             SP<Render::IFramebuffer> destination;
             const auto &existing = m_wallpaper->framebuffer;
             const bool reuse = existing && existing->isAllocated() && existing->m_size == EXTENT &&
@@ -178,22 +175,33 @@ namespace {
             }
 
             const hyprimate::perf::GpuScope GPU_PROFILE{KEY};
-            glBindFramebuffer(GL_READ_FRAMEBUFFER, SOURCE_ID);
-            glBindFramebuffer(GL_DRAW_FRAMEBUFFER,
-                // NOLINTNEXTLINE(cppcoreguidelines-pro-type-static-cast-downcast): RT_GL selects
-                // the GL framebuffer backend.
-                static_cast<Render::GL::CGLFramebuffer *>(destination.get())->getFBID());
-            glBlitFramebuffer(static_cast<GLint>(LEFT),
-                static_cast<GLint>(CLIP_TOP),
-                static_cast<GLint>(RIGHT),
-                static_cast<GLint>(TOP),
-                0,
-                0,
-                static_cast<GLint>(EXTENT.x),
-                static_cast<GLint>(EXTENT.y),
-                GL_COLOR_BUFFER_BIT,
-                GL_NEAREST);
-            if (glGetError() != GL_NO_ERROR) return {};
+            // NOLINTNEXTLINE(cppcoreguidelines-pro-type-static-cast-downcast): RT_GL selects
+            // the GL framebuffer backend.
+            const auto DESTINATION_ID =
+                static_cast<Render::GL::CGLFramebuffer *>(destination.get())->getFBID();
+            hyprimate::gl::detail::SHyprlandRawGlShadow shadow;
+            bool blit_ok = false;
+            {
+                const hyprimate::gl::FramebufferBindingScope<
+                    hyprimate::gl::detail::SHyprlandRawGlShadow>
+                    fb_scope{shadow, SOURCE_ID, DESTINATION_ID};
+                const hyprimate::gl::ScissorDisabledScope<
+                    hyprimate::gl::detail::SHyprlandRawGlShadow>
+                    scissor_scope{shadow};
+                const hyprimate::gl::ReadBufferScope read_scope;
+                glBlitFramebuffer(static_cast<GLint>(LEFT),
+                    static_cast<GLint>(CLIP_TOP),
+                    static_cast<GLint>(RIGHT),
+                    static_cast<GLint>(TOP),
+                    0,
+                    0,
+                    static_cast<GLint>(EXTENT.x),
+                    static_cast<GLint>(EXTENT.y),
+                    GL_COLOR_BUFFER_BIT,
+                    GL_NEAREST);
+                blit_ok = glGetError() == GL_NO_ERROR;
+            }
+            if (!blit_ok) return {};
             if (!reuse) {
                 hyprimate::gl::release_native(m_wallpaper->framebuffer, m_wallpaper->owner);
                 m_wallpaper->framebuffer = std::move(destination);

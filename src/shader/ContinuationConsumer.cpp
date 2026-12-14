@@ -1,133 +1,16 @@
 #include <algorithm>
 #include <cmath>
-#include <cstdio>
-#include <cstdlib>
-#include <cstring>
-#include <ctime>
 #include <limits>
 #include <utility>
 
 #include "ContinuationConsumer.hpp"
+#include "diagnostics/BurnTailObserver.hpp"
 
 namespace hyprimate::shader {
+    using diagnostics::burn_tail::RasterDetail;
+    using diagnostics::burn_tail::TailCost;
+
     namespace {
-        class TailCost {
-          public:
-            TailCost(const char *stage, const animation::SubmissionWitness &w) noexcept
-                : m_stage(stage),
-                  m_output(w.output.monitor),
-                  m_incarnation(w.output.incarnation),
-                  m_submission(w.serial) {
-                static const bool enabled = [] {
-                    const char *value = std::getenv("HYPRIMATE_BURN_TAIL_COST");
-                    return value && std::strcmp(value, "1") == 0;
-                }();
-                m_enabled = enabled && clock_gettime(CLOCK_MONOTONIC, &m_wall) == 0 &&
-                            clock_gettime(CLOCK_THREAD_CPUTIME_ID, &m_cpu) == 0;
-            }
-            ~TailCost() {
-                if (!m_enabled) return;
-                timespec cpu{}, wall{};
-                if (clock_gettime(CLOCK_THREAD_CPUTIME_ID, &cpu) != 0 ||
-                    clock_gettime(CLOCK_MONOTONIC, &wall) != 0)
-                    return;
-                const auto ns = [](const timespec &t) {
-                    return static_cast<unsigned long long>(t.tv_sec) * 1000000000ULL +
-                           static_cast<unsigned long long>(t.tv_nsec);
-                };
-                const auto end = ns(wall);
-                std::fprintf(stderr,
-                    "continuation cost stage=%s submission=%llu output=%llu incarnation=%llu "
-                    "monotonic_ns=%llu cpu_ns=%llu wall_ns=%llu duration_ns=%llu\n",
-                    m_stage,
-                    m_submission,
-                    m_output,
-                    m_incarnation,
-                    end,
-                    ns(cpu) - ns(m_cpu),
-                    end - ns(m_wall),
-                    end - ns(m_wall));
-            }
-
-          private:
-            const char *m_stage;
-            unsigned long long m_output, m_incarnation, m_submission;
-            timespec m_wall{}, m_cpu{};
-            bool m_enabled = false;
-        };
-
-        struct RasterDetail {
-            struct Stamp {
-                timespec wall{}, cpu{};
-            };
-            const animation::SubmissionWitness &witness;
-            Stamp start{}, leased{}, wrapper_start{}, callback_start{}, render_start{},
-                render_end{}, callback_end{}, wrapper_end{};
-            unsigned width = 0, height = 0, framebuffer = 0;
-            bool valid = true, wrapped = false, invoked = false, rendered = false;
-
-            static bool enabled() noexcept {
-                static const bool detail = [] {
-                    const char *tail = std::getenv("HYPRIMATE_BURN_TAIL_COST");
-                    const char *value = std::getenv("HYPRIMATE_BURN_RASTER_DETAIL");
-                    return tail && std::strcmp(tail, "1") == 0 && value &&
-                           std::strcmp(value, "1") == 0;
-                }();
-                return detail;
-            }
-            explicit RasterDetail(const animation::SubmissionWitness &w) noexcept : witness(w) {
-                mark(start);
-            }
-            void mark(Stamp &stamp) noexcept {
-                if (clock_gettime(CLOCK_MONOTONIC, &stamp.wall) != 0 ||
-                    clock_gettime(CLOCK_THREAD_CPUTIME_ID, &stamp.cpu) != 0)
-                    valid = false;
-            }
-            ~RasterDetail() {
-                if (!valid) return;
-                const auto ns = [](const timespec &t) {
-                    return static_cast<unsigned long long>(t.tv_sec) * 1000000000ULL +
-                           static_cast<unsigned long long>(t.tv_nsec);
-                };
-                const auto delta = [&](const Stamp &a, const Stamp &b, bool cpu) {
-                    return ns(cpu ? b.cpu : b.wall) - ns(cpu ? a.cpu : a.wall);
-                };
-                std::fprintf(stderr,
-                    "continuation raster_detail submission=%llu output=%llu incarnation=%llu "
-                    "width=%u height=%u framebuffer=%u invoked=%u rendered=%u lease_wall_ns=%llu "
-                    "lease_cpu_ns=%llu setup_wall_ns=%llu setup_cpu_ns=%llu "
-                    "wrapper_pre_wall_ns=%llu wrapper_pre_cpu_ns=%llu render_wall_ns=%llu "
-                    "render_cpu_ns=%llu wrapper_post_wall_ns=%llu wrapper_post_cpu_ns=%llu "
-                    "callback_overhead_wall_ns=%llu callback_overhead_cpu_ns=%llu\n",
-                    static_cast<unsigned long long>(witness.serial),
-                    static_cast<unsigned long long>(witness.output.monitor),
-                    static_cast<unsigned long long>(witness.output.incarnation),
-                    width,
-                    height,
-                    framebuffer,
-                    unsigned(invoked),
-                    unsigned(rendered),
-                    delta(start, leased, false),
-                    delta(start, leased, true),
-                    wrapped ? delta(leased, wrapper_start, false) : 0ULL,
-                    wrapped ? delta(leased, wrapper_start, true) : 0ULL,
-                    wrapped ? delta(wrapper_start, invoked ? callback_start : wrapper_end, false)
-                            : 0ULL,
-                    wrapped ? delta(wrapper_start, invoked ? callback_start : wrapper_end, true)
-                            : 0ULL,
-                    rendered ? delta(render_start, render_end, false) : 0ULL,
-                    rendered ? delta(render_start, render_end, true) : 0ULL,
-                    invoked ? delta(callback_end, wrapper_end, false) : 0ULL,
-                    invoked ? delta(callback_end, wrapper_end, true) : 0ULL,
-                    rendered ? delta(callback_start, render_start, false) +
-                                   delta(render_end, callback_end, false)
-                             : 0ULL,
-                    rendered ? delta(callback_start, render_start, true) +
-                                   delta(render_end, callback_end, true)
-                             : 0ULL);
-            }
-        };
-
         constexpr std::uint64_t bit(ContinuationPlacement p) noexcept {
             return std::uint64_t{1} << static_cast<unsigned>(p);
         }
@@ -499,7 +382,7 @@ namespace hyprimate::shader {
         bool updated;
         if (m_initialized && m_instance.can_update_continuation_buffers() &&
             m_host.supports_buffer_update()) {
-            TailCost cost("consumer_buffer_update", w);
+            HYPRIMATE_BURN_TAIL_COST(cost, "consumer_buffer_update", w);
             updated = m_host.with_buffer_update(w, *m_tick, &UpdateCall::run_buffers, &state);
         } else {
             auto scratch = lease(0, scratch_geometry(w));
@@ -508,7 +391,7 @@ namespace hyprimate::shader {
                 return false;
             }
             {
-                TailCost cost("consumer_update", w);
+                HYPRIMATE_BURN_TAIL_COST(cost, "consumer_update", w);
                 updated = m_initialized
                               ? m_host.with_initialized_layer_target(
                                     w, *scratch, &UpdateCall::run, &state)
@@ -636,7 +519,7 @@ namespace hyprimate::shader {
         if (!item.geometry.clip.width || !item.geometry.clip.height) return false;
         std::optional<RasterDetail> detail;
         if (RasterDetail::enabled()) detail.emplace(m_witness);
-        TailCost cost("consumer_raster", m_witness);
+        HYPRIMATE_BURN_TAIL_COST(cost, "consumer_raster", m_witness);
         auto layer = lease(token, item.geometry);
         if (detail) detail->mark(detail->leased);
         if (!layer) return false;

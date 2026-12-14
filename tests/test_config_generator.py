@@ -25,6 +25,16 @@ LUA_BEGIN = '-- BEGIN GENERATED PLUGIN CONFIG'
 LUA_END = '-- END GENERATED PLUGIN CONFIG'
 
 
+def registration_segment(source, item):
+    row = next(line for line in source.splitlines()
+               if f'{{"{GEN.key(item)}",' in line)
+    choice = re.search(r'CHOICES_\d+', row)
+    if choice:
+        row += next(line for line in source.splitlines()
+                    if line.startswith('constexpr std::array') and choice.group() + '{' in line)
+    return row
+
+
 def lua_leaf_paths(text):
     """Return dotted paths of every leaf (including empty tables) in the hyprimate Lua table."""
     stack, leaves, in_plugin = [], set(), False
@@ -77,7 +87,7 @@ class ConfigGeneratorTests(unittest.TestCase):
         wiki.mkdir()
         (wiki / 'Configuration-Reference.md').write_text(
             f'# Configuration Reference\n\n{GEN.BEGIN}\nplaceholder\n{GEN.END}\n')
-        for page_name in GEN.WIKI_STYLE_PAGES:
+        for page_name in GEN.wiki_style_pages(SCHEMA):
             (wiki / page_name).write_text(
                 f'# {page_name[:-3]}\n\n{GEN.STYLE_BEGIN}\nplaceholder\n{GEN.STYLE_END}\n')
         return wiki
@@ -121,7 +131,7 @@ class ConfigGeneratorTests(unittest.TestCase):
                              for path, item in items.items() if path.startswith('workspace.')))
 
     def test_workspace_and_window_styles_have_independent_enums_and_validators(self):
-        header = GEN.settings_header(SCHEMA) + GEN.parse_header(SCHEMA) + GEN.config_header(SCHEMA)
+        header = GEN.settings_header(SCHEMA) + GEN.parse_header(SCHEMA) + GEN.config_implementation(SCHEMA)
         self.assertIn('enum class WorkspaceStyle : std::uint8_t { Rotation, PlanetHop, Cube, Lava };', header)
         self.assertIn('WorkspaceStyle style{};', header)
         self.assertIn('Style style{};', header)
@@ -135,11 +145,22 @@ class ConfigGeneratorTests(unittest.TestCase):
                                           ['morph', 'background', 'wallpaper', 'still'], ['rotation', 'invalid'])]:
             item = next(item for item in SCHEMA if item['path'] == path)
             self.assertEqual(item['choices'], accepted)
-            registration = header.split(f'values.{item["member"]} = makeShared', 1)[1].split('},});', 1)[0]
+            registration = registration_segment(header, item)
             for choice in accepted:
-                self.assertIn(f'value == "{choice}"', registration)
+                self.assertIn(f'"{choice}"', registration)
             for choice in rejected:
-                self.assertNotIn(f'value == "{choice}"', registration)
+                self.assertNotIn(f'"{choice}"', registration)
+        self.assertEqual(header.count('validate_config_value(const Config::STRING& value'), 1)
+        self.assertIn('inline constexpr std::array WINDOW_STYLES{Style::Liquid, Style::Paper, Style::Cloth, Style::Swarm, Style::Bubble, Style::Smoke, Style::Burn, Style::Construction};', header)
+        self.assertNotIn('Style::Shader', header)
+        for enum_name in ('LiquidDefaultAnimationEdge', 'ClothDefaultAnimationEdge', 'LiquidSide', 'ClothSide',
+                          'LiquidEdgeBounds', 'ClothEdgeBounds', 'SmokeDirection', 'BubbleShape',
+                          'ConstructionVariant', 'SwarmLoneWindowSides', 'BurnClosingStyle',
+                          'BurnDebrisDirection', 'PaperCrumpleOrigin', 'PaperForceDirection',
+                          'PaperSimulationQuality'):
+            self.assertIn(f'enum class {enum_name} :', header)
+        registered = re.findall(r'(?:Bool|Int|Float|String|Color)\{&SConfigValues::(\w+),', header)
+        self.assertEqual(registered, [item['member'] for item in SCHEMA])
         self.assertIn('config.workspace.rotation.duration = detail::clamp_float(detail::read_value(values.m_workspaceRotationDuration), 0.0F);', header)
 
     def test_settings_header_is_standalone(self):
@@ -164,12 +185,17 @@ class ConfigGeneratorTests(unittest.TestCase):
         self.assertIn('enum class RotationGapFillStyle : std::uint8_t { Morph, Background, Wallpaper, Still };', header)
         self.assertIn('enum class OtherGapFillStyle : std::uint8_t { Solid, Clear };', header)
         self.assertIn('inline constexpr std::array WORKSPACE_STYLES{WorkspaceStyle::Rotation, WorkspaceStyle::PlanetHop, WorkspaceStyle::Cube, WorkspaceStyle::Lava};', header)
+        self.assertIn('inline constexpr std::array WINDOW_STYLES{Style::Liquid, Style::Paper, Style::Cloth, Style::Swarm, Style::Bubble, Style::Smoke, Style::Burn, Style::Construction};', header)
         styles = [dict(item) for item in SCHEMA]
         selection = next(item for item in styles if item['path'] == 'workspace.style')
         selection['choices'] = ['rotation', 'other']
         expanded = GEN.settings_header(styles + [other])
         self.assertIn('inline constexpr std::array WORKSPACE_STYLES{WorkspaceStyle::Rotation, WorkspaceStyle::Other};',
                       expanded)
+        window_selection = next(item for item in styles if item['path'] == 'window.style')
+        window_selection['choices'] = ['liquid', 'other']
+        expanded_window = GEN.settings_header(styles)
+        self.assertIn('inline constexpr std::array WINDOW_STYLES{Style::Liquid, Style::Other};', expanded_window)
 
     def test_lava_options_are_scoped_and_normalized(self):
         prefix = 'workspace.options.lava.'
@@ -229,13 +255,12 @@ class ConfigGeneratorTests(unittest.TestCase):
                           items['elevation']['max']), (0, 0.2, 1))
         self.assertEqual((items['sampling_quality']['min'], items['sampling_quality']['default'],
                           items['sampling_quality']['max']), (0, 2, 2))
-        header = GEN.settings_header(SCHEMA) + GEN.parse_header(SCHEMA) + GEN.config_header(SCHEMA)
+        header = GEN.settings_header(SCHEMA) + GEN.parse_header(SCHEMA) + GEN.config_implementation(SCHEMA)
         for name, (choices, _) in modes.items():
             item = items[name]
-            registration = header.split(f'values.{item["member"]} = makeShared', 1)[1].split('},});', 1)[0]
+            registration = registration_segment(header, item)
             for choice in choices:
-                self.assertIn(f'value == "{choice}"', registration)
-            self.assertIn('must be one of:', registration)
+                self.assertIn(f'"{choice}"', registration)
         GEN.validate(SCHEMA)
 
     def test_inheritance_expansion_is_limited_to_window(self):
@@ -341,18 +366,22 @@ class ConfigGeneratorTests(unittest.TestCase):
                         self.assertIn(f'window.{direction}.options.{suffix}', paths)
 
     def test_registration_keys_and_members(self):
-        header = GEN.config_header(SCHEMA)
+        header = GEN.config_implementation(SCHEMA)
         for item in REGISTERED:
             self.assertIn(f'"{GEN.key(item)}"', header)
-        self.assertEqual(len(re.findall(r'= makeShared<', header)), len(REGISTERED))
+        self.assertEqual(len(re.findall(r'(?:Bool|Int|Float|String|Color)\{&SConfigValues::', header)), len(REGISTERED))
+        self.assertNotIn('makeShared', GEN.config_header(SCHEMA))
+        self.assertNotIn('addConfigValueV2', GEN.config_header(SCHEMA))
         self.assertIn('plugin:hyprimate:window:close:options:liquid:splash', header)
         self.assertIn('m_closeSplash', header)
 
     def test_string_choices_and_float_ranges_are_enforced(self):
-        header = GEN.config_header(SCHEMA)
+        header = GEN.config_implementation(SCHEMA)
         for item in REGISTERED:
             if item['type'] == 'string' and 'choices' in item:
-                self.assertIn(GEN.key(item) + ' must be one of: ' + ', '.join(item['choices']), header)
+                registration = registration_segment(header, item)
+                for choice in item['choices']:
+                    self.assertIn(f'"{choice}"', registration)
             if item['type'] == 'float':
                 self.assertIn(f'.min = {GEN.float_literal(item["min"])}', header)
 
@@ -469,6 +498,16 @@ class ConfigGeneratorTests(unittest.TestCase):
         self.assertIn('`1` | ≥ 0 | **Closing:** Splash', rows['splash'])
 
     def test_reference_marks_work_in_progress_styles(self):
+        self.assertEqual(list(GEN.wiki_style_pages(SCHEMA)),
+                         ['Liquid.md', 'Paper.md', 'Cloth.md', 'Swarm.md', 'Bubble.md', 'Smoke.md', 'Burn.md',
+                          'Construction.md', 'Rotation.md', 'Planet-Hop.md', 'Cube.md', 'Lava.md'])
+        self.assertEqual(set(GEN.work_in_progress_styles(SCHEMA)), {'burn', 'planet_hop', 'lava'})
+        self.assertEqual(GEN.derived_styles(SCHEMA, 'window'),
+                         ['liquid', 'paper', 'cloth', 'swarm', 'bubble', 'smoke', 'burn', 'construction'])
+        self.assertEqual(GEN.derived_styles(SCHEMA, 'workspace'), ['rotation', 'planet_hop', 'cube', 'lava'])
+        with self.assertRaisesRegex(ValueError, 'work_in_progress'):
+            GEN.validate([dict(next(item for item in SCHEMA if item['path'] == 'window.style'),
+                               work_in_progress=['wiggle'])])
         block = GEN.documentation(SCHEMA)
         for title in ('Burn', 'Planet Hop', 'Lava'):
             section = block.split(f'### {title}\n', 1)[1].split('\n### ', 1)[0]
@@ -559,7 +598,7 @@ class ConfigGeneratorTests(unittest.TestCase):
         self.assertNotIn('CConfigValue', parse_header.read_text())
         self.assertIn('count = 300,', lua.read_text())
         self.assertNotIn('strength = 0.7,', lua.read_text())
-        self.assertIn('0.7F', header.read_text())
+        self.assertIn('0.7F', header.with_suffix('.cpp').read_text())
         self.assertIn('count = 300,', docs.read_text())
         self.assertIn('moving `0.7`', docs.read_text())
         stale = self.run_generator('--schema', str(schema), '--header', str(HEADER),
@@ -633,6 +672,7 @@ class ConfigGeneratorTests(unittest.TestCase):
     def test_generated_config_inheritance_at_runtime(self):
         header = self.tmp / 'hyprland_config_generated.hpp'
         header.write_text(GEN.config_header(SCHEMA))
+        header.with_suffix('.cpp').write_text(GEN.config_implementation(SCHEMA))
         (self.tmp / 'config_parse_generated.hpp').write_text(GEN.parse_header(SCHEMA))
         (self.tmp / 'config_settings_generated.hpp').write_text(GEN.settings_header(SCHEMA))
         binary = self.tmp / 'config-inheritance-tests'

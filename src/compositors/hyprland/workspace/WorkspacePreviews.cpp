@@ -1,4 +1,14 @@
 #include "compositors/hyprland/workspace/WorkspaceAnimationImpl.hpp"
+#include "gl/GlScopes.hpp"
+
+using workspace_animation_detail::capture_format;
+using workspace_animation_detail::copy_opaque;
+using workspace_animation_detail::numbered;
+using workspace_animation_detail::PreviewDrawAccess;
+using workspace_animation_detail::RenderFn;
+using workspace_animation_detail::safe_scene;
+using workspace_animation_detail::ScopedCapture;
+using workspace_animation_detail::TurnKind;
 
 namespace {
     void track_preview(CWorkspaceAnimation::Impl::MonitorState &entry,
@@ -53,9 +63,10 @@ namespace {
         }
         // Only plugin-owned thumbnails receive mip levels; never modify a native client texture.
         const Render::GL::CFramebufferBindingGuard BINDINGS{g_pHyprRenderer->glBackend()};
-        const hyprimate::gl::CRawGlBracket<1> STATE{{}};
+        hyprimate::gl::detail::SHyprlandRawGlShadow shadow;
+        const hyprimate::gl::Texture2DBindingScope<hyprimate::gl::detail::SHyprlandRawGlShadow>
+            STATE{shadow, thumbnail->getTexture()->m_texID};
         const hyprimate::workspace::ProfileGpuScope GPU;
-        glBindTexture(GL_TEXTURE_2D, thumbnail->getTexture()->m_texID);
         glGenerateMipmap(GL_TEXTURE_2D);
         return allowed();
     }
@@ -86,12 +97,12 @@ void CWorkspaceAnimation::Impl::remember_wallpaper(const PHLMONITOR &monitor,
         }
         return write_thumbnail(source, image) ? image : nullptr;
     };
-    hyprimate::workspace::WorkspaceTurn<TurnPort>::observe_wallpaper(m_observed, OBSERVATION, COPY);
+    hyprimate::workspace::WorkspaceTurn::observe_wallpaper(m_observed, OBSERVATION, COPY);
 }
 
-std::vector<CWorkspaceAnimation::Impl::InventoryPort::Fact>
+std::vector<hyprimate::workspace::InventoryWorkspaceFact>
 CWorkspaceAnimation::Impl::InventoryPort::workspaces() const {
-    std::vector<Fact> facts;
+    std::vector<hyprimate::workspace::InventoryWorkspaceFact> facts;
     facts.reserve(workspace_count());
     for (const auto &weak : State::Workspace::state()->workspaces()) {
         const auto WORKSPACE = weak.lock();
@@ -100,7 +111,8 @@ CWorkspaceAnimation::Impl::InventoryPort::workspaces() const {
         }
         const auto MONITOR = WORKSPACE->m_monitor.lock();
         const bool SPECIAL = WORKSPACE->type() == Workspace::eWorkspaceType::SPECIAL;
-        Fact fact{.workspace = WORKSPACE,
+        hyprimate::workspace::InventoryWorkspaceFact fact{
+            .workspace = owner->association_for(WORKSPACE),
             .endpoint = {.identity = SPECIAL ? owner->m_compositions.get({}, WORKSPACE)
                                              : owner->m_compositions.get(WORKSPACE, {}),
                 .numbered = numbered(WORKSPACE),
@@ -122,8 +134,8 @@ CWorkspaceAnimation::Impl::InventoryPort::workspaces() const {
                     .format = capture_format(MONITOR),
                     .description = MONITOR->workBufferImageDescription()},
                 .transform = MONITOR->m_transform};
-            fact.wallpaper = owner->m_observed.find(
-                PHLWORKSPACEREF{WORKSPACE}, PHLMONITORREF{MONITOR}, SIGNATURE);
+            fact.wallpaper = owner->image_handle(owner->m_observed.find(
+                PHLWORKSPACEREF{WORKSPACE}, PHLMONITORREF{MONITOR}, SIGNATURE));
         }
         facts.push_back(std::move(fact));
     }
@@ -144,7 +156,7 @@ bool CWorkspaceAnimation::Impl::InventoryPort::allowed() const {
     return ALLOWED;
 }
 
-SP<Render::IFramebuffer> CWorkspaceAnimation::Impl::InventoryPort::local_wallpaper(int side) const {
+std::shared_ptr<void> CWorkspaceAnimation::Impl::InventoryPort::local_wallpaper(int side) const {
     if (!allowed()) {
         return {};
     }
@@ -155,24 +167,26 @@ SP<Render::IFramebuffer> CWorkspaceAnimation::Impl::InventoryPort::local_wallpap
         return nullptr;
     }
     track_preview(*entry, IMAGE);
-    return IMAGE;
+    return owner->image_handle(IMAGE);
 }
 
 hyprimate::workspace::PreviewCaptureFacts CWorkspaceAnimation::Impl::InventoryPort::capture_facts(
-    const PHLWORKSPACEREF &workspace) const {
-    const auto WORKSPACE = workspace.lock();
+    hyprimate::workspace::WorkspaceAssociation workspace) const {
+    const auto WORKSPACE = owner->resolve_workspace(workspace);
     const auto MONITOR = WORKSPACE ? WORKSPACE->m_monitor.lock() : nullptr;
     return {.ready = owner->ready(MONITOR),
         .local = MONITOR == monitor,
         .pixels = MONITOR ? MONITOR->m_transformedSize.x * MONITOR->m_transformedSize.y : 0.0};
 }
 
-SP<Render::IFramebuffer> CWorkspaceAnimation::Impl::InventoryPort::capture(
-    const PHLWORKSPACEREF &workspace,
-    const SP<Render::IFramebuffer> &wallpaper,
+std::shared_ptr<void> CWorkspaceAnimation::Impl::InventoryPort::capture(
+    hyprimate::workspace::WorkspaceAssociation workspace,
+    const std::shared_ptr<void> &wallpaper,
     hyprimate::workspace::PreviewCapturePlan plan) const {
-    const auto WORKSPACE = workspace.lock();
-    return WORKSPACE ? owner->capture_preview(*this, WORKSPACE, wallpaper, plan) : nullptr;
+    const auto WORKSPACE = owner->resolve_workspace(workspace);
+    return WORKSPACE ? owner->image_handle(owner->capture_preview(
+                           *this, WORKSPACE, owner->image_from_handle(wallpaper), plan))
+                     : nullptr;
 }
 
 SP<Render::IFramebuffer> CWorkspaceAnimation::Impl::capture_preview(const InventoryPort &port,

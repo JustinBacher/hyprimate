@@ -29,9 +29,8 @@ if(BUILD_TESTING)
     add_test(NAME cloth-lease-failure-tests COMMAND cloth-lease-failure-tests)
 
     add_executable(cloth-style-tests src/window/cloth/tests/ClothStyleTests.cpp)
-    add_dependencies(cloth-style-tests generate-config)
     target_include_directories(cloth-style-tests PRIVATE
-        ${CONFIG_GENERATED_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/tests)
+        ${CONFIG_SNAPSHOT_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/tests)
     target_link_libraries(cloth-style-tests PRIVATE cloth-oracle Threads::Threads ${CMAKE_DL_LIBS})
     add_test(NAME cloth-style-tests COMMAND cloth-style-tests)
 

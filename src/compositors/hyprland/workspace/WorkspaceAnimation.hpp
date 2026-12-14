@@ -12,9 +12,11 @@ namespace hyprimate::config {
     struct SWorkspaceSettings;
 }
 
+class CHyprWindowPort;
+
 class CWorkspaceAnimation {
   public:
-    explicit CWorkspaceAnimation(HANDLE handle);
+    CWorkspaceAnimation(HANDLE handle, CHyprWindowPort &port);
     ~CWorkspaceAnimation();
 
     CWorkspaceAnimation(const CWorkspaceAnimation &) = delete;

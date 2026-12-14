@@ -200,7 +200,8 @@ def run(session, manifest):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('output', type=Path)
-    parser.add_argument('--plugin', type=Path, required=True)
+    parser.add_argument('--plugin', type=Path, required=True,
+                        help='plugin built with HYPRIMATE_DIAGNOSTICS=ON')
     route = parser.add_mutually_exclusive_group(required=True)
     route.add_argument('--stock', action='store_true', help='use installed default packages without explicit paths')
     route.add_argument('--manifest', type=Path)

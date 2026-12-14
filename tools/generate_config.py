@@ -5,6 +5,7 @@ The header holds the settings handles (SConfigValues), their registration, the t
 and readConfig(), which clamps every float to its schema range and maps every string choice to an enum class.
 Open and close share one STransitionConfig shape; direction-only settings occupy the shared fields of the
 direction that owns them and keep their zero value in the other direction.
+Registration is emitted in schema order through one shared validator helper.
 """
 import argparse
 import json
@@ -29,24 +30,6 @@ MEMBER = re.compile(r'm_[A-Za-z][A-Za-z0-9]*\Z')
 COLOR = re.compile(r'0x[0-9a-fA-F]{8}\Z')
 TRANSITIONS = ('open', 'close')
 DIRECTIONS = (*TRANSITIONS, 'movement')
-WINDOW_STYLES = ('liquid', 'cloth', 'paper', 'bubble', 'swarm', 'smoke', 'burn', 'construction')
-WORKSPACE_STYLES = ('rotation', 'planet_hop', 'cube', 'lava')
-STYLE_TITLES = {'planet_hop': 'Planet Hop'}
-WORK_IN_PROGRESS_STYLES = ('burn', 'planet_hop', 'lava')
-WIKI_STYLE_PAGES = {
-    'Liquid.md': ('window', 'liquid'),
-    'Cloth.md': ('window', 'cloth'),
-    'Paper.md': ('window', 'paper'),
-    'Bubble.md': ('window', 'bubble'),
-    'Swarm.md': ('window', 'swarm'),
-    'Smoke.md': ('window', 'smoke'),
-    'Burn.md': ('window', 'burn'),
-    'Construction.md': ('window', 'construction'),
-    'Rotation.md': ('workspace', 'rotation'),
-    'Planet-Hop.md': ('workspace', 'planet_hop'),
-    'Cube.md': ('workspace', 'cube'),
-    'Lava.md': ('workspace', 'lava'),
-}
 
 
 def literal(value):
@@ -73,6 +56,44 @@ def camel(text):
 
 def key(item):
     return KEY_PREFIX + item['path'].replace('.', ':')
+
+
+def style_title(style):
+    return style.replace('_', ' ').title()
+
+
+def derived_styles(settings, root):
+    selector = next((item for item in settings if item['path'] == f'{root}.style'), None)
+    if selector is not None and 'choices' in selector:
+        return list(selector['choices'])
+    styles = []
+    for item in settings:
+        parts = item['path'].split('.')
+        style = None
+        if parts[0] == root and len(parts) >= 3 and parts[1] == 'options':
+            style = parts[2]
+        elif root == 'window' and len(parts) >= 5 and parts[1] in DIRECTIONS and parts[2] == 'options':
+            style = parts[3]
+        if style and style not in styles:
+            styles.append(style)
+    return styles
+
+
+def work_in_progress_styles(settings):
+    styles = []
+    for item in settings:
+        for style in item.get('work_in_progress', []):
+            if style not in styles:
+                styles.append(style)
+    return styles
+
+
+def wiki_style_pages(settings):
+    pages = {}
+    for kind, root in (('window', 'window'), ('workspace', 'workspace')):
+        for style in derived_styles(settings, root):
+            pages[f"{style_title(style).replace(' ', '-')}.md"] = (kind, style)
+    return pages
 
 
 def is_number(value):
@@ -126,6 +147,12 @@ def validate(settings):
                     or not internal or not all(isinstance(c, str) and SEGMENT.fullmatch(c) for c in internal)
                     or len(set(internal)) != len(internal) or set(internal) & set(item['choices'])):
                 raise ValueError(f'{path}: internal_choices must be distinct private string enum names')
+        if 'work_in_progress' in item:
+            wip = item['work_in_progress']
+            if (kind != 'string' or 'choices' not in item or not isinstance(wip, list)
+                    or not all(isinstance(c, str) for c in wip) or len(set(wip)) != len(wip)
+                    or not set(wip) <= set(item['choices'])):
+                raise ValueError(f'{path}: work_in_progress must be distinct names chosen from choices')
         if kind == 'set':
             choices, all_keyword = item['choices'], item['all']
             if (not isinstance(choices, list) or not 1 <= len(choices) <= 8
@@ -257,10 +284,10 @@ def enum_name(item):
     parts = item['path'].split('.')
     if parts == ['workspace', 'style']:
         return 'WorkspaceStyle'
-    if len(parts) >= 4 and parts[:2] == ['workspace', 'options']:
-        return pascal(parts[2]) + pascal(parts[-1])
-    if len(parts) >= 5 and parts[:2] == ['window', 'options']:
-        return ''.join(pascal(part) for part in parts[2:])
+    if parts == ['window', 'style']:
+        return 'Style'
+    if 'options' in parts:
+        return ''.join(pascal(part) for part in parts[parts.index('options') + 1:])
     return pascal(parts[-1])
 
 
@@ -349,9 +376,10 @@ def settings_header(settings):
                    if item['type'] == 'set' else
                    ', '.join(pascal(c) for c in item['choices'] + item.get('internal_choices', [])))
         out.append(f'enum class {name} : std::uint8_t {{ {choices} }};')
-        if name == 'WorkspaceStyle':
-            values = ', '.join(f'WorkspaceStyle::{pascal(choice)}' for choice in item['choices'])
-            out.append(f'inline constexpr std::array WORKSPACE_STYLES{{{values}}};')
+        if item['path'] in ('window.style', 'workspace.style'):
+            array_name = item['path'].split('.')[0].upper() + '_STYLES'
+            values = ', '.join(f'{name}::{pascal(choice)}' for choice in item['choices'])
+            out.append(f'inline constexpr std::array {array_name}{{{values}}};')
     out.append('')
     types = struct_types(settings)
     emitted = set()
@@ -495,70 +523,192 @@ def parse_header(settings):
     return '\n'.join(out) + '\n'
 
 
-def config_header(settings):
-    """Generate Hyprland-specific config value handles, registration, and readConfig()."""
-    out = ['// Generated from config/settings.json; do not edit.', '#pragma once', '',
-           '#include <expected>', '#include <stdexcept>', '',
-           '#include "config_parse_generated.hpp"', '', 'namespace hyprimate::config {', '']
+SET_STORAGE = {'boolean': 'BOOL', 'int': 'INTEGER', 'float': 'FLOAT',
+               'string': 'STRING', 'set': 'STRING', 'color': 'INTEGER'}
+
+
+def tracked_settings(settings):
     fallback_paths = {item['fallback'] for item in settings if 'fallback' in item}
-    out.append('struct SConfigValues {')
-    for item in settings:
-        out.append(f'    SP<Config::Values::{KINDS[item["type"]]}> {item["member"]};')
-        if item.get('optional') or item['path'] in fallback_paths:
-            storage = {'boolean': 'BOOL', 'int': 'INTEGER', 'float': 'FLOAT',
-                       'string': 'STRING', 'set': 'STRING', 'color': 'INTEGER'}[item['type']]
-            out.append(f'    CConfigValue<Config::{storage}> {item["member"]}Set;')
-    out.append('};')
-    out.append('')
-    out.append('// NOLINTNEXTLINE(readability-function-cognitive-complexity): Schema-generated registration keeps each value and validator together.')
-    out.append('inline void registerConfigValues(HANDLE handle, SConfigValues& values) {')
+    return {item['member'] for item in settings if item.get('optional') or item['path'] in fallback_paths}
+
+
+def config_header(settings):
+    """Generate the Hyprland value handles and configuration API declarations."""
+    out = ['// Generated from config/settings.json; do not edit.', '#pragma once', '',
+           '#include "config_parse_generated.hpp"', '', 'namespace hyprimate::config {', '',
+           'struct SConfigValues {']
+    tracked = tracked_settings(settings)
     for item in settings:
         member, kind = item['member'], item['type']
-        name = key(item)
-        desc = literal(item['description'])
-        default = item['default']
-        cls = KINDS[kind]
-        value = float_literal(default) if kind == 'float' else (default if kind == 'color' else literal(default))
-        if kind in ('int', 'float'):
-            if kind == 'float':
-                options = f'.min = {float_literal(item["min"])}'
-                if 'max' in item:
-                    options += f', .max = {float_literal(item["max"])}'
-                options_type = 'SFloatValueOptions'
-            else:
-                options = f'.min = {item["min"]}, .max = {item["max"]}'
-                options_type = 'SIntValueOptions'
-            out.append(f'    values.{member} = makeShared<Config::Values::{cls}>({literal(name)}, {desc}, {value},')
-            out.append(f'        Config::Values::{options_type}{{{options}}});')
-        elif kind == 'set' or (kind == 'string' and 'choices' in item):
-            if kind == 'string':
-                conditions = ' || '.join(f'value == {literal(choice)}' for choice in item['choices'])
-                error = name + ' must be one of: ' + ', '.join(item['choices'])
-            else:
-                conditions = f'detail::{_parse_name(item)}(value)'
-                error = name + ' must be a comma-separated list of: ' + ', '.join(item['choices'] + [item['all']])
-            out.append(f'    values.{member} = makeShared<Config::Values::{cls}>({literal(name)}, {desc}, {literal(default)},')
-            out.append('        Config::Values::SStringValueOptions{.validator = [](const Config::STRING& value) -> std::expected<void, std::string> {')
-            out.append(f'            if ({conditions}) {{')
-            out.append('                return {};')
-            out.append('            }')
-            out.append(f'            return std::unexpected(std::string({literal(error)}));')
-            out.append('        },});')
-        else:
-            out.append(f'    values.{member} = makeShared<Config::Values::{cls}>({literal(name)}, {desc}, {value});')
-    out.append('    if (' + '\n     || '.join(f'!HyprlandAPI::addConfigValueV2(handle, values.{x["member"]})' for x in settings) + ') {')
-    out.append('        throw std::runtime_error("[hyprimate] failed to register configuration values");')
+        out.append(f'    SP<Config::Values::{KINDS[kind]}> {member};')
+        if member in tracked:
+            out.append(f'    CConfigValue<Config::{SET_STORAGE[kind]}> {member}Set;')
+    out.extend(['};', '', 'void registerConfigValues(HANDLE handle, SConfigValues& values);',
+                '', 'inline SConfig readConfig(const SConfigValues& values) {',
+                '    return resolveConfig(values);', '}', '', '} // namespace hyprimate::config'])
+    return '\n'.join(out) + '\n'
+
+
+def config_implementation(settings, header_name='hyprland_config_generated.hpp'):
+    """Generate one ordered registration table and a common factory loop."""
+    out = ['// Generated from config/settings.json; do not edit.',
+           '#include <array>', '#include <expected>', '#include <ranges>', '#include <span>',
+           '#include <stdexcept>', '#include <string_view>', '#include <type_traits>',
+           '#include <utility>', '#include <variant>', '',
+           '#ifndef HYPRIMATE_CONFIG_FAKE_HOST',
+           '#include <hyprland/src/config/ConfigValue.hpp>',
+           '#include <hyprland/src/config/values/types/BoolValue.hpp>',
+           '#include <hyprland/src/config/values/types/ColorValue.hpp>',
+           '#include <hyprland/src/config/values/types/FloatValue.hpp>',
+           '#include <hyprland/src/config/values/types/IntValue.hpp>',
+           '#include <hyprland/src/config/values/types/StringValue.hpp>',
+           '#include <hyprland/src/plugins/PluginAPI.hpp>', '#endif', '',
+           f'#include "{header_name}"', '', 'namespace hyprimate::config {', 'namespace {']
+    out.append('// One validator for every enumerated string and comma-separated set value.')
+    out.append('inline std::expected<void, std::string> validate_config_value(const Config::STRING& value, std::string_view key,')
+    out.append('    std::span<const std::string_view> choices, bool comma_separated) {')
+    out.append('    bool valid = false;')
+    out.append('    if (!comma_separated) {')
+    out.append('        valid = std::ranges::contains(choices, std::string_view(value));')
+    out.append('    } else {')
+    out.append('        valid = true;')
+    out.append('        std::size_t start = 0;')
+    out.append('        while (valid) {')
+    out.append("            const auto end = value.find(',', start);")
+    out.append('            const auto first = value.find_first_not_of(" \\t", start);')
+    out.append('            if (first == std::string::npos || (end != std::string::npos && first >= end)) {')
+    out.append('                valid = false;')
+    out.append('                break;')
+    out.append('            }')
+    out.append('            const auto last = value.find_last_not_of(" \\t", end == std::string::npos ? end : end - 1);')
+    out.append('            const std::string_view token = std::string_view(value).substr(first, last - first + 1);')
+    out.append('            if (!std::ranges::contains(choices, token)) {')
+    out.append('                valid = false;')
+    out.append('            }')
+    out.append('            if (end == std::string::npos) {')
+    out.append('                break;')
+    out.append('            }')
+    out.append('            start = end + 1;')
+    out.append('        }')
     out.append('    }')
+    out.append('    if (valid) {')
+    out.append('        return {};')
+    out.append('    }')
+    out.append('    std::string error{key};')
+    out.append('    error += comma_separated ? " must be a comma-separated list of: " : " must be one of: ";')
+    out.append('    for (std::size_t i = 0; i < choices.size(); ++i) {')
+    out.append('        if (i != 0) {')
+    out.append('            error += ", ";')
+    out.append('        }')
+    out.append('        error += choices[i];')
+    out.append('    }')
+    out.append('    return std::unexpected(std::move(error));')
+    out.append('}')
+    out.append('')
+    out.extend('''template <class Value, class Default, class Options = std::monostate>
+struct Slot {
+    using Type = Value;
+    SP<Value> SConfigValues::*member;
+    Default initial;
+    Options options{};
+};
+
+struct StringOptions {
+    std::span<const std::string_view> choices;
+    bool comma_separated = false;
+};
+
+using namespace Config::Values;
+using Bool = Slot<CBoolValue, Config::BOOL>;
+using Int = Slot<CIntValue, Config::INTEGER, SIntValueOptions>;
+using Float = Slot<CFloatValue, Config::FLOAT, SFloatValueOptions>;
+using String = Slot<CStringValue, const char*, StringOptions>;
+using Color = Slot<CColorValue, std::uint32_t>;
+
+struct Registration {
+    const char* key;
+    const char* description;
+    std::variant<Bool, Int, Float, String, Color> slot;
+    std::variant<std::monostate,
+        CConfigValue<Config::BOOL> SConfigValues::*,
+        CConfigValue<Config::INTEGER> SConfigValues::*,
+        CConfigValue<Config::FLOAT> SConfigValues::*,
+        CConfigValue<Config::STRING> SConfigValues::*> set_flag{};
+};
+'''.splitlines())
+    choices = {}
     for item in settings:
-        if item.get('optional') or item['path'] in fallback_paths:
-            out.append(f'    values.{item["member"]}Set.bind({literal(key(item))});')
-    out.append('}')
-    out.append('')
-    out.append('inline SConfig readConfig(const SConfigValues& values) {')
-    out.append('    return resolveConfig(values);')
-    out.append('}')
-    out.append('')
-    out.append('} // namespace hyprimate::config')
+        if 'choices' not in item:
+            continue
+        allowed = tuple(item['choices']) + ((item['all'],) if item['type'] == 'set' else ())
+        if allowed not in choices:
+            name = f'CHOICES_{len(choices)}'
+            choices[allowed] = name
+            values = ', '.join(literal(choice) for choice in allowed)
+            out.append(f'constexpr std::array<std::string_view, {len(allowed)}> {name}{{{values}}};')
+    out.extend(['', 'constexpr Registration REGISTRATIONS[]{'])
+    tracked = tracked_settings(settings)
+    for item in settings:
+        member, kind = item['member'], item['type']
+        default = item['default']
+        value = float_literal(default) if kind == 'float' else (default if kind == 'color' else literal(default))
+        slot = {'boolean': 'Bool', 'int': 'Int', 'float': 'Float',
+                'string': 'String', 'set': 'String', 'color': 'Color'}[kind]
+        options = ''
+        if kind == 'float':
+            bounds = f'.min = {float_literal(item["min"])}'
+            if 'max' in item:
+                bounds += f', .max = {float_literal(item["max"])}'
+            options = f', {{{bounds}}}'
+        elif kind == 'int':
+            options = f', {{.min = {item["min"]}, .max = {item["max"]}}}'
+        elif 'choices' in item:
+            allowed = tuple(item['choices']) + ((item['all'],) if kind == 'set' else ())
+            options = f', {{{choices[allowed]}, {literal(kind == "set")}}}'
+        set_flag = f', &SConfigValues::{member}Set' if member in tracked else ''
+        out.append(f'    {{{literal(key(item))}, {literal(item["description"])}, '
+                   f'{slot}{{&SConfigValues::{member}, {value}{options}}}{set_flag}}},')
+    out.extend('''};
+} // namespace
+
+void registerConfigValues(HANDLE handle, SConfigValues& values) {
+    for (const auto& entry : REGISTRATIONS) {
+        std::visit([&](const auto& slot) {
+            using Spec = std::remove_cvref_t<decltype(slot)>;
+            using Value = typename Spec::Type;
+            auto& value = values.*slot.member;
+            if constexpr (std::is_same_v<Spec, String>) {
+                SStringValueOptions options{};
+                if (!slot.options.choices.empty()) {
+                    options.validator = [key = entry.key, rules = slot.options](const Config::STRING& input) {
+                        return validate_config_value(input, key, rules.choices, rules.comma_separated);
+                    };
+                }
+                value = makeShared<Value>(entry.key, entry.description, slot.initial, std::move(options));
+            } else if constexpr (std::is_same_v<Spec, Float> || std::is_same_v<Spec, Int>) {
+                value = makeShared<Value>(entry.key, entry.description, slot.initial, std::remove_cvref_t<decltype(slot.options)>{slot.options});
+            } else {
+                value = makeShared<Value>(entry.key, entry.description, slot.initial);
+            }
+        }, entry.slot);
+    }
+    for (const auto& entry : REGISTRATIONS) {
+        if (!std::visit([&](const auto& slot) {
+                return HyprlandAPI::addConfigValueV2(handle, values.*slot.member);
+            }, entry.slot)) {
+            throw std::runtime_error("[hyprimate] failed to register configuration values");
+        }
+    }
+    for (const auto& entry : REGISTRATIONS) {
+        std::visit([&](auto flag) {
+            if constexpr (!std::is_same_v<decltype(flag), std::monostate>) {
+                (values.*flag).bind(entry.key);
+            }
+        }, entry.set_flag);
+    }
+}
+
+} // namespace hyprimate::config'''.splitlines())
     return '\n'.join(out) + '\n'
 
 
@@ -605,10 +755,12 @@ def _doc_helpers(settings):
             return ', '.join(f'`{choice}`' for choice in item['choices'])
         return 'text'
 
+    wip = set(work_in_progress_styles(settings))
+
     def wip_note(style):
-        if style not in WORK_IN_PROGRESS_STYLES:
+        if style not in wip:
             return []
-        return ['> [!NOTE]', f'> {STYLE_TITLES.get(style, style.title())} is a work in progress. '
+        return ['> [!NOTE]', f'> {style_title(style)} is a work in progress. '
                 'Its behavior and settings may change.', '']
 
     def render_table(lines, items, root):
@@ -695,9 +847,11 @@ def documentation(settings):
     example_lua = '\n'.join(['hl.config({', '    decoration = { wobble = { enabled = false } },',
                              '    plugin = {', '        ["hyprimate"] = {',
                              *example_fields(example, 3), '        },', '    },', '})'])
+    window_styles = derived_styles(settings, 'window')
+    workspace_styles = derived_styles(settings, 'workspace')
     sections = ['Window animations', 'Custom shader effects',
-                *(STYLE_TITLES.get(style, style.title()) for style in WINDOW_STYLES),
-                'Workspace transitions', *(STYLE_TITLES.get(style, style.title()) for style in WORKSPACE_STYLES),
+                *(style_title(style) for style in window_styles),
+                'Workspace transitions', *(style_title(style) for style in workspace_styles),
                 'Wallpaper effects', 'Complete default configuration']
     lines = ['## Reference', '', '**Jump to:** ' + ' | '.join(
         f'[{title}](#{title.lower().replace(" ", "-")})' for title in sections), '']
@@ -710,15 +864,15 @@ def documentation(settings):
     lines.extend(['### Custom shader effects', '', 'Lua table: `window`.', ''])
     render_table(lines, [item for item in visible if re.fullmatch(
         r'window\.(open|close|move|resize)\.(effect|effect_parameters|effect_duration)', item['path'])], 'window')
-    for style in WINDOW_STYLES:
-        lines.extend([f'### {STYLE_TITLES.get(style, style.title())}', ''])
+    for style in window_styles:
+        lines.extend([f'### {style_title(style)}', ''])
         lines.append(style_documentation(settings, 'window', style, include_wip_note=True))
         lines.append('')
     lines.extend(['### Workspace transitions', '', 'Lua table: `workspace`.', ''])
     render_table(lines, [item for item in visible if item['path'].startswith('workspace.')
                          and not item['path'].startswith('workspace.options.')], 'workspace')
-    for style in WORKSPACE_STYLES:
-        lines.extend([f'### {STYLE_TITLES.get(style, style.title())}', ''])
+    for style in workspace_styles:
+        lines.extend([f'### {style_title(style)}', ''])
         lines.append(style_documentation(settings, 'workspace', style, include_wip_note=True))
         lines.append('')
     lines.extend(['### Wallpaper effects', '', 'Lua table: `wallpaper`.', ''])
@@ -747,12 +901,15 @@ def main():
     parser.add_argument('--wiki', type=Path, help='GitHub Wiki checkout directory containing Configuration-Reference.md and per-style pages')
     parser.add_argument('--lua', type=Path, help='file containing a commented generated plugin block between markers')
     parser.add_argument('--header', type=Path, help='generated Hyprland configuration adapter header')
+    parser.add_argument('--implementation', type=Path, help='generated Hyprland registration source (defaults beside --header)')
     parser.add_argument('--parse-header', type=Path, help='generated compositor-independent parse/resolve header')
     parser.add_argument('--settings-header', type=Path, help='generated standalone settings header')
     parser.add_argument('--check', action='store_true')
     args = parser.parse_args()
+    if args.implementation and not args.header:
+        args.header = args.implementation.with_name('hyprland_config_generated.hpp')
     if not (args.docs or args.wiki or args.lua or args.header or args.parse_header or args.settings_header):
-        parser.error('specify --docs, --wiki, --lua, --header, --parse-header, or --settings-header')
+        parser.error('specify --docs, --wiki, --lua, --header, --implementation, --parse-header, or --settings-header')
     settings = json.loads(args.schema.read_text())
     validate(settings)
     settings = expanded_settings(settings)
@@ -760,6 +917,8 @@ def main():
     outputs = []
     if args.header:
         outputs.append((args.header, config_header(settings)))
+        implementation = args.implementation or args.header.with_name("hyprland_config_generated.cpp")
+        outputs.append((implementation, config_implementation(settings, args.header.name)))
     if args.parse_header or args.header:
         parse_path = args.parse_header or args.header.with_name('config_parse_generated.hpp')
         outputs.append((parse_path, parse_header(settings)))
@@ -774,7 +933,7 @@ def main():
         ref_path = args.wiki / 'Configuration-Reference.md'
         outputs.append((ref_path, replace_region(ref_path.read_text(), BEGIN, END,
                                                  documentation(settings), str(ref_path))))
-        for page_name, (kind, style) in WIKI_STYLE_PAGES.items():
+        for page_name, (kind, style) in wiki_style_pages(settings).items():
             page_path = args.wiki / page_name
             outputs.append((page_path, replace_region(page_path.read_text(), STYLE_BEGIN, STYLE_END,
                                                       style_documentation(settings, kind, style), str(page_path))))

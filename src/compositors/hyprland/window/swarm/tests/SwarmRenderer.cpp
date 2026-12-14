@@ -94,13 +94,13 @@ SP<Render::ITexture> CSwarmSprites::texture(const std::string &creature) {
 
 CBox swarm_layer_box(const CBox &source) {
     const auto BOX = hyprimate::swarm_geometry::layer_box(
-        hyprimate::swarm_geometry::Box{source.x, source.y, source.w, source.h});
+        hyprimate::Box{source.x, source.y, source.w, source.h});
     return CBox{BOX.x, BOX.y, BOX.w, BOX.h};
 }
 
 Vector2D swarm_layer_size(const CBox &source) {
     const auto SIZE = hyprimate::swarm_geometry::layer_size(
-        hyprimate::swarm_geometry::Box{source.x, source.y, source.w, source.h});
+        hyprimate::Box{source.x, source.y, source.w, source.h});
     return Vector2D{SIZE.x, SIZE.y};
 }
 

@@ -34,7 +34,7 @@
 #include <hyprland/src/workspace/HLWorkspace.hpp>
 #include <lua.hpp>
 
-#include "compositors/hyprland/workspace/WorkspaceCaptureScope.hpp"
+#include "compositors/hyprland/CaptureScope.hpp"
 
 namespace {
     constexpr const char *PASS_NAME = "post-windows-target-probe";

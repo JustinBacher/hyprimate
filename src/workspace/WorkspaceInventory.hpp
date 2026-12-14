@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <string>
 #include <utility>
@@ -12,6 +13,17 @@
 #include "workspace/WorkspaceJourney.hpp"
 
 namespace hyprimate::workspace {
+
+    // Opaque, compositor-agnostic association to a workspace. The workspace core
+    // only stores and passes this token back to the owning port; the port (the
+    // compositor bridge) mints tokens and resolves them to its own workspace
+    // objects. A token carries no lifetime: resolving a stale token is the
+    // port's problem, and the core never dereferences it.
+    struct WorkspaceAssociation {
+        std::uint64_t value = 0;
+        bool operator==(const WorkspaceAssociation &) const = default;
+        auto operator<=>(const WorkspaceAssociation &) const = default;
+    };
 
     template <class Workspace, class Monitor, class Signature>
     struct WallpaperObservation {
@@ -75,16 +87,27 @@ namespace hyprimate::workspace {
         std::vector<Entry> m_entries;
     };
 
-    template <class Workspace, class Image>
-    struct InventoryWorkspace {
-        Workspace workspace;
+    // One inventoried workspace as seen by the inventory core. `workspace` is the
+    // opaque association the inventory port mints; `wallpaper` is an opaque image
+    // handle (a type-erased shared pointer owned by the compositor bridge).
+    struct InventoryWorkspaceFact {
+        WorkspaceAssociation workspace;
         JourneyEndpoint endpoint;
         std::string name;
-        Image wallpaper;
+        std::shared_ptr<void> wallpaper;
         bool owner_ready = false;
         bool local = false;
         bool has_windows = false;
         bool has_retiring = false;
+    };
+
+    // Published neighbour preview record. Images are opaque handles owned by the
+    // compositor bridge; the inventory core only stores, moves and resets them.
+    struct InventoryPreview {
+        JourneyEndpoint endpoint;
+        std::shared_ptr<void> image;
+        std::shared_ptr<void> previous_image;
+        float live_mix = 1.F;
     };
 
     struct PreviewCaptureFacts {
@@ -99,202 +122,77 @@ namespace hyprimate::workspace {
         bool native_background = false;
     };
 
-    template <class Workspace, class Preview>
+    // Narrow port between the (compiled) inventory core and a compositor.
+    // Every workspace crosses this boundary as a WorkspaceAssociation and every
+    // image as an opaque std::shared_ptr<void> handle.
+    class IWorkspaceInventoryPort {
+      public:
+        virtual ~IWorkspaceInventoryPort() = default;
+        IWorkspaceInventoryPort(const IWorkspaceInventoryPort &) = delete;
+        IWorkspaceInventoryPort &operator=(const IWorkspaceInventoryPort &) = delete;
+
+        [[nodiscard]] virtual bool owns(
+            WorkspaceAssociation workspace, std::uint64_t owner) const = 0;
+        [[nodiscard]] virtual bool allowed() const = 0;
+        [[nodiscard]] virtual std::uint64_t revision() const = 0;
+        [[nodiscard]] virtual double now() const = 0;
+        [[nodiscard]] virtual std::size_t workspace_count() const = 0;
+        [[nodiscard]] virtual std::vector<InventoryWorkspaceFact> workspaces() const = 0;
+        [[nodiscard]] virtual bool includes(const JourneyEndpoint &candidate,
+            const JourneyEndpoint &source,
+            const JourneyEndpoint &destination) const = 0;
+        [[nodiscard]] virtual PreviewCaptureFacts capture_facts(
+            WorkspaceAssociation workspace) const = 0;
+        [[nodiscard]] virtual CompositionPlacements &placements() const = 0;
+        [[nodiscard]] virtual std::shared_ptr<void> local_wallpaper(int side) const = 0;
+        [[nodiscard]] virtual std::shared_ptr<void> capture(WorkspaceAssociation workspace,
+            const std::shared_ptr<void> &wallpaper,
+            PreviewCapturePlan plan) const = 0;
+        virtual void publish(std::shared_ptr<std::vector<InventoryPreview>> previews) const = 0;
+
+      protected:
+        IWorkspaceInventoryPort() = default;
+    };
+
     class WorkspaceInventory {
-        using Image = decltype(Preview::image);
         struct Job {
-            Workspace workspace;
+            WorkspaceAssociation workspace;
             std::size_t index = 0;
             double priority = 0.0;
-            Image wallpaper;
+            std::shared_ptr<void> wallpaper;
             double started = 0.0;
         };
         struct Ownership {
-            Workspace workspace;
+            WorkspaceAssociation workspace;
             std::uint64_t owner = 0;
         };
 
       public:
-        template <class Port>
-        void prepare(
-            Port &port, const JourneyEndpoint &source, const JourneyEndpoint &destination) {
-            const auto ALLOWED = [&]() {
-                const bool OWNERS_MATCH = owners_current(
-                    [&](const auto &workspace, auto owner) { return port.owns(workspace, owner); });
-                if (port.allowed() && OWNERS_MATCH) {
-                    return true;
-                }
-                // Published vectors may still be retained by a style. Revoke every
-                // image, including wallpaper fallbacks and crossfade predecessors.
-                if (m_previews) {
-                    m_previews->clear();
-                }
-                m_previews.reset();
-                m_jobs.clear();
-                m_owners.clear();
-                m_next = m_blending = 0;
-                return false;
-            };
-            if (!ALLOWED()) {
-                return;
-            }
-            const auto REVISION = port.revision();
-            if (!m_previews || m_source != source.identity ||
-                m_destination != destination.identity || m_revision != REVISION) {
-                index(port, source, destination);
-                if (!ALLOWED()) {
-                    return;
-                }
-                m_source = source.identity;
-                m_destination = destination.identity;
-                m_revision = REVISION;
-            }
-            const double NOW = port.now();
-            if (m_next < m_jobs.size()) {
-                const auto SELECTED = m_next++;
-                const auto &job = m_jobs[SELECTED];
-                const auto FACTS = port.capture_facts(job.workspace);
-                if (!ALLOWED()) {
-                    return;
-                }
-                // Remote full-size scratch allocations have the same hard ceiling as before.
-                if (FACTS.ready && (FACTS.local || FACTS.pixels <= 16'777'216.0)) {
-                    const auto IMAGE = port.capture(job.workspace,
-                        job.wallpaper,
-                        PreviewCapturePlan{.side = m_side,
-                            .remote = !FACTS.local,
-                            .native_background = !job.wallpaper});
-                    if (!ALLOWED()) {
-                        return;
-                    }
-                    if (IMAGE) {
-                        auto &preview = (*m_previews)[job.index];
-                        preview.previous_image = std::move(preview.image);
-                        preview.image = IMAGE;
-                        preview.live_mix = 0.F;
-                        m_jobs[SELECTED].started = NOW;
-                    }
-                }
-            }
-            blend(NOW);
-            port.publish(m_previews);
-        }
-        template <class Owns>
-        [[nodiscard]] bool current(std::uint64_t revision, const Owns &owns) const {
-            return m_previews && m_revision == revision && owners_current(owns);
-        }
+        WorkspaceInventory() = default;
+        WorkspaceInventory(const WorkspaceInventory &) = delete;
+        WorkspaceInventory &operator=(const WorkspaceInventory &) = delete;
+
+        void prepare(IWorkspaceInventoryPort &port,
+            const JourneyEndpoint &source,
+            const JourneyEndpoint &destination);
+        [[nodiscard]] bool current(std::uint64_t revision,
+            std::function_ref<bool(WorkspaceAssociation, std::uint64_t)> owns) const;
         [[nodiscard]] int thumbnail_side() const {
             return m_side;
         }
 
       private:
-        template <class Owns>
-        [[nodiscard]] bool owners_current(const Owns &owns) const {
-            return std::ranges::all_of(
-                m_owners, [&](const auto &value) { return owns(value.workspace, value.owner); });
-        }
+        [[nodiscard]] bool owners_current(
+            std::function_ref<bool(WorkspaceAssociation, std::uint64_t)> owns) const;
         static double priority(const JourneyEndpoint &candidate,
             const JourneyEndpoint &source,
-            const JourneyEndpoint &destination) {
-            if (!candidate.numbered || !source.numbered || !destination.numbered) {
-                return 1e12;
-            }
-            const auto LIMITS = std::minmax(*source.numbered, *destination.numbered);
-            const double DISTANCE =
-                std::abs(static_cast<double>(*candidate.numbered) - *source.numbered);
-            return DISTANCE +
-                   (*candidate.numbered < LIMITS.first || *candidate.numbered > LIMITS.second
-                           ? 1e10
-                           : 0.0);
-        }
-        template <class Port>
-        void index(Port &port, const JourneyEndpoint &source, const JourneyEndpoint &destination) {
-            // Retire the published images before any callback can interrupt their replacement.
-            if (m_previews) {
-                m_previews->clear();
-            }
-            const auto &facts = port.workspaces();
-            m_previews = std::make_shared<std::vector<Preview>>();
-            m_previews->reserve(facts.size());
-            m_jobs.clear();
-            m_owners.clear();
-            m_owners.reserve(facts.size());
-            m_jobs.reserve(facts.size());
-            m_next = 0;
-            m_blending = 0;
-            // 2M texels including mip levels and one local wallpaper fallback.
-            constexpr double BASE_TEXELS = (2'097'152 * .75) - (256 * 256);
-            m_side = std::clamp(
-                static_cast<int>(
-                    std::sqrt(BASE_TEXELS / std::max<std::size_t>(1, port.workspace_count()))),
-                1,
-                384);
-            Image shared_wallpaper{};
-            bool sampled_local = false;
-            CompositionPlacements &placements = port.placements();
-            for (const auto &fact : facts) {
-                auto endpoint = fact.endpoint;
-                endpoint.placement =
-                    endpoint.special ? placements.get(std::nullopt, {}, fact.name)
-                                     : placements.get(endpoint.numbered, fact.name, std::nullopt);
-                // Membership is independent of capture readiness; scope filters run
-                // before scheduling expensive remote captures.
-                if constexpr (requires { port.includes(endpoint, source, destination); }) {
-                    if (!port.includes(endpoint, source, destination)) {
-                        continue;
-                    }
-                }
-                if (endpoint.placement == source.placement ||
-                    endpoint.placement == destination.placement) {
-                    continue;
-                }
-                auto &preview = m_previews->emplace_back(
-                    Preview{.endpoint = endpoint, .image = {}, .previous_image = {}});
-                if (!fact.owner_ready) {
-                    continue;
-                }
-                m_owners.push_back({.workspace = fact.workspace, .owner = endpoint.owner});
-                if (!fact.wallpaper && fact.local && !sampled_local) {
-                    sampled_local = true;
-                    shared_wallpaper = port.local_wallpaper(256);
-                    if (!port.allowed()) {
-                        return;
-                    }
-                }
-                preview.image = fact.wallpaper;
-                if (!preview.image && fact.local) {
-                    preview.image = shared_wallpaper;
-                }
-                if (preview.image && !fact.has_windows && !fact.has_retiring) {
-                    continue;
-                }
-                m_jobs.push_back({.workspace = fact.workspace,
-                    .index = m_previews->size() - 1,
-                    .priority = priority(endpoint, source, destination),
-                    .wallpaper = fact.wallpaper});
-            }
-            std::ranges::sort(m_jobs, [&](const auto &left, const auto &right) {
-                return left.priority != right.priority
-                           ? left.priority < right.priority
-                           : (*m_previews)[left.index].endpoint.placement <
-                                 (*m_previews)[right.index].endpoint.placement;
-            });
-        }
-        void blend(double now) {
-            for (auto index = m_blending; index < m_next; ++index) {
-                auto &preview = (*m_previews)[m_jobs[index].index];
-                const float FRACTION =
-                    std::clamp(static_cast<float>(now - m_jobs[index].started) / .08F, 0.F, 1.F);
-                preview.live_mix = (FRACTION * FRACTION) * (3.F - (2.F * FRACTION));
-                if (FRACTION == 1.F) {
-                    preview.previous_image.reset();
-                    if (m_blending == index) {
-                        ++m_blending;
-                    }
-                }
-            }
-        }
-        std::shared_ptr<std::vector<Preview>> m_previews;
+            const JourneyEndpoint &destination);
+        void index(IWorkspaceInventoryPort &port,
+            const JourneyEndpoint &source,
+            const JourneyEndpoint &destination);
+        void blend(double now);
+
+        std::shared_ptr<std::vector<InventoryPreview>> m_previews;
         std::vector<Job> m_jobs;
         std::vector<Ownership> m_owners;
         std::size_t m_next = 0;

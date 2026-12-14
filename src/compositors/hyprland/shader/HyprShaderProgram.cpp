@@ -10,6 +10,7 @@
 #include <hyprland/src/debug/log/Logger.hpp>
 
 #include "compositors/hyprland/shader/HyprShaderProgram.hpp"
+#include "shader/BackendParameterValues.hpp"
 #include "shader/PackageSelection.hpp"
 
 namespace hyprimate::shader {
@@ -207,6 +208,7 @@ namespace hyprimate::shader {
     static WindowSelection prepare_selection(Event event,
         const std::string &path,
         const std::string &parameters,
+        std::span<const backend::NamedValue> mapped,
         std::string &error,
         bool allow_window_profile) {
         error.clear();
@@ -230,7 +232,7 @@ namespace hyprimate::shader {
             error = "window lifecycle requires the window selection route";
             return {};
         }
-        auto values = parameter_values(*package, parameters);
+        auto values = backend::mapped_parameter_values(*package, mapped, parameters);
         if (!values) {
             error = std::move(values.error());
             return {};
@@ -245,14 +247,20 @@ namespace hyprimate::shader {
             parsed);
     }
 
-    std::shared_ptr<WindowProgram> prepare_window_program(
-        Event event, const std::string &path, const std::string &parameters, std::string &error) {
-        return prepare_selection(event, path, parameters, error, false).program;
+    std::shared_ptr<WindowProgram> prepare_window_program(Event event,
+        const std::string &path,
+        const std::string &parameters,
+        std::string &error,
+        std::span<const backend::NamedValue> mapped) {
+        return prepare_selection(event, path, parameters, mapped, error, false).program;
     }
 
-    WindowSelection prepare_window_selection(
-        Event event, const std::string &path, const std::string &parameters, std::string &error) {
-        return prepare_selection(event, path, parameters, error, true);
+    WindowSelection prepare_window_selection(Event event,
+        const std::string &path,
+        const std::string &parameters,
+        std::string &error,
+        std::span<const backend::NamedValue> mapped) {
+        return prepare_selection(event, path, parameters, mapped, error, true);
     }
 
     WindowSelection prepare_window_selection_from_package(Event event,

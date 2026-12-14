@@ -11,8 +11,8 @@
 
 #include "compositors/hyprland/shader/HyprShaderProgram.hpp"
 #include "compositors/hyprland/window/shared/PackageWindowStyle.hpp"
-#include "perf/SmokeEvidence.hpp"
-#include "perf/WorkerReceiptMarker.hpp"
+#include "diagnostics/SmokeEvidence.hpp"
+#include "diagnostics/WorkerReceiptMarker.hpp"
 #include "shader/GlesRuntime.hpp"
 #include "window/WindowAnimationGeometry.hpp"
 #include "window/shared/EdgeFrame.hpp"
@@ -283,7 +283,7 @@ namespace {
         const bool profile = selection.program->program.package().window_lifecycle.has_value();
         const auto seed = state.seed;
         auto renderer = std::make_unique<shader::WindowRenderer>(
-            selection.program, profile ? seed : place.seed);
+            selection.program, profile ? seed : place.seed, selection.wallpaper);
         if (!handoff.bytes.empty() && !renderer->set_window_handoff(std::move(handoff)))
             return false;
         std::string error;
@@ -451,6 +451,7 @@ bool SPackageWindowBackend::prepare_package_selection(ResourceData &resources,
             .selected = true,
             .request_valid = true,
             .live_parameter_mask = live_parameter_mask};
+        next.wallpaper = resources.wallpaper;
         auto &current = resources.prepared[index];
         const bool values_unchanged =
             current.values.size() == next.values.size() &&
@@ -1518,7 +1519,7 @@ void SPackageWindowBackend::prepare_mapped_close(State &state, ResourceData &res
         state.accepted_worker_serial == state.renderer->committed_worker_serial() &&
         state.renderer->suspend_window_worker_for_close()) {
 #ifdef HYPRIMATE_WORKER_RECEIPT_MARKER
-        perf::worker_receipt::selected(
+        diagnostics::worker_receipt::selected(
             static_cast<std::uint32_t>(state.event), state.renderer->drawn_worker_serial());
 #endif
         state.worker_close_continuation = true;
@@ -1558,13 +1559,14 @@ void SPackageWindowBackend::prepare_mapped_close(State &state, ResourceData &res
                 state.close_handoff = state.renderer->take_window_handoff();
             if (state.close_handoff.serial == selected && !state.close_handoff.bytes.empty()) {
 #ifdef HYPRIMATE_WORKER_RECEIPT_MARKER
-                perf::worker_receipt::selected(static_cast<std::uint32_t>(state.event), selected);
+                diagnostics::worker_receipt::selected(
+                    static_cast<std::uint32_t>(state.event), selected);
 #endif
                 return;
             }
         }
 #ifdef HYPRIMATE_WORKER_RECEIPT_MARKER
-        if (perf::worker_receipt::enabled())
+        if (diagnostics::worker_receipt::enabled())
             std::fprintf(stderr,
                 "[hyprimate] window worker cross-package refused accepted=%llu candidate=%llu\n",
                 static_cast<unsigned long long>(state.accepted_worker_serial),
@@ -1591,7 +1593,7 @@ void SPackageWindowBackend::prepare_mapped_close(State &state, ResourceData &res
     }
     state.close_handoff = state.renderer->take_window_handoff();
 #ifdef HYPRIMATE_WORKER_RECEIPT_MARKER
-    perf::worker_receipt::selected(
+    diagnostics::worker_receipt::selected(
         static_cast<std::uint32_t>(state.event), state.close_handoff.serial);
 #endif
 }
@@ -1667,7 +1669,7 @@ bool SPackageWindowBackend::prepare_drawn_mapped_close(
         return false;
     }
 #ifdef HYPRIMATE_WORKER_RECEIPT_MARKER
-    perf::worker_receipt::selected(static_cast<std::uint32_t>(state.event), serial);
+    diagnostics::worker_receipt::selected(static_cast<std::uint32_t>(state.event), serial);
 #endif
     state.worker_close_continuation = true;
     return true;

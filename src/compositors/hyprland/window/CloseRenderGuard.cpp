@@ -11,8 +11,8 @@
 #include "HyprAnimationCanvas.hpp"
 #include "HyprWindowPort.hpp"
 #include "StyleTypes.hpp"
-#include "perf/SmokeEvidence.hpp"
-#include "perf/WorkerReceiptMarker.hpp"
+#include "diagnostics/SmokeEvidence.hpp"
+#include "diagnostics/WorkerReceiptMarker.hpp"
 #include "window/WindowAnimations.hpp"
 
 using namespace hyprimate::animation;
@@ -94,7 +94,7 @@ void CloseRenderGuard::physical_presented(Render::CRenderContext &ctx, bool subm
             }
 #ifdef HYPRIMATE_WORKER_RECEIPT_MARKER
             else {
-                hyprimate::perf::worker_receipt::accept(handle->index,
+                hyprimate::diagnostics::worker_receipt::accept(handle->index,
                     handle->generation,
                     port->monitor_identity(monitor),
                     pose->revision,

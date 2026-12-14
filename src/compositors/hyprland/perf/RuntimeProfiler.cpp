@@ -20,18 +20,17 @@
 #include <hyprland/src/state/MonitorState.hpp>
 
 #include "MonitorIdentity.hpp"
+#include "compositors/hyprland/CaptureScope.hpp"
 #include "compositors/hyprland/RenderPassCleanup.hpp"
 #include "compositors/hyprland/gl/CompositorContext.hpp"
 #include "compositors/hyprland/window/HyprWindowPort.hpp"
-#include "compositors/hyprland/workspace/WorkspaceCaptureScope.hpp"
+#include "diagnostics/WorkerReceiptMarker.hpp"
 #include "perf/GpuTimer.hpp"
 #include "perf/LiveProfiler.hpp"
 #include "perf/OutputTimingPair.hpp"
-#include "perf/WorkerReceiptMarker.hpp"
 
 namespace hyprimate::perf {
     namespace {
-        CHyprWindowPort *identity_port = nullptr;
         constexpr std::string_view COMMAND = "hyprimate:profile";
         using PresentationCallback = std::function<void(std::uint64_t)>;
         const std::string PRESENTATION_PASS = "hyprimate-profile-presentation";
@@ -42,14 +41,14 @@ namespace hyprimate::perf {
         }
 #ifdef HYPRIMATE_WORKER_RECEIPT_MARKER
         void paint_worker_receipt(Render::CRenderContext &ctx, std::uint64_t monitor) {
-            const bool dual = worker_receipt::dual_enabled();
-            worker_receipt::Receipt receipts[2]{};
+            const bool dual = diagnostics::worker_receipt::dual_enabled();
+            diagnostics::worker_receipt::Receipt receipts[2]{};
             if (dual)
-                worker_receipt::consume_dual(monitor, receipts);
+                diagnostics::worker_receipt::consume_dual(monitor, receipts);
             else
-                receipts[0] = worker_receipt::consume(monitor);
+                receipts[0] = diagnostics::worker_receipt::consume(monitor);
             if (!receipts[0].valid || !ctx.m_data.currentFB || !g_pHyprRenderer) return;
-            const auto batch = dual ? ++worker_receipt::next_batch : 0;
+            const auto batch = dual ? ++diagnostics::worker_receipt::next_batch : 0;
             const auto saved = ctx.saveDrawState();
             ctx.m_data.damage = CRegion{4.0, 4.0, dual ? 80.0 : 40.0, 24.0};
             ctx.m_data.clipBox = {};
@@ -78,7 +77,7 @@ namespace hyprimate::perf {
                         "[hyprimate] window worker marker id=%u event=%s serial=%llu tick=%llu "
                         "monitor=%llu handle=%u:%u revision=%llu mono_ns=%lld batch=%llu slot=%u\n",
                         receipt.marker,
-                        worker_receipt::event_name(receipt.event),
+                        diagnostics::worker_receipt::event_name(receipt.event),
                         static_cast<unsigned long long>(receipt.serial),
                         static_cast<unsigned long long>(receipt.tick),
                         static_cast<unsigned long long>(receipt.monitor),
@@ -93,7 +92,7 @@ namespace hyprimate::perf {
                         "[hyprimate] window worker marker id=%u event=%s serial=%llu tick=%llu "
                         "monitor=%llu handle=%u:%u revision=%llu mono_ns=%lld\n",
                         receipt.marker,
-                        worker_receipt::event_name(receipt.event),
+                        diagnostics::worker_receipt::event_name(receipt.event),
                         static_cast<unsigned long long>(receipt.serial),
                         static_cast<unsigned long long>(receipt.tick),
                         static_cast<unsigned long long>(receipt.monitor),
@@ -109,16 +108,21 @@ namespace hyprimate::perf {
         // only after the queued window passes have actually executed.
         class PresentationPass final : public IPassElement {
           public:
-            PresentationPass(std::weak_ptr<PresentationCallback> callback, std::uint64_t monitor)
-                : m_callback(std::move(callback)), m_monitor(monitor), m_session(generation()) {
+            PresentationPass(std::weak_ptr<PresentationCallback> callback,
+                const PHLMONITOR &native_monitor,
+                std::uint64_t monitor)
+                : m_callback(std::move(callback)),
+                  m_native_monitor(native_monitor),
+                  m_monitor(monitor),
+                  m_session(generation()) {
             }
             std::vector<UP<IPassElement>> draw(Render::CRenderContext &ctx) override {
                 if (!enabled() || generation() != m_session ||
                     ctx.m_mode != Render::RENDER_MODE_NORMAL || ctx.m_renderingSnapshot ||
                     ctx.m_renderingCapture || ctx.readOnlyEffects() ||
                     WorkspaceCaptureScope::for_context(ctx) ||
-                    WorkspaceCaptureScope::is_destination_live(ctx) ||
-                    monitor_identity(ctx.m_data.pMonitor.lock()) != m_monitor)
+                    WorkspaceCaptureScope::is_destination_live(ctx) || m_native_monitor.expired() ||
+                    m_native_monitor.lock() != ctx.m_data.pMonitor.lock())
                     return {};
 #ifdef HYPRIMATE_WORKER_RECEIPT_MARKER
                 paint_worker_receipt(ctx, m_monitor);
@@ -152,13 +156,14 @@ namespace hyprimate::perf {
 
           private:
             std::weak_ptr<PresentationCallback> m_callback;
+            PHLMONITORREF m_native_monitor;
             std::uint64_t m_monitor, m_session;
         };
     }  // namespace
-    std::uint64_t monitor_identity(const PHLMONITOR &monitor) noexcept {
-        if (!identity_port) return 0;
+    std::uint64_t monitor_identity(
+        const CHyprWindowPort &port, const PHLMONITOR &monitor) noexcept {
         try {
-            return identity_port->monitor_identity(monitor);
+            return port.monitor_identity(monitor);
         } catch (const std::bad_alloc &) {
             return 0;
         }
@@ -180,8 +185,8 @@ namespace hyprimate::perf {
                         poll_gpu();
                     } else if (event.stage == RENDER_LAST_MOMENT && event.context &&
                                event.context->get().m_mode == Render::RENDER_MODE_NORMAL) {
-                        Render::IHyprRenderer::addPassElement(
-                            event.context->get(), makeUnique<PresentationPass>(m_presented, id));
+                        Render::IHyprRenderer::addPassElement(event.context->get(),
+                            makeUnique<PresentationPass>(m_presented, event.monitor, id));
                     }
                 });
             m_added = Event::bus()->m_events.monitor.added.listen(
@@ -190,7 +195,7 @@ namespace hyprimate::perf {
                 Event::bus()->m_events.monitor.preRemoved.listen([this](const PHLMONITOR &monitor) {
                     if (!monitor) return;
                     const auto session = m_output_pair.session();
-                    if (m_output_pair.remove(monitor_identity(monitor))) {
+                    if (m_output_pair.remove(monitor_identity(m_port, monitor))) {
                         output_drop(session, OutputDrop::Removed);
                         clear_output();
                     }
@@ -206,7 +211,6 @@ namespace hyprimate::perf {
                         -> IPC::Socket1::SResponse { return command(request.command); }});
             if (!m_command)
                 throw std::runtime_error("hyprimate: cannot register live profiling command");
-            identity_port = &port;
         }
         ~Impl() {
             // Disconnect callbacks before unregistering or releasing context-owned queries.
@@ -219,7 +223,6 @@ namespace hyprimate::perf {
             if (m_command) HyprlandAPI::unregisterHyprCtlCommand(m_handle, m_command);
             stop();
             release_gpu();
-            if (identity_port == &m_port) identity_port = nullptr;
         }
         void output_pre(const PHLMONITOR &monitor) noexcept {
             if (!m_output_enabled || !enabled() || !monitor) return;
@@ -229,7 +232,7 @@ namespace hyprimate::perf {
                 clear_output();
             }
             const auto session = generation();
-            const auto id = monitor_identity(monitor);
+            const auto id = monitor_identity(m_port, monitor);
             if (!id) {
                 output_drop(session, OutputDrop::Unmatched);
                 return;
@@ -266,7 +269,7 @@ namespace hyprimate::perf {
             if (!m_output_enabled || !enabled() || !m_output_pair.monitor()) return;
             const auto session = m_output_pair.session();
             const auto result =
-                m_output_pair.begin(monitor ? monitor_identity(monitor) : 0, generation(), normal);
+                m_output_pair.begin(monitor_identity(m_port, monitor), generation(), normal);
             if (result == OutputTimingPair::Result::NonNormal)
                 output_drop(session, OutputDrop::NonNormal);
             if (result != OutputTimingPair::Result::Ready) clear_output();
@@ -275,7 +278,7 @@ namespace hyprimate::perf {
             if (!m_output_enabled || !enabled() || !monitor) return;
             const auto session = m_output_pair.session();
             const auto id = m_output_pair.monitor();
-            const auto result = m_output_pair.post(monitor_identity(monitor), generation());
+            const auto result = m_output_pair.post(monitor_identity(m_port, monitor), generation());
             if (result == OutputTimingPair::Result::Ignored) return;
             if (result != OutputTimingPair::Result::Ready) {
                 if (result == OutputTimingPair::Result::Empty)

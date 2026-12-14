@@ -1,12 +1,14 @@
 #include <concepts>
 
 #include "compositors/hyprland/workspace/WorkspaceAnimationImpl.hpp"
-#include "window/BackendParameters.hpp"
+#include "shader/PackageSelection.hpp"
+#include "shader/WorkspaceBackendParameters.hpp"
 
 using hyprimate::shader::WorkspaceCaptureProfile;
 using hyprimate::shader::WorkspaceCaptureTiming;
 
-CWorkspaceAnimation::Impl::Impl(HANDLE handle) : m_handle(handle) {
+CWorkspaceAnimation::Impl::Impl(HANDLE handle, CHyprWindowPort &port)
+    : m_handle(handle), m_window_port(port) {
     m_styles.for_each([this]<class Style>(auto &resources) {
         const auto CHANGED = [this] {
             if (m_last_settings && m_last_settings->style == Style::KIND) {
@@ -97,12 +99,6 @@ void CWorkspaceAnimation::Impl::configure(
     if (effective_effect.empty()) {
         if (const auto selector = hyprimate::backend::bundled_workspace_selector(settings)) {
             effective_effect = *selector;
-            if (!STYLE_BUNDLE) {
-                effective_parameters = hyprimate::backend::mapped_parameters_json(*selector,
-                    hyprimate::backend::workspace_parameters(settings),
-                    effective_parameters)
-                                           .value_or(effective_parameters);
-            }
             effective_duration_ms = hyprimate::backend::workspace_backend_duration_ms(settings);
         }
     }
@@ -110,10 +106,10 @@ void CWorkspaceAnimation::Impl::configure(
     const bool SAME_EFFECT =
         !STYLE_BUNDLE && previous && previous->enabled && previous->effectDuration > 0.0 &&
         previous->effect == effective_effect && previous->effectParameters == effective_parameters;
-    const bool MATCHES_PREPARED = m_effect_program && m_effect_request.first == effective_effect &&
-                                  m_effect_request.second == effective_parameters &&
-                                  m_effect_style_bundle == STYLE_BUNDLE &&
-                                  (!STYLE_BUNDLE || same_style_options);
+    const bool MATCHES_PREPARED =
+        m_effect_program && m_effect_request.first == effective_effect &&
+        m_effect_request.second == effective_parameters && m_effect_style_bundle == STYLE_BUNDLE &&
+        (!STYLE_BUNDLE || same_style_options) && (EXPLICIT_EFFECT || !native_changed);
     if (!settings.enabled || effective_effect.empty() || !std::isfinite(EFFECT_DURATION) ||
         EFFECT_DURATION <= 0.0) {
         m_effect_program.reset();
@@ -126,8 +122,13 @@ void CWorkspaceAnimation::Impl::configure(
         auto effect = [&]() -> std::shared_ptr<hyprimate::shader::SceneProgram> {
             using namespace hyprimate;
             if (!STYLE_BUNDLE) {
-                return shader::prepare_scene_program(
-                    shader::Event::Workspace, effective_effect, effective_parameters, error);
+                backend::NamedValues mapped;
+                if (!EXPLICIT_EFFECT) mapped = backend::workspace_parameters(settings);
+                return shader::prepare_scene_program(shader::Event::Workspace,
+                    effective_effect,
+                    effective_parameters,
+                    error,
+                    mapped);
             }
             const auto manifest = shader::resolve_package_selection(effective_effect);
             if (!manifest) {
@@ -215,8 +216,8 @@ void CWorkspaceAnimation::Impl::configure(
         if (CAPTURE_POLICY_CHANGED || PREVIOUS != resources.settings.last ||
             m_style_kind != Style::KIND || !settings.enabled ||
             (m_turns.enabled() && !ENABLED && !PRESERVE_LATCHED_SHADER)) {
-            clear();
-            if (m_lifecycle != lifecycle + 1) {
+            const auto cleared = clear();
+            if (m_lifecycle != cleared) {
                 return;
             }
             lifecycle = m_lifecycle;
@@ -384,13 +385,13 @@ void CWorkspaceAnimation::Impl::configure_style(
 
 double CWorkspaceAnimation::Impl::TurnPort::duration(const hyprimate::workspace::JourneyEndpoint &,
     const hyprimate::workspace::JourneyEndpoint &,
-    double) const {
+    double) {
     return entry->base_duration;
 }
 
 std::optional<std::pair<double, hyprimate::workspace::Transition::Curve>>
 CWorkspaceAnimation::Impl::TurnPort::next_pair(const hyprimate::workspace::JourneyEndpoint &from,
-    const hyprimate::workspace::JourneyEndpoint &destination) const {
+    const hyprimate::workspace::JourneyEndpoint &destination) {
     if (!owner->m_admit_turns || !owner->m_turns.enabled()) {
         return std::pair<double, hyprimate::workspace::Transition::Curve>{};
     }

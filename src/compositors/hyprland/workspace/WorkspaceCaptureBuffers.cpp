@@ -1,6 +1,11 @@
 #include "compositors/hyprland/workspace/WorkspaceAnimationImpl.hpp"
 #include "compositors/hyprland/workspace/WorkspaceCaptureViews.hpp"
 
+using workspace_animation_detail::capture_format;
+using workspace_animation_detail::copy_opaque;
+using workspace_animation_detail::framebuffer_bytes;
+using workspace_animation_detail::TurnKind;
+
 namespace workspace_animation_detail {
     std::uint32_t capture_format(const PHLMONITOR &monitor) {
         const auto FORMAT = monitor->m_drmFormat;
@@ -247,8 +252,8 @@ hyprimate::workspace::CaptureBufferFacts CWorkspaceAnimation::Impl::buffer_facts
                          g_pHyprRenderer->type() == Render::IHyprRenderer::RT_GL &&
                          g_pHyprRenderer->glBackend() != nullptr;
     facts.compatible = !entry.source || capture_signature_matches(entry, monitor);
-    facts.scene_safe = TurnPort::scene_safe();
-    facts.hud_safe = entry.port.hud_safe();
+    facts.scene_safe = workspace_animation_detail::safe_scene();
+    facts.hud_safe = const_cast<MonitorState &>(entry).port.hud_safe();
     const auto *const ACTIVE_TURN = turn(monitor);
     facts.active = ACTIVE_TURN != nullptr && ACTIVE_TURN->active();
     const auto USABLE = [&](const SP<Render::IFramebuffer> &framebuffer) {
@@ -530,7 +535,7 @@ bool CWorkspaceAnimation::Impl::begin_refresh(
     return true;
 }
 
-void CWorkspaceAnimation::Impl::TurnPort::swap_slots() const {
+void CWorkspaceAnimation::Impl::TurnPort::swap_slots() {
     std::swap(entry->source, entry->destination);
     std::swap(entry->source_wallpaper, entry->destination_wallpaper);
     std::swap(entry->source_wallpaper_identity, entry->destination_wallpaper_identity);

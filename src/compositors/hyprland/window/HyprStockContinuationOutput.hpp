@@ -16,6 +16,9 @@ namespace Render::GL {
 namespace Screenshare {
     class CScreenshareManager;
 }
+namespace hyprimate::shader {
+    class ShaderWallpaper;
+}
 
 // Continuation host for STOCK Hyprland: no private fence, no exclusion proof.
 //
@@ -35,8 +38,10 @@ namespace Screenshare {
 // Observation continuations use the separate capture and privacy safeguards.
 class CHyprStockContinuationOutput final : public CHyprContinuationOutput {
   public:
-    CHyprStockContinuationOutput(
-        void *plugin, CHyprWindowPort &port, hyprimate::animation::ContinuationBroker &broker);
+    CHyprStockContinuationOutput(void *plugin,
+        CHyprWindowPort &port,
+        hyprimate::animation::ContinuationBroker &broker,
+        hyprimate::shader::ShaderWallpaper &wallpaper);
     ~CHyprStockContinuationOutput() override;
 
     [[nodiscard]] bool install() noexcept override;
@@ -210,4 +215,5 @@ class CHyprStockContinuationOutput final : public CHyprContinuationOutput {
     const CRegion *m_draw_damage = nullptr;
     std::uint64_t m_draw_token = 0;
     Output *m_draw_output = nullptr;
+    hyprimate::shader::ShaderWallpaper &m_wallpaper;
 };

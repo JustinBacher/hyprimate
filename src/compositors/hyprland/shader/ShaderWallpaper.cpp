@@ -17,6 +17,7 @@
 #include <hyprland/src/state/MonitorState.hpp>
 #include <hyprland/src/workspace/HLWorkspace.hpp>
 
+#include "compositors/hyprland/CaptureScope.hpp"
 #include "compositors/hyprland/RenderPassCleanup.hpp"
 #include "compositors/hyprland/perf/MonitorIdentity.hpp"
 #include "compositors/hyprland/shader/DisturbanceAtlas.hpp"
@@ -25,7 +26,6 @@
 #include "compositors/hyprland/shader/HyprWallpaperSource.hpp"
 #include "compositors/hyprland/shader/SceneShader.hpp"
 #include "compositors/hyprland/shader/ShaderWallpaper.hpp"
-#include "compositors/hyprland/workspace/WorkspaceCaptureScope.hpp"
 #include "perf/GpuTimer.hpp"
 #include "perf/LiveProfiler.hpp"
 #include "shader/GlesRuntime.hpp"
@@ -36,7 +36,6 @@ namespace hyprimate::shader {
         const std::string PASS_NAME = "hyprimate-shader-wallpaper";
 
         constexpr perf::Key PROFILE{perf::Domain::Wallpaper, "shader", "environment"};
-        std::string_view source_namespace;
         bool usable_output(const PHLMONITOR &monitor) {
             return monitor && monitor->m_output && monitor->m_enabled && monitor->m_dpmsStatus &&
                    !monitor->isMirror() && monitor->m_transformedSize.x > 0 &&
@@ -107,8 +106,12 @@ namespace hyprimate::shader {
             Output(const PHLMONITOR &target,
                 const std::shared_ptr<SceneProgram> &prepared,
                 double seconds,
-                HyprEnvironmentInteractions *interactions)
+                HyprEnvironmentInteractions *interactions,
+                std::string namespace_name,
+                std::uint64_t output_id)
                 : monitor(target),
+                  profile_id(output_id),
+                  source_namespace(std::move(namespace_name)),
                   program(prepared),
                   duration(seconds),
                   seed(static_cast<std::uint64_t>(target->m_id) + 1),
@@ -116,6 +119,10 @@ namespace hyprimate::shader {
             }
 
             PHLMONITORREF monitor;
+            const std::uint64_t profile_id;
+            // Owned copy of the owning Impl's namespace at attach/configure
+            // time; never a view into another object's storage.
+            std::string source_namespace;
             std::shared_ptr<SceneProgram> program;
             std::optional<SceneShader> shader;
             CHyprSignalListener dpms;
@@ -229,14 +236,6 @@ namespace hyprimate::shader {
             }
         };
         using Outputs = std::vector<std::shared_ptr<Output>>;
-        Outputs *active_outputs = nullptr;
-
-        Output *environment_output(const PHLMONITOR &monitor) {
-            if (!active_outputs) return nullptr;
-            const auto item = std::ranges::find_if(*active_outputs,
-                [&](const auto &output) { return output->monitor.lock() == monitor; });
-            return item != active_outputs->end() ? item->get() : nullptr;
-        }
 
         class WallpaperPass final : public IPassElement {
           public:
@@ -277,9 +276,9 @@ namespace hyprimate::shader {
                 try {
                     const auto &request = scene_environment(*OUTPUT->program);
                     if (request.used()) OUTPUT->redraw_next |= OUTPUT->update_scope(MONITOR);
-                    const auto original = request.original
-                                              ? original_wallpaper(MONITOR, source_namespace)
-                                              : OriginalWallpaper{};
+                    const auto original =
+                        request.original ? original_wallpaper(MONITOR, OUTPUT->source_namespace)
+                                         : OriginalWallpaper{};
                     if (request.original) {
                         OUTPUT->redraw_next |= OUTPUT->source_changed(original);
                         if (!original) return {};
@@ -308,7 +307,7 @@ namespace hyprimate::shader {
                     }
                     OUTPUT->advance(batch && batch->count != 0);
                     if (OUTPUT->shader->draw(ctx, {}, {}, error, true, inputs)) {
-                        if (perf::enabled()) perf::touch(PROFILE, perf::monitor_identity(MONITOR));
+                        if (perf::enabled()) perf::touch(PROFILE, OUTPUT->profile_id);
                         OUTPUT->drawn = true;
                         OUTPUT->redraw_next |= OUTPUT->running();
                         return {};
@@ -369,70 +368,9 @@ namespace hyprimate::shader {
         }
     }  // namespace
 
-    std::string_view configured_wallpaper_namespace() noexcept {
-        return source_namespace;
-    }
-
-    WindowEnvironment window_environment(Render::CRenderContext &ctx,
-        const Environment &request,
-        const std::array<float, 4> &physical_box) {
-        WindowEnvironment result;
-        const auto monitor = ctx.m_data.pMonitor.lock();
-        if (!eligible(ctx, monitor)) return result;
-        result.inputs = environment_coordinates(monitor);
-        const auto size = monitor->m_transformedSize;
-        result.inputs.output_rect = {physical_box[0] / float(size.x),
-            physical_box[1] / float(size.y),
-            physical_box[2] / float(size.x),
-            physical_box[3] / float(size.y)};
-        const auto original =
-            request.original ? original_wallpaper(monitor, source_namespace) : OriginalWallpaper{};
-        if (original) {
-            result.inputs.original = original.texture->m_texID;
-            result.inputs.original_uv = original.uv;
-            result.original = original.texture;
-        }
-        if (!request.processed && !request.sample_state) return result;
-        const auto *output = environment_output(monitor);
-        if (!output || !output->drawn || !output->shader || output->failed) return result;
-        const auto &published = scene_environment(*output->program);
-        if (output->workspace.lock() != monitor->m_activeWorkspace ||
-            output->special.lock() != monitor->m_activeSpecialWorkspace)
-            return result;
-        if (published.original) {
-            const auto lease =
-                request.original ? original : original_wallpaper(monitor, source_namespace);
-            if (!lease || !output->matches_original(lease)) return result;
-        }
-        if (request.processed) {
-            const auto &image = output->shader->published_wallpaper();
-            if (image && image->getTexture())
-                result.inputs.processed = image->getTexture()->m_texID;
-        }
-        if (request.sample_state && request.channel == published.channel) {
-            result.inputs.state = output->shader->environment_state();
-        }
-        return result;
-    }
-
-    void emit_environment(Render::CRenderContext &ctx,
-        const Environment &request,
-        std::uint64_t window,
-        GLuint texture) {
-        const auto monitor = ctx.m_data.pMonitor.lock();
-        if (!active_outputs || !eligible(ctx, monitor)) return;
-        auto *output = environment_output(monitor);
-        if (!output || !output->drawn || !output->collector || output->failed ||
-            scene_environment(*output->program).channel != request.channel)
-            return;
-        if (!output->atlas) output->atlas.emplace();
-        output->atlas->put(output->epoch, window, texture);
-    }
-
     class ShaderWallpaper::Impl {
       public:
         explicit Impl(CHyprWindowPort &port) : m_port(port) {
-            active_outputs = &m_outputs;
             // Register before the runtime's window styles. Their wallpaper
             // backdrop copies and marks must run above this pass after reloads too.
             m_stage = ::Event::bus()->m_events.render.stage.listen(
@@ -445,13 +383,75 @@ namespace hyprimate::shader {
         ~Impl() {
             m_stage.reset();
             stop();
-            active_outputs = nullptr;
-            source_namespace = {};
         }
         Impl(const Impl &) = delete;
         Impl &operator=(const Impl &) = delete;
         Impl(Impl &&) = delete;
         Impl &operator=(Impl &&) = delete;
+
+        // --- Object-owned access service (forwarded by ShaderWallpaper) ---
+        [[nodiscard]] std::string_view configured_wallpaper_namespace() const noexcept {
+            return m_namespace;
+        }
+
+        [[nodiscard]] OriginalWallpaper original_wallpaper(const PHLMONITOR &monitor) const {
+            return ::hyprimate::shader::original_wallpaper(monitor, m_namespace);
+        }
+
+        [[nodiscard]] WindowEnvironment window_environment(Render::CRenderContext &ctx,
+            const Environment &request,
+            const std::array<float, 4> &physical_box) {
+            WindowEnvironment result;
+            const auto monitor = ctx.m_data.pMonitor.lock();
+            if (!eligible(ctx, monitor)) return result;
+            result.inputs = environment_coordinates(monitor);
+            const auto size = monitor->m_transformedSize;
+            result.inputs.output_rect = {physical_box[0] / float(size.x),
+                physical_box[1] / float(size.y),
+                physical_box[2] / float(size.x),
+                physical_box[3] / float(size.y)};
+            const auto original =
+                request.original ? original_wallpaper(monitor) : OriginalWallpaper{};
+            if (original) {
+                result.inputs.original = original.texture->m_texID;
+                result.inputs.original_uv = original.uv;
+                result.original = original.texture;
+            }
+            if (!request.processed && !request.sample_state) return result;
+            const auto *output = output_for(monitor);
+            if (!output || !output->drawn || !output->shader || output->failed) return result;
+            const auto &published = scene_environment(*output->program);
+            if (output->workspace.lock() != monitor->m_activeWorkspace ||
+                output->special.lock() != monitor->m_activeSpecialWorkspace)
+                return result;
+            if (published.original) {
+                const auto lease = request.original ? original : original_wallpaper(monitor);
+                if (!lease || !output->matches_original(lease)) return result;
+            }
+            if (request.processed) {
+                const auto &image = output->shader->published_wallpaper();
+                if (image && image->getTexture())
+                    result.inputs.processed = image->getTexture()->m_texID;
+            }
+            if (request.sample_state && request.channel == published.channel) {
+                result.inputs.state = output->shader->environment_state();
+            }
+            return result;
+        }
+
+        void emit_environment(Render::CRenderContext &ctx,
+            const Environment &request,
+            std::uint64_t window,
+            GLuint texture) {
+            const auto monitor = ctx.m_data.pMonitor.lock();
+            if (!eligible(ctx, monitor)) return;
+            auto *output = output_for(monitor);
+            if (!output || !output->drawn || !output->collector || output->failed ||
+                scene_environment(*output->program).channel != request.channel)
+                return;
+            if (!output->atlas) output->atlas.emplace();
+            output->atlas->put(output->epoch, window, texture);
+        }
 
         void configure(const std::string &path,
             const std::string &parameters,
@@ -460,8 +460,10 @@ namespace hyprimate::shader {
             const bool source_changed = m_namespace != namespace_name;
             if (source_changed) {
                 m_namespace = namespace_name;
-                source_namespace = m_namespace;
-                for (const auto &out : m_outputs) out->reset_environment();
+                for (const auto &out : m_outputs) {
+                    out->source_namespace = m_namespace;
+                    out->reset_environment();
+                }
                 redraw_outputs();
             }
             if (path.empty()) {
@@ -516,12 +518,21 @@ namespace hyprimate::shader {
                 m_outputs, [&](const auto &output) { return output->monitor.lock() == monitor; });
         }
 
+        Output *output_for(const PHLMONITOR &monitor) {
+            const auto item = find(monitor);
+            return item != m_outputs.end() ? item->get() : nullptr;
+        }
+
         void attach(const PHLMONITOR &monitor) {
             if (!monitor || !monitor->m_output || find(monitor) != m_outputs.end()) {
                 return;
             }
-            auto output = std::make_shared<Output>(
-                monitor, m_program, m_duration, m_interactions ? &*m_interactions : nullptr);
+            auto output = std::make_shared<Output>(monitor,
+                m_program,
+                m_duration,
+                m_interactions ? &*m_interactions : nullptr,
+                m_namespace,
+                perf::monitor_identity(m_port, monitor));
             output->dpms =
                 monitor->m_events.dpmsChanged.listen([weak = std::weak_ptr<Output>{output}] {
                     if (const auto OUTPUT = weak.lock()) {
@@ -592,14 +603,13 @@ namespace hyprimate::shader {
         void listen() {
             auto &events = ::Event::bus()->m_events;
             m_pre_checks = events.render.preChecks.listen([this](const PHLMONITOR &monitor) {
-                auto *out = environment_output(monitor);
+                auto *out = output_for(monitor);
                 if (!out || !unlocked()) return;
                 const auto &request = scene_environment(*out->program);
                 if (!monitor) return;
                 if (request.used() && usable_output(monitor)) {
                     bool dirty = out->update_scope(monitor);
-                    if (request.original)
-                        dirty |= out->source_changed(original_wallpaper(monitor, source_namespace));
+                    if (request.original) dirty |= out->source_changed(original_wallpaper(monitor));
                     if (out->collector && out->collector->privacy_changed(monitor)) {
                         out->reset_environment();
                         dirty = true;
@@ -682,5 +692,29 @@ namespace hyprimate::shader {
 
     void ShaderWallpaper::shutdown() {
         m_impl.reset();
+    }
+
+    std::string_view ShaderWallpaper::configured_wallpaper_namespace() const noexcept {
+        return m_impl ? m_impl->configured_wallpaper_namespace() : std::string_view{};
+    }
+
+    OriginalWallpaper ShaderWallpaper::original_wallpaper(const PHLMONITOR &monitor) const {
+        return m_impl ? m_impl->original_wallpaper(monitor) : OriginalWallpaper{};
+    }
+
+    WindowEnvironment ShaderWallpaper::window_environment(Render::CRenderContext &ctx,
+        const Environment &request,
+        const std::array<float, 4> &physical_box) {
+        return m_impl ? m_impl->window_environment(ctx, request, physical_box)
+                      : WindowEnvironment{};
+    }
+
+    void ShaderWallpaper::emit_environment(Render::CRenderContext &ctx,
+        const Environment &request,
+        std::uint64_t window,
+        GLuint texture) {
+        if (m_impl) {
+            m_impl->emit_environment(ctx, request, window, texture);
+        }
     }
 }  // namespace hyprimate::shader

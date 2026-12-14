@@ -8,8 +8,8 @@
 
 #include "CornerRadiiCompat.hpp"
 #include "HyprAnimationCanvas.hpp"
+#include "compositors/hyprland/CaptureScope.hpp"
 #include "compositors/hyprland/gl/NativeFramebuffer.hpp"
-#include "compositors/hyprland/workspace/WorkspaceCaptureScope.hpp"
 #include "shader/PresentationTracker.hpp"
 
 using namespace hyprimate::animation;

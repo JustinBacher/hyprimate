@@ -11,6 +11,7 @@
 #include <string_view>
 
 #include "config_settings_generated.hpp"
+#include "shader/BackendParameterValues.hpp"
 #include "shader/Package.hpp"
 
 namespace hyprimate::backend {
@@ -98,74 +99,7 @@ namespace hyprimate::backend {
         }
         return std::nullopt;
     }
-
-    [[nodiscard]] inline shader::Value real_value(double value) {
-        shader::Value result;
-        result.type = shader::ValueType::Float;
-        result.numbers[0] = static_cast<float>(value);
-        return result;
-    }
-    [[nodiscard]] inline shader::Value int_value(int value) {
-        shader::Value result;
-        result.type = shader::ValueType::Int;
-        result.integer = value;
-        return result;
-    }
-    [[nodiscard]] inline shader::Value bool_value(bool value) {
-        shader::Value result;
-        result.type = shader::ValueType::Bool;
-        result.integer = value ? 1 : 0;
-        return result;
-    }
-
-    // Parameter mapping: writes one existing-config value into the declared
-    // package parameter of the same name. Undeclared names and type
-    // mismatches are ignored (the package default stands); integer/float
-    // values coerce between those two declared types. Returns whether the
-    // parameter was applied.
-    inline bool apply_named_parameter(const shader::Package &package,
-        shader::Values &values,
-        std::string_view name,
-        shader::Value value) {
-        for (std::size_t i = 0; i < package.parameters.size(); ++i) {
-            if (package.parameters[i].name != name) continue;
-            if (i >= values.size()) return false;
-            const auto declared = package.parameters[i].initial.type;
-            const auto clamp = [&](shader::Value candidate) {
-                const auto &parameter = package.parameters[i];
-                if (candidate.type == shader::ValueType::Float) {
-                    auto &number = candidate.numbers[0];
-                    if (number < parameter.minimum) number = static_cast<float>(parameter.minimum);
-                    if (number > parameter.maximum) number = static_cast<float>(parameter.maximum);
-                } else if (candidate.type == shader::ValueType::Int) {
-                    const auto lo = std::max(
-                        parameter.minimum, static_cast<double>(std::numeric_limits<int>::min()));
-                    const auto hi = std::min(
-                        parameter.maximum, static_cast<double>(std::numeric_limits<int>::max()));
-                    if (candidate.integer < lo) candidate.integer = static_cast<int>(lo);
-                    if (candidate.integer > hi) candidate.integer = static_cast<int>(hi);
-                }
-                return candidate;
-            };
-            if (declared == value.type) {
-                values[i] = clamp(value);
-                return true;
-            }
-            if (declared == shader::ValueType::Float && value.type == shader::ValueType::Int) {
-                values[i] = clamp(real_value(static_cast<double>(value.integer)));
-                return true;
-            }
-            if (declared == shader::ValueType::Int && value.type == shader::ValueType::Float) {
-                const auto number = static_cast<double>(value.numbers[0]);
-                if (!std::isfinite(number) || std::trunc(number) != number ||
-                    number < static_cast<double>(std::numeric_limits<int>::min()) ||
-                    number > static_cast<double>(std::numeric_limits<int>::max()))
-                    return false;
-                values[i] = clamp(int_value(static_cast<int>(number)));
-                return true;
-            }
-            return false;
-        }
-        return false;
-    }
+    // real/int/bool/vec/color/enum helpers, apply_named_parameter,
+    // NamedValue(s) and mapped_parameter_values(span) live in
+    // shader/BackendParameterValues.hpp (no config dependency).
 }  // namespace hyprimate::backend

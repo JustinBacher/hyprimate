@@ -49,8 +49,8 @@
 #include "compositors/hyprland/window/HyprWindowPort.hpp"
 #include "compositors/hyprland/window/StyleTypes.hpp"
 #include "compositors/hyprland/workspace/WorkspaceAnimation.hpp"
-#include "perf/SmokeEvidence.hpp"
-#include "window/BackendParameters.hpp"
+#include "diagnostics/SmokeEvidence.hpp"
+#include "shader/WindowBackendParameters.hpp"
 #include "window/ContinuationBroker.hpp"
 #include "window/WindowAnimations.hpp"
 
@@ -65,8 +65,7 @@ namespace {
 
     // Explicit paths win; otherwise use the selected style's bundled package for the case.
     std::array<PackageRouteModule::Request, PackageRouteModule::EVENT_COUNT>
-    backend_shader_requests(const hyprimate::config::SConfig &config,
-        hyprimate::backend::MappedParametersCache &cache) {
+    backend_shader_requests(const hyprimate::config::SConfig &config) {
         using namespace hyprimate::backend;
         auto requests = PackageRouteModule::requests(config);
         // Applies even when an explicit package was requested.
@@ -78,15 +77,9 @@ namespace {
             const auto selector = bundled_package_selector(config.style, CASES[i]);
             if (!selector) continue;
             requests[i].path = std::string{*selector};
-            // Bundled cases only: an unchanged selector/mapped/explicit key
-            // reuses the cached JSON instead of reopening the manifest.
-            // A load failure leaves the explicit JSON unchanged and is not cached.
-            if (auto mapped_json = mapped_parameters_json_cached(cache,
-                    CASES[i],
-                    *selector,
-                    window_parameters(config, config.style, CASES[i]),
-                    requests[i].parameters))
-                requests[i].parameters = std::move(*mapped_json);
+            // Bundled cases only: map existing-config values onto the request;
+            // the explicit JSON keeps per-key precedence at selection time.
+            requests[i].mapped = window_parameters(config, config.style, CASES[i]);
             requests[i].duration =
                 window_backend_duration_ms(config, config.style, CASES[i], requests[i].duration);
         }
@@ -126,6 +119,7 @@ class CPluginRuntime::Impl {
 
     hyprimate::animation::StyleResources<ProductionStyles> m_resources;
     CHyprWindowPort m_port;
+    hyprimate::shader::ShaderWallpaper m_wallpaper{m_port};
     std::unique_ptr<hyprimate::animation::ContinuationBroker> m_continuation_broker;
     std::unique_ptr<CHyprContinuationOutput> m_continuation;
     std::unique_ptr<CHyprContinuationPresentation> m_continuation_presentation;
@@ -140,7 +134,6 @@ class CPluginRuntime::Impl {
     std::vector<PHLMONITORREF> m_inhibited;
     std::unique_ptr<CAnimationCloseRenderer> m_close;
     std::unique_ptr<CWorkspaceAnimation> m_workspace;
-    hyprimate::shader::ShaderWallpaper m_wallpaper{m_port};
     std::optional<hyprimate::config::SWallpaperSettings> m_wallpaper_request;
     struct BackendRequestKey {
         decltype(m_config.style) style;
@@ -148,7 +141,6 @@ class CPluginRuntime::Impl {
         bool operator==(const BackendRequestKey &) const = default;
     };
     std::optional<BackendRequestKey> m_backend_request;
-    hyprimate::backend::MappedParametersCache m_mapped_cache;
     std::set<std::string> m_backend_warnings;
     std::unique_ptr<hyprimate::perf::RuntimeProfiler> m_profiler;
     CHyprSignalListener m_open, m_close_event, m_destroy, m_pre_checks, m_pre, m_stage;
@@ -167,6 +159,8 @@ CPluginRuntime::Impl::Impl(HANDLE handle) : m_handle(handle) {
 
 void CPluginRuntime::Impl::initialize() {
     m_port.bind(m_animations);
+    m_resources.for_each(
+        [this]<class Style>(auto &resources) { resources.wallpaper = &m_wallpaper; });
 #ifdef HYPRIMATE_DIAGNOSTICS
     if (hyprimate::smoke_evidence::enabled())
         std::fprintf(stderr, "[hyprimate] smoke-evidence ready\n");
@@ -191,7 +185,7 @@ void CPluginRuntime::Impl::initialize() {
     if (!m_close_available) {
         notify("[hyprimate] close transitions unavailable: " + error);
     }
-    m_workspace = std::make_unique<CWorkspaceAnimation>(m_handle);
+    m_workspace = std::make_unique<CWorkspaceAnimation>(m_handle, m_port);
     m_workspace->set_prepare_capture([this](const PHLMONITOR &monitor) {
         return !monitor || m_animations.prepare_workspace_capture(m_port.monitor_identity(monitor));
     });
@@ -284,14 +278,16 @@ void CPluginRuntime::Impl::initialize() {
     if (!continuation_installed) {
         // Stock Hyprland: ordinary render hooks with native-parity, post-windows wakes.
         m_continuation = std::make_unique<CHyprStockContinuationOutput>(
-            m_handle, m_port, *m_continuation_broker);
+            m_handle, m_port, *m_continuation_broker, m_wallpaper);
         m_port.bind_continuation(m_continuation.get());
         m_continuation_presentation =
             std::make_unique<CHyprContinuationPresentation>(*m_continuation);
         continuation_installed = m_continuation->install();
+#if defined(HYPRIMATE_DIAGNOSTICS) || defined(HYPRIMATE_CONTINUATION_WITNESS)
         std::fprintf(stderr,
             "[hyprimate] stock continuation host %s\n",
             continuation_installed ? "installed" : "unavailable");
+#endif
     }
     m_profiler = std::make_unique<hyprimate::perf::RuntimeProfiler>(m_handle,
         m_port,
@@ -384,10 +380,7 @@ void CPluginRuntime::Impl::apply_animation_policy(
 void CPluginRuntime::Impl::configure(bool refresh_effects) {
     if (m_continuation && (!m_config.enabled || m_inert)) m_continuation->revoke_all();
     constexpr std::array EVENT_NAMES{"open: ", "close: ", "move: ", "resize: "};
-    // A forced reload invalidates cached mapped JSON so manifests are
-    // re-read once; failures were never cached, so nothing stale survives.
-    if (refresh_effects) m_mapped_cache.clear();
-    const auto shader_requests = backend_shader_requests(m_config, m_mapped_cache);
+    const auto shader_requests = backend_shader_requests(m_config);
     // Re-arm warning suppression only on an actual backend request change
     // (or a forced reload), never on an unchanged props refresh. Compare
     // in place and copy the key only on a change.

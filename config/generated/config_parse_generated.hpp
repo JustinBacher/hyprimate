@@ -44,101 +44,127 @@ inline int clamp_int(long long value, long long low, long long high) noexcept {
     return static_cast<int>(std::clamp(value, low, high));
 }
 
-inline Shape parse_shape(const std::string& text) noexcept {
+inline BubbleShape parse_bubble_shape(const std::string& text) noexcept {
     if (text == "pillow") {
-        return Shape::Pillow;
+        return BubbleShape::Pillow;
     }
     if (text == "ellipse") {
-        return Shape::Ellipse;
+        return BubbleShape::Ellipse;
     }
     if (text == "circle") {
-        return Shape::Circle;
+        return BubbleShape::Circle;
     }
-    return Shape::Pillow;
+    return BubbleShape::Pillow;
 }
 
-inline DefaultAnimationEdge parse_default_animation_edge(const std::string& text) noexcept {
+inline LiquidDefaultAnimationEdge parse_liquid_default_animation_edge(const std::string& text) noexcept {
     if (text == "bottom") {
-        return DefaultAnimationEdge::Bottom;
+        return LiquidDefaultAnimationEdge::Bottom;
     }
     if (text == "top") {
-        return DefaultAnimationEdge::Top;
+        return LiquidDefaultAnimationEdge::Top;
     }
     if (text == "left") {
-        return DefaultAnimationEdge::Left;
+        return LiquidDefaultAnimationEdge::Left;
     }
     if (text == "right") {
-        return DefaultAnimationEdge::Right;
+        return LiquidDefaultAnimationEdge::Right;
     }
-    return DefaultAnimationEdge::Bottom;
+    return LiquidDefaultAnimationEdge::Bottom;
 }
 
-inline EdgeBounds parse_edge_bounds(const std::string& text) noexcept {
+inline LiquidEdgeBounds parse_liquid_edge_bounds(const std::string& text) noexcept {
     if (text == "screen") {
-        return EdgeBounds::Screen;
+        return LiquidEdgeBounds::Screen;
     }
     if (text == "work_area") {
-        return EdgeBounds::WorkArea;
+        return LiquidEdgeBounds::WorkArea;
     }
-    return EdgeBounds::Screen;
+    return LiquidEdgeBounds::Screen;
 }
 
-inline CrumpleOrigin parse_crumple_origin(const std::string& text) noexcept {
+inline PaperCrumpleOrigin parse_paper_crumple_origin(const std::string& text) noexcept {
     if (text == "center") {
-        return CrumpleOrigin::Center;
+        return PaperCrumpleOrigin::Center;
     }
     if (text == "random") {
-        return CrumpleOrigin::Random;
+        return PaperCrumpleOrigin::Random;
     }
     if (text == "cursor") {
-        return CrumpleOrigin::Cursor;
+        return PaperCrumpleOrigin::Cursor;
     }
     if (text == "left") {
-        return CrumpleOrigin::Left;
+        return PaperCrumpleOrigin::Left;
     }
     if (text == "right") {
-        return CrumpleOrigin::Right;
+        return PaperCrumpleOrigin::Right;
     }
     if (text == "top") {
-        return CrumpleOrigin::Top;
+        return PaperCrumpleOrigin::Top;
     }
     if (text == "bottom") {
-        return CrumpleOrigin::Bottom;
+        return PaperCrumpleOrigin::Bottom;
     }
-    return CrumpleOrigin::Center;
+    return PaperCrumpleOrigin::Center;
 }
 
-inline ForceDirection parse_force_direction(const std::string& text) noexcept {
+inline PaperForceDirection parse_paper_force_direction(const std::string& text) noexcept {
     if (text == "inward") {
-        return ForceDirection::Inward;
+        return PaperForceDirection::Inward;
     }
     if (text == "directional") {
-        return ForceDirection::Directional;
+        return PaperForceDirection::Directional;
     }
     if (text == "rotational") {
-        return ForceDirection::Rotational;
+        return PaperForceDirection::Rotational;
     }
-    return ForceDirection::Inward;
+    return PaperForceDirection::Inward;
 }
 
-inline SimulationQuality parse_simulation_quality(const std::string& text) noexcept {
+inline PaperSimulationQuality parse_paper_simulation_quality(const std::string& text) noexcept {
     if (text == "adaptive") {
-        return SimulationQuality::Adaptive;
+        return PaperSimulationQuality::Adaptive;
     }
     if (text == "low") {
-        return SimulationQuality::Low;
+        return PaperSimulationQuality::Low;
     }
     if (text == "medium") {
-        return SimulationQuality::Medium;
+        return PaperSimulationQuality::Medium;
     }
     if (text == "high") {
-        return SimulationQuality::High;
+        return PaperSimulationQuality::High;
     }
-    return SimulationQuality::Adaptive;
+    return PaperSimulationQuality::Adaptive;
 }
 
-inline std::optional<Flags<LoneWindowSides>> parse_lone_window_sides(const std::string& text) noexcept {
-    Flags<LoneWindowSides> result;
+inline ClothDefaultAnimationEdge parse_cloth_default_animation_edge(const std::string& text) noexcept {
+    if (text == "bottom") {
+        return ClothDefaultAnimationEdge::Bottom;
+    }
+    if (text == "top") {
+        return ClothDefaultAnimationEdge::Top;
+    }
+    if (text == "left") {
+        return ClothDefaultAnimationEdge::Left;
+    }
+    if (text == "right") {
+        return ClothDefaultAnimationEdge::Right;
+    }
+    return ClothDefaultAnimationEdge::Bottom;
+}
+
+inline ClothEdgeBounds parse_cloth_edge_bounds(const std::string& text) noexcept {
+    if (text == "screen") {
+        return ClothEdgeBounds::Screen;
+    }
+    if (text == "work_area") {
+        return ClothEdgeBounds::WorkArea;
+    }
+    return ClothEdgeBounds::Screen;
+}
+
+inline std::optional<Flags<SwarmLoneWindowSides>> parse_swarm_lone_window_sides(const std::string& text) noexcept {
+    Flags<SwarmLoneWindowSides> result;
     std::size_t start = 0;
     while (true) {
         const auto END = text.find(',', start);
@@ -169,48 +195,73 @@ inline std::optional<Flags<LoneWindowSides>> parse_lone_window_sides(const std::
     return result;
 }
 
-inline Direction parse_direction(const std::string& text) noexcept {
+inline SmokeDirection parse_smoke_direction(const std::string& text) noexcept {
     if (text == "inside") {
-        return Direction::Inside;
+        return SmokeDirection::Inside;
     }
     if (text == "top") {
-        return Direction::Top;
+        return SmokeDirection::Top;
     }
     if (text == "bottom") {
-        return Direction::Bottom;
+        return SmokeDirection::Bottom;
     }
     if (text == "left") {
-        return Direction::Left;
+        return SmokeDirection::Left;
     }
     if (text == "right") {
-        return Direction::Right;
+        return SmokeDirection::Right;
     }
-    return Direction::Inside;
+    return SmokeDirection::Inside;
 }
 
-inline Side parse_side(const std::string& text) noexcept {
+inline LiquidSide parse_liquid_side(const std::string& text) noexcept {
     if (text == "auto") {
-        return Side::Auto;
+        return LiquidSide::Auto;
     }
     if (text == "nearest") {
-        return Side::Nearest;
+        return LiquidSide::Nearest;
     }
     if (text == "origin") {
-        return Side::Origin;
+        return LiquidSide::Origin;
     }
     if (text == "top") {
-        return Side::Top;
+        return LiquidSide::Top;
     }
     if (text == "bottom") {
-        return Side::Bottom;
+        return LiquidSide::Bottom;
     }
     if (text == "left") {
-        return Side::Left;
+        return LiquidSide::Left;
     }
     if (text == "right") {
-        return Side::Right;
+        return LiquidSide::Right;
     }
-    return Side::Auto;
+    return LiquidSide::Auto;
+}
+
+inline ClothSide parse_cloth_side(const std::string& text) noexcept {
+    if (text == "auto") {
+        return ClothSide::Auto;
+    }
+    if (text == "nearest") {
+        return ClothSide::Nearest;
+    }
+    if (text == "origin") {
+        return ClothSide::Origin;
+    }
+    if (text == "top") {
+        return ClothSide::Top;
+    }
+    if (text == "bottom") {
+        return ClothSide::Bottom;
+    }
+    if (text == "left") {
+        return ClothSide::Left;
+    }
+    if (text == "right") {
+        return ClothSide::Right;
+    }
+    return ClothSide::Auto;
 }
 
 inline WorkspaceStyle parse_workspace_style(const std::string& text) noexcept {
@@ -351,30 +402,30 @@ inline Style parse_style(const std::string& text) noexcept {
     return Style::Liquid;
 }
 
-inline ClosingStyle parse_closing_style(const std::string& text) noexcept {
+inline BurnClosingStyle parse_burn_closing_style(const std::string& text) noexcept {
     if (text == "consume") {
-        return ClosingStyle::Consume;
+        return BurnClosingStyle::Consume;
     }
     if (text == "curl") {
-        return ClosingStyle::Curl;
+        return BurnClosingStyle::Curl;
     }
-    return ClosingStyle::Curl;
+    return BurnClosingStyle::Curl;
 }
 
-inline DebrisDirection parse_debris_direction(const std::string& text) noexcept {
+inline BurnDebrisDirection parse_burn_debris_direction(const std::string& text) noexcept {
     if (text == "natural") {
-        return DebrisDirection::Natural;
+        return BurnDebrisDirection::Natural;
     }
     if (text == "fall") {
-        return DebrisDirection::Fall;
+        return BurnDebrisDirection::Fall;
     }
     if (text == "rise") {
-        return DebrisDirection::Rise;
+        return BurnDebrisDirection::Rise;
     }
     if (text == "wind") {
-        return DebrisDirection::Wind;
+        return BurnDebrisDirection::Wind;
     }
-    return DebrisDirection::Natural;
+    return BurnDebrisDirection::Natural;
 }
 
 inline PaperMoveStyle parse_paper_move_style(const std::string& text) noexcept {
@@ -387,20 +438,20 @@ inline PaperMoveStyle parse_paper_move_style(const std::string& text) noexcept {
     return PaperMoveStyle::Flutter;
 }
 
-inline Variant parse_variant(const std::string& text) noexcept {
+inline ConstructionVariant parse_construction_variant(const std::string& text) noexcept {
     if (text == "native") {
-        return Variant::Native;
+        return ConstructionVariant::Native;
     }
     if (text == "crew_carry") {
-        return Variant::CrewCarry;
+        return ConstructionVariant::CrewCarry;
     }
     if (text == "crane") {
-        return Variant::Crane;
+        return ConstructionVariant::Crane;
     }
     if (text == "piece_by_piece") {
-        return Variant::PieceByPiece;
+        return ConstructionVariant::PieceByPiece;
     }
-    return Variant::CrewCarry;
+    return ConstructionVariant::CrewCarry;
 }
 
 } // namespace detail
@@ -426,7 +477,7 @@ inline SConfig resolveConfig(const Values& values) {
     config.bubble.shared.strength = detail::clamp_float(detail::read_value(values.m_globalBubbleStrength), 0.0F, 1.5F);
     config.bubble.shared.microbubbles = detail::clamp_float(detail::read_value(values.m_globalBubbleMicrobubbles), 0.0F, 1.0F);
     config.bubble.shared.trail = detail::clamp_float(detail::read_value(values.m_globalBubbleTrail), 0.0F, 1.0F);
-    config.bubble.shared.shape = detail::parse_shape(detail::read_value(values.m_globalBubbleShape));
+    config.bubble.shared.shape = detail::parse_bubble_shape(detail::read_value(values.m_globalBubbleShape));
     config.bubble.shared.roundness = detail::clamp_float(detail::read_value(values.m_globalBubbleRoundness), 0.0F, 1.0F);
     config.bubble.shared.shapeSpeed = detail::clamp_float(detail::read_value(values.m_globalBubbleShapeSpeed), 100.0F, 6000.0F);
     config.bubble.shared.transparency = detail::clamp_float(detail::read_value(values.m_globalBubbleTransparency), 0.0F, 1.0F);
@@ -435,8 +486,8 @@ inline SConfig resolveConfig(const Values& values) {
     config.smoke.shared.trail = detail::clamp_float(detail::read_value(values.m_globalSmokeTrail), 0.0F, 1.0F);
     config.liquid.shared.duration = detail::clamp_float(detail::read_value(values.m_globalLiquidDuration), 0.0F);
     config.liquid.shared.color = static_cast<std::uint32_t>(detail::read_value(values.m_globalLiquidColor));
-    config.liquid.shared.defaultAnimationEdge = detail::parse_default_animation_edge(detail::read_value(values.m_globalLiquidDefaultAnimationEdge));
-    config.liquid.shared.edgeBounds = detail::parse_edge_bounds(detail::read_value(values.m_globalLiquidEdgeBounds));
+    config.liquid.shared.defaultAnimationEdge = detail::parse_liquid_default_animation_edge(detail::read_value(values.m_globalLiquidDefaultAnimationEdge));
+    config.liquid.shared.edgeBounds = detail::parse_liquid_edge_bounds(detail::read_value(values.m_globalLiquidEdgeBounds));
     config.liquid.shared.emergeDrag = detail::clamp_float(detail::read_value(values.m_globalLiquidEmergeDrag), 0.0F, 1.0F);
     config.paper.shared.duration = detail::clamp_float(detail::read_value(values.m_globalPaperDuration), 0.0F);
     config.paper.shared.crumpliness = detail::clamp_float(detail::read_value(values.m_globalPaperCrumpliness), 0.0F, 1.0F);
@@ -445,22 +496,22 @@ inline SConfig resolveConfig(const Values& values) {
     config.paper.shared.foldDensity = detail::clamp_float(detail::read_value(values.m_globalPaperFoldDensity), 0.0F, 1.0F);
     config.paper.shared.paperStiffness = detail::clamp_float(detail::read_value(values.m_globalPaperPaperStiffness), 0.0F, 1.0F);
     config.paper.shared.crumpleSize = detail::clamp_float(detail::read_value(values.m_globalPaperCrumpleSize), 0.1F, 0.45F);
-    config.paper.shared.crumpleOrigin = detail::parse_crumple_origin(detail::read_value(values.m_globalPaperCrumpleOrigin));
-    config.paper.shared.forceDirection = detail::parse_force_direction(detail::read_value(values.m_globalPaperForceDirection));
+    config.paper.shared.crumpleOrigin = detail::parse_paper_crumple_origin(detail::read_value(values.m_globalPaperCrumpleOrigin));
+    config.paper.shared.forceDirection = detail::parse_paper_force_direction(detail::read_value(values.m_globalPaperForceDirection));
     config.paper.shared.rotationIntensity = detail::clamp_float(detail::read_value(values.m_globalPaperRotationIntensity), 0.0F, 1.0F);
     config.paper.shared.settling = detail::clamp_float(detail::read_value(values.m_globalPaperSettling), 0.0F, 1.0F);
-    config.paper.shared.simulationQuality = detail::parse_simulation_quality(detail::read_value(values.m_globalPaperSimulationQuality));
+    config.paper.shared.simulationQuality = detail::parse_paper_simulation_quality(detail::read_value(values.m_globalPaperSimulationQuality));
     config.cloth.shared.duration = detail::clamp_float(detail::read_value(values.m_globalClothDuration), 0.0F);
-    config.cloth.shared.defaultAnimationEdge = detail::parse_default_animation_edge(detail::read_value(values.m_globalClothDefaultAnimationEdge));
-    config.cloth.shared.edgeBounds = detail::parse_edge_bounds(detail::read_value(values.m_globalClothEdgeBounds));
+    config.cloth.shared.defaultAnimationEdge = detail::parse_cloth_default_animation_edge(detail::read_value(values.m_globalClothDefaultAnimationEdge));
+    config.cloth.shared.edgeBounds = detail::parse_cloth_edge_bounds(detail::read_value(values.m_globalClothEdgeBounds));
     config.swarm.shared.duration = detail::clamp_float(detail::read_value(values.m_globalSwarmDuration), 0.0F);
-    config.swarm.shared.loneWindowSides = detail::parse_lone_window_sides(detail::read_value(values.m_globalSwarmLoneWindowSides)).value_or(Flags<LoneWindowSides>{15});
+    config.swarm.shared.loneWindowSides = detail::parse_swarm_lone_window_sides(detail::read_value(values.m_globalSwarmLoneWindowSides)).value_or(Flags<SwarmLoneWindowSides>{15});
     config.bubble.shared.duration = detail::clamp_float(detail::read_value(values.m_globalBubbleDuration), 0.0F);
     config.smoke.shared.duration = detail::clamp_float(detail::read_value(values.m_globalSmokeDuration), 0.0F);
-    config.smoke.shared.direction = detail::parse_direction(detail::read_value(values.m_globalSmokeDirection));
-    config.liquid.shared.side = detail::parse_side(detail::read_value(values.m_globalLiquidSide));
+    config.smoke.shared.direction = detail::parse_smoke_direction(detail::read_value(values.m_globalSmokeDirection));
+    config.liquid.shared.side = detail::parse_liquid_side(detail::read_value(values.m_globalLiquidSide));
     config.liquid.shared.splash = detail::read_value(values.m_globalLiquidSplash);
-    config.cloth.shared.side = detail::parse_side(detail::read_value(values.m_globalClothSide));
+    config.cloth.shared.side = detail::parse_cloth_side(detail::read_value(values.m_globalClothSide));
     config.workspace.enabled = detail::read_value(values.m_workspaceEnabled);
     config.workspace.style = detail::parse_workspace_style(detail::read_value(values.m_workspaceStyle));
     config.workspace.effect = detail::read_value(values.m_workspaceEffect);
@@ -574,8 +625,8 @@ inline SConfig resolveConfig(const Values& values) {
     config.burn.movement.smokeDensity = detail::clamp_float(detail::read_value(values.m_burnMovementSmokeDensity), 0.0F, 1.0F);
     config.burn.open.duration = detail::clamp_float((detail::was_set(values.m_openBurnDurationSet) || !detail::was_set(values.m_globalBurnDurationSet) ? detail::read_value(values.m_openBurnDuration) : detail::read_value(values.m_globalBurnDuration)), 0.0F);
     config.burn.close.duration = detail::clamp_float((detail::was_set(values.m_closeBurnDurationSet) || !detail::was_set(values.m_globalBurnDurationSet) ? detail::read_value(values.m_closeBurnDuration) : detail::read_value(values.m_globalBurnDuration)), 0.0F);
-    config.burn.close.closingStyle = detail::parse_closing_style(detail::read_value(values.m_burnClosingStyle));
-    config.burn.close.debrisDirection = detail::parse_debris_direction(detail::read_value(values.m_burnDebrisDirection));
+    config.burn.close.closingStyle = detail::parse_burn_closing_style(detail::read_value(values.m_burnClosingStyle));
+    config.burn.close.debrisDirection = detail::parse_burn_debris_direction(detail::read_value(values.m_burnDebrisDirection));
     config.burn.close.curlIntensity = detail::clamp_float(detail::read_value(values.m_burnCurlIntensity), 0.0F, 1.0F);
     config.paper.shared.stiffness = detail::clamp_float(detail::read_value(values.m_paperStiffness), 0.0F, 1.0F);
     config.paper.shared.inertia = detail::clamp_float(detail::read_value(values.m_paperInertia), 0.0F, 1.0F);
@@ -608,7 +659,7 @@ inline SConfig resolveConfig(const Values& values) {
     config.smoke.shared.variation = detail::clamp_float(detail::read_value(values.m_smokeVariation), 0.0F, 1.0F);
     config.movement.enabled = detail::read_value(values.m_movementEnabled);
     config.movement.workspaceMovement = detail::read_value(values.m_workspaceMovement);
-    config.construction.movement.variant = detail::parse_variant(detail::read_value(values.m_movementConstructionVariant));
+    config.construction.movement.variant = detail::parse_construction_variant(detail::read_value(values.m_movementConstructionVariant));
     config.liquid.movement.strength = detail::clamp_float((detail::was_set(values.m_movementLiquidStrengthSet) || !detail::was_set(values.m_globalLiquidStrengthSet) ? detail::read_value(values.m_movementLiquidStrength) : detail::read_value(values.m_globalLiquidStrength)), 0.0F, 1.5F);
     config.liquid.movement.viscosity = detail::clamp_float((detail::was_set(values.m_viscositySet) || !detail::was_set(values.m_globalLiquidViscositySet) ? detail::read_value(values.m_viscosity) : detail::read_value(values.m_globalLiquidViscosity)), 0.0F, 1.0F);
     config.liquid.movement.elasticity = detail::clamp_float((detail::was_set(values.m_elasticitySet) || !detail::was_set(values.m_globalLiquidElasticitySet) ? detail::read_value(values.m_elasticity) : detail::read_value(values.m_globalLiquidElasticity)), 0.0F, 1.0F);
@@ -624,7 +675,7 @@ inline SConfig resolveConfig(const Values& values) {
     config.bubble.movement.strength = detail::clamp_float((detail::was_set(values.m_movementBubbleStrengthSet) || !detail::was_set(values.m_globalBubbleStrengthSet) ? detail::read_value(values.m_movementBubbleStrength) : detail::read_value(values.m_globalBubbleStrength)), 0.0F, 1.5F);
     config.bubble.movement.microbubbles = detail::clamp_float((detail::was_set(values.m_movementBubbleMicrobubblesSet) || !detail::was_set(values.m_globalBubbleMicrobubblesSet) ? detail::read_value(values.m_movementBubbleMicrobubbles) : detail::read_value(values.m_globalBubbleMicrobubbles)), 0.0F, 1.0F);
     config.bubble.movement.trail = detail::clamp_float((detail::was_set(values.m_movementBubbleTrailSet) || !detail::was_set(values.m_globalBubbleTrailSet) ? detail::read_value(values.m_movementBubbleTrail) : detail::read_value(values.m_globalBubbleTrail)), 0.0F, 1.0F);
-    config.bubble.movement.shape = detail::parse_shape((detail::was_set(values.m_movementBubbleShapeSet) || !detail::was_set(values.m_globalBubbleShapeSet) ? detail::read_value(values.m_movementBubbleShape) : detail::read_value(values.m_globalBubbleShape)));
+    config.bubble.movement.shape = detail::parse_bubble_shape((detail::was_set(values.m_movementBubbleShapeSet) || !detail::was_set(values.m_globalBubbleShapeSet) ? detail::read_value(values.m_movementBubbleShape) : detail::read_value(values.m_globalBubbleShape)));
     config.bubble.movement.roundness = detail::clamp_float((detail::was_set(values.m_movementBubbleRoundnessSet) || !detail::was_set(values.m_globalBubbleRoundnessSet) ? detail::read_value(values.m_movementBubbleRoundness) : detail::read_value(values.m_globalBubbleRoundness)), 0.0F, 1.0F);
     config.bubble.movement.shapeSpeed = detail::clamp_float((detail::was_set(values.m_movementBubbleShapeSpeedSet) || !detail::was_set(values.m_globalBubbleShapeSpeedSet) ? detail::read_value(values.m_movementBubbleShapeSpeed) : detail::read_value(values.m_globalBubbleShapeSpeed)), 100.0F, 6000.0F);
     config.bubble.movement.transparency = detail::clamp_float((detail::was_set(values.m_movementBubbleTransparencySet) || !detail::was_set(values.m_globalBubbleTransparencySet) ? detail::read_value(values.m_movementBubbleTransparency) : detail::read_value(values.m_globalBubbleTransparency)), 0.0F, 1.0F);
@@ -643,8 +694,8 @@ inline SConfig resolveConfig(const Values& values) {
     config.liquid.open.duration = (detail::was_set(values.m_openLiquidDurationSet) || detail::was_set(values.m_globalLiquidDurationSet) ? detail::clamp_float((detail::was_set(values.m_openLiquidDurationSet) || !detail::was_set(values.m_globalLiquidDurationSet) ? detail::read_value(values.m_openLiquidDuration) : detail::read_value(values.m_globalLiquidDuration)), 0.0F) : -1.0);
     config.liquid.open.strength = detail::clamp_float((detail::was_set(values.m_openLiquidStrengthSet) || !detail::was_set(values.m_globalLiquidStrengthSet) ? detail::read_value(values.m_openLiquidStrength) : detail::read_value(values.m_globalLiquidStrength)), 0.0F, 1.5F);
     config.liquid.open.color = static_cast<std::uint32_t>((detail::was_set(values.m_openLiquidColorSet) || !detail::was_set(values.m_globalLiquidColorSet) ? detail::read_value(values.m_openLiquidColor) : detail::read_value(values.m_globalLiquidColor)));
-    config.liquid.open.defaultAnimationEdge = detail::parse_default_animation_edge((detail::was_set(values.m_openDefaultAnimationEdgeSet) || !detail::was_set(values.m_globalLiquidDefaultAnimationEdgeSet) ? detail::read_value(values.m_openDefaultAnimationEdge) : detail::read_value(values.m_globalLiquidDefaultAnimationEdge)));
-    config.liquid.open.edgeBounds = detail::parse_edge_bounds((detail::was_set(values.m_edgeBoundsSet) || !detail::was_set(values.m_globalLiquidEdgeBoundsSet) ? detail::read_value(values.m_edgeBounds) : detail::read_value(values.m_globalLiquidEdgeBounds)));
+    config.liquid.open.defaultAnimationEdge = detail::parse_liquid_default_animation_edge((detail::was_set(values.m_openDefaultAnimationEdgeSet) || !detail::was_set(values.m_globalLiquidDefaultAnimationEdgeSet) ? detail::read_value(values.m_openDefaultAnimationEdge) : detail::read_value(values.m_globalLiquidDefaultAnimationEdge)));
+    config.liquid.open.edgeBounds = detail::parse_liquid_edge_bounds((detail::was_set(values.m_edgeBoundsSet) || !detail::was_set(values.m_globalLiquidEdgeBoundsSet) ? detail::read_value(values.m_edgeBounds) : detail::read_value(values.m_globalLiquidEdgeBounds)));
     config.liquid.open.emergeDrag = detail::clamp_float((detail::was_set(values.m_emergeDragSet) || !detail::was_set(values.m_globalLiquidEmergeDragSet) ? detail::read_value(values.m_emergeDrag) : detail::read_value(values.m_globalLiquidEmergeDrag)), 0.0F, 1.0F);
     config.liquid.open.elasticity = detail::clamp_float((detail::was_set(values.m_openElasticitySet) || !detail::was_set(values.m_globalLiquidElasticitySet) ? detail::read_value(values.m_openElasticity) : detail::read_value(values.m_globalLiquidElasticity)), 0.0F, 1.0F);
     config.liquid.open.momentum = detail::clamp_float((detail::was_set(values.m_openMomentumSet) || !detail::was_set(values.m_globalLiquidMomentumSet) ? detail::read_value(values.m_openMomentum) : detail::read_value(values.m_globalLiquidMomentum)), 0.0F, 1.0F);
@@ -655,22 +706,22 @@ inline SConfig resolveConfig(const Values& values) {
     config.paper.open.foldDensity = detail::clamp_float((detail::was_set(values.m_openPaperFoldDensitySet) || !detail::was_set(values.m_globalPaperFoldDensitySet) ? detail::read_value(values.m_openPaperFoldDensity) : detail::read_value(values.m_globalPaperFoldDensity)), 0.0F, 1.0F);
     config.paper.open.paperStiffness = detail::clamp_float((!detail::was_set(values.m_openPaperStiffnessSet) && !detail::was_set(values.m_globalPaperPaperStiffnessSet) && detail::was_set(values.m_paperStiffnessSet) ? detail::read_value(values.m_paperStiffness) : (detail::was_set(values.m_openPaperStiffnessSet) || !detail::was_set(values.m_globalPaperPaperStiffnessSet) ? detail::read_value(values.m_openPaperStiffness) : detail::read_value(values.m_globalPaperPaperStiffness))), 0.0F, 1.0F);
     config.paper.open.crumpleSize = detail::clamp_float((detail::was_set(values.m_openPaperCrumpleSizeSet) || !detail::was_set(values.m_globalPaperCrumpleSizeSet) ? detail::read_value(values.m_openPaperCrumpleSize) : detail::read_value(values.m_globalPaperCrumpleSize)), 0.1F, 0.45F);
-    config.paper.open.crumpleOrigin = detail::parse_crumple_origin((detail::was_set(values.m_openPaperCrumpleOriginSet) || !detail::was_set(values.m_globalPaperCrumpleOriginSet) ? detail::read_value(values.m_openPaperCrumpleOrigin) : detail::read_value(values.m_globalPaperCrumpleOrigin)));
-    config.paper.open.forceDirection = detail::parse_force_direction((detail::was_set(values.m_openPaperForceDirectionSet) || !detail::was_set(values.m_globalPaperForceDirectionSet) ? detail::read_value(values.m_openPaperForceDirection) : detail::read_value(values.m_globalPaperForceDirection)));
+    config.paper.open.crumpleOrigin = detail::parse_paper_crumple_origin((detail::was_set(values.m_openPaperCrumpleOriginSet) || !detail::was_set(values.m_globalPaperCrumpleOriginSet) ? detail::read_value(values.m_openPaperCrumpleOrigin) : detail::read_value(values.m_globalPaperCrumpleOrigin)));
+    config.paper.open.forceDirection = detail::parse_paper_force_direction((detail::was_set(values.m_openPaperForceDirectionSet) || !detail::was_set(values.m_globalPaperForceDirectionSet) ? detail::read_value(values.m_openPaperForceDirection) : detail::read_value(values.m_globalPaperForceDirection)));
     config.paper.open.rotationIntensity = detail::clamp_float((detail::was_set(values.m_openPaperRotationIntensitySet) || !detail::was_set(values.m_globalPaperRotationIntensitySet) ? detail::read_value(values.m_openPaperRotationIntensity) : detail::read_value(values.m_globalPaperRotationIntensity)), 0.0F, 1.0F);
     config.paper.open.unfoldTension = detail::clamp_float(detail::read_value(values.m_openPaperUnfoldTension), 0.0F, 1.0F);
     config.paper.open.settling = detail::clamp_float((!detail::was_set(values.m_openPaperSettlingSet) && !detail::was_set(values.m_globalPaperSettlingSet) && detail::was_set(values.m_paperSettleDampingSet) ? detail::read_value(values.m_paperSettleDamping) : (detail::was_set(values.m_openPaperSettlingSet) || !detail::was_set(values.m_globalPaperSettlingSet) ? detail::read_value(values.m_openPaperSettling) : detail::read_value(values.m_globalPaperSettling))), 0.0F, 1.0F);
     config.paper.open.creasePersistence = detail::clamp_float(detail::read_value(values.m_openPaperCreasePersistence), 0.0F, 1.0F);
-    config.paper.open.simulationQuality = detail::parse_simulation_quality((detail::was_set(values.m_openPaperSimulationQualitySet) || !detail::was_set(values.m_globalPaperSimulationQualitySet) ? detail::read_value(values.m_openPaperSimulationQuality) : detail::read_value(values.m_globalPaperSimulationQuality)));
+    config.paper.open.simulationQuality = detail::parse_paper_simulation_quality((detail::was_set(values.m_openPaperSimulationQualitySet) || !detail::was_set(values.m_globalPaperSimulationQualitySet) ? detail::read_value(values.m_openPaperSimulationQuality) : detail::read_value(values.m_globalPaperSimulationQuality)));
     config.cloth.open.duration = detail::clamp_float((detail::was_set(values.m_openClothDurationSet) || !detail::was_set(values.m_globalClothDurationSet) ? detail::read_value(values.m_openClothDuration) : detail::read_value(values.m_globalClothDuration)), 0.0F);
-    config.cloth.open.defaultAnimationEdge = detail::parse_default_animation_edge((detail::was_set(values.m_openClothDefaultAnimationEdgeSet) || !detail::was_set(values.m_globalClothDefaultAnimationEdgeSet) ? detail::read_value(values.m_openClothDefaultAnimationEdge) : detail::read_value(values.m_globalClothDefaultAnimationEdge)));
-    config.cloth.open.edgeBounds = detail::parse_edge_bounds((detail::was_set(values.m_openClothEdgeBoundsSet) || !detail::was_set(values.m_globalClothEdgeBoundsSet) ? detail::read_value(values.m_openClothEdgeBounds) : detail::read_value(values.m_globalClothEdgeBounds)));
+    config.cloth.open.defaultAnimationEdge = detail::parse_cloth_default_animation_edge((detail::was_set(values.m_openClothDefaultAnimationEdgeSet) || !detail::was_set(values.m_globalClothDefaultAnimationEdgeSet) ? detail::read_value(values.m_openClothDefaultAnimationEdge) : detail::read_value(values.m_globalClothDefaultAnimationEdge)));
+    config.cloth.open.edgeBounds = detail::parse_cloth_edge_bounds((detail::was_set(values.m_openClothEdgeBoundsSet) || !detail::was_set(values.m_globalClothEdgeBoundsSet) ? detail::read_value(values.m_openClothEdgeBounds) : detail::read_value(values.m_globalClothEdgeBounds)));
     config.cloth.open.flutter = detail::clamp_float((detail::was_set(values.m_openClothFlutterSet) || !detail::was_set(values.m_globalClothFlutterSet) ? detail::read_value(values.m_openClothFlutter) : detail::read_value(values.m_globalClothFlutter)), 0.0F, 1.0F);
     config.cloth.open.shading = detail::clamp_float((detail::was_set(values.m_openClothShadingSet) || !detail::was_set(values.m_globalClothShadingSet) ? detail::read_value(values.m_openClothShading) : detail::read_value(values.m_globalClothShading)), 0.0F, 1.0F);
     config.cloth.open.shine = detail::clamp_float((detail::was_set(values.m_openClothShineSet) || !detail::was_set(values.m_globalClothShineSet) ? detail::read_value(values.m_openClothShine) : detail::read_value(values.m_globalClothShine)), 0.0F, 1.0F);
     config.cloth.open.variation = detail::clamp_float((detail::was_set(values.m_openClothVariationSet) || !detail::was_set(values.m_globalClothVariationSet) ? detail::read_value(values.m_openClothVariation) : detail::read_value(values.m_globalClothVariation)), 0.0F, 1.0F);
     config.swarm.open.duration = (detail::was_set(values.m_openSwarmDurationSet) || detail::was_set(values.m_globalSwarmDurationSet) ? detail::clamp_float((detail::was_set(values.m_openSwarmDurationSet) || !detail::was_set(values.m_globalSwarmDurationSet) ? detail::read_value(values.m_openSwarmDuration) : detail::read_value(values.m_globalSwarmDuration)), 0.0F) : -1.0);
-    config.swarm.open.loneWindowSides = detail::parse_lone_window_sides((detail::was_set(values.m_openSwarmLoneWindowSidesSet) || !detail::was_set(values.m_globalSwarmLoneWindowSidesSet) ? detail::read_value(values.m_openSwarmLoneWindowSides) : detail::read_value(values.m_globalSwarmLoneWindowSides))).value_or(Flags<LoneWindowSides>{15});
+    config.swarm.open.loneWindowSides = detail::parse_swarm_lone_window_sides((detail::was_set(values.m_openSwarmLoneWindowSidesSet) || !detail::was_set(values.m_globalSwarmLoneWindowSidesSet) ? detail::read_value(values.m_openSwarmLoneWindowSides) : detail::read_value(values.m_globalSwarmLoneWindowSides))).value_or(Flags<SwarmLoneWindowSides>{15});
     config.bubble.open.duration = detail::clamp_float((detail::was_set(values.m_openBubbleDurationSet) || !detail::was_set(values.m_globalBubbleDurationSet) ? detail::read_value(values.m_openBubbleDuration) : detail::read_value(values.m_globalBubbleDuration)), 0.0F);
     config.bubble.open.count = detail::clamp_int(detail::read_value(values.m_openBubbleCount), 0, 160);
     config.bubble.open.birthRate = detail::clamp_float(detail::read_value(values.m_openBubbleBirthRate), 0.25F, 2.0F);
@@ -682,14 +733,14 @@ inline SConfig resolveConfig(const Values& values) {
     config.bubble.open.linger = detail::clamp_float(detail::read_value(values.m_openBubbleLinger), 0.0F, 1.0F);
     config.smoke.open.duration = detail::clamp_float((detail::was_set(values.m_openSmokeDurationSet) || !detail::was_set(values.m_globalSmokeDurationSet) ? detail::read_value(values.m_openSmokeDuration) : detail::read_value(values.m_globalSmokeDuration)), 0.0F);
     config.smoke.open.turbulence = detail::clamp_float((detail::was_set(values.m_openSmokeTurbulenceSet) || !detail::was_set(values.m_globalSmokeTurbulenceSet) ? detail::read_value(values.m_openSmokeTurbulence) : detail::read_value(values.m_globalSmokeTurbulence)), 0.0F, 1.0F);
-    config.smoke.open.direction = detail::parse_direction((detail::was_set(values.m_openSmokeDirectionSet) || !detail::was_set(values.m_globalSmokeDirectionSet) ? detail::read_value(values.m_openSmokeDirection) : detail::read_value(values.m_globalSmokeDirection)));
+    config.smoke.open.direction = detail::parse_smoke_direction((detail::was_set(values.m_openSmokeDirectionSet) || !detail::was_set(values.m_globalSmokeDirectionSet) ? detail::read_value(values.m_openSmokeDirection) : detail::read_value(values.m_globalSmokeDirection)));
     config.close.enabled = detail::read_value(values.m_closeEnabled);
     config.liquid.close.duration = (detail::was_set(values.m_closeLiquidDurationSet) || detail::was_set(values.m_globalLiquidDurationSet) ? detail::clamp_float((detail::was_set(values.m_closeLiquidDurationSet) || !detail::was_set(values.m_globalLiquidDurationSet) ? detail::read_value(values.m_closeLiquidDuration) : detail::read_value(values.m_globalLiquidDuration)), 0.0F) : -1.0);
     config.liquid.close.strength = detail::clamp_float((detail::was_set(values.m_closeLiquidStrengthSet) || !detail::was_set(values.m_globalLiquidStrengthSet) ? detail::read_value(values.m_closeLiquidStrength) : detail::read_value(values.m_globalLiquidStrength)), 0.0F, 1.5F);
     config.liquid.close.color = static_cast<std::uint32_t>((detail::was_set(values.m_closeLiquidColorSet) || !detail::was_set(values.m_globalLiquidColorSet) ? detail::read_value(values.m_closeLiquidColor) : detail::read_value(values.m_globalLiquidColor)));
-    config.liquid.close.defaultAnimationEdge = detail::parse_default_animation_edge((detail::was_set(values.m_closeDefaultAnimationEdgeSet) || !detail::was_set(values.m_globalLiquidDefaultAnimationEdgeSet) ? detail::read_value(values.m_closeDefaultAnimationEdge) : detail::read_value(values.m_globalLiquidDefaultAnimationEdge)));
-    config.liquid.close.side = detail::parse_side((detail::was_set(values.m_closeSideSet) || !detail::was_set(values.m_globalLiquidSideSet) ? detail::read_value(values.m_closeSide) : detail::read_value(values.m_globalLiquidSide)));
-    config.liquid.close.edgeBounds = detail::parse_edge_bounds((detail::was_set(values.m_closeEdgeBoundsSet) || !detail::was_set(values.m_globalLiquidEdgeBoundsSet) ? detail::read_value(values.m_closeEdgeBounds) : detail::read_value(values.m_globalLiquidEdgeBounds)));
+    config.liquid.close.defaultAnimationEdge = detail::parse_liquid_default_animation_edge((detail::was_set(values.m_closeDefaultAnimationEdgeSet) || !detail::was_set(values.m_globalLiquidDefaultAnimationEdgeSet) ? detail::read_value(values.m_closeDefaultAnimationEdge) : detail::read_value(values.m_globalLiquidDefaultAnimationEdge)));
+    config.liquid.close.side = detail::parse_liquid_side((detail::was_set(values.m_closeSideSet) || !detail::was_set(values.m_globalLiquidSideSet) ? detail::read_value(values.m_closeSide) : detail::read_value(values.m_globalLiquidSide)));
+    config.liquid.close.edgeBounds = detail::parse_liquid_edge_bounds((detail::was_set(values.m_closeEdgeBoundsSet) || !detail::was_set(values.m_globalLiquidEdgeBoundsSet) ? detail::read_value(values.m_closeEdgeBounds) : detail::read_value(values.m_globalLiquidEdgeBounds)));
     config.liquid.close.splash = (detail::was_set(values.m_closeSplashSet) || !detail::was_set(values.m_globalLiquidSplashSet) ? detail::read_value(values.m_closeSplash) : detail::read_value(values.m_globalLiquidSplash));
     config.liquid.close.elasticity = detail::clamp_float((detail::was_set(values.m_closeElasticitySet) || !detail::was_set(values.m_globalLiquidElasticitySet) ? detail::read_value(values.m_closeElasticity) : detail::read_value(values.m_globalLiquidElasticity)), 0.0F, 1.0F);
     config.liquid.close.momentum = detail::clamp_float((detail::was_set(values.m_closeMomentumSet) || !detail::was_set(values.m_globalLiquidMomentumSet) ? detail::read_value(values.m_closeMomentum) : detail::read_value(values.m_globalLiquidMomentum)), 0.0F, 1.0F);
@@ -700,25 +751,25 @@ inline SConfig resolveConfig(const Values& values) {
     config.paper.close.foldDensity = detail::clamp_float((detail::was_set(values.m_closePaperFoldDensitySet) || !detail::was_set(values.m_globalPaperFoldDensitySet) ? detail::read_value(values.m_closePaperFoldDensity) : detail::read_value(values.m_globalPaperFoldDensity)), 0.0F, 1.0F);
     config.paper.close.paperStiffness = detail::clamp_float((!detail::was_set(values.m_closePaperStiffnessSet) && !detail::was_set(values.m_globalPaperPaperStiffnessSet) && detail::was_set(values.m_paperStiffnessSet) ? detail::read_value(values.m_paperStiffness) : (detail::was_set(values.m_closePaperStiffnessSet) || !detail::was_set(values.m_globalPaperPaperStiffnessSet) ? detail::read_value(values.m_closePaperStiffness) : detail::read_value(values.m_globalPaperPaperStiffness))), 0.0F, 1.0F);
     config.paper.close.crumpleSize = detail::clamp_float((detail::was_set(values.m_closePaperCrumpleSizeSet) || !detail::was_set(values.m_globalPaperCrumpleSizeSet) ? detail::read_value(values.m_closePaperCrumpleSize) : detail::read_value(values.m_globalPaperCrumpleSize)), 0.1F, 0.45F);
-    config.paper.close.crumpleOrigin = detail::parse_crumple_origin((detail::was_set(values.m_closePaperCrumpleOriginSet) || !detail::was_set(values.m_globalPaperCrumpleOriginSet) ? detail::read_value(values.m_closePaperCrumpleOrigin) : detail::read_value(values.m_globalPaperCrumpleOrigin)));
-    config.paper.close.forceDirection = detail::parse_force_direction((detail::was_set(values.m_closePaperForceDirectionSet) || !detail::was_set(values.m_globalPaperForceDirectionSet) ? detail::read_value(values.m_closePaperForceDirection) : detail::read_value(values.m_globalPaperForceDirection)));
+    config.paper.close.crumpleOrigin = detail::parse_paper_crumple_origin((detail::was_set(values.m_closePaperCrumpleOriginSet) || !detail::was_set(values.m_globalPaperCrumpleOriginSet) ? detail::read_value(values.m_closePaperCrumpleOrigin) : detail::read_value(values.m_globalPaperCrumpleOrigin)));
+    config.paper.close.forceDirection = detail::parse_paper_force_direction((detail::was_set(values.m_closePaperForceDirectionSet) || !detail::was_set(values.m_globalPaperForceDirectionSet) ? detail::read_value(values.m_closePaperForceDirection) : detail::read_value(values.m_globalPaperForceDirection)));
     config.paper.close.rotationIntensity = detail::clamp_float((detail::was_set(values.m_closePaperRotationIntensitySet) || !detail::was_set(values.m_globalPaperRotationIntensitySet) ? detail::read_value(values.m_closePaperRotationIntensity) : detail::read_value(values.m_globalPaperRotationIntensity)), 0.0F, 1.0F);
     config.paper.close.settling = detail::clamp_float((!detail::was_set(values.m_closePaperSettlingSet) && !detail::was_set(values.m_globalPaperSettlingSet) && detail::was_set(values.m_paperSettleDampingSet) ? detail::read_value(values.m_paperSettleDamping) : (detail::was_set(values.m_closePaperSettlingSet) || !detail::was_set(values.m_globalPaperSettlingSet) ? detail::read_value(values.m_closePaperSettling) : detail::read_value(values.m_globalPaperSettling))), 0.0F, 1.0F);
-    config.paper.close.simulationQuality = detail::parse_simulation_quality((detail::was_set(values.m_closePaperSimulationQualitySet) || !detail::was_set(values.m_globalPaperSimulationQualitySet) ? detail::read_value(values.m_closePaperSimulationQuality) : detail::read_value(values.m_globalPaperSimulationQuality)));
+    config.paper.close.simulationQuality = detail::parse_paper_simulation_quality((detail::was_set(values.m_closePaperSimulationQualitySet) || !detail::was_set(values.m_globalPaperSimulationQualitySet) ? detail::read_value(values.m_closePaperSimulationQuality) : detail::read_value(values.m_globalPaperSimulationQuality)));
     config.cloth.close.duration = detail::clamp_float((detail::was_set(values.m_closeClothDurationSet) || !detail::was_set(values.m_globalClothDurationSet) ? detail::read_value(values.m_closeClothDuration) : detail::read_value(values.m_globalClothDuration)), 0.0F);
-    config.cloth.close.defaultAnimationEdge = detail::parse_default_animation_edge((detail::was_set(values.m_closeClothDefaultAnimationEdgeSet) || !detail::was_set(values.m_globalClothDefaultAnimationEdgeSet) ? detail::read_value(values.m_closeClothDefaultAnimationEdge) : detail::read_value(values.m_globalClothDefaultAnimationEdge)));
-    config.cloth.close.side = detail::parse_side((detail::was_set(values.m_closeClothSideSet) || !detail::was_set(values.m_globalClothSideSet) ? detail::read_value(values.m_closeClothSide) : detail::read_value(values.m_globalClothSide)));
-    config.cloth.close.edgeBounds = detail::parse_edge_bounds((detail::was_set(values.m_closeClothEdgeBoundsSet) || !detail::was_set(values.m_globalClothEdgeBoundsSet) ? detail::read_value(values.m_closeClothEdgeBounds) : detail::read_value(values.m_globalClothEdgeBounds)));
+    config.cloth.close.defaultAnimationEdge = detail::parse_cloth_default_animation_edge((detail::was_set(values.m_closeClothDefaultAnimationEdgeSet) || !detail::was_set(values.m_globalClothDefaultAnimationEdgeSet) ? detail::read_value(values.m_closeClothDefaultAnimationEdge) : detail::read_value(values.m_globalClothDefaultAnimationEdge)));
+    config.cloth.close.side = detail::parse_cloth_side((detail::was_set(values.m_closeClothSideSet) || !detail::was_set(values.m_globalClothSideSet) ? detail::read_value(values.m_closeClothSide) : detail::read_value(values.m_globalClothSide)));
+    config.cloth.close.edgeBounds = detail::parse_cloth_edge_bounds((detail::was_set(values.m_closeClothEdgeBoundsSet) || !detail::was_set(values.m_globalClothEdgeBoundsSet) ? detail::read_value(values.m_closeClothEdgeBounds) : detail::read_value(values.m_globalClothEdgeBounds)));
     config.cloth.close.flutter = detail::clamp_float((detail::was_set(values.m_closeClothFlutterSet) || !detail::was_set(values.m_globalClothFlutterSet) ? detail::read_value(values.m_closeClothFlutter) : detail::read_value(values.m_globalClothFlutter)), 0.0F, 1.0F);
     config.cloth.close.shading = detail::clamp_float((detail::was_set(values.m_closeClothShadingSet) || !detail::was_set(values.m_globalClothShadingSet) ? detail::read_value(values.m_closeClothShading) : detail::read_value(values.m_globalClothShading)), 0.0F, 1.0F);
     config.cloth.close.shine = detail::clamp_float((detail::was_set(values.m_closeClothShineSet) || !detail::was_set(values.m_globalClothShineSet) ? detail::read_value(values.m_closeClothShine) : detail::read_value(values.m_globalClothShine)), 0.0F, 1.0F);
     config.cloth.close.variation = detail::clamp_float((detail::was_set(values.m_closeClothVariationSet) || !detail::was_set(values.m_globalClothVariationSet) ? detail::read_value(values.m_closeClothVariation) : detail::read_value(values.m_globalClothVariation)), 0.0F, 1.0F);
     config.swarm.close.duration = (detail::was_set(values.m_closeSwarmDurationSet) || detail::was_set(values.m_globalSwarmDurationSet) ? detail::clamp_float((detail::was_set(values.m_closeSwarmDurationSet) || !detail::was_set(values.m_globalSwarmDurationSet) ? detail::read_value(values.m_closeSwarmDuration) : detail::read_value(values.m_globalSwarmDuration)), 0.0F) : -1.0);
-    config.swarm.close.loneWindowSides = detail::parse_lone_window_sides((detail::was_set(values.m_closeSwarmLoneWindowSidesSet) || !detail::was_set(values.m_globalSwarmLoneWindowSidesSet) ? detail::read_value(values.m_closeSwarmLoneWindowSides) : detail::read_value(values.m_globalSwarmLoneWindowSides))).value_or(Flags<LoneWindowSides>{15});
+    config.swarm.close.loneWindowSides = detail::parse_swarm_lone_window_sides((detail::was_set(values.m_closeSwarmLoneWindowSidesSet) || !detail::was_set(values.m_globalSwarmLoneWindowSidesSet) ? detail::read_value(values.m_closeSwarmLoneWindowSides) : detail::read_value(values.m_globalSwarmLoneWindowSides))).value_or(Flags<SwarmLoneWindowSides>{15});
     config.bubble.close.duration = detail::clamp_float((detail::was_set(values.m_closeBubbleDurationSet) || !detail::was_set(values.m_globalBubbleDurationSet) ? detail::read_value(values.m_closeBubbleDuration) : detail::read_value(values.m_globalBubbleDuration)), 0.0F);
     config.smoke.close.duration = detail::clamp_float((detail::was_set(values.m_closeSmokeDurationSet) || !detail::was_set(values.m_globalSmokeDurationSet) ? detail::read_value(values.m_closeSmokeDuration) : detail::read_value(values.m_globalSmokeDuration)), 0.0F);
     config.smoke.close.turbulence = detail::clamp_float((detail::was_set(values.m_closeSmokeTurbulenceSet) || !detail::was_set(values.m_globalSmokeTurbulenceSet) ? detail::read_value(values.m_closeSmokeTurbulence) : detail::read_value(values.m_globalSmokeTurbulence)), 0.0F, 1.0F);
-    config.smoke.close.direction = detail::parse_direction((detail::was_set(values.m_closeSmokeDirectionSet) || !detail::was_set(values.m_globalSmokeDirectionSet) ? detail::read_value(values.m_closeSmokeDirection) : detail::read_value(values.m_globalSmokeDirection)));
+    config.smoke.close.direction = detail::parse_smoke_direction((detail::was_set(values.m_closeSmokeDirectionSet) || !detail::was_set(values.m_globalSmokeDirectionSet) ? detail::read_value(values.m_closeSmokeDirection) : detail::read_value(values.m_globalSmokeDirection)));
     config.swarm.movement.sprite = (detail::was_set(values.m_movementSwarmSpriteSet) ? detail::read_value(values.m_movementSwarmSprite) : detail::read_value(values.m_swarmSprite));
     config.swarm.movement.count = detail::clamp_int((detail::was_set(values.m_movementSwarmCountSet) ? detail::read_value(values.m_movementSwarmCount) : detail::read_value(values.m_swarmCount)), 1, 400);
     config.swarm.movement.speed = detail::clamp_float((detail::was_set(values.m_movementSwarmSpeedSet) ? detail::read_value(values.m_movementSwarmSpeed) : detail::read_value(values.m_swarmSpeed)), 100.0F, 6000.0F);

@@ -20,7 +20,7 @@ namespace hyprimate::animation {
         State state;
     };
     template <class Settings, class Prepared>
-    struct ResourcesData : SStyleSettingsCache<Settings, Prepared> {};
+    struct ResourcesData : hyprimate::SStyleSettingsCache<Settings, Prepared> {};
     template <class State, class Settings, class Prepared>
     struct ResourcesBase : ResourcesData<Settings, Prepared> {
         using AnimationPool = CSlotPool<Slot<State>>;

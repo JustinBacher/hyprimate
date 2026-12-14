@@ -11,10 +11,10 @@
 namespace hyprimate::workspace::test::capture_plan_tests {
 
     struct Fixture {
-        FakeWorkspacePort port;
-        WorkspaceTurn<FakeWorkspacePort> turn{port};
+        FakeWorkspaceTurnPort port;
+        WorkspaceTurn turn{port};
         std::shared_ptr<FakeWorkspace> workspace = std::make_shared<FakeWorkspace>(1);
-        FakeWorkspacePort::Composition composition = port.composition(workspace);
+        FakeWorkspaceTurnPort::Composition composition = port.composition(workspace);
 
         Fixture() {
             port.capture_scene.enabled = true;

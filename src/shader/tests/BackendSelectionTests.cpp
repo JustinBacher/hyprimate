@@ -1,17 +1,21 @@
+#include <array>
 #include <cmath>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <limits>
+#include <span>
 #include <stdexcept>
 #include <string>
 
 #include <unistd.h>
 
+#include "shader/BackendParameterValues.hpp"
 #include "shader/BackendSelection.hpp"
 #include "shader/PackageSelection.hpp"
-#include "window/BackendParameters.hpp"
+#include "shader/WindowBackendParameters.hpp"
+#include "shader/WorkspaceBackendParameters.hpp"
 
 namespace {
     using namespace hyprimate::backend;
@@ -34,8 +38,8 @@ namespace {
         check(
             !shader::resolve_package_selection("bundled:hyprimate-missing-test-package", examples),
             "uninstalled bundled package does not resolve");
-        check(!mapped_parameters_json("bundled:hyprimate-missing-test-package", {}, "{}"),
-            "uninstalled package yields no mapped parameters");
+        // No JSON serializer/cache: uninstalled package simply does not
+        // resolve; callers load first, then mapped_parameter_values(span).
     }
 
     void window_selection() {
@@ -91,10 +95,10 @@ namespace {
         // every event, because the unified guest keeps one transport across
         // the Open -> Move/Resize -> Close lifecycle.
         config.construction.shared.workerSize = 1.5;
-        for (const auto [variant, transport] : {std::pair{config::Variant::Native, 0},
-                 std::pair{config::Variant::CrewCarry, 1},
-                 std::pair{config::Variant::Crane, 2},
-                 std::pair{config::Variant::PieceByPiece, 3}}) {
+        for (const auto [variant, transport] : {std::pair{config::ConstructionVariant::Native, 0},
+                 std::pair{config::ConstructionVariant::CrewCarry, 1},
+                 std::pair{config::ConstructionVariant::Crane, 2},
+                 std::pair{config::ConstructionVariant::PieceByPiece, 3}}) {
             config.construction.movement.variant = variant;
             for (const auto which : {Case::Open, Case::Close, Case::Move, Case::Resize}) {
                 const auto mapped = window_parameters(config, config::Style::Construction, which);
@@ -114,10 +118,10 @@ namespace {
     void liquid_edges_and_timing() {
         config::SConfig config{};
         using config::Style;
-        config.liquid.open.edgeBounds = config::EdgeBounds::WorkArea;
-        config.liquid.open.defaultAnimationEdge = config::DefaultAnimationEdge::Left;
-        config.liquid.close.side = config::Side::Origin;
-        config.liquid.close.defaultAnimationEdge = config::DefaultAnimationEdge::Top;
+        config.liquid.open.edgeBounds = config::LiquidEdgeBounds::WorkArea;
+        config.liquid.open.defaultAnimationEdge = config::LiquidDefaultAnimationEdge::Left;
+        config.liquid.close.side = config::LiquidSide::Origin;
+        config.liquid.close.defaultAnimationEdge = config::LiquidDefaultAnimationEdge::Top;
         const auto opening = window_parameters(config, Style::Liquid, Case::Open);
         const auto closing = window_parameters(config, Style::Liquid, Case::Close);
         const auto maps = [](const auto &values, std::string_view name, int code) {
@@ -159,9 +163,9 @@ namespace {
                       }),
                 "burn retains movement smoke density across event handoffs");
         }
-        config.burn.close.debrisDirection = config::DebrisDirection::Rise;
-        for (const auto [style, consume] : {std::pair{config::ClosingStyle::Consume, 1},
-                 std::pair{config::ClosingStyle::Curl, 0}}) {
+        config.burn.close.debrisDirection = config::BurnDebrisDirection::Rise;
+        for (const auto [style, consume] : {std::pair{config::BurnClosingStyle::Consume, 1},
+                 std::pair{config::BurnClosingStyle::Curl, 0}}) {
             config.burn.close.closingStyle = style;
             const auto values = window_parameters(config, config::Style::Burn, Case::Close);
             const auto maps = [&](std::string_view name, int code) {
@@ -181,11 +185,11 @@ namespace {
 
     void cloth_edges_and_timing() {
         config::SConfig config{};
-        config.cloth.open.edgeBounds = config::EdgeBounds::WorkArea;
-        config.cloth.open.defaultAnimationEdge = config::DefaultAnimationEdge::Right;
-        config.cloth.close.edgeBounds = config::EdgeBounds::WorkArea;
-        config.cloth.close.defaultAnimationEdge = config::DefaultAnimationEdge::Left;
-        config.cloth.close.side = config::Side::Origin;
+        config.cloth.open.edgeBounds = config::ClothEdgeBounds::WorkArea;
+        config.cloth.open.defaultAnimationEdge = config::ClothDefaultAnimationEdge::Right;
+        config.cloth.close.edgeBounds = config::ClothEdgeBounds::WorkArea;
+        config.cloth.close.defaultAnimationEdge = config::ClothDefaultAnimationEdge::Left;
+        config.cloth.close.side = config::ClothSide::Origin;
         const auto maps = [&](Case which, std::string_view name, int value) {
             return std::ranges::any_of(
                 window_parameters(config, config::Style::Cloth, which), [&](const auto &entry) {
@@ -269,7 +273,7 @@ namespace {
         // including enum-valued options as their package integer codes.
         config::SConfig config{};
         config.paper.open.crumpliness = 0.33;
-        config.paper.open.crumpleOrigin = config::CrumpleOrigin::Cursor;
+        config.paper.open.crumpleOrigin = config::PaperCrumpleOrigin::Cursor;
         const auto mapped = window_parameters(config, config::Style::Paper, Case::Open);
         bool saw_crumpliness = false;
         bool saw_origin = false;
@@ -287,9 +291,9 @@ namespace {
         check(std::ranges::none_of(
                   mapped, [](const auto &param) { return param.first == "simulation_quality"; }),
             "adaptive simulation_quality omitted");
-        for (const auto [quality, code] : {std::pair{config::SimulationQuality::Low, 1},
-                 std::pair{config::SimulationQuality::Medium, 2},
-                 std::pair{config::SimulationQuality::High, 3}}) {
+        for (const auto [quality, code] : {std::pair{config::PaperSimulationQuality::Low, 1},
+                 std::pair{config::PaperSimulationQuality::Medium, 2},
+                 std::pair{config::PaperSimulationQuality::High, 3}}) {
             config.paper.open.simulationQuality = quality;
             const auto values = window_parameters(config, config::Style::Paper, Case::Open);
             const auto found = std::ranges::find_if(
@@ -297,7 +301,7 @@ namespace {
             check(found != values.end() && found->second == int_value(code),
                 "explicit simulation_quality maps to package code");
         }
-        config.paper.open.simulationQuality = config::SimulationQuality::Adaptive;
+        config.paper.open.simulationQuality = config::PaperSimulationQuality::Adaptive;
 
         // The unified Smoke guest keeps movement settings through transitions,
         // while each transition has its own turbulence and direction.
@@ -347,11 +351,11 @@ namespace {
                     "Smoke transition uses event-specific turbulence");
             }
         }
-        for (const auto &[direction, code] : {std::pair{config::Direction::Inside, 0},
-                 std::pair{config::Direction::Top, 1},
-                 std::pair{config::Direction::Bottom, 2},
-                 std::pair{config::Direction::Left, 3},
-                 std::pair{config::Direction::Right, 4}}) {
+        for (const auto &[direction, code] : {std::pair{config::SmokeDirection::Inside, 0},
+                 std::pair{config::SmokeDirection::Top, 1},
+                 std::pair{config::SmokeDirection::Bottom, 2},
+                 std::pair{config::SmokeDirection::Left, 3},
+                 std::pair{config::SmokeDirection::Right, 4}}) {
             config.smoke.open.direction = direction;
             config.smoke.close.direction = direction;
             for (const auto which : {Case::Open, Case::Close}) {
@@ -381,107 +385,42 @@ namespace {
         check(!shader::parameter_values(package, R"({"shading":)"),
             "malformed overrides rejected by parameter_values");
 
-        // End-to-end through the actual mapped_parameters_json consumer:
-        // a disposable loadable manifest whose shading default (1) equals
-        // the escaped explicit value, while the mapped value differs (5).
-        // If explicit-key precedence regresses in the consumer, the mapped
-        // value lands and this fails; the no-explicit control proves the
-        // mapped path itself reaches the output.
+        // End-to-end on already-loaded package via span API (H-13):
+        // explicit JSON wins even at default, malformed rejected.
         {
-            struct DisposableDirectory {
-                std::filesystem::path directory;
-                ~DisposableDirectory() {
-                    std::error_code error;
-                    std::filesystem::remove_all(directory, error);
-                }
-            };
-            auto pattern =
-                (std::filesystem::temp_directory_path() / "hyprimate-backend-selection-XXXXXX")
-                    .string();
-            char *created = mkdtemp(pattern.data());
-            check(created != nullptr, "mapped consumer fixture directory");
-            DisposableDirectory fixture{std::filesystem::path{created}};
-            const auto write_file = [&fixture](const char *name, const char *contents) {
-                std::ofstream stream(fixture.directory / name, std::ios::binary);
-                stream << contents;
-                check(bool(stream), "mapped consumer fixture write");
-            };
-            write_file("simple.frag",
-                "layout(location=0) out vec4 color; void main() { "
-                "color=hypr_sample_source(hypr_uv); }\n");
-            write_file("effect.json",
-                R"({"version":1,"events":["open"],"fragment":"simple.frag",)"
-                R"("parameters":{"shading":{"type":"int","default":1,"min":0,"max":7}}})");
-            const std::string selector = (fixture.directory / "effect.json").string();
             const NamedValues mapped{{"shading", int_value(5)}};
-
-            const auto controlled = mapped_parameters_json(selector, mapped, "{}");
-            check(bool(controlled), "mapped consumer loads disposable manifest");
-            check(controlled->find(R"("shading":5)") != std::string::npos,
-                "mapped shading reaches mapped_parameters_json output");
-
-            const auto explicit_wins =
-                mapped_parameters_json(selector, mapped, R"({"shad\u0069ng":1})");
-            check(bool(explicit_wins), "escaped explicit shading parses in consumer");
-            check(explicit_wins->find(R"("shading":1)") != std::string::npos,
-                "escaped explicit shading beats mapped value in consumer output");
-            check(explicit_wins->find(R"("shading":5)") == std::string::npos,
-                "mapped shading suppressed by escaped explicit key in consumer");
-            check(!mapped_parameters_json(selector, mapped, R"({"shading":})"),
-                "malformed explicit JSON fails mapped_parameters_json");
-
-            // Cached mapping: one success per case. An unchanged key hits
-            // without reloading the manifest; a changed key evicts the
-            // case's slot, so returning to the old key remaps it; failures
-            // are not retained and clear() (forced reload) invalidates.
-            {
-                MappedParametersCache cache;
-                const auto first =
-                    mapped_parameters_json_cached(cache, Case::Open, selector, mapped, "{}");
-                check(bool(first) && first->find(R"("shading":5)") != std::string::npos,
-                    "mapped cache computes on miss");
-                check(cache.size() == 1, "mapped cache stores one success");
-                const auto again =
-                    mapped_parameters_json_cached(cache, Case::Open, selector, mapped, "{}");
-                check(again == first && cache.size() == 1, "mapped cache hits unchanged inputs");
-                // A unique key for the same case evicts the prior entry;
-                // the cache stays at one entry for that case.
-                const NamedValues distinct{{"shading", int_value(3)}};
-                const auto remapped =
-                    mapped_parameters_json_cached(cache, Case::Open, selector, distinct, "{}");
-                check(bool(remapped) && remapped->find(R"("shading":3)") != std::string::npos &&
-                          cache.size() == 1,
-                    "changed key evicts the case slot");
-                // Explicit JSON is part of the key; another case keeps its
-                // own slot.
-                const auto explicit_keyed = mapped_parameters_json_cached(
-                    cache, Case::Close, selector, mapped, R"({"shading":1})");
-                check(bool(explicit_keyed) &&
-                          explicit_keyed->find(R"("shading":1)") != std::string::npos &&
-                          cache.size() == 2,
-                    "mapped cache keys on explicit JSON per case");
-                std::error_code remove_error;
-                std::filesystem::remove(fixture.directory / "effect.json", remove_error);
-                check(!remove_error, "mapped cache fixture manifest removed");
-                // The live key still hits with no manifest to open.
-                check(mapped_parameters_json_cached(cache, Case::Open, selector, distinct, "{}") ==
-                          remapped,
-                    "mapped cache hit needs no manifest reload");
-                check(!mapped_parameters_json(selector, distinct, "{}"),
-                    "uncached mapping still needs the manifest");
-                // Returning to the evicted key remaps it (and now fails
-                // without the manifest) instead of serving the stale entry.
-                check(!mapped_parameters_json_cached(cache, Case::Open, selector, mapped, "{}"),
-                    "evicted key remaps on return");
-                const NamedValues unseen{{"shading", int_value(2)}};
-                check(!mapped_parameters_json_cached(cache, Case::Open, selector, unseen, "{}") &&
-                          cache.size() == 2,
-                    "mapped cache does not retain failures");
-                cache.clear();
-                check(cache.empty() && !mapped_parameters_json_cached(
-                                           cache, Case::Open, selector, distinct, "{}"),
-                    "mapped cache clear invalidates for reload");
-            }
+            const auto controlled =
+                mapped_parameter_values(package, std::span<const NamedValue>{mapped}, "{}");
+            check(bool(controlled) && (*controlled)[shading_index] == int_value(5),
+                "mapped shading reaches values via span");
+            const auto explicit_wins = mapped_parameter_values(
+                package, std::span<const NamedValue>{mapped}, R"({"shad\u0069ng":1})");
+            check(bool(explicit_wins) && (*explicit_wins)[shading_index] == int_value(1),
+                "escaped explicit shading beats mapped value");
+            check(!mapped_parameter_values(
+                      package, std::span<const NamedValue>{mapped}, R"({"shading":})"),
+                "malformed explicit JSON rejected");
+            const std::array<NamedValue, 1> arr{{{"shading", int_value(3)}}};
+            const auto arr_mapped = mapped_parameter_values(package, arr, "{}");
+            check(bool(arr_mapped) && (*arr_mapped)[shading_index] == int_value(3),
+                "span array mapped without vector");
+            // Duration sanitization: non-finite style durations fall back.
+            config.burn.open.duration = std::numeric_limits<double>::quiet_NaN();
+            check(window_backend_duration_ms(config, config::Style::Burn, Case::Open, 600) == 600,
+                "NaN burn duration sanitized to fallback");
+            config.burn.open.duration = std::numeric_limits<double>::infinity();
+            check(window_backend_duration_ms(config, config::Style::Burn, Case::Open, 700) == 700,
+                "inf burn duration sanitized to fallback");
+            config::SWorkspaceSettings ws{};
+            ws.style = config::WorkspaceStyle::Rotation;
+            ws.rotation.duration = std::numeric_limits<double>::quiet_NaN();
+            ws.effectDuration = 0;
+            check(workspace_backend_duration_ms(ws) == 600,
+                "NaN workspace duration sanitized to 600");
+            ws.rotation.duration = -5;
+            ws.effectDuration = 450;
+            check(workspace_backend_duration_ms(ws) == 450,
+                "negative workspace duration sanitized to effectDuration");
         }
     }
 

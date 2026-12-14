@@ -5,7 +5,7 @@
 #include <cstdint>
 #include <cstdio>
 
-#include "perf/SmokeEvidence.hpp"
+#include "diagnostics/SmokeEvidence.hpp"
 
 namespace hyprimate::construction::ownership_diagnostics {
     inline std::atomic<std::uint64_t> next_owner{1};

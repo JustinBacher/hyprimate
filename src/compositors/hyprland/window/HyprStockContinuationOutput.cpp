@@ -14,9 +14,11 @@
 #include "ContinuationPaintBox.hpp"
 #include "HyprContinuationOutputImpl.hpp"
 #include "HyprStockContinuationOutput.hpp"
+#include "compositors/hyprland/CaptureScope.hpp"
 #include "compositors/hyprland/RenderPassCleanup.hpp"
 #include "compositors/hyprland/shader/HyprWallpaperSource.hpp"
-#include "compositors/hyprland/workspace/WorkspaceCaptureScope.hpp"
+#include "compositors/hyprland/shader/ShaderWallpaper.hpp"
+#include "diagnostics/BurnTailObserver.hpp"
 
 using namespace hyprimate::animation;
 
@@ -35,6 +37,7 @@ namespace {
                (monitor->needsACopyFB() || monitor->isMirror() || !monitor->m_mirrors.empty());
     }
 
+#ifdef HYPRIMATE_DIAGNOSTICS
     struct RasterPoolReceipt {
         std::uint64_t output, incarnation, submission, placement, monotonic_ns;
         std::uint32_t width, height;
@@ -55,50 +58,7 @@ namespace {
         return enabled;
     }
 
-    class TailCost {
-      public:
-        TailCost(const char *stage, const SubmissionWitness &w) noexcept
-            : m_stage(stage),
-              m_output(w.output.monitor),
-              m_incarnation(w.output.incarnation),
-              m_submission(w.serial) {
-            static const bool enabled = [] {
-                const char *value = std::getenv("HYPRIMATE_BURN_TAIL_COST");
-                return value && std::strcmp(value, "1") == 0;
-            }();
-            m_enabled = enabled && clock_gettime(CLOCK_MONOTONIC, &m_wall) == 0 &&
-                        clock_gettime(CLOCK_THREAD_CPUTIME_ID, &m_cpu) == 0;
-        }
-        ~TailCost() {
-            if (!m_enabled) return;
-            timespec cpu{}, wall{};
-            if (clock_gettime(CLOCK_THREAD_CPUTIME_ID, &cpu) != 0 ||
-                clock_gettime(CLOCK_MONOTONIC, &wall) != 0)
-                return;
-            const auto ns = [](const timespec &t) {
-                return static_cast<unsigned long long>(t.tv_sec) * 1000000000ULL +
-                       static_cast<unsigned long long>(t.tv_nsec);
-            };
-            const auto end = ns(wall);
-            std::fprintf(stderr,
-                "continuation cost stage=%s submission=%llu output=%llu incarnation=%llu "
-                "monotonic_ns=%llu cpu_ns=%llu wall_ns=%llu duration_ns=%llu\n",
-                m_stage,
-                m_submission,
-                m_output,
-                m_incarnation,
-                end,
-                ns(cpu) - ns(m_cpu),
-                end - ns(m_wall),
-                end - ns(m_wall));
-        }
-
-      private:
-        const char *m_stage;
-        unsigned long long m_output, m_incarnation, m_submission;
-        timespec m_wall{}, m_cpu{};
-        bool m_enabled = false;
-    };
+#endif
 
     constexpr auto POST = std::uint64_t{1} << static_cast<unsigned>(
                               hyprimate::shader::ContinuationPlacement::PostWindows);
@@ -217,13 +177,15 @@ bool CHyprStockContinuationOutput::save_mirror_hook(
     const bool repair =
         latest && foot->native_monitor.lock() == monitor && hook_route && missing.empty();
     if (repair && original(gl, ctx, box)) {
-        const auto frame = foot->repair_frame;
         foot->capture_dirty = false;
-        foot->repair_frame = 0;
+#ifdef HYPRIMATE_DIAGNOSTICS
+        const auto frame = foot->repair_frame;
         std::fprintf(stderr,
             "[hyprimate] stock continuation capture repaired output=%llu frame=%llu\n",
             static_cast<unsigned long long>(foot->monitor),
             static_cast<unsigned long long>(frame));
+#endif
+        foot->repair_frame = 0;
         return true;
     }
     monitor->m_damage.damageEntire();
@@ -248,9 +210,11 @@ void CHyprStockContinuationOutput::output_commit_hook(
     original(manager, monitor, prepared && !dirty);
 }
 
-CHyprStockContinuationOutput::CHyprStockContinuationOutput(
-    void *plugin, CHyprWindowPort &port, ContinuationBroker &broker)
-    : CHyprContinuationOutput(plugin, port, broker) {
+CHyprStockContinuationOutput::CHyprStockContinuationOutput(void *plugin,
+    CHyprWindowPort &port,
+    ContinuationBroker &broker,
+    hyprimate::shader::ShaderWallpaper &wallpaper)
+    : CHyprContinuationOutput(plugin, port, broker), m_wallpaper(wallpaper) {
 }
 
 CHyprStockContinuationOutput::~CHyprStockContinuationOutput() {
@@ -497,6 +461,7 @@ void CHyprStockContinuationOutput::frame(
                 continue;
             const auto scope = *m->scopes[i];
             m->retire_scope(scope);
+#ifdef HYPRIMATE_DIAGNOSTICS
             std::fprintf(stderr,
                 "[hyprimate] stock continuation capture scope revoked output=%llu incarnation=%llu "
                 "generation=%llu declaration=%llu\n",
@@ -504,6 +469,7 @@ void CHyprStockContinuationOutput::frame(
                 static_cast<unsigned long long>(scope.key.output.incarnation),
                 static_cast<unsigned long long>(scope.key.prepared_generation),
                 static_cast<unsigned long long>(scope.key.declaration));
+#endif
         }
         if (auto *foot = footprint(stamp.monitor, false); foot && foot->capture_dirty) {
             foot->repair_frame = stamp.frame;
@@ -965,12 +931,14 @@ bool CHyprStockContinuationOutput::execute_element(const SubmissionWitness &w,
     m_draw_damage = &damage;
     m_draw_token = token;
     m_draw_output = out;
+#ifdef HYPRIMATE_DIAGNOSTICS
     RasterPoolReceipts *receipts = nullptr;
     if (raster_pool_detail_enabled() && !raster_pool_receipts) {
         static thread_local RasterPoolReceipts storage;
         storage.count = storage.dropped = 0;
         raster_pool_receipts = receipts = &storage;
     }
+#endif
     m->callbacks->on_draw(w, token, {rectangles.data(), count});
     const auto *after = find(w);
     const bool executed = after && after->executed;
@@ -978,6 +946,7 @@ bool CHyprStockContinuationOutput::execute_element(const SubmissionWitness &w,
     m_draw_damage = nullptr;
     m_draw_token = 0;
     m_draw_output = nullptr;
+#ifdef HYPRIMATE_DIAGNOSTICS
     if (!receipts) return executed;
     raster_pool_receipts = nullptr;
     // The clock and receipt write perturb acquire slightly; stderr is deferred
@@ -998,6 +967,7 @@ bool CHyprStockContinuationOutput::execute_element(const SubmissionWitness &w,
     }
     if (receipts->dropped)
         std::fprintf(stderr, "continuation raster_pool dropped=%zu\n", receipts->dropped);
+#endif
     return executed;
 }
 
@@ -1172,7 +1142,7 @@ bool CHyprStockContinuationOutput::with_original_wallpaper(const SubmissionWitne
             egl_display == EGL_NO_DISPLAY || eglGetCurrentContext() != egl_context ||
             eglGetCurrentDisplay() != egl_display)
             return std::nullopt;
-        auto source = original_wallpaper(monitor, configured_wallpaper_namespace());
+        auto source = m_wallpaper.original_wallpaper(monitor);
         if (!source || !source.texture->m_texID || !source.texture->ok()) return std::nullopt;
         return source;
     };
@@ -1226,8 +1196,7 @@ bool CHyprStockContinuationOutput::validate_original_wallpaper(const SubmissionW
         m_draw_output != out || m_draw_token != out->wallpaper_token ||
         !live_route(*out, *m_draw_context) || !m->validate_observations(w))
         return false;
-    const auto source = hyprimate::shader::original_wallpaper(
-        monitor, hyprimate::shader::configured_wallpaper_namespace());
+    const auto source = m_wallpaper.original_wallpaper(monitor);
     const auto owner = source.owner.lock();
     return source && source.texture->ok() && source.texture->m_texID &&
            reinterpret_cast<std::uintptr_t>(source.texture.get()) == evidence.texture_identity &&
@@ -1254,8 +1223,7 @@ bool CHyprStockContinuationOutput::original_wallpaper_identity_still_authorized(
         m_draw_token != out->wallpaper_token || !live_route(*out, *ctx) ||
         !m->validate_observations(w))
         return false;
-    const auto source = hyprimate::shader::original_wallpaper(
-        monitor, hyprimate::shader::configured_wallpaper_namespace());
+    const auto source = m_wallpaper.original_wallpaper(monitor);
     const auto owner = source.owner.lock();
     // The old raster is never presented: this only decides whether its simulator can
     // remain alive while the prior footprint is repaired by this frame's damage.
@@ -1391,6 +1359,7 @@ std::optional<hyprimate::shader::ContinuationLayer> CHyprStockContinuationOutput
         placement,
         geometry,
         hyprimate::shader::ContinuationLayerState::Candidate};
+#ifdef HYPRIMATE_DIAGNOSTICS
     if (raster_pool_receipts && placement) {
         auto &receipts = *raster_pool_receipts;
         if (receipts.count == receipts.entries.size()) {
@@ -1411,6 +1380,7 @@ std::optional<hyprimate::shader::ContinuationLayer> CHyprStockContinuationOutput
                 allocated};
         }
     }
+#endif
     return slot->lease;
 }
 
@@ -1640,7 +1610,7 @@ void CHyprStockContinuationOutput::release_layer(
 bool CHyprStockContinuationOutput::begin_paint(const SubmissionWitness &w,
     std::uint64_t token,
     const hyprimate::shader::ContinuationLayer &layer) noexcept {
-    TailCost cost("stock_paint", w);
+    HYPRIMATE_BURN_TAIL_COST(cost, "stock_paint", w);
     auto *out = m_draw_output;
     auto *ctx = m_draw_context;
     if (!out || !ctx || out->witness != w || !out->active || !m_draw_damage || !token ||

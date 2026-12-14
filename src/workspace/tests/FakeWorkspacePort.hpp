@@ -232,4 +232,128 @@ namespace hyprimate::workspace::test {
         bool succeeds = true;
     };
 
+    // Bridges the recording fake port to the compiled core's typed port.
+    // Associations are minted here and resolved back to fake workspaces only
+    // inside this adapter; the core only echoes the opaque tokens.
+    struct FakeWorkspaceTurnPort : FakeWorkspacePort, IWorkspaceTurnPort {
+        using Composition = TurnComposition<WorkspaceAssociation>;
+
+        Composition composition(const std::shared_ptr<FakeWorkspace> &normal,
+            const std::shared_ptr<FakeWorkspace> &special = {}) {
+            const auto fake = FakeWorkspacePort::composition(normal, special);
+            return {.identity = fake.identity,
+                .workspace = association_for(special ? special : normal),
+                .numbered = fake.numbered,
+                .special = fake.special,
+                .logical_order = fake.logical_order,
+                .placement = fake.placement,
+                .owner = fake.owner,
+                .monitor_x = fake.monitor_x,
+                .monitor_y = fake.monitor_y,
+                .monitor_width = fake.monitor_width,
+                .monitor_height = fake.monitor_height};
+        }
+        [[nodiscard]] FakeWorkspacePort::Composition to_fake(const Composition &composition) const {
+            FakeWorkspacePort::Composition fake;
+            fake.identity = composition.identity;
+            for (const auto &[association, workspace] : m_workspaces) {
+                if (association == composition.workspace) {
+                    fake.workspace = workspace;
+                    break;
+                }
+            }
+            fake.numbered = composition.numbered;
+            fake.special = composition.special;
+            fake.logical_order = composition.logical_order;
+            fake.placement = composition.placement;
+            fake.owner = composition.owner;
+            fake.monitor_x = composition.monitor_x;
+            fake.monitor_y = composition.monitor_y;
+            fake.monitor_width = composition.monitor_width;
+            fake.monitor_height = composition.monitor_height;
+            return fake;
+        }
+        bool buffers(bool active) override {
+            return FakeWorkspacePort::buffers(active);
+        }
+        double duration(
+            const JourneyEndpoint &from, const JourneyEndpoint &destination, double base) override {
+            return FakeWorkspacePort::duration(from, destination, base);
+        }
+        std::optional<std::pair<double, Transition::Curve>> next_pair(
+            const JourneyEndpoint &, const JourneyEndpoint &) override {
+            return next_pair_timing;
+        }
+        [[nodiscard]] WorkspaceTravel travel() const override {
+            return FakeWorkspacePort::travel();
+        }
+        [[nodiscard]] double live_boundary() const override {
+            return FakeWorkspacePort::live_boundary();
+        }
+        [[nodiscard]] bool reuse_captures() const override {
+            return FakeWorkspacePort::reuse_captures();
+        }
+        [[nodiscard]] double max_frame_gap() const override {
+            return FakeWorkspacePort::max_frame_gap();
+        }
+        [[nodiscard]] bool layered() const override {
+            return FakeWorkspacePort::layered();
+        }
+        [[nodiscard]] bool native_hud() const override {
+            return FakeWorkspacePort::native_hud();
+        }
+        [[nodiscard]] double now() const override {
+            return FakeWorkspacePort::now();
+        }
+        bool scene_safe() override {
+            return FakeWorkspacePort::scene_safe();
+        }
+        bool hud_safe() override {
+            return FakeWorkspacePort::hud_safe();
+        }
+        InactiveSourceFacts inactive_source_facts(const Composition &composition) override {
+            return FakeWorkspacePort::inactive_source_facts(to_fake(composition));
+        }
+        bool clone_capture(CaptureKind kind) override {
+            return FakeWorkspacePort::clone_capture(kind);
+        }
+        void release_blend(CaptureKind kind) override {
+            FakeWorkspacePort::release_blend(kind);
+        }
+        bool capture_inactive_source(const Composition &composition) override {
+            return FakeWorkspacePort::capture_inactive_source(to_fake(composition));
+        }
+        bool capture(CaptureKind kind, const Composition &composition) override {
+            return FakeWorkspacePort::capture(kind, to_fake(composition));
+        }
+        void swap_slots() override {
+            FakeWorkspacePort::swap_slots();
+        }
+        void damage() override {
+            FakeWorkspacePort::damage();
+        }
+        void diagnostic(std::string_view reason) override {
+            FakeWorkspacePort::diagnostic(reason);
+        }
+        void landed() override {
+            FakeWorkspacePort::landed();
+        }
+
+      private:
+        WorkspaceAssociation association_for(const std::shared_ptr<FakeWorkspace> &workspace) {
+            if (!workspace) {
+                return {};
+            }
+            std::erase_if(m_workspaces, [](const auto &entry) { return entry.second.expired(); });
+            for (const auto &[association, held] : m_workspaces) {
+                if (held.lock() == workspace) return association;
+            }
+            const auto association = WorkspaceAssociation{++m_next_association};
+            m_workspaces.emplace_back(association, workspace);
+            return association;
+        }
+        std::vector<std::pair<WorkspaceAssociation, std::weak_ptr<FakeWorkspace>>> m_workspaces;
+        std::uint64_t m_next_association = 0;
+    };
+
 }  // namespace hyprimate::workspace::test

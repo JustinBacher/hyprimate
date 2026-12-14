@@ -2,7 +2,7 @@
 #include <new>
 #include <utility>
 
-#include "window/BackendParameters.hpp"
+#include "shader/WorkspaceBackendParameters.hpp"
 #include "workspace/planet_hop/PlanetDepth.hpp"
 #include "workspace/planet_hop/PlanetPackage.hpp"
 
