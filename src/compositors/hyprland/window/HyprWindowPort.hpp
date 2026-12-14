@@ -178,11 +178,14 @@ class CHyprWindowPort {
         std::uint64_t destroy_serial = 0;
         bool final_unprotected = false, revoked = false;
     };
-    std::vector<std::unique_ptr<PrivacyOwner>> m_privacy_owners;
+    std::vector<std::shared_ptr<PrivacyOwner>> m_privacy_owners;
     CHyprSignalListener m_privacy_rules;
     std::uint64_t m_next_destroy_serial = 0;
     void sweep_privacy_owners();
     bool track_owner_privacy(hyprimate::animation::WindowId, hyprimate::animation::Handle);
+    [[nodiscard]] std::shared_ptr<PrivacyOwner> find_privacy_owner(
+        hyprimate::animation::WindowId id, hyprimate::animation::Handle handle);
+    void apply_privacy_revocation(PrivacyOwner &owner, const char *reason);
     mutable std::vector<Identity<PHLWINDOWREF>> m_windows;
     mutable std::vector<Identity<PHLMONITORREF>> m_monitors;
     mutable std::vector<Identity<PHLWORKSPACEREF>> m_workspaces;

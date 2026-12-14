@@ -11,6 +11,7 @@
 #include <hyprland/src/render/transformer/Transformer.hpp>
 
 #include "HyprWindowAnimations.hpp"
+#include "window/CloseBatch.hpp"
 #include "window/WindowAnimationEntry.hpp"
 #ifdef HYPRIMATE_WORKER_RECEIPT_MARKER
 #include "diagnostics/WorkerReceiptMarker.hpp"
@@ -22,6 +23,8 @@ inline hyprimate::Box to_box(const CBox &box) {
 inline CBox to_cbox(const hyprimate::Box &box) {
     return CBox{box.x, box.y, box.w, box.h};
 }
+
+class CHyprAnimationCanvas;
 
 class CAnimationTransformer final : public Render::IWindowTransformer {
   public:
@@ -119,6 +122,36 @@ class CAnimationTransformer final : public Render::IWindowTransformer {
         bool drawn_eligible = false, owner_drew = false;
     };
     std::optional<MappedBlurPair> m_blur_pair;
+    // Pose resolved by validate_source and consumed by publish. Source and
+    // privacy are revalidated there; publication consumes only this snapshot.
+    struct SourcePose {
+        double scale = 0;
+        CBox canvas, source, output;
+        bool paired_blur = false;
+    };
+    enum class SourceVerdict { PassThrough, Reject, Proceed };
+    [[nodiscard]] std::optional<Render::SWindowTransformBuffer> complete_blur_pair(
+        Render::CRenderContext &ctx,
+        const Render::SWindowTransformBuffer &input,
+        const Render::SWindowTransformContext &context,
+        bool shader_matte);
+    void discard_blur_pair(Render::CRenderContext &ctx);
+    void fail_owned_source(Render::CRenderContext &ctx,
+        const Render::SWindowTransformContext &context,
+        bool shader,
+        const CHyprAnimationCanvas &eligibility);
+    [[nodiscard]] SourceVerdict validate_source(Render::CRenderContext &ctx,
+        const Render::SWindowTransformBuffer &input,
+        const Render::SWindowTransformContext &context,
+        bool shader,
+        const CHyprAnimationCanvas &eligibility,
+        SourcePose &pose);
+    Render::SWindowTransformBuffer publish(Render::CRenderContext &ctx,
+        const Render::SWindowTransformBuffer &input,
+        const Render::SWindowTransformContext &context,
+        bool shader,
+        const CHyprAnimationCanvas &eligibility,
+        const SourcePose &pose);
 #ifndef HYPRLAND_TRANSFORM_SCENE_RECEIPT_ABI
     struct PendingPresent {
         std::uint64_t serial = 0, monitor = 0, frame = 0;
@@ -128,6 +161,7 @@ class CAnimationTransformer final : public Render::IWindowTransformer {
     };
     std::array<PendingPresent, 8> m_pending_present{};
     PHLMONITORREF m_present_monitor;
+    hyprimate::animation::CallbackLifetime m_present_lifetime;
     CHyprSignalListener m_present_listener;
     void stock_best_effort_draw(
         const PHLMONITOR &monitor, std::uint64_t serial, std::uint64_t frame);

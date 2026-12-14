@@ -56,24 +56,26 @@ void CHyprWindowPort::bind(HyprWindowAnimations &module) {
 #endif
     m_privacy_rules = Event::bus()->m_events.window.updateRules.listen([this](PHLWINDOW window) {
         if (!window) return;
+        std::vector<std::pair<WindowId, Handle>> snapshot;
         for (const auto &owner : m_privacy_owners) {
-            if (owner->window.lock() != window || owner->revoked || !window->m_ruleApplicator ||
+            if (!owner->revoked && owner->window.lock() == window)
+                snapshot.emplace_back(owner->id, owner->handle);
+        }
+        for (const auto &[id, handle] : snapshot) {
+            const auto owner = find_privacy_owner(id, handle);
+            if (!owner || owner->revoked || owner->window.lock() != window ||
+                !window->m_ruleApplicator ||
                 !window->m_ruleApplicator->noScreenShare().valueOrDefault())
                 continue;
-            owner->revoked = true;
-#ifdef HYPRIMATE_DIAGNOSTICS
-            std::fprintf(stderr,
-                "[hyprimate] owner privacy revoked owner=%llu reason=rule\n",
-                static_cast<unsigned long long>(owner->id));
-#endif
-            revoke_continuation(owner->handle);
-            if (m_module) m_module->interrupt_public_close(owner->handle);
+            apply_privacy_revocation(*owner, "rule");
         }
     });
 }
 void CHyprWindowPort::disconnect() noexcept {
-    m_module = nullptr;
+    // Callbacks are unregistered before registrations are dropped; in-flight
+    // callbacks re-resolve weakly and no-op after teardown.
     m_privacy_rules.reset();
+    m_module = nullptr;
     m_privacy_owners.clear();
     CWindowAnimationPass::remove_queued();
     remove_queued_bubble_wallpaper();
@@ -136,6 +138,28 @@ void CHyprWindowPort::sweep_privacy_owners() {
     }
 }
 
+std::shared_ptr<CHyprWindowPort::PrivacyOwner> CHyprWindowPort::find_privacy_owner(
+    WindowId id, Handle handle) {
+    for (const auto &owner : m_privacy_owners) {
+        if (owner->id == id && owner->handle == handle) {
+            return owner;
+        }
+    }
+    return nullptr;
+}
+void CHyprWindowPort::apply_privacy_revocation(PrivacyOwner &owner, const char *reason) {
+    owner.revoked = true;
+#ifdef HYPRIMATE_DIAGNOSTICS
+    std::fprintf(stderr,
+        "[hyprimate] owner privacy revoked owner=%llu reason=%s\n",
+        static_cast<unsigned long long>(owner.id),
+        reason);
+#else
+    (void)reason;
+#endif
+    revoke_continuation(owner.handle);
+    if (m_module) m_module->interrupt_public_close(owner.handle);
+}
 bool CHyprWindowPort::track_owner_privacy(WindowId id, Handle handle) {
     for (const auto &owner : m_privacy_owners)
         if (owner->id == id && owner->handle == handle) return !owner->revoked;
@@ -158,38 +182,34 @@ bool CHyprWindowPort::track_owner_privacy(WindowId id, Handle handle) {
         if (!window || !window->m_ruleApplicator || !session_unlocked() ||
             window->m_ruleApplicator->noScreenShare().valueOrDefault())
             return false;
-        auto owner = std::make_unique<PrivacyOwner>();
+        auto owner = std::make_shared<PrivacyOwner>();
         owner->id = id;
         owner->handle = handle;
         owner->window = item.object;
-        auto *state = owner.get();
-        auto *raw = window.get();
-        owner->destroy = window->m_events.destroy.listen([this, state, raw] {
-            state->destroy_serial = ++m_next_destroy_serial;
-            state->final_unprotected = session_unlocked() && raw->m_ruleApplicator &&
-                                       !raw->m_ruleApplicator->noScreenShare().valueOrDefault() &&
-                                       !state->revoked;
-#ifdef HYPRIMATE_DIAGNOSTICS
-            std::fprintf(stderr,
-                "[hyprimate] owner privacy final owner=%llu protected=%u\n",
-                static_cast<unsigned long long>(state->id),
-                unsigned(!state->final_unprotected));
-            std::fprintf(stderr,
-                "[hyprimate] owner privacy registry size=%zu event=destroy-final owner=%llu\n",
-                m_privacy_owners.size(),
-                static_cast<unsigned long long>(state->id));
-#endif
-            if (!state->final_unprotected) {
-                state->revoked = true;
+        owner->destroy = window->m_events.destroy.listen(
+            [this, weak_owner = std::weak_ptr<PrivacyOwner>{owner}] {
+                const auto owner = weak_owner.lock();
+                if (!owner) return;
+                owner->destroy_serial = ++m_next_destroy_serial;
+                const auto locked_window = owner->window.lock();
+                owner->final_unprotected =
+                    session_unlocked() && locked_window && locked_window->m_ruleApplicator &&
+                    !locked_window->m_ruleApplicator->noScreenShare().valueOrDefault() &&
+                    !owner->revoked;
 #ifdef HYPRIMATE_DIAGNOSTICS
                 std::fprintf(stderr,
-                    "[hyprimate] owner privacy revoked owner=%llu reason=destroy_protected\n",
-                    static_cast<unsigned long long>(state->id));
+                    "[hyprimate] owner privacy final owner=%llu protected=%u\n",
+                    static_cast<unsigned long long>(owner->id),
+                    unsigned(!owner->final_unprotected));
+                std::fprintf(stderr,
+                    "[hyprimate] owner privacy registry size=%zu event=destroy-final owner=%llu\n",
+                    m_privacy_owners.size(),
+                    static_cast<unsigned long long>(owner->id));
 #endif
-                revoke_continuation(state->handle);
-                if (m_module) m_module->interrupt_public_close(state->handle);
-            }
-        });
+                if (!owner->final_unprotected) {
+                    apply_privacy_revocation(*owner, "destroy_protected");
+                }
+            });
         m_privacy_owners.push_back(std::move(owner));
 #ifdef HYPRIMATE_DIAGNOSTICS
         std::fprintf(stderr,
