@@ -31,21 +31,25 @@
 #include "Check.hpp"
 #include "GlHarness.hpp"
 namespace {
-    // The lifecycle executable links the same test-only lane hook as the pool
-    // tests, so queue saturation never depends on guest speed.
+    // Gate only the pools used by scheduling witnesses so queue saturation
+    // never depends on guest speed.
     std::atomic<int> worker_lane_gate{};
     std::atomic<std::uint64_t> worker_invocations{};
-}
 
-void hyprimate_worker_before_invocation() {
-    worker_invocations.fetch_add(1, std::memory_order_relaxed);
-}
+    void worker_before_invocation(void *) noexcept {
+        worker_invocations.fetch_add(1, std::memory_order_relaxed);
+    }
 
-void hyprimate_worker_after_status_load() {
-    int armed = 1;
-    if (!worker_lane_gate.compare_exchange_strong(armed, 2, std::memory_order_acq_rel)) return;
-    worker_lane_gate.notify_all();
-    worker_lane_gate.wait(2, std::memory_order_acquire);
+    void worker_after_status_load(void *) noexcept {
+        int armed = 1;
+        if (!worker_lane_gate.compare_exchange_strong(armed, 2, std::memory_order_acq_rel)) return;
+        worker_lane_gate.wait(2, std::memory_order_acquire);
+    }
+
+    constexpr hyprimate::wasm::WindowWorkerPool::TestHooks worker_test_hooks{
+        .after_status_load = worker_after_status_load,
+        .before_invocation = worker_before_invocation,
+    };
 }
 
 
@@ -3639,7 +3643,7 @@ namespace {
                 Instance instance;
                 SourceImage source;
                 TargetImage target(32, 32);
-                auto pool = std::make_shared<hyprimate::wasm::WindowWorkerPool>(1);
+                auto pool = std::make_shared<hyprimate::wasm::WindowWorkerPool>(1, worker_test_hooks);
                 std::string error;
                 CHECK(program.initialize_window(std::move(package), *values, error, eglGetProcAddress));
                 CHECK(target.valid && instance.initialize(program, 32, 32, error));
@@ -3985,7 +3989,8 @@ namespace {
         Instance instance;
         SourceImage source;
         TargetImage target(32, 32);
-        auto pool = make_window_worker_pool();
+        auto pool = std::make_shared<hyprimate::wasm::WindowWorkerPool>(
+            hyprimate::wasm::WindowWorkerPool::default_lane_count(), worker_test_hooks);
         CHECK(target.valid && pool && instance.initialize(program, 32, 32, error));
         if (!target.valid || !pool || g_failures) return;
         std::uint64_t first = 0, first_tick = 0, last_tick = 0;
@@ -4666,7 +4671,7 @@ namespace {
                     worker_version, normalized ? 1 : 0, error.c_str());
             CHECK(prepared);
             if (!prepared) continue;
-            auto pool = normalized ? std::make_shared<hyprimate::wasm::WindowWorkerPool>(1) :
+            auto pool = normalized ? std::make_shared<hyprimate::wasm::WindowWorkerPool>(1, worker_test_hooks) :
                                      make_window_worker_pool();
             CHECK(pool != nullptr);
             if (!pool) continue;

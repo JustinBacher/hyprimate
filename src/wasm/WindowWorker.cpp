@@ -4,10 +4,11 @@
 #include <atomic>
 #include <chrono>
 #include <cmath>
+#include <condition_variable>
 #include <cstdio>
 #include <cstdlib>
-#include <ctime>
 #include <limits>
+#include <mutex>
 #include <new>
 #include <thread>
 #include <utility>
@@ -15,9 +16,8 @@
 
 #include "perf/WorkerReceiptMarker.hpp"
 
-#ifdef HYPRIMATE_WORKER_TEST_HOOK
-void hyprimate_worker_after_status_load();
-void hyprimate_worker_before_invocation();
+#ifdef HYPRIMATE_WORKER_TIMING_TRACE
+#include <ctime>
 #endif
 
 #ifdef HYPRIMATE_WORKER_WITNESS_HOLD
@@ -101,8 +101,12 @@ namespace hyprimate::wasm {
 
         bool reserve_staging() noexcept {
             auto count = stagingReservations.load(std::memory_order_relaxed);
-            return count < MaxRuns && stagingReservations.compare_exchange_strong(
-                count, count + 1, std::memory_order_relaxed, std::memory_order_relaxed);
+            while (count < MaxRuns) {
+                if (stagingReservations.compare_exchange_weak(
+                        count, count + 1, std::memory_order_relaxed, std::memory_order_relaxed))
+                    return true;
+            }
+            return false;
         }
 
         using Payload = std::array<std::byte, WorkerMaxPayloadBytes>;
@@ -144,9 +148,24 @@ namespace hyprimate::wasm {
 
         struct Wake {
             std::atomic<std::uint64_t> generation{};
+            std::mutex mutex;
+            std::condition_variable changed;
+
             void notify() noexcept {
-                generation.fetch_add(1, std::memory_order_release);
-                generation.notify_one();
+                {
+                    // Order the update against entering the wait, even when
+                    // a notification arrives between the scan and the wait.
+                    std::lock_guard lock(mutex);
+                    generation.fetch_add(1, std::memory_order_release);
+                }
+                changed.notify_one();
+            }
+
+            void wait(std::uint64_t observed, std::chrono::steady_clock::time_point deadline) noexcept {
+                std::unique_lock lock(mutex);
+                const auto notified = [&] { return generation.load(std::memory_order_acquire) != observed; };
+                if (deadline == std::chrono::steady_clock::time_point{}) changed.wait(lock, notified);
+                else changed.wait_until(lock, deadline, notified);
             }
         };
 
@@ -254,12 +273,16 @@ namespace hyprimate::wasm {
             std::size_t cursor{};
             std::chrono::steady_clock::time_point last_start{};
 
-            void run() noexcept {
+            void run(const TestHooks &hooks) noexcept {
                 using Clock = std::chrono::steady_clock;
+                const auto spacing = std::chrono::duration_cast<Clock::duration>(
+                    hooks.start_spacing.count() ? hooks.start_spacing : StartSpacing);
                 for (;;) {
                     const auto observed = wake->generation.load(std::memory_order_acquire);
                     const bool stop = stopping.load(std::memory_order_acquire);
+                    const auto deadline = last_start + spacing;
                     bool did_work = false;
+                    bool paced_work = false;
                     for (std::size_t n = 0; n < MaxRuns; ++n) {
                         const auto index = (cursor + n) % MaxRuns;
                         auto& registration = runs[index];
@@ -276,9 +299,7 @@ namespace hyprimate::wasm {
                             continue;
                         }
                         auto status = item->status.load(std::memory_order_acquire);
-#ifdef HYPRIMATE_WORKER_TEST_HOOK
-                        hyprimate_worker_after_status_load();
-#endif
+                        if (hooks.after_status_load) hooks.after_status_load(hooks.context);
                         const bool closing = item->close_pending.load(std::memory_order_acquire);
                         // Acquiring close_pending also observes the preceding suspension.
                         if (closing) status = item->status.load(std::memory_order_acquire);
@@ -299,6 +320,16 @@ namespace hyprimate::wasm {
                             item->fence_ack.load(std::memory_order_acquire) < item->fence_serial) continue;
                         const auto read = item->input_read.load(std::memory_order_relaxed);
                         if (!closing && read == item->input_write.load(std::memory_order_acquire)) continue;
+                        // Only new ordinary invocations are paced. Scan on for
+                        // Close handoffs and resumptions without moving the cursor.
+                        if (!closing && !item->pending && last_start != Clock::time_point{} && Clock::now() < deadline) {
+                            if (!paced_work) {
+                                paced_work = std::ranges::any_of(item->slots, [](const auto &slot) {
+                                    return slot.state.load(std::memory_order_acquire) == Run::SlotState::Free;
+                                });
+                            }
+                            continue;
+                        }
                         if (closing && item->pending && !item->pending_close) {
                             const auto active = item->active_slot;
                             const auto cancelled = item->instance->cancel_worker();
@@ -328,12 +359,6 @@ namespace hyprimate::wasm {
                         const auto& input = closing ? item->close_input : item->inputs[read % InputCount];
                         const auto& job = input.job;
                         cursor = (index + 1) % MaxRuns;
-                        // A resumed invocation has already consumed its start slot.
-                        // Round-robin after each quantum still bounds peer latency.
-                        if (!item->pending) {
-                            const auto deadline = last_start + StartSpacing;
-                            if (Clock::now() < deadline) std::this_thread::sleep_until(deadline);
-                        }
                         if (stopping.load(std::memory_order_acquire) || item->revoked.load(std::memory_order_acquire)) {
                             output->state.store(Run::SlotState::Free, std::memory_order_release);
                             did_work = true;
@@ -352,13 +377,6 @@ namespace hyprimate::wasm {
                             if (item->status.load(std::memory_order_relaxed) == Run::Status::Active &&
                                 !item->revoked.load(std::memory_order_acquire) &&
                                 !stopping.load(std::memory_order_acquire)) {
-                                // Initialization cannot bank credits; resumptions do not
-                                // start a new invocation and must not consume a start slot.
-                                if (!item->pending) {
-                                    const auto start_deadline = last_start + StartSpacing;
-                                    if (Clock::now() < start_deadline) std::this_thread::sleep_until(start_deadline);
-                                    last_start = Clock::now();
-                                }
                                 if (closing) {
                                     std::copy_n(item->close_parameters.begin(), item->close_parameter_count,
                                         item->parameters.begin());
@@ -386,19 +404,25 @@ namespace hyprimate::wasm {
                                         .publication_receipts = {item->publication_receipts.data(), item->continuation_count}};
                                 }
                                 ran = true;
+                                // Initialization cannot bank credits, and resuming
+                                // an invocation does not consume another start slot.
+                                if (!item->pending) {
+                                    if (hooks.before_invocation) hooks.before_invocation(hooks.context);
+                                    last_start = Clock::now();
+                                }
+#ifdef HYPRIMATE_WORKER_TIMING_TRACE
                                 static const bool trace_timing = std::getenv("HYPRIMATE_WORKER_TIMING_TRACE") != nullptr;
                                 const auto poll_start = trace_timing ? Clock::now() : Clock::time_point{};
                                 const bool resumed = item->pending;
                                 timespec cpu_start{};
                                 if (trace_timing) clock_gettime(CLOCK_THREAD_CPUTIME_ID, &cpu_start);
-#ifdef HYPRIMATE_WORKER_TEST_HOOK
-                                if (!resumed) hyprimate_worker_before_invocation();
 #endif
                                 const auto result = item->instance->run_worker(job,
                                     std::span(item->parameters.data(), item->parameter_count),
                                     std::span(item->specs.data(), item->output_count),
                                     output->packet, item->storage->payloads[output - item->slots.data()],
                                     nullptr, item->fuel_per_quantum, &item->exchange);
+#ifdef HYPRIMATE_WORKER_TIMING_TRACE
                                 if (trace_timing) {
                                     const auto poll_end = Clock::now();
                                     timespec cpu_end{};
@@ -411,6 +435,7 @@ namespace hyprimate::wasm {
                                         static_cast<long long>(std::chrono::duration_cast<std::chrono::nanoseconds>(poll_end - poll_start).count()),
                                         static_cast<long long>(cpu_ns), int(result && *result == WorkerStatus::Pending));
                                 }
+#endif
                                 yielded = result && *result == WorkerStatus::Pending;
                                 if (yielded) {
                                     item->pending_close = closing;
@@ -517,11 +542,15 @@ namespace hyprimate::wasm {
                         break; // One quantum per runnable run before moving the cursor.
                     }
                     if (stop) return;
-                    if (!did_work) wake->generation.wait(observed, std::memory_order_acquire);
+                    if (!did_work) {
+                        if (paced_work && hooks.before_spacing_wait) hooks.before_spacing_wait(hooks.context, deadline);
+                        wake->wait(observed, paced_work ? deadline : Clock::time_point{});
+                    }
                 }
             }
         };
         std::array<Lane, 4> lanes;
+        TestHooks test_hooks;
         unsigned count{};
         bool stopped{};
     };
@@ -530,12 +559,15 @@ namespace hyprimate::wasm {
         return std::clamp(std::thread::hardware_concurrency() / 3, 1u, 4u);
     }
 
-    WindowWorkerPool::WindowWorkerPool(unsigned lanes) : state_(std::make_unique<State>()) {
+    WindowWorkerPool::WindowWorkerPool(unsigned lanes) : WindowWorkerPool(lanes, {}) {}
+
+    WindowWorkerPool::WindowWorkerPool(unsigned lanes, TestHooks hooks) : state_(std::make_unique<State>()) {
         state_->count = std::clamp(lanes, 1u, 4u);
+        state_->test_hooks = hooks;
         try {
             for (unsigned i = 0; i < state_->count; ++i) {
                 auto* lane = &state_->lanes[i];
-                lane->thread = std::thread([lane] { lane->run(); });
+                lane->thread = std::thread([lane, hooks = &state_->test_hooks] { lane->run(*hooks); });
             }
         } catch (...) {
             stop();
@@ -583,7 +615,7 @@ namespace hyprimate::wasm {
             }
         }
         auto reservation = StoreReservation::try_acquire();
-        if (!reservation) return std::unexpected("worker store limit reached or contended");
+        if (!reservation) return std::unexpected("worker store limit reached");
         unsigned best = 0;
         std::size_t best_count = MaxRuns + 1, empty = MaxRuns;
         for (unsigned i = 0; i < state_->count; ++i) {
@@ -628,7 +660,7 @@ namespace hyprimate::wasm {
             lane.wake->notify();
             return Lease(std::move(run));
         } catch (const StagingLimit&) {
-            return std::unexpected("worker staging limit reached or contended");
+            return std::unexpected("worker staging limit reached");
         } catch (const std::bad_alloc&) {
             return std::unexpected("worker staging allocation failed");
         }

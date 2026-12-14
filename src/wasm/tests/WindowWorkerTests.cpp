@@ -17,21 +17,6 @@ using namespace hyprimate::wasm;
 namespace animation = hyprimate::animation;
 using namespace std::chrono_literals;
 namespace {
-    // 1 arms the lane, 2 holds it after the status load, 3 releases it.
-    std::atomic<int> status_load_gate{};
-}
-
-void hyprimate_worker_before_invocation() {}
-
-void hyprimate_worker_after_status_load() {
-    int armed = 1;
-    if (!status_load_gate.compare_exchange_strong(armed, 2, std::memory_order_acq_rel)) return;
-    status_load_gate.notify_all();
-    status_load_gate.wait(2, std::memory_order_acquire);
-}
-
-
-namespace {
     int failures = 0;
     void expect(bool value, const char* message) {
         if (!value) { std::cerr << "FAIL: " << message << '\n'; ++failures; }
@@ -1082,7 +1067,17 @@ namespace {
     void close_after_active_status_load() {
         const auto program = open_close_continuation_module();
         if (!program) return;
-        WindowWorkerPool pool(1);
+        // 1 arms the lane, 2 holds it after the status load, 3 releases it.
+        std::atomic<int> status_load_gate{};
+        WindowWorkerPool pool(1, {
+            .context = &status_load_gate,
+            .after_status_load = [](void *context) noexcept {
+                auto &gate = *static_cast<std::atomic<int> *>(context);
+                int armed = 1;
+                if (!gate.compare_exchange_strong(armed, 2, std::memory_order_acq_rel)) return;
+                gate.wait(2, std::memory_order_acquire);
+            },
+        });
         auto run = pool.admit(program, {}, capacities, FuelPerTick, 0, {}, true);
         expect(bool(run), "admit deterministic continuation race worker");
         if (!run) return;
@@ -1100,7 +1095,7 @@ namespace {
 
         status_load_gate.store(1, std::memory_order_release);
         expect(run->offer(open_job(2)) == WindowWorkerPool::Offer::Accepted, "wake lane for race");
-        const bool stopped = await([] { return status_load_gate.load(std::memory_order_acquire) == 2; });
+        const bool stopped = await([&] { return status_load_gate.load(std::memory_order_acquire) == 2; });
         expect(stopped, "lane paused immediately after Active status load");
         if (stopped) {
             auto close = job(6);
@@ -1122,6 +1117,70 @@ namespace {
             std::this_thread::sleep_for(1ms);
         } while (std::chrono::steady_clock::now() < deadline);
         expect(ready && !run->failed(), "paused continuation runs Close before the progress timeout");
+    }
+
+    void close_and_stop_interrupt_start_spacing(const std::shared_ptr<Module>& peer_program) {
+        const auto program = open_close_continuation_module();
+        if (!program) return;
+        using Clock = std::chrono::steady_clock;
+        struct Probe {
+            unsigned starts{}; // Written by the only lane, read after join.
+            std::array<std::atomic<Clock::duration::rep>, 2> deadlines{};
+        } probe;
+        WindowWorkerPool pool(1, {
+            .context = &probe,
+            .before_invocation = [](void *context) noexcept {
+                ++static_cast<Probe *>(context)->starts;
+            },
+            .before_spacing_wait = [](void *context, Clock::time_point deadline) noexcept {
+                auto &probe = *static_cast<Probe *>(context);
+                if (probe.starts && probe.starts <= probe.deadlines.size())
+                    probe.deadlines[probe.starts - 1].store(deadline.time_since_epoch().count(),
+                        std::memory_order_release);
+            },
+            // Observe explicit lane wait points, not a race against the normal 2 ms gap.
+            .start_spacing = 3s,
+        });
+        auto run = pool.admit(program, {}, capacities, FuelPerTick, 0, {}, true);
+        auto peer = pool.admit(peer_program, {}, capacities);
+        if (!run || !peer) { expect(false, "admit spacing test workers"); return; }
+        expect(run->offer(open_job(1, true)) == WindowWorkerPool::Offer::Accepted, "offer spacing Open");
+        if (!await([&] { return run->sample_ready() || run->failed(); }) || run->failed()) {
+            expect(false, "first spacing Open is ready");
+            return;
+        }
+        auto pin = run->select(run->sample_ready());
+        if (!pin) { expect(false, "select spacing Open"); return; }
+        run->acknowledge(pin.serial());
+        run->acknowledge_scene(pin.serial());
+        pin = {};
+
+        const auto wait_for_deadline = [&](std::size_t i) {
+            (void)await([&] { return probe.deadlines[i].load(std::memory_order_acquire) != 0; });
+            return Clock::time_point{Clock::duration{probe.deadlines[i].load(std::memory_order_acquire)}};
+        };
+        expect(peer->offer(job(10, true)) == WindowWorkerPool::Offer::Accepted, "queue ordinary peer work");
+        const auto first_deadline = wait_for_deadline(0);
+        if (first_deadline == Clock::time_point{}) { expect(false, "ordinary peer is paced"); return; }
+
+        auto close = job(6);
+        close.observation.event = HYPRIMATE_CLOSE;
+        close.observation.previous_event = HYPRIMATE_OPEN;
+        close.observation.flags |= HYPRIMATE_WINDOW_DYING;
+        run->suspend_for_close();
+        if (!run->continue_close(close, {}, 1)) { expect(false, "queue urgent Close"); return; }
+        const bool ready = await([&] {
+            auto selected = run->select(run->sample_ready());
+            return (selected && selected.serial() == 6) || run->failed();
+        });
+        expect(ready && !run->failed() && !peer->sample_ready() && Clock::now() < first_deadline,
+               "urgent Close publishes ahead of the paced peer and before its deadline");
+
+        const auto second_deadline = wait_for_deadline(1);
+        if (second_deadline == Clock::time_point{}) { expect(false, "peer remains paced after Close"); return; }
+        pool.stop();
+        expect(Clock::now() < second_deadline && probe.starts == 2 && !run->live() && !peer->live(),
+               "stop interrupts the spacing wait, revokes both leases, and skips the queued invocation");
     }
 
     void terminal_and_fault(const std::shared_ptr<Module>& program) {
@@ -1221,7 +1280,7 @@ namespace {
             if (admitted) lease = std::move(*admitted);
         }
         auto blocked = new_pool.admit(program, {}, capacities);
-        expect(!blocked && blocked.error() == "worker staging limit reached or contended",
+        expect(!blocked && blocked.error() == "worker staging limit reached",
                "old pin prevents replacement after pool shutdown");
         pinned = {};
         auto replacement = new_pool.admit(program, {}, capacities);
@@ -1402,6 +1461,7 @@ int main() {
     reserved_continuation_stage();
     auto program = module();
     if (program) {
+        close_and_stop_interrupt_start_spacing(program);
         coherent_credit_and_frame_budget(program);
         original_sample_after_idle(program);
         cutoff_pins_and_saturation(program);

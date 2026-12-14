@@ -66,6 +66,9 @@ endforeach()
 if(HYPRIMATE_WORKER_RECEIPT_MARKER)
     target_compile_definitions(shader-gles PRIVATE HYPRIMATE_WORKER_RECEIPT_MARKER=1)
 endif()
+if(BUILD_TESTING AND HYPRIMATE_CONTINUATION_WITNESS)
+    target_compile_definitions(shader-gles PRIVATE HYPRIMATE_WORKER_TIMING_TRACE=1)
+endif()
 
 if(HYPRIMATE_ENABLE_WASM)
     target_sources(shader-gles PRIVATE src/shader/GlesWasm.cpp src/shader/ContinuationConsumer.cpp)
@@ -369,9 +372,7 @@ if(BUILD_TESTING)
         add_custom_target(shader-window-lifecycle-test-guest DEPENDS
             "${window_lifecycle_guest}" "${window_worker_guest}" "${window_handoff_guest}" "${window_close_guest}"
             "${capture_lifecycle_guest}" "${capture_large_guest}" "${capture_unbounded_guest}")
-        add_executable(shader-window-lifecycle-tests src/shader/tests/WindowLifecycleTests.cpp
-            src/wasm/WindowWorker.cpp)
-        target_compile_definitions(shader-window-lifecycle-tests PRIVATE HYPRIMATE_WORKER_TEST_HOOK)
+        add_executable(shader-window-lifecycle-tests src/shader/tests/WindowLifecycleTests.cpp)
         target_compile_definitions(shader-window-lifecycle-tests PRIVATE
             HYPRIMATE_CAPTURE_GUEST="${capture_lifecycle_guest}"
             HYPRIMATE_CAPTURE_LARGE_GUEST="${capture_large_guest}"

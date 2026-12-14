@@ -1,4 +1,5 @@
 #pragma once
+#include <chrono>
 #include <vector>
 
 #include "wasm/WasmRuntime.hpp"
@@ -120,8 +121,19 @@ namespace hyprimate::wasm {
             std::shared_ptr<Run> run_;
         };
 
+        // Private scheduling witnesses supplied only by tests. The context must
+        // outlive the pool; callbacks execute on its lanes.
+        struct TestHooks {
+            void *context{};
+            void (*after_status_load)(void *) noexcept {};
+            void (*before_invocation)(void *) noexcept {};
+            void (*before_spacing_wait)(void *, std::chrono::steady_clock::time_point) noexcept {};
+            std::chrono::nanoseconds start_spacing{}; // Zero uses the production interval.
+        };
+
         [[nodiscard]] static unsigned default_lane_count() noexcept;
         explicit WindowWorkerPool(unsigned lanes = default_lane_count());
+        WindowWorkerPool(unsigned lanes, TestHooks hooks);
         ~WindowWorkerPool();
         WindowWorkerPool(const WindowWorkerPool&) = delete;
         WindowWorkerPool& operator=(const WindowWorkerPool&) = delete;

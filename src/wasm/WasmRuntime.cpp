@@ -405,10 +405,19 @@ namespace hyprimate::wasm {
                 profile == ImportProfile::WindowLifecycleEdgeSidesV1 || handoff_profile(profile);
         }
 
+        constexpr bool continuation_import(const ImportSpec& spec) noexcept {
+            return spec.module == ContinuationImportModule || spec.module == ContinuationV2ImportModule ||
+                spec.module == ContinuationV3ImportModule || spec.module == ContinuationV4ImportModule;
+        }
+
+        constexpr bool consumer_import(const ImportSpec& spec) noexcept {
+            return continuation_import(spec) || spec.math != MathOperation::None ||
+                (spec.module == ImportModule && spec.legacy && spec.operation != Operation::Frame);
+        }
+
         bool allowed(const ImportSpec& spec, ImportProfile profile, bool continuations = false) noexcept {
             if (spec.module == ContinuationV3ImportModule) return continuations && worker_v3_profile(profile);
-            if (spec.module == ContinuationImportModule || spec.module == ContinuationV2ImportModule ||
-                spec.module == ContinuationV4ImportModule) return continuations;
+            if (continuation_import(spec)) return continuations;
             // Consumer CPU passes use the bounded ordinary upload/parameter API;
             // the active host callback still rejects it in producer-only phases.
             if (continuations && spec.legacy && spec.operation != Operation::Frame) return true;
@@ -522,6 +531,7 @@ namespace hyprimate::wasm {
             const ContinuationInvocation* continuation{};
             bool continuation_enabled{};
             bool consumer_store{};
+            std::uint32_t worker_publication_bytes{};
             void* host_context{};
             std::size_t calls{};
             std::size_t math_calls{};
@@ -589,6 +599,11 @@ namespace hyprimate::wasm {
 
         wasm_trap_t* callback_trap(std::string_view message) noexcept {
             return wasmtime_trap_new(message.data(), message.size());
+        }
+
+        wasm_trap_t* producer_import_on_consumer(void*, wasmtime_caller_t*, const wasmtime_val_t*,
+                                                std::size_t, wasmtime_val_t*, std::size_t) noexcept {
+            return callback_trap("Producer import unavailable in a consumer Store");
         }
 
         double evaluate_math(MathOperation operation, double x, double y, double z) noexcept {
@@ -713,10 +728,7 @@ namespace hyprimate::wasm {
                 results[0].of.i32 = result;
                 return nullptr;
             }
-            const bool continuation = binding->spec->module == ContinuationImportModule ||
-                binding->spec->module == ContinuationV2ImportModule ||
-                binding->spec->module == ContinuationV3ImportModule ||
-                binding->spec->module == ContinuationV4ImportModule;
+            const bool continuation = continuation_import(*binding->spec);
             if (continuation && (!state->continuation ||
                     (operation == Operation::ContinuationStageRecords ||
                      operation == Operation::ContinuationStageRecordsV2 ||
@@ -790,9 +802,7 @@ namespace hyprimate::wasm {
                     operation == Operation::WindowPoseResult ? WindowPoseResultBytes :
                     operation == Operation::WorkerJob ? sizeof(HyprimateWindowWorkerJobV1) :
                     operation == Operation::WorkerResult ? sizeof(HyprimateWindowWorkerResultV1) :
-                    operation == Operation::WorkerPublication ?
-                        (static_cast<WorkerCall*>(state->host_context)->exchange &&
-                         static_cast<WorkerCall*>(state->host_context)->exchange->presentation_checkpoints ? 48 : 24) :
+                    operation == Operation::WorkerPublication ? state->worker_publication_bytes :
                     operation == Operation::WorkerSceneSerial ? sizeof(std::uint64_t) :
                     operation == Operation::ContinuationFrameResult ? sizeof(HyprimateContinuationFrameResultV1) :
                     operation == Operation::ContinuationScreen ? sizeof(HyprimateContinuationScreenV1) :
@@ -991,9 +1001,13 @@ namespace hyprimate::wasm {
         StoreReservation result;
         auto& count = reservations().instances;
         auto current = count.load(std::memory_order_relaxed);
-        if (current < MaxInstances && count.compare_exchange_strong(current, current + 1,
-                std::memory_order_relaxed, std::memory_order_relaxed))
-            result.held_ = true;
+        while (current < MaxInstances) {
+            if (count.compare_exchange_weak(current, current + 1,
+                    std::memory_order_relaxed, std::memory_order_relaxed)) {
+                result.held_ = true;
+                break;
+            }
+        }
         return result;
     }
 
@@ -1069,9 +1083,7 @@ namespace hyprimate::wasm {
             return std::unexpected("Module does not declare continuations");
         auto reservation = StoreReservation::try_acquire();
         if (!reservation) return std::unexpected("Live instance limit (16) reached");
-        auto result = initialize_reserved(module, reservation);
-        if (result) impl_->state.consumer_store = true;
-        return result;
+        return initialize_reserved(module, reservation, true);
     }
 
 
@@ -1081,7 +1093,8 @@ namespace hyprimate::wasm {
         return initialize_reserved(module, reservation);
     }
 
-    std::expected<void, std::string> Instance::initialize_reserved(const Module& module, StoreReservation& reservation) {
+    std::expected<void, std::string> Instance::initialize_reserved(const Module& module, StoreReservation& reservation,
+                                                                   bool consumer_store) {
         if (!impl_ || impl_->initialized) return std::unexpected("Instance is unavailable or already initialized");
         if (!module.impl_ || !module.impl_->module) return std::unexpected("Module is not prepared");
         if (!reservation) return std::unexpected("A live instance reservation is required");
@@ -1102,9 +1115,12 @@ namespace hyprimate::wasm {
                 if (!allowed(spec, module.impl_->profile, module.impl_->continuations)) continue;
                 wasm_functype_t* type = make_host_type(spec.arity, spec.kind(), spec.math == MathOperation::Batch);
                 if (!type) return std::unexpected("Host function type allocation failed");
+                // A dual-phase binary still needs its producer imports to link.
+                const bool deny = consumer_store && !consumer_import(spec);
+                const auto callback = deny ? producer_import_on_consumer :
+                    (spec.math == MathOperation::None ? host_callback : math_callback);
                 wasmtime_error_t* error = wasmtime_linker_define_func(linker.get(), spec.module.data(), spec.module.size(),
-                    spec.name.data(), spec.name.size(), type,
-                    spec.math == MathOperation::None ? host_callback : math_callback, &impl_->bindings[i], nullptr);
+                    spec.name.data(), spec.name.size(), type, callback, deny ? nullptr : &impl_->bindings[i], nullptr);
                 wasm_functype_delete(type);
                 if (error) return std::unexpected(error_message(error));
             }
@@ -1157,6 +1173,7 @@ namespace hyprimate::wasm {
             impl_->state.instance = instance;
             impl_->state.import_profile = module.impl_->profile;
             impl_->state.continuation_enabled = module.impl_->continuations;
+            impl_->state.consumer_store = consumer_store;
             impl_->state.functions = std::move(functions);
             impl_->reservation = std::move(reservation);
             impl_->initialized = true;
@@ -1709,13 +1726,13 @@ namespace hyprimate::wasm {
             state.window_host = nullptr;
             state.host_context = nullptr;
             state.host_ns = nullptr;
+            state.worker_publication_bytes = 0;
             state.continuation = nullptr;
             impl_->worker.reset();
             state.worker_faulted = true;
             return std::unexpected(std::move(message));
         };
         const bool v3 = worker_v3_profile(state.import_profile);
-        std::expected<void, std::string> executed;
         if (!resuming) {
             if (fuel_per_quantum == 0 || fuel_per_quantum > MaxWorkerFuelPerQuantum)
                 return fault("Invalid worker fuel quantum");
@@ -1822,6 +1839,9 @@ namespace hyprimate::wasm {
             state.transferred = 0;
             state.staged_count = 0;
             state.tick_active = state.busy = true;
+            state.worker_publication_bytes = v3 ?
+                (exchange->presentation_checkpoints ? sizeof(HyprimateWindowWorkerPublicationV3) :
+                 offsetof(HyprimateWindowWorkerPublicationV3, confirmed_serial)) : 0;
             state.window_host = worker_callback;
             state.host_context = &impl_->worker->call;
             state.host_ns = profile ? &profile->host_ns : nullptr;
@@ -1850,6 +1870,7 @@ namespace hyprimate::wasm {
         state.window_host = nullptr;
         state.host_context = nullptr;
         state.host_ns = nullptr;
+        state.worker_publication_bytes = 0;
         if (impl_->worker->profile) {
             auto* stats = impl_->worker->profile;
             stats->entry_calls += 1;
@@ -1886,7 +1907,6 @@ namespace hyprimate::wasm {
             if (remaining > impl_->worker->fuel_limit) return fault("Invalid worker fuel balance");
             impl_->worker->profile->worker_fuel += impl_->worker->fuel_limit - remaining;
         }
-        if (!executed) return fault(executed.error());
         state.tick_active = false;
         state.readable = false;
         struct ClearContinuation {
@@ -1971,8 +1991,12 @@ namespace hyprimate::wasm {
 #endif
     }
 
-    std::expected<void, std::string> Instance::cancel_worker() noexcept {
+    std::expected<void, std::string_view> Instance::cancel_worker() noexcept {
         if (!impl_) return {};
+#ifdef WASMTIME_FEATURE_ASYNC
+        if (impl_->future && impl_->fiber_thread != std::this_thread::get_id())
+            return std::unexpected("Worker future must be cancelled on its owning lane");
+#endif
         auto& state = impl_->state;
         if (impl_->worker && impl_->worker->call.exchange) {
             const auto &call = impl_->worker->call;
@@ -1984,8 +2008,6 @@ namespace hyprimate::wasm {
         }
 #ifdef WASMTIME_FEATURE_ASYNC
         if (impl_->future) {
-            if (impl_->fiber_thread != std::this_thread::get_id())
-                return std::unexpected("Worker future must be cancelled on its owning lane");
             wasmtime_call_future_delete(impl_->future);
             impl_->future = nullptr;
         }
@@ -2005,6 +2027,7 @@ namespace hyprimate::wasm {
         state.window_host = nullptr;
         state.host_context = nullptr;
         state.host_ns = nullptr;
+        state.worker_publication_bytes = 0;
         state.continuation = nullptr;
         impl_->worker.reset();
         return {};

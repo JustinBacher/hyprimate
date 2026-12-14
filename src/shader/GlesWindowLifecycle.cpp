@@ -1484,6 +1484,7 @@ namespace hyprimate::shader {
                 worker.open_backlog.accepted(batch[i].advance_s);
             }
             if (worker.open_backlog.seconds < 1e-12) worker.open_backlog.seconds = 0;
+#ifdef HYPRIMATE_WORKER_TIMING_TRACE
             static const bool trace_timing =
                 std::getenv("HYPRIMATE_WORKER_TIMING_TRACE") != nullptr;
             if (trace_timing) {
@@ -1501,6 +1502,7 @@ namespace hyprimate::shader {
                     static_cast<unsigned>(offered.result),
                     static_cast<unsigned long long>(source_token));
             }
+#endif
         } else {
             advance.serial = worker.serial + 1;
             if (open && !worker.open_preparation)

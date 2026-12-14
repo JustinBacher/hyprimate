@@ -209,7 +209,7 @@ namespace hyprimate::wasm {
             std::span<std::byte> storage, ExecutionStatistics* profile = nullptr,
             std::uint64_t fuel_per_quantum = FuelPerTick, const WorkerExchange* exchange = nullptr);
         [[nodiscard]] bool worker_pending() const noexcept;
-        [[nodiscard]] std::expected<void, std::string> cancel_worker() noexcept;
+        [[nodiscard]] std::expected<void, std::string_view> cancel_worker() noexcept;
         // Private numerical probe only. A budget is granted once for the entire
         // activation; pending polls never refill it. The callback context must
         // outlive the future, which must be polled, cancelled and destroyed on
@@ -240,7 +240,8 @@ namespace hyprimate::wasm {
 
       private:
         struct Impl;
-        [[nodiscard]] std::expected<void, std::string> initialize_reserved(const Module&, StoreReservation&);
+        [[nodiscard]] std::expected<void, std::string> initialize_reserved(const Module&, StoreReservation&,
+                                                                           bool consumer_store = false);
         std::unique_ptr<Impl> impl_;
     };
 }

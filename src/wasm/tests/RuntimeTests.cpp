@@ -9,6 +9,7 @@
 #include <bit>
 #include <algorithm>
 #include <array>
+#include <barrier>
 #include <cstddef>
 #include <cstdint>
 #include <expected>
@@ -21,6 +22,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <vector>
 #include <tuple>
 
@@ -416,6 +418,42 @@ namespace {
                 "unknown declaration, invalid pointer and oversized count trap");
         expect(host.stages == 1, "invalid ranges never reach the host");
     }
+    void consumer_store_only_dispatches_consumer_imports() {
+        constexpr std::array imports{
+            FixtureImport{"hyprimate_window_worker_v1", "job", 1},
+            FixtureImport{"hyprimate_window_worker_v3", "publication", 1},
+            FixtureImport{"hyprimate_window_v1", "pose_result", 1},
+            FixtureImport{"hyprimate_continuation_v1", "record_count", 0},
+        };
+        std::array<Bytes, 3> bodies;
+        call(bodies[0], 0, {8}); success(bodies[0]);
+        call(bodies[1], 2, {8}); success(bodies[1]);
+        call(bodies[2], 3, {}); success(bodies[2]);
+        const auto bytes = fixture(imports, bodies);
+        constexpr std::array<std::string_view, 3> exports{"f0", "f1", "f2"};
+        Module module;
+        Instance consumer;
+        if (!module.prepare(std::as_bytes(std::span(bytes)), exports, ImportProfile::WindowWorkerV3, true) ||
+            !consumer.initialize_continuation(module)) {
+            expect(false, "consumer Store can link a dual-phase worker module"); return;
+        }
+        const std::array<std::uint16_t, 1> strides{4};
+        const ContinuationInvocation update{ContinuationPhase::ConsumerUpdate, strides, 4};
+        struct Counts { unsigned producer = 0, consumer = 0; } counts;
+        const auto host = [](void* opaque, Operation op, std::uint32_t, std::uint32_t, std::span<std::byte>) -> std::int32_t {
+            auto &counts = *static_cast<Counts*>(opaque);
+            if (op == Operation::ContinuationRecordCount) ++counts.consumer;
+            else ++counts.producer;
+            return 0;
+        };
+        begin_tick(consumer, "dual-phase consumer");
+        expect(!consumer.run_continuation(0, host, &counts, update) &&
+               !consumer.run_continuation(1, host, &counts, update) && counts.producer == 0,
+               "consumer cannot dispatch worker or window operations to its host");
+        expect(consumer.run_continuation(2, host, &counts, update).has_value() && counts.consumer == 1,
+               "consumer can still dispatch its own imports");
+    }
+
     void lifecycle_fuel_quantum() {
         Bytes loop;
         literal(loop, 0); literal(loop, 5'000'000);
@@ -1428,6 +1466,98 @@ namespace {
         expect(!uninitialized.initialize_worker(unprepared, std::move(reservations[0])) &&
                static_cast<bool>(reservations[0]), "failed worker initialization preserves reservation");
     }
+    void worker_cancellation_is_lane_owned() {
+#ifdef WASMTIME_FEATURE_ASYNC
+        constexpr std::array imports{
+            FixtureImport{"hyprimate_window_worker_v1", "job", 1},
+            FixtureImport{"hyprimate_window_worker_v3", "publication", 1},
+            FixtureImport{"hyprimate_continuation_v2", "stage_records", 3},
+        };
+        Bytes body;
+        constexpr int Correlation = 17;
+        call(body, 0, {8});
+        call(body, 1, {600});
+        constexpr int RecordAddress = 704;
+        literal(body, RecordAddress); literal(body, Correlation); body.insert(body.end(), {0x36, 2, 0}); // i32.store
+        call(body, 2, {0, RecordAddress, 1});
+        // A finite counter loop makes the invocation yield after staging a receipt.
+        body.insert(body.end(), {0x03, 0x40}); // loop
+        literal(body, 800); literal(body, 800); body.insert(body.end(), {0x28, 2, 0});
+        literal(body, 1); body.insert(body.end(), {0x6a, 0x36, 2, 0}); // increment and store
+        literal(body, 800); body.insert(body.end(), {0x28, 2, 0});
+        literal(body, 4096); body.insert(body.end(), {0x49, 0x0d, 0, 0x0b}); // lt_u; br_if loop; end
+        success(body);
+        const auto bytes = fixture(imports, std::array{std::move(body)});
+        constexpr std::array<std::string_view, 1> exports{"f0"};
+        Module module;
+        HyprimateWindowWorkerJobV1 job{};
+        job.op = HYPRIMATE_WINDOW_WORKER_BEGIN;
+        job.serial = 1;
+        auto &o = job.observation;
+        o.tick = 1; o.event = HYPRIMATE_MOVE; o.previous_event = HYPRIMATE_WINDOW_NO_PREVIOUS_EVENT;
+        o.phase = HYPRIMATE_WINDOW_PROJECT; o.scale = 1;
+        for (auto* box : {o.body, o.capture, o.goal_body, o.rest_capture, o.screen, o.work_area}) {
+            box[2] = 32; box[3] = 32;
+        }
+        using hyprimate::animation::PublicationReceipt;
+        using hyprimate::animation::PublicationResult;
+        const std::array receipts{std::make_shared<PublicationReceipt>()};
+        constexpr std::array specs{WorkerContinuationSpec{4, 1, 4}};
+        std::array<std::byte, 4> record{};
+        std::array<std::span<std::byte>, 1> buffers{record};
+        WorkerExchange exchange{};
+        exchange.source = {1, 1};
+        exchange.continuation_specs = specs;
+        exchange.continuation_buffers = buffers;
+        exchange.publication_receipts = receipts;
+        WorkerPacket packet{};
+        Instance worker;
+        if (!module.prepare(std::as_bytes(std::span(bytes)), exports, ImportProfile::WindowWorkerV3, true) ||
+            !worker.initialize_worker(module, StoreReservation::try_acquire())) {
+            expect(false, "cancellation fixture initializes"); return;
+        }
+        const auto started = worker.run_worker(job, {}, {}, packet, {}, nullptr, 4096, &exchange);
+        if (!started || *started != WorkerStatus::Pending || receipts[0]->ready()) {
+            expect(false, "worker yields with a staged receipt"); return;
+        }
+        bool rejected = false;
+        // The owner is idle, and waits for the rejected cancellation to return.
+        std::thread other([&] { rejected = !worker.cancel_worker(); });
+        other.join();
+        expect(rejected && worker.worker_pending() && !receipts[0]->ready(),
+               "foreign lane cancellation leaves the invocation and its receipt pending");
+        const auto cancelled = worker.cancel_worker();
+        const auto receipt = receipts[0]->snapshot();
+        expect(cancelled && !worker.worker_pending() && receipt.id == Correlation &&
+                   receipt.result == PublicationResult::Revoked,
+               "owner cancellation discards the invocation and revokes its receipt");
+#endif
+    }
+
+    void store_reservations_admit_available_slots_on_contention() {
+        constexpr std::size_t ThreadCount = 8;
+        std::barrier round(static_cast<std::ptrdiff_t>(ThreadCount));
+        std::array<std::thread, ThreadCount> threads;
+        std::array<bool, ThreadCount> admitted{};
+        for (std::size_t i = 0; i < threads.size(); ++i) {
+            threads[i] = std::thread([&, i] {
+                bool all_admitted = true;
+                for (unsigned attempt = 0; attempt < 32; ++attempt) {
+                    round.arrive_and_wait();
+                    const auto first = StoreReservation::try_acquire();
+                    const auto second = StoreReservation::try_acquire();
+                    all_admitted &= first && second;
+                    // Keep both slots until every contender has finished the attempt.
+                    round.arrive_and_wait();
+                }
+                admitted[i] = all_admitted;
+            });
+        }
+        for (auto& thread : threads) thread.join();
+        expect(std::ranges::all_of(admitted, [](bool result) { return result; }),
+               "contending callers can reserve every available Store slot");
+    }
+
     void worker_v3_obstacle_snapshot() {
         constexpr std::array<std::string_view, 1> exports{"f0"};
         const std::array imports{
@@ -2024,6 +2154,7 @@ int main(int argc, char **argv) {
     expanded_locals_are_bounded();
     declared_memory_maximum_metadata();
     continuation_import_contract();
+    consumer_store_only_dispatches_consumer_imports();
     lifecycle_math_is_bounded_per_tick();
     empty_math_batches_are_bounded();
     math_batch_contract();
@@ -2032,6 +2163,8 @@ int main(int argc, char **argv) {
     edge_sides_import_returns_mask();
     receipt_import_is_bounded();
     worker_profile_and_publication();
+    worker_cancellation_is_lane_owned();
+    store_reservations_admit_available_slots_on_contention();
     worker_v3_obstacle_snapshot();
     worker_v3_handoff_is_exact_and_bounded();
     sandbox_admission_and_tables();
