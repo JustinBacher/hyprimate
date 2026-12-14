@@ -1,17 +1,8 @@
-#include <algorithm>
-#include <cstdint>
-#include <cstring>
-#include <iterator>
-#include <memory>
 #include <new>
-#include <numbers>
-#include <span>
 #include <string>
 #include <utility>
-#include <vector>
 
 #include <GLES3/gl32.h>
-#include <cairo/cairo.h>
 #include <drm_fourcc.h>
 #include <hyprland/src/helpers/DeformableMesh.hpp>
 #include <hyprland/src/helpers/memory/Memory.hpp>
@@ -34,7 +25,6 @@
 #include "window/swarm/SwarmGeometry.hpp"
 #include "SwarmLiveState.hpp"
 #include "SwarmRenderer.hpp"
-#include "window/swarm/SwarmSpriteLoader.hpp"
 #include "SwarmSurface.hpp"
 #include "window/swarm/SwarmSurfaceBody.hpp"
 
@@ -44,25 +34,23 @@ namespace {
 
     // Atlas layout, px: a row of cells, each holding one frame with a transparent gutter around it.
     // A solid cell completes merged tiles; a disc rounds detached, shrinking pieces.
-    constexpr int FRAME_PX = hyprimate::swarm_geometry::FRAME_PX;
-    constexpr int GUTTER_PX = hyprimate::swarm_geometry::GUTTER_PX;
     constexpr int CELL_PX = hyprimate::swarm_geometry::CELL_PX;
     constexpr int SHAPE_CELLS = hyprimate::swarm_geometry::SHAPE_CELLS;
-
-
-
 }  // namespace
 
 CSwarmSprites::SEntry &CSwarmSprites::entry(const std::string &creature) {
     SEntry &sprite_entry = m_entries[creature];
     if (!sprite_entry.tried) {
-        const auto STATUS = hyprimate::bake_swarm_atlas(creature, HYPRIMATE_SPRITE_DIR,
-            HYPRIMATE_EMBED_BUILTIN_SPRITES, sprite_entry.sheet, sprite_entry.pixels);
-        if (STATUS != CAIRO_STATUS_SUCCESS) {
-            sprite_entry.sheet.frames.clear();
-            sprite_entry.pixels.clear();
+        try {
+            const bool baked = hyprimate::bake_swarm_atlas(creature, HYPRIMATE_SPRITE_DIR,
+                HYPRIMATE_EMBED_BUILTIN_SPRITES, sprite_entry.sheet, sprite_entry.pixels);
+            sprite_entry.tried = true;
+            if (baked) return sprite_entry;
+        } catch (const std::bad_alloc &) {
+            // Discard any partial bake without caching the allocation failure.
         }
-        sprite_entry.tried = STATUS != CAIRO_STATUS_NO_MEMORY;
+        sprite_entry.sheet.frames.clear();
+        sprite_entry.pixels.clear();
     }
     return sprite_entry;
 }
@@ -84,7 +72,8 @@ SP<Render::ITexture> CSwarmSprites::texture(const std::string &creature) {
     }
     const hyprimate::gl::TextureUploadBinding BINDING;
     const hyprimate::gl::ClientPixelUnpack UNPACK;
-    auto candidate = g_pHyprRenderer->createTexture(DRM_FORMAT_ARGB8888,
+    // DRM ABGR8888 stores the atlas bytes in RGBA order.
+    auto candidate = g_pHyprRenderer->createTexture(DRM_FORMAT_ABGR8888,
         sprite_entry.pixels.data(),
         WIDTH * 4,
         Vector2D{static_cast<double>(WIDTH), static_cast<double>(CELL_PX)},

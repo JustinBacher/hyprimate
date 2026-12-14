@@ -43,6 +43,10 @@ def main():
             parser.error(f"source contains a symlink: {entry}")
     cxx_suffixes = (".cpp", ".cc", ".cxx")
     cxx = any(unit.suffix in cxx_suffixes for unit in units)
+    if cxx:
+        units.append(sdk / "runtime" / "wasm-cxx-no-io.cpp")
+    wasi = Path(wasi)
+    wasi_bin = wasi / "bin"
     # Stage beside the destination so publishing is a rename on the same
     # filesystem. Compilation objects live in the staging work directory,
     # outside the tree that gets published, and the destination is touched
@@ -57,25 +61,28 @@ def main():
         staging.mkdir()
         objects.mkdir()
         shutil.copytree(src, staging, dirs_exist_ok=True)
-        common = ["--target=wasm32-wasi", "-O2", "-ffreestanding",
-                  "-I", str(sdk / "include")]
-        cxx_flags = ["-fno-exceptions", "-fno-rtti", "-fno-threadsafe-statics"] if cxx else []
+        common = ["--target=wasm32-wasi", f"--sysroot={wasi / 'share' / 'wasi-sysroot'}",
+                  "-O2", "-ffreestanding"]
+        # c++2c selects C++26 on older WASI SDK Clang releases too.
+        cxx_flags = ["-std=c++2c", "-fno-exceptions", "-fno-rtti",
+                     "-fno-threadsafe-statics", "-fno-use-cxa-atexit"] if cxx else []
+        c_flags = [*common, "-I", str(sdk / "include")]
+        cpp_flags = [*c_flags, *cxx_flags, "-D_LIBCPP_VERBOSE_ABORT(...)=(__builtin_trap())"]
         compiled = []
         for index, unit in enumerate(units):
             # Compile each translation unit with its own language driver.
-            driver = Path(wasi) / "bin" / ("clang++" if unit.suffix in cxx_suffixes else "clang")
+            is_cpp = unit.suffix in cxx_suffixes
+            driver = wasi_bin / ("clang++" if is_cpp else "clang")
+            flags = cpp_flags if is_cpp else c_flags
             obj = objects / f"unit{index}.o"
-            flags = list(common)
-            if unit.suffix in cxx_suffixes:
-                flags += cxx_flags
             subprocess.run([str(driver), *flags, "-c", str(unit), "-o", str(obj)], check=True)
             compiled.append(obj)
         target = staging / wasm
         target.parent.mkdir(parents=True, exist_ok=True)
-        linker = Path(wasi) / "bin" / ("clang++" if cxx else "clang")
+        linker = wasi_bin / ("clang++" if cxx else "clang")
         linked = objects / "module.wasm"
         link_flags = [*common, "-nostartfiles", "-Wl,--no-entry", "-Wl,--export-memory",
-                      "-Wl,--strip-all", "-Wl,--fatal-warnings", *cxx_flags]
+                      "-Wl,--gc-sections", "-Wl,--strip-all", "-Wl,--fatal-warnings", *cxx_flags]
         subprocess.run([str(linker), *link_flags, *(str(obj) for obj in compiled),
                         "-o", str(linked)], check=True)
         shutil.move(str(linked), str(target))

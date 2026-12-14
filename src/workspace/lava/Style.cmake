@@ -19,11 +19,5 @@ if(BUILD_TESTING)
         ENVIRONMENT "EGL_PLATFORM=surfaceless" SKIP_RETURN_CODE 77)
     add_test(NAME lava-package-es30-tests COMMAND lava-package-tests
         "${LAVA_MELT_PACKAGE}" "${LAVA_BURN_PACKAGE}" --package-only-es30)
-    set_tests_properties(lava-package-es30-tests PROPERTIES
-        ENVIRONMENT "EGL_PLATFORM=surfaceless;MESA_GLES_VERSION_OVERRIDE=3.0;LIBGL_ALWAYS_SOFTWARE=true"
-        SKIP_RETURN_CODE 77)
-    if(SHADER_MESA_EGL_VENDOR_JSON)
-        set_property(TEST lava-package-es30-tests APPEND PROPERTY ENVIRONMENT
-            "__EGL_VENDOR_LIBRARY_FILENAMES=${SHADER_MESA_EGL_VENDOR_JSON}")
-    endif()
+    hyprimate_configure_es30_test(lava-package-es30-tests)
 endif()

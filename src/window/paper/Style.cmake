@@ -166,24 +166,26 @@ if(BUILD_TESTING)
             "${paper_open_package}/effect.json" --concurrent-close)
         add_test(NAME paper-concurrent-close-es30-replay COMMAND paper-open-package-replay
             "${paper_open_package}/effect.json" --concurrent-close --require-es30)
-        set_tests_properties(paper-concurrent-close-replay paper-concurrent-close-es30-replay PROPERTIES
+        set_tests_properties(paper-concurrent-close-replay PROPERTIES
             TIMEOUT 90 SKIP_RETURN_CODE 77 LABELS "opt-in;paper-close"
             ENVIRONMENT "EGL_PLATFORM=surfaceless;LP_NUM_THREADS=2")
-        set_tests_properties(paper-open-package-replay paper-open-package-es30-replay PROPERTIES
+        set_tests_properties(paper-open-package-replay PROPERTIES
             TIMEOUT 1200 SKIP_RETURN_CODE 77 LABELS "opt-in;paper-open"
             ENVIRONMENT "EGL_PLATFORM=surfaceless")
-        set_tests_properties(paper-open-best-effort-close-replay
-            paper-open-best-effort-close-es30-replay PROPERTIES
+        set_tests_properties(paper-open-best-effort-close-replay PROPERTIES
             TIMEOUT 90 SKIP_RETURN_CODE 77 LABELS "opt-in;paper-open;paper-close"
             ENVIRONMENT "EGL_PLATFORM=surfaceless;LP_NUM_THREADS=2")
-        set_property(TEST paper-open-package-es30-replay paper-concurrent-close-es30-replay
+        set_tests_properties(paper-open-package-es30-replay PROPERTIES
+            TIMEOUT 1200 LABELS "opt-in;paper-open")
+        set_tests_properties(paper-concurrent-close-es30-replay PROPERTIES
+            TIMEOUT 90 LABELS "opt-in;paper-close")
+        set_tests_properties(paper-open-best-effort-close-es30-replay PROPERTIES
+            TIMEOUT 90 LABELS "opt-in;paper-open;paper-close")
+        hyprimate_configure_es30_test(paper-open-package-es30-replay
+            paper-concurrent-close-es30-replay paper-open-best-effort-close-es30-replay)
+        set_property(TEST paper-concurrent-close-es30-replay
             paper-open-best-effort-close-es30-replay APPEND PROPERTY ENVIRONMENT
-            "MESA_GLES_VERSION_OVERRIDE=3.0;LIBGL_ALWAYS_SOFTWARE=true")
-        if(SHADER_MESA_EGL_VENDOR_JSON)
-            set_property(TEST paper-open-package-es30-replay paper-concurrent-close-es30-replay
-                paper-open-best-effort-close-es30-replay APPEND PROPERTY ENVIRONMENT
-                "__EGL_VENDOR_LIBRARY_FILENAMES=${SHADER_MESA_EGL_VENDOR_JSON}")
-        endif()
+            LP_NUM_THREADS=2)
     endif()
     add_executable(shader-paper-resize-package-replay EXCLUDE_FROM_ALL
         src/window/paper/tests/PaperResizePackageReplay.cpp

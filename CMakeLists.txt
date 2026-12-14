@@ -38,12 +38,12 @@ if(NOT PNG_FOUND)
         GIT_REPOSITORY https://github.com/glennrp/libpng.git
         GIT_TAG ed217e3e601d8e462f7fd1e04bed43ac42212429
     )
-    FetchContent_Populate(libpng)
     set(PNG_STATIC ON CACHE BOOL "" FORCE)
     set(PNG_SHARED OFF CACHE BOOL "" FORCE)
     set(PNG_TESTS OFF CACHE BOOL "" FORCE)
     set(PNG_EXECUTABLES OFF CACHE BOOL "" FORCE)
-    add_subdirectory(${libpng_SOURCE_DIR} ${libpng_BINARY_DIR} EXCLUDE_FROM_ALL)
+    FetchContent_MakeAvailable(libpng)
+    set_property(DIRECTORY "${libpng_SOURCE_DIR}" PROPERTY EXCLUDE_FROM_ALL TRUE)
     add_library(PNG::PNG ALIAS png_static)
 endif()
 find_package(nlohmann_json QUIET)
@@ -113,6 +113,10 @@ if(BUILD_TESTING)
     )
 endif()
 
+# GNU-unique inline statics otherwise keep unloaded plugin code resident.
+add_library(hyprimate-plugin-options INTERFACE)
+target_compile_options(hyprimate-plugin-options INTERFACE -frtti $<$<CXX_COMPILER_ID:GNU>:-fno-gnu-unique>)
+
 # Compositor-independent host runtime shared by the plugin and development targets.
 add_library(hyprimate-core STATIC
     src/window/ContinuationBroker.cpp
@@ -125,9 +129,8 @@ add_library(hyprimate-core STATIC
     src/workspace/planet_hop/PlanetScene.cpp
 )
 target_include_directories(hyprimate-core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src ${CMAKE_CURRENT_SOURCE_DIR}/sdk/include)
-target_compile_options(hyprimate-core PRIVATE -frtti $<$<CXX_COMPILER_ID:GNU>:-fno-gnu-unique>)
 find_package(Threads REQUIRED)
-target_link_libraries(hyprimate-core PRIVATE Threads::Threads)
+target_link_libraries(hyprimate-core PRIVATE Threads::Threads hyprimate-plugin-options)
 
 if(BUILD_TESTING OR HYPRIMATE_BUILD_BENCH)
     add_library(sheet-oracle STATIC src/window/shared/SheetFrame.cpp)
@@ -171,6 +174,20 @@ if(BUILD_TESTING)
     find_file(SHADER_MESA_EGL_VENDOR_JSON 50_mesa.json
         PATHS /usr/share/glvnd/egl_vendor.d /usr/local/share/glvnd/egl_vendor.d
         NO_DEFAULT_PATH)
+    function(hyprimate_configure_software_egl_test version)
+        set(environment "EGL_PLATFORM=surfaceless" "LIBGL_ALWAYS_SOFTWARE=true"
+            "MESA_GLES_VERSION_OVERRIDE=${version}")
+        if(SHADER_MESA_EGL_VENDOR_JSON)
+            list(APPEND environment "__EGL_VENDOR_LIBRARY_FILENAMES=${SHADER_MESA_EGL_VENDOR_JSON}")
+        endif()
+        set_property(TEST ${ARGN} APPEND PROPERTY ENVIRONMENT ${environment})
+        set_tests_properties(${ARGN} PROPERTIES SKIP_RETURN_CODE 77)
+    endfunction()
+
+    function(hyprimate_configure_es30_test)
+        hyprimate_configure_software_egl_test(3.0 ${ARGN})
+    endfunction()
+
     # Inject one failed storage request into offscreen GL test executables, not
     # the plugin or its driver.
     add_library(gl-allocation-fault STATIC tests/GlAllocationFault.cpp)
@@ -186,6 +203,7 @@ include(CTest)
 include(${CMAKE_CURRENT_SOURCE_DIR}/src/compute/Compute.cmake)
 include(${CMAKE_CURRENT_SOURCE_DIR}/src/wasm/Wasm.cmake)
 include(${CMAKE_CURRENT_SOURCE_DIR}/src/shader/Runtime.cmake)
+include(${CMAKE_CURRENT_SOURCE_DIR}/sdk/PackageSdk.cmake)
 
 set(HYPRIMATE_STYLES liquid paper cloth swarm bubble smoke burn construction shader)
 foreach(style IN LISTS HYPRIMATE_STYLES)
@@ -211,13 +229,7 @@ if(BUILD_TESTING)
     add_test(NAME raw-gl-state-es30-tests COMMAND raw-gl-state-tests --require-es30)
     add_test(NAME raw-gl-state-indexed-extension-tests COMMAND raw-gl-state-tests --require-indexed-extension)
     set_tests_properties(raw-gl-state-tests PROPERTIES ENVIRONMENT "EGL_PLATFORM=surfaceless")
-    set_tests_properties(raw-gl-state-es30-tests raw-gl-state-indexed-extension-tests PROPERTIES
-        ENVIRONMENT "EGL_PLATFORM=surfaceless;MESA_GLES_VERSION_OVERRIDE=3.0"
-        SKIP_RETURN_CODE 77)
-    if(SHADER_MESA_EGL_VENDOR_JSON)
-        set_property(TEST raw-gl-state-es30-tests raw-gl-state-indexed-extension-tests APPEND PROPERTY
-            ENVIRONMENT "__EGL_VENDOR_LIBRARY_FILENAMES=${SHADER_MESA_EGL_VENDOR_JSON}" "LIBGL_ALWAYS_SOFTWARE=true")
-    endif()
+    hyprimate_configure_es30_test(raw-gl-state-es30-tests raw-gl-state-indexed-extension-tests)
 
     add_executable(gl-storage-tests tests/GlStorageTests.cpp)
     target_include_directories(gl-storage-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
@@ -341,4 +353,12 @@ endif()
 # Compositor backends: only enabled compositors are configured and compiled.
 foreach(compositor IN LISTS HYPRIMATE_ENABLED_COMPOSITORS)
     include(${CMAKE_CURRENT_SOURCE_DIR}/tools/compositors/${compositor}.cmake)
+endforeach()
+
+add_custom_target(generate-all)
+foreach(generator generate-config generate-hyprland-config generate-bubble-shaders generate-swarm-shaders
+        generate-swarm-sprites generate-construction-atlas generate-smoke-shaders generate-planet-shaders)
+    if(TARGET ${generator})
+        add_dependencies(generate-all ${generator})
+    endif()
 endforeach()

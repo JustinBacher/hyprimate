@@ -13,8 +13,8 @@ BUILD_DIR defaults to the repository's build directory; a relative path is
 resolved from the current directory. CMake, Cppcheck, and the project's normal
 configure dependencies must be installed. If the compilation database is
 missing, CMake configures the build with compilation database export enabled.
-Only generated-header targets are built; the plugin and tests are not built or
-run. The Cppcheck cache is stored in BUILD_DIR/cppcheck-unused.
+Only source and header generators are built; the plugin and tests are not built
+or run. The Cppcheck cache is stored in BUILD_DIR/cppcheck-unused.
 
 Findings are advisory: functions called externally by the host, including plugin
 entrypoints, can be reported as unused. The exit status is Cppcheck's status;
@@ -40,7 +40,7 @@ if ! command -v cppcheck >/dev/null 2>&1; then
     exit 1
 fi
 if ! command -v cmake >/dev/null 2>&1; then
-    echo 'error: cmake is required to configure and generate headers' >&2
+    echo 'error: cmake is required to configure and run generators' >&2
     exit 1
 fi
 
@@ -56,7 +56,7 @@ if [[ ! -f "$build_dir/CMakeCache.txt" ]]; then
     exit 1
 fi
 
-cmake --build "$build_dir" --target generate-config generate-bubble-shaders generate-swarm-shaders
+cmake --build "$build_dir" --target generate-all
 mkdir -p -- "$build_dir/cppcheck-unused"
 
 # Do not override the C++ standard recorded in the compilation database.

@@ -155,26 +155,16 @@ if(BUILD_TESTING)
             COMMAND bubble-wake-parity-tests "${bubble_package}/effect.json" --skip-timing)
         add_test(NAME bubble-wake-parity-es30-tests
             COMMAND bubble-wake-parity-tests "${bubble_package}/effect.json" --skip-timing --require-es30)
-        set_tests_properties(bubble-wake-parity-tests bubble-wake-parity-es30-tests
+        set_tests_properties(bubble-wake-parity-tests
             PROPERTIES ENVIRONMENT "EGL_PLATFORM=surfaceless")
-        set_property(TEST bubble-wake-parity-es30-tests APPEND PROPERTY ENVIRONMENT
-            "MESA_GLES_VERSION_OVERRIDE=3.0" "LIBGL_ALWAYS_SOFTWARE=true")
-        if(SHADER_MESA_EGL_VENDOR_JSON)
-            set_property(TEST bubble-wake-parity-es30-tests APPEND PROPERTY ENVIRONMENT
-                "__EGL_VENDOR_LIBRARY_FILENAMES=${SHADER_MESA_EGL_VENDOR_JSON}")
-        endif()
+        hyprimate_configure_es30_test(bubble-wake-parity-es30-tests)
         if(bubble_generated OR EXISTS "${bubble_probe_dir}/screen-oracle.wasm")
             add_test(NAME shader-bubble-screen-replay
                 COMMAND shader-bubble-screen-replay "${bubble_probe_dir}/screen-oracle.wasm" "${bubble_package}/simulation.wasm")
         endif()
-        set_tests_properties(shader-bubble-lifecycle-replay shader-bubble-lifecycle-es30-replay
+        set_tests_properties(shader-bubble-lifecycle-replay
             PROPERTIES ENVIRONMENT "EGL_PLATFORM=surfaceless")
-        set_property(TEST shader-bubble-lifecycle-es30-replay APPEND PROPERTY ENVIRONMENT
-            "MESA_GLES_VERSION_OVERRIDE=3.0" "LIBGL_ALWAYS_SOFTWARE=true")
-        if(SHADER_MESA_EGL_VENDOR_JSON)
-            set_property(TEST shader-bubble-lifecycle-es30-replay APPEND PROPERTY ENVIRONMENT
-                "__EGL_VENDOR_LIBRARY_FILENAMES=${SHADER_MESA_EGL_VENDOR_JSON}")
-        endif()
+        hyprimate_configure_es30_test(shader-bubble-lifecycle-es30-replay)
     endif()
     set_tests_properties(bubble-material-tests PROPERTIES ENVIRONMENT "EGL_PLATFORM=surfaceless")
 endif()

@@ -562,29 +562,15 @@ namespace {
         return pixels;
     }
 
-    void compare_native_atlas(NativeRaster &native_raster, const s::Package &package,
-        const std::vector<std::uint8_t> &baked_argb) {
+    void compare_native_atlas(const NativeRaster &native_raster, const s::Package &package) {
         const auto atlas = std::ranges::find(package.textures, std::string_view{"atlas"},
             &s::Texture::name);
         require(atlas != package.textures.end() &&
                 atlas->image_width == native_raster.atlas_width() &&
                 atlas->image_height == native_raster.atlas_height(),
             "staged Swarm atlas dimensions differ from the selected native sprite atlas");
-        const auto raster_rgba = native_raster.atlas_pixels();
-        require(raster_rgba.size() == atlas->image.size() &&
-                std::equal(raster_rgba.begin(), raster_rgba.end(), atlas->image.begin()),
-            "staged Swarm atlas pixels differ from the selected native sprite raster");
-        require(baked_argb.size() == raster_rgba.size(),
-            "selected native Swarm atlas has an unexpected byte size");
-        for (std::size_t offset = 0; offset < baked_argb.size(); offset += 4) {
-            std::uint32_t argb = 0;
-            std::memcpy(&argb, baked_argb.data() + offset, sizeof(argb));
-            require(raster_rgba[offset] == static_cast<std::uint8_t>(argb >> 16) &&
-                    raster_rgba[offset + 1] == static_cast<std::uint8_t>(argb >> 8) &&
-                    raster_rgba[offset + 2] == static_cast<std::uint8_t>(argb) &&
-                    raster_rgba[offset + 3] == static_cast<std::uint8_t>(argb >> 24),
-                "selected NativeRaster differs from the production Cairo atlas");
-        }
+        require(std::ranges::equal(native_raster.atlas_pixels(), atlas->image),
+            "decoded Swarm package atlas differs from the runtime baker's premultiplied RGBA bytes");
     }
 
     bool contains_sprite_art(const RasterMeshes &meshes) {
@@ -784,14 +770,7 @@ namespace {
         NativeRaster native_raster(native_sprite);
 
         const NativeAtlas atlas = load_native_atlas(metadata_path);
-        hyprimate::SwarmSpriteSheet native_sheet;
-        std::vector<std::uint8_t> native_baked_pixels;
-        const auto bake_status = hyprimate::bake_swarm_atlas(std::string(native_sprite),
-            SWARM_TEST_SPRITE_DIR, false, native_sheet, native_baked_pixels);
-        require(bake_status == CAIRO_STATUS_SUCCESS,
-            "cannot bake selected native Swarm atlas: " +
-                std::string(cairo_status_to_string(bake_status)));
-        compare_native_metadata(atlas, native_sheet);
+        compare_native_metadata(atlas, native_raster.sprite_sheet());
         auto loaded = s::load_package(effect_path);
         require(static_cast<bool>(loaded), loaded ? "" : loaded.error());
         auto defaults = s::parameter_values(*loaded);
@@ -819,7 +798,7 @@ namespace {
         const auto close_variation_index = parameter_index(*loaded, "variation");
         const auto count_index = parameter_index(*loaded, "count");
         require_swarm_package(*loaded);
-        compare_native_atlas(native_raster, *loaded, native_baked_pixels);
+        compare_native_atlas(native_raster, *loaded);
 
         s::Program program;
         std::string error;

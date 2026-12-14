@@ -84,20 +84,17 @@
           wasmtime51.lib
         ] ++ host.buildInputs;
 
-
         cmakeBuildType = "RelWithDebInfo";
         WASI_SDK_PATH = "${wasiSdk}";
-        WASMTIME_ROOT = "${wasmtime51Capi}";
         cmakeFlags = [
           "-DCMAKE_INSTALL_PREFIX=${builtins.placeholder "out"}"
+          "-DCMAKE_INSTALL_LIBDIR=lib"
           "-DBUILD_TESTING=OFF"
           "-DHYPRIMATE_COMPOSITORS=hyprland"
+          "-DHYPRIMATE_FETCH_WASM_SDKS=OFF"
           "-DWASMTIME_ROOT=${wasmtime51Capi}"
-          # Keep the joined SDK build-only: linking through it retains the dev output.
-          "-DWASMTIME_LIBRARY=${wasmtime51.lib}/lib/libwasmtime.so"
           # The checker needs the compositor ELF, not its launcher.
           "-DHYPRLAND_EXECUTABLE=${hyprlandElf}"
-          "-DHYPRIMATE_SPRITE_DIR=${builtins.placeholder "out"}/share/hyprimate/sprites"
         ];
 
         ninjaFlags = [ "hyprimate" ];
@@ -105,15 +102,8 @@
         installPhase = ''
           runHook preInstall
           cmake --install . --prefix "$out"
-          install -Dm755 hyprimate.so "$out/lib/hyprimate.so"
-          mkdir -p "$out/share/hyprimate/sprites"
-          install -Dm644 -t "$out/share/hyprimate/sprites" \
-            ../src/window/swarm/sprites/{bird,cat,spider}.png
-          install -Dm644 -t "$out/share/licenses/hyprimate" \
-            ../LICENSE ../NOTICE ../THIRD_PARTY_NOTICES.md ../CREDITS.md
           runHook postInstall
         '';
-
       };
 
       compositorPackages = {

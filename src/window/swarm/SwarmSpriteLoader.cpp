@@ -1,31 +1,44 @@
-#include <cstring>
-#include <span>
-#include <string_view>
+#include <cerrno>
+#include <cstdio>
+#include <limits>
+#include <memory>
 
-#include <cairo/cairo.h>
+#include <png.h>
 
 #include "window/swarm/SwarmEmbeddedSprites.hpp"
 #include "window/swarm/SwarmSprite.hpp"
 #include "window/swarm/SwarmSpriteLoader.hpp"
 
-namespace {
-    cairo_status_t read_sprite(void *closure, unsigned char *data, unsigned int length) {
-        auto &remaining = *static_cast<std::span<const unsigned char> *>(closure);
-        if (length > remaining.size()) return CAIRO_STATUS_READ_ERROR;
-        std::memcpy(data, remaining.data(), length);
-        remaining = remaining.subspan(length);
-        return CAIRO_STATUS_SUCCESS;
-    }
-}
-
 namespace hyprimate {
-    cairo_surface_t *load_swarm_sprite(std::string_view name, std::string_view directory, bool allow_embedded) {
-        const auto PATH = sprite_path(SpriteName{name}, SpriteDirectory{directory});
-        auto *surface = cairo_image_surface_create_from_png(PATH.c_str());
-        if (cairo_surface_status(surface) != CAIRO_STATUS_FILE_NOT_FOUND) return surface;
-        auto encoded = embedded_swarm_sprite(name, allow_embedded);
-        if (encoded.empty()) return surface;
-        cairo_surface_destroy(surface);
-        return cairo_image_surface_create_from_png_stream(read_sprite, &encoded);
+    std::optional<SwarmSpriteImage> load_swarm_sprite_png(
+        std::string_view name, std::string_view directory, bool allow_embedded) {
+        const auto path = sprite_path(SpriteName{name}, SpriteDirectory{directory});
+        const auto close_file = [](FILE *file) { std::fclose(file); };
+        const std::unique_ptr<FILE, decltype(close_file)> file{std::fopen(path.c_str(), "rb"), close_file};
+        if (!file && errno != ENOENT) return std::nullopt;
+
+        png_image png{};
+        png.version = PNG_IMAGE_VERSION;
+        struct Cleanup {
+            png_image &image;
+            ~Cleanup() { png_image_free(&image); }
+        } cleanup{png};
+        if (file) {
+            if (!png_image_begin_read_from_stdio(&png, file.get())) return std::nullopt;
+        } else {
+            const auto embedded = embedded_swarm_sprite(name, allow_embedded);
+            if (embedded.empty() || !png_image_begin_read_from_memory(&png, embedded.data(), embedded.size()))
+                return std::nullopt;
+        }
+
+        // The simplified API needs a representable signed row stride and 32-bit buffer size.
+        if (png.width > std::numeric_limits<png_int_32>::max() / 4 ||
+            png.height > std::numeric_limits<png_uint_32>::max() / (4 * png.width))
+            return std::nullopt;
+        png.format = PNG_FORMAT_RGBA;
+        SwarmSpriteImage image{.width = png.width, .height = png.height, .pixels = {}};
+        image.pixels.resize(PNG_IMAGE_SIZE(png));
+        if (!png_image_finish_read(&png, nullptr, image.pixels.data(), 0, nullptr)) return std::nullopt;
+        return image;
     }
 }

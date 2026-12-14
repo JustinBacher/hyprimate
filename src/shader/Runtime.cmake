@@ -46,7 +46,7 @@ endif()
 add_library(shader-package STATIC src/shader/Package.cpp src/shader/PackageSelection.cpp src/shader/ShaderSource.cpp src/shader/PackageValidation.cpp)
 target_include_directories(shader-package PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src ${CMAKE_CURRENT_SOURCE_DIR}/sdk/include)
 target_compile_definitions(shader-package PRIVATE HYPRIMATE_BUNDLED_SHADER_DIR="${HYPRIMATE_BUNDLED_SHADER_DIR}")
-target_link_libraries(shader-package PRIVATE PNG::PNG nlohmann_json::nlohmann_json compute-source)
+target_link_libraries(shader-package PRIVATE PNG::PNG nlohmann_json::nlohmann_json compute-source hyprimate-plugin-options)
 
 add_library(shader-gles STATIC
     src/shader/GlesRuntime.cpp
@@ -56,9 +56,6 @@ add_library(shader-gles STATIC
     src/shader/GlesInstanceStorage.cpp)
 target_include_directories(shader-gles PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src ${CMAKE_CURRENT_SOURCE_DIR}/sdk/include)
 target_link_libraries(shader-gles PUBLIC shader-package compute-gles)
-foreach(target shader-package shader-gles)
-    target_compile_options(${target} PRIVATE -frtti $<$<CXX_COMPILER_ID:GNU>:-fno-gnu-unique>)
-endforeach()
 
 if(HYPRIMATE_WORKER_RECEIPT_MARKER)
     target_compile_definitions(shader-gles PRIVATE HYPRIMATE_WORKER_RECEIPT_MARKER=1)
@@ -68,7 +65,7 @@ if(BUILD_TESTING AND HYPRIMATE_CONTINUATION_WITNESS)
 endif()
 
 target_sources(shader-gles PRIVATE src/shader/GlesWasm.cpp src/shader/ContinuationConsumer.cpp)
-target_link_libraries(shader-gles PRIVATE shader-wasm)
+target_link_libraries(shader-gles PRIVATE shader-wasm hyprimate-plugin-options)
 
 # Umbrella target collecting all generated first-party WASM packages so any
 # compositor plugin target can depend on it cleanly.
@@ -104,7 +101,8 @@ add_custom_command(OUTPUT ${swarm_guest_outputs}
         "HYPRIMATE_SWARM_MATH_MODE=5" bash "${swarm_guest_dir}/build.sh"
         "${swarm_guest_output}" "${CMAKE_CURRENT_SOURCE_DIR}/src/window/swarm/sprites/spider.png"
     DEPENDS ${swarm_guest_package_inputs} ${swarm_guest_headers}
-        "${CMAKE_CURRENT_SOURCE_DIR}/src/window/swarm/sprites/spider.png"
+        tools/embed_swarm_sprites.cmake src/window/swarm/SwarmAtlas.cpp src/window/swarm/SwarmSpriteLoader.cpp
+        src/window/swarm/sprites/bird.png src/window/swarm/sprites/cat.png src/window/swarm/sprites/spider.png
         "${CMAKE_CURRENT_SOURCE_DIR}/sdk/runtime/wasm-cxx-no-io.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/src/window/swarm/Swarm.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/src/window/swarm/SwarmStep.cpp"
@@ -283,9 +281,7 @@ if(BUILD_TESTING)
     set_tests_properties(shader-gles-tests PROPERTIES
         ENVIRONMENT "EGL_PLATFORM=surfaceless" SKIP_RETURN_CODE 77)
     add_test(NAME shader-gles-es30-tests COMMAND shader-gles-tests --require-es30)
-    set_tests_properties(shader-gles-es30-tests PROPERTIES
-        ENVIRONMENT "EGL_PLATFORM=surfaceless;MESA_GLES_VERSION_OVERRIDE=3.0;LIBGL_ALWAYS_SOFTWARE=true"
-        SKIP_RETURN_CODE 77)
+    hyprimate_configure_es30_test(shader-gles-es30-tests)
 
     add_executable(shader-workspace-stack-tests src/shader/tests/WorkspaceStackTests.cpp)
     target_link_libraries(shader-workspace-stack-tests PRIVATE shader-gles PkgConfig::TEST_EGL)
@@ -294,14 +290,7 @@ if(BUILD_TESTING)
     set_tests_properties(shader-workspace-stack-tests PROPERTIES
         ENVIRONMENT "EGL_PLATFORM=surfaceless" SKIP_RETURN_CODE 77)
     add_test(NAME shader-workspace-stack-es30-tests COMMAND shader-workspace-stack-tests --require-es30)
-    set_tests_properties(shader-workspace-stack-es30-tests PROPERTIES
-        ENVIRONMENT "EGL_PLATFORM=surfaceless;MESA_GLES_VERSION_OVERRIDE=3.0;LIBGL_ALWAYS_SOFTWARE=true"
-        SKIP_RETURN_CODE 77)
-
-    if(SHADER_MESA_EGL_VENDOR_JSON)
-        set_property(TEST shader-gles-es30-tests shader-workspace-stack-es30-tests APPEND PROPERTY ENVIRONMENT
-            "__EGL_VENDOR_LIBRARY_FILENAMES=${SHADER_MESA_EGL_VENDOR_JSON}")
-    endif()
+    hyprimate_configure_es30_test(shader-workspace-stack-es30-tests)
 
     function(stage_wasm_example name)
         set(source "${CMAKE_CURRENT_SOURCE_DIR}/examples/shaders/${name}")
@@ -411,15 +400,9 @@ if(BUILD_TESTING)
     add_test(NAME shader-continuation-consumer-tests COMMAND shader-continuation-consumer-tests "${continuation_guest}")
     add_test(NAME shader-continuation-consumer-es30-tests COMMAND shader-continuation-consumer-tests
         "${continuation_guest}" --require-es30)
-    set_tests_properties(shader-continuation-tests shader-continuation-es30-tests
-        shader-continuation-consumer-tests shader-continuation-consumer-es30-tests PROPERTIES
+    set_tests_properties(shader-continuation-tests shader-continuation-consumer-tests PROPERTIES
         ENVIRONMENT "EGL_PLATFORM=surfaceless" SKIP_RETURN_CODE 77)
-    set_property(TEST shader-continuation-es30-tests shader-continuation-consumer-es30-tests APPEND PROPERTY ENVIRONMENT
-        "MESA_GLES_VERSION_OVERRIDE=3.0" "LIBGL_ALWAYS_SOFTWARE=true")
-    if(SHADER_MESA_EGL_VENDOR_JSON)
-        set_property(TEST shader-continuation-es30-tests shader-continuation-consumer-es30-tests APPEND PROPERTY ENVIRONMENT
-            "__EGL_VENDOR_LIBRARY_FILENAMES=${SHADER_MESA_EGL_VENDOR_JSON}")
-    endif()
+    hyprimate_configure_es30_test(shader-continuation-es30-tests shader-continuation-consumer-es30-tests)
 
     set(window_edge_sides_guest "${CMAKE_CURRENT_BINARY_DIR}/shader-window-edge-sides.wasm")
     compile_wasm_guest("${window_edge_sides_guest}"
@@ -432,19 +415,10 @@ if(BUILD_TESTING)
     add_test(NAME shader-window-edge-sides-tests COMMAND shader-window-edge-sides-tests "${window_edge_sides_guest}")
     set_tests_properties(shader-window-edge-sides-tests PROPERTIES
         ENVIRONMENT "EGL_PLATFORM=surfaceless" SKIP_RETURN_CODE 77)
-    set_tests_properties(shader-wasm-package-tests shader-wasm-package-es30-tests
-        shader-wasm-mesh-tests shader-wasm-mesh-es30-tests
-        shader-wasm-index-tests shader-wasm-index-es30-tests
-        shader-window-lifecycle-tests shader-window-lifecycle-es30-tests PROPERTIES
-        ENVIRONMENT "EGL_PLATFORM=surfaceless" SKIP_RETURN_CODE 77)
-    set_property(TEST shader-wasm-package-es30-tests shader-wasm-mesh-es30-tests
-        shader-wasm-index-es30-tests shader-window-lifecycle-es30-tests APPEND PROPERTY ENVIRONMENT
-        "MESA_GLES_VERSION_OVERRIDE=3.0" "LIBGL_ALWAYS_SOFTWARE=true")
-    if(SHADER_MESA_EGL_VENDOR_JSON)
-        set_property(TEST shader-wasm-package-es30-tests shader-wasm-mesh-es30-tests
-            shader-wasm-index-es30-tests shader-window-lifecycle-es30-tests APPEND PROPERTY ENVIRONMENT
-            "__EGL_VENDOR_LIBRARY_FILENAMES=${SHADER_MESA_EGL_VENDOR_JSON}")
-    endif()
+    set_tests_properties(shader-wasm-package-tests shader-wasm-mesh-tests shader-wasm-index-tests
+        shader-window-lifecycle-tests PROPERTIES ENVIRONMENT "EGL_PLATFORM=surfaceless" SKIP_RETURN_CODE 77)
+    hyprimate_configure_es30_test(shader-wasm-package-es30-tests shader-wasm-mesh-es30-tests
+        shader-wasm-index-es30-tests shader-window-lifecycle-es30-tests)
 
     add_executable(shader-paper-package-material-replay EXCLUDE_FROM_ALL
         src/window/paper/tests/PaperPackageMaterialReplay.cpp
@@ -480,14 +454,9 @@ if(BUILD_TESTING)
         add_test(NAME shader-claw-package-replay COMMAND shader-claw-package-replay "${claw_package}/effect.json")
         add_test(NAME shader-claw-package-es30-replay COMMAND shader-claw-package-replay
             "${claw_package}/effect.json" --require-es30)
-        set_tests_properties(shader-claw-package-replay shader-claw-package-es30-replay PROPERTIES
+        set_tests_properties(shader-claw-package-replay PROPERTIES
             SKIP_RETURN_CODE 77 ENVIRONMENT "EGL_PLATFORM=surfaceless")
-        set_property(TEST shader-claw-package-es30-replay APPEND PROPERTY ENVIRONMENT
-            "MESA_GLES_VERSION_OVERRIDE=3.0" "LIBGL_ALWAYS_SOFTWARE=true")
-        if(SHADER_MESA_EGL_VENDOR_JSON)
-            set_property(TEST shader-claw-package-es30-replay APPEND PROPERTY ENVIRONMENT
-                "__EGL_VENDOR_LIBRARY_FILENAMES=${SHADER_MESA_EGL_VENDOR_JSON}")
-        endif()
+        hyprimate_configure_es30_test(shader-claw-package-es30-replay)
     endif()
 
     add_executable(shader-runtime-bench src/shader/tests/RuntimeBench.cpp)

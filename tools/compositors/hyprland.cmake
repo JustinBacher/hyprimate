@@ -129,7 +129,15 @@ target_compile_definitions(hyprimate PRIVATE
     HYPRIMATE_SPRITE_DIR="${HYPRIMATE_SPRITE_DIR}"
     HYPRIMATE_EMBED_BUILTIN_SPRITES=${swarm_embed_builtin}
 )
-set_target_properties(hyprimate PROPERTIES PREFIX "" INTERPROCEDURAL_OPTIMIZATION FALSE)
+set_target_properties(hyprimate PROPERTIES
+    PREFIX ""
+    INTERPROCEDURAL_OPTIMIZATION FALSE
+    INSTALL_RPATH "$ORIGIN/wasmtime"
+    INSTALL_RPATH_USE_LINK_PATH FALSE)
+install(TARGETS hyprimate LIBRARY DESTINATION "${CMAKE_INSTALL_LIBDIR}")
+install(FILES ${swarm_sprite_files} DESTINATION "${CMAKE_INSTALL_DATADIR}/hyprimate/sprites")
+install(FILES LICENSE NOTICE THIRD_PARTY_NOTICES.md CREDITS.md
+    DESTINATION "${CMAKE_INSTALL_DATADIR}/licenses/hyprimate")
 add_dependencies(hyprimate
     generate-config
     generate-hyprland-config
@@ -137,6 +145,7 @@ add_dependencies(hyprimate
 )
 target_include_directories(hyprimate PRIVATE ${CONFIG_GENERATED_DIR})
 target_link_libraries(hyprimate PRIVATE
+    hyprimate-plugin-options
     PkgConfig::HYPRLAND
     PkgConfig::HYPRLAND_LUA
     PkgConfig::EGL
@@ -146,10 +155,8 @@ target_link_libraries(hyprimate PRIVATE
     planet-package
     swarm-sprite-assets
 )
-# Internal static libraries must not interpose on symbols in the compositor process.
-target_link_options(hyprimate PRIVATE -Wl,--exclude-libs,ALL)
-# GNU-unique inline statics otherwise make dlclose retain stale plugin code.
-target_compile_options(hyprimate PRIVATE -frtti $<$<CXX_COMPILER_ID:GNU>:-fno-gnu-unique>)
+# Keep only used host dependencies and prevent internal static libraries from interposing.
+target_link_options(hyprimate PRIVATE LINKER:--as-needed -Wl,--exclude-libs,ALL)
 
 # Shared plugins may import host APIs, but every strong import must have a provider.
 set(PLUGIN_SYMBOL_CHECKER ${CMAKE_CURRENT_SOURCE_DIR}/tools/check_plugin_symbols.cmake)
@@ -226,13 +233,11 @@ if(BUILD_TESTING)
     target_include_directories(swarm-native-pass-probe PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/src ${CONFIG_GENERATED_DIR})
     target_link_libraries(swarm-native-pass-probe PRIVATE
-        hyprimate swarm-oracle shader-gles swarm-sprite-assets
+        hyprimate-plugin-options hyprimate swarm-oracle shader-gles swarm-sprite-assets
         PkgConfig::HYPRLAND PkgConfig::HYPRLAND_LUA PkgConfig::TEST_EGL nlohmann_json::nlohmann_json)
     target_compile_definitions(swarm-native-pass-probe PRIVATE
         HYPRIMATE_SPRITE_DIR="${HYPRIMATE_SPRITE_DIR}"
         HYPRIMATE_EMBED_BUILTIN_SPRITES=${swarm_embed_builtin})
-    target_compile_options(swarm-native-pass-probe PRIVATE
-        -frtti $<$<CXX_COMPILER_ID:GNU>:-fno-gnu-unique>)
     target_link_options(swarm-native-pass-probe PRIVATE -Wl,--exclude-libs,ALL)
 
     pkg_check_modules(PLANET_HYPRUTILS REQUIRED IMPORTED_TARGET hyprutils)

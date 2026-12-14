@@ -35,7 +35,7 @@ class CSwarmSprites {
         hyprimate::gl::CompositorContextOwner owner;
         bool tried = false;
         SSheet sheet;
-        std::vector<std::uint8_t> pixels;  // premultiplied BGRA until uploaded
+        std::vector<std::uint8_t> pixels;  // premultiplied RGBA8 until uploaded
         SP<Render::ITexture> texture;
     };
     SEntry &entry(const std::string &creature);

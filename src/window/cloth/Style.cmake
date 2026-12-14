@@ -95,9 +95,6 @@ if(BUILD_TESTING)
             endif()
         endif()
     endforeach()
-    find_file(CLOTH_MESA_EGL_VENDOR_JSON 50_mesa.json
-        PATHS /usr/share/glvnd/egl_vendor.d /usr/local/share/glvnd/egl_vendor.d
-        NO_DEFAULT_PATH)
     set(cloth_move_manifest "${wasm-cloth_test_dir}/effect.json")
     set(cloth_resize_manifest "${wasm-cloth-resize_test_dir}/effect.json")
     add_test(NAME shader-cloth-resize-fuel-tests
@@ -121,14 +118,6 @@ if(BUILD_TESTING)
     set_tests_properties(shader-cloth-move-replay-tests shader-cloth-resize-replay-tests
         shader-cloth-fault-tests PROPERTIES
         ENVIRONMENT "EGL_PLATFORM=surfaceless" SKIP_RETURN_CODE 77)
-    set_tests_properties(shader-cloth-move-replay-es30-tests
-        shader-cloth-resize-replay-es30-tests shader-cloth-fault-es30-tests PROPERTIES
-        ENVIRONMENT "EGL_PLATFORM=surfaceless;MESA_GLES_VERSION_OVERRIDE=3.0;LIBGL_ALWAYS_SOFTWARE=true"
-        SKIP_RETURN_CODE 77)
-    if(CLOTH_MESA_EGL_VENDOR_JSON)
-        set_property(TEST shader-cloth-move-replay-es30-tests
-            shader-cloth-resize-replay-es30-tests shader-cloth-fault-es30-tests
-            APPEND PROPERTY ENVIRONMENT
-            "__EGL_VENDOR_LIBRARY_FILENAMES=${CLOTH_MESA_EGL_VENDOR_JSON}")
-    endif()
+    hyprimate_configure_es30_test(shader-cloth-move-replay-es30-tests
+        shader-cloth-resize-replay-es30-tests shader-cloth-fault-es30-tests)
 endif()

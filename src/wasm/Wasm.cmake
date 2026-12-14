@@ -3,26 +3,54 @@ include(GNUInstallDirs)
 
 option(HYPRIMATE_WORKER_RECEIPT_MARKER "Enable private worker receipt pixels for compositor evidence" OFF)
 
-set(WASMTIME_ROOT "" CACHE PATH "Path to the Wasmtime 51 C API SDK")
 if("$ENV{WASI_SDK_PATH}" STREQUAL "" OR
     NOT EXISTS "$ENV{WASI_SDK_PATH}/bin/clang++" OR
     NOT EXISTS "$ENV{WASI_SDK_PATH}/share/wasi-sysroot")
     message(FATAL_ERROR
         "Production Swarm requires a build-time WASI SDK; set WASI_SDK_PATH to an SDK with bin/clang++ and share/wasi-sysroot")
 endif()
-find_path(WASMTIME_INCLUDE_DIR wasmtime.h HINTS "${WASMTIME_ROOT}" PATH_SUFFIXES include)
-find_library(WASMTIME_LIBRARY NAMES wasmtime HINTS "${WASMTIME_ROOT}" PATH_SUFFIXES lib)
-if(NOT WASMTIME_INCLUDE_DIR OR NOT EXISTS "${WASMTIME_INCLUDE_DIR}/wasmtime.h"
-    OR NOT WASMTIME_LIBRARY OR NOT EXISTS "${WASMTIME_LIBRARY}")
+if(NOT WASMTIME_LIBRARY)
     message(FATAL_ERROR "Production Swarm requires the Wasmtime 51 C API development package (wasmtime.h and shared libwasmtime.so); set WASMTIME_ROOT or install it")
 endif()
-if(NOT WASMTIME_LIBRARY MATCHES "\\.so(\\.[0-9]+)*$")
-    message(FATAL_ERROR "Hyprimate requires the shared Wasmtime library to preserve trap handler lifetime")
+
+# Resolve SDK symlinks, including Nix's joined SDK, before constructing the
+# relocatable runtime. The linker name and the ELF SONAME can be different.
+file(REAL_PATH "${WASMTIME_LIBRARY}" wasmtime_real_library)
+if(NOT CMAKE_READELF)
+    find_program(CMAKE_READELF NAMES readelf llvm-readelf REQUIRED)
 endif()
-file(STRINGS "${WASMTIME_INCLUDE_DIR}/wasmtime.h" WASMTIME_VERSION
-    REGEX "^#define WASMTIME_VERSION_MAJOR[ \t]+51$")
-if(NOT WASMTIME_VERSION)
-    message(FATAL_ERROR "Hyprimate requires the Wasmtime 51 C API SDK")
+execute_process(COMMAND "${CMAKE_COMMAND}" -E env LC_ALL=C "${CMAKE_READELF}" -d "${wasmtime_real_library}"
+    OUTPUT_VARIABLE wasmtime_dynamic COMMAND_ERROR_IS_FATAL ANY)
+string(REGEX MATCH "\\(SONAME\\)[^\n]*\\[([^/\n]+)\\]" wasmtime_soname_entry "${wasmtime_dynamic}")
+if(wasmtime_soname_entry)
+    set(wasmtime_soname "${CMAKE_MATCH_1}")
+elseif(wasmtime_dynamic MATCHES "\\(SONAME\\)")
+    message(FATAL_ERROR "Wasmtime SONAME must be a filename: ${wasmtime_real_library}")
+endif()
+
+# Use the same names in the build runtime and in the install tree. Only the
+# build's concrete filename points back to the SDK; the install copies its bytes.
+set(wasmtime_build_dir "${CMAKE_CURRENT_BINARY_DIR}/wasmtime-runtime")
+set(wasmtime_install_dir "${CMAKE_INSTALL_LIBDIR}/wasmtime")
+get_filename_component(wasmtime_real_name "${wasmtime_real_library}" NAME)
+file(MAKE_DIRECTORY "${wasmtime_build_dir}")
+file(CREATE_LINK "${wasmtime_real_library}" "${wasmtime_build_dir}/${wasmtime_real_name}" SYMBOLIC)
+install(FILES "${wasmtime_real_library}" DESTINATION "${wasmtime_install_dir}")
+set(wasmtime_aliases libwasmtime.so ${wasmtime_soname})
+list(REMOVE_DUPLICATES wasmtime_aliases)
+list(REMOVE_ITEM wasmtime_aliases "${wasmtime_real_name}")
+foreach(alias IN LISTS wasmtime_aliases)
+    file(CREATE_LINK "${wasmtime_real_name}" "${wasmtime_build_dir}/${alias}" SYMBOLIC)
+    install(FILES "${wasmtime_build_dir}/${alias}" DESTINATION "${wasmtime_install_dir}")
+endforeach()
+
+add_library(Wasmtime::Wasmtime SHARED IMPORTED)
+set_target_properties(Wasmtime::Wasmtime PROPERTIES IMPORTED_LOCATION "${wasmtime_build_dir}/libwasmtime.so")
+if(wasmtime_soname)
+    set_target_properties(Wasmtime::Wasmtime PROPERTIES IMPORTED_SONAME "${wasmtime_soname}")
+else()
+    # With no SONAME, linking by full path would embed that path in DT_NEEDED.
+    set_target_properties(Wasmtime::Wasmtime PROPERTIES IMPORTED_NO_SONAME TRUE)
 endif()
 
 find_package(Threads REQUIRED)
@@ -35,10 +63,7 @@ if(HYPRIMATE_WORKER_RECEIPT_MARKER)
 endif()
 target_include_directories(shader-wasm PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src ${CMAKE_CURRENT_SOURCE_DIR}/sdk/include)
 target_include_directories(shader-wasm SYSTEM PRIVATE "${WASMTIME_INCLUDE_DIR}")
-target_link_libraries(shader-wasm PRIVATE "${WASMTIME_LIBRARY}" ${CMAKE_DL_LIBS} Threads::Threads)
-target_compile_options(shader-wasm PRIVATE $<$<CXX_COMPILER_ID:GNU>:-fno-gnu-unique>)
-# Install Wasmtime shared library into the lib directory
-install(FILES "${WASMTIME_LIBRARY}" DESTINATION "${CMAKE_INSTALL_LIBDIR}/wasmtime")
+target_link_libraries(shader-wasm PRIVATE hyprimate-plugin-options Wasmtime::Wasmtime ${CMAKE_DL_LIBS} Threads::Threads)
 
 if(BUILD_TESTING)
     # The CI container lacks the Arch lld package; the pinned WASI SDK carries wasm-ld.

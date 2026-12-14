@@ -6,15 +6,14 @@ endif()
 
 get_filename_component(output_dir "${OUTPUT}" DIRECTORY)
 file(MAKE_DIRECTORY "${output_dir}")
-set(temporary "${OUTPUT}.tmp")
-file(WRITE "${temporary}" "#include \"window/swarm/SwarmEmbeddedSprites.hpp\"\n\nnamespace {\n")
+set(source "#include \"window/swarm/SwarmEmbeddedSprites.hpp\"\n\nnamespace {\n")
 foreach(sprite IN ITEMS bird cat spider)
     file(READ "${SOURCE_DIR}/${sprite}.png" png_hex HEX)
     string(LENGTH "${png_hex}" hex_length)
     if(hex_length EQUAL 0)
         message(FATAL_ERROR "${SOURCE_DIR}/${sprite}.png is empty")
     endif()
-    file(APPEND "${temporary}" "constexpr unsigned char ${sprite}[] =\n")
+    string(APPEND source "constexpr unsigned char ${sprite}[] =\n")
     set(offset 0)
     while(offset LESS hex_length)
         math(EXPR count "${hex_length} - ${offset}")
@@ -23,12 +22,12 @@ foreach(sprite IN ITEMS bird cat spider)
         endif()
         string(SUBSTRING "${png_hex}" ${offset} ${count} chunk)
         string(REGEX REPLACE "([0-9a-f][0-9a-f])" "\\\\x\\1" chunk "${chunk}")
-        file(APPEND "${temporary}" "\"${chunk}\"\n")
+        string(APPEND source "\"${chunk}\"\n")
         math(EXPR offset "${offset} + ${count}")
     endwhile()
-    file(APPEND "${temporary}" ";\n")
+    string(APPEND source ";\n")
 endforeach()
-file(APPEND "${temporary}" [=[
+string(APPEND source [=[
 } // namespace
 
 namespace hyprimate {
@@ -42,4 +41,4 @@ namespace hyprimate {
     }
 } // namespace hyprimate
 ]=])
-file(RENAME "${temporary}" "${OUTPUT}")
+file(CONFIGURE OUTPUT "${OUTPUT}" CONTENT "${source}" @ONLY NEWLINE_STYLE UNIX)

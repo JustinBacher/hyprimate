@@ -1,18 +1,28 @@
 #!/usr/bin/env bash
-# End-to-end regression proof. Supply a WASM-enabled build with
-# shader-wasm-package-tests and compute-package-example-tests already built.
+# End-to-end regression proof. Build package-sdk-test-dependencies first.
 set -euo pipefail
 : "${BUILD_DIR:?absolute WASM-enabled build directory}"
 : "${WASI_SDK_PATH:?absolute WASI SDK directory}"
 : "${WASMTIME_LIBRARY:?absolute Wasmtime shared library path}"
 root="$(cd "$(dirname "$0")/../.." && pwd)"
-work="${1:?pass a new absolute evidence directory under /var/tmp}"
+if ! command -v bwrap >/dev/null; then
+    echo 'Skipping standalone SDK proof: bubblewrap is not installed' >&2
+    exit 77
+fi
+if [[ $# -eq 0 ]]; then
+    temporary=$(mktemp -d)
+    trap 'rm -rf "$temporary"' EXIT
+    work="$temporary/evidence"
+else
+    work="$1"
+fi
 [[ "$work" = /* && ! -e "$work" ]] || { echo 'evidence directory must be new and absolute' >&2; exit 2; }
-mkdir -p "$work"/{src,out,tmp}
-export TMPDIR="$work/tmp"
+mkdir -p "$work"/{src,out}
 cmake -DDEST="$work/sdk" -DBUILD_DIR="$BUILD_DIR" -DWASMTIME_LIBRARY="$WASMTIME_LIBRARY" \
+    -DVALIDATOR="${VALIDATOR:-$BUILD_DIR/hyprimate-validate}" -DWASMTIME_LICENSE="${WASMTIME_LICENSE:-}" \
     -P "$root/tools/stage-package-sdk.cmake"
 cp -a "$work/sdk/examples/shaders/"{worker,wasm-compute,compute-stencil,compute-particles} "$work/src/"
+mv "$work/sdk" "$work/relocated-sdk"
 cp -a "$work/src/"compute-{stencil,particles} "$work/out/"
 # Mixed C/C++ and syntax-failure fixtures derived from the worker sample:
 # simulation.c uses a C-only VLA and calls back into an extern "C" helper
@@ -38,7 +48,7 @@ HYPRIMATE_ENTRY("simulate") int32_t simulate(void) {
        unit must be compiled by the C driver even when linked with C++. */
     volatile float scratch[(uint32_t)job.op + 1];
     scratch[0] = (float)mixed_c_add(mixed_helper_value(), 1);
-    (void)scratch;
+    if (scratch[0] != 42) return 1;
     for (unsigned i = 0; i < 4; ++i) pose.bounds[i] = job.observation.capture[i];
     result.status = HYPRIMATE_WINDOW_WORKER_POSE;
     if (hyprimate_window_pose_result(&pose) != 0 ||
@@ -48,12 +58,21 @@ HYPRIMATE_ENTRY("simulate") int32_t simulate(void) {
 }
 EOF
 cat > "$work/src/mixed/helper.cpp" <<'EOF'
+#include "hyprimate_screen_layer_v1.hpp"
+#include <__verbose_abort>
 #include <cstdint>
+
+static_assert(__cplusplus > 202302L);
 
 /* Defined in simulation.c with C linkage. */
 extern "C" int32_t mixed_c_add(int32_t a, int32_t b);
 
-extern "C" int32_t mixed_helper_value(void) { return mixed_c_add(40, 1); }
+extern "C" int32_t mixed_helper_value(void) {
+    const auto value = mixed_c_add(40, 1);
+    // Exercise the out-of-line libc++ abort path without importing WASI I/O.
+    if (value != 41) std::__libcpp_verbose_abort("unexpected value from the C unit");
+    return value;
+}
 EOF
 cp -a "$work/src/worker" "$work/src/broken"
 cat > "$work/src/broken/simulation.c" <<'EOF'
@@ -67,16 +86,22 @@ EOF
 mkdir "$work/out/broken-empty"
 mkdir -p "$work/out/nonempty"
 echo 'keep me' > "$work/out/nonempty/sentinel.txt"
+export EGL_PLATFORM=surfaceless LIBGL_ALWAYS_SOFTWARE=true
+unset MESA_GLES_VERSION_OVERRIDE
 # No /home or repository mount exists in the private mount namespace.
-bwrap --unshare-all --ro-bind /usr /usr --symlink usr/bin /bin --symlink usr/lib /lib \
-    --symlink usr/lib /lib64 --proc /proc --dev /dev --tmpfs /tmp \
-    --ro-bind "$work/sdk" /sdk --ro-bind "$WASI_SDK_PATH" /wasi --bind "$work" /work \
+bwrap --unshare-all --ro-bind /usr /usr --ro-bind-try /bin /bin --ro-bind-try /lib /lib \
+    --ro-bind-try /lib64 /lib64 --proc /proc --dev /dev --tmpfs /tmp \
+    --ro-bind "$work/relocated-sdk" /sdk --ro-bind "$WASI_SDK_PATH" /wasi \
+    --bind "$work/src" /work/src --bind "$work/out" /work/out --unsetenv LD_LIBRARY_PATH \
     --setenv WASI_SDK_PATH /wasi --setenv TMPDIR /tmp --chdir /work /bin/sh -ec '
         test ! -e /home
         python3 /sdk/bin/build-package.py /work/src/worker /work/out/worker --source simulation.c
         python3 /sdk/bin/build-package.py /work/src/wasm-compute /work/out/wasm-compute --source simulation.c
         python3 /sdk/bin/build-package.py /work/src/mixed /work/out/mixed --source simulation.c --source helper.cpp
-        test -s /work/out/mixed/simulation.wasm
+        LD_TRACE_LOADED_OBJECTS=1 /sdk/bin/hyprimate-validate | grep -Eq "=> /sdk/(bin/[.][.]/)?lib/libwasmtime"
+        /sdk/bin/hyprimate-validate /work/out/worker/effect.json
+        /sdk/bin/hyprimate-validate /work/out/mixed/effect.json
+        /sdk/bin/hyprimate-validate /work/out/wasm-compute/effect.json native
         if python3 /sdk/bin/build-package.py /work/src/broken /work/out/broken --source simulation.c; then
             echo "syntax-error build unexpectedly succeeded" >&2; exit 1
         fi
@@ -96,34 +121,29 @@ bwrap --unshare-all --ro-bind /usr /usr --symlink usr/bin /bin --symlink usr/lib
         python3 /sdk/bin/build-package.py /work/src/broken /work/out/broken-empty --source simulation.c
         test -s /work/out/broken-empty/simulation.wasm
     '
-# Compile the repository-side behavioral witness against the production runtime.
-"${CXX:-clang++}" -std=c++23 -O2 -I"$root/src" "$root/sdk/tests/worker-proof.cpp" \
-    -Wl,--start-group "$BUILD_DIR/libshader-package.a" "$BUILD_DIR/libshader-wasm.a" \
-    "$BUILD_DIR/libcompute-source.a" -Wl,--end-group -L"$work/sdk/lib" \
-    -Wl,-rpath,"$work/sdk/lib" -lwasmtime -lpng -ldl -pthread -o "$work/worker-proof"
-export EGL_PLATFORM=surfaceless LIBGL_ALWAYS_SOFTWARE=true
-export __EGL_VENDOR_LIBRARY_FILENAMES=/usr/share/glvnd/egl_vendor.d/50_mesa.json
-"$work/worker-proof" "$work/out/worker/effect.json"
-"$work/sdk/bin/hyprimate-validate" "$work/out/worker/effect.json"
-"$work/sdk/bin/hyprimate-validate" "$work/out/wasm-compute/effect.json" native
-"$work/sdk/bin/hyprimate-validate" "$work/out/mixed/effect.json"
+worker_proof="${WORKER_PROOF:-$BUILD_DIR/package-sdk-worker-proof}"
+wasm_package_tests="${WASM_PACKAGE_TESTS:-$BUILD_DIR/shader-wasm-package-tests}"
+compute_package_tests="${COMPUTE_PACKAGE_TESTS:-$BUILD_DIR/compute-package-example-tests}"
+validator="$work/relocated-sdk/bin/hyprimate-validate"
+"$worker_proof" "$work/out/worker/effect.json"
+"$worker_proof" "$work/out/mixed/effect.json"
 cp -a "$work/out/worker" "$work/bad-worker"
 printf 'not wasm' > "$work/bad-worker/simulation.wasm"
-if "$work/sdk/bin/hyprimate-validate" "$work/bad-worker/effect.json"; then
+if "$validator" "$work/bad-worker/effect.json"; then
     echo 'validator accepted an invalid WASM module' >&2; exit 1
 fi
-"$BUILD_DIR/shader-wasm-package-tests" "$work/out/wasm-compute" 2>&1 | tee "$work/wasm-native.log"
+"$wasm_package_tests" "$work/out/wasm-compute" 2>&1 | tee "$work/wasm-native.log"
 grep -q 'OpenGL ES 3.2' "$work/wasm-native.log"
 grep -q 'Checking WASM pipeline on native' "$work/wasm-native.log"
-"$BUILD_DIR/compute-package-example-tests" "$work/out" 2>&1 | tee "$work/compute-native.log"
+"$compute_package_tests" "$work/out" 2>&1 | tee "$work/compute-native.log"
 grep -q 'PASS compute-stencil native' "$work/compute-native.log"
 grep -q 'PASS compute-particles native' "$work/compute-native.log"
 export MESA_GLES_VERSION_OVERRIDE=3.0
-"$work/sdk/bin/hyprimate-validate" "$work/out/wasm-compute/effect.json" slibs
-"$BUILD_DIR/shader-wasm-package-tests" "$work/out/wasm-compute" --require-es30 2>&1 | tee "$work/wasm-es30.log"
+"$validator" "$work/out/wasm-compute/effect.json" slibs
+"$wasm_package_tests" "$work/out/wasm-compute" --require-es30 2>&1 | tee "$work/wasm-es30.log"
 grep -q 'OpenGL ES 3.0' "$work/wasm-es30.log"
 grep -q 'Checking WASM pipeline on SLIBS' "$work/wasm-es30.log"
-"$BUILD_DIR/compute-package-example-tests" "$work/out" 2>&1 | tee "$work/compute-es30.log"
+"$compute_package_tests" "$work/out" 2>&1 | tee "$work/compute-es30.log"
 grep -q 'GLES OpenGL ES 3.0' "$work/compute-es30.log"
 grep -q 'PASS compute-stencil slibs' "$work/compute-es30.log"
 grep -q 'PASS compute-particles slibs' "$work/compute-es30.log"

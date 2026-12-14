@@ -1,7 +1,6 @@
 #include <algorithm>
 #include <bit>
 #include <cstdint>
-#include <cstring>
 #include <map>
 #include <string>
 #include <string_view>
@@ -20,7 +19,7 @@ namespace {
     struct Atlas {
         hyprimate::SwarmSpriteSheet sheet;
         std::vector<std::uint8_t> pixels;
-        cairo_status_t status = CAIRO_STATUS_SUCCESS;
+        bool baked = false;
     };
 
     bool parameter(const shader::Package &package, shader::Values &values,
@@ -61,11 +60,12 @@ namespace {
     bool prepare(SPackageWindowBackend::ResourceData &resources, shader::Event event,
         const Settings &settings, double duration, std::map<std::string, Atlas> &atlases,
         std::string &error) {
-        auto &atlas = atlases[settings.sprite];
-        if (atlas.pixels.empty() && atlas.status == CAIRO_STATUS_SUCCESS)
-            atlas.status = hyprimate::bake_swarm_atlas(settings.sprite, HYPRIMATE_SPRITE_DIR,
+        const auto [entry, inserted] = atlases.try_emplace(settings.sprite);
+        auto &atlas = entry->second;
+        if (inserted)
+            atlas.baked = hyprimate::bake_swarm_atlas(settings.sprite, HYPRIMATE_SPRITE_DIR,
                 HYPRIMATE_EMBED_BUILTIN_SPRITES, atlas.sheet, atlas.pixels);
-        if (atlas.status != CAIRO_STATUS_SUCCESS || atlas.sheet.frames.size() != 8) {
+        if (!atlas.baked || atlas.sheet.frames.size() != 8) {
             error = "cannot load Swarm sprite: " + settings.sprite;
             return false;
         }
@@ -86,15 +86,7 @@ namespace {
         texture->image_width = width;
         texture->image_height = height;
         texture->image_depth = 0;
-        texture->image.resize(atlas.pixels.size());
-        for (std::size_t i = 0; i < atlas.pixels.size(); i += 4) {
-            std::uint32_t argb;
-            std::memcpy(&argb, atlas.pixels.data() + i, sizeof(argb));
-            texture->image[i] = static_cast<std::uint8_t>(argb >> 16);
-            texture->image[i + 1] = static_cast<std::uint8_t>(argb >> 8);
-            texture->image[i + 2] = static_cast<std::uint8_t>(argb);
-            texture->image[i + 3] = static_cast<std::uint8_t>(argb >> 24);
-        }
+        texture->image = atlas.pixels;
         const auto set = [&](std::string_view name, shader::Value value) {
             return parameter(*package, *values, name, value, error);
         };

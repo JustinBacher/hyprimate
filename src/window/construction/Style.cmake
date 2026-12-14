@@ -62,13 +62,9 @@ if(BUILD_TESTING)
     target_link_libraries(construction-material-tests PRIVATE construction-oracle PkgConfig::TEST_EGL PNG::PNG gl-allocation-fault)
     add_test(NAME construction-material-tests COMMAND construction-material-tests)
     add_test(NAME construction-material-es30-tests COMMAND construction-material-tests --require-es30)
-    set_tests_properties(construction-material-tests construction-material-es30-tests
+    set_tests_properties(construction-material-tests
         PROPERTIES ENVIRONMENT "EGL_PLATFORM=surfaceless" SKIP_RETURN_CODE 77)
-    set_property(TEST construction-material-es30-tests APPEND PROPERTY ENVIRONMENT MESA_GLES_VERSION_OVERRIDE=3.0)
-    if(SHADER_MESA_EGL_VENDOR_JSON)
-        set_property(TEST construction-material-es30-tests APPEND PROPERTY ENVIRONMENT
-            "__EGL_VENDOR_LIBRARY_FILENAMES=${SHADER_MESA_EGL_VENDOR_JSON}" "LIBGL_ALWAYS_SOFTWARE=true")
-    endif()
+    hyprimate_configure_es30_test(construction-material-es30-tests)
     add_executable(shader-construction-package-replay EXCLUDE_FROM_ALL
         ${construction_dir}/tests/ConstructionPackageReplay.cpp
         ${construction_dir}/ConstructionMaterial.cpp

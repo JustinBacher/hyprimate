@@ -1,11 +1,11 @@
 add_library(planet-depth STATIC src/workspace/planet_hop/PlanetDepth.cpp)
 target_include_directories(planet-depth PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
-target_link_libraries(planet-depth PRIVATE PNG::PNG)
+target_link_libraries(planet-depth PRIVATE PNG::PNG hyprimate-plugin-options)
 
 add_library(planet-package STATIC src/workspace/planet_hop/PlanetPackage.cpp)
 add_dependencies(planet-package generate-config)
 target_include_directories(planet-package PRIVATE ${CONFIG_GENERATED_DIR})
-target_link_libraries(planet-package PRIVATE planet-depth shader-package)
+target_link_libraries(planet-package PRIVATE planet-depth shader-package hyprimate-plugin-options)
 
 if(BUILD_TESTING)
     # The hash31 variants in the planet shaders are from the Hash without Sine family
@@ -36,8 +36,7 @@ if(BUILD_TESTING)
         src/workspace/planet_hop/PlanetGlResources.cpp
         src/workspace/planet_hop/PlanetGlPasses.cpp)
     target_include_directories(planet-gl PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
-    target_link_libraries(planet-gl PUBLIC hyprimate-core PkgConfig::GLES PRIVATE planet-depth)
-    target_compile_options(planet-gl PRIVATE -frtti $<$<CXX_COMPILER_ID:GNU>:-fno-gnu-unique>)
+    target_link_libraries(planet-gl PUBLIC hyprimate-core PkgConfig::GLES PRIVATE planet-depth hyprimate-plugin-options)
 
     add_executable(planet-depth-io-tests
         src/workspace/planet_hop/tests/PlanetDepthIoTests.cpp)
@@ -92,11 +91,5 @@ if(BUILD_TESTING)
     set_tests_properties(planet-package-tests PROPERTIES
         ENVIRONMENT "EGL_PLATFORM=surfaceless" SKIP_RETURN_CODE 77)
     add_test(NAME planet-package-es30-tests COMMAND planet-package-tests "${PLANET_PACKAGE}" --require-es30)
-    set_tests_properties(planet-package-es30-tests PROPERTIES
-        ENVIRONMENT "EGL_PLATFORM=surfaceless;MESA_GLES_VERSION_OVERRIDE=3.0;LIBGL_ALWAYS_SOFTWARE=true"
-        SKIP_RETURN_CODE 77)
-    if(SHADER_MESA_EGL_VENDOR_JSON)
-        set_property(TEST planet-package-es30-tests APPEND PROPERTY ENVIRONMENT
-            "__EGL_VENDOR_LIBRARY_FILENAMES=${SHADER_MESA_EGL_VENDOR_JSON}")
-    endif()
+    hyprimate_configure_es30_test(planet-package-es30-tests)
 endif()

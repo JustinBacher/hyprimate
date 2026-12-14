@@ -1,12 +1,18 @@
 #pragma once
 
+#include <cstdint>
+#include <optional>
 #include <string_view>
-
-#include <cairo/cairo.h>
+#include <vector>
 
 namespace hyprimate {
-    // The caller owns the returned Cairo surface, including an error surface.
+    struct SwarmSpriteImage {
+        unsigned width;
+        unsigned height;
+        std::vector<std::uint8_t> pixels;  // row-major straight RGBA8
+    };
+
     // Only missing built-ins fall back, and only when allow_embedded is true.
-    [[nodiscard]] cairo_surface_t *load_swarm_sprite(
+    [[nodiscard]] std::optional<SwarmSpriteImage> load_swarm_sprite_png(
         std::string_view name, std::string_view directory, bool allow_embedded);
 }

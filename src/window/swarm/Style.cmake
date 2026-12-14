@@ -37,13 +37,12 @@ add_custom_command(OUTPUT "${swarm_sprite_source}"
     DEPENDS ${swarm_sprite_files} "${swarm_sprite_embedder}"
     VERBATIM)
 add_custom_target(generate-swarm-sprites DEPENDS "${swarm_sprite_source}")
-pkg_check_modules(SWARM_CAIRO REQUIRED IMPORTED_TARGET cairo)
 add_library(swarm-sprite-assets STATIC "${swarm_sprite_source}" src/window/swarm/SwarmSpriteLoader.cpp
     src/window/swarm/SwarmAtlas.cpp
     src/window/swarm/SwarmSprite.cpp)
 add_dependencies(swarm-sprite-assets generate-swarm-sprites)
 target_include_directories(swarm-sprite-assets PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src")
-target_link_libraries(swarm-sprite-assets PUBLIC PkgConfig::SWARM_CAIRO)
+target_link_libraries(swarm-sprite-assets PRIVATE PNG::PNG hyprimate-plugin-options)
 if(TARGET clang-tidy-check)
     add_dependencies(clang-tidy-check generate-swarm-sprites)
 endif()

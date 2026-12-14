@@ -191,9 +191,7 @@ def _ctest_executable_targets(directory: Path, ninja_targets: str) -> list[str]:
     return sorted(executables)
 
 
-GENERATORS = ["generate-config", "generate-hyprland-config", "generate-bubble-shaders",
-              "generate-swarm-shaders", "generate-swarm-sprites", "generate-smoke-shaders",
-              "generate-construction-atlas", "generate-planet-shaders"]
+GENERATORS = ["generate-all"]
 
 
 def build(directory: Path, targets: list[str], *, env: dict | None = None) -> subprocess.CompletedProcess:

@@ -9,9 +9,8 @@
 # into the build tree and exposed through the same variables, so every later
 # include sees them. Downloaded SDKs live under CMAKE_BINARY_DIR/_hyprimate-sdks
 # and are reused across reconfigures; deleting the build tree deletes them and
-# the next configure fetches them again. The plugin's RUNPATH points at the
-# fetched libwasmtime, so that directory must survive for as long as the built
-# plugin is loaded (hyprpm keeps its build tree in its cache).
+# the next configure fetches them again. Installation bundles Wasmtime beside
+# the plugin so it does not depend on the build tree.
 #
 # Opt out with -DHYPRIMATE_FETCH_WASM_SDKS=OFF to get the previous behaviour:
 # configure fails unless both SDKs were provided manually.
@@ -64,17 +63,24 @@ function(_hyprimate_wasi_sdk_usable path result)
     endif()
 endfunction()
 
-function(_hyprimate_wasmtime_sdk_usable path result)
-    set(${result} FALSE PARENT_SCOPE)
-    if(NOT path
-            OR NOT EXISTS "${path}/include/wasmtime.h"
-            OR NOT EXISTS "${path}/lib/libwasmtime.so")
+function(_hyprimate_find_wasmtime_sdk root)
+    set(include_dirs "${root}/include")
+    set(lib_dirs "${root}/lib" "${root}/lib64")
+    if(CMAKE_LIBRARY_ARCHITECTURE)
+        list(PREPEND include_dirs "${root}/include/${CMAKE_LIBRARY_ARCHITECTURE}")
+        list(PREPEND lib_dirs "${root}/lib/${CMAKE_LIBRARY_ARCHITECTURE}"
+            "${root}/lib64/${CMAKE_LIBRARY_ARCHITECTURE}")
+    endif()
+    find_path(sdk_include wasmtime.h PATHS ${include_dirs} NO_DEFAULT_PATH NO_CACHE)
+    find_library(sdk_library NAMES libwasmtime.so PATHS ${lib_dirs} NO_DEFAULT_PATH NO_CACHE)
+    if(NOT sdk_include OR NOT sdk_library OR NOT EXISTS "${sdk_library}")
         return()
     endif()
-    file(STRINGS "${path}/include/wasmtime.h" _hyprimate_wasmtime_version
+    file(STRINGS "${sdk_include}/wasmtime.h" version
         REGEX "^#define WASMTIME_VERSION_MAJOR[ \t]+51$")
-    if(_hyprimate_wasmtime_version)
-        set(${result} TRUE PARENT_SCOPE)
+    if(version)
+        set(_hyprimate_wasmtime_include "${sdk_include}" PARENT_SCOPE)
+        set(_hyprimate_wasmtime_library "${sdk_library}" PARENT_SCOPE)
     endif()
 endfunction()
 
@@ -121,26 +127,25 @@ endif()
 # Wasmtime 51 C API SDK: explicit root first, then a system install found by
 # CMake's default search paths (a wrong-version system copy is not usable and
 # falls through to the fetch), then a fetched copy.
-set(_hyprimate_wasmtime_usable FALSE)
-if(DEFINED WASMTIME_ROOT AND WASMTIME_ROOT)
-    _hyprimate_wasmtime_sdk_usable("${WASMTIME_ROOT}" _hyprimate_wasmtime_usable)
+set(WASMTIME_ROOT "$ENV{WASMTIME_ROOT}" CACHE PATH "Path to the Wasmtime 51 C API SDK")
+if(WASMTIME_ROOT)
+    _hyprimate_find_wasmtime_sdk("${WASMTIME_ROOT}")
 endif()
-if(NOT _hyprimate_wasmtime_usable)
-    find_path(_hyprimate_wasmtime_probe_include wasmtime.h)
-    find_library(_hyprimate_wasmtime_probe_library NAMES wasmtime)
-    if(_hyprimate_wasmtime_probe_include AND _hyprimate_wasmtime_probe_library)
-        get_filename_component(_hyprimate_probe_lib_dir "${_hyprimate_wasmtime_probe_library}" DIRECTORY)
-        get_filename_component(_hyprimate_probe_root "${_hyprimate_wasmtime_probe_include}/.." ABSOLUTE)
-        # The header and library must come from the same installation.
-        if(_hyprimate_probe_lib_dir STREQUAL "${_hyprimate_probe_root}/lib")
-            _hyprimate_wasmtime_sdk_usable("${_hyprimate_probe_root}" _hyprimate_wasmtime_usable)
+if(NOT _hyprimate_wasmtime_library)
+    find_path(_hyprimate_wasmtime_system_include wasmtime.h NO_CACHE)
+    if(_hyprimate_wasmtime_system_include)
+        # Use the header's installation prefix for the library search too.
+        get_filename_component(_hyprimate_wasmtime_system_root "${_hyprimate_wasmtime_system_include}" DIRECTORY)
+        if(CMAKE_LIBRARY_ARCHITECTURE AND _hyprimate_wasmtime_system_include MATCHES "/include/${CMAKE_LIBRARY_ARCHITECTURE}$")
+            get_filename_component(_hyprimate_wasmtime_system_root "${_hyprimate_wasmtime_system_root}" DIRECTORY)
         endif()
+        _hyprimate_find_wasmtime_sdk("${_hyprimate_wasmtime_system_root}")
     endif()
 endif()
-if(NOT _hyprimate_wasmtime_usable AND HYPRIMATE_FETCH_WASM_SDKS AND _hyprimate_wasmtime_arch)
+if(NOT _hyprimate_wasmtime_library AND HYPRIMATE_FETCH_WASM_SDKS AND _hyprimate_wasmtime_arch)
     set(_hyprimate_fetched_root "${_hyprimate_sdk_root}/wasmtime-v51.0.0-${_hyprimate_wasmtime_arch}-linux-c-api")
-    _hyprimate_wasmtime_sdk_usable("${_hyprimate_fetched_root}" _hyprimate_fetched_usable)
-    if(NOT _hyprimate_fetched_usable)
+    _hyprimate_find_wasmtime_sdk("${_hyprimate_fetched_root}")
+    if(NOT _hyprimate_wasmtime_library)
         if(_hyprimate_wasmtime_arch STREQUAL "x86_64")
             set(_hyprimate_wasmtime_hash "515694e57d8b376f536280a7343a69b976e83d1ce6fb57bdb87c658b18b356d3")
         else()
@@ -152,10 +157,12 @@ if(NOT _hyprimate_wasmtime_usable AND HYPRIMATE_FETCH_WASM_SDKS AND _hyprimate_w
             "wasmtime-v51.0.0-${_hyprimate_wasmtime_arch}-linux-c-api.tar.xz"
             "wasmtime-v51.0.0-${_hyprimate_wasmtime_arch}-linux-c-api")
     endif()
-    _hyprimate_wasmtime_sdk_usable("${_hyprimate_fetched_root}" _hyprimate_fetched_usable)
-    if(_hyprimate_fetched_usable)
+    _hyprimate_find_wasmtime_sdk("${_hyprimate_fetched_root}")
+    if(_hyprimate_wasmtime_library)
         message(STATUS "Using fetched Wasmtime 51 C API SDK: ${_hyprimate_fetched_root}")
         set(WASMTIME_ROOT "${_hyprimate_fetched_root}" CACHE PATH
             "Path to the Wasmtime 51 C API SDK" FORCE)
     endif()
 endif()
+set(WASMTIME_INCLUDE_DIR "${_hyprimate_wasmtime_include}")
+set(WASMTIME_LIBRARY "${_hyprimate_wasmtime_library}")

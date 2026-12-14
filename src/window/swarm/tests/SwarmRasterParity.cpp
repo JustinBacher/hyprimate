@@ -5,27 +5,22 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdio>
-#include <cstring>
-#include <numbers>
 #include <stdexcept>
 #include <string>
 #include <utility>
 
-#include <cairo/cairo.h>
-
 #include "GlHarness.hpp"
-#include "window/swarm/SwarmSpriteLoader.hpp"
+#include "window/swarm/SwarmAtlas.hpp"
+#include "window/swarm/SwarmGeometry.hpp"
 
 #ifndef SWARM_TEST_SPRITE_DIR
 #error "Swarm raster test requires the native sprite asset directory"
 #endif
 
 namespace {
-    constexpr unsigned FRAME_PX = 192;
-    constexpr unsigned GUTTER_PX = 2;
-    constexpr unsigned CELL_PX = FRAME_PX + 2 * GUTTER_PX;
+    using hyprimate::swarm_geometry::CELL_PX;
+    using hyprimate::swarm_geometry::SHAPE_CELLS;
     constexpr unsigned FRAME_COUNT = 8;
-    constexpr unsigned SHAPE_CELLS = 2;
     constexpr unsigned ATLAS_WIDTH = (FRAME_COUNT + SHAPE_CELLS) * CELL_PX;
     constexpr unsigned ATLAS_HEIGHT = CELL_PX;
 
@@ -44,75 +39,7 @@ namespace {
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
     }
 
-    GLuint build_native_atlas(std::string_view sprite_name, std::vector<std::uint8_t> &pixels) {
-        cairo_surface_t *sprite = hyprimate::load_swarm_sprite(
-            sprite_name, SWARM_TEST_SPRITE_DIR, false);
-        require(sprite && cairo_surface_status(sprite) == CAIRO_STATUS_SUCCESS,
-            "cannot load native Swarm sprite " + std::string(sprite_name));
-        const double frame_width = static_cast<double>(cairo_image_surface_get_width(sprite)) / 4.0;
-        const double frame_height = static_cast<double>(cairo_image_surface_get_height(sprite)) / 2.0;
-        require(frame_width > 0.0 && frame_height > 0.0,
-            "native Swarm sprite sheet has empty frames");
-
-        cairo_surface_t *atlas = cairo_image_surface_create(
-            CAIRO_FORMAT_ARGB32, static_cast<int>(ATLAS_WIDTH), static_cast<int>(ATLAS_HEIGHT));
-        require(atlas && cairo_surface_status(atlas) == CAIRO_STATUS_SUCCESS,
-            "cannot allocate native Swarm atlas reference");
-        cairo_t *context = cairo_create(atlas);
-        require(context && cairo_status(context) == CAIRO_STATUS_SUCCESS,
-            "cannot create native Swarm atlas context");
-        for (unsigned frame = 0; frame < FRAME_COUNT; ++frame) {
-            const double x = static_cast<double>(frame * CELL_PX + GUTTER_PX);
-            cairo_save(context);
-            cairo_rectangle(context, x, GUTTER_PX, FRAME_PX, FRAME_PX);
-            cairo_clip(context);
-            cairo_translate(context, x, GUTTER_PX);
-            cairo_scale(context,
-                static_cast<double>(FRAME_PX) / frame_width,
-                static_cast<double>(FRAME_PX) / frame_height);
-            cairo_set_source_surface(context, sprite,
-                -static_cast<double>(frame % 4) * frame_width,
-                -static_cast<double>(frame / 4) * frame_height);
-            cairo_pattern_set_filter(cairo_get_source(context), CAIRO_FILTER_BEST);
-            cairo_paint(context);
-            cairo_restore(context);
-        }
-        const double shapes = static_cast<double>(FRAME_COUNT * CELL_PX);
-        cairo_set_source_rgba(context, 0.0, 0.0, 0.0, 1.0);
-        cairo_rectangle(context, shapes, 0.0, CELL_PX, CELL_PX);
-        cairo_fill(context);
-        cairo_arc(context,
-            shapes + CELL_PX * 1.5,
-            CELL_PX * 0.5,
-            0.5 * FRAME_PX,
-            0.0,
-            2.0 * std::numbers::pi);
-        cairo_fill(context);
-        const cairo_status_t draw_status = cairo_status(context);
-        cairo_destroy(context);
-        cairo_surface_flush(atlas);
-        const cairo_status_t surface_status = cairo_surface_status(atlas);
-        require(draw_status == CAIRO_STATUS_SUCCESS && surface_status == CAIRO_STATUS_SUCCESS,
-            "cannot bake native Swarm atlas: " + std::string(cairo_status_to_string(
-                draw_status != CAIRO_STATUS_SUCCESS ? draw_status : surface_status)));
-
-        const auto *data = cairo_image_surface_get_data(atlas);
-        const int stride = cairo_image_surface_get_stride(atlas);
-        pixels.resize(static_cast<std::size_t>(ATLAS_WIDTH) * ATLAS_HEIGHT * 4);
-        for (unsigned y = 0; y < ATLAS_HEIGHT; ++y) {
-            for (unsigned x = 0; x < ATLAS_WIDTH; ++x) {
-                std::uint32_t argb = 0;
-                std::memcpy(&argb, data + static_cast<std::size_t>(y) * stride + x * 4, 4);
-                auto *rgba = pixels.data() + (static_cast<std::size_t>(y) * ATLAS_WIDTH + x) * 4;
-                rgba[0] = static_cast<std::uint8_t>(argb >> 16);
-                rgba[1] = static_cast<std::uint8_t>(argb >> 8);
-                rgba[2] = static_cast<std::uint8_t>(argb);
-                rgba[3] = static_cast<std::uint8_t>(argb >> 24);
-            }
-        }
-        cairo_surface_destroy(atlas);
-        cairo_surface_destroy(sprite);
-
+    GLuint upload_native_atlas(std::span<const std::uint8_t> pixels) {
         GLuint texture = 0;
         glGenTextures(1, &texture);
         require(texture != 0, "cannot allocate native Swarm atlas texture");
@@ -316,6 +243,7 @@ void main() {
 
 namespace swarm_replay_test {
     struct NativeRaster::Impl {
+        hyprimate::SwarmSpriteSheet sheet;
         std::vector<std::uint8_t> atlas;
         GLuint atlas_texture = 0;
         GLuint layer_texture = 0, layer_framebuffer = 0;
@@ -337,8 +265,9 @@ namespace swarm_replay_test {
 
         explicit Impl(std::string_view sprite_name) {
             RasterStateGuard state;
-            glActiveTexture(GL_TEXTURE0);
-            atlas_texture = build_native_atlas(sprite_name, atlas);
+            if (!hyprimate::bake_swarm_atlas(sprite_name, SWARM_TEST_SPRITE_DIR, false, sheet, atlas))
+                fail("cannot bake selected native Swarm atlas: " + std::string(sprite_name));
+            atlas_texture = upload_native_atlas(atlas);
             mesh_program = gl_harness::build_program(MESH_VERTEX, MESH_FRAGMENT);
             field_program = gl_harness::build_program(FIELD_VERTEX, FIELD_FRAGMENT);
             surface_program = gl_harness::build_program(SURFACE_VERTEX, SURFACE_FRAGMENT);
@@ -537,6 +466,9 @@ namespace swarm_replay_test {
 
     std::span<const std::uint8_t> NativeRaster::atlas_pixels() const noexcept {
         return m_impl->atlas;
+    }
+    const hyprimate::SwarmSpriteSheet &NativeRaster::sprite_sheet() const noexcept {
+        return m_impl->sheet;
     }
     unsigned NativeRaster::atlas_width() const noexcept { return ATLAS_WIDTH; }
     unsigned NativeRaster::atlas_height() const noexcept { return ATLAS_HEIGHT; }

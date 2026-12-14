@@ -1,10 +1,8 @@
 #pragma once
 
 #include <cstdint>
-#include <string>
+#include <string_view>
 #include <vector>
-
-#include <cairo/cairo.h>
 
 #include "window/swarm/SwarmSprite.hpp"
 
@@ -16,7 +14,7 @@ namespace hyprimate {
         double core_share = 0.0;
     };
 
-    // Returns native premultiplied ARGB32 bytes in Cairo's native byte order.
-    cairo_status_t bake_swarm_atlas(const std::string &creature, std::string_view directory,
+    // On success, writes a row-major premultiplied RGBA8 atlas and its measured frame metadata.
+    [[nodiscard]] bool bake_swarm_atlas(std::string_view creature, std::string_view directory,
         bool allow_embedded, SwarmSpriteSheet &sheet, std::vector<std::uint8_t> &pixels);
 }
