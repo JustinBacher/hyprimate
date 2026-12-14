@@ -2978,6 +2978,16 @@ namespace {
         check(!bad && contains(bad.error(), "parameters.gain.default") &&
                   contains(bad.error(), "expected a number"),
             "parameter default error carries JSON path");
+        j = minimal();
+        j["parameters"] = {{"gain", {{"type", "float"}}}};
+        bad = f.load(j);
+        check(!bad && contains(bad.error(), "parameters.gain.default") &&
+                  contains(bad.error(), "missing required field"),
+            "missing parameter default carries JSON path");
+        bad = f.raw("{\"fragment\":\"simple.frag\"}");
+        check(!bad && contains(bad.error(), "version") &&
+                  contains(bad.error(), "missing required field"),
+            "missing version carries JSON path");
         // Top-level texture record carries its key and the failing field.
         j = minimal();
         j["textures"] = {{"scene", {{"width", "wide"}, {"height", 4}}}};
@@ -3057,6 +3067,7 @@ int main() {
         window_lifecycle_material_contract();
         window_lifecycle_programmatic_validation();
         window_gpu_update_contract();
+        workspace_capture_contract();
         workspace_item_scene();
         error_paths();
         std::cout << "PackageTests passed\n";

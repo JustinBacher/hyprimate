@@ -135,7 +135,9 @@ namespace hyprimate::shader {
         template <class F>
         auto field(const Json &object, std::string_view key, F &&parse_value) {
             PathGuard guard(key);
-            return parse_value(object.at(key));
+            const auto it = object.find(key);
+            require_json(it != object.end(), "missing required field");
+            return parse_value(*it);
         }
         template <class F>
         auto element(const Json &array, std::size_t index, F &&parse_value) {
@@ -600,11 +602,11 @@ namespace hyprimate::shader {
                 for (const auto &[name, json] : items.items()) {
                     PathGuard field_guard("fields", name);
                     fields(json, {"type", "domain", "scale", "ping_pong", "lifetime"});
-                    Field field;
-                    field.name = name;
-                    auto parsed_type = compute::parse_type(text(json.at("type")));
+                    Field parsed_field;
+                    parsed_field.name = name;
+                    auto parsed_type = compute::parse_type(field(json, "type", text));
                     require(bool(parsed_type), "invalid field type: " + name);
-                    field.type = *parsed_type;
+                    parsed_field.type = *parsed_type;
                     require(json.contains("domain") != json.contains("scale"),
                         "field requires exactly one of domain or scale");
                     if (json.contains("domain")) {
@@ -614,21 +616,24 @@ namespace hyprimate::shader {
                         std::array<std::uint32_t, 3> axes{1, 1, 1};
                         for (std::size_t i = 0; i < domain.size(); ++i)
                             axes[i] = natural(domain[i], 1, compute::MAX_PIXELS);
-                        field.domain = compute::Domain{axes[0], axes[1], axes[2]};
+                        parsed_field.domain = compute::Domain{axes[0], axes[1], axes[2]};
                     } else {
-                        field.scale = number(json.at("scale"));
-                        require(
-                            *field.scale > 0 && *field.scale <= 1, "field scale must be in (0,1]");
+                        parsed_field.scale = number(json.at("scale"));
+                        require(*parsed_field.scale > 0 && *parsed_field.scale <= 1,
+                            "field scale must be in (0,1]");
                     }
-                    if (json.contains("ping_pong")) field.ping_pong = boolean(json.at("ping_pong"));
-                    if (json.contains("lifetime")) field.lifetime = lifetime(json.at("lifetime"));
-                    if (field.domain) {
-                        auto layout = compute::field_layout({field.type, *field.domain});
+                    if (json.contains("ping_pong"))
+                        parsed_field.ping_pong = boolean(json.at("ping_pong"));
+                    if (json.contains("lifetime"))
+                        parsed_field.lifetime = lifetime(json.at("lifetime"));
+                    if (parsed_field.domain) {
+                        auto layout =
+                            compute::field_layout({parsed_field.type, *parsed_field.domain});
                         require(bool(layout), "invalid field domain or size: " + name);
-                        storage += layout->storage_bytes * (field.ping_pong ? 2 : 1);
+                        storage += layout->storage_bytes * (parsed_field.ping_pong ? 2 : 1);
                         require(storage <= MAX_INSTANCE_BYTES, "instance storage exceeds 128 MiB");
                     }
-                    package.fields.push_back(std::move(field));
+                    package.fields.push_back(std::move(parsed_field));
                 }
             }
             require(package.textures.size() + package.fields.size() <= MAX_TEXTURES,
@@ -641,7 +646,8 @@ namespace hyprimate::shader {
                     fields(json, {"bytes", "ping_pong", "lifetime", "data", "path"});
                     Buffer b;
                     b.name = name;
-                    b.bytes = natural(json.at("bytes"), 1, 32 * MiB);
+                    b.bytes =
+                        field(json, "bytes", [](const Json &v) { return natural(v, 1, 32 * MiB); });
                     if (json.contains("ping_pong")) b.ping_pong = boolean(json.at("ping_pong"));
                     if (json.contains("lifetime")) b.lifetime = lifetime(json.at("lifetime"));
                     storage += b.bytes * (b.ping_pong ? 2 : 1);
@@ -684,7 +690,8 @@ namespace hyprimate::shader {
                         "draw_instances"});
                 Mesh mesh;
                 mesh.name = name;
-                mesh.count = natural(json.at("count"), 1, MaxInvocations);
+                mesh.count = field(
+                    json, "count", [](const Json &v) { return natural(v, 1, MaxInvocations); });
                 if (json.contains("instances"))
                     mesh.instances = natural(json.at("instances"), 1, MaxInvocations);
                 for (const auto &[key, destination] :
@@ -820,7 +827,7 @@ namespace hyprimate::shader {
                         "depth_attachment",
                         "workspace_items"});
                 Pass pass;
-                pass.name = text(json.at("name"));
+                pass.name = field(json, "name", text);
                 if (json.contains("phase"))
                     pass.phase = choice<Phase>(json.at("phase"),
                         {{"initialize", Phase::Initialize},
@@ -1211,6 +1218,7 @@ namespace hyprimate::shader {
         }
         void continuations(Package &package, const Json &json, bool optional) {
             using namespace animation;
+            PathGuard continuations_guard("continuations");
             array(json, ContinuationBroker::MAX_DECLARATIONS);
             require(!json.empty(), "continuations must not be empty");
             const auto index = [&](const Json &value) -> unsigned {
@@ -1229,6 +1237,7 @@ namespace hyprimate::shader {
                 return value.get<std::int64_t>();
             };
             for (const auto &item : json) {
+                IndexGuard item_guard(package.continuations.size());
                 fields(item,
                     {"version",
                         "id",
@@ -1247,8 +1256,9 @@ namespace hyprimate::shader {
                         "observation_scope",
                         "wallpaper"});
                 ContinuationDeclaration declaration;
-                declaration.version = natural(item.at("version"), 1, 1);
-                declaration.id = text(item.at("id"));
+                declaration.version =
+                    field(item, "version", [](const Json &v) { return natural(v, 1, 1); });
+                declaration.id = field(item, "id", text);
                 declaration.optional = optional;
                 if (item.contains("diagnostic_only"))
                     declaration.diagnostic_only = boolean(item.at("diagnostic_only"));
@@ -1264,21 +1274,30 @@ namespace hyprimate::shader {
                     declaration.wallpaper = choice<ContinuationWallpaper>(
                         item.at("wallpaper"), {{"original", ContinuationWallpaper::Original}});
                 auto &limits = declaration.limits;
-                limits.stride = natural(item.at("stride"), 4, ContinuationBroker::MAX_LANES * 4);
-                limits.packet_records =
-                    natural(item.at("packet_records"), 1, ContinuationBroker::MAX_PACKET_RECORDS);
-                limits.packet_bytes =
-                    natural(item.at("packet_bytes"), 1, ContinuationBroker::MAX_PACKET_BYTES);
-                limits.tick_records =
-                    natural(item.at("tick_records"), 1, ContinuationBroker::MAX_TICK_RECORDS);
-                limits.tick_bytes =
-                    natural(item.at("tick_bytes"), 1, ContinuationBroker::MAX_TICK_BYTES);
+                limits.stride = field(item, "stride", [](const Json &v) {
+                    return natural(v, 4, ContinuationBroker::MAX_LANES * 4);
+                });
+                limits.packet_records = field(item, "packet_records", [](const Json &v) {
+                    return natural(v, 1, ContinuationBroker::MAX_PACKET_RECORDS);
+                });
+                limits.packet_bytes = field(item, "packet_bytes", [](const Json &v) {
+                    return natural(v, 1, ContinuationBroker::MAX_PACKET_BYTES);
+                });
+                limits.tick_records = field(item, "tick_records", [](const Json &v) {
+                    return natural(v, 1, ContinuationBroker::MAX_TICK_RECORDS);
+                });
+                limits.tick_bytes = field(item, "tick_bytes", [](const Json &v) {
+                    return natural(v, 1, ContinuationBroker::MAX_TICK_BYTES);
+                });
                 declaration.begin = index(item.at("begin"));
                 declaration.end = index(item.at("end")) + 1;
-                declaration.max_draws =
-                    natural(item.at("max_draws"), 1, ContinuationBroker::MAX_PACKET_RECORDS);
+                declaration.max_draws = field(item, "max_draws", [](const Json &v) {
+                    return natural(v, 1, ContinuationBroker::MAX_PACKET_RECORDS);
+                });
                 array(item.at("lanes"), ContinuationBroker::MAX_LANES);
                 for (const auto &lane : item.at("lanes")) {
+                    PathGuard lanes_guard("lanes");
+                    IndexGuard lane_guard(declaration.lanes.size());
                     fields(lane, {"offset", "type", "min", "max"});
                     RecordLane value;
                     value.offset =
@@ -1299,6 +1318,8 @@ namespace hyprimate::shader {
                 }
                 array(item.at("slices"), 3);
                 for (const auto &slice : item.at("slices")) {
+                    PathGuard slices_guard("slices");
+                    IndexGuard slice_guard(declaration.slices.size());
                     fields(slice, {"placement", "begin", "end"});
                     ContinuationSlice value;
                     value.placement = choice<ContinuationPlacement>(slice.at("placement"),
@@ -1579,9 +1600,10 @@ namespace hyprimate::shader {
                     });
                     {
                         PathGuard default_guard("default");
-                        parameter.initial = value(json.at("default"), type);
+                        parameter.initial =
+                            field(json, "default", [&](const Json &v) { return value(v, type); });
                     }
-                    require(
+                    require_json(
                         type != ValueType::Bool || (!json.contains("min") && !json.contains("max")),
                         "boolean parameters do not accept ranges");
                     if (json.contains("min"))

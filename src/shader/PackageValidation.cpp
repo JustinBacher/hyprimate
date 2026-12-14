@@ -767,6 +767,7 @@ namespace hyprimate::shader::package_detail {
             const bool has_cpu =
                 std::ranges::any_of(p.passes, [](const Pass &pass) { return !pass.cpu.empty(); });
             require(p.wasm.empty() || has_cpu, "WASM module requires a CPU pass");
+            const bool has_first_owner = has_first_owner_extent(p);
             if (p.window_lifecycle) {
                 const auto &profile = *p.window_lifecycle;
                 require(ordinary_end >= (profile.worker_version ? 2U : 4U),
@@ -809,12 +810,11 @@ namespace hyprimate::shader::package_detail {
                             "Project must write gpu_update run_parameter");
                     }
                 }
-                const bool has_first_owner = has_first_owner_extent(p);
                 require(has_first_owner ==
                             bool(profile.gpu_update && profile.gpu_update->extent_parameters),
                     "first_owner textures require exactly one gpu_update extent group");
             }
-            require(p.window_lifecycle || !has_first_owner_extent(p),
+            require(p.window_lifecycle || !has_first_owner,
                 "first_owner textures require gpu_update extent parameters");
         }
         void validate_window_lifecycle_profile(ValidationContext &context) {
