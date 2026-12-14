@@ -94,7 +94,6 @@ using workspace_animation_detail::PreviewDrawAccess;
 using workspace_animation_detail::same_output_submission;
 using workspace_animation_detail::sample_resources;
 using workspace_animation_detail::ScopedCapture;
-using workspace_animation_detail::stack_view_capture;
 using workspace_animation_detail::TurnKind;
 using workspace_animation_detail::view_generation;
 using workspace_animation_detail::workspace_on_output;
@@ -626,7 +625,13 @@ namespace {
             !ctx.readOnlyEffects() &&
             same_output_submission(manager, ctx, monitor, manager->m_output_submission.serial)) {
             const auto serial = manager->m_output_submission.serial;
-            const auto ticket = manager->queue(ctx, monitor, now, serial);
+            // Authored packages replace only the ordinary, full-monitor workspace draw.
+            const bool replaceable =
+                manager->m_capture_profile == hyprimate::shader::WorkspaceCaptureProfile::Legacy ||
+                (workspace && workspace == monitor->m_activeWorkspace && translate == Vector2D{} &&
+                    scale == 1.F);
+            const auto ticket =
+                replaceable ? manager->queue(ctx, monitor, now, serial) : std::nullopt;
             if (ticket && same_output_submission(manager, ctx, monitor, serial) &&
                 !manager->m_output_submission.native_queued &&
                 !manager->m_output_submission.replacement.ticket) {
@@ -2211,12 +2216,13 @@ std::optional<hyprimate::workspace::TurnTicket> CWorkspaceAnimation::Impl::queue
         return std::nullopt;
     }
     const bool AUTHORED = m_capture_profile != hyprimate::shader::WorkspaceCaptureProfile::Legacy;
+    if (AUTHORED && m_leasing_workspace_views) return std::nullopt;
     if (AUTHORED && m_package_live_layers && debug_pass_enabled()) {
         cancel_transition(monitor);
         return std::nullopt;
     }
     if (AUTHORED &&
-        (!entry->effect_program || entry->effect_declined || m_leasing_workspace_views ||
+        (!entry->effect_program || entry->effect_declined ||
             !workspace_output_context(ctx, monitor) ||
             !capture_signature_matches(*entry, monitor) ||
             !workspace_on_output(resolve_workspace(active_turn->source().workspace), monitor) ||
@@ -2251,41 +2257,31 @@ std::optional<hyprimate::workspace::TurnTicket> CWorkspaceAnimation::Impl::queue
         .source_view = {},
         .destination_view = {}};
     const bool RESOURCES_READY = entry->source && entry->destination && entry->presentation;
+    const auto lifecycle = m_lifecycle;
     const auto ticket = active_turn->queue(RESOURCES_READY, [&] {
         if (AUTHORED) {
-            auto source = entry->source_frame;
-            auto destination = entry->destination_frame;
             if (m_capture_profile == hyprimate::shader::WorkspaceCaptureProfile::SceneStack) {
                 const auto stamp =
-                    [&](TurnKind kind, const auto &current, auto &blend, auto &view_stamp) {
-                        const float mix = blend.stale && !blend.published
-                                              ? 0.F
-                                              : static_cast<float>(active_turn->blend_mix(kind));
+                    [&](TurnKind kind, const auto &current, const auto &blend, auto &view_stamp) {
                         view_stamp.current = view_generation(current);
                         view_stamp.previous = blend.stale
                                                   ? view_generation(*blend.stale)
                                                   : hyprimate::workspace::WorkspaceViewGeneration{};
-                        view_stamp.mix = mix;
-                        return stack_view_capture(current, blend, mix);
+                        view_stamp.mix = blend.stale && !blend.published
+                                             ? 0.F
+                                             : static_cast<float>(active_turn->blend_mix(kind));
                     };
-                source = stamp(TurnKind::SourceIsolated,
+                stamp(TurnKind::SourceIsolated,
                     entry->source_frame,
                     entry->source_blend,
                     frame.source_view);
-                destination = stamp(TurnKind::DestinationLive,
+                stamp(TurnKind::DestinationLive,
                     entry->destination_frame,
                     entry->destination_blend,
                     frame.destination_view);
             }
-            return hyprimate::workspace::lease_workspace_views(source,
-                destination,
-                entry->presentation,
-                monitor->m_transformedSize,
-                m_capture_profile,
-                ctx.m_data.outFB,
-                ctx.m_data.currentFB,
-                m_package_item_scene)
-                .has_value();
+            // The pass factory will lease and recheck the views while rendering the package.
+            return true;
         }
         return prepare_frame(*entry,
                    TurnKind::SourceIsolated,
@@ -2296,72 +2292,80 @@ std::optional<hyprimate::workspace::TurnTicket> CWorkspaceAnimation::Impl::queue
                    frame.destination,
                    active_turn->blend_mix(TurnKind::DestinationLive));
     });
-    if (!ticket || turn(monitor) != active_turn.get() ||
-        active_turn->revision() != ticket->revision) {
+    const auto owns_candidate = [&] {
+        return HookBridge::active<Impl>() == this && m_lifecycle == lifecycle &&
+               turn(monitor) == active_turn.get() && state(monitor) == entry.get() &&
+               active_turn->revision() == ticket->revision &&
+               same_output_submission(this, ctx, monitor, output_serial) &&
+               !m_output_submission.native_queued && !m_output_submission.replacement.ticket;
+    };
+    if (!ticket || !owns_candidate()) return std::nullopt;
+    auto pass = hyprimate::workspace::make_workspace_presentation_pass(
+        hyprimate::workspace::WorkspacePresentationPassParams{.ticket = *ticket,
+            .output_serial = output_serial,
+            .context = &ctx,
+            .monitor = monitor,
+            .turn = active_turn,
+            .entry = entry,
+            .now = now,
+            .live_layers = AUTHORED && m_package_live_layers,
+            .frame = std::move(frame),
+            .matching_wallpaper =
+                (m_capture_profile != hyprimate::shader::WorkspaceCaptureProfile::SceneStack ||
+                    (entry->source_frame.wallpaper_comparable &&
+                        entry->destination_frame.wallpaper_comparable)) &&
+                hyprimate::workspace::wallpaper_matches<SP<Render::ITexture>>(
+                    entry->source_wallpaper_identity, entry->destination_wallpaper_identity),
+            .feedback = entry->frame_feedback,
+            .key = KEY});
+    if (!pass) {
+        if (owns_candidate()) cancel_transition(monitor);
         return std::nullopt;
     }
+    if (!owns_candidate()) return std::nullopt;
     sample_resources(KEY, *entry);
-    Render::IHyprRenderer::addPassElement(ctx,
-        hyprimate::workspace::make_workspace_presentation_pass(
-            hyprimate::workspace::WorkspacePresentationPassParams{.ticket = *ticket,
-                .output_serial = output_serial,
-                .context = &ctx,
-                .monitor = monitor,
-                .turn = active_turn,
-                .entry = entry,
-                .now = now,
-                .live_layers = AUTHORED && m_package_live_layers,
-                .frame = std::move(frame),
-                .matching_wallpaper =
-                    (m_capture_profile != hyprimate::shader::WorkspaceCaptureProfile::SceneStack ||
-                        (entry->source_frame.wallpaper_comparable &&
-                            entry->destination_frame.wallpaper_comparable)) &&
-                    hyprimate::workspace::wallpaper_matches<SP<Render::ITexture>>(
-                        entry->source_wallpaper_identity, entry->destination_wallpaper_identity),
-                .feedback = entry->frame_feedback,
-                .key = KEY}));
-    if (!AUTHORED)
-        active_turn->replay_hud([&](hyprimate::workspace::HudReplay step) {
-            using hyprimate::workspace::HudReplay;
-            const auto revision = active_turn->revision();
-            const auto REPLAY = [&](const PHLLSREF &weak, bool popup) {
-                if (turn(monitor) != active_turn.get() || active_turn->revision() != revision ||
-                    !scene_safe() || (replays_layers() && !hud_safe(monitor))) {
-                    return;
-                }
-                if (const auto SURFACE = weak.lock()) {
-                    ((*g_pHyprRenderer).*PreviewDrawAccess::LAYER)(
-                        ctx, SURFACE, monitor, now, popup, false, false);
-                }
-            };
-            if (step == HudReplay::Blur || step == HudReplay::RestoreBlur) {
-                Render::IHyprRenderer::addPassElement(ctx,
-                    hyprimate::workspace::make_workspace_hud_blur_pass(
-                        active_turn, monitor, step == HudReplay::RestoreBlur));
-            } else if (step == HudReplay::Popups) {
-                const auto layers_snapshot = monitor->m_layerSurfaceLayers;
-                for (const auto &layers : layers_snapshot) {
-                    for (const auto &weak : layers) {
-                        REPLAY(weak, true);
-                    }
-                }
-            } else {
-                auto layer = ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY;
-                if (step == HudReplay::Bottom) {
-                    layer = ZWLR_LAYER_SHELL_V1_LAYER_BOTTOM;
-                } else if (step == HudReplay::Top) {
-                    layer = ZWLR_LAYER_SHELL_V1_LAYER_TOP;
-                }
-                const auto layers_snapshot = monitor->m_layerSurfaceLayers[layer];
-                for (const auto &weak : layers_snapshot) {
-                    REPLAY(weak, false);
+    Render::IHyprRenderer::addPassElement(ctx, std::move(pass));
+    if (AUTHORED) return ticket;
+    active_turn->replay_hud([&](hyprimate::workspace::HudReplay step) {
+        using hyprimate::workspace::HudReplay;
+        const auto revision = active_turn->revision();
+        const auto REPLAY = [&](const PHLLSREF &weak, bool popup) {
+            if (turn(monitor) != active_turn.get() || active_turn->revision() != revision ||
+                !scene_safe() || (replays_layers() && !hud_safe(monitor))) {
+                return;
+            }
+            if (const auto SURFACE = weak.lock()) {
+                ((*g_pHyprRenderer).*PreviewDrawAccess::LAYER)(
+                    ctx, SURFACE, monitor, now, popup, false, false);
+            }
+        };
+        if (step == HudReplay::Blur || step == HudReplay::RestoreBlur) {
+            Render::IHyprRenderer::addPassElement(ctx,
+                hyprimate::workspace::make_workspace_hud_blur_pass(
+                    active_turn, monitor, step == HudReplay::RestoreBlur));
+        } else if (step == HudReplay::Popups) {
+            const auto layers_snapshot = monitor->m_layerSurfaceLayers;
+            for (const auto &layers : layers_snapshot) {
+                for (const auto &weak : layers) {
+                    REPLAY(weak, true);
                 }
             }
-        });
+        } else {
+            auto layer = ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY;
+            if (step == HudReplay::Bottom) {
+                layer = ZWLR_LAYER_SHELL_V1_LAYER_BOTTOM;
+            } else if (step == HudReplay::Top) {
+                layer = ZWLR_LAYER_SHELL_V1_LAYER_TOP;
+            }
+            const auto layers_snapshot = monitor->m_layerSurfaceLayers[layer];
+            for (const auto &weak : layers_snapshot) {
+                REPLAY(weak, false);
+            }
+        }
+    });
     return turn(monitor) == active_turn.get() && active_turn->revision() == ticket->revision &&
                    active_turn->active() && scene_safe() &&
                    (!replays_layers() || hud_safe(monitor)) &&
-                   (!AUTHORED || !m_package_live_layers || !debug_pass_enabled()) &&
                    same_output_submission(this, ctx, monitor, output_serial) &&
                    !m_output_submission.native_queued && !m_output_submission.replacement.ticket
                ? ticket

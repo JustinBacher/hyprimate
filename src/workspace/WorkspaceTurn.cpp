@@ -285,6 +285,25 @@ namespace hyprimate::workspace {
         return m_revision == REVISION ? FrameOutcome::Continued : FrameOutcome::Superseded;
     }
 
+    WorkspaceTurn::PresentationSample WorkspaceTurn::presentation_sample() const {
+        return {.generation = m_generation,
+            .tick = m_presented_frames + 1,
+            .progress = progress(),
+            .elapsed = m_elapsed,
+            .delta = m_elapsed - m_presented_elapsed,
+            .duration = m_pair_duration,
+            .direction = direction()};
+    }
+
+    std::optional<WorkspaceTurn::PresentationSample> WorkspaceTurn::queued_sample(
+        TurnTicket ticket) const {
+        if (!ticket.ticket || m_queued != ticket.ticket || m_revision != ticket.revision ||
+            !drawable()) {
+            return std::nullopt;
+        }
+        return presentation_sample();
+    }
+
     WorkspaceTurn::Presentation WorkspaceTurn::draw_queued(
         std::optional<TurnTicket> ticket, TurnResolver resolve, FrameDraw draw) {
         if (!ticket || ticket->ticket == 0) {
@@ -333,14 +352,7 @@ namespace hyprimate::workspace {
         }
         bool displayed;
         try {
-            displayed = draw(PresentationSample{.generation = turn->m_generation,
-                                 .tick = turn->m_presented_frames + 1,
-                                 .progress = turn->progress(),
-                                 .elapsed = turn->m_elapsed,
-                                 .delta = turn->m_elapsed - turn->m_presented_elapsed,
-                                 .duration = turn->m_pair_duration,
-                                 .direction = turn->direction()},
-                MAY_PRESENT);
+            displayed = draw(turn->presentation_sample(), MAY_PRESENT);
         } catch (...) {
             // A failed callback may already have submitted output. Never replay it.
             if (WorkspaceTurn *current = CURRENT()) {

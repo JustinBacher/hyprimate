@@ -253,7 +253,11 @@ namespace hyprimate::workspace {
             double delta;
             double duration;
             Direction direction;
+
+            bool operator==(const PresentationSample &) const = default;
         };
+        // Inspect an issued frame without consuming its ticket or advancing presentation time.
+        [[nodiscard]] std::optional<PresentationSample> queued_sample(TurnTicket ticket) const;
         using TurnResolver = std::function_ref<WorkspaceTurn *()>;
         using FrameDraw = std::function_ref<bool(
             const PresentationSample &, std::function_ref<bool()> may_present)>;
@@ -311,6 +315,7 @@ namespace hyprimate::workspace {
         void invalidate_callbacks();
 
       private:
+        [[nodiscard]] PresentationSample presentation_sample() const;
         void start_presentation_clock(double duration);
         void cancel_impl(std::string_view reason, bool invalidate);
         bool sample_transition(
