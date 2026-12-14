@@ -17,6 +17,7 @@ using bubble_package::Packet;
 alignas(Bubble) unsigned char model_storage[sizeof(Bubble)];
 Bubble *model = nullptr;
 Packet packet{};
+bubble_package::Scratch scratch;
 BubbleFormationParams formation;
 BubbleMotionParams movement;
 using bubble_screen::Record;
@@ -33,7 +34,7 @@ bool stage_emissions(const HyprimateWindowObservationV1 &o) {
     if (!emitter.poll()) return false;
     if (emitter.staged(o.tick)) return true;
     const auto &motion = model->motion();
-    const auto &frame = model->frame({o.capture[2], o.capture[3]});
+    const auto &frame = scratch.frame;
     const auto opened = [](const BubbleSurface &surface) {
         return std::any_of(surface.holes.begin(),
             surface.holes.begin() + std::min(surface.hole_count, surface.holes.size()),
@@ -42,8 +43,8 @@ bool stage_emissions(const HyprimateWindowObservationV1 &o) {
     std::array<BubbleImpact, K_BUBBLE_MAX_IMPACTS> shell_found{}, window_found{};
     const bool shell_ready = !shell_impacts && opened(frame.shell);
     const bool window_ready = !window_impacts && opened(frame.window);
-    const auto shell_count = shell_ready ? bubble_impacts(frame.shell, shell_found) : 0;
-    const auto window_count = window_ready ? bubble_impacts(frame.window, window_found) : 0;
+    const auto shell_count = shell_ready ? bubble_impacts(frame.shell, shell_found, scratch.cache) : 0;
+    const auto window_count = window_ready ? bubble_impacts(frame.window, window_found, scratch.cache) : 0;
     const bool has_emissions = !motion.trail().empty() || !motion.releases().empty() ||
         shell_count || window_count;
     if (!has_emissions) {
@@ -201,7 +202,7 @@ extern "C" HYPRIMATE_ENTRY("project") std::int32_t project() {
     HyprimateWindowObservationV1 o{};
     if (!model || hyprimate_window_observation(&o) || !(o.capture[2]>0 && o.capture[3]>0) ||
         !std::isfinite(o.scale) || o.scale<=0) return -1;
-    bubble_package::project(*model,{o.capture[2],o.capture[3]},o.scale,packet);
+    bubble_package::project(*model,{o.capture[2],o.capture[3]},o.scale,packet,scratch);
     if (!is_usable(packet.bounds)) return -1;
     HyprimateWindowPoseResultV1 pose{};
     const HyprimateParameterV1 blur{HYPRIMATE_FLOAT,0,{std::bit_cast<std::uint32_t>(blur_weight),0,0,0}};

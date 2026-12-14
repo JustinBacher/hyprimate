@@ -36,25 +36,17 @@ namespace hyprimate {
                    : Box{};
     }
 
-    namespace {
-        struct ImpactCache {
-            BubbleSurface key{};
-            std::array<BubbleImpact, K_BUBBLE_MAX_IMPACTS> impacts{};
-            std::array<std::uint32_t, K_BUBBLE_MAX_IMPACTS> ids{};
-            std::size_t count = 0;
-            bool valid = false;
-        };
-        const ImpactCache &impact_cache(const BubbleSurface &surface);
-    }  // namespace
-
-    // NOLINTNEXTLINE(readability-function-cognitive-complexity,misc-no-recursion): Preserve RNG and
-    // FP order; impact mode bypasses impact_cache.
+    // One traversal emits debris; impact_mode instead records screen-glass impacts. Callers always
+    // run the impact traversal first (see impact_entry below) and hand its ids to the emitting
+    // traversal, so neither pass calls the other and no cache state is shared between calls.
+    // NOLINTNEXTLINE(readability-function-cognitive-complexity): Preserve RNG and FP order.
     static std::size_t debris(const BubbleSurface &surface,
         std::span<BubbleParticle> out,
         std::span<BubbleImpact> impacts,
         std::span<detail::IdentifiedParticle> identified,
         bool impact_mode,
-        std::span<std::uint32_t> impact_ids = {}) {
+        std::span<std::uint32_t> impact_ids,
+        std::size_t impact_count) {
         if (!surface.closing || surface.speed <= 0 || surface.rate <= 0 ||
             surface.half_size.x <= 0 || surface.half_size.y <= 0) {
             return 0;
@@ -69,7 +61,6 @@ namespace hyprimate {
                 return 0;
             }
         }
-        const ImpactCache *selected = impact_mode ? nullptr : &impact_cache(surface);
         std::size_t count = 0;
         std::size_t hole_index = 0;
         for (const auto &hole :
@@ -376,7 +367,7 @@ namespace hyprimate {
                     const auto SOURCE_ID = static_cast<std::uint32_t>(
                         (HOLE_INDEX * 104) + (static_cast<std::size_t>(finger) * 4) + drop);
                     const bool CANDIDATE = drop == 0 && (impact_mode || [&] {
-                        const auto IDS = std::span(selected->ids).first(selected->count);
+                        const auto IDS = impact_ids.first(impact_count);
                         return std::ranges::find(IDS, SOURCE_ID) != IDS.end();
                     }());
                     double impact_velocity_factor = .3;
@@ -550,11 +541,13 @@ namespace hyprimate {
     }
 
     namespace {
-        // NOLINTNEXTLINE(misc-no-recursion): debris is called in impact mode, which bypasses
-        // impact_cache.
-        const ImpactCache &impact_cache(const BubbleSurface &surface) {
-            static thread_local std::array<ImpactCache, 2> cache;
-            auto &entry = surface.spherical ? cache.back() : cache.front();
+        // The slot for one membrane kind in a caller-owned cache; recomputed only when the fields
+        // the impact traversal reads differ from the key. Entries hold clock-zero impacts and
+        // bubble_impacts re-bases delays on copy-out, exactly as the former shared cache did.
+        // Hits copy nothing; a miss stores the key (one surface copy) and recomputes.
+        BubbleImpactCache::Entry &impact_entry(
+            const BubbleSurface &surface, BubbleImpactCache &cache) {
+            auto &entry = cache.entries[surface.spherical ? 1 : 0];
             const auto HOLE_COUNT = std::min(surface.hole_count, K_BUBBLE_HOLES);
             bool same = entry.valid && entry.key.speed == surface.speed &&
                         entry.key.rate == surface.rate && entry.key.debris == surface.debris &&
@@ -575,25 +568,49 @@ namespace hyprimate {
             }
             if (!same) {
                 entry.key = surface;
-                entry.valid = true;
                 BubbleSurface at_zero = surface;
                 at_zero.clock = 0;
-                entry.count = debris(at_zero, {}, entry.impacts, {}, true, entry.ids);
+                entry.count = debris(at_zero, {}, entry.impacts, {}, true, entry.ids, 0);
+                entry.valid = true;
             }
             return entry;
         }
+
+        // Impact data first, then debris against it: the emitting traversal never triggers an
+        // impact traversal, and the entry stays valid for the whole call because the cache is
+        // the caller's own and nothing here re-enters it.
+        std::size_t emit_particles(const BubbleSurface &surface,
+            std::span<BubbleParticle> out,
+            std::span<detail::IdentifiedParticle> identified,
+            BubbleImpactCache &cache) {
+            auto &entry = impact_entry(surface, cache);
+            return debris(surface,
+                out,
+                {},
+                identified,
+                false,
+                entry.ids,
+                std::min(entry.count, entry.ids.size()));
+        }
     }  // namespace
 
-    std::size_t bubble_particles(const BubbleSurface &surface, std::span<BubbleParticle> out) {
-        return debris(surface, out, {}, {}, false);
+    std::size_t bubble_particles(
+        const BubbleSurface &surface, std::span<BubbleParticle> out, BubbleImpactCache &cache) {
+        return emit_particles(surface, out, {}, cache);
     }
 
-    std::size_t bubble_impacts(const BubbleSurface &surface, std::span<BubbleImpact> out) {
+    std::size_t bubble_particles(const BubbleSurface &surface, std::span<BubbleParticle> out) {
+        BubbleImpactCache cache{};
+        return bubble_particles(surface, out, cache);
+    }
+
+    std::size_t bubble_impacts(
+        const BubbleSurface &surface, std::span<BubbleImpact> out, BubbleImpactCache &cache) {
         if (!surface.closing || surface.speed <= 0 || surface.rate <= 0 ||
             surface.half_size.x <= 0 || surface.half_size.y <= 0) {
             return 0;
         }
-        const auto &entry = impact_cache(surface);
+        const auto &entry = impact_entry(surface, cache);
         const auto OUTPUT_COUNT = std::min(out.size(), entry.count);
         auto impact = std::span(entry.impacts).first(OUTPUT_COUNT).begin();
         for (auto &output : out.first(OUTPUT_COUNT)) {
@@ -603,9 +620,15 @@ namespace hyprimate {
         return OUTPUT_COUNT;
     }
 
+    std::size_t bubble_impacts(const BubbleSurface &surface, std::span<BubbleImpact> out) {
+        BubbleImpactCache cache{};
+        return bubble_impacts(surface, out, cache);
+    }
+
     std::size_t detail::bubble_particles_with_ids(
         const BubbleSurface &surface, std::span<IdentifiedParticle> out) {
-        return debris(surface, {}, {}, out, false);
+        BubbleImpactCache cache{};
+        return emit_particles(surface, {}, out, cache);
     }
 
 }  // namespace hyprimate

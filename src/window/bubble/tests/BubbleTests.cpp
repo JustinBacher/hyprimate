@@ -89,17 +89,21 @@ namespace {
         bubble.begin(Transition::Open, BubbleDuration{1}, 9, SIZE);
         advance_for(bubble, 0.44);
         bubble.begin(Transition::Close, BubbleDuration{1}, 11, SIZE);
-        const auto ORIGINAL = bubble.frame(SIZE);
-        const auto RESIZED = bubble.frame({.x = SIZE.x * 1.5, .y = SIZE.y * 0.5});
-        CHECK(RESIZED.window.half_size.x == ORIGINAL.window.half_size.x * 1.5);
-        CHECK(RESIZED.window.half_size.y == ORIGINAL.window.half_size.y * 0.5);
-        CHECK(std::get<0>(RESIZED.window.holes).centre.x ==
-              std::get<0>(ORIGINAL.window.holes).centre.x * 1.5);
-        CHECK(std::get<0>(RESIZED.window.holes).centre.y ==
-              std::get<0>(ORIGINAL.window.holes).centre.y * .5);
-        CHECK(RESIZED.window.speed == ORIGINAL.window.speed * 1.5);
-        CHECK(std::get<0>(bubble.frame(SIZE).window.holes).radius ==
-              std::get<0>(ORIGINAL.window.holes).radius);
+        BubbleFrame original{};
+        bubble.frame(SIZE, original);
+        BubbleFrame resized{};
+        bubble.frame({.x = SIZE.x * 1.5, .y = SIZE.y * 0.5}, resized);
+        CHECK(resized.window.half_size.x == original.window.half_size.x * 1.5);
+        CHECK(resized.window.half_size.y == original.window.half_size.y * 0.5);
+        CHECK(std::get<0>(resized.window.holes).centre.x ==
+              std::get<0>(original.window.holes).centre.x * 1.5);
+        CHECK(std::get<0>(resized.window.holes).centre.y ==
+              std::get<0>(original.window.holes).centre.y * .5);
+        CHECK(resized.window.speed == original.window.speed * 1.5);
+        BubbleFrame restored{};
+        bubble.frame(SIZE, restored);
+        CHECK(
+            std::get<0>(restored.window.holes).radius == std::get<0>(original.window.holes).radius);
     }
 
     void check_surface_bounds(const Box &box, Vec2 size, const BubbleSurface &surface) {
@@ -227,7 +231,8 @@ namespace {
             const double y = y_magnitude * (unit_draw(random) < .5 ? -1 : 1);
             Bubble bubble;
             bubble.begin(Transition::Close, BubbleDuration{1}, input, SIZE);
-            const auto &frame = bubble.frame(SIZE);
+            BubbleFrame frame{};
+            bubble.frame(SIZE, frame);
             CHECK(frame.seed == material);
             CHECK(frame.window.holes[0].centre.x == x * SIZE.x * .5);
             CHECK(frame.window.holes[0].centre.y == -std::abs(y) * SIZE.y * .5);
@@ -261,6 +266,35 @@ namespace {
         }
     }
 
+    void frames_are_independent_snapshots() {
+        Bubble first;
+        Bubble second;
+        first.begin(Transition::Close, BubbleDuration{1}, 9, SIZE);
+        second.begin(Transition::Close, BubbleDuration{1}, 13, SIZE);
+        advance_for(first, .5);
+        advance_for(second, .5);
+        BubbleFrame first_frame{};
+        BubbleFrame second_frame{};
+        first.frame(SIZE, first_frame);
+        second.frame(SIZE, second_frame);
+        const double FIRST_HALF = first_frame.window.half_size.x;
+        const double SECOND_HALF = second_frame.window.half_size.x;
+        CHECK(FIRST_HALF > 0 && SECOND_HALF > 0);
+        // Projecting the other bubble, and the same bubble at another size into its own
+        // scratch, must not disturb a retained scratch or by-value frame.
+        const auto retained = first.frame(SIZE);
+        second.frame({.x = SIZE.x * 2, .y = SIZE.y}, second_frame);
+        CHECK(first_frame.window.half_size.x == FIRST_HALF);
+        CHECK(retained.window.half_size.x == FIRST_HALF);
+        CHECK(second_frame.window.half_size.x > SECOND_HALF);
+        // The by-value convenience and the scratch overload agree exactly.
+        BubbleFrame again{};
+        first.frame(SIZE, again);
+        CHECK(again.window.half_size.x == retained.window.half_size.x &&
+              again.seed == retained.seed &&
+              again.window.holes[0].radius == retained.window.holes[0].radius);
+    }
+
 }  // namespace
 
 int main() {
@@ -271,5 +305,6 @@ int main() {
     deterministic_and_invalid_input();
     seeded_rupture_draw_order();
     numeric_duration_and_resize_frames_are_finite();
+    frames_are_independent_snapshots();
     return g_failures == 0 ? 0 : 1;
 }

@@ -3,6 +3,7 @@
 #include <numbers>
 #include <span>
 
+#include "window/bubble/BubbleFramePrivate.hpp"
 #include "window/bubble/BubblePackage.hpp"
 
 namespace hyprimate::bubble_package {
@@ -52,12 +53,19 @@ namespace hyprimate::bubble_package {
         return {lane(p.centre.x, p.centre.y, p.tail.x, p.tail.y),
             lane(p.radius, p.tail_radius, p.depth, p.blur)};
     }
-    void project(const Bubble &bubble, Vec2 size, double pixel_scale, Packet &out) {
+    void project(
+        const Bubble &bubble, Vec2 size, double pixel_scale, Packet &out, Scratch &scratch) {
         out = {};
-        const auto &frame = bubble.frame(size);
+        bubble.frame(size, scratch.frame);
+        const auto &frame = scratch.frame;
         surface(std::span{out.surfaces.lanes}.first<SURFACE_LANES>(), frame.window);
         surface(std::span{out.surfaces.lanes}.subspan<SURFACE_LANES, SURFACE_LANES>(), frame.shell);
-        out.bounds = bubble.bounds(size);
+        // Render bounds derive from the frame just projected, with Bubble::bounds' exact
+        // invalid/closed semantics: an invalid size leaves a zeroed frame and a closed bubble
+        // draws nothing. No second projection.
+        out.bounds = (!bubble.closed() && frame.size.x > 0 && frame.size.y > 0)
+                         ? bubble_frame_detail::bubble_frame_bounds(frame)
+                         : Box{};
         const double pad = 4.0 / pixel_scale;
         const auto &shape = frame.window;
         const auto &deformation = shape.motion;
@@ -100,7 +108,7 @@ namespace hyprimate::bubble_package {
         std::array<BubbleParticle, K_BUBBLE_MAX_PARTICLES> particles;
         const std::array<const BubbleSurface *, 2> surfaces{&frame.shell, &frame.window};
         for (const auto *s : surfaces) {
-            const auto count = bubble_particles(*s, particles);
+            const auto count = bubble_particles(*s, particles, scratch.cache);
             for (const auto &p : std::span(particles).first(count)) {
                 out.particles[out.particle_count++] = pack_particle(p);
                 const double r = std::max(p.radius, p.tail_radius) + (4 + 2 * p.blur) / pixel_scale;
@@ -201,5 +209,9 @@ namespace hyprimate::bubble_package {
         out.bounds.y -= margin;
         out.bounds.w += 2 * margin;
         out.bounds.h += 2 * margin;
+    }
+    void project(const Bubble &bubble, Vec2 size, double pixel_scale, Packet &out) {
+        Scratch scratch;
+        project(bubble, size, pixel_scale, out, scratch);
     }
 }  // namespace hyprimate::bubble_package

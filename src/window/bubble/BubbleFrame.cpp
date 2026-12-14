@@ -62,6 +62,9 @@ namespace hyprimate {
         frame.micro_count = m_motion.microbubbles(frame.micro);
     }
 
+    // Direct projection into caller-owned scratch: writes the surfaces, scalars and count-gated
+    // array prefixes; entries beyond the counts are left untouched, so reusing a scratch needs
+    // no clearing pass and no other scratch is affected.
     void Bubble::project(Vec2 size, BubbleFrame &frame) const {
         initialize_frame(frame, size);
         if (!m_active) {

@@ -33,8 +33,21 @@ namespace hyprimate::bubble_package {
         Box bounds;
     };
 
+    // Caller-owned projection scratch: one frame and one impact memo, reused across calls so a
+    // per-frame loop neither copies a frame by value nor recomputes a surface's impacts against
+    // a throwaway cache. Entries stay correct across windows: they are keyed by every field the
+    // impact traversal reads, so a changed surface simply misses.
+    struct Scratch {
+        BubbleFrame frame;
+        BubbleImpactCache cache;
+    };
+
     [[nodiscard]] Micro pack_micro(const BubbleMicro &b);
     [[nodiscard]] Particle pack_particle(const BubbleParticle &p);
     // Capture-local, independent of target clipping. pixel_scale includes fractional output scale.
     void project(const Bubble &bubble, Vec2 size, double pixel_scale, Packet &out);
+    // As above, projecting into the caller's scratch: the frame fills once, the render bounds
+    // derive from that fill (no second projection), and particles reuse the impact memo.
+    void project(
+        const Bubble &bubble, Vec2 size, double pixel_scale, Packet &out, Scratch &scratch);
 }  // namespace hyprimate::bubble_package

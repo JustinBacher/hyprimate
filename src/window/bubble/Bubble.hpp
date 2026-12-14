@@ -106,6 +106,21 @@ namespace hyprimate {
         [[nodiscard]] Box bounds(Vec2 frame_centre, double lifetime) const;
     };
 
+    // Caller-owned memo of one surface's screen-glass impacts, keyed by every field the impact
+    // computation reads. One slot per membrane kind (flat window, spherical shell), so interleaved
+    // surfaces of different kinds do not evict each other; reuse one cache per surface stream and
+    // never share it between threads. Hits copy nothing; a miss stores the key and recomputes.
+    struct BubbleImpactCache {
+        struct Entry {
+            BubbleSurface key{};
+            std::array<BubbleImpact, K_BUBBLE_MAX_IMPACTS> impacts{};
+            std::array<std::uint32_t, K_BUBBLE_MAX_IMPACTS> ids{};
+            std::size_t count = 0;
+            bool valid = false;
+        };
+        std::array<Entry, 2> entries{};
+    };
+
     // Azimuth of a point around a hole. Flat: atan2(p.y - c.y, p.x - c.x) in surface px. Spherical
     // (unit point P, unit centre c): a = (0, 0, 1) when |c.z| < 0.9, otherwise (1, 0, 0); e1 =
     // normalize(cross(a, c)); e2 = cross(c, e1); atan2(dot(P, e2), dot(P, e1)). The shader uses the
@@ -116,9 +131,15 @@ namespace hyprimate {
     double bubble_hole_boundary(const BubbleHole &hole, double phi);
     // Debris of one surface's rupture visible now; returns the number written (at most out.size()).
     std::size_t bubble_particles(const BubbleSurface &surface, std::span<BubbleParticle> out);
+    // As above, reusing (and refining) the caller's impact memo instead of a throwaway one.
+    std::size_t bubble_particles(
+        const BubbleSurface &surface, std::span<BubbleParticle> out, BubbleImpactCache &cache);
     // Every screen-glass impact of one surface's rupture, past or future; returns the number
     // written.
     std::size_t bubble_impacts(const BubbleSurface &surface, std::span<BubbleImpact> out);
+    // As above, reusing the caller's impact memo.
+    std::size_t bubble_impacts(
+        const BubbleSurface &surface, std::span<BubbleImpact> out, BubbleImpactCache &cache);
 
     struct BubbleDuration {
         double seconds;
@@ -159,12 +180,17 @@ namespace hyprimate {
         // The movement still disturbs the window's film.
         [[nodiscard]] bool stirred() const;
         [[nodiscard]] const BubbleMotion &motion() const;
-        // Drops movement emissions without changing the prepared geometry.
+        // Drops movement emissions without changing projected geometry.
         void clear_emissions();
-        // Returns a borrowed frame, refreshed in place for each exact size and geometry revision.
-        // Copy it to retain a snapshot; a later projection may overwrite this object. Invalid
-        // sizes return an immutable empty frame.
-        [[nodiscard]] const BubbleFrame &frame(Vec2 size) const;
+        // Projects into caller-owned scratch. The caller owns `out` outright: it may retain,
+        // share or reuse it freely, concurrent calls on distinct scratches never interact, and
+        // reusing a scratch overwrites only its own previous contents. Invalid sizes leave
+        // zeroed surfaces and counts in `out`.
+        void frame(Vec2 size, BubbleFrame &out) const;
+        // Convenience equivalent returning a fresh frame by value; its storage is the caller's,
+        // never this object's. Prefer the scratch overload in per-frame loops to name the
+        // storage explicitly. Invalid sizes return an empty frame.
+        [[nodiscard]] BubbleFrame frame(Vec2 size) const;
         // Contains every drawn surface pixel and every particle (ligaments and perspective
         // included).
         [[nodiscard]] Box bounds(Vec2 size) const;
@@ -172,11 +198,7 @@ namespace hyprimate {
       private:
         void apply_motion(BubbleFrame &frame) const;
         void project(Vec2 size, BubbleFrame &frame) const;
-        void invalidate_geometry() noexcept;
 
-        mutable BubbleFrame m_prepared{};
-        mutable Vec2 m_prepared_size{};
-        mutable bool m_geometry_dirty = true;
         BubbleSurface m_close_window{};
         Vec2 m_size{};
         double m_duration = 0;

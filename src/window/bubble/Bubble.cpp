@@ -170,9 +170,10 @@ namespace hyprimate {
         BubbleSurface START_WINDOW{};
         double START_SEED = 0;
         if (INHERIT) {
-            const auto &START = frame(size);
-            START_WINDOW = START.window;
-            START_SEED = START.seed;
+            BubbleFrame start_frame{};
+            frame(size, start_frame);
+            START_WINDOW = start_frame.window;
+            START_SEED = start_frame.seed;
         } else {
             START_WINDOW.half_size = {.x = size.x * .5, .y = size.y * .5};
             START_WINDOW.visibility = 1;
@@ -211,7 +212,6 @@ namespace hyprimate {
             m_formation.begin(size, seed, formation);
         }
         m_closed = false;
-        invalidate_geometry();
     }
 
     void Bubble::advance(double elapsed) {
@@ -234,7 +234,6 @@ namespace hyprimate {
                 m_close_from_opening = false;
             }
         }
-        invalidate_geometry();
     }
 
     void Bubble::advance(double elapsed, Vec2 size, Box body, const BubbleMotionParams &params) {
@@ -256,7 +255,6 @@ namespace hyprimate {
             m_flow +=
                 std::min(elapsed, STALL_SECONDS) * (.6 + std::min(m_motion.speed() / 800, 3.0));
         }
-        invalidate_geometry();
     }
 
     void Bubble::reset() {
@@ -270,7 +268,6 @@ namespace hyprimate {
         m_duration = m_elapsed = m_seed = 0;
         m_rupture = {};
         m_active = m_opening = m_closed = false;
-        invalidate_geometry();
     }
 
     void Bubble::drive(Vec2 displacement, bool carried) {
@@ -279,7 +276,6 @@ namespace hyprimate {
             return;
         }
         m_motion.drive(displacement, carried);
-        invalidate_geometry();
     }
 
     void Bubble::seed_motion(std::uint64_t seed) {
@@ -290,11 +286,7 @@ namespace hyprimate {
         if (m_close_motion_frozen) {
             return;
         }
-        const bool WAS_STIRRED = m_motion.stirred();
         m_motion.reset();
-        if (WAS_STIRRED) {
-            invalidate_geometry();
-        }
     }
 
     bool Bubble::landed() const {
@@ -327,30 +319,34 @@ namespace hyprimate {
         return m_closed;
     }
 
-    void Bubble::invalidate_geometry() noexcept {
-        m_geometry_dirty = true;
+    void Bubble::frame(Vec2 size, BubbleFrame &out) const {
+        if (!usable(size)) {
+            // Zero only the gated header (surfaces, scalars, counts); entries beyond the counts
+            // are never read, so the scratch needs no full-frame reset.
+            out.size = {};
+            out.window = {};
+            out.shell = {};
+            out.seed = 0;
+            out.formation_count = 0;
+            out.micro_count = 0;
+            return;
+        }
+        project(size, out);
     }
 
-    const BubbleFrame &Bubble::frame(Vec2 size) const {
-        if (!usable(size)) {
-            static const BubbleFrame INVALID{};
-            return INVALID;
-        }
-        if (!m_geometry_dirty && m_prepared_size.x == size.x && m_prepared_size.y == size.y) {
-            return m_prepared;
-        }
-        project(size, m_prepared);
-        m_prepared_size = size;
-        m_geometry_dirty = false;
-        return m_prepared;
+    BubbleFrame Bubble::frame(Vec2 size) const {
+        BubbleFrame out{};
+        frame(size, out);
+        return out;
     }
 
     Box Bubble::bounds(Vec2 size) const {
         if (!usable(size) || m_closed) {
             return {};
         }
-        const auto &FRAME = frame(size);
-        return bubble_frame_detail::bubble_frame_bounds(FRAME);
+        BubbleFrame frame_storage{};
+        frame(size, frame_storage);
+        return bubble_frame_detail::bubble_frame_bounds(frame_storage);
     }
 
 }  // namespace hyprimate
