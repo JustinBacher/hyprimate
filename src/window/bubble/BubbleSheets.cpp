@@ -16,8 +16,6 @@ namespace hyprimate {
     using detail::basis;
     using detail::BurstEvent;
     using detail::collapse;
-    using detail::cross;
-    using detail::dot;
     using detail::normalize;
     using detail::PI_VALUE;
     using detail::radius_at;
@@ -65,8 +63,8 @@ namespace hyprimate {
         Vec3 rotate(Vec3 value, Vec3 axis, double angle) {
             const double COSINE = std::cos(angle);
             const double SINE = std::sin(angle);
-            const double DOT_PRODUCT = dot(axis, value);
-            const Vec3 CROSS_PRODUCT = cross(axis, value);
+            const double DOT_PRODUCT = vec_dot(axis, value);
+            const Vec3 CROSS_PRODUCT = vec_cross(axis, value);
             return {
                 .x = (value.x * COSINE) + (CROSS_PRODUCT.x * SINE) +
                      (axis.x * DOT_PRODUCT * (1 - COSINE)),
@@ -91,7 +89,7 @@ namespace hyprimate {
         const double PHI = bubble_hole_azimuth(HOLE, material, surface.spherical);
         const double HOLE_BOUNDARY = bubble_hole_boundary(HOLE, PHI);
         const double HOLE_DISTANCE =
-            surface.spherical ? std::acos(std::clamp(dot(material, HOLE.centre), -1.0, 1.0))
+            surface.spherical ? std::acos(std::clamp(vec_dot(material, HOLE.centre), -1.0, 1.0))
                               : std::hypot(material.x - HOLE.centre.x, material.y - HOLE.centre.y);
         const double CURL_WIDTH = bubble_curl_section(
             surface, HOLE, HOLE_BOUNDARY * (surface.spherical ? RADIUS : 1), PHI)
@@ -121,7 +119,7 @@ namespace hyprimate {
             const double BOUNDARY = bubble_hole_boundary(OTHER, OTHER_PHI);
             const double DISTANCE =
                 surface.spherical
-                    ? std::acos(std::clamp(dot(material, OTHER.centre), -1.0, 1.0))
+                    ? std::acos(std::clamp(vec_dot(material, OTHER.centre), -1.0, 1.0))
                     : std::hypot(material.x - OTHER.centre.x, material.y - OTHER.centre.y);
             const double WIDTH = bubble_curl_section(
                 surface, OTHER, BOUNDARY * (surface.spherical ? RADIUS : 1), OTHER_PHI)
@@ -186,7 +184,7 @@ namespace hyprimate {
                     const std::size_t HOLE_INDEX = index++;
                     const double ARRIVAL_DISTANCE =
                         surface.spherical
-                            ? std::acos(std::clamp(dot(POINT, hole.centre), -1.0, 1.0))
+                            ? std::acos(std::clamp(vec_dot(POINT, hole.centre), -1.0, 1.0))
                             : std::hypot(POINT.x - hole.centre.x, POINT.y - hole.centre.y);
                     const double ARRIVAL = hole.start + (ARRIVAL_DISTANCE / surface.speed);
                     if (ARRIVAL < first) {
@@ -309,10 +307,10 @@ namespace hyprimate {
                     }
                     const auto PRIOR = sheet_hole(surface, sheet, i);
                     const double DISTANCE =
-                        surface.spherical
-                            ? std::acos(std::clamp(dot(MATERIAL_POINT, PRIOR.centre), -1.0, 1.0))
-                            : std::hypot(MATERIAL_POINT.x - PRIOR.centre.x,
-                                  MATERIAL_POINT.y - PRIOR.centre.y);
+                        surface.spherical ? std::acos(std::clamp(
+                                                vec_dot(MATERIAL_POINT, PRIOR.centre), -1.0, 1.0))
+                                          : std::hypot(MATERIAL_POINT.x - PRIOR.centre.x,
+                                                MATERIAL_POINT.y - PRIOR.centre.y);
                     const double PRIOR_PHI =
                         bubble_hole_azimuth(PRIOR, MATERIAL_POINT, surface.spherical);
                     if (DISTANCE < bubble_hole_boundary(PRIOR, PRIOR_PHI)) {

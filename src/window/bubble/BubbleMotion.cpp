@@ -17,14 +17,14 @@ namespace hyprimate {
         if (!finite(displacement)) {
             return;
         }
-        m_pending = add(m_pending, displacement);
+        m_pending = vec_add(m_pending, displacement);
         if (!carried) {
             return;
         }
-        m_carry = sub(m_carry, displacement);
-        const double CARRY_LENGTH = length(m_carry);
+        m_carry = vec_subtract(m_carry, displacement);
+        const double CARRY_LENGTH = vec_length(m_carry);
         if (CARRY_LENGTH > MAX_CARRY) {
-            m_carry = mul(m_carry, MAX_CARRY / CARRY_LENGTH);
+            m_carry = vec_scale(m_carry, MAX_CARRY / CARRY_LENGTH);
         }
     }
 
@@ -118,11 +118,11 @@ namespace hyprimate {
         switch (m_params.shape) {
             case BubbleShape::Pillow:
                 m_shape.round = PILLOW_ROUND * ROUNDNESS;
-                m_shape.extent = mul(HALF, PILLOW_EXTENT);
+                m_shape.extent = vec_scale(HALF, PILLOW_EXTENT);
                 break;
             case BubbleShape::Ellipse:
                 m_shape.round = .92 * ROUNDNESS;
-                m_shape.extent = mul(HALF, 1.1);
+                m_shape.extent = vec_scale(HALF, 1.1);
                 break;
             case BubbleShape::Circle: {
                 m_shape.round = .92 * ROUNDNESS;
@@ -174,20 +174,22 @@ namespace hyprimate {
         if (m_carry.x != 0 || m_carry.y != 0 || m_carry_rate.x != 0 || m_carry_rate.y != 0) {
             const double FREQUENCY = CARRY_FREQUENCY;
             const double DECAY = std::exp(-FREQUENCY * DELTA_TIME);
-            const Vec2 CARRY_TERM = add(m_carry_rate, mul(m_carry, FREQUENCY));
-            m_carry = mul(add(m_carry, mul(CARRY_TERM, DELTA_TIME)), DECAY);
-            m_carry_rate = mul(sub(m_carry_rate, mul(CARRY_TERM, FREQUENCY * DELTA_TIME)), DECAY);
+            const Vec2 CARRY_TERM = vec_add(m_carry_rate, vec_scale(m_carry, FREQUENCY));
+            m_carry = vec_scale(vec_add(m_carry, vec_scale(CARRY_TERM, DELTA_TIME)), DECAY);
+            m_carry_rate = vec_scale(
+                vec_subtract(m_carry_rate, vec_scale(CARRY_TERM, FREQUENCY * DELTA_TIME)), DECAY);
         }
-        Vec2 observed = mul(add(m_pending, sub(m_carry, m_carry_mark)), 1 / DELTA_TIME);
+        Vec2 observed =
+            vec_scale(vec_add(m_pending, vec_subtract(m_carry, m_carry_mark)), 1 / DELTA_TIME);
         m_carry_mark = m_carry;
         m_pending = {};
         if (!finite(observed)) {
             observed = {};
         }
-        if (length(observed) > MAX_SPEED) {
-            observed = mul(observed, MAX_SPEED / length(observed));
+        if (vec_length(observed) > MAX_SPEED) {
+            observed = vec_scale(observed, MAX_SPEED / vec_length(observed));
         }
-        if (!m_stirred && length(observed) == 0 && m_carry.x == 0 && m_carry.y == 0) {
+        if (!m_stirred && vec_length(observed) == 0 && m_carry.x == 0 && m_carry.y == 0) {
             return;
         }
         m_stirred = true;
@@ -195,19 +197,19 @@ namespace hyprimate {
         const double BLEND = 1 - std::exp(-DELTA_TIME / VELOCITY_SMOOTHING);
         const Vec2 PREVIOUS = m_velocity;
         const double PREVIOUS_SPEED = m_speed;
-        m_response = add(m_response, mul(sub(observed, m_response), BLEND));
-        m_velocity = add(m_velocity, mul(sub(m_response, m_velocity), BLEND));
-        m_speed = length(m_velocity);
-        const Vec2 ACCELERATION = mul(sub(m_velocity, PREVIOUS), 1 / DELTA_TIME);
+        m_response = vec_add(m_response, vec_scale(vec_subtract(observed, m_response), BLEND));
+        m_velocity = vec_add(m_velocity, vec_scale(vec_subtract(m_response, m_velocity), BLEND));
+        m_speed = vec_length(m_velocity);
+        const Vec2 ACCELERATION = vec_scale(vec_subtract(m_velocity, PREVIOUS), 1 / DELTA_TIME);
         const double SPEED_RATE = (m_speed - PREVIOUS_SPEED) / DELTA_TIME;
         if (m_speed > 20) {
-            const Vec2 BACK = mul(m_velocity, -1 / m_speed);
-            if (length(m_behind) < .5) {
+            const Vec2 BACK = vec_scale(m_velocity, -1 / m_speed);
+            if (vec_length(m_behind) < .5) {
                 m_behind = BACK;
             } else {
-                const double TURN =
-                    std::atan2((m_behind.x * BACK.y) - (m_behind.y * BACK.x), dot(m_behind, BACK)) *
-                    (1 - std::exp(-DELTA_TIME / BEHIND_TURN));
+                const double TURN = std::atan2((m_behind.x * BACK.y) - (m_behind.y * BACK.x),
+                                        vec_dot(m_behind, BACK)) *
+                                    (1 - std::exp(-DELTA_TIME / BEHIND_TURN));
                 const double COSINE = std::cos(TURN);
                 const double SINE = std::sin(TURN);
                 m_behind = {.x = (m_behind.x * COSINE) - (m_behind.y * SINE),
@@ -246,9 +248,9 @@ namespace hyprimate {
         const double LIMIT = drag_limit();
         double waves = 0;
         for (const auto &wave : m_wave) {
-            waves += length(wave);
+            waves += vec_length(wave);
         }
-        const double STRESS = (LIMIT > 0 ? length(m_lag) / LIMIT : 0) +
+        const double STRESS = (LIMIT > 0 ? vec_length(m_lag) / LIMIT : 0) +
                               (.35 * waves / std::max(1.0, .02 * reference())) +
                               (.3 * std::abs(m_pressure.x));
         const double TARGET = m_params.strength > 0 ? .6 * std::clamp(STRESS, 0.0, 1.0) : 0.0;
@@ -264,17 +266,17 @@ namespace hyprimate {
         double wave_rate = 0;
         const auto *rate = m_wave_rate.data();
         for (const Vec2 SHAPE_WAVE : m_wave) {
-            wave_rest = std::max(wave_rest, length(SHAPE_WAVE));
-            wave_rate = std::max(wave_rate, length(*rate++));
+            wave_rest = std::max(wave_rest, vec_length(SHAPE_WAVE));
+            wave_rate = std::max(wave_rate, vec_length(*rate++));
         }
         const bool STRANDS =
             std::ranges::any_of(m_strands, [](const Strand &strand) { return strand.live; });
-        const bool QUIET = m_speed < 2 && length(m_response) < 2 && length(m_lag) < .05 &&
-                           length(m_lag_rate) < .5 && wave_rest < .02 && wave_rate < .5 &&
-                           length(m_pressure) < 1e-3 && length(m_pressure_rate) < 1e-2 &&
+        const bool QUIET = m_speed < 2 && vec_length(m_response) < 2 && vec_length(m_lag) < .05 &&
+                           vec_length(m_lag_rate) < .5 && wave_rest < .02 && wave_rate < .5 &&
+                           vec_length(m_pressure) < 1e-3 && vec_length(m_pressure_rate) < 1e-2 &&
                            m_sheen < .003 && m_attached_count == 0 && !STRANDS && m_hold == 0 &&
                            std::abs(m_round) < 1e-3 && std::abs(m_round_rate) < 1e-2 &&
-                           length(m_carry) < .05 && length(m_carry_rate) < .5;
+                           vec_length(m_carry) < .05 && vec_length(m_carry_rate) < .5;
         if (QUIET) {
             // Every remaining disturbance is far below a pixel: come to rest exactly.
             const auto TRAIL = m_trail;
@@ -296,20 +298,21 @@ namespace hyprimate {
         // acceleration and carried forward by its own momentum when the window stops.
         Vec2 target{};
         if (m_speed > 1e-6) {
-            target = mul(m_velocity,
+            target = vec_scale(m_velocity,
                 -STRENGTH * std::clamp(.05 * REFERENCE, 4.0, 32.0) * std::tanh(m_speed / 1600) /
                     m_speed);
         }
         const double LAG_FREQUENCY_SQUARED = LAG_FREQUENCY * LAG_FREQUENCY;
-        const Vec2 LAG_FORCE = sub(sub(mul(sub(m_lag, target), -LAG_FREQUENCY_SQUARED),
-                                       mul(m_lag_rate, 2 * LAG_DAMPING * LAG_FREQUENCY)),
-            mul(acceleration, .45 * STRENGTH));
-        m_lag_rate = add(m_lag_rate, mul(LAG_FORCE, step_seconds));
-        m_lag = add(m_lag, mul(m_lag_rate, step_seconds));
+        const Vec2 LAG_FORCE = vec_subtract(
+            vec_subtract(vec_scale(vec_subtract(m_lag, target), -LAG_FREQUENCY_SQUARED),
+                vec_scale(m_lag_rate, 2 * LAG_DAMPING * LAG_FREQUENCY)),
+            vec_scale(acceleration, .45 * STRENGTH));
+        m_lag_rate = vec_add(m_lag_rate, vec_scale(LAG_FORCE, step_seconds));
+        m_lag = vec_add(m_lag, vec_scale(m_lag_rate, step_seconds));
 
         // The sloshing interior pushes on the outline in its own direction; air buffets a moving
         // film off resonance, so sustained travel keeps a faint, irregular ripple.
-        const double SLOSH = length(m_lag_rate);
+        const double SLOSH = vec_length(m_lag_rate);
         const double THETA = std::atan2(m_lag_rate.y, m_lag_rate.x);
         const double SCALE = STRENGTH * REFERENCE / 600;
         const double BUFFET = SCALE * std::clamp(m_speed / 1600, 0.0, 1.5);
@@ -334,9 +337,10 @@ namespace hyprimate {
                      (BUFFET * *gust * std::cos((1.13 * DRIFT) + m_phase[(wave_index + 1) % 4])),
             };
             const Vec2 ACCEL =
-                sub(sub(FORCE, mul(wave, FREQUENCY * FREQUENCY)), mul(*rate, 2 * DECAY));
-            *rate = add(*rate, mul(ACCEL, step_seconds));
-            wave = add(wave, mul(*rate, step_seconds));
+                vec_subtract(vec_subtract(FORCE, vec_scale(wave, FREQUENCY * FREQUENCY)),
+                    vec_scale(*rate, 2 * DECAY));
+            *rate = vec_add(*rate, vec_scale(ACCEL, step_seconds));
+            wave = vec_add(wave, vec_scale(*rate, step_seconds));
             ++gain;
             ++gust;
             ++rate;
@@ -353,7 +357,7 @@ namespace hyprimate {
         m_pressure_rate.y += ((-PRESSURE_RATE * PRESSURE_RATE * (m_pressure.y - (.5 * DRIVE))) -
                                  (2 * .4 * PRESSURE_RATE * m_pressure_rate.y)) *
                              step_seconds;
-        m_pressure = add(m_pressure, mul(m_pressure_rate, step_seconds));
+        m_pressure = vec_add(m_pressure, vec_scale(m_pressure_rate, step_seconds));
 
         // Surface tension draws the moving film in nearly without overshoot; spreading back into
         // the frame is softer and swells past it once before the rectangle settles.
@@ -377,7 +381,7 @@ namespace hyprimate {
             const double FACTOR = std::pow(
                 std::pow(std::abs(COSINE), 12.0) + std::pow(std::abs(SINE), 12.0), -1.0 / 12.0);
             const Vec2 POINT =
-                add(CENTRE, Vec2{.x = HALF.x * COSINE * FACTOR, .y = HALF.y * SINE * FACTOR});
+                vec_add(CENTRE, Vec2{.x = HALF.x * COSINE * FACTOR, .y = HALF.y * SINE * FACTOR});
             return bubble_motion_point(MEMBRANE, m_shape, POINT);
         };
         constexpr double EPSILON = .01;
@@ -385,20 +389,21 @@ namespace hyprimate {
         outline_result.point = POINT_AT(angle);
         const Vec2 BEFORE = POINT_AT(angle - EPSILON);
         const Vec2 AFTER = POINT_AT(angle + EPSILON);
-        const Vec2 SPAN = sub(AFTER, BEFORE);
-        const double SPAN_LENGTH = length(SPAN);
+        const Vec2 SPAN = vec_subtract(AFTER, BEFORE);
+        const double SPAN_LENGTH = vec_length(SPAN);
         outline_result.stretch = SPAN_LENGTH / (2 * EPSILON);
         outline_result.tangent = SPAN_LENGTH > 0
-                                     ? mul(SPAN, 1 / SPAN_LENGTH)
+                                     ? vec_scale(SPAN, 1 / SPAN_LENGTH)
                                      : Vec2{.x = -std::sin(angle), .y = std::cos(angle)};
         outline_result.normal = {.x = outline_result.tangent.y, .y = -outline_result.tangent.x};
-        if (dot(outline_result.normal, sub(outline_result.point, add(CENTRE, m_shape.carry))) < 0) {
-            outline_result.normal = mul(outline_result.normal, -1);
+        if (vec_dot(outline_result.normal,
+                vec_subtract(outline_result.point, vec_add(CENTRE, m_shape.carry))) < 0) {
+            outline_result.normal = vec_scale(outline_result.normal, -1);
         }
-        const Vec2 BEND = sub(add(AFTER, BEFORE), mul(outline_result.point, 2));
+        const Vec2 BEND = vec_subtract(vec_add(AFTER, BEFORE), vec_scale(outline_result.point, 2));
         outline_result.curvature =
             outline_result.stretch > 1e-6
-                ? length(BEND) /
+                ? vec_length(BEND) /
                       (outline_result.stretch * outline_result.stretch * EPSILON * EPSILON)
                 : 0;
         return outline_result;

@@ -21,20 +21,11 @@ namespace hyprimate::paper {
 #endif
         }
 
-        Vec3 sub(Vec3 a, Vec3 b) {
-            return {a.x - b.x, a.y - b.y, a.z - b.z};
-        }
-        Vec3 cross(Vec3 a, Vec3 b) {
-            return {a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x};
-        }
-        double dot(Vec3 a, Vec3 b) {
-            return a.x * b.x + a.y * b.y + a.z * b.z;
-        }
         double norm(Vec3 a) {
-            return std::sqrt(dot(a, a));
+            return std::sqrt(hyprimate::vec_dot(a, a));
         }
         Vec3 midpoint(Vec3 a, Vec3 b) {
-            return {(a.x + b.x) * 0.5, (a.y + b.y) * 0.5, (a.z + b.z) * 0.5};
+            return hyprimate::vec_scale(hyprimate::vec_add(a, b), 0.5);
         }
         using Key = std::pair<std::uint64_t, std::uint64_t>;
         Key key(std::uint64_t a, std::uint64_t b) {
@@ -51,7 +42,7 @@ namespace hyprimate::paper {
             Vec3 result{};
             for (const auto index : patch) {
                 const auto &node = nodes[index];
-                const auto spin = cross(node.x, node.velocity);
+                const auto spin = hyprimate::vec_cross(node.x, node.velocity);
                 result.x += spin.x / node.inv_mass;
                 result.y += spin.y / node.inv_mass;
                 result.z += spin.z / node.inv_mass;
@@ -86,15 +77,16 @@ namespace hyprimate::paper {
             centre.x /= total;
             centre.y /= total;
             centre.z /= total;
-            const Vec3 impulse = sub(linear, patch_momentum(nodes, patch));
-            const Vec3 torque =
-                sub(sub(angular, angular_momentum(nodes, patch)), cross(centre, impulse));
+            const Vec3 impulse = hyprimate::vec_subtract(linear, patch_momentum(nodes, patch));
+            const Vec3 torque = hyprimate::vec_subtract(
+                hyprimate::vec_subtract(angular, angular_momentum(nodes, patch)),
+                hyprimate::vec_cross(centre, impulse));
             double matrix[3][4]{};
             for (const auto index : patch) {
                 const auto &node = nodes[index];
-                const auto r = sub(node.x, centre);
+                const auto r = hyprimate::vec_subtract(node.x, centre);
                 const double coordinate[3]{r.x, r.y, r.z};
-                const double rr = dot(r, r), weight = 1 / node.inv_mass;
+                const double rr = hyprimate::vec_dot(r, r), weight = 1 / node.inv_mass;
                 for (unsigned row = 0; row < 3; ++row)
                     for (unsigned col = 0; col < 3; ++col)
                         matrix[row][col] +=
@@ -130,7 +122,8 @@ namespace hyprimate::paper {
                 solved[2] ? matrix[2][3] : 0};
             for (const auto index : patch) {
                 auto &node = nodes[index];
-                const auto rotation = cross(omega, sub(node.x, centre));
+                const auto rotation =
+                    hyprimate::vec_cross(omega, hyprimate::vec_subtract(node.x, centre));
                 node.velocity.x += impulse.x / total + rotation.x;
                 node.velocity.y += impulse.y / total + rotation.y;
                 node.velocity.z += impulse.z / total + rotation.z;
@@ -159,12 +152,17 @@ namespace hyprimate::paper {
         };
         AngleInput angle_input(const Hinge &h, const std::vector<Node> &nodes) {
             if (h.d == UINT32_MAX) return {};
-            const auto e = sub(nodes[h.b].x, nodes[h.a].x);
-            const auto n1 = cross(e, sub(nodes[h.c].x, nodes[h.a].x));
-            const auto n2 = cross(sub(nodes[h.a].x, nodes[h.b].x), sub(nodes[h.d].x, nodes[h.b].x));
+            const auto e = hyprimate::vec_subtract(nodes[h.b].x, nodes[h.a].x);
+            const auto n1 =
+                hyprimate::vec_cross(e, hyprimate::vec_subtract(nodes[h.c].x, nodes[h.a].x));
+            const auto n2 =
+                hyprimate::vec_cross(hyprimate::vec_subtract(nodes[h.a].x, nodes[h.b].x),
+                    hyprimate::vec_subtract(nodes[h.d].x, nodes[h.b].x));
             const double length = norm(e);
             if (length < 1e-12 || norm(n1) * norm(n2) < 1e-18) return {};
-            return {dot(e, cross(n1, n2)) / length, dot(n1, n2), true};
+            return {hyprimate::vec_dot(e, hyprimate::vec_cross(n1, n2)) / length,
+                hyprimate::vec_dot(n1, n2),
+                true};
         }
         double angle(const Hinge &h, const std::vector<Node> &nodes) {
             const auto input = angle_input(h, nodes);
@@ -179,14 +177,15 @@ namespace hyprimate::paper {
             const double vx = (c.uv.x - a.uv.x) * size.x, vy = (c.uv.y - a.uv.y) * size.y;
             const double determinant = ux * vy - uy * vx;
             if (std::abs(determinant) < 1e-18) return 1;
-            const auto e = sub(b.x, a.x), g = sub(c.x, a.x);
+            const auto e = hyprimate::vec_subtract(b.x, a.x), g = hyprimate::vec_subtract(c.x, a.x);
             const Vec3 dx{(e.x * vy - g.x * uy) / determinant,
                 (e.y * vy - g.y * uy) / determinant,
                 (e.z * vy - g.z * uy) / determinant};
             const Vec3 dy{(g.x * ux - e.x * vx) / determinant,
                 (g.y * ux - e.y * vx) / determinant,
                 (g.z * ux - e.z * vx) / determinant};
-            const double xx = dot(dx, dx), yy = dot(dy, dy), xy = dot(dx, dy);
+            const double xx = hyprimate::vec_dot(dx, dx), yy = hyprimate::vec_dot(dy, dy),
+                         xy = hyprimate::vec_dot(dx, dy);
             const double eigenvalue = 0.5 * (xx + yy - math::hypot(xx - yy, 2 * xy));
             return std::max(0.0, 1 - std::sqrt(std::max(0.0, eigenvalue)));
         }
@@ -598,9 +597,11 @@ namespace hyprimate::paper {
         const auto &mid = nodes[m];
         // Bound removed velocity detail to 0.05 edge lengths per simulation time
         // unit (<0.0003 edge lengths per 1/180 step), allowing spin transfer.
-        if (norm(sub(mid.x, midpoint(nodes[a].x, nodes[b].x))) > scale * 1e-6 ||
-            norm(sub(mid.prev, midpoint(nodes[a].prev, nodes[b].prev))) > scale * 1e-6 ||
-            norm(sub(mid.velocity, midpoint(nodes[a].velocity, nodes[b].velocity))) > scale * 0.05)
+        if (norm(hyprimate::vec_subtract(mid.x, midpoint(nodes[a].x, nodes[b].x))) > scale * 1e-6 ||
+            norm(hyprimate::vec_subtract(mid.prev, midpoint(nodes[a].prev, nodes[b].prev))) >
+                scale * 1e-6 ||
+            norm(hyprimate::vec_subtract(
+                mid.velocity, midpoint(nodes[a].velocity, nodes[b].velocity))) > scale * 0.05)
             return false;
         std::vector<std::size_t> children;
         for (const auto i : incident_faces(m)) {
@@ -623,7 +624,7 @@ namespace hyprimate::paper {
         for (const auto hinge_index : incident_hinges(m)) {
             const auto &h = hinges[hinge_index];
             if (std::abs(h.memory) > 0.04 || std::abs(angle(h, nodes) - h.rest_angle) > 0.06 ||
-                norm(sub(nodes[h.a].x, nodes[h.b].x)) < h.length * 0.97)
+                norm(hyprimate::vec_subtract(nodes[h.a].x, nodes[h.b].x)) < h.length * 0.97)
                 return false;
             if ((h.a == m && (h.b == a || h.b == b)) || (h.b == m && (h.a == a || h.a == b))) {
                 if (weight > 0 && (std::abs(h.rest_angle - first_rest) > 1e-8 ||

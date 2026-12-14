@@ -37,19 +37,19 @@ namespace hyprimate {
         }
 
         Vec3 add(Vec3 a, Vec3 b) {
-            return {a.x + b.x, a.y + b.y, a.z + b.z};
+            return vec_add(a, b);
         }
         Vec3 sub(Vec3 a, Vec3 b) {
-            return {a.x - b.x, a.y - b.y, a.z - b.z};
+            return vec_subtract(a, b);
         }
         Vec3 mul(Vec3 a, double s) {
-            return {a.x * s, a.y * s, a.z * s};
+            return vec_scale(a, s);
         }
         double dot(Vec3 a, Vec3 b) {
-            return a.x * b.x + a.y * b.y + a.z * b.z;
+            return vec_dot(a, b);
         }
         Vec3 cross(Vec3 a, Vec3 b) {
-            return {a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x};
+            return vec_cross(a, b);
         }
         double norm(Vec3 a) {
             return paper::math::hypot(a.x, a.y, a.z);

@@ -18,7 +18,6 @@
 namespace hyprimate {
     using detail::basis;
     using detail::collapse;
-    using detail::dot;
     using detail::PI_VALUE;
     using detail::radius_at;
     Box BubbleImpact::bounds(Vec2 frame_centre, double lifetime) const {
@@ -206,7 +205,7 @@ namespace hyprimate {
                             }
                             const auto &prior = *prior_hole;
                             if (surface.spherical) {
-                                const double ALIGNMENT = dot(POSITION, prior.centre);
+                                const double ALIGNMENT = vec_dot(POSITION, prior.centre);
                                 if (prior.radius * .94 >= PI_VALUE ||
                                     (prior.radius * .94 < PI_VALUE &&
                                         ALIGNMENT > std::cos(prior.radius * .94)) ||
@@ -299,7 +298,7 @@ namespace hyprimate {
                             continue;
                         }
                         if (surface.spherical && UPPER < PI_VALUE &&
-                            dot(POSITION, source.centre) <= std::cos(UPPER)) {
+                            vec_dot(POSITION, source.centre) <= std::cos(UPPER)) {
                             continue;
                         }
                         BubbleHole prior = source;
@@ -314,7 +313,7 @@ namespace hyprimate {
                                 ? 0
                                 : std::sqrt((DELTA_X * DELTA_X) + (DELTA_Y * DELTA_Y));
                         const double ALIGNMENT =
-                            surface.spherical ? dot(POSITION, prior.centre) : 0;
+                            surface.spherical ? vec_dot(POSITION, prior.centre) : 0;
                         const bool INSIDE =
                             surface.spherical
                                 ? (prior.radius * .94 >= PI_VALUE ||
@@ -442,7 +441,8 @@ namespace hyprimate {
                         const auto &prior = *prior_hole;
                         const double DISTANCE =
                             surface.spherical
-                                ? std::acos(std::clamp(dot(TAIL_POSITION, prior.centre), -1.0, 1.0))
+                                ? std::acos(
+                                      std::clamp(vec_dot(TAIL_POSITION, prior.centre), -1.0, 1.0))
                                 : std::hypot(
                                       TAIL_BASE.x - prior.centre.x, TAIL_BASE.y - prior.centre.y);
                         if (DISTANCE <

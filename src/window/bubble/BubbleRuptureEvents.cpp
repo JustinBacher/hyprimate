@@ -43,7 +43,7 @@ namespace hyprimate::detail {
             for (const auto &hole : std::span(surface.holes).first(HOLE_COUNT)) {
                 const double CANDIDATE_DISTANCE =
                     surface.spherical
-                        ? std::acos(std::clamp(dot(point, hole.centre), -1.0, 1.0))
+                        ? std::acos(std::clamp(vec_dot(point, hole.centre), -1.0, 1.0))
                         : std::hypot(point.x - hole.centre.x, point.y - hole.centre.y);
                 first = std::min(first,
                     hole.start + (CANDIDATE_DISTANCE / surface.speed) +
@@ -97,10 +97,11 @@ namespace hyprimate::detail {
                 const auto &first_hole = *first_hole_it;
                 const auto &second_hole = *second_hole_it;
                 const double DISTANCE =
-                    surface.spherical ? std::acos(std::clamp(
-                                            dot(first_hole.centre, second_hole.centre), -1.0, 1.0))
-                                      : std::hypot(second_hole.centre.x - first_hole.centre.x,
-                                            second_hole.centre.y - first_hole.centre.y);
+                    surface.spherical
+                        ? std::acos(
+                              std::clamp(vec_dot(first_hole.centre, second_hole.centre), -1.0, 1.0))
+                        : std::hypot(second_hole.centre.x - first_hole.centre.x,
+                              second_hole.centre.y - first_hole.centre.y);
                 double start_time = std::max(first_hole.start, second_hole.start);
                 double end_time = 1;
                 if (radius_at(surface, first_hole, start_time) >= DISTANCE ||
@@ -160,7 +161,7 @@ namespace hyprimate::detail {
                     }
                     const double OTHER_DISTANCE =
                         surface.spherical
-                            ? std::acos(std::clamp(dot(origin, other.centre), -1.0, 1.0))
+                            ? std::acos(std::clamp(vec_dot(origin, other.centre), -1.0, 1.0))
                             : std::hypot(origin.x - other.centre.x, origin.y - other.centre.y);
                     if (OTHER_DISTANCE <
                         bubble_hole_boundary(

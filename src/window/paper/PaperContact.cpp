@@ -34,22 +34,27 @@
 namespace hyprimate::paper {
     namespace {
         Vec3 add(Vec3 a, Vec3 b) {
-            return {a.x + b.x, a.y + b.y, a.z + b.z};
+            return hyprimate::vec_add(a, b);
         }
+
         Vec3 sub(Vec3 a, Vec3 b) {
-            return {a.x - b.x, a.y - b.y, a.z - b.z};
+            return hyprimate::vec_subtract(a, b);
         }
+
         Vec3 mul(Vec3 a, double s) {
-            return {a.x * s, a.y * s, a.z * s};
+            return hyprimate::vec_scale(a, s);
         }
+
         double dot(Vec3 a, Vec3 b) {
-            return a.x * b.x + a.y * b.y + a.z * b.z;
+            return hyprimate::vec_dot(a, b);
         }
+
         Vec3 cross(Vec3 a, Vec3 b) {
-            return {a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x};
+            return hyprimate::vec_cross(a, b);
         }
+
         double length(Vec3 a) {
-            return std::sqrt(dot(a, a));
+            return std::sqrt(hyprimate::vec_dot(a, a));
         }
 
         struct Witness {
@@ -59,17 +64,23 @@ namespace hyprimate::paper {
 
         // Closest points of finite segments, including zero-length and parallel edges.
         Witness edges(const std::array<Vec3, 4> &x) {
-            const Vec3 u = sub(x[1], x[0]), v = sub(x[3], x[2]), r = sub(x[0], x[2]);
-            const double a = dot(u, u), b = dot(u, v), c = dot(v, v);
-            const double d = dot(u, r), e = dot(v, r);
+            const Vec3 u = hyprimate::vec_subtract(x[1], x[0]),
+                       v = hyprimate::vec_subtract(x[3], x[2]),
+                       r = hyprimate::vec_subtract(x[0], x[2]);
+            const double a = hyprimate::vec_dot(u, u), b = hyprimate::vec_dot(u, v),
+                         c = hyprimate::vec_dot(v, v);
+            const double d = hyprimate::vec_dot(u, r), e = hyprimate::vec_dot(v, r);
             double s = 0, t = 0;
             if (a > 1e-28 && c > 1e-28) {
                 // The Gram determinant a*c-b*b loses the small angle to
                 // cancellation for long, nearly parallel segments.
-                const Vec3 perpendicular = cross(u, v);
-                const double determinant = dot(perpendicular, perpendicular);
+                const Vec3 perpendicular = hyprimate::vec_cross(u, v);
+                const double determinant = hyprimate::vec_dot(perpendicular, perpendicular);
                 if (determinant > 0)
-                    s = std::clamp(dot(cross(v, r), perpendicular) / determinant, 0.0, 1.0);
+                    s = std::clamp(
+                        hyprimate::vec_dot(hyprimate::vec_cross(v, r), perpendicular) / determinant,
+                        0.0,
+                        1.0);
                 t = (b * s + e) / c;
                 if (t < 0) {
                     t = 0;
@@ -84,25 +95,28 @@ namespace hyprimate::paper {
                 t = std::clamp(e / c, 0.0, 1.0);
             }
             return {{1 - s, s, t - 1, -t},
-                sub(add(x[0], mul(u, s)), add(x[2], mul(v, t))),
-                cross(u, v)};
+                hyprimate::vec_subtract(hyprimate::vec_add(x[0], hyprimate::vec_scale(u, s)),
+                    hyprimate::vec_add(x[2], hyprimate::vec_scale(v, t))),
+                hyprimate::vec_cross(u, v)};
         }
 
         Witness vertex_face(const std::array<Vec3, 4> &x) {
             const Vec3 p = x[0], a = x[1], b = x[2], c = x[3];
-            const Vec3 ab = sub(b, a), ac = sub(c, a), ap = sub(p, a);
-            const Vec3 normal = cross(ab, ac);
-            const double d1 = dot(ab, ap), d2 = dot(ac, ap);
+            const Vec3 ab = hyprimate::vec_subtract(b, a), ac = hyprimate::vec_subtract(c, a),
+                       ap = hyprimate::vec_subtract(p, a);
+            const Vec3 normal = hyprimate::vec_cross(ab, ac);
+            const double d1 = hyprimate::vec_dot(ab, ap), d2 = hyprimate::vec_dot(ac, ap);
             double u = 1, v = 0, w = 0;
-            if (dot(normal, normal) < 1e-24 * std::max(1e-28, dot(ab, ab) * dot(ac, ac))) {
+            if (hyprimate::vec_dot(normal, normal) <
+                1e-24 * std::max(1e-28, hyprimate::vec_dot(ab, ab) * hyprimate::vec_dot(ac, ac))) {
                 // Collapsed triangles still have collidable boundary segments.
                 Witness best{};
                 double distance = std::numeric_limits<double>::infinity();
                 for (unsigned edge = 0; edge < 3; ++edge) {
                     const unsigned j = 1 + edge, k = 1 + (edge + 1) % 3;
                     const auto closest = edges({p, p, x[j], x[k]});
-                    if (dot(closest.delta, closest.delta) < distance) {
-                        distance = dot(closest.delta, closest.delta);
+                    if (hyprimate::vec_dot(closest.delta, closest.delta) < distance) {
+                        distance = hyprimate::vec_dot(closest.delta, closest.delta);
                         best.weight = {1, 0, 0, 0};
                         best.weight[j] = closest.weight[2];
                         best.weight[k] = closest.weight[3];
@@ -114,8 +128,8 @@ namespace hyprimate::paper {
             if (d1 <= 0 && d2 <= 0) {
                 // Vertex a.
             } else {
-                const Vec3 bp = sub(p, b);
-                const double d3 = dot(ab, bp), d4 = dot(ac, bp);
+                const Vec3 bp = hyprimate::vec_subtract(p, b);
+                const double d3 = hyprimate::vec_dot(ab, bp), d4 = hyprimate::vec_dot(ac, bp);
                 const double vc = d1 * d4 - d3 * d2;
                 if (d3 >= 0 && d4 <= d3) {
                     u = 0;
@@ -124,8 +138,8 @@ namespace hyprimate::paper {
                     v = d1 / (d1 - d3);
                     u = 1 - v;
                 } else {
-                    const Vec3 cp = sub(p, c);
-                    const double d5 = dot(ab, cp), d6 = dot(ac, cp);
+                    const Vec3 cp = hyprimate::vec_subtract(p, c);
+                    const double d5 = hyprimate::vec_dot(ab, cp), d6 = hyprimate::vec_dot(ac, cp);
                     const double vb = d5 * d2 - d1 * d6;
                     const double va = d3 * d6 - d5 * d4;
                     if (d6 >= 0 && d5 <= d6) {
@@ -146,7 +160,12 @@ namespace hyprimate::paper {
                     }
                 }
             }
-            return {{1, -u, -v, -w}, sub(p, add(add(mul(a, u), mul(b, v)), mul(c, w))), normal};
+            return {{1, -u, -v, -w},
+                hyprimate::vec_subtract(p,
+                    hyprimate::vec_add(
+                        hyprimate::vec_add(hyprimate::vec_scale(a, u), hyprimate::vec_scale(b, v)),
+                        hyprimate::vec_scale(c, w))),
+                normal};
         }
 
         // A witness-local exemption cannot discard a whole swept feature: another,

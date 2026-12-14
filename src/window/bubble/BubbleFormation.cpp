@@ -26,15 +26,6 @@ namespace hyprimate {
             return std::isfinite(size.x) && std::isfinite(size.y) && size.x >= MIN_SIZE &&
                    size.y >= MIN_SIZE && size.x <= 1e9 && size.y <= 1e9;
         }
-        Vec2 add(Vec2 lhs, Vec2 rhs) {
-            return {.x = lhs.x + rhs.x, .y = lhs.y + rhs.y};
-        }
-        Vec2 sub(Vec2 lhs, Vec2 rhs) {
-            return {.x = lhs.x - rhs.x, .y = lhs.y - rhs.y};
-        }
-        Vec2 mul(Vec2 vector, double scale) {
-            return {.x = vector.x * scale, .y = vector.y * scale};
-        }
         double gaussian(std::uint64_t &random) {
             const double DRAW_U = std::max(1e-12, unit_draw(random));
             const double DRAW_V = unit_draw(random);
@@ -89,7 +80,7 @@ namespace hyprimate {
                     upper = MID;
                 }
             }
-            return mul(position, lower);
+            return vec_scale(position, lower);
         }
     }  // namespace
 
@@ -222,26 +213,26 @@ namespace hyprimate {
             while (chosen + 1 < m_plumes.size() && pick > m_plumes[chosen].strength) {
                 pick -= m_plumes[chosen++].strength;
             }
-            const Vec2 SOURCE = add(m_inlet,
+            const Vec2 SOURCE = vec_add(m_inlet,
                 Vec2{.x = m_plumes[chosen].offset.x * std::sqrt(width),
                     .y = m_plumes[chosen].offset.y * std::sqrt(height)});
             const double CLUMP = .02 + (.03 * smoothstep(0, .45, progress));
-            Vec2 point =
-                add(SOURCE, Vec2{.x = gaussian(m_random) * CLUMP, .y = gaussian(m_random) * CLUMP});
+            Vec2 point = vec_add(
+                SOURCE, Vec2{.x = gaussian(m_random) * CLUMP, .y = gaussian(m_random) * CLUMP});
             // Air rising under the clump surfaces against a bubble already there.
             const int NEIGHBOUR = unit_draw(m_random) < .7 ? m_foam.nearest(point, .04) : -1;
             if (NEIGHBOUR >= 0) {
                 const auto &neighbour = m_foam.formation_film(NEIGHBOUR);
                 const double ANGLE = 2 * PI_VALUE * unit_draw(m_random);
-                point = add(neighbour.position,
-                    mul(Vec2{.x = std::cos(ANGLE), .y = std::sin(ANGLE)},
+                point = vec_add(neighbour.position,
+                    vec_scale(Vec2{.x = std::cos(ANGLE), .y = std::sin(ANGLE)},
                         neighbour.radius + (RADIUS * .9)));
             }
             point.x = std::clamp(point.x, (-width * .5) + RADIUS, (width * .5) - RADIUS);
             point.y = std::clamp(point.y, (-height * .5) + RADIUS, (height * .5) - RADIUS);
             if (m_exists) {
                 // Never inside the window bubble: air reaching it joins it.
-                const Vec2 OFFSET = sub(point, m_position);
+                const Vec2 OFFSET = vec_subtract(point, m_position);
                 const double DISTANCE = std::hypot(OFFSET.x, OFFSET.y);
                 if (DISTANCE < SHORT_REACH + RADIUS) {
                     continue;
@@ -295,8 +286,8 @@ namespace hyprimate {
         // A gentle stream: the bubble over the inlet grows mostly by swallowing the bubbles that
         // press on it, so its growth is seen to come from the mass around it.
         m_foam.inflate(m_fed, .004 * RAMP * m_pump_rate / 1.625 * step);
-        const Vec2 TO_INLET = sub(m_inlet, film.position);
-        film.velocity = add(film.velocity, mul(TO_INLET, 4 * step));
+        const Vec2 TO_INLET = vec_subtract(m_inlet, film.position);
+        film.velocity = vec_add(film.velocity, vec_scale(TO_INLET, 4 * step));
     }
 
     void BubbleFormation::emerge(double progress) {
@@ -414,12 +405,14 @@ namespace hyprimate {
         } else if (m_fed >= 0 && m_foam.formation_film(m_fed).live) {
             m_inlet = m_foam.formation_film(m_fed).position;
         } else {
-            m_inlet = add(m_inlet, mul(sub(WANDER, m_inlet), 1 - std::exp(-6 * TIME_STEP)));
+            m_inlet = vec_add(
+                m_inlet, vec_scale(vec_subtract(WANDER, m_inlet), 1 - std::exp(-6 * TIME_STEP)));
         }
         if (!m_exists && m_fed >= 0) {
             // The stream keeps wandering under the bubble it fills.
             auto &film = m_foam.formation_film(m_fed);
-            film.velocity = add(film.velocity, mul(sub(WANDER, film.position), 3 * TIME_STEP));
+            film.velocity = vec_add(
+                film.velocity, vec_scale(vec_subtract(WANDER, film.position), 3 * TIME_STEP));
         }
 
         // The liquid: outflow from where air enters, two slowly turning eddies, calming late.
@@ -494,13 +487,13 @@ namespace hyprimate {
         const double WALL_PRESSURE = WALL_X + WALL_Y;
         m_core_velocity[0] += (WALL_PRESSURE - m_wall_pressure) * 3;
         m_wall_pressure = WALL_PRESSURE;
-        m_position = add(m_position, mul(m_velocity, TIME_STEP));
-        m_velocity = mul(m_velocity, std::exp(-2.2 * m_params.damping * TIME_STEP));
+        m_position = vec_add(m_position, vec_scale(m_velocity, TIME_STEP));
+        m_velocity = vec_scale(m_velocity, std::exp(-2.2 * m_params.damping * TIME_STEP));
         const Vec2 BEFORE = m_position;
         m_position = feasible(
             m_position, m_gas + (CORNER_AREA * RELAXED_CORNER * RELAXED_CORNER), WIDTH, HEIGHT);
         m_corner = shape(m_gas, WIDTH, HEIGHT, m_position).corner;
-        const Vec2 CORRECTION = sub(m_position, BEFORE);
+        const Vec2 CORRECTION = vec_subtract(m_position, BEFORE);
         if (CORRECTION.x != 0) {
             m_velocity.x = CORRECTION.x / TIME_STEP * .15;
         }
@@ -560,7 +553,7 @@ namespace hyprimate {
         const double RESIDUAL = 1 - smoothstep(.92, 1, m_progress);
         window.half_size = {.x = PRIMARY.x * SCALE, .y = PRIMARY.y * SCALE};
         window.corner = PRIMARY.corner * SCALE;
-        window.motion.carry = mul(CENTRE, SCALE);
+        window.motion.carry = vec_scale(CENTRE, SCALE);
         window.depth = SCALE * std::min(PRIMARY.x, PRIMARY.y) * (1 - FILL);
         window.core = {.x = m_core[0] * SCALE * RESIDUAL, .y = m_core[1] * SCALE * RESIDUAL};
         window.motion.wave_cos[0] = m_wave[0] * SCALE * RESIDUAL;

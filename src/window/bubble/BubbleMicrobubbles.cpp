@@ -9,10 +9,10 @@ namespace hyprimate {
     using namespace bubble_motion_detail;
 
     double BubbleMotion::exposure(double angle) const noexcept {
-        if (length(m_behind) < .5) {
+        if (vec_length(m_behind) < .5) {
             return 0;
         }
-        return std::max(0.0, dot(outline(angle).normal, m_behind));
+        return std::max(0.0, vec_dot(outline(angle).normal, m_behind));
     }
     BubbleBud BubbleMotion::bud(const Attached &attached_bubble) const noexcept {
         const Vec2 CENTRE{.x = m_body.x + (m_body.w * .5), .y = m_body.y + (m_body.h * .5)};
@@ -24,7 +24,7 @@ namespace hyprimate {
         BubbleBud result;
         result.foot = bubble_round_point({.x = m_size.x * .5, .y = m_size.y * .5},
             m_shape,
-            add(CENTRE, Vec2{.x = HALF.x * COSINE * FACTOR, .y = HALF.y * SINE * FACTOR}));
+            vec_add(CENTRE, Vec2{.x = HALF.x * COSINE * FACTOR, .y = HALF.y * SINE * FACTOR}));
         result.width = 1.25 * attached_bubble.radius;
         const double FORMED = .22 * attached_bubble.radius;
         double height = 0;
@@ -57,8 +57,9 @@ namespace hyprimate {
         const double GROWTH = smoothstep(0, 1, attached_bubble.growth);
         const double RADIUS = attached_bubble.radius * (.35 + (.65 * GROWTH));
         BubbleMicro micro;
-        micro.centre = add(OUTLINE.point,
-            mul(OUTLINE.normal, RADIUS * (-.55 + (1.4 * GROWTH) + (.9 * attached_bubble.pinch))));
+        micro.centre = vec_add(OUTLINE.point,
+            vec_scale(
+                OUTLINE.normal, RADIUS * (-.55 + (1.4 * GROWTH) + (.9 * attached_bubble.pinch))));
         micro.radius = RADIUS;
         micro.growth = attached_bubble.growth;
         micro.anchor = OUTLINE.point;
@@ -70,8 +71,8 @@ namespace hyprimate {
             attached_bubble.stage == Stage::Bud     ? smoothstep(.2, .6, attached_bubble.growth)
             : attached_bubble.stage == Stage::Merge ? smoothstep(0, .5, attached_bubble.growth)
                                                     : 1.0;
-        micro.squash =
-            add(attached_bubble.squash, mul(mode(OUTLINE.normal), .12 * attached_bubble.pinch));
+        micro.squash = vec_add(
+            attached_bubble.squash, vec_scale(mode(OUTLINE.normal), .12 * attached_bubble.pinch));
         return micro;
     }
 
@@ -89,9 +90,10 @@ namespace hyprimate {
             return;
         }
         const double LIMIT = drag_limit();
-        const double STRETCH = LIMIT > 0 ? std::clamp(length(m_lag) / LIMIT, 0.0, 1.0) : 0;
+        const double STRETCH = LIMIT > 0 ? std::clamp(vec_length(m_lag) / LIMIT, 0.0, 1.0) : 0;
         const double TRAVEL = std::clamp((m_speed - 120) / 1100, 0.0, 1.5);
-        const double JOLT = m_speed > 60 ? std::clamp(length(acceleration) / 14000, 0.0, 1.0) : 0;
+        const double JOLT =
+            m_speed > 60 ? std::clamp(vec_length(acceleration) / 14000, 0.0, 1.0) : 0;
         if (TRAVEL <= 0 && JOLT <= 0) {
             return;
         }
@@ -148,10 +150,11 @@ namespace hyprimate {
         const auto OUTLINE = outline(attached.angle);
         BubbleRelease result;
         result.micro = draw(attached);
-        result.velocity = add(add(mul(m_velocity, .5 + (.3 * draw01())),
-                                  mul(OUTLINE.tangent, attached.slip * OUTLINE.stretch)),
-            mul(OUTLINE.normal, 25 + (35 * draw01())));
-        result.squash_rate = add(mul(attached.squash_rate, 1.0), mul(mode(OUTLINE.normal), -2.5));
+        result.velocity = vec_add(vec_add(vec_scale(m_velocity, .5 + (.3 * draw01())),
+                                      vec_scale(OUTLINE.tangent, attached.slip * OUTLINE.stretch)),
+            vec_scale(OUTLINE.normal, 25 + (35 * draw01())));
+        result.squash_rate =
+            vec_add(vec_scale(attached.squash_rate, 1.0), vec_scale(mode(OUTLINE.normal), -2.5));
         result.life = .5 + (.9 * draw01());
         m_releases[m_release_count++] = result;
         const auto FOOT = bud(attached).foot;
@@ -163,7 +166,7 @@ namespace hyprimate {
         for (const double MODE : MODES) {
             const double AMPLITUDE =
                 -5 * attached.radius * m_params.strength / static_cast<double>(index + 1);
-            *rate = add(*rate,
+            *rate = vec_add(*rate,
                 Vec2{.x = AMPLITUDE * std::cos(MODE * THETA),
                     .y = AMPLITUDE * std::sin(MODE * THETA)});
             ++rate;
@@ -187,15 +190,17 @@ namespace hyprimate {
             const auto OUTLINE = outline(attached.angle);
             // In the window's frame the bubble feels the opposite of its acceleration, and the air
             // the film moves through combs it back; sharp corners trap it.
-            const Vec2 FORCE = sub(mul(acceleration, -.05), mul(m_velocity, 1.1));
+            const Vec2 FORCE =
+                vec_subtract(vec_scale(acceleration, -.05), vec_scale(m_velocity, 1.1));
             const double TRAP = 3.2 + (40 * std::min(1.0, OUTLINE.curvature * attached.radius));
-            attached.slip += dot(FORCE, OUTLINE.tangent) / std::max(OUTLINE.stretch, 1.0) * elapsed;
+            attached.slip +=
+                vec_dot(FORCE, OUTLINE.tangent) / std::max(OUTLINE.stretch, 1.0) * elapsed;
             attached.slip = std::clamp(attached.slip * std::exp(-TRAP * elapsed), -3.0, 3.0);
             attached.angle += attached.slip * elapsed;
 
             const double SLIDING = std::clamp(attached.slip * OUTLINE.stretch / 900, -.1, .1);
-            const Vec2 TARGET =
-                add(mul(mode(OUTLINE.tangent), std::abs(SLIDING)), mul(mode(OUTLINE.normal), -.05));
+            const Vec2 TARGET = vec_add(vec_scale(mode(OUTLINE.tangent), std::abs(SLIDING)),
+                vec_scale(mode(OUTLINE.normal), -.05));
             const double FREQUENCY =
                 TAU * std::clamp(12 * std::sqrt(8 / std::max(attached.radius, 1.0)), 6.0, 22.0);
             ring(attached.squash, attached.squash_rate, TARGET, FREQUENCY, .3, elapsed);
@@ -215,7 +220,7 @@ namespace hyprimate {
                     }
                     const double INSTABILITY = (m_speed / 700 * std::sqrt(attached.radius / 8) *
                                                    (.25 + exposure(attached.angle))) +
-                                               (length(acceleration) / 9000) + (.5 * TURN);
+                                               (vec_length(acceleration) / 9000) + (.5 * TURN);
                     if (INSTABILITY > attached.hold &&
                         draw01() < 9 * (INSTABILITY - attached.hold) * elapsed) {
                         attached.stage = Stage::Pinch;
@@ -278,7 +283,7 @@ namespace hyprimate {
                             std::cbrt((big.radius * big.radius * big.radius) +
                                       (small.radius * small.radius * small.radius))));
                     big.squash_rate =
-                        add(big.squash_rate, mul(mode(outline(big.angle).tangent), 3));
+                        vec_add(big.squash_rate, vec_scale(mode(outline(big.angle).tangent), 3));
                     small.stage = Stage::Merge;
                     continue;
                 }

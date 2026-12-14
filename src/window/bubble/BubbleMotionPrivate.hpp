@@ -37,21 +37,6 @@ namespace hyprimate::bubble_motion_detail {
     inline constexpr double BEHIND_TURN = .12;
     inline constexpr double FILM_INHERIT = .3;
 
-    inline Vec2 add(Vec2 lhs, Vec2 rhs) {
-        return {.x = lhs.x + rhs.x, .y = lhs.y + rhs.y};
-    }
-    inline Vec2 sub(Vec2 lhs, Vec2 rhs) {
-        return {.x = lhs.x - rhs.x, .y = lhs.y - rhs.y};
-    }
-    inline Vec2 mul(Vec2 vector, double scale) {
-        return {.x = vector.x * scale, .y = vector.y * scale};
-    }
-    inline double dot(Vec2 lhs, Vec2 rhs) {
-        return (lhs.x * rhs.x) + (lhs.y * rhs.y);
-    }
-    inline double length(Vec2 lhs) {
-        return std::hypot(lhs.x, lhs.y);
-    }
     inline bool finite(Vec2 lhs) {
         return std::isfinite(lhs.x) && std::isfinite(lhs.y);
     }
@@ -62,11 +47,11 @@ namespace hyprimate::bubble_motion_detail {
     }
     // Magnitude-preserving soft limit: linear for small values, never beyond limit.
     inline Vec2 soften(Vec2 value, double limit) {
-        const double SPEED = length(value);
+        const double SPEED = vec_length(value);
         if (!(limit > 0) || !(SPEED > 1e-12)) {
             return {};
         }
-        return mul(value, limit * std::tanh(SPEED / limit) / SPEED);
+        return vec_scale(value, limit * std::tanh(SPEED / limit) / SPEED);
     }
     inline double mode_frequency(double mode) {
         return WAVE_FREQUENCY * std::sqrt(((mode * mode * mode) - mode) / 6.0);
@@ -79,7 +64,7 @@ namespace hyprimate::bubble_motion_detail {
         if (!(speed > 1e-6)) {
             return 0;
         }
-        const Vec2 DIR = mul(velocity, 1 / speed);
+        const Vec2 DIR = vec_scale(velocity, 1 / speed);
         return std::clamp(
             std::abs((DIR.x * acceleration.y) - (DIR.y * acceleration.x)) / 12000, 0.0, 1.0);
     }
@@ -90,13 +75,13 @@ namespace hyprimate::bubble_motion_detail {
         const Vec2 SQUARE{.x = UNIT.x * UNIT.x * UNIT.x / half_size.x,
             .y = UNIT.y * UNIT.y * UNIT.y / half_size.y};
         const Vec2 CIRCLE{.x = UNIT.x / half_size.x, .y = UNIT.y / half_size.y};
-        const double SQUARE_LENGTH = length(SQUARE);
-        const double CIRCLE_LENGTH = length(CIRCLE);
+        const double SQUARE_LENGTH = vec_length(SQUARE);
+        const double CIRCLE_LENGTH = vec_length(CIRCLE);
         if (!(SQUARE_LENGTH > 1e-12) || !(CIRCLE_LENGTH > 1e-12)) {
             return {};
         }
-        return add(
-            mul(SQUARE, (1 - roundness) / SQUARE_LENGTH), mul(CIRCLE, roundness / CIRCLE_LENGTH));
+        return vec_add(vec_scale(SQUARE, (1 - roundness) / SQUARE_LENGTH),
+            vec_scale(CIRCLE, roundness / CIRCLE_LENGTH));
     }
     // Advances an outline quadrupole oscillator toward target; stable for any step.
     inline void ring(
@@ -104,11 +89,11 @@ namespace hyprimate::bubble_motion_detail {
         const int STEPS = std::max(1, static_cast<int>(std::ceil(frequency * elapsed / .2)));
         const double STEP = elapsed / STEPS;
         for (int i = 0; i < STEPS; ++i) {
-            rate = add(rate,
-                mul(add(mul(sub(squash, target), -frequency * frequency),
-                        mul(rate, -2 * damping * frequency)),
+            rate = vec_add(rate,
+                vec_scale(vec_add(vec_scale(vec_subtract(squash, target), -frequency * frequency),
+                              vec_scale(rate, -2 * damping * frequency)),
                     STEP));
-            squash = add(squash, mul(rate, STEP));
+            squash = vec_add(squash, vec_scale(rate, STEP));
         }
     }
 }  // namespace hyprimate::bubble_motion_detail
