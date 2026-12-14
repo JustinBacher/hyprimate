@@ -430,7 +430,7 @@ class CWorkspaceAnimation::Impl : public std::enable_shared_from_this<Impl> {
     void on_render_stage(const Event::SRenderStageEvent &event);
     void configure(const hyprimate::config::SWorkspaceSettings &settings, bool force);
     template <class Style>
-    void configure_style(bool enabled, Style::Resources &resources);
+    void configure_style(bool enabled, bool package_window_planes, Style::Resources &resources);
     bool request_enabled();
     void pre_checks(const PHLMONITOR &monitor);
     void pre_render(const PHLMONITOR &monitor);
@@ -599,6 +599,7 @@ class CWorkspaceAnimation::Impl : public std::enable_shared_from_this<Impl> {
     std::shared_ptr<hyprimate::shader::SceneProgram> m_effect_program;
     hyprimate::shader::WorkspaceCaptureProfile m_capture_profile =
         hyprimate::shader::WorkspaceCaptureProfile::Legacy;
+    bool m_inherit_builtin_policy = true;
     hyprimate::workspace::WorkspaceNativeTiming m_package_timing;
     bool m_package_native_timing = false;
     double m_effect_duration = 0.0;

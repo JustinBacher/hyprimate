@@ -1,15 +1,17 @@
 #include <array>
 #include <cmath>
 #include <limits>
+#include <numbers>
 
 #include "Check.hpp"
+#include "compositors/hyprland/workspace/WorkspaceSpring.hpp"
 #include "workspace/planet_hop/PlanetScene.hpp"
-#include "compositors/hyprland/workspace/planet_hop/PlanetSpring.hpp"
 
 int main() {
     using hyprimate::workspace::Direction;
+    using hyprimate::workspace::spring_curve;
+    using hyprimate::workspace::spring_travel_seconds;
     using hyprimate::workspace::Transition;
-    using hyprimate::workspace::planet_hop::spring_curve;
     // Damping below, at and above critical. No premature landing followed by a
     // new departure; a redraw samples the same position irrespective of cadence.
     constexpr double SECONDS = .75;
@@ -80,6 +82,39 @@ int main() {
             CHECK(EXTENDED(.9) < EXTENDED(.99) && EXTENDED(.99) < 1);
             CHECK(EXTENDED(1) == 1);
         }
+    }
+    const Hyprutils::Animation::SSpringCurve ZERO_DAMPING{
+        .stiffness = 100, .damping = 0, .mass = 1};
+    auto negative_damping = ZERO_DAMPING;
+    negative_damping.damping = -40;
+    const double FIRST_TURN = spring_travel_seconds(ZERO_DAMPING);
+    CHECK(std::abs(FIRST_TURN - std::numbers::pi / 10.0) < 1e-6);
+    CHECK(spring_travel_seconds(negative_damping) == FIRST_TURN);
+    const auto CLAMPED = spring_curve(negative_damping, SECONDS);
+    CHECK(CLAMPED);
+    if (CLAMPED && UNDAMPED) {
+        for (double progress : {.25, .5, .9}) {
+            CHECK(CLAMPED(progress) == UNDAMPED(progress));
+        }
+    }
+    for (double invalid : {0.0,
+             -1.0,
+             std::numeric_limits<double>::infinity(),
+             std::numeric_limits<double>::quiet_NaN()}) {
+        CHECK(!spring_curve(ZERO_DAMPING, invalid));
+    }
+
+    auto overdamped = ZERO_DAMPING;
+    overdamped.damping = 40;
+    overdamped.valueEpsilon = .01F;
+    overdamped.velocityEpsilon = .01F;
+    const double NATIVE_DURATION = spring_travel_seconds(overdamped);
+    CHECK(NATIVE_DURATION > .5 && NATIVE_DURATION < 4.0);
+    const auto NATIVE = spring_curve(overdamped, NATIVE_DURATION);
+    const auto PADDED = spring_curve(overdamped, HUGE);
+    CHECK(NATIVE && PADDED);
+    if (NATIVE && PADDED) {
+        CHECK(std::abs(NATIVE(.5) - PADDED(.5)) < 1e-5);
     }
     return g_failures == 0 ? 0 : 1;
 }

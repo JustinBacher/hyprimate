@@ -7,8 +7,8 @@
 #include <hyprland/src/plugins/PluginAPI.hpp>
 #include <lua.hpp>
 
+#include "compositors/hyprland/workspace/WorkspaceSpring.hpp"
 #include "compositors/hyprland/workspace/planet_hop/PlanetCurves.hpp"
-#include "compositors/hyprland/workspace/planet_hop/PlanetSpring.hpp"
 
 namespace hyprimate::workspace::planet_hop {
     PlanetCurves *PlanetCurves::s_owner = nullptr;

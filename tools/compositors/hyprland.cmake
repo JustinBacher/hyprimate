@@ -110,7 +110,6 @@ add_library(hyprimate SHARED
     src/compositors/hyprland/workspace/WorkspaceStyleDispatch.cpp
     src/compositors/hyprland/workspace/WorkspaceSpring.cpp
     src/compositors/hyprland/workspace/planet_hop/PlanetCurves.cpp
-    src/compositors/hyprland/workspace/planet_hop/PlanetSpring.cpp
 )
 if(BUILD_TESTING AND HYPRIMATE_CONTINUATION_WITNESS)
     target_compile_definitions(hyprimate PRIVATE HYPRIMATE_CONTINUATION_WITNESS=1)
@@ -249,7 +248,7 @@ if(BUILD_TESTING)
     add_test(NAME continuation-paint-tests COMMAND continuation-paint-tests)
 
     add_executable(planet-spring-tests src/compositors/hyprland/workspace/planet_hop/tests/PlanetSpringTests.cpp
-        src/compositors/hyprland/workspace/planet_hop/PlanetSpring.cpp)
+        src/compositors/hyprland/workspace/WorkspaceSpring.cpp)
     target_include_directories(planet-spring-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
     target_link_libraries(planet-spring-tests PRIVATE hyprimate-core PkgConfig::PLANET_HYPRUTILS)
     add_test(NAME planet-spring-tests COMMAND planet-spring-tests)
@@ -257,7 +256,7 @@ if(BUILD_TESTING)
     add_executable(planet-curves-tests
         src/compositors/hyprland/workspace/planet_hop/tests/PlanetCurvesTests.cpp
         src/compositors/hyprland/workspace/planet_hop/PlanetCurves.cpp
-        src/compositors/hyprland/workspace/planet_hop/PlanetSpring.cpp)
+        src/compositors/hyprland/workspace/WorkspaceSpring.cpp)
     target_include_directories(planet-curves-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
     target_compile_options(planet-curves-tests PRIVATE -ffunction-sections -fdata-sections)
     target_link_options(planet-curves-tests PRIVATE "LINKER:--gc-sections"

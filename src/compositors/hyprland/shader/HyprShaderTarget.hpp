@@ -22,7 +22,18 @@ namespace hyprimate::shader::hyprland {
     [[nodiscard]] std::optional<Extent> extent(double width, double height,
         unsigned max_pixels = MAX_PIXELS) noexcept;
     [[nodiscard]] bool same_encoding(const Image &a, const Image &b);
-    [[nodiscard]] DRMFormat alpha_format(DRMFormat format);
+    [[nodiscard]] constexpr DRMFormat alpha_format(DRMFormat format) {
+        switch (format) {
+            case DRM_FORMAT_XBGR8888:
+            case DRM_FORMAT_XRGB8888:
+                return DRM_FORMAT_ABGR8888;
+            case DRM_FORMAT_XBGR2101010:
+            case DRM_FORMAT_XRGB2101010:
+                return DRM_FORMAT_ABGR2101010;
+            default:
+                return format;
+        }
+    }
     [[nodiscard]] std::optional<Target> direct_target(Render::CRenderContext &ctx,
         const Image &encoding, const Box &box, Extent size,
         const std::array<float, 4> &domain, ClipList &clips, bool &submitted);

@@ -617,11 +617,10 @@ namespace hyprimate::shader {
         std::array<gles_detail::DepthAttachment, MAX_PASSES> depth_attachments;
         unsigned depth_count = 0;
         GLuint private_output_framebuffer = 0;
-        std::uint64_t retired_output_depth_bytes = 0;
+        std::uint64_t retired_depth_bytes = 0;
         struct WindowOutputDepth {
             gles_detail::Extent size{};
             GLuint framebuffer = 0, renderbuffer = 0;
-            std::uint64_t allocated = 0;
             static std::uint64_t bytes(gles_detail::Extent size) noexcept {
                 return std::uint64_t{size.width} * size.height * 4;
             }
@@ -664,8 +663,8 @@ namespace hyprimate::shader {
         bool diagnostic_read_texture(unsigned index, DiagnosticTextureImage &image, std::string &error) const;
 #endif
         std::uint64_t owned_budget_bytes() const noexcept {
-            return stats.allocated_bytes - retired_raster_bytes - window_depth.allocated - retired_output_depth_bytes +
-                WindowOutputDepth::bytes(window_depth.size) + first_owner.reserved_bytes;
+            return stats.allocated_bytes - retired_raster_bytes - retired_depth_bytes +
+                   first_owner.reserved_bytes;
         }
         bool owns_texture(GLuint name) const;
         bool validate_target(const Source &source, const Target &target, std::string &error) const;

@@ -23,7 +23,7 @@
 // used to trigger a deterministic render-phase error on the driver.
 namespace driver_probe {
     bool fail_draw = false, fail_format_probe = false, observe_feedback = false;
-    unsigned draws_until_failure = 0;
+    unsigned draws_until_failure = 0, renderbuffers_until_failure = 0;
     bool capture_draw_framebuffer = false;
     GLint draw_framebuffer = 0;
     unsigned texture_calls = 0, large_textures = 0, buffer_calls = 0, binding_violations = 0;
@@ -94,6 +94,14 @@ extern "C" void GL_APIENTRY glBufferData(GLenum target, GLsizeiptr bytes, const 
     static const auto storage = driver_probe::resolve<decltype(&glBufferData)>("glBufferData");
     ++driver_probe::buffer_calls;
     storage(target, bytes, data, usage);
+}
+
+extern "C" void GL_APIENTRY glRenderbufferStorage(
+    GLenum target, GLenum format, GLsizei width, GLsizei height) {
+    static const auto storage =
+        driver_probe::resolve<decltype(&glRenderbufferStorage)>("glRenderbufferStorage");
+    auto &until_failure = driver_probe::renderbuffers_until_failure;
+    if (!until_failure || --until_failure != 0) storage(target, format, width, height);
 }
 
 extern "C" GLenum GL_APIENTRY glCheckFramebufferStatus(GLenum target) {
@@ -2790,6 +2798,30 @@ void main() {
             CHECK(checked(other_instance.render(layers.source, layers.target, true, error), error));
             CHECK(near(pixel(layers.target, 40, 32), {14, 206, 92, 255}));
             CHECK(near(pixel(layers.target, 27, 32), {245, 46, 138, 255}));
+            host_state();
+
+            // Fail the second group's replacement after the first candidate was allocated.
+            const auto initial = other_instance.statistics();
+            const auto initial_capacity = MAX_INSTANCE_BYTES - initial.allocated_bytes;
+            CHECK(other_instance.fits_ancillary(initial_capacity, 0));
+            CHECK(!other_instance.fits_ancillary(initial_capacity, 1));
+            driver_probe::renderbuffers_until_failure = 2;
+            CHECK(!other_instance.render(larger.source, larger.target, false, error));
+            CHECK(std::exchange(driver_probe::renderbuffers_until_failure, 0) == 0);
+            CHECK(other_instance.statistics().allocations == initial.allocations);
+            CHECK(!other_instance.fits_ancillary(initial_capacity, 1));
+            host_state();
+            CHECK(
+                checked(other_instance.render(layers.source, layers.target, false, error), error));
+            CHECK(near(pixel(layers.target, 27, 32), {245, 46, 138, 255}));
+            CHECK(other_instance.statistics().allocations == initial.allocations);
+
+            CHECK(
+                checked(other_instance.render(larger.source, larger.target, false, error), error));
+            constexpr std::uint64_t GROWTH = 2 * (96 - WIDTH) * HEIGHT * 4;
+            CHECK(other_instance.statistics().allocations == initial.allocations + 2);
+            CHECK(other_instance.fits_ancillary(initial_capacity - GROWTH, 0));
+            CHECK(!other_instance.fits_ancillary(initial_capacity - GROWTH, 1));
             host_state();
         }
 

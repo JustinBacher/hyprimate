@@ -18,6 +18,22 @@ namespace hyprimate::workspace {
         bool automatic_live_layers = false;
     };
 
+    struct WorkspacePackageStylePolicy {
+        bool inherit_builtin;
+        bool use_style_scene;
+        bool package_window_planes;
+    };
+
+    constexpr WorkspacePackageStylePolicy workspace_package_style_policy(
+        shader::WorkspaceCaptureProfile profile, bool explicit_effect, bool item_scene) {
+        using Profile = shader::WorkspaceCaptureProfile;
+        // Legacy identifies the sampling ABI, not the style that owns capture and travel.
+        const bool BUILTIN = profile == Profile::Legacy && !explicit_effect;
+        return {BUILTIN,
+            BUILTIN || item_scene,
+            profile == Profile::WindowCoverage || profile == Profile::SceneStack};
+    }
+
     [[nodiscard]] inline WorkspaceBackendPolicy workspace_backend_policy(
         const config::SWorkspaceSettings &settings) {
         using namespace config;

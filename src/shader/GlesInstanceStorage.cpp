@@ -2,14 +2,39 @@
 #include <bit>
 #include <cstdint>
 #include <ranges>
+#include <utility>
 
 #include "GlesRuntimePrivate.hpp"
+#include "gl/Storage.hpp"
 
 namespace hyprimate::shader {
     using namespace gles_detail;
 
     namespace {
         constexpr std::array<std::uint8_t, MAX_EXTENT * 16> ZEROS{};
+
+        bool allocate_depth(GLuint &name, Extent size, std::string &error) {
+            const auto previous = integer(GL_RENDERBUFFER_BINDING);
+            glGenRenderbuffers(1, &name);
+            bool allocated = false;
+            if (name) {
+                glBindRenderbuffer(GL_RENDERBUFFER, name);
+                allocated =
+                    gl::allocate_renderbuffer(GL_DEPTH_COMPONENT24, size.width, size.height);
+                glBindRenderbuffer(GL_RENDERBUFFER, previous);
+            }
+            if (!gl_ok(error, "allocating private depth renderbuffer")) return false;
+            return allocated || fail(error, "cannot allocate private depth renderbuffer");
+        }
+
+        bool detach_depth(GLuint framebuffer, std::string &error) {
+            // Deletion alone does not release attachments on unbound FBOs.
+            const auto previous = integer(GL_DRAW_FRAMEBUFFER_BINDING);
+            glBindFramebuffer(GL_DRAW_FRAMEBUFFER, framebuffer);
+            glFramebufferRenderbuffer(GL_DRAW_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, 0);
+            glBindFramebuffer(GL_DRAW_FRAMEBUFFER, previous);
+            return gl_ok(error, "detaching replaced private depth");
+        }
     }
     Instance::Impl::~Impl() {
         if (!armed) {
@@ -644,39 +669,38 @@ namespace hyprimate::shader {
         }
         if (!budget_fits(bytes, asset_budget_bytes, ancillary))
             return fail(error, "private output depth exceeds the shader storage budget");
-        const auto previous_fbo = integer(GL_DRAW_FRAMEBUFFER_BINDING);
-        const auto previous_rb = integer(GL_RENDERBUFFER_BINDING);
-        if (!private_output_framebuffer) glGenFramebuffers(1, &private_output_framebuffer);
-        if (!private_output_framebuffer) return fail(error, "cannot create private output framebuffer");
-        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, private_output_framebuffer);
-        glFramebufferRenderbuffer(GL_DRAW_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, 0);
+        struct Candidates {
+            std::array<GLuint, MAX_PASSES> names{};
+            ~Candidates() {
+                for (const auto name : names)
+                    if (name) glDeleteRenderbuffers(1, &name);
+            }
+        } candidates;
+        bool replacing = false;
         for (unsigned i = 0; i < depth_count; ++i) {
-            auto &depth = depth_attachments[i];
+            const auto &depth = depth_attachments[i];
             if ((groups & (std::uint32_t{1} << i)) == 0 || !depth.output_only || depth.size == size) continue;
-            if (depth.name) {
-                glDeleteRenderbuffers(1, &depth.name);
-                retired_output_depth_bytes += std::uint64_t{depth.size.width} * depth.size.height * 4;
-                depth.name = 0;
-                depth.size = {};
-            }
-            glGenRenderbuffers(1, &depth.name);
-            if (depth.name) {
-                glBindRenderbuffer(GL_RENDERBUFFER, depth.name);
-                glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT24, size.width, size.height);
-            }
-            if (!depth.name || !gl_ok(error, "allocating private output depth")) {
-                if (depth.name) glDeleteRenderbuffers(1, &depth.name);
-                depth.name = 0;
-                glBindRenderbuffer(GL_RENDERBUFFER, previous_rb);
-                glBindFramebuffer(GL_DRAW_FRAMEBUFFER, previous_fbo);
-                return fail(error, "cannot allocate private output depth");
-            }
-            depth.size = size;
-            count_storage(stats, std::size_t{size.width} * size.height * 4);
+            if (depth.name && depth.name == static_cast<GLuint>(integer(GL_RENDERBUFFER_BINDING)))
+                return fail(error, "cannot resize bound shader depth renderbuffer");
+            if (!allocate_depth(candidates.names[i], size, error)) return false;
+            replacing |= depth.name != 0;
         }
-        glBindRenderbuffer(GL_RENDERBUFFER, previous_rb);
-        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, previous_fbo);
-        return gl_ok(error, "preparing private output depth");
+        if (!private_output_framebuffer) {
+            glGenFramebuffers(1, &private_output_framebuffer);
+            if (!gl_ok(error, "creating private output framebuffer")) return false;
+            if (!private_output_framebuffer)
+                return fail(error, "cannot create private output framebuffer");
+        }
+        if (replacing && !detach_depth(private_output_framebuffer, error)) return false;
+        for (unsigned i = 0; i < depth_count; ++i) {
+            if (!candidates.names[i]) continue;
+            auto &depth = depth_attachments[i];
+            std::swap(candidates.names[i], depth.name);
+            retired_depth_bytes += WindowOutputDepth::bytes(depth.size);
+            depth.size = size;
+            count_storage(stats, WindowOutputDepth::bytes(size));
+        }
+        return true;
     }
     bool Instance::Impl::prepare_window_depth(Extent size, std::string &error) {
         if (window_depth.renderbuffer && window_depth.size == size) return true;
@@ -686,37 +710,28 @@ namespace hyprimate::shader {
             size.height > static_cast<unsigned>(max_renderbuffer))
             return fail(error, "window output depth exceeds the GLES renderbuffer limit");
 
-        const auto previous = integer(GL_RENDERBUFFER_BINDING);
-        if (window_depth.renderbuffer) {
-            // Deleting a renderbuffer does not detach it from an unbound FBO.
-            // Release the old backing before charging/allocating its replacement.
-            const auto framebuffer = integer(GL_DRAW_FRAMEBUFFER_BINDING);
-            glBindFramebuffer(GL_DRAW_FRAMEBUFFER, window_depth.framebuffer);
-            glFramebufferRenderbuffer(GL_DRAW_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, 0);
-            glBindFramebuffer(GL_DRAW_FRAMEBUFFER, framebuffer);
-            if (!gl_ok(error, "detaching previous window output depth")) return false;
-            glDeleteRenderbuffers(1, &window_depth.renderbuffer);
-            window_depth.renderbuffer = 0;
-            window_depth.size = {};
+        if (window_depth.renderbuffer &&
+            window_depth.renderbuffer == static_cast<GLuint>(integer(GL_RENDERBUFFER_BINDING)))
+            return fail(error, "cannot resize bound shader depth renderbuffer");
+        struct Candidate {
+            GLuint name = 0;
+            ~Candidate() {
+                if (name) glDeleteRenderbuffers(1, &name);
+            }
+        } candidate;
+        if (!allocate_depth(candidate.name, size, error)) return false;
+        if (!window_depth.framebuffer) {
+            glGenFramebuffers(1, &window_depth.framebuffer);
+            if (!gl_ok(error, "creating window output framebuffer")) return false;
+            if (!window_depth.framebuffer)
+                return fail(error, "cannot create window output framebuffer");
         }
-        if (!window_depth.framebuffer) glGenFramebuffers(1, &window_depth.framebuffer);
-        glGenRenderbuffers(1, &window_depth.renderbuffer);
-        if (window_depth.renderbuffer) {
-            glBindRenderbuffer(GL_RENDERBUFFER, window_depth.renderbuffer);
-            glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT24, size.width, size.height);
-        }
-        glBindRenderbuffer(GL_RENDERBUFFER, previous);
-        if (!gl_ok(error, "allocating window output depth") ||
-            !window_depth.framebuffer || !window_depth.renderbuffer) {
-            if (window_depth.renderbuffer) glDeleteRenderbuffers(1, &window_depth.renderbuffer);
-            window_depth.renderbuffer = 0;
-            if (error.empty()) error = "cannot create window output depth";
+        if (window_depth.renderbuffer && !detach_depth(window_depth.framebuffer, error))
             return false;
-        }
+        std::swap(candidate.name, window_depth.renderbuffer);
+        retired_depth_bytes += WindowOutputDepth::bytes(window_depth.size);
         window_depth.size = size;
-        const auto bytes = WindowOutputDepth::bytes(size);
-        window_depth.allocated += bytes;
-        count_storage(stats, bytes);
+        count_storage(stats, WindowOutputDepth::bytes(size));
         return true;
     }
     bool Instance::Impl::allocate(std::string &error) {

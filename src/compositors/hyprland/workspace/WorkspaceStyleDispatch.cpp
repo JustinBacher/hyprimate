@@ -180,9 +180,13 @@ void CWorkspaceAnimation::Impl::configure(
     const bool LIVE_LAYERS = profile == WorkspaceCaptureProfile::SceneStack &&
         (capture->live_layers || (!EXPLICIT_EFFECT && policy.automatic_live_layers));
     const bool ITEM_SCENE = capture && capture->scene != hyprimate::shader::WorkspaceScene::None;
-    const bool CAPTURE_POLICY_CHANGED = profile != m_capture_profile ||
+    const auto STYLE_POLICY =
+        hyprimate::workspace::workspace_package_style_policy(profile, EXPLICIT_EFFECT, ITEM_SCENE);
+    const bool CAPTURE_POLICY_CHANGED =
+        profile != m_capture_profile || STYLE_POLICY.inherit_builtin != m_inherit_builtin_policy ||
         LIVE_LAYERS != m_package_live_layers || ITEM_SCENE != m_package_item_scene;
     m_capture_profile = profile;
+    m_inherit_builtin_policy = STYLE_POLICY.inherit_builtin;
     m_package_live_layers = LIVE_LAYERS;
     m_package_item_scene = ITEM_SCENE;
     const bool AUTHORED = profile != WorkspaceCaptureProfile::Legacy;
@@ -211,8 +215,10 @@ void CWorkspaceAnimation::Impl::configure(
                 resources.settings.prepared.duration, EFFECT_REQUIRED);
         const bool PRESERVE_LATCHED_SHADER =
             settings.enabled && !ENABLED &&
-            (AUTHORED || ((!Style::needs_individual_windows(resources) || m_window_hook) &&
-                (!Style::uses_native_hud(resources) || m_layer_hook))) && has_latched_shader_turn();
+            (!STYLE_POLICY.inherit_builtin ||
+                ((!Style::needs_individual_windows(resources) || m_window_hook) &&
+                    (!Style::uses_native_hud(resources) || m_layer_hook))) &&
+            has_latched_shader_turn();
         if (CAPTURE_POLICY_CHANGED || PREVIOUS != resources.settings.last || m_style_kind != Style::KIND ||
             !settings.enabled || (m_turns.enabled() && !ENABLED && !PRESERVE_LATCHED_SHADER)) {
             clear();
@@ -225,15 +231,17 @@ void CWorkspaceAnimation::Impl::configure(
             // no longer complete under the native configuration and must fall back.
             expire_unlatched_turns();
         }
-        m_travel = !AUTHORED || ITEM_SCENE ? Style::travel(resources) : nullptr;
+        m_travel = STYLE_POLICY.use_style_scene ? Style::travel(resources) : nullptr;
         m_max_frame_gap = hyprimate::STALL_SECONDS;
         if constexpr (requires { Style::max_frame_gap(resources); }) {
             m_max_frame_gap = hyprimate::workspace::configured_frame_gap(
-                Style::max_frame_gap(resources), AUTHORED, STYLE_BUNDLE);
+                Style::max_frame_gap(resources), !STYLE_POLICY.inherit_builtin, STYLE_BUNDLE);
         }
-        m_individual_windows = (!AUTHORED || ITEM_SCENE) && Style::needs_individual_windows(resources);
-        m_native_hud = !AUTHORED && Style::uses_native_hud(resources);
-        m_uses_previews = (!AUTHORED || ITEM_SCENE) && settings.enabled && Style::uses_workspace_previews(resources);
+        m_individual_windows =
+            STYLE_POLICY.use_style_scene && Style::needs_individual_windows(resources);
+        m_native_hud = STYLE_POLICY.inherit_builtin && Style::uses_native_hud(resources);
+        m_uses_previews = STYLE_POLICY.use_style_scene && settings.enabled &&
+                          Style::uses_workspace_previews(resources);
         if (!m_uses_previews) {
             m_observed.clear();
         }
@@ -256,12 +264,13 @@ void CWorkspaceAnimation::Impl::configure(
         m_admit_turns = ENABLED && SUPPORTED;
         // A shader-only setup can become disabled for new turns while a
         // previously admitted pair still needs its registry and capture policy.
-        configure_style<Style>(settings.enabled && SUPPORTED, resources);
+        configure_style<Style>(
+            settings.enabled && SUPPORTED, STYLE_POLICY.package_window_planes, resources);
         if (m_lifecycle != lifecycle) {
             return;
         }
-        m_style_warm_pending = !AUTHORED && m_admit_turns && m_turns.enabled() &&
-            !style_ready(resources);
+        m_style_warm_pending = STYLE_POLICY.inherit_builtin && m_admit_turns && m_turns.enabled() &&
+                               !style_ready(resources);
     });
     if (m_lifecycle == lifecycle && m_admit_turns && m_turns.enabled()) {
         prime_outputs();
@@ -269,23 +278,22 @@ void CWorkspaceAnimation::Impl::configure(
 }
 
 template <class Style>
-void CWorkspaceAnimation::Impl::configure_style(bool enabled, Style::Resources &resources) {
+void CWorkspaceAnimation::Impl::configure_style(
+    bool enabled, bool package_window_planes, Style::Resources &resources) {
     const auto lifecycle = m_lifecycle;
     if (m_style_kind != Style::KIND) {
         m_invalid_curve.reset();
     }
     m_style_kind = Style::KIND;
-    const bool AUTHORED = m_capture_profile != WorkspaceCaptureProfile::Legacy;
-    const bool WINDOW_PLANES = AUTHORED
-        ? m_capture_profile == WorkspaceCaptureProfile::WindowCoverage ||
-            m_capture_profile == WorkspaceCaptureProfile::SceneStack
-        : hyprimate::workspace::needs_window_planes<Style>(resources);
-    m_layered = WINDOW_PLANES || (!AUTHORED && Style::LAYERED);
+    const bool WINDOW_PLANES =
+        package_window_planes ||
+        (m_inherit_builtin_policy && hyprimate::workspace::needs_window_planes<Style>(resources));
+    m_layered = WINDOW_PLANES || (m_inherit_builtin_policy && Style::LAYERED);
     m_window_planes = WINDOW_PLANES;
-    m_uses_wallpaper = WINDOW_PLANES || (!AUTHORED && Style::USES_WALLPAPER);
+    m_uses_wallpaper = WINDOW_PLANES || (m_inherit_builtin_policy && Style::USES_WALLPAPER);
     m_native_direction = m_package_native_timing;
     if constexpr (requires { Style::USES_NATIVE_DIRECTION; }) {
-        if (!AUTHORED) m_native_direction = Style::USES_NATIVE_DIRECTION;
+        if (m_inherit_builtin_policy) m_native_direction = Style::USES_NATIVE_DIRECTION;
     }
     const auto RESOLVE =
         [&](std::string_view requested_curve) -> hyprimate::workspace::Transition::Curve {
@@ -387,7 +395,7 @@ bool CWorkspaceAnimation::Impl::initialize_selected_style() {
     if (!g_pHyprRenderer || g_pHyprRenderer->type() != Render::IHyprRenderer::RT_GL) {
         return false;
     }
-    if (m_capture_profile != WorkspaceCaptureProfile::Legacy) return true;
+    if (!m_inherit_builtin_policy) return true;
     bool ready = false;
     m_styles.for_each([&]<class Style>(auto &resources) {
         if (Style::KIND != m_style_kind) {
@@ -451,7 +459,7 @@ CWorkspaceAnimation::Impl::TurnPort::next_pair(const hyprimate::workspace::Journ
 double CWorkspaceAnimation::Impl::TurnPort::live_boundary() const {
     if (owner->m_capture_profile == WorkspaceCaptureProfile::SceneStack && entry->effect_program)
         return hyprimate::shader::scene_workspace_capture(*entry->effect_program).live_boundary;
-    if (owner->m_capture_profile != WorkspaceCaptureProfile::Legacy) return 1.0;
+    if (!owner->m_inherit_builtin_policy) return 1.0;
     double boundary = 1.0;
     owner->m_styles.for_each([&]<class Style>(auto &resources) {
         if (Style::KIND == owner->m_style_kind) {

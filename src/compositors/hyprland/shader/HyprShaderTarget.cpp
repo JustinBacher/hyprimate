@@ -31,25 +31,9 @@ namespace hyprimate::shader::hyprland {
 
     bool same_encoding(const Image &a, const Image &b) {
         if (!a || !b) return false;
-        // A normalized XBGR8888 scene has opaque destination alpha. Its
-        // RGB channels have the same encoding as ABGR8888 snapshot RGB.
-        if (a->m_drmFormat != b->m_drmFormat &&
-            !(a->m_drmFormat == DRM_FORMAT_XBGR8888 && b->m_drmFormat == DRM_FORMAT_ABGR8888) &&
-            !(a->m_drmFormat == DRM_FORMAT_XRGB8888 && b->m_drmFormat == DRM_FORMAT_ABGR8888)) {
-            return false;
-        }
+        if (alpha_format(a->m_drmFormat) != alpha_format(b->m_drmFormat)) return false;
         const auto left = a->imageDescription(), right = b->imageDescription();
         return left && right && left->value() == right->value();
-    }
-
-    DRMFormat alpha_format(DRMFormat format) {
-        switch (format) {
-            case DRM_FORMAT_XBGR8888:
-            case DRM_FORMAT_XRGB8888: return DRM_FORMAT_ABGR8888;
-            case DRM_FORMAT_XBGR2101010:
-            case DRM_FORMAT_XRGB2101010: return DRM_FORMAT_ABGR2101010;
-            default: return format;
-        }
     }
 
     std::optional<Target> direct_target(Render::CRenderContext &ctx, const Image &encoding,

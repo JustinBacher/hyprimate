@@ -1103,8 +1103,16 @@ namespace {
                     GL_FRAMEBUFFER_ATTACHMENT_OBJECT_TYPE, &depth_type);
                 glGetFramebufferAttachmentParameteriv(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0,
                     GL_FRAMEBUFFER_ATTACHMENT_OBJECT_TYPE, &color_type);
-                CHECK(depth_type == GL_NONE && color_type == GL_NONE);
+                CHECK(depth_type == GL_RENDERBUFFER && color_type == GL_NONE);
                 glBindFramebuffer(GL_DRAW_FRAMEBUFFER, static_cast<GLuint>(binding));
+                const auto depth_calls = renderbuffer_probe::calls;
+                target.fill(OLD_PIXEL);
+                CHECK(render(instance, source, target, WindowDrawMode::Replay, 1, error));
+                CHECK(pixel_is(target.pixel(8, 15),
+                    expected,
+                    "old depth remains reusable after failed resize"));
+                CHECK(renderbuffer_probe::calls == depth_calls);
+                CHECK(instance.statistics().allocations == allocated);
             }
             other.fill(OLD_PIXEL);
             CHECK(render(instance, source, other, WindowDrawMode::Replay, 1, error));

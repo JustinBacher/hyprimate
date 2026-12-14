@@ -224,14 +224,28 @@ namespace hyprimate::shader {
         const auto &request = scene_environment(*state.program);
         const auto atlas_bytes = request.interactions && !request.channel.empty()
             ? DisturbanceAtlas::storage_capacity : 0U;
-        if (!workspace && !state.black && live) {
-            const auto publication_bytes = state.publication
-                ? scene_bytes(static_cast<unsigned>(state.publication->m_size.x),
-                    static_cast<unsigned>(state.publication->m_size.y), state.publication->m_drmFormat)
-                : 0U;
-            if (!state.instance.fits_ancillary(publication_bytes + atlas_bytes, 4U))
-                return fail(error, "wallpaper source and simulation exceed the instance budget");
-            auto black = g_pHyprRenderer->createFB("hyprimate empty wallpaper input");
+        const auto &input_encoding = workspace ? source : encoding;
+        const auto format = alpha_format(input_encoding->m_drmFormat);
+        const bool publish = request.publish;
+        const auto publication_bytes =
+            publish ? scene_bytes(size->width, size->height, format) : 0U;
+        const bool create_black = !workspace && !state.black && live;
+        const auto scene_ancillary = atlas_bytes + (state.black || create_black ? 4U : 0U);
+        if (size != state.initialized_size) {
+            if (!live || !state.instance.initialize(prepared.program,
+                             size->width,
+                             size->height,
+                             error,
+                             scene_ancillary + publication_bytes))
+                return false;
+            state.initialized_size = size;
+        } else if ((publish || create_black) &&
+                   !state.instance.fits_ancillary(scene_ancillary, publication_bytes)) {
+            return fail(error, "published wallpaper and simulation exceed the instance budget");
+        }
+        if (create_black) {
+            auto black =
+                gl::retain_native(g_pHyprRenderer->createFB("hyprimate empty wallpaper input"));
             if (!black || !gl::allocate_framebuffer(*black, 1, 1, DRM_FORMAT_ABGR8888)) {
                 return fail(error, "cannot allocate isolated wallpaper input");
             }
@@ -246,27 +260,14 @@ namespace hyprimate::shader {
             state.black = std::move(black);
         }
         const auto black = state.black ? state.black->getTexture()->m_texID : 0;
-        const auto scene_ancillary = atlas_bytes + (state.black ? 4U : 0U);
         const auto src = workspace ? lease(source) : black;
         const auto dst = workspace ? lease(destination) : black;
         if (!src || !dst) return fail(error, "invalid scene shader source lease");
         const Source input{.texture = src, .width = workspace ? size->width : 1U,
             .height = workspace ? size->height : 1U, .destination_texture = dst, .environment = environment};
-        if (size != state.initialized_size) {
-            const auto publication_bytes = state.publication
-                ? scene_bytes(static_cast<unsigned>(state.publication->m_size.x),
-                    static_cast<unsigned>(state.publication->m_size.y), state.publication->m_drmFormat)
-                : 0U;
-            const auto ancillary_bytes = scene_ancillary + publication_bytes;
-            if (!live || !state.instance.initialize(state.program->prepared->program,
-                    size->width, size->height, error, ancillary_bytes)) return false;
-            state.initialized_size = size;
-        }
         if (live) state.instance.advance(state.frame);
         const Box box{0, 0, double(size->width), double(size->height)};
         constexpr std::array<float, 4> FULL{0, 0, 1, 1};
-        const auto &input_encoding = workspace ? source : encoding;
-        const bool publish = request.publish;
         const auto report = [&](bool direct) {
             if (!live || state.last_direct == direct) return;
             state.last_direct = direct;
@@ -287,32 +288,28 @@ namespace hyprimate::shader {
         Image layer;
         if (publish) {
             const auto want = input_encoding->imageDescription();
-            const auto format = alpha_format(input_encoding->m_drmFormat);
-            if (state.publication && (!want || !state.publication->imageDescription() ||
-                    state.publication->imageDescription()->value() != want->value() ||
-                    state.publication->m_drmFormat != format || state.publication->m_size != monitor->m_transformedSize)) {
-                gl::release_native(state.publication, *prepared.owner);
-            }
-            if (!state.publication && live) {
-                const auto bytes = std::uint64_t(size->width) * size->height *
-                    (format == DRM_FORMAT_ABGR16161616F ? 8 : 4);
-                if (!state.instance.fits_ancillary(scene_ancillary, bytes))
-                    return fail(error, "published wallpaper and simulation exceed the instance budget");
-                const gl::FramebufferAllocationState allocation;
-                auto publication = g_pHyprRenderer->createFB("hyprimate published wallpaper");
-                if (!publication || !want ||
-                    !gl::allocate_framebuffer(*publication, size->width, size->height, format)) {
-                    return fail(error, "cannot allocate published wallpaper");
+            if (!want) return fail(error, "no image description for published wallpaper");
+            if (state.publication && state.publication->imageDescription() &&
+                state.publication->imageDescription()->value() == want->value() &&
+                state.publication->m_drmFormat == format &&
+                state.publication->m_size == monitor->m_transformedSize) {
+                layer = state.publication;
+            } else if (live) {
+                layer = g_pHyprRenderer->createFB("hyprimate published wallpaper");
+                if (!layer ||
+                    !gl::allocate_framebuffer(*layer, size->width, size->height, format) ||
+                    layer->m_drmFormat != format) {
+                    return fail(
+                        error, "cannot allocate published wallpaper in the required format");
                 }
-                publication->setImageDescription(want);
-                state.publication = std::move(publication);
+                layer->setImageDescription(want);
+                layer = gl::retain_native(std::move(layer));
+                if (!layer) return fail(error, "cannot retain published wallpaper");
             }
-            layer = state.publication;
         } else {
             if (!monitor->resources() || !input_encoding->imageDescription()) {
                 return fail(error, "no compositor scene work buffer owner");
             }
-            const auto format = alpha_format(input_encoding->m_drmFormat);
             const auto bytes = scene_bytes(size->width, size->height, format);
             if (!state.instance.fits_ancillary(scene_ancillary, bytes))
                 return fail(error, "scene work buffer and simulation exceed the instance budget");
@@ -324,6 +321,10 @@ namespace hyprimate::shader {
         const auto target = private_target(layer, *size, FULL);
         if (!target || layer == encoding || layer == source || layer == destination ||
             ((!publish || live) && !state.instance.render(input, *target, live, error))) return false;
+        if (publish && layer != state.publication) {
+            gl::release_native(state.publication, *prepared.owner);
+            state.publication = layer;
+        }
         CTexPassElement::SRenderData data;
         data.tex = layer->getTexture();
         data.box = {box.x, box.y, box.w, box.h};

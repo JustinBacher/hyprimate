@@ -177,9 +177,10 @@ select a transition when `workspace.enabled` is true. An empty `effect` or
 `effect_duration = 0` leaves the selected native workspace transition in use.
 If preparation of an explicit package fails, a new turn uses ordinary
 Hyprland motion, not the built-in Hyprimate style or the previous package.
-Without `workspace_capture`, the selected style still supplies the package's
-curve and capture/HUD policy. Legacy automatic backend selection may use the
-built-in transition when no package is available. An explicit late failure
+Without `workspace_capture`, an explicit package gets full-workspace endpoint
+images and uses the selected style's curve, but not its capture layout, direction,
+travel, workspace previews, or HUD policy. Automatically selected legacy bundles
+retain their built-in policy. An explicit late failure
 after the compositor pass has been replaced returns to settled compositor
 display; it cannot resume the already completed motion. Authorized endpoint
 images are captured once per pair. Reversal reuses them and reverses progress
