@@ -671,7 +671,6 @@ Render::SWindowTransformBuffer CAnimationTransformer::publish(CRenderContext &ct
     if (PROFILE_LIVE)
         GPU_PROFILE.emplace(
             profile_key(m_handle.style), FRAME_PROFILE.token(), FRAME_PROFILE.session());
-    HYPRIMATE_GPU_STOPWATCH("style.outer");
     MappedWorkerRaster worker_raster;
     const auto rounding_window = m_window.lock();
     const hyprimate::CornerRadii window_rounding =
@@ -734,7 +733,6 @@ Render::SWindowTransformBuffer CAnimationTransformer::publish(CRenderContext &ct
         }
         const Render::GL::CFramebufferBindingGuard BINDINGS{g_pHyprRenderer->glBackend()};
         const auto STATE = ctx.saveDrawState();
-        HYPRIMATE_GPU_STOPWATCH("transform.work-buffer-clear");
         g_pHyprRenderer->bindFB(ctx, canvas.layer());
         ctx.m_data.damage = CRegion{0.0, 0.0, CANVAS.w, CANVAS.h};
         ctx.m_data.fbSize = CANVAS.size();

@@ -5,7 +5,6 @@
 #include <GLES2/gl2ext.h>
 #include <GLES3/gl3.h>
 
-#include "GpuStopwatch.hpp"
 #include "GpuTimer.hpp"
 #include "gl/EglContext.hpp"
 
@@ -38,20 +37,16 @@ namespace hyprimate::perf {
             PFNGLGETQUERYOBJECTUIVEXTPROC available = nullptr;
             PFNGLGETQUERYOBJECTUI64VEXTPROC result = nullptr;
             std::array<Slot, QUERIES> slots{};
-            // Last generation this context reported Available/Unsupported for. Reporting
-            // once per context and generation keeps per-scope status writes (and their
-            // profiler lock) off the draw path.
-            std::uint64_t reported_session = 0;
         };
         std::array<Context, CONTEXTS> contexts;
         std::uint64_t next_token = 0;
-        // Disjoint reporting is latched per profiler generation: once a disjoint event is
-        // reported for a generation, later scopes in that generation must not overwrite it
-        // with Available/NoContext/Unsupported. The epoch additionally lets the diagnostic
-        // stopwatch discard samples spanning a disjoint event.
+        // Disjoint reporting is latched per generation. Cache the latest non-disjoint
+        // status to suppress duplicate writes without losing status after context changes.
         std::uint64_t disjoint_generation = 0;
         bool disjoint_reported = false;
-        std::uint64_t disjoint_epoch = 0;
+        std::uint64_t status_generation = 0;
+        GpuStatus last_status = GpuStatus::NoContext;
+        bool has_status = false;
 
         bool extension(const char *list, const char *name) noexcept {
             if (!list) return false;
@@ -61,20 +56,20 @@ namespace hyprimate::perf {
             return false;
         }
 
-        void bump_disjoint_epoch() noexcept {
-            ++disjoint_epoch;
-            if (!disjoint_epoch) ++disjoint_epoch;
-        }
-
         void report_status(std::uint64_t session, GpuStatus value) noexcept {
             if (value == GpuStatus::Disjoint) {
                 disjoint_generation = session;
                 disjoint_reported = true;
-                bump_disjoint_epoch();
-            } else if (disjoint_reported && session == disjoint_generation) {
-                return;  // Preserve Disjoint for the affected generation.
+                gpu_status(session, value);  // Each event contributes to the report count.
+                return;
             }
+            if (disjoint_reported && session == disjoint_generation)
+                return;  // Preserve Disjoint for the affected generation.
+            if (has_status && status_generation == session && last_status == value) return;
             gpu_status(session, value);
+            status_generation = session;
+            last_status = value;
+            has_status = true;
         }
 
         void forget(Context &context) noexcept {
@@ -165,11 +160,8 @@ namespace hyprimate::perf {
                     }
                 }
             }
-            if (context.reported_session != session) {
-                context.reported_session = session;
-                report_status(
-                    session, context.supported ? GpuStatus::Available : GpuStatus::Unsupported);
-            }
+            report_status(
+                session, context.supported ? GpuStatus::Available : GpuStatus::Unsupported);
             return context.supported;
         }
 
@@ -212,7 +204,6 @@ namespace hyprimate::perf {
                     return false;
             // A caller may consume the read-to-clear disjoint flag while its query
             // runs. Our outstanding epoch can no longer be certified afterwards.
-            bump_disjoint_epoch();
             for (auto &slot : context.slots) {
                 if (slot.stage == Stage::Active) slot.invalid = true;
                 if (slot.stage != Stage::Pending) continue;
@@ -349,10 +340,6 @@ namespace hyprimate::perf {
             retire_abandoned(context);
             return;
         }
-    }
-
-    std::uint64_t gpu_disjoint_epoch() noexcept {
-        return disjoint_epoch;
     }
 
     void release_gpu() noexcept {

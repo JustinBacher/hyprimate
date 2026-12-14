@@ -2,7 +2,7 @@
 
 #include <cstdint>
 
-#include "LiveProfiler.hpp"
+#include "perf/LiveProfiler.hpp"
 
 namespace hyprimate::perf {
     // Compositor-thread only. Wrap actual GL execution, never deferred pass submission.

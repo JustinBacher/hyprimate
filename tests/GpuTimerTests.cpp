@@ -20,6 +20,7 @@ namespace {
     unsigned drops = 0;
     unsigned stale = 0;
     unsigned disjoint_reads = 0;
+    unsigned disjoint_events = 0;
     bool force_disjoint_read = false;
     hyprimate::perf::GpuStatus status = hyprimate::perf::GpuStatus::NoContext;
     constexpr hyprimate::perf::Key KEY{hyprimate::perf::Domain::Window, "test", "draw"};
@@ -71,7 +72,9 @@ namespace hyprimate::perf {
         if (origin == session) ++drops;
     }
     void gpu_status(std::uint64_t origin, GpuStatus value) noexcept {
-        if (origin == session) status = value;
+        if (origin != session) return;
+        status = value;
+        if (value == GpuStatus::Disjoint) ++disjoint_events;
     }
 }  // namespace hyprimate::perf
 
@@ -258,6 +261,28 @@ int main() {
         draw();
         CHECK(status == GpuStatus::Available || status == GpuStatus::Disjoint);
         drain(samples + 1);
+    }
+    // Status-transition regression: losing the context must not strand the generation
+    // at NoContext after re-entering the already-discovered context, and repeated
+    // disjoint events in one generation must each be counted.
+    if (status == GpuStatus::Available) {
+        CHECK(eglMakeCurrent(display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT));
+        draw();
+        CHECK(status == GpuStatus::NoContext);
+        CHECK(eglMakeCurrent(display, surface, surface, original));
+        draw();
+        CHECK(status == GpuStatus::Available || status == GpuStatus::Disjoint);
+        if (status == GpuStatus::Available) {
+            disjoint_events = 0;
+            force_disjoint_read = true;
+            draw();
+            CHECK(status == GpuStatus::Disjoint);
+            CHECK(disjoint_events == 1);
+            force_disjoint_read = true;
+            draw();
+            CHECK(status == GpuStatus::Disjoint);
+            CHECK(disjoint_events == 2);
+        }
     }
     // Lost-context regression: fill every bounded slot, destroy the alternates
     // without release_gpu, and a fresh context must reclaim a proven-dead slot

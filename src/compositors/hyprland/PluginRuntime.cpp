@@ -34,9 +34,6 @@
 #include "compositors/hyprland/gl/NativeResource.hpp"
 #include "hyprland_config_generated.hpp"
 #include "perf/LiveProfiler.hpp"
-#ifdef HYPRIMATE_DIAGNOSTICS
-#include "perf/GpuStopwatch.hpp"
-#endif
 #include "compositors/hyprland/perf/RuntimeProfiler.hpp"
 #include "compositors/hyprland/shader/ShaderWallpaper.hpp"
 #include "compositors/hyprland/shader/WindowRenderer.hpp"
@@ -313,18 +310,6 @@ void CPluginRuntime::Impl::shutdown() {
     m_continuation_presentation.reset();
     m_port.bind_continuation(nullptr);
     if (m_continuation_broker) m_continuation_broker->shutdown();
-#ifdef HYPRIMATE_DIAGNOSTICS
-    {
-        // Timestamp-query results are read at teardown so a profiled run reports GPU time of the
-        // regions it stopwatched; the context must be current to read and free the queries.
-        const hyprimate::gl::ScopedCompositorContext CONTEXT{};
-        if (CONTEXT) {
-            const auto REPORT = hyprimate::perf::gpu_stopwatch_report();
-            if (!REPORT.empty()) std::fputs(REPORT.c_str(), stderr);
-            hyprimate::perf::gpu_stopwatch_release();
-        }
-    }
-#endif
     m_profiler.reset();
     if (m_workspace) m_workspace->shutdown();
     m_wallpaper.shutdown();

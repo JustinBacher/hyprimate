@@ -120,7 +120,6 @@ std::vector<UP<IPassElement>> CWindowAnimationPass::draw(Render::CRenderContext 
         std::optional<hyprimate::perf::GpuScope> GPU_PROFILE;
         if (PROFILE_LIVE)
             GPU_PROFILE.emplace(PROFILE_KEY, FRAME_PROFILE.token(), FRAME_PROFILE.session());
-        HYPRIMATE_GPU_STOPWATCH("style.outer-close");
         CHyprAnimationCanvas canvas{ctx, *m_data.resources};
         const bool shader = hyprimate::window::is_shader_backed_style(m_data.handle.style);
         if (shader && !(m_data.close_guard &&
@@ -190,7 +189,6 @@ std::vector<UP<IPassElement>> CWindowAnimationPass::draw(Render::CRenderContext 
             }
             const auto &box = m_data.canvas_box;
             const CBox BOX{box.x, box.y, box.w, box.h};
-            HYPRIMATE_GPU_STOPWATCH("canvas.final-mesh");
             if (const auto *blur = posed_blur_payload(
                     close_guard_or_null(m_data.close_guard), m_data.posed_blur)) {
                 if (!canvas.matte_layer() || !canvas.matte_layer()->getTexture()) {
