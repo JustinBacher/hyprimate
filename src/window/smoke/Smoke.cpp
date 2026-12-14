@@ -23,11 +23,18 @@ namespace hyprimate {
     void Smoke::seed(std::uint64_t value) noexcept {
         m_rng = value;
         m_seed = unit_draw(m_rng);
+        m_initial_rng = m_rng;
         m_frame.seed = m_seed * m_params.variation;
     }
 
     void Smoke::reset() noexcept {
+        const auto INITIAL_RNG = m_initial_rng;
+        const double SEED = m_seed;
         *this = Smoke{};
+        m_initial_rng = INITIAL_RNG;
+        m_rng = INITIAL_RNG;
+        m_seed = SEED;
+        m_frame.seed = m_seed * m_params.variation;
     }
 
     void Smoke::drive(Vec2 translation, bool layout_animated, Vec2 size_change) noexcept {

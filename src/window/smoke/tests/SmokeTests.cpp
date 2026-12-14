@@ -108,6 +108,24 @@ namespace {
         return hash;
     }
 
+    void reset_replays_seeded_transition() {
+        Smoke smoke;
+        smoke.seed(42);
+        const double SEED = smoke.frame(SIZE).seed;
+        const auto OPEN = [&] {
+            smoke.begin(Transition::Open, 1.1, SIZE);
+            advance_for(smoke, 0.25);
+            return frame_checksum(smoke.frame(SIZE));
+        };
+        const auto FIRST_OPEN = OPEN();
+        smoke.begin(Transition::Close, 0.85, SIZE);
+        advance_for(smoke, 0.2);
+        smoke.reset();
+        CHECK(!smoke.active() && !smoke.closed());
+        CHECK(smoke.frame(SIZE).seed == SEED);
+        CHECK(OPEN() == FIRST_OPEN);
+    }
+
     void first_stepped_frame_after_interruption() {
         // Captured on the pre-move implementation to pin the first stepped frame.
         constexpr std::array<std::uint64_t, 4> EXPECTED{
@@ -510,6 +528,7 @@ namespace {
 
 int main() {
     endpoints_and_interruption();
+    reset_replays_seeded_transition();
     first_stepped_frame_after_interruption();
     residual_wake_fades_out();
     substeps_are_rate_independent();

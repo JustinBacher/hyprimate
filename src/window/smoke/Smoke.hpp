@@ -111,6 +111,7 @@ namespace hyprimate {
         void drive(Vec2 translation, bool layout_animated = false, Vec2 size_change = {}) noexcept;
         void advance(
             double elapsed, Vec2 size, SmokeParams params = {}, bool pointer_drag = false) noexcept;
+        // Clear simulation state and rewind the transition stream without losing the window's seed.
         void reset() noexcept;
         void stop_motion() noexcept;
         [[nodiscard]] bool active() const noexcept;
@@ -133,7 +134,9 @@ namespace hyprimate {
         double m_resize_pending = 0;  // accumulated half-extent travel, including centred resizes
         Vec2 m_carry_velocity;
         Vec2 m_trail;  // recent path of the window, weighted like the wake it leaves; centres the domain
-        std::uint64_t m_rng = 1;
+        std::uint64_t m_initial_rng =
+            1;  // start of the transition stream, after the per-window seed draw
+        std::uint64_t m_rng = m_initial_rng;
         double m_seed = 0;  // raw per-window seed; variation scales how far it moves the noise
         // Per-transition draws in [0, 1]; variation scales their effect each step, so the
         // randomness stays constant within an animation.

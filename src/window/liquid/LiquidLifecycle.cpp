@@ -135,8 +135,9 @@ namespace hyprimate {
     }
 
     LiquidPose LiquidLifecycle::fit_pose(Vec2 size) {
-        displacement_gain = fit_liquid_pose_gain(pose(), size, nullptr);
-        grid.invalidate();
-        return pose();
+        auto fitted = pose();
+        displacement_gain = fit_liquid_pose_gain(fitted, size, &grid);
+        fitted.displacement_gain = displacement_gain;
+        return fitted;
     }
 }  // namespace hyprimate

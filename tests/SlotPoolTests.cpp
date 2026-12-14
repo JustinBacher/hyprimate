@@ -1,3 +1,4 @@
+#include <functional>
 #include <stdexcept>
 #include <vector>
 
@@ -18,12 +19,51 @@ namespace {
         State &operator=(State &&) = delete;
         int value;
     };
+
+    struct ReentrantState {
+        std::function<void()> on_destroy;
+        ~ReentrantState() {
+            if (on_destroy) {
+                on_destroy();
+            }
+        }
+    };
+
+    void hide_slot_until_destruction_finishes() {
+        using Pool = hyprimate::CSlotPool<ReentrantState>;
+        Pool pool;
+        const auto ERASING = pool.emplace();
+        const auto OTHER = pool.emplace();
+        auto replacement = Pool::INVALID_HANDLE;
+        pool.get(ERASING)->on_destroy = [&] {
+            const auto &read_only = pool;
+            CHECK(pool.size() == 1);
+            CHECK(read_only.get(ERASING) == nullptr);
+            CHECK(pool.get(ERASING) == nullptr);
+            if (pool.get(ERASING)) {
+                return;  // Avoid reentering destruction when the visibility check fails.
+            }
+            CHECK(!pool.erase(ERASING));
+            pool.clear();
+            CHECK(pool.size() == 0);
+            CHECK(pool.get(OTHER) == nullptr);
+            replacement = pool.emplace();
+            CHECK(replacement.index != ERASING.index);
+        };
+        CHECK(pool.erase(ERASING));
+        CHECK(pool.get(replacement) != nullptr);
+        const auto REUSED = pool.emplace();
+        CHECK(REUSED.index == ERASING.index);
+        CHECK(pool.get(ERASING) == nullptr);
+        CHECK(pool.size() == 2);
+    }
 }  // namespace
 
 int main() try {
+    hide_slot_until_destruction_finishes();
     using Pool = hyprimate::CSlotPool<State>;
     constexpr auto INVALID = Pool::INVALID_HANDLE;
-    static_assert(INVALID == Pool::INVALID_HANDLE);
+    static_assert(Pool::SHandle{} == INVALID);
     Pool pool;
     CHECK(pool.get(INVALID) == nullptr);
     CHECK(!pool.erase(INVALID));

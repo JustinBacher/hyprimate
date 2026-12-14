@@ -22,12 +22,12 @@ namespace hyprimate {
     class CSlotPool {
       public:
         struct SHandle {
-            std::uint32_t index;
-            std::uint32_t generation;
+            std::uint32_t index = std::numeric_limits<std::uint32_t>::max();
+            std::uint32_t generation = 0;
             bool operator==(const SHandle &) const = default;
         };
 
-        static constexpr SHandle INVALID_HANDLE{std::numeric_limits<std::uint32_t>::max(), 0};
+        static constexpr SHandle INVALID_HANDLE{};
 
         CSlotPool() = default;
         ~CSlotPool() = default;
@@ -56,6 +56,7 @@ namespace hyprimate {
             // Leave the free list untouched if T's constructor throws.
             slot.value.emplace(std::forward<Args>(args)...);
             m_free = slot.next;
+            slot.occupied = true;
             ++m_size;
             return {INDEX, slot.generation};
         }
@@ -65,7 +66,7 @@ namespace hyprimate {
                 return nullptr;
             }
             auto &slot = slot_at(handle.index);
-            return slot.generation == handle.generation && slot.value ? &*slot.value : nullptr;
+            return slot.generation == handle.generation && slot.occupied ? &*slot.value : nullptr;
         }
 
         [[nodiscard]] const T *get(SHandle handle) const {
@@ -73,7 +74,7 @@ namespace hyprimate {
                 return nullptr;
             }
             const auto &slot = slot_at(handle.index);
-            return slot.generation == handle.generation && slot.value ? &*slot.value : nullptr;
+            return slot.generation == handle.generation && slot.occupied ? &*slot.value : nullptr;
         }
 
         bool erase(SHandle handle) {
@@ -81,8 +82,11 @@ namespace hyprimate {
                 return false;
             }
             auto &slot = slot_at(handle.index);
-            slot.value.reset();
+            // A destructor may inspect or clear the pool. Hide this slot now, but
+            // only return it to the free list after destruction has finished.
+            slot.occupied = false;
             --m_size;
+            slot.value.reset();
             if (slot.generation != std::numeric_limits<std::uint32_t>::max()) {
                 ++slot.generation;
                 slot.next = m_free;
@@ -100,7 +104,7 @@ namespace hyprimate {
             auto &&callable = std::forward<F>(callback);
             for (std::size_t i = 0; i < m_capacity; ++i) {
                 auto &slot = slot_at(static_cast<std::uint32_t>(i));
-                if (slot.value) {
+                if (slot.occupied) {
                     callable(SHandle{static_cast<std::uint32_t>(i), slot.generation}, *slot.value);
                 }
             }
@@ -111,7 +115,7 @@ namespace hyprimate {
             auto &&callable = std::forward<F>(callback);
             for (std::size_t i = 0; i < m_capacity; ++i) {
                 const auto &slot = slot_at(static_cast<std::uint32_t>(i));
-                if (slot.value) {
+                if (slot.occupied) {
                     callable(SHandle{static_cast<std::uint32_t>(i), slot.generation}, *slot.value);
                 }
             }
@@ -120,7 +124,7 @@ namespace hyprimate {
         void clear() {
             for (std::size_t i = 0; i < m_capacity; ++i) {
                 const auto &slot = slot_at(static_cast<std::uint32_t>(i));
-                if (slot.value) {
+                if (slot.occupied) {
                     (void)erase({static_cast<std::uint32_t>(i), slot.generation});
                 }
             }
@@ -132,6 +136,7 @@ namespace hyprimate {
             std::optional<T> value;
             std::uint32_t generation = 1;
             std::uint32_t next = INVALID_HANDLE.index;
+            bool occupied = false;
         };
         using SBlock = std::array<SSlot, BLOCK_SIZE>;
 

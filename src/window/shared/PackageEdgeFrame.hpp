@@ -30,6 +30,9 @@ namespace hyprimate {
     // The parameter ranges are validated when the package is loaded.
     inline std::optional<EdgeFrame> resolve_package_edge_frame(const shader::WindowEdgeFrame &rule,
         const shader::Values &values, const EdgeInput &input, bool open) noexcept {
+        if (!rule.fallback_parameter && !rule.fallback) {
+            return std::nullopt;
+        }
         const auto bounds = rule.bounds_parameter
             ? static_cast<shader::WindowEdgeBounds>(values[*rule.bounds_parameter].integer) : rule.bounds;
         const auto fallback = rule.fallback_parameter

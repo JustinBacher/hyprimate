@@ -11,9 +11,10 @@
 
 #include "Check.hpp"
 #include "shared/Core.hpp"
+#include "window/liquid/EdgeTransition.hpp"
+#include "window/liquid/LiquidLifecycle.hpp"
 #include "window/liquid/LiquidMesh.hpp"
 #include "window/liquid/LiquidPose.hpp"
-#include "window/liquid/EdgeTransition.hpp"
 #include "window/shared/EdgeFrame.hpp"
 #include "window/shared/PackageEdgeFrame.hpp"
 
@@ -40,16 +41,25 @@ namespace {
         return FRAME ? std::optional{FRAME->edge} : std::nullopt;
     }
 
+    void test_smoothstep_equal_bounds() {
+        CHECK(hyprimate::smoothstep(2.0, 2.0, 1.0) == 0.0);
+        CHECK(hyprimate::smoothstep(2.0, 2.0, 2.0) == 1.0);
+        CHECK(hyprimate::smoothstep(2.0, 2.0, 3.0) == 1.0);
+    }
+
     void test_package_edge_parameter_policy() {
         using namespace hyprimate;
         shader::WindowEdgeFrame rule;
         rule.bounds_parameter = 0;
-        rule.fallback_parameter = 1;
+        rule.fallback.reset();
         rule.side_parameter = 2;
         shader::Values values(3);
         const Box body{200, 100, 300, 200};
         EdgeInput input{body, with_shadow(body), {0, 0, 1000, 800},
             {40, 30, 900, 700}, {}, Edge::Right, true};
+        CHECK(!resolve_package_edge_frame(rule, values, input, true));
+        CHECK(!resolve_package_edge_frame(rule, values, input, false));
+        rule.fallback_parameter = 1;
         for (int bounds = 0; bounds != 2; ++bounds) {
             values[0].integer = bounds;
             const Box &area = bounds ? input.work_area : input.screen;
@@ -910,8 +920,9 @@ namespace {
     // Regression for the renderer-order fold: the gain must keep every triangle >= 20% of its
     // gain-0 area at any open scale.
     void test_displacement_gain_keeps_triangles_when_compensated() {
-        LiquidMesh mesh;
-        EdgeTransition transition;
+        hyprimate::LiquidLifecycle lifecycle({}, 0);
+        auto &mesh = lifecycle.mesh;
+        auto &transition = lifecycle.transition;
         transition.begin(Transition::Open, QUARTER, TransitionParams{}, STRENGTH);
         for (int i = 0; i < 60 && transition.active(); ++i) {
             transition.advance(STEP);  // mid-grow
@@ -922,9 +933,18 @@ namespace {
         }
         for (const double COMPENSATION : {1.0, 1.5, 2.0}) {
             const Vec2 COMP{.x = COMPENSATION, .y = COMPENSATION};
-            const double GAIN = fit_gain(mesh, transition, COMP);
+            lifecycle.compensation = COMP;
+            const auto fitted = lifecycle.fit_pose(CAPTURE);
+            const double GAIN = fitted.displacement_gain;
             CHECK(GAIN < 1.0);
             CHECK(min_render_ratio(transition, mesh, GAIN, CAPTURE, COMP) >= 0.2 - 1e-9);
+            CHECK(!lifecycle.grid.stale);
+            hyprimate::LiquidPoseGrid fresh;
+            hyprimate::refresh_liquid_pose_grid(fitted, CAPTURE, fresh);
+            CHECK(std::equal(lifecycle.grid.offsets.begin(),
+                lifecycle.grid.offsets.end(),
+                fresh.offsets.begin(),
+                [](Vec2 a, Vec2 b) { return a.x == b.x && a.y == b.y; }));
         }
     }
 
@@ -1191,6 +1211,7 @@ namespace {
 }  // namespace
 
 int main() try {
+    test_smoothstep_equal_bounds();
     test_package_edge_parameter_policy();
     test_edge_follows_dwindle_splits();
     test_edge_ties_and_validity();

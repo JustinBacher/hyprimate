@@ -74,7 +74,11 @@ namespace hyprimate {
     }
 
     // C1 smoothstep: 0 at lower_bound, 1 at upper_bound, clamped outside that interval.
+    // Equal bounds form a step that is 1 at the threshold.
     inline double smoothstep(double lower_bound, double upper_bound, double value) noexcept {
+        if (lower_bound == upper_bound) {
+            return value < lower_bound ? 0.0 : 1.0;
+        }
         const double FRACTION =
             std::clamp((value - lower_bound) / (upper_bound - lower_bound), 0.0, 1.0);
         return FRACTION * FRACTION * (3.0 - (2.0 * FRACTION));
