@@ -17,8 +17,13 @@ struct SShaderModule : SPackageWindowBackend {
     static constexpr auto KIND = hyprimate::config::Style::Shader;
     static constexpr bool SUPPORTS_OUTPUT_GEOMETRY_CHANGES = true;
 
-    static constexpr bool strict_open_request(const State &) noexcept {
-        return true;
+    static constexpr bool strict_open_request(const State &state) noexcept {
+        return !state.banks[static_cast<std::size_t>(hyprimate::shader::Event::Open)]
+                    .configured_style;
+    }
+    static bool map_translated_resize_to_move(const ResourceData &resources) noexcept {
+        return resources.prepared[static_cast<std::size_t>(hyprimate::shader::Event::Move)]
+            .configured_style;
     }
 
     static std::array<Request, EVENT_COUNT> requests(const auto &config) {

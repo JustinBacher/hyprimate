@@ -66,12 +66,6 @@ namespace hyprimate::backend {
         return std::nullopt;
     }
 
-    // Liquid cannot authorize recentered retained pixels on stock, so its Close
-    // stays at the fixed window placement for any package.
-    [[nodiscard]] constexpr bool requires_fixed_close(config::Style style) noexcept {
-        return style == config::Style::Liquid;
-    }
-
     // Bundled workspace manifest selected from the style and its options.
     [[nodiscard]] inline std::optional<std::string> bundled_workspace_selector(
         const config::SWorkspaceSettings &settings) {

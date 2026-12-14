@@ -1,7 +1,6 @@
 #include <algorithm>
 #include <array>
 #include <chrono>
-#include <concepts>
 #include <cstdint>
 #include <cstdio>
 #include <memory>
@@ -68,9 +67,6 @@ namespace {
     backend_shader_requests(const hyprimate::config::SConfig &config) {
         using namespace hyprimate::backend;
         auto requests = PackageRouteModule::requests(config);
-        // Applies even when an explicit package was requested.
-        requests[static_cast<std::size_t>(Case::Close)].fixed_close_only =
-            requires_fixed_close(config.style);
         constexpr std::array CASES{Case::Open, Case::Close, Case::Move, Case::Resize};
         for (std::size_t i = 0; i < CASES.size(); ++i) {
             if (!requests[i].path.empty()) continue;
@@ -83,6 +79,7 @@ namespace {
             requests[i].duration =
                 window_backend_duration_ms(config, config.style, CASES[i], requests[i].duration);
         }
+        hyprimate::window::apply_configured_window_package_defaults(config, requests);
         return requests;
     }
 
@@ -159,8 +156,7 @@ CPluginRuntime::Impl::Impl(HANDLE handle) : m_handle(handle) {
 
 void CPluginRuntime::Impl::initialize() {
     m_port.bind(m_animations);
-    m_resources.for_each(
-        [this]<class Style>(auto &resources) { resources.wallpaper = &m_wallpaper; });
+    m_resources.get<PackageRouteModule>().wallpaper = &m_wallpaper;
 #ifdef HYPRIMATE_DIAGNOSTICS
     if (hyprimate::smoke_evidence::enabled())
         std::fprintf(stderr, "[hyprimate] smoke-evidence ready\n");
@@ -274,6 +270,8 @@ void CPluginRuntime::Impl::initialize() {
         m_port.bind_continuation(nullptr);
         m_continuation.reset();
     }
+#elif defined(HYPRIMATE_CONTINUATION_WITNESS)
+    std::fprintf(stderr, "[hyprimate] private continuation fence unavailable\n");
 #endif
     if (!continuation_installed) {
         // Stock Hyprland: ordinary render hooks with native-parity, post-windows wakes.
@@ -348,21 +346,24 @@ void CPluginRuntime::Impl::notify(const std::string &text) const {
 std::array<std::optional<hyprimate::config::Style>, PackageRouteModule::EVENT_COUNT>
 CPluginRuntime::Impl::event_styles() const {
     std::array<std::optional<hyprimate::config::Style>, PackageRouteModule::EVENT_COUNT> styles{};
-    m_resources.for_each([&]<class Style>(const auto &resources) {
-        if constexpr (requires { Style::event_overrides(resources); }) {
-            const auto overrides = Style::event_overrides(resources);
-            for (std::size_t index = 0; index < overrides.size(); ++index) {
-                if (overrides[index]) styles[index] = Style::KIND;
-            }
-        }
-    });
+    const auto &resources = m_resources.get<PackageRouteModule>();
+    const auto overrides = PackageRouteModule::event_overrides(resources);
+    constexpr auto MOVE = static_cast<std::size_t>(hyprimate::backend::Case::Move);
+    for (std::size_t index = 0; index < overrides.size(); ++index) {
+        // Configured Open/Close are fallbacks, but configured Move participates
+        // in motion routing even if package preparation failed.
+        const bool claimed = resources.prepared[index].configured_style
+                                 ? index == MOVE && m_config.movement.enabled
+                                 : overrides[index];
+        if (claimed) styles[index] = PackageRouteModule::KIND;
+    }
     return styles;
 }
 
 void CPluginRuntime::Impl::apply_animation_policy(
     const std::array<std::optional<hyprimate::config::Style>, PackageRouteModule::EVENT_COUNT>
         &styles) {
-    m_animations.configure({.style = m_config.style,
+    m_animations.configure({.style = hyprimate::window::window_runtime_style(m_config.style),
         .open_style = styles[0],
         .close_style = styles[1],
         .move_style = styles[2],
@@ -380,7 +381,7 @@ void CPluginRuntime::Impl::apply_animation_policy(
 void CPluginRuntime::Impl::configure(bool refresh_effects) {
     if (m_continuation && (!m_config.enabled || m_inert)) m_continuation->revoke_all();
     constexpr std::array EVENT_NAMES{"open: ", "close: ", "move: ", "resize: "};
-    const auto shader_requests = backend_shader_requests(m_config);
+    auto shader_requests = backend_shader_requests(m_config);
     // Re-arm warning suppression only on an actual backend request change
     // (or a forced reload), never on an unchanged props refresh. Compare
     // in place and copy the key only on a change.
@@ -391,42 +392,29 @@ void CPluginRuntime::Impl::configure(bool refresh_effects) {
         m_backend_warnings.clear();
         m_backend_request = BackendRequestKey{m_config.style, shader_requests};
     }
-    m_resources.for_each([&]<class Style>(auto &resources) {
-        if constexpr (requires {
-                          Style::refresh(resources, Style::requests(m_config), refresh_effects);
-                      }) {
-            const auto errors = [&] {
-                if constexpr (std::same_as<Style, PackageRouteModule>) {
-                    return Style::refresh(resources, shader_requests, refresh_effects);
-                } else {
-                    return Style::refresh(resources, Style::requests(m_config), refresh_effects);
-                }
-            }();
-            for (std::size_t index = 0; index < errors.size(); ++index) {
-                if (!errors[index].empty()) {
+    const auto errors = PackageRouteModule::refresh(
+        m_resources.get<PackageRouteModule>(), std::move(shader_requests), refresh_effects);
+    for (std::size_t index = 0; index < errors.size(); ++index) {
+        if (!errors[index].empty()) {
 #ifdef HYPRIMATE_DIAGNOSTICS
-                    if (hyprimate::smoke_evidence::enabled())
-                        std::fprintf(stderr,
-                            "[hyprimate] external effect %s%s\n",
-                            EVENT_NAMES[index],
-                            errors[index].c_str());
+            if (hyprimate::smoke_evidence::enabled())
+                std::fprintf(stderr,
+                    "[hyprimate] external effect %s%s\n",
+                    EVENT_NAMES[index],
+                    errors[index].c_str());
 #endif
-                    const std::string warning_key = std::string{EVENT_NAMES[index]} + errors[index];
-                    if (m_backend_warnings.insert(warning_key).second) {
-                        LOG(Log::WARN,
-                            "[hyprimate] package backend for {} unavailable, leaving normal "
-                            "compositor presentation: {}",
-                            EVENT_NAMES[index],
-                            errors[index]);
-                        notify(std::string{"[hyprimate] external effect "} + EVENT_NAMES[index] +
-                               errors[index]);
-                    }
-                }
+            const std::string warning_key = std::string{EVENT_NAMES[index]} + errors[index];
+            if (m_backend_warnings.insert(warning_key).second) {
+                LOG(Log::WARN,
+                    "[hyprimate] package backend for {} unavailable, leaving normal "
+                    "compositor presentation: {}",
+                    EVENT_NAMES[index],
+                    errors[index]);
+                notify(std::string{"[hyprimate] external effect "} + EVENT_NAMES[index] +
+                       errors[index]);
             }
-        } else {
-            m_animations.template update_settings<Style>(Style::settings(m_config));
         }
-    });
+    }
     apply_animation_policy(event_styles());
 }
 

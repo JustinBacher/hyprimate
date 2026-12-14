@@ -107,6 +107,7 @@ target_compile_options(hyprimate-plugin-options INTERFACE -frtti $<$<CXX_COMPILE
 add_library(hyprimate-core STATIC
     src/window/ContinuationBroker.cpp
     src/window/WindowAnimationClock.cpp
+    src/window/WindowAnimationCore.cpp
     src/window/WindowAnimationGeometry.cpp
     src/window/shared/EdgeFrame.cpp
     src/workspace/WorkspaceTransition.cpp

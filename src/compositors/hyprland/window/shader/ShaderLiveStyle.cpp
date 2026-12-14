@@ -21,33 +21,33 @@ std::array<std::string, SShaderModule::EVENT_COUNT> SShaderModule::refresh(
         auto &request = requests[i];
         if (!force && resources.requested[i] == request) continue;
         const bool selected = !request.path.empty();
+        const bool natural_requested = request.configured_style && request.duration == -1.0;
         if (!selected || request.duration == 0) {
             next[i] = {.selected = selected};
         } else {
             shader::WindowSelection candidate;
             try {
-                if (!std::isfinite(request.duration) || request.duration < 0 ||
-                    request.duration > 60000) {
+                if (!std::isfinite(request.duration) ||
+                    (request.duration < 0 && !natural_requested) || request.duration > 60000) {
                     errors[i] = "invalid effect duration";
                 } else {
-                    candidate = shader::prepare_window_selection(
-                        EVENTS[i], request.path, request.parameters, errors[i], request.mapped);
+                    candidate = shader::prepare_window_selection(EVENTS[i],
+                        request.path,
+                        request.parameters,
+                        errors[i],
+                        request.mapped,
+                        request.asset_key,
+                        request.asset_hook,
+                        natural_requested);
                     const auto *profile =
                         candidate.program && candidate.program->program.package().window_lifecycle
                             ? &*candidate.program->program.package().window_lifecycle
                             : nullptr;
-                    if (request.fixed_close_only && profile &&
-                        profile->close_placement == shader::WindowClosePlacement::Recenter) {
-                        candidate = {};
-                        errors[i] =
-                            "recentered Liquid Close is unsupported; select a fixed Close package";
-                    } else if (candidate.program && !resources.workers) {
-                        if (profile && profile->worker_version) {
-                            resources.workers = shader::make_window_worker_pool();
-                            if (!resources.workers) {
-                                candidate = {};
-                                errors[i] = "window worker pool unavailable";
-                            }
+                    if (profile && profile->worker_version && !resources.workers) {
+                        resources.workers = shader::make_window_worker_pool();
+                        if (!resources.workers) {
+                            candidate = {};
+                            errors[i] = "window worker pool unavailable";
                         }
                     }
                 }
@@ -56,17 +56,24 @@ std::array<std::string, SShaderModule::EVENT_COUNT> SShaderModule::refresh(
                 errors[i] = error.what();
             }
             if (candidate.program) {
+                const bool natural = request.configured_style
+                                         ? natural_requested
+                                         : candidate.program->program.package().window_timing ==
+                                               shader::WindowTiming::Natural;
+                const auto duration =
+                    natural ? NATURAL_DURATION_S : static_cast<float>(request.duration * 0.001);
                 next[i] = {.program = std::move(candidate.program),
                     .values = std::move(candidate.values),
-                    .duration = static_cast<float>(request.duration * 0.001),
+                    .duration = duration,
                     .selected = true,
                     .wallpaper = resources.wallpaper};
             } else {
-                // Keep the explicit event selected, but never reuse a different
+                // Keep the event selected, but never reuse a different
                 // prepared package when this request cannot be prepared.
                 next[i] = {.selected = true, .request_valid = false};
             }
         }
+        next[i].configured_style = request.configured_style;
         resources.requested[i] = std::move(request);
     }
     resources.update(next, SPackageWindowBackend::prepare_settings);

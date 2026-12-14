@@ -105,11 +105,8 @@ namespace hyprimate::shader {
             fail(error, "window lifecycle requires the window selection route");
             return {};
         }
-        auto selection = prepare_window_selection_from_package(Event::Workspace,
-            std::move(package),
-            std::move(values),
-            WindowProgramOrigin::User,
-            error);
+        auto selection = prepare_window_selection_from_package(
+            Event::Workspace, std::move(package), std::move(values), error);
         return retain_scene_program(Event::Workspace, std::move(selection.program), error);
     }
 

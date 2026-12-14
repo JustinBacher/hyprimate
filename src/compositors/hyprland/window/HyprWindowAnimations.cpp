@@ -1,6 +1,6 @@
+#include "HyprWindowAnimations.hpp"
 #include "HyprWindowPort.hpp"
 #include "compositors/hyprland/window/shader/ShaderStyle.hpp"
-#include "compositors/hyprland/window/swarm/SwarmStyle.hpp"
 #include "window/WindowAnimations.hpp"
 
 // Single production instantiation. The matching extern template declaration

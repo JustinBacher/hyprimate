@@ -7,13 +7,23 @@
 #include "window/WindowAnimations.hpp"
 
 namespace hyprimate::window {
+    inline void apply_configured_window_package_defaults(const config::SConfig &config,
+        std::array<PackageRouteModule::Request, PackageRouteModule::EVENT_COUNT> &requests) {
+        if (config.style == config::Style::Swarm)
+            apply_swarm_package_defaults(config.swarm, requests);
+    }
+
+    inline constexpr config::Style window_runtime_style(config::Style style) noexcept {
+        return style == config::Style::Swarm ? PackageRouteModule::KIND : style;
+    }
+
     inline constexpr bool is_shader_backed_style(hyprimate::config::Style style) noexcept {
-        return style == SShaderModule::KIND || style == SSwarmModule::KIND;
+        return window_runtime_style(style) == PackageRouteModule::KIND;
     }
 }  // namespace hyprimate::window
 
-// Production type composition is complete above (CHyprWindowPort and both
-// bundled modules). Non-template members of this specialization are
+// Production type composition is complete above (CHyprWindowPort and the
+// package module). Non-template members of this specialization are
 // instantiated only in HyprWindowAnimations.cpp; the extern template keeps
 // other production translation units from implicitly instantiating them.
 // Public member templates (update_settings, display_tail,

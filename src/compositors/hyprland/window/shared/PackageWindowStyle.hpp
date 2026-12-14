@@ -6,6 +6,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
 
 #include "compositors/hyprland/shader/WindowRenderer.hpp"
 #include "shader/BackendParameterValues.hpp"
@@ -18,7 +19,13 @@ struct SPackageWindowRequest {
     // Mapped from existing config for automatic bundles only; the explicit
     // JSON in parameters keeps per-key precedence at selection time.
     hyprimate::backend::NamedValues mapped;
-    bool fixed_close_only = false;
+    // Host-selected asset configuration; never read from the manifest.
+    std::string asset_key;
+    bool (*asset_hook)(std::string_view,
+        hyprimate::shader::Package &,
+        hyprimate::shader::Values &,
+        std::string &) = nullptr;
+    bool configured_style = false;
     bool operator==(const SPackageWindowRequest &) const = default;
 };
 
@@ -28,9 +35,8 @@ struct SPackageWindowSelection {
     float duration = 0;
     bool selected = false;
     bool request_valid = true;
-    // Cached per schema; only these parameter slots follow live settings.
-    std::uint64_t live_parameter_mask = UINT64_MAX;
     hyprimate::shader::ShaderWallpaper *wallpaper = nullptr;
+    bool configured_style = false;
     bool operator==(const SPackageWindowSelection &) const = default;
 };
 
@@ -125,6 +131,7 @@ struct SPackageWindowBackend {
     using Selection = SPackageWindowSelection;
     using Request = SPackageWindowRequest;
     static constexpr std::size_t EVENT_COUNT = 4;
+    static constexpr float NATURAL_DURATION_S = -0.001F;
     using Settings = std::array<Selection, EVENT_COUNT>;
     using Prepared = Settings;
 
@@ -147,9 +154,7 @@ struct SPackageWindowBackend {
         hyprimate::shader::Package package,
         hyprimate::shader::Values values,
         float duration_ms,
-        hyprimate::shader::WindowProgramOrigin origin,
-        std::string &error,
-        std::uint64_t live_parameter_mask = UINT64_MAX);
+        std::string &error);
     static void refresh_selection_values(hyprimate::shader::Values &target,
         const hyprimate::shader::Values &source,
         std::uint64_t mask = UINT64_MAX) noexcept;

@@ -83,22 +83,11 @@ namespace hyprimate::animation {
             }
         }
         if (!TICKET.alive() || m_warps != nullptr) return;
-        for (;;) {
-            const auto pending = std::ranges::find_if(m_entry_order, [&](const OrderedRecord &item) {
-                const auto *entry = m_records.get(item.slot);
-                return entry->is_mapped() && entry->mapped().warp_end.has_value();
-            });
-            if (pending == m_entry_order.end()) break;
-            auto &entry = *m_records.get(pending->slot);
-            const auto CURRENT_HANDLE = entry.handle;
-            const auto WHY = *entry.mapped().warp_end;
-            const auto ORIGIN = entry.origin;
-            entry.ending = false;
-            entry.mapped().warp_end.reset();
-            end(CURRENT_HANDLE, WHY);
+        while (const auto pending = m_core.take_deferred_warp_end()) {
+            end(pending->handle, pending->why);
             if (!TICKET.alive()) return;
-            const auto *current = tracked(ORIGIN);
-            if (current != nullptr && current->expired && !current->handle) unmap(ORIGIN);
+            const auto *current = tracked(pending->origin);
+            if (current != nullptr && current->expired && !current->handle) unmap(pending->origin);
             if (!TICKET.alive()) return;
         }
         for (const auto &[window, handle] : flight.detaches) {
@@ -838,8 +827,10 @@ namespace hyprimate::animation {
         std::optional<config::Style> motion_style_override;
         if (ACTIVE_MOTION == MotionKind::Resize && !m_policy.resize_style && motion && motion->translated) {
             bool translated_resize = false;
-            selected(m_policy.style, [&]<class Style>(auto &) {
-                if constexpr (requires { Style::MAP_TRANSLATED_RESIZE_TO_MOVE; })
+            selected(m_policy.style, [&]<class Style>(auto &resources) {
+                if constexpr (requires { Style::map_translated_resize_to_move(resources); })
+                    translated_resize = Style::map_translated_resize_to_move(resources);
+                else if constexpr (requires { Style::MAP_TRANSLATED_RESIZE_TO_MOVE; })
                     translated_resize = Style::MAP_TRANSLATED_RESIZE_TO_MOVE;
             });
             if (translated_resize) {

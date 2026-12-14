@@ -1,46 +1,9 @@
 #pragma once
 
 #include <array>
-#include <optional>
-#include <string>
-#include <utility>
 
 #include "compositors/hyprland/window/shared/PackageWindowStyle.hpp"
 #include "config_settings_generated.hpp"
 
-struct SSwarmState : SPackageWindowState {
-    SSwarmState() = default;
-    explicit SSwarmState(SPackageWindowState &&base) : SPackageWindowState(std::move(base)) {
-    }
-};
-
-struct SSwarmResources : SPackageWindowBackend::ResourceData {
-    using AnimationPool = hyprimate::CSlotPool<hyprimate::animation::Slot<SSwarmState>>;
-    AnimationPool animations;
-    std::optional<hyprimate::config::SSwarmSettings> swarm_settings;
-};
-
-struct SSwarmModule : SPackageWindowBackend {
-    using State = SSwarmState;
-    using Resources = SSwarmResources;
-    using Settings = SPackageWindowBackend::Settings;
-    using Prepared = SPackageWindowBackend::Prepared;
-    static constexpr auto KIND = hyprimate::config::Style::Swarm;
-    static constexpr bool DEFAULT_MAPPED_MOVE = true;
-    static constexpr bool SUPPORTS_OUTPUT_GEOMETRY_CHANGES = true;
-    static constexpr bool MAP_TRANSLATED_RESIZE_TO_MOVE = true;
-
-    static State start(const Resources &resources, std::uint64_t seed) {
-        return State{SPackageWindowBackend::start(resources, seed)};
-    }
-    static std::uint64_t live_parameter_mask(const hyprimate::shader::Package &package) noexcept;
-
-    static const hyprimate::config::SSwarmSettings &requests(const auto &config) {
-        return config.swarm;
-    }
-    static std::array<std::string, EVENT_COUNT> refresh(
-        Resources &resources, const hyprimate::config::SSwarmSettings &settings, bool force);
-    static std::array<bool, EVENT_COUNT> event_overrides(const Resources &) noexcept {
-        return {};
-    }
-};
+void apply_swarm_package_defaults(const hyprimate::config::SSwarmSettings &settings,
+    std::array<SPackageWindowRequest, 4> &requests);

@@ -138,56 +138,9 @@ namespace hyprimate::animation {
         return ITER == m_tracked.end() ? nullptr : &*ITER;
     }
     template <class Port, class... Styles>
-    auto CWindowAnimations<Port, StyleList<Styles...>>::record_including_ending(Handle handle) const
-        -> const Record * {
-        const auto item = std::ranges::find(m_entry_order, handle, &OrderedRecord::handle);
-        return item == m_entry_order.end() ? nullptr : m_records.get(item->slot);
-    }
-    template <class Port, class... Styles>
-    auto CWindowAnimations<Port, StyleList<Styles...>>::record(Handle handle) const
-        -> const Record * {
-        const auto *entry = record_including_ending(handle);
-        return entry && !entry->ending ? entry : nullptr;
-    }
-    template <class Port, class... Styles>
-    auto CWindowAnimations<Port, StyleList<Styles...>>::record(Handle handle) -> Record * {
-        return const_cast<Record *>(std::as_const(*this).record(handle));
-    }
-    template <class Port, class... Styles>
-    auto CWindowAnimations<Port, StyleList<Styles...>>::mapped_record(Handle handle) const
-        -> const Record * {
-        const auto *entry = record(handle);
-        return entry && entry->is_mapped() ? entry : nullptr;
-    }
-    template <class Port, class... Styles>
-    auto CWindowAnimations<Port, StyleList<Styles...>>::mapped_record(Handle handle) -> Record * {
-        return const_cast<Record *>(std::as_const(*this).mapped_record(handle));
-    }
-    template <class Port, class... Styles>
     void CWindowAnimations<Port, StyleList<Styles...>>::abort_capture(Handle handle) {
         if (const auto *entry = record(handle); entry && entry->is_pending())
             end(handle, End::Interrupted);
-    }
-    template <class Port, class... Styles>
-    template <class Function>
-    void CWindowAnimations<Port, StyleList<Styles...>>::for_each_entry_reverse(Function &&function) {
-        const auto ticket = callback_ticket();
-        std::size_t index = m_entry_order.size();
-        while (index != 0) {
-            const auto [serial, handle, slot] = m_entry_order[index - 1];
-            auto &entry = *m_records.get(slot);
-            if (!entry.ending) {
-                function(entry);
-                if (!ticket.alive()) return;
-            }
-            if (index <= m_entry_order.size() && m_entry_order[index - 1].serial == serial) {
-                --index;
-            } else {
-                index = static_cast<std::size_t>(
-                    std::ranges::lower_bound(m_entry_order, serial, {}, &OrderedRecord::serial) -
-                    m_entry_order.begin());
-            }
-        }
     }
     template <class Port, class... Styles>
     void CWindowAnimations<Port, StyleList<Styles...>>::track(Port::WindowRef window) {
@@ -233,10 +186,6 @@ namespace hyprimate::animation {
                 return;
             }
             try {
-                const auto required = m_tombstones.size() + m_entry_order.size() + 1;
-                if (required > m_tombstones.capacity()) {
-                    m_tombstones.reserve(std::max(required, m_tombstones.capacity() * 2));
-                }
                 constexpr bool TRACKS_PUBLICATION = requires(typename Style::State &state) {
                     Style::invalidate_mapped_publication(state, resources);
                 };
@@ -258,7 +207,7 @@ namespace hyprimate::animation {
                     }
                     return false;
                 }();
-                const auto slot = m_records.emplace(Record{.origin = origin,
+                m_core.admit(Record{.origin = origin,
                     .monitor = observation.monitor,
                     .workspace = observation.workspace,
                     .continuation_event_seed = seed,
@@ -266,13 +215,8 @@ namespace hyprimate::animation {
                     .phase = MappedPhase{.tracks_mapped_publication = TRACKS_PUBLICATION,
                         .public_mapped_only = PUBLIC_MAPPED_ONLY,
                         .allows_mapped_blur = ALLOWS_MAPPED_BLUR},
-                    .preserve_on_reload = PRESERVE_ON_RELOAD});
-                try {
-                    m_entry_order.push_back({++m_next_record, ENTRY_HANDLE, slot});
-                } catch (...) {
-                    m_records.erase(slot);
-                    throw;
-                }
+                    .preserve_on_reload = PRESERVE_ON_RELOAD,
+                    .fixed_close_placement = static_cast<bool>(Style::FIXED_CLOSE_PLACEMENT)});
             } catch (...) {
                 release();
                 throw;
@@ -285,20 +229,13 @@ namespace hyprimate::animation {
     }
     template <class Port, class... Styles>
     void CWindowAnimations<Port, StyleList<Styles...>>::end(Handle handle, End why) {
-        auto *entry = record(handle);
-        if (entry == nullptr) {
-            return;
-        }
-        if (entry->is_mapped() && m_warps != nullptr) {
-            // Native animation callbacks share a manager across windows. Defer all
-            // physical retirement, not only the window whose position is being written.
-            entry->ending = true;
-            entry->mapped().warp_end = why;
-            return;
-        }
-        // Hide the handle before calling out; callbacks may end it again.
-        entry->ending = true;
-        const auto &ITEM = *entry;
+        m_core.retire(handle, why, m_warps != nullptr, [&](const Record &item, End reason) {
+            finish_retirement(item, reason);
+        });
+    }
+    template <class Port, class... Styles>
+    void CWindowAnimations<Port, StyleList<Styles...>>::finish_retirement(const Record &ITEM, End why) {
+        const auto handle = ITEM.handle;
         const auto ORIGIN = ITEM.origin;
         const auto MONITOR = ITEM.monitor;
         const auto FADEOUT = ITEM.fadeout();
@@ -364,38 +301,23 @@ namespace hyprimate::animation {
                 detach_transformer(WINDOW, handle);
             }
         }
-        InFlightDraw *deferred = nullptr;
-        for (auto *flight = m_draws; flight != nullptr; flight = flight->previous) {
-            if (flight->handle == handle) {
-                deferred = flight;
-            }
-        }
-        if (deferred != nullptr) {
-            deferred->deferred = why;
-        } else {
-            visit(handle, [&]<class Style>(auto &slot, auto &resources) {
-                Style::end(slot.state, resources, why);
-                resources.animations.erase({handle.index, handle.generation});
-            });
-        }
+        const bool deferred = m_core.defer_draw_retirement(handle, why);
+        if (!deferred) end_style(handle, why);
         if (OWNED && why == End::Completed && FADEOUT != 0 && !ITEM.owned().defer_native_suppression) {
             auto facts = m_port.fadeout_facts(FADEOUT);
             if (facts && facts->alive &&
                 (!PUBLIC_OWNED || (!facts->no_screen_share && m_port.session_unlocked()))) {
-                m_tombstones.push_back({FADEOUT, BLANK_OPEN});
+                m_core.add_tombstone(FADEOUT, BLANK_OPEN);
             } else {
                 m_port.suppress_native(FADEOUT, false);
             }
         } else if (FADEOUT != 0 && (OWNED || UNBOUND_OWNED)) {
             m_port.suppress_native(FADEOUT, false);
         }
-        if (deferred == nullptr) {
+        if (!deferred) {
             m_port.release_visuals(handle);
         }
         m_port.recheck_scanout(MONITOR);
-        const auto retired = std::ranges::find(m_entry_order, handle, &OrderedRecord::handle);
-        m_records.erase(retired->slot);
-        m_entry_order.erase(retired);
 #ifdef HYPRIMATE_DIAGNOSTICS
         if (detail::liquid_timing_trace_enabled()) {
             const auto MONOTONIC_NS = std::chrono::duration_cast<std::chrono::nanoseconds>(
@@ -409,16 +331,11 @@ namespace hyprimate::animation {
 #endif
     }
     template <class Port, class... Styles>
-    void CWindowAnimations<Port, StyleList<Styles...>>::finish_draw(InFlightDraw &flight) {
-        m_draws = flight.previous;
-        if (!flight.deferred) {
-            return;
-        }
-        visit(flight.handle, [&]<class Style>(auto &slot, auto &resources) {
-            Style::end(slot.state, resources, *flight.deferred);
-            resources.animations.erase({flight.handle.index, flight.handle.generation});
+    void CWindowAnimations<Port, StyleList<Styles...>>::end_style(Handle handle, End why) {
+        visit(handle, [&]<class Style>(auto &slot, auto &resources) {
+            Style::end(slot.state, resources, why);
+            resources.animations.erase({handle.index, handle.generation});
         });
-        m_port.release_visuals(flight.handle);
     }
     template <class Port, class... Styles>
     void CWindowAnimations<Port, StyleList<Styles...>>::configure(const Policy &requested) {
@@ -440,24 +357,9 @@ namespace hyprimate::animation {
             !(policy.opening || policy.movement || policy.closing);
         const std::array<std::vector<MonitorId>, sizeof...(Styles)> screen_outputs{
             (STOP_SCREENS ? active_screen_outputs<Styles>() : std::vector<MonitorId>{})...};
-        const bool SELECTION_CHANGED = m_policy.style != policy.style;
         const bool STOP_CAPTURE = !policy.enabled || policy.inert || !policy.close_available;
         const bool STOP_CLOSES = STOP_CAPTURE || !policy.closing;
-        // End callbacks may remove entries or admit new ones. Only the original
-        // selected handles belong to this cleanup, regardless of registry changes.
-        std::vector<Handle> ending;
-        for (auto it = m_entry_order.rbegin(); it != m_entry_order.rend(); ++it) {
-            const auto &item = *m_records.get(it->slot);
-            if (item.ending) continue;
-            if ((item.is_mapped() &&
-                    ((SELECTION_CHANGED && !item.preserve_on_reload) ||
-                        !policy.enabled || policy.inert ||
-                        (item.mapped().mapped_motion && !policy.movement) ||
-                        (item.preserve_on_reload && !item.mapped().mapped_motion && !policy.opening))) ||
-                (!item.is_mapped() && (item.blank_open() ? STOP_CAPTURE : STOP_CLOSES))) {
-                ending.push_back(item.handle);
-            }
-        }
+        const auto ending = m_core.reconfigure_handles(m_policy, policy);
         m_policy = policy;
         for (const auto ENDING_HANDLE : ending) {
 #ifdef HYPRIMATE_DIAGNOSTICS
@@ -471,15 +373,11 @@ namespace hyprimate::animation {
         }
         if (m_configure_revision != REVISION) return;
         if (STOP_CLOSES) {
-            for (std::size_t index = m_tombstones.size(); index > 0; --index) {
-                const auto tombstone = m_tombstones[index - 1];
-                // This native image was never presented after a transparent Open.
-                // A Close policy change must not reveal it partway through its fade.
-                if (tombstone.blank_open) continue;
-                m_tombstones.erase(m_tombstones.begin() + (index - 1));
-                m_port.suppress_native(tombstone.fadeout, false);
-                if (m_configure_revision != REVISION) return;
-            }
+            m_core.clear_tombstones(true, [&](std::uint64_t fadeout) {
+                m_port.suppress_native(fadeout, false);
+                return m_configure_revision == REVISION;
+            });
+            if (m_configure_revision != REVISION) return;
         }
         std::size_t screen_index = 0;
         (
@@ -489,10 +387,7 @@ namespace hyprimate::animation {
                 if constexpr (requires(Styles::Resources &resources, const ScreenFacts &facts) {
                                   Styles::Screen::tick(resources, facts);
                               }) {
-                    const bool RETAINED =
-                        std::ranges::any_of(entries(), [](const auto &entry) {
-                            return !entry.ending && entry.handle.style == Styles::KIND && !entry.is_mapped();
-                        });
+                    const bool RETAINED = m_core.has_retained_style(Styles::KIND);
                     auto &resources = m_resources.template get<Styles>();
                     const bool SCREEN_ACTIVE = std::any_of(
                         m_screen_frames.begin(), m_screen_frames.end(), [&](const auto &item) {
@@ -566,10 +461,7 @@ namespace hyprimate::animation {
         if constexpr (requires(Style::Resources &resources, const ScreenFacts &screen) {
                           Style::Screen::tick(resources, screen);
                       }) {
-            const bool RETAINED =
-                std::ranges::any_of(entries(), [](const auto &entry) {
-                    return !entry.ending && entry.handle.style == Style::KIND && !entry.is_mapped();
-                });
+            const bool RETAINED = m_core.has_retained_style(Style::KIND);
             auto &resources = m_resources.template get<Style>();
             const bool NEEDED_BEFORE = Style::Screen::needs_frame(resources, monitor);
             facts.enabled = m_policy.enabled && !m_policy.inert &&
@@ -714,17 +606,13 @@ namespace hyprimate::animation {
             !reborrow()) return std::nullopt;
         if (observation->monitor != stamp.monitor || window->handle != expected_handle) return std::nullopt;
         entry = expected_handle ? record(*expected_handle) : nullptr;
-        if (expected_handle && !entry) return std::nullopt;
-        if (entry) {
-            if (!entry->is_mapped()) return std::nullopt;
-            if (entry->monitor != stamp.monitor && !entry->window_lifecycle) {
-                entry->monitor = stamp.monitor;
-                entry->stepped = false;
-                entry->stall_count = 0;
-                window->previous = *observation;
+        if (expected_handle) {
+            if (!entry) return std::nullopt;
+            switch (m_core.sample_mapped(*entry, stamp)) {
+                case WindowAnimationCore::MappedSample::Skip: return std::nullopt;
+                case WindowAnimationCore::MappedSample::Migrated: window->previous = *observation; break;
+                case WindowAnimationCore::MappedSample::Ready: break;
             }
-            if (entry->monitor == stamp.monitor && entry->stepped && entry->last_frame == stamp.frame)
-                return std::nullopt;
         }
         return observation;
     }
@@ -811,11 +699,7 @@ namespace hyprimate::animation {
     }
     template <class Port, class... Styles>
     bool CWindowAnimations<Port, StyleList<Styles...>>::needs_frame(MonitorId monitor) const {
-        if (std::ranges::any_of(entries(), [monitor](const auto &entry) {
-                return !entry.ending && entry.monitor == monitor && !entry.is_pending();
-            })) {
-            return true;
-        }
+        if (m_core.needs_frame(monitor)) return true;
         return (screen_needs_frame<Styles>(monitor) || ...);
     }
     template <class Port, class... Styles>
@@ -932,8 +816,7 @@ namespace hyprimate::animation {
     template <class Port, class... Styles>
     void CWindowAnimations<Port, StyleList<Styles...>>::reset(bool preserve_pinned) {
         ++m_continuation_revision;
-        const bool HAS_PINNED = preserve_pinned &&
-            std::ranges::any_of(entries(), [](const auto &entry) { return !entry.ending && entry.preserve_on_reload; });
+        const bool HAS_PINNED = preserve_pinned && m_core.has_pinned_record();
         if (!HAS_PINNED) {
             m_callbacks.invalidate();
         }
@@ -964,12 +847,11 @@ namespace hyprimate::animation {
         // Completed owned closes still hide the native fade. A config reload
         // cannot resurrect one; only native completion or an explicit stop can.
         if (!preserve_pinned) {
-            while (!m_tombstones.empty()) {
-                const auto fadeout = m_tombstones.front().fadeout;
-                m_tombstones.erase(m_tombstones.begin());
+            m_core.clear_tombstones(false, [&](std::uint64_t fadeout) {
                 m_port.suppress_native(fadeout, false);
-                if (!ticket.alive()) return;
-            }
+                return ticket.alive();
+            });
+            if (!ticket.alive()) return;
         }
         (
             [&] {

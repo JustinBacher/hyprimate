@@ -53,14 +53,12 @@ namespace {
         return event == shader::Event::Move || event == shader::Event::Resize;
     }
 
-    bool trusted_package(const SPackageWindowSelection &selection) noexcept {
-        return selection.program &&
-               selection.program->origin == shader::WindowProgramOrigin::TrustedSwarm;
-    }
-
     bool active_duration(const SPackageWindowSelection &selection) noexcept {
         return selection.program &&
-               (selection.duration > 0 || (selection.duration < 0 && trusted_package(selection)));
+               (selection.duration > 0 ||
+                   (selection.duration == SPackageWindowBackend::NATURAL_DURATION_S &&
+                       selection.program->program.package().window_timing ==
+                           shader::WindowTiming::Natural));
     }
 
     bool mapped_blur_supported(const SPackageWindowSelection &selection) noexcept {
@@ -80,41 +78,38 @@ namespace {
         return true;
     }
 
-    void refresh_trusted_package_banks(
-        SPackageWindowState &state, const SPackageWindowBackend::Settings &resources) noexcept {
-        const auto active = state.banks[static_cast<std::size_t>(state.event)].program;
-        if (!active || active->origin != shader::WindowProgramOrigin::TrustedSwarm) return;
+    void refresh_live_package_bank(SPackageWindowSelection &bank,
+        const SPackageWindowSelection &current,
+        std::uint64_t mask) noexcept {
+        SPackageWindowBackend::refresh_selection_values(bank.values, current.values, mask);
+        bank.duration = current.duration;
+    }
+
+    void refresh_live_package_banks(
+        SPackageWindowState &state, const SPackageWindowBackend::Settings &prepared) noexcept {
+        const auto &active = state.banks[static_cast<std::size_t>(state.event)].program;
+        if (!active) return;
+        const auto mask = active->program.package().live_parameter_mask;
+        if (!mask) return;
         for (std::size_t i = 0; i < state.banks.size(); ++i) {
             auto &bank = state.banks[i];
-            const auto &current = resources[i];
-            if (bank.program != active || current.program != active || !trusted_package(current))
-                continue;
-            SPackageWindowBackend::refresh_selection_values(
-                bank.values, current.values, current.live_parameter_mask);
-            bank.duration = current.duration;
-            bank.selected = current.selected;
-            bank.request_valid = current.request_valid;
+            const auto &current = prepared[i];
+            if (bank.program == active && current.program == active)
+                refresh_live_package_bank(bank, current, mask);
         }
     }
 
-    bool retain_trusted_package_bank(SPackageWindowState &state,
-        const SPackageWindowBackend::ResourceData &resources,
+    // The retained transition already established that all three banks share a generation.
+    void retain_live_package_bank(SPackageWindowState &state,
+        const SPackageWindowBackend::Settings &prepared,
         std::size_t target_index) noexcept {
-        const auto source_index = static_cast<std::size_t>(state.event);
-        const auto &source = state.banks[source_index];
+        const auto &source = state.banks[static_cast<std::size_t>(state.event)];
+        const auto mask = source.program->program.package().live_parameter_mask;
+        if (!mask) return;
         auto &target = state.banks[target_index];
-        const auto &current = resources.prepared[target_index];
-        if (!trusted_package(source)) return true;
-        if (target.program != source.program || current.program != source.program ||
-            !trusted_package(current))
-            return false;
-        SPackageWindowBackend::refresh_selection_values(target.values, source.values);
-        SPackageWindowBackend::refresh_selection_values(
-            target.values, current.values, current.live_parameter_mask);
-        target.duration = current.duration;
-        target.selected = current.selected;
-        target.request_valid = current.request_valid;
-        return true;
+        if (&target != &source)
+            SPackageWindowBackend::refresh_selection_values(target.values, source.values, ~mask);
+        refresh_live_package_bank(target, prepared[target_index], mask);
     }
 
     void trace_failure(
@@ -341,7 +336,7 @@ namespace {
         const bool MOTION = motion_event(state.event);
         const auto DELTA = static_cast<float>(step.elapsed);
         const auto PREVIOUS = state.plain_timing.elapsed;
-        // Trusted Swarm natural timing (negative duration): the guest ends Open/Close.
+        // Natural timing (negative duration): the guest ends Open/Close.
         const bool NATURAL = !MOTION && state.plain_timing.duration < 0;
         state.plain_timing.elapsed = MOTION || NATURAL
                                          ? PREVIOUS + DELTA
@@ -409,9 +404,7 @@ bool SPackageWindowBackend::prepare_package_selection(ResourceData &resources,
     shader::Package package,
     shader::Values values,
     float duration_ms,
-    shader::WindowProgramOrigin origin,
-    std::string &error,
-    std::uint64_t live_parameter_mask) {
+    std::string &error) {
     error.clear();
     std::size_t index = 0;
     switch (event) {
@@ -436,9 +429,9 @@ bool SPackageWindowBackend::prepare_package_selection(ResourceData &resources,
             .program = {}, .values = {}, .duration = 0, .selected = true, .request_valid = false};
         return false;
     };
-    if (!std::isfinite(duration_ms) || duration_ms < -60000 || duration_ms > 60000 ||
+    if (!std::isfinite(duration_ms) || duration_ms > 60000 ||
         (duration_ms < 0 &&
-            (origin != shader::WindowProgramOrigin::TrustedSwarm || duration_ms != -1.0F))) {
+            (duration_ms != -1.0F || package.window_timing != shader::WindowTiming::Natural))) {
         error = "invalid package window duration";
         return invalidate();
     }
@@ -449,14 +442,12 @@ bool SPackageWindowBackend::prepare_package_selection(ResourceData &resources,
     }
     try {
         auto candidate = shader::prepare_window_selection_from_package(
-            event, std::move(package), std::move(values), origin, error);
+            event, std::move(package), std::move(values), error);
         if (!candidate.program) return invalidate();
         SPackageWindowSelection next{.program = std::move(candidate.program),
             .values = std::move(candidate.values),
-            .duration = duration_ms * 0.001F,
-            .selected = true,
-            .request_valid = true,
-            .live_parameter_mask = live_parameter_mask};
+            .duration = duration_ms < 0 ? NATURAL_DURATION_S : duration_ms * 0.001F,
+            .selected = true};
         next.wallpaper = resources.wallpaper;
         auto &current = resources.prepared[index];
         const bool values_unchanged =
@@ -466,8 +457,7 @@ bool SPackageWindowBackend::prepare_package_selection(ResourceData &resources,
         if (current.program == next.program && values_unchanged &&
             std::bit_cast<std::uint32_t>(current.duration) ==
                 std::bit_cast<std::uint32_t>(next.duration) &&
-            current.selected && current.request_valid &&
-            current.live_parameter_mask == next.live_parameter_mask)
+            current.selected && current.request_valid)
             return true;
         current = std::move(next);
         return true;
@@ -733,7 +723,7 @@ bool SPackageWindowBackend::begin_motion(
         state.banks[INDEX].program == resources.prepared[INDEX].program &&
         state.banks[INDEX].program == state.banks[static_cast<std::size_t>(state.event)].program &&
         active_duration(state.banks[INDEX])) {
-        if (!retain_trusted_package_bank(state, resources, INDEX)) return false;
+        retain_live_package_bank(state, resources.prepared, INDEX);
         return configure_event(state, place, EVENTS[INDEX], true);
     }
     auto handoff = state.renderer && uses_window_lifecycle(state)
@@ -777,7 +767,7 @@ CloseStart SPackageWindowBackend::close(State &state, const Place &place, Resour
             if (state.renderer->uses_window_worker() &&
                 !state.worker_handoff.worker_close_continuation)
                 return CloseStart::Declined;
-            if (!retain_trusted_package_bank(state, resources, CLOSE)) return CloseStart::Declined;
+            retain_live_package_bank(state, resources.prepared, CLOSE);
             return configure_event(state, place, EVENTS[CLOSE], true) ? CloseStart::Owned
                                                                       : CloseStart::Declined;
         }
@@ -993,7 +983,7 @@ namespace {
             trace_failure(state, state.event, error);
             return {.interrupted = true};
         }
-        refresh_trusted_package_banks(state, resources.prepared);
+        refresh_live_package_banks(state, resources.prepared);
         auto wire = observe_wire(state, step);
         const auto &profile = state.banks[static_cast<std::size_t>(state.event)]
                                   .program->program.package()
