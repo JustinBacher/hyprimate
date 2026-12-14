@@ -322,6 +322,9 @@ namespace hyprimate::shader::gles_detail {
         GLint interactions = -1;
         GLint interaction_vectors = 0;
         bool uses_environment = false;
+        // True when this pass reuses an earlier clone's linked program;
+        // reflection then validates without rewriting program-object state.
+        bool linked_shared = false;
         std::array<Block, MAX_BLOCK_BINDINGS> blocks{};
         unsigned sampler_count = 0, block_count = 0;
         std::uint32_t active_attributes = 0;
@@ -403,6 +406,9 @@ namespace hyprimate::shader {
         gles_detail::IndexedColor color;
         Statistics stats;
         std::array<gles_detail::CompiledPass, MAX_PASSES> passes;
+        // Distinct GL program names created by prepare(), in creation order.
+        // Cloned passes may share one name; teardown deletes each name once.
+        std::vector<GLuint> owned_programs;
         std::array<GLuint, MAX_TEXTURES> assets{};
         std::uint64_t immutable_asset_bytes = 0;
         std::array<GLuint, MAX_MESHES> elements{};

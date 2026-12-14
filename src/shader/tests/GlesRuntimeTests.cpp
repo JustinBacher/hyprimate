@@ -291,6 +291,96 @@ void main() { color = hypr_sample_source(hypr_window_uv()); }
         return package;
     }
 
+    void cloned_raster_passes_share_link_but_not_placement_uniforms() {
+        // Screen-layer duplication clones draw passes verbatim apart from
+        // their names (render@under_owner / render@post_windows here). Both
+        // clones must draw with the placement of the render executing them,
+        // while sharing the single linked program.
+        Layers layers(64, 64);
+        Package package = simple(R"(
+layout(location=0) out vec4 color;
+void main() {
+    vec2 uv = hypr_physical_window_uv();
+    color = vec4(uv.x >= 0.0 && uv.x < 1.0 ? 0.25 : 0.0,
+                 uv.y >= 0.0 && uv.y < 1.0 ? 0.25 : 0.0, 0.0, 0.5);
+}
+)");
+        package.version = 2;
+        package.passes.front().blend = BlendMode::Premultiplied;
+        auto clone = package.passes.front();
+        clone.name = "render@post_windows";
+        clone.blend = BlendMode::Premultiplied;
+        clone.clear = false;
+        package.passes.push_back(std::move(clone));
+        Program program;
+        Instance instance, other;
+        std::string error;
+        if (!checked(program.initialize(package, {}, error, eglGetProcAddress), error) ||
+            !checked(instance.initialize(program, 64, 64, error), error) ||
+            !checked(other.initialize(program, 64, 64, error), error))
+            return;
+        const auto render_at = [&](Instance &executing, float source_x, float source_y) {
+            layers.target.physical_placement =
+                PhysicalPlacement{{0.F, 0.F}, {source_x, source_y, 439.F, 299.F}};
+            return checked(executing.render(layers.source, layers.target, true, error), error);
+        };
+        // Each placement is drawn; the chosen pixel must reflect the active placement.
+        if (render_at(instance, 0.5F, 0.5F)) {
+            CHECK(near(pixel(layers.target, 0, 0), {96, 96, 0, 191}));
+            CHECK(near(pixel(layers.target, 63, 63), {96, 96, 0, 191}));
+        }
+        if (render_at(other, 30.5F, 30.5F)) {
+            CHECK(near(pixel(layers.target, 0, 0), {0, 0, 0, 191}));
+            CHECK(near(pixel(layers.target, 40, 40), {96, 96, 0, 191}));
+        }
+        if (render_at(instance, 0.5F, 0.5F))
+            CHECK(near(pixel(layers.target, 0, 0), {96, 96, 0, 191}));
+        const auto before_release = driver_probe::program_deletes;
+        program.release();
+        instance.release();
+        other.release();
+        CHECK(driver_probe::program_deletes - before_release == 1);
+
+        // Block-bearing passes never alias: each clone keeps its own link
+        // and draws its own uniform-buffer values.
+        const auto floats = [](std::array<float, 4> values) {
+            Buffer buffer;
+            buffer.bytes = sizeof(values);
+            buffer.initial.resize(sizeof(values));
+            std::memcpy(buffer.initial.data(), values.data(), sizeof(values));
+            return buffer;
+        };
+        Package blocked;
+        blocked.version = 2;
+        blocked.buffers = {floats({0.25F, 0.F, 0.F, 0.5F}), floats({0.F, 0.25F, 0.F, 0.5F})};
+        blocked.buffers[0].name = "red";
+        blocked.buffers[1].name = "green";
+        constexpr std::string_view BLOCKED = R"(
+layout(std140) uniform Data { vec4 value; };
+layout(location=0) out vec4 color;
+void main() { color = value; }
+)";
+        auto first = raster("blocked@under_owner", std::string{BLOCKED});
+        first.blocks = {{"Data", {ResourceKind::Buffer, 0}}};
+        auto second = raster("blocked@post_windows", std::string{BLOCKED});
+        second.blocks = {{"Data", {ResourceKind::Buffer, 1}}};
+        second.blend = BlendMode::Premultiplied;
+        second.clear = false;
+        blocked.passes = {std::move(first), std::move(second)};
+        Program blocked_program;
+        Instance blocked_instance;
+        if (!checked(blocked_program.initialize(blocked, {}, error, eglGetProcAddress), error) ||
+            !checked(blocked_instance.initialize(blocked_program, 64, 64, error), error))
+            return;
+        layers.target.physical_placement = std::nullopt;
+        if (checked(blocked_instance.render(layers.source, layers.target, true, error), error))
+            CHECK(near(pixel(layers.target, 0, 0), {32, 64, 0, 191}));
+        const auto blocked_before_release = driver_probe::program_deletes;
+        blocked_program.release();
+        blocked_instance.release();
+        CHECK(driver_probe::program_deletes - blocked_before_release == 2);
+    }
+
     void physical_window_coordinates() {
         constexpr unsigned WIDTH = 440, HEIGHT = 300;
         Layers layers(WIDTH, HEIGHT);
@@ -3418,6 +3508,7 @@ int main(int argc, char **argv) {
     immutable_volume_sampling_and_host_state();
     immutable_half_float_sampling();
     physical_window_coordinates();
+    cloned_raster_passes_share_link_but_not_placement_uniforms();
     source_subrect_orientation_and_aliases();
     named_source_sampling_preserves_crop_and_validation();
     workspace_views_are_borrowed_and_validated_before_ticks();

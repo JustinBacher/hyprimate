@@ -250,25 +250,67 @@ namespace hyprimate::shader {
             }
         };
 
+        struct LinkedProgram {
+            std::string vertex, fragment;
+            Phase phase;
+            bool transform_feedback;
+            std::vector<std::string> varyings;
+            std::vector<Binding> inputs, blocks;
+            std::vector<unsigned> cpu_parameters;
+            std::vector<Ref> outputs;
+            GLuint program;
+        };
+
+        bool shareable_program(const Package &, const Pass &pass) {
+            // Ordinary raster draws overwrite built-ins and CPU-driven parameters on every
+            // pass. Keep UBOs and transform feedback unshared because their binding
+            // contracts are program-object state; reflection, VAOs and per-pass sampler
+            // and block bindings stay private to each CompiledPass.
+            return pass.phase == Phase::Render && !pass.transform_feedback && pass.blocks.empty() &&
+                   pass.kernel.empty() && pass.cpu.empty() &&
+                   pass.workspace_items == WorkspaceItems::None;
+        }
+
         bool link(const Package &package,
             const Pass &pass,
             CompiledPass &gpu,
             ShaderCache &cache,
+            std::vector<LinkedProgram> &program_cache,
+            std::vector<GLuint> &owned,
             std::string &error) {
             const auto helpers = binding_declarations(package, pass);
-            const auto vertex = cache.get(
-                GL_VERTEX_SHADER, shader_source(package, pass.vertex, true, helpers), error);
+            const auto vertex_source = shader_source(package, pass.vertex, true, helpers);
+            // Do not inject raster ABI inputs into the inert feedback fragment.
+            const auto fragment_source =
+                pass.transform_feedback ? std::string{"#version 300 es\nvoid main() {}\n"}
+                                        : shader_source(package, pass.fragment, false, helpers);
+            const bool share = shareable_program(package, pass);
+            if (share) {
+                const auto found =
+                    std::ranges::find_if(program_cache, [&](const LinkedProgram &entry) {
+                        return entry.vertex == vertex_source && entry.fragment == fragment_source &&
+                               entry.phase == pass.phase &&
+                               entry.transform_feedback == pass.transform_feedback &&
+                               entry.varyings == pass.varyings && entry.inputs == pass.inputs &&
+                               entry.blocks == pass.blocks &&
+                               entry.cpu_parameters == pass.cpu_parameters &&
+                               entry.outputs == pass.outputs;
+                    });
+                if (found != program_cache.end()) {
+                    gpu.program = found->program;
+                    gpu.linked_shared = true;
+                    return true;
+                }
+            }
+            const auto vertex = cache.get(GL_VERTEX_SHADER, vertex_source, error);
             if (vertex == 0) {
                 return false;
             }
-            // Do not inject raster ABI inputs into the inert feedback fragment.
-            const auto fragment = cache.get(GL_FRAGMENT_SHADER,
-                pass.transform_feedback ? std::string{"#version 300 es\nvoid main() {}\n"}
-                                        : shader_source(package, pass.fragment, false, helpers),
-                error);
+            const auto fragment = cache.get(GL_FRAGMENT_SHADER, fragment_source, error);
             if (fragment == 0) return false;
             gpu.program = glCreateProgram();
             if (gpu.program == 0) return fail(error, "cannot create shader program");
+            owned.push_back(gpu.program);
             glAttachShader(gpu.program, vertex);
             glAttachShader(gpu.program, fragment);
             if (pass.transform_feedback) {
@@ -287,7 +329,20 @@ namespace hyprimate::shader {
             glDetachShader(gpu.program, fragment);
             GLint status = GL_FALSE;
             glGetProgramiv(gpu.program, GL_LINK_STATUS, &status);
-            return status == GL_TRUE || fail(error, "link: " + gl::shader_log(gpu.program, true));
+            if (status != GL_TRUE) return fail(error, "link: " + gl::shader_log(gpu.program, true));
+            if (share) {
+                program_cache.push_back({vertex_source,
+                    fragment_source,
+                    pass.phase,
+                    pass.transform_feedback,
+                    pass.varyings,
+                    pass.inputs,
+                    pass.blocks,
+                    pass.cpu_parameters,
+                    pass.outputs,
+                    gpu.program});
+            }
+            return true;
         }
 
         bool reflect_attributes(
@@ -391,7 +446,7 @@ namespace hyprimate::shader {
             std::string name(static_cast<std::size_t>(max_name), '\0');
             // GLES links per-stage sampler/UBO limits. The v3.0 uniform interface exposes
             // combined active samplers, not their originating shader stage.
-            glUseProgram(gpu.program);
+            if (!gpu.linked_shared) glUseProgram(gpu.program);
             const auto sampler_unit = [&](Ref ref) -> std::optional<unsigned> {
                 unsigned unit = 0;
                 while (unit < gpu.sampler_count && gpu.samplers[unit] != ref) ++unit;
@@ -474,7 +529,7 @@ namespace hyprimate::shader {
                                        p.cpu_parameters.end();
                             }))) {
                         gpu.cpu_parameters.emplace_back(location, index);
-                    } else
+                    } else if (!gpu.linked_shared)
                         set_value(location, values[index]);
                     continue;
                 }
@@ -485,7 +540,7 @@ namespace hyprimate::shader {
                     if (!unit)
                         return fail(
                             error, "active sampler bindings exceed the GLES texture unit limit");
-                    glUniform1i(location, static_cast<GLint>(*unit));
+                    if (!gpu.linked_shared) glUniform1i(location, static_cast<GLint>(*unit));
                     continue;
                 }
                 if (const auto sized = field_size(package, pass, uniform)) {
@@ -559,7 +614,7 @@ namespace hyprimate::shader {
                     }
                     gpu.samplers[gpu.sampler_count++] = ref;
                 }
-                glUniform1i(location, static_cast<GLint>(unit));
+                if (!gpu.linked_shared) glUniform1i(location, static_cast<GLint>(unit));
             }
             return true;
         }
@@ -597,7 +652,7 @@ namespace hyprimate::shader {
                         "window lifecycle uniform block size must contain whole float lanes: " +
                             std::string(block));
                 gpu.blocks[gpu.block_count++] = {binding->resource, bytes};
-                glUniformBlockBinding(gpu.program, i, i);
+                if (!gpu.linked_shared) glUniformBlockBinding(gpu.program, i, i);
             }
             return true;
         }
@@ -842,8 +897,8 @@ namespace hyprimate::shader {
         if (!armed) {
             return;
         }
-        for (const auto &pass : passes) {
-            if (pass.program != 0) glDeleteProgram(pass.program);
+        for (const auto program : owned_programs) {
+            if (program != 0) glDeleteProgram(program);
         }
         glDeleteTextures(static_cast<GLsizei>(assets.size()), assets.data());
         glDeleteBuffers(static_cast<GLsizei>(elements.size()), elements.data());
@@ -994,6 +1049,8 @@ namespace hyprimate::shader {
             }
         }
         ShaderCache shader_cache;
+        std::vector<LinkedProgram> program_cache;
+        owned_programs.reserve(spec.passes.size());
         for (std::size_t i = 0; i < spec.passes.size(); ++i) {
             const auto &pass = spec.passes[i];
             auto &gpu = passes[i];
@@ -1035,7 +1092,7 @@ namespace hyprimate::shader {
                 error = pass.name + ": " + error;
                 return false;
             }
-            if (!link(spec, pass, gpu, shader_cache, error) ||
+            if (!link(spec, pass, gpu, shader_cache, program_cache, owned_programs, error) ||
                 !reflect_outputs(pass, gpu.program, requires_alpha, requires_final_alpha, error) ||
                 !reflect_attributes(mesh, gpu.program, gpu, error) ||
                 !reflect_feedback(spec, pass, mesh, gpu.program, limits, error) ||
