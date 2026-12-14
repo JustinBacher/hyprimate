@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cstddef>
 #include <cstdint>
 #include <limits>
@@ -17,7 +18,9 @@ namespace hyprimate {
     // a slot whose generation reaches UINT32_MAX is retired rather than wrapping. Pool storage
     // and generations survive clear, so no stale handle can name a later occupant. Fixed-address
     // blocks keep even non-movable T objects stable as capacity grows. The pool itself is not
-    // movable or copyable. Structural mutation during for_each is not supported.
+    // movable or copyable. for_each visits occupied slots in ascending index order and
+    // re-checks occupancy before every visit, so slots erased or hidden during destruction
+    // by earlier callbacks are not visited.
     template <class T>
     class CSlotPool {
       public:
@@ -57,6 +60,7 @@ namespace hyprimate {
             slot.value.emplace(std::forward<Args>(args)...);
             m_free = slot.next;
             slot.occupied = true;
+            mark_occupied(INDEX);
             ++m_size;
             return {INDEX, slot.generation};
         }
@@ -85,6 +89,7 @@ namespace hyprimate {
             // A destructor may inspect or clear the pool. Hide this slot now, but
             // only return it to the free list after destruction has finished.
             slot.occupied = false;
+            clear_occupied(handle.index);
             --m_size;
             slot.value.reset();
             if (slot.generation != std::numeric_limits<std::uint32_t>::max()) {
@@ -102,10 +107,27 @@ namespace hyprimate {
         template <class F>
         void for_each(F &&callback) {
             auto &&callable = std::forward<F>(callback);
-            for (std::size_t i = 0; i < m_capacity; ++i) {
-                auto &slot = slot_at(static_cast<std::uint32_t>(i));
-                if (slot.occupied) {
-                    callable(SHandle{static_cast<std::uint32_t>(i), slot.generation}, *slot.value);
+            for (std::size_t block_index = 0; block_index < m_blocks.size(); ++block_index) {
+                std::size_t cursor = 0;
+                while (cursor < BLOCK_SIZE) {
+                    // Re-read the mask before each visit: an earlier callback in this
+                    // block may have erased or replaced a slot not yet reached.
+                    std::uint64_t mask = m_blocks[block_index]->occupied_mask;
+                    if (cursor > 0) {
+                        mask &= (~std::uint64_t{0}) << cursor;
+                    }
+                    if (mask == 0) {
+                        break;
+                    }
+                    const auto BIT = static_cast<unsigned>(std::countr_zero(mask));
+                    const auto INDEX = static_cast<std::uint32_t>(block_index * BLOCK_SIZE + BIT);
+                    auto &slot = slot_at(INDEX);
+                    if (!slot.occupied) {
+                        cursor = BIT + 1;
+                        continue;
+                    }
+                    callable(SHandle{INDEX, slot.generation}, *slot.value);
+                    cursor = BIT + 1;
                 }
             }
         }
@@ -113,10 +135,27 @@ namespace hyprimate {
         template <class F>
         void for_each(F &&callback) const {
             auto &&callable = std::forward<F>(callback);
-            for (std::size_t i = 0; i < m_capacity; ++i) {
-                const auto &slot = slot_at(static_cast<std::uint32_t>(i));
-                if (slot.occupied) {
-                    callable(SHandle{static_cast<std::uint32_t>(i), slot.generation}, *slot.value);
+            for (std::size_t block_index = 0; block_index < m_blocks.size(); ++block_index) {
+                std::size_t cursor = 0;
+                while (cursor < BLOCK_SIZE) {
+                    // Re-read the mask before each visit: an earlier callback in this
+                    // block may have erased or replaced a slot not yet reached.
+                    std::uint64_t mask = m_blocks[block_index]->occupied_mask;
+                    if (cursor > 0) {
+                        mask &= (~std::uint64_t{0}) << cursor;
+                    }
+                    if (mask == 0) {
+                        break;
+                    }
+                    const auto BIT = static_cast<unsigned>(std::countr_zero(mask));
+                    const auto INDEX = static_cast<std::uint32_t>(block_index * BLOCK_SIZE + BIT);
+                    const auto &slot = slot_at(INDEX);
+                    if (!slot.occupied) {
+                        cursor = BIT + 1;
+                        continue;
+                    }
+                    callable(SHandle{INDEX, slot.generation}, *slot.value);
+                    cursor = BIT + 1;
                 }
             }
         }
@@ -138,13 +177,25 @@ namespace hyprimate {
             std::uint32_t next = INVALID_HANDLE.index;
             bool occupied = false;
         };
-        using SBlock = std::array<SSlot, BLOCK_SIZE>;
+        struct SBlock {
+            std::array<SSlot, BLOCK_SIZE> slots{};
+            std::uint64_t occupied_mask = 0;
+        };
 
         SSlot &slot_at(std::uint32_t index) {
-            return (*m_blocks[index / BLOCK_SIZE])[index % BLOCK_SIZE];
+            return m_blocks[index / BLOCK_SIZE]->slots[index % BLOCK_SIZE];
         }
         [[nodiscard]] const SSlot &slot_at(std::uint32_t index) const {
-            return (*m_blocks[index / BLOCK_SIZE])[index % BLOCK_SIZE];
+            return m_blocks[index / BLOCK_SIZE]->slots[index % BLOCK_SIZE];
+        }
+
+        void mark_occupied(std::uint32_t index) {
+            m_blocks[index / BLOCK_SIZE]->occupied_mask |= std::uint64_t{1} << (index % BLOCK_SIZE);
+        }
+
+        void clear_occupied(std::uint32_t index) {
+            m_blocks[index / BLOCK_SIZE]->occupied_mask &=
+                ~(std::uint64_t{1} << (index % BLOCK_SIZE));
         }
 
         void grow() {
