@@ -11,6 +11,8 @@
 
 #include "compositors/hyprland/gl/NativeFramebuffer.hpp"
 #include "compositors/hyprland/gl/NativeResource.hpp"
+#include "gl/GlScopes.hpp"
+#include "gl/Storage.hpp"
 #include "shader/GlesRuntime.hpp"
 
 namespace hyprimate::shader {
@@ -51,6 +53,7 @@ namespace hyprimate::shader {
             auto candidate =
                 slot == m_slots.end() ? std::ranges::min_element(m_slots, {}, &Slot::frame) : slot;
             if (candidate->frame == frame) return;
+            if (!gl::clear_preexisting_gl_errors()) return;
             const Bindings bindings;
             if (!prepare(bindings)) return;
             glBindFramebuffer(GL_READ_FRAMEBUFFER, m_read);
@@ -71,40 +74,44 @@ namespace hyprimate::shader {
         }
 
         GLuint gather(std::uint64_t frame, std::span<const std::uint64_t> ids) {
-            if (frame < 2 || ids.empty() || !m_mailbox || !m_owner.ensure_current()) return 0;
+            // Reject oversize gathers whole: truncating them would silently
+            // misalign the producer order of the batch row.
+            if (frame < 2 || ids.empty() || ids.size() > MAX_INTERACTIONS || !m_mailbox ||
+                !m_owner.ensure_current())
+                return 0;
             const auto active = [&](const Slot &slot) {
                 return slot.id && slot.frame == frame - 1;
             };
             if (std::ranges::none_of(m_slots, active)) return 0;
+            if (!gl::clear_preexisting_gl_errors()) return 0;
             const Bindings bindings;
             if (!prepare(bindings)) return 0;
+            glBindFramebuffer(GL_DRAW_FRAMEBUFFER, name(m_batch));
+            if (glCheckFramebufferStatus(GL_DRAW_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) return 0;
             {
-                const gl::TextureUploadBinding texture;
-                const gl::ClientPixelUnpack unpack;
-                constexpr std::array<std::uint8_t, MAX_INTERACTIONS * 4> ZERO{};
-                glBindTexture(GL_TEXTURE_2D, m_batch->getTexture()->m_texID);
-                glTexSubImage2D(GL_TEXTURE_2D,
-                    0,
-                    0,
-                    0,
-                    MAX_INTERACTIONS,
-                    1,
-                    GL_RGBA,
-                    GL_UNSIGNED_BYTE,
-                    ZERO.data());
-                m_uploaded_bytes += ZERO.size();
+                // GPU clear under Bindings' disabled scissor; the mask scope
+                // forces all color writes and restores the host mask. This
+                // is not a CPU upload, so m_uploaded_bytes is not incremented.
+                const gl::ColorMaskScope mask;
+                if (!mask) return 0;
+                constexpr std::array<GLfloat, 4> ZERO{};
+                glClearBufferfv(GL_COLOR, 0, ZERO.data());
             }
+            if (glGetError() != GL_NO_ERROR) return 0;
             glBindFramebuffer(GL_READ_FRAMEBUFFER, name(m_mailbox));
             glBindFramebuffer(GL_DRAW_FRAMEBUFFER, name(m_batch));
+            std::uint64_t copied = 0;
             for (std::size_t i = 0; i < ids.size(); ++i) {
                 const auto position = std::ranges::find_if(
                     m_slots, [&](const Slot &slot) { return active(slot) && slot.id == ids[i]; });
                 if (position == m_slots.end()) continue;
                 const auto x = int(position - m_slots.begin()), y = int(i);
                 glBlitFramebuffer(x, 0, x + 1, 1, y, 0, y + 1, 1, GL_COLOR_BUFFER_BIT, GL_NEAREST);
-                m_copied_bytes += 4;
+                if (glGetError() != GL_NO_ERROR) return 0;
+                copied += 4;
             }
-            return glGetError() == GL_NO_ERROR ? m_batch->getTexture()->m_texID : 0;
+            m_copied_bytes += copied;
+            return m_batch->getTexture()->m_texID;
         }
 
         std::uint64_t gpu_bytes() const noexcept {
