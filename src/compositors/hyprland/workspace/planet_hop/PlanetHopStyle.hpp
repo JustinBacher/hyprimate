@@ -124,7 +124,7 @@ namespace hyprimate::workspace {
         }
         static bool supports_package_scene(
             const Resources &resources, shader::WorkspaceScene scene, bool live_layers) {
-            return scene == shader::WorkspaceScene::PlanetHop &&
+            return scene == shader::WorkspaceScene::ItemCards &&
                    uses_native_hud(resources) == live_layers;
         }
         static bool prepare_package_scene(const Resources &resources,

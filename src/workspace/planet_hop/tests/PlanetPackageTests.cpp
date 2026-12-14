@@ -14,8 +14,13 @@
 #include <vector>
 
 #include <EGL/egl.h>
-#include <GLES2/gl2ext.h>
+
+// The GLES2 extension typedefs need the base GLES declarations from
+// GLES3 to be included first.
+// clang-format off
 #include <GLES3/gl32.h>
+#include <GLES2/gl2ext.h>
+// clang-format on
 #include <png.h>
 #include <sys/stat.h>
 
@@ -541,7 +546,7 @@ namespace {
         double coverage = .7,
         bool depth_png = false) {
         if (package.parameters.size() != 18 ||
-            package.workspace_capture.scene != shader::WorkspaceScene::PlanetHop ||
+            package.workspace_capture.scene != shader::WorkspaceScene::ItemCards ||
             package.workspace_capture.profile != shader::WorkspaceCaptureProfile::SceneStack ||
             package.workspace_capture.live_layers != hud) {
             std::fprintf(stderr,

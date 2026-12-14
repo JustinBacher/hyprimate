@@ -89,10 +89,12 @@ namespace hyprimate::workspace {
     constexpr bool staged_mutation_current(const StagedMutationFacts &facts) {
         return facts.ready && facts.same_lifecycle && facts.same_turn && facts.same_revision;
     }
-    // The automatic Planet package replaces the same built-in journey. Explicit
+    // Bundled-style timing replaces the same built-in journey. Explicit
     // authored packages retain the standard stall limit, even when selecting it.
-    constexpr double configured_frame_gap(double style_gap, bool authored, bool automatic_planet) {
-        return !authored || automatic_planet ? std::max(STALL_SECONDS, style_gap) : STALL_SECONDS;
+    constexpr double configured_frame_gap(
+        double style_gap, bool authored, bool bundled_style_timing) {
+        return !authored || bundled_style_timing ? std::max(STALL_SECONDS, style_gap)
+                                                 : STALL_SECONDS;
     }
 
     struct LatchedShaderFacts {

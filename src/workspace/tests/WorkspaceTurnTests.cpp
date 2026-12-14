@@ -539,14 +539,14 @@ namespace {
         CHECK(fixture.port.diagnostics.back() == "clock-stall");
     }
 
-    void planet_slow_frame_preserves_only_the_builtin_journey() {
-        for (bool automatic : {false, true}) {
+    void bundled_style_timing_slow_frame_preserves_only_the_builtin_journey() {
+        for (bool bundled_style_timing : {false, true}) {
             Fixture fixture;
-            fixture.port.frame_gap = configured_frame_gap(1.0, true, automatic);
+            fixture.port.frame_gap = configured_frame_gap(1.0, true, bundled_style_timing);
             fixture.start();
             fixture.present();
             fixture.frame(fixture.b, .32);
-            if (automatic) {
+            if (bundled_style_timing) {
                 CHECK(fixture.turn.active());
                 CHECK(std::abs(fixture.turn.progress() - .32) < 1e-6);
                 fixture.frame(fixture.b, 1.01);
@@ -1467,7 +1467,7 @@ int main() {
     endpoint_sample_can_be_reversed_before_or_after_display();
     destination_swap_and_stall();
     completed_render_is_not_a_clock_stall();
-    planet_slow_frame_preserves_only_the_builtin_journey();
+    bundled_style_timing_slow_frame_preserves_only_the_builtin_journey();
     adaptive_capture_and_queued_distance();
     cancellation_and_monitors();
     lifetime_and_curve_latching();

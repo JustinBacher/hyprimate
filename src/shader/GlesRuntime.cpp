@@ -2833,7 +2833,7 @@ namespace hyprimate::shader {
         const auto profile = program.package.workspace_capture.profile;
         const bool workspace = profile != WorkspaceCaptureProfile::Legacy;
         const bool needs_scene =
-            program.package.workspace_capture.scene == WorkspaceScene::PlanetHop;
+            program.package.workspace_capture.scene == WorkspaceScene::ItemCards;
         if (needs_scene != (source.workspace_scene != nullptr))
             return fail(error, "workspace scene inputs do not match package");
         if (needs_scene) {

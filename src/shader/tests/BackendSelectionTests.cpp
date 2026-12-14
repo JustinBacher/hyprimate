@@ -463,7 +463,7 @@ namespace {
                     "Only HUD overlays use native live shell replay");
                 check(package->workspace_capture.scene ==
                           (focused ? shader::WorkspaceScene::None
-                                   : shader::WorkspaceScene::PlanetHop),
+                                   : shader::WorkspaceScene::ItemCards),
                     "Only wide layouts use individually captured scene items");
                 settings.planetHop.windowMode = config::PlanetHopWindowMode::Surface;
                 check(bundled_workspace_selector(settings) == selector,

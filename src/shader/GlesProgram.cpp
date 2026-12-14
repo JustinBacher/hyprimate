@@ -146,7 +146,7 @@ namespace hyprimate::shader {
                     "uniform highp vec2 hypr_workspace_live_mix;\n"
                     "uniform bool hypr_workspace_same_wallpaper;\n";
             }
-            if (package.workspace_capture.scene == WorkspaceScene::PlanetHop &&
+            if (package.workspace_capture.scene == WorkspaceScene::ItemCards &&
                 pass.phase == Phase::Render && !pass.transform_feedback) {
                 helpers +=
                     "uniform highp mat4 hypr_scene_projection, hypr_scene_inverse;\n"
@@ -418,7 +418,7 @@ namespace hyprimate::shader {
                             pass.outputs.front().kind != ResourceKind::Output))
                         return fail(error, "lower scene requires a window color raster pass");
                     if (builtin >= BUILTINS.begin() + SceneProjection &&
-                        (package.workspace_capture.scene != WorkspaceScene::PlanetHop ||
+                        (package.workspace_capture.scene != WorkspaceScene::ItemCards ||
                             pass.phase != Phase::Render || pass.transform_feedback))
                         return fail(error, "scene uniforms require a workspace scene raster pass");
                     if ((uniform == "hypr_physical_origin" || uniform == "hypr_physical_source") &&
@@ -1173,7 +1173,7 @@ namespace hyprimate::shader {
             glSamplerParameteri(source_sampler, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
             glSamplerParameteri(source_sampler, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
         }
-        if (package.workspace_capture.scene == WorkspaceScene::PlanetHop) {
+        if (package.workspace_capture.scene == WorkspaceScene::ItemCards) {
             glGenSamplers(1, &workspace_mip_sampler);
             glSamplerParameteri(
                 workspace_mip_sampler, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);

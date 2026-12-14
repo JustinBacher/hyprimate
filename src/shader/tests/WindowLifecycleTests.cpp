@@ -15,8 +15,12 @@
 #include <utility>
 
 #include <EGL/egl.h>
-#include <GLES2/gl2ext.h>
+// clang-format off
+// <GLES2/gl2ext.h> uses types declared by <GLES3/gl3.h>, so it must follow
+// <GLES3/gl3.h>; clang-format would otherwise sort it before <GLES3/gl3.h>.
 #include <GLES3/gl3.h>
+#include <GLES2/gl2ext.h>
+// clang-format on
 
 #include "shader/GlesRuntime.hpp"
 #include "shader/WindowReceiptViewport.hpp"
