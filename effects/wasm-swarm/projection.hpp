@@ -34,21 +34,23 @@ void fill(const Swarm &swarm, std::span<const SpriteFrame> frames, double forwar
     const int frame_count = static_cast<int>(frames.size());
     if (agents.empty() || frame_count == 0 || !(size.x > 0.0) || !(size.y > 0.0) ||
         source.empty() || output.empty()) return;
-    const hyprimate::Box box = layer_box(source);
-    const double sx = source.w / size.x, sy = source.h / size.y;
-    const double unit = std::min(sx, sy), width = 2.0 * box.w + LAYER_GAP;
-    const double standing_at = box.w + LAYER_GAP;
-    const double atlas_w = (frame_count + SHAPE_CELLS) * CELL_PX;
-    const double solid_u = (frame_count + 0.5) * CELL_PX / atlas_w;
+    const LayerFrame frame =
+        layer_frame(source, size, output, frame_count, texture_origin, texture_size);
+    const hyprimate::Box box = frame.box;
+    const double sx = frame.scale_x, sy = frame.scale_y;
+    const double unit = frame.unit, width = frame.width;
+    const double standing_at = frame.standing_at;
+    const double atlas_w = frame.atlas_width;
+    const double solid_u = frame.solid_u;
     p.standing_at = standing_at;
-    const auto lx = [&](double x, bool stands) { return (x - box.x + (stands ? standing_at : 0.0)) / width; };
-    const auto ly = [&](double y) { return (y - box.y) / box.h; };
-    const auto ox = [&](double x) { return (x - output.x) / output.w; };
-    const auto oy = [&](double y) { return (y - output.y) / output.h; };
-    const double left_u = (box.x - texture_origin.x) / texture_size.x;
-    const double right_u = (box.x + box.w - texture_origin.x) / texture_size.x;
-    const double top_v = (box.y - texture_origin.y) / texture_size.y;
-    const double bottom_v = (box.y + box.h - texture_origin.y) / texture_size.y;
+    const auto lx = [&](double x, bool stands) { return frame.layer_x(x, stands); };
+    const auto ly = [&](double y) { return frame.layer_y(y); };
+    const auto ox = [&](double x) { return frame.output_x(x); };
+    const auto oy = [&](double y) { return frame.output_y(y); };
+    const double left_u = frame.left_u;
+    const double right_u = frame.right_u;
+    const double top_v = frame.top_v;
+    const double bottom_v = frame.bottom_v;
     push_rect(p.content, 0.0, 0.0, box.w / width, 1.0, left_u, top_v, right_u, bottom_v);
     push_rect(p.content, standing_at / width, 0.0, 1.0, 1.0, left_u, top_v, right_u, bottom_v);
     const bool has_standing = std::ranges::any_of(agents, visible_standing);

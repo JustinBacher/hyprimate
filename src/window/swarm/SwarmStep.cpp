@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -96,6 +97,10 @@ namespace hyprimate {
         constexpr int HASH_SIDE =
             32;  // buckets per axis; positions wrap and the distance check rejects aliases
         constexpr int HASH_CELLS = HASH_SIDE * HASH_SIDE;
+        static_assert(HASH_SIDE >= 3,
+            "the 3x3 neighbour scan must visit distinct buckets, so no agent is counted twice");
+        static_assert(
+            (HASH_SIDE & (HASH_SIDE - 1)) == 0, "bucket() masks cells with HASH_SIDE - 1");
         constexpr std::uint32_t NO_CELL = std::numeric_limits<std::uint32_t>::max();
 
         double dot(Vec2 lhs, Vec2 rhs) noexcept {
@@ -143,6 +148,20 @@ namespace hyprimate {
                                 static_cast<std::uint64_t>(HASH_SIDE - 1);
             return static_cast<std::uint32_t>((CELL_Y * HASH_SIDE) + CELL_X);
         }
+#if HYPRIMATE_SWARM_MATH_MODE == 2 || HYPRIMATE_SWARM_MATH_MODE == 5
+        // The sole backend split: guests batch through the host math import;
+        // native computes the identical std::hypot values element-wise, so no
+        // hyprimate_swarm_hypot_batch symbol is referenced on native.
+        void hypot_batch(const double *inputs, double *outputs, std::uint32_t count) {
+#if defined(__wasi__)
+            hyprimate_swarm_hypot_batch(inputs, outputs, count);
+#else
+            for (std::uint32_t i = 0; i < count; ++i) {
+                outputs[i] = std::hypot(inputs[2 * i], inputs[(2 * i) + 1]);
+            }
+#endif
+        }
+#endif
 
     }  // namespace
 
@@ -219,9 +238,15 @@ namespace hyprimate {
         Vec2 centre{};
         int neighbours = 0;
 #if HYPRIMATE_SWARM_MATH_MODE == 2 || HYPRIMATE_SWARM_MATH_MODE == 5
-        double inputs[2 * SWARM_MAX_AGENTS];
-        double distances[SWARM_MAX_AGENTS];
-        std::uint32_t indices[SWARM_MAX_AGENTS];
+        // Fixed extent. HASH_SIDE >= 3 (asserted above) makes the 3x3 scan
+        // visit distinct buckets, hash() inserts each agent once, and sane()
+        // admits at most SWARM_MAX_AGENTS agents, so a crowd holds at most
+        // SWARM_MAX_AGENTS - 1 neighbours. Deliberately uninitialized: the
+        // used prefix is proven overwritten (inputs/indices by collection,
+        // distances by hypot_batch).
+        std::array<double, 2 * SWARM_MAX_AGENTS> inputs;
+        std::array<double, SWARM_MAX_AGENTS> distances;
+        std::array<std::uint32_t, SWARM_MAX_AGENTS> indices;
         std::uint32_t count = 0;
 #endif
         const auto accumulate = [&](std::uint32_t NEIGHBOUR_INDEX, Vec2 AWAY, double DISTANCE) {
@@ -295,13 +320,7 @@ namespace hyprimate {
         }
 #if HYPRIMATE_SWARM_MATH_MODE == 2 || HYPRIMATE_SWARM_MATH_MODE == 5
         if (count != 0) {
-#if defined(__wasi__)
-            hyprimate_swarm_hypot_batch(inputs, distances, count);
-#else
-            for (std::uint32_t i = 0; i < count; ++i) {
-                distances[i] = std::hypot(inputs[2 * i], inputs[(2 * i) + 1]);
-            }
-#endif
+            hypot_batch(inputs.data(), distances.data(), count);
             for (std::uint32_t i = 0; i < count; ++i) {
                 accumulate(
                     indices[i], Vec2{.x = inputs[2 * i], .y = inputs[(2 * i) + 1]}, distances[i]);

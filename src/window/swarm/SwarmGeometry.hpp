@@ -215,6 +215,62 @@ namespace hyprimate {
                 bottom ? outer_v : 0.5};
         }
 
+        struct LayerFrame {
+            Box box;
+            Box output;
+            double scale_x;
+            double scale_y;
+            double unit;
+            double width;
+            double standing_at;
+            double atlas_width;
+            double solid_u;
+            double left_u;
+            double right_u;
+            double top_v;
+            double bottom_v;
+
+            double layer_x(double pos_x, bool standing) const {
+                return (pos_x - box.x + (standing ? standing_at : 0.0)) / width;
+            }
+            double layer_y(double pos_y) const {
+                return (pos_y - box.y) / box.h;
+            }
+            double output_x(double pos_x) const {
+                return (pos_x - output.x) / output.w;
+            }
+            double output_y(double pos_y) const {
+                return (pos_y - output.y) / output.h;
+            }
+        };
+
+        inline LayerFrame layer_frame(const Box &source,
+            Vec2 size,
+            const Box &output,
+            int frames,
+            Vec2 texture_origin,
+            Vec2 texture_size) {
+            const Box box = layer_box(source);
+            const double scale_x = source.w / size.x;
+            const double scale_y = source.h / size.y;
+            const double atlas_width = (frames + SHAPE_CELLS) * CELL_PX;
+            return {
+                .box = box,
+                .output = output,
+                .scale_x = scale_x,
+                .scale_y = scale_y,
+                .unit = std::min(scale_x, scale_y),
+                .width = (2.0 * box.w) + LAYER_GAP,
+                .standing_at = box.w + LAYER_GAP,
+                .atlas_width = atlas_width,
+                .solid_u = (frames + 0.5) * CELL_PX / atlas_width,
+                .left_u = (box.x - texture_origin.x) / texture_size.x,
+                .right_u = (box.x + box.w - texture_origin.x) / texture_size.x,
+                .top_v = (box.y - texture_origin.y) / texture_size.y,
+                .bottom_v = (box.y + box.h - texture_origin.y) / texture_size.y,
+            };
+        }
+
         enum class RotationKind { Silhouette, Piece };
         struct Rotation {
             double cosine, sine;
@@ -262,42 +318,47 @@ namespace hyprimate {
                 return;
             }
 
-            const Box BOX = layer_box(source);
-            const double SCALE_X = source.w / SIZE.x;
-            const double SCALE_Y = source.h / SIZE.y;
-            const double UNIT = std::min(SCALE_X, SCALE_Y);
+            const LayerFrame FRAME =
+                layer_frame(source, SIZE, output, FRAMES, texture_origin, texture_size);
+            const Box BOX = FRAME.box;
+            const double SCALE_X = FRAME.scale_x;
+            const double SCALE_Y = FRAME.scale_y;
+            const double UNIT = FRAME.unit;
             // The layer: walking creatures in its left half, everything standing in the window in
             // its right.
-            const double WIDTH = (2.0 * BOX.w) + LAYER_GAP;
-            const double STANDING_AT = BOX.w + LAYER_GAP;
-            const double ATLAS_W = (FRAMES + SHAPE_CELLS) * CELL_PX;
-            const double SOLID_U = (FRAMES + 0.5) * CELL_PX / ATLAS_W;
+            const double WIDTH = FRAME.width;
+            const double STANDING_AT = FRAME.standing_at;
+            const double ATLAS_W = FRAME.atlas_width;
+            const double SOLID_U = FRAME.solid_u;
             meshes.standing_at = STANDING_AT;
 
             // Layer and output coordinates of a device-px point.
             const auto LAYER_X = [&](double pos_x, bool standing) {
-                return (pos_x - BOX.x + (standing ? STANDING_AT : 0.0)) / WIDTH;
+                return FRAME.layer_x(pos_x, standing);
             };
-            const auto LAYER_Y = [&](double pos_y) { return (pos_y - BOX.y) / BOX.h; };
-            const auto OUTPUT_X = [&](double pos_x) { return (pos_x - output.x) / output.w; };
-            const auto OUTPUT_Y = [&](double pos_y) { return (pos_y - output.y) / output.h; };
+            const auto LAYER_Y = [&](double pos_y) { return FRAME.layer_y(pos_y); };
+            const auto OUTPUT_X = [&](double pos_x) { return FRAME.output_x(pos_x); };
+            const auto OUTPUT_Y = [&](double pos_y) { return FRAME.output_y(pos_y); };
 
             // The window, once under each half.
-            const double LEFT_U = (BOX.x - texture_origin.x) / texture_size.x;
-            const double RIGHT_U = (BOX.x + BOX.w - texture_origin.x) / texture_size.x;
-            const double TOP_V = (BOX.y - texture_origin.y) / texture_size.y;
-            const double BOTTOM_V = (BOX.y + BOX.h - texture_origin.y) / texture_size.y;
-            push_rect(
-                meshes.content, 0.0, 0.0, BOX.w / WIDTH, 1.0, LEFT_U, TOP_V, RIGHT_U, BOTTOM_V);
+            push_rect(meshes.content,
+                0.0,
+                0.0,
+                BOX.w / WIDTH,
+                1.0,
+                FRAME.left_u,
+                FRAME.top_v,
+                FRAME.right_u,
+                FRAME.bottom_v);
             push_rect(meshes.content,
                 STANDING_AT / WIDTH,
                 0.0,
                 1.0,
                 1.0,
-                LEFT_U,
-                TOP_V,
-                RIGHT_U,
-                BOTTOM_V);
+                FRAME.left_u,
+                FRAME.top_v,
+                FRAME.right_u,
+                FRAME.bottom_v);
 
             // An agent stands in the window once it is home and has swung round; until then it is a
             // walking piece.

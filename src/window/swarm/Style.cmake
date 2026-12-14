@@ -48,6 +48,10 @@ if(TARGET clang-tidy-check)
 endif()
 
 if(BUILD_TESTING OR HYPRIMATE_BUILD_BENCH)
+    # swarm-oracle intentionally relies on the header default math mode (5),
+    # so the native swarm-tests exercise the same axis-cull/batch path the
+    # production guest runs. The parity probes below still override the mode
+    # per guest (0/4/2/5) to preserve the alternate-mode benchmarks.
     add_library(swarm-oracle STATIC
         src/window/swarm/Swarm.cpp
         src/window/swarm/SwarmStep.cpp
