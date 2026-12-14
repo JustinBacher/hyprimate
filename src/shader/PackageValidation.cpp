@@ -501,7 +501,7 @@ namespace hyprimate::shader::package_detail {
                     break;
                 }
                 case ResourceKind::WorkspaceItem:
-                    require(capture.scene == WorkspaceScene::PlanetHop && ref.index < 4,
+                    require(capture.scene == WorkspaceScene::ItemCards && ref.index < 4,
                         "invalid workspace item ref");
                     break;
                 default:
@@ -576,7 +576,7 @@ namespace hyprimate::shader::package_detail {
             require(!capture.live_layers || capture.profile == WorkspaceCaptureProfile::SceneStack,
                 "live_layers requires scene_stack");
             require(capture.scene == WorkspaceScene::None ||
-                        (capture.scene == WorkspaceScene::PlanetHop &&
+                        (capture.scene == WorkspaceScene::ItemCards &&
                             capture.profile == WorkspaceCaptureProfile::SceneStack),
                 "workspace scene requires scene_stack");
             if (capture.profile != WorkspaceCaptureProfile::Legacy) {
@@ -814,9 +814,7 @@ namespace hyprimate::shader::package_detail {
                             bool(profile.gpu_update && profile.gpu_update->extent_parameters),
                     "first_owner textures require exactly one gpu_update extent group");
             }
-            require(!has_first_owner_extent(p) ||
-                        (p.window_lifecycle && p.window_lifecycle->gpu_update &&
-                            p.window_lifecycle->gpu_update->extent_parameters),
+            require(p.window_lifecycle || !has_first_owner_extent(p),
                 "first_owner textures require gpu_update extent parameters");
         }
         void validate_window_lifecycle_profile(ValidationContext &context) {
@@ -825,6 +823,19 @@ namespace hyprimate::shader::package_detail {
             const auto &capture = p.workspace_capture;
             auto &events = context.events;
             const auto &ordinary_end = context.ordinary_end;
+            require(
+                p.window_timing == WindowTiming::Fixed || p.window_timing == WindowTiming::Natural,
+                "invalid window timing at timing");
+            if (p.window_timing == WindowTiming::Natural || p.live_parameter_mask) {
+                const bool synchronous = p.version == 2 && !p.wasm.empty() && p.window_lifecycle &&
+                                         p.window_lifecycle->version == 1 &&
+                                         !p.window_lifecycle->worker_version;
+                require(p.window_timing != WindowTiming::Natural || synchronous,
+                    "natural timing requires a synchronous v1 window lifecycle at timing");
+                require(!p.live_parameter_mask || synchronous,
+                    "mutable parameters require a synchronous v1 window lifecycle at "
+                    "mutable_parameters");
+            }
             if (p.window_lifecycle) {
                 const auto &profile = *p.window_lifecycle;
                 require(p.version == 2 && profile.version == 1 && !p.wasm.empty() &&
@@ -893,12 +904,11 @@ namespace hyprimate::shader::package_detail {
                 require((!profile.open_edge || valid_edge(*profile.open_edge, false)) &&
                             (!profile.close_edge || valid_edge(*profile.close_edge, true)),
                     "invalid window edge frame");
-                const bool continuation_wallpaper =
-                    original_only_environment(env) && has_original_wallpaper_continuation(p);
                 require(events.size() <= 4 && !events.contains(Event::Workspace) &&
                             !events.contains(Event::Wallpaper) &&
-                            (!env.used() || continuation_wallpaper) && env.channel.empty() &&
-                            env.settle_ms == 0 &&
+                            (!env.used() || (original_only_environment(env) &&
+                                                has_original_wallpaper_continuation(p))) &&
+                            env.channel.empty() && env.settle_ms == 0 &&
                             capture.profile == WorkspaceCaptureProfile::Legacy &&
                             std::ranges::all_of(p.bounds, [](float b) { return b == 0; }),
                     "window_lifecycle cannot combine with workspace, environment or legacy bounds");
@@ -1020,6 +1030,9 @@ namespace hyprimate::shader::package_detail {
                         p.buffers.size() <= MAX_BUFFERS && p.meshes.size() <= MAX_MESHES &&
                         !p.passes.empty() && p.passes.size() <= MAX_PASSES,
                 "package count limit exceeded");
+            require(
+                p.parameters.size() == 64 || (p.live_parameter_mask >> p.parameters.size()) == 0,
+                "mutable parameter mask exceeds declared parameters at mutable_parameters");
             for (const auto &parameter : p.parameters) {
                 named(parameter.name);
                 require(parameters.insert(parameter.name).second, "duplicate parameter");
@@ -1507,7 +1520,7 @@ namespace hyprimate::shader::package_detail {
                     pass.workspace_items >= WorkspaceItems::None &&
                         pass.workspace_items <= WorkspaceItems::Foreground &&
                         (pass.workspace_items == WorkspaceItems::None ||
-                            (capture.scene == WorkspaceScene::PlanetHop &&
+                            (capture.scene == WorkspaceScene::ItemCards &&
                                 pass.phase == Phase::Render && !compute_pass && !cpu_pass &&
                                 !pass.transform_feedback && pass.iterations == 1 && !pass.clear)),
                     "workspace items require an uncleared scene raster render pass");
@@ -1715,8 +1728,6 @@ namespace hyprimate::shader::package_detail {
                                                pass.phase == Phase::Render,
                         "fields are readable only by kernels and render passes");
                     if (binding.resource.kind == ResourceKind::Field && !compute_pass) {
-                        require(
-                            binding.resource.index < p.fields.size(), "invalid render field ref");
                         // sample_source already validated above when building field_helpers.
                         for (const auto &parameter : p.parameters)
                             require(parameter.name != "hc_tex_" + binding.name &&

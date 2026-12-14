@@ -1,6 +1,8 @@
 {
   "version": 2,
   "events": ["open", "close", "move"],
+  "timing": "natural",
+  "mutable_parameters": ["body_count", "cohesion", "content_count", "corner_radius", "count", "creature_count", "cut_count", "layer_data", "lone_window_sides", "mask_count", "output_inverse_size", "piece_count", "responsiveness", "separation", "settling", "smoothing_present", "speed", "stagger", "standing_present", "variation", "wander"],
   "wasm": {"path": "simulation.wasm", "abi": 1},
   "window_lifecycle": {"version": 1, "edge_sides": true, "drive_body": true, "motion_trigger": "translation", "fuel_per_quantum": 128000000},
   "parameters": {

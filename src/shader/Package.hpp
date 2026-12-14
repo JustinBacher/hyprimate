@@ -18,6 +18,7 @@ namespace hyprimate::shader {
     inline constexpr unsigned SPEC_VERSION = 1;
     inline constexpr unsigned MAX_PASSES = 32, MAX_ITERATIONS = 32, MAX_TEXTURES = 16,
                               MAX_BUFFERS = 16, MAX_MESHES = 16, MAX_PARAMETERS = 64;
+    static_assert(MAX_PARAMETERS <= 64);
     inline constexpr std::size_t MAX_INSTANCE_BYTES = 128ULL * 1024 * 1024;
     enum class Event { Open, Close, Move, Resize, Workspace, Wallpaper };
     enum class Phase { Initialize, Update, Render };
@@ -38,7 +39,7 @@ namespace hyprimate::shader {
     enum class Side { Single, Read, Write };
     enum class WorkspaceCaptureProfile { Legacy, Composite, WindowCoverage, SceneStack };
     enum class WorkspaceCaptureTiming { Configured, Native };
-    enum class WorkspaceScene { None, PlanetHop };
+    enum class WorkspaceScene { None, ItemCards };
     enum class WorkspaceItems { None, Previews, Foreground };
     struct WorkspaceCaptureOptions {
         WorkspaceCaptureProfile profile = WorkspaceCaptureProfile::Legacy;
@@ -57,6 +58,7 @@ namespace hyprimate::shader {
         Count
     };
     enum class WindowMotionTrigger { Selected, Translation };
+    enum class WindowTiming { Fixed, Natural };
     enum class WindowClosePlacement { Fixed, Recenter };
     enum class WindowBlurSource { Shape, WindowAlpha };
     enum class WindowCloseBlur { Posed, NativeUnwarped };
@@ -342,6 +344,9 @@ namespace hyprimate::shader {
         std::optional<WindowLifecycle> window_lifecycle;
         std::optional<EventCapabilities> event_capabilities;
         std::vector<ContinuationDeclaration> continuations;
+        WindowTiming window_timing = WindowTiming::Fixed;
+        // live_parameter_mask indexes parameters, not event bits.
+        std::uint64_t live_parameter_mask = 0;
         bool operator==(const Package &) const = default;
         bool supports(Event event) const noexcept;
         bool requests_retained_close_recenter() const noexcept;

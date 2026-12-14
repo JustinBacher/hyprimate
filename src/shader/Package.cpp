@@ -132,6 +132,16 @@ namespace hyprimate::shader {
                 if (key == name) return result;
             parse_fail("unsupported value: " + name);
         }
+        template <class F>
+        auto field(const Json &object, std::string_view key, F &&parse_value) {
+            PathGuard guard(key);
+            return parse_value(object.at(key));
+        }
+        template <class F>
+        auto element(const Json &array, std::size_t index, F &&parse_value) {
+            PathGuard guard(index);
+            return parse_value(array.at(index));
+        }
         Json parse(std::string_view bytes) {
             require(bytes.size() <= 65536, "JSON exceeds 64 KiB");
             std::array<std::unordered_set<std::string>, 33> keys;
@@ -235,14 +245,14 @@ namespace hyprimate::shader {
             Value result;
             result.type = type;
             if (type == ValueType::Int) {
-                require(json.is_number_integer(), "integer parameter requires an integer");
+                require_json(json.is_number_integer(), "integer parameter requires an integer");
                 if (json.is_number_unsigned())
-                    require(json.get<std::uint64_t>() <=
-                                static_cast<std::uint64_t>(std::numeric_limits<int>::max()),
+                    require_json(json.get<std::uint64_t>() <=
+                                     static_cast<std::uint64_t>(std::numeric_limits<int>::max()),
                         "integer overflow");
                 else
-                    require(json.get<std::int64_t>() >= std::numeric_limits<int>::min() &&
-                                json.get<std::int64_t>() <= std::numeric_limits<int>::max(),
+                    require_json(json.get<std::int64_t>() >= std::numeric_limits<int>::min() &&
+                                     json.get<std::int64_t>() <= std::numeric_limits<int>::max(),
                         "integer overflow");
                 result.integer = json.get<int>();
             } else if (type == ValueType::Bool)
@@ -251,7 +261,7 @@ namespace hyprimate::shader {
                 result.numbers[0] = number(json);
             else {
                 array(json, components(type));
-                require(json.size() == components(type), "parameter vector length mismatch");
+                require_json(json.size() == components(type), "parameter vector length mismatch");
                 for (unsigned i = 0; i < json.size(); ++i) {
                     IndexGuard value_guard(i);
                     result.numbers[i] = number(json[i]);
@@ -262,7 +272,7 @@ namespace hyprimate::shader {
         Ref reference(const Package &package, const Json &json) {
             auto name = text(json);
             if (name == "source") return {ResourceKind::Source, 0, Side::Single};
-            if (package.workspace_capture.scene == WorkspaceScene::PlanetHop) {
+            if (package.workspace_capture.scene == WorkspaceScene::ItemCards) {
                 constexpr std::array<std::string_view, 4> items{"workspace.item.image",
                     "workspace.item.backdrop",
                     "workspace.item.previous.image",
@@ -288,7 +298,8 @@ namespace hyprimate::shader {
                         if (plane != views[i]) continue;
                         const auto index = workspace_view_index(
                             destination, static_cast<WorkspaceView>(i), previous);
-                        require(workspace_view_allowed(package.workspace_capture.profile, index),
+                        require_json(
+                            workspace_view_allowed(package.workspace_capture.profile, index),
                             "workspace view does not match capture profile");
                         return {ResourceKind::WorkspaceView,
                             static_cast<std::uint16_t>(index),
@@ -313,7 +324,7 @@ namespace hyprimate::shader {
                 for (std::size_t i = 0; i < package.meshes.size(); ++i) {
                     const auto &mesh = package.meshes[i];
                     if (!mesh.index_stream || mesh.name != mesh_name) continue;
-                    require(side == Side::Single, "index streams do not have resource sides");
+                    require_json(side == Side::Single, "index streams do not have resource sides");
                     return {ResourceKind::MeshIndices, static_cast<std::uint16_t>(i), Side::Single};
                 }
             }
@@ -784,10 +795,10 @@ namespace hyprimate::shader {
                 package.passes.push_back(std::move(pass));
                 return;
             }
+            PathGuard pass_guard("passes");
             array(root.at("passes"), MAX_PASSES);
             std::size_t pass_idx = 0;
             for (const auto &json : root.at("passes")) {
-                PathGuard pass_guard("passes");
                 IndexGuard pass_index_guard(pass_idx++);
                 fields(json,
                     {"name",
@@ -904,28 +915,37 @@ namespace hyprimate::shader {
                     }
                 }
                 if (json.contains("parameters")) {
+                    PathGuard parameters_guard("parameters");
                     array(json.at("parameters"), MAX_PARAMETERS);
                     std::unordered_set<std::string> selected;
+                    std::size_t parameter_idx = 0;
                     for (const auto &parameter : json.at("parameters")) {
+                        IndexGuard parameter_guard(parameter_idx++);
                         const auto name = text(parameter);
-                        require(selected.insert(name).second, "duplicate CPU parameter");
+                        require_json(selected.insert(name).second, "duplicate CPU parameter");
                         const auto found = std::find_if(package.parameters.begin(),
                             package.parameters.end(),
                             [&](const Parameter &item) { return item.name == name; });
-                        require(
-                            found != package.parameters.end(), "unknown CPU parameter: " + name);
+                        if (found == package.parameters.end())
+                            parse_fail("unknown CPU parameter: " + name);
                         pass.cpu_parameters.push_back(
                             static_cast<unsigned>(found - package.parameters.begin()));
                     }
                 }
                 if (json.contains("feedback")) {
+                    PathGuard feedback_guard("feedback");
                     const auto &feedback = json.at("feedback");
                     fields(feedback, {"buffer", "varyings"});
                     pass.transform_feedback = true;
-                    pass.feedback = reference(package, feedback.at("buffer"));
-                    array(feedback.at("varyings"), 64);
-                    for (const auto &varying : feedback.at("varyings"))
-                        pass.varyings.push_back(text(varying));
+                    pass.feedback = field(
+                        feedback, "buffer", [&](const Json &v) { return reference(package, v); });
+                    {
+                        PathGuard varying_guard("varyings");
+                        const auto &varyings = feedback.at("varyings");
+                        array(varyings, 64);
+                        for (std::size_t i = 0; i < varyings.size(); ++i)
+                            pass.varyings.push_back(element(varyings, i, text));
+                    }
                     require(json.contains("vertex") && !json.contains("fragment") &&
                                 !json.contains("outputs") && !json.contains("blend") &&
                                 !json.contains("clear"),
@@ -1010,6 +1030,7 @@ namespace hyprimate::shader {
             return result;
         }
         void window_lifecycle(Package &package, const Json &json) {
+            PathGuard lifecycle_guard("window_lifecycle");
             fields(json,
                 {"version",
                     "drive_body",
@@ -1035,7 +1056,8 @@ namespace hyprimate::shader {
             if (json.contains("fuel_per_quantum"))
                 profile.fuel_per_quantum =
                     natural(json.at("fuel_per_quantum"), 1, MAX_FUEL_PER_QUANTUM);
-            profile.version = static_cast<unsigned>(natural(json.at("version"), 1, 1));
+            profile.version =
+                field(json, "version", [](const Json &v) { return natural(v, 1, 1); });
             if (json.contains("drive_body")) profile.drive_body = boolean(json.at("drive_body"));
             if (json.contains("settle_open_fade"))
                 profile.settle_open_fade = boolean(json.at("settle_open_fade"));
@@ -1075,6 +1097,7 @@ namespace hyprimate::shader {
                     profile.close_edge = window_edge_frame(package, edges.at("close"), true);
             }
             if (json.contains("worker")) {
+                PathGuard worker_guard("worker");
                 const auto &worker = json.at("worker");
                 fields(worker,
                     {"version",
@@ -1082,17 +1105,19 @@ namespace hyprimate::shader {
                         "continue_open_to_close",
                         "normalized",
                         "obstacles"});
-                profile.worker_version = natural(worker.at("version"), 1, 3);
+                profile.worker_version =
+                    field(worker, "version", [](const Json &v) { return natural(v, 1, 3); });
                 if (worker.contains("normalized"))
-                    profile.worker_normalized = boolean(worker.at("normalized"));
+                    profile.worker_normalized = field(worker, "normalized", boolean);
                 if (worker.contains("obstacles"))
-                    profile.worker_obstacles = boolean(worker.at("obstacles"));
+                    profile.worker_obstacles = field(worker, "obstacles", boolean);
                 if (worker.contains("continue_open_to_close"))
-                    profile.continue_open_to_close = boolean(worker.at("continue_open_to_close"));
-                if (worker.contains("fuel_per_quantum")) {
-                    profile.worker_fuel_per_quantum =
-                        natural(worker.at("fuel_per_quantum"), 1, MAX_WORKER_FUEL_PER_QUANTUM);
-                }
+                    profile.continue_open_to_close =
+                        field(worker, "continue_open_to_close", boolean);
+                if (worker.contains("fuel_per_quantum"))
+                    profile.worker_fuel_per_quantum = field(worker,
+                        "fuel_per_quantum",
+                        [](const Json &v) { return natural(v, 1, MAX_WORKER_FUEL_PER_QUANTUM); });
             }
             if (json.contains("gpu_update")) {
                 const auto &update = json.at("gpu_update");
@@ -1119,36 +1144,41 @@ namespace hyprimate::shader {
                 profile.gpu_update = options;
             }
             if (json.contains("capture_projection")) {
+                PathGuard capture_guard("capture_projection");
                 const auto &capture = json.at("capture_projection");
                 fields(capture, {"project", "model_parameters", "history_parameters"});
                 WindowCaptureProjection options;
-                options.project = text(capture.at("project"));
-                const auto parameters = [&](const Json &values, std::vector<unsigned> &indices) {
+                options.project = field(capture, "project", text);
+                const auto parameters = [&](std::string_view key, std::vector<unsigned> &indices) {
+                    PathGuard list_guard(key);
+                    const auto &values = capture.at(key);
                     array(values, MAX_PARAMETERS);
                     std::unordered_set<std::string> selected;
-                    for (const auto &value : values) {
-                        const auto name = text(value);
-                        require(
-                            selected.insert(name).second, "duplicate capture parameter: " + name);
+                    for (std::size_t i = 0; i < values.size(); ++i) {
+                        IndexGuard index_guard(i);
+                        const auto name = text(values[i]);
+                        if (!selected.insert(name).second)
+                            parse_fail("duplicate capture parameter: " + name);
                         const auto found = std::find_if(package.parameters.begin(),
                             package.parameters.end(),
                             [&](const Parameter &parameter) { return parameter.name == name; });
-                        require(found != package.parameters.end(),
-                            "unknown capture parameter: " + name);
+                        if (found == package.parameters.end())
+                            parse_fail("unknown capture parameter: " + name);
                         indices.push_back(
                             static_cast<unsigned>(found - package.parameters.begin()));
                     }
                 };
-                parameters(capture.at("model_parameters"), options.model_parameters);
-                parameters(capture.at("history_parameters"), options.history_parameters);
+                parameters("model_parameters", options.model_parameters);
+                parameters("history_parameters", options.history_parameters);
                 profile.capture_projection = std::move(options);
             }
             package.window_lifecycle = std::move(profile);
         }
         void event_capabilities(Package &package, const Json &json) {
+            PathGuard capabilities_guard("event_capabilities");
             fields(json, {"version", "open", "close", "move", "resize", "workspace", "wallpaper"});
             EventCapabilities result;
-            result.version = natural(json.at("version"), 1, 1);
+            result.version = field(json, "version", [](const Json &v) { return natural(v, 1, 1); });
             for (const auto &[name, event] : {std::pair{"open", Event::Open},
                      {"close", Event::Close},
                      {"move", Event::Move},
@@ -1156,18 +1186,22 @@ namespace hyprimate::shader {
                      {"workspace", Event::Workspace},
                      {"wallpaper", Event::Wallpaper}}) {
                 if (!json.contains(name)) continue;
+                PathGuard event_guard(name);
                 const auto &declaration = json.at(name);
                 fields(declaration, {"required", "optional"});
                 EventCapabilityDeclaration parsed{.event = event, .required = {}, .optional = {}};
                 const auto read_list = [&](const char *key, std::vector<EventCapability> &list) {
                     if (!declaration.contains(key)) return;
+                    PathGuard list_guard(key);
                     const auto &values = declaration.at(key);
                     array(values, 64);
-                    for (const auto &value : values)
-                        list.push_back(choice<EventCapability>(value,
+                    for (std::size_t i = 0; i < values.size(); ++i) {
+                        IndexGuard index_guard(i);
+                        list.push_back(choice<EventCapability>(values[i],
                             {{"retained_close_recenter", EventCapability::RetainedCloseRecenter},
                                 {"live_lower_scene", EventCapability::LiveLowerScene},
                                 {"posed_close_blur", EventCapability::PosedCloseBlur}}));
+                    }
                 };
                 read_list("required", parsed.required);
                 read_list("optional", parsed.optional);
@@ -1424,8 +1458,16 @@ namespace hyprimate::shader {
                     "workspace_capture",
                     "window_lifecycle",
                     "continuations",
-                    "event_capabilities"});
-            package.version = natural(root.at("version"), SPEC_VERSION, 2);
+                    "event_capabilities",
+                    "timing",
+                    "mutable_parameters"});
+            package.version =
+                field(root, "version", [](const Json &v) { return natural(v, SPEC_VERSION, 2); });
+            if (root.contains("timing"))
+                package.window_timing = field(root, "timing", [](const Json &v) {
+                    return choice<WindowTiming>(
+                        v, {{"fixed", WindowTiming::Fixed}, {"natural", WindowTiming::Natural}});
+                });
             if (root.contains("wasm")) {
                 const auto &wasm = root.at("wasm");
                 fields(wasm, {"path", "abi"});
@@ -1435,11 +1477,11 @@ namespace hyprimate::shader {
                 require(!package.wasm.empty(), "WASM module is empty");
             }
             if (root.contains("events")) {
+                PathGuard events_guard("events");
                 array(root.at("events"), 6);
                 package.events.clear();
                 std::size_t event_idx = 0;
                 for (const auto &e : root.at("events")) {
-                    PathGuard events_guard("events");
                     IndexGuard event_guard(event_idx++);
                     package.events.push_back(choice<Event>(e,
                         {{"open", Event::Open},
@@ -1453,33 +1495,39 @@ namespace hyprimate::shader {
             if (root.contains("event_capabilities"))
                 event_capabilities(package, root.at("event_capabilities"));
             if (root.contains("window_lifecycle")) {
-                const bool original_environment = root.contains("environment") &&
-                                                  root.at("environment").is_object() &&
-                                                  root.at("environment").contains("original") &&
-                                                  boolean(root.at("environment").at("original"));
+                bool original_environment = false;
+                if (root.contains("environment") && root.at("environment").is_object() &&
+                    root.at("environment").contains("original")) {
+                    PathGuard environment_guard("environment");
+                    original_environment = field(root.at("environment"), "original", boolean);
+                }
                 require(!root.contains("bounds") &&
                             (!root.contains("environment") || original_environment),
                     "window_lifecycle cannot declare bounds or environment without original "
                     "wallpaper continuation");
             }
             if (root.contains("workspace_capture")) {
+                PathGuard capture_guard("workspace_capture");
                 const auto &capture = root.at("workspace_capture");
                 fields(capture, {"profile", "timing", "live_boundary", "live_layers", "scene"});
                 require(!root.contains("bounds") && !root.contains("blur_mask") &&
                             !root.contains("environment"),
                     "workspace capture cannot specify bounds, blur mask or environment");
-                package.workspace_capture.profile =
-                    choice<WorkspaceCaptureProfile>(capture.at("profile"),
+                package.workspace_capture.profile = field(capture, "profile", [](const Json &v) {
+                    return choice<WorkspaceCaptureProfile>(v,
                         {{"composite", WorkspaceCaptureProfile::Composite},
                             {"window_coverage", WorkspaceCaptureProfile::WindowCoverage},
                             {"scene_stack", WorkspaceCaptureProfile::SceneStack}});
+                });
                 if (capture.contains("timing"))
-                    package.workspace_capture.timing =
-                        choice<WorkspaceCaptureTiming>(capture.at("timing"),
+                    package.workspace_capture.timing = field(capture, "timing", [](const Json &v) {
+                        return choice<WorkspaceCaptureTiming>(v,
                             {{"configured", WorkspaceCaptureTiming::Configured},
                                 {"native", WorkspaceCaptureTiming::Native}});
+                    });
                 if (capture.contains("live_boundary")) {
-                    require(
+                    PathGuard boundary_guard("live_boundary");
+                    require_json(
                         package.workspace_capture.profile == WorkspaceCaptureProfile::SceneStack &&
                             capture.at("live_boundary").is_number(),
                         "live_boundary requires a scene_stack number in [0,1]");
@@ -1487,41 +1535,48 @@ namespace hyprimate::shader {
                         capture.at("live_boundary").get<double>();
                 }
                 if (capture.contains("live_layers")) {
-                    require(
+                    PathGuard layers_guard("live_layers");
+                    require_json(
                         package.workspace_capture.profile == WorkspaceCaptureProfile::SceneStack,
                         "live_layers requires scene_stack");
                     package.workspace_capture.live_layers = boolean(capture.at("live_layers"));
                 }
                 if (capture.contains("scene"))
-                    package.workspace_capture.scene = choice<WorkspaceScene>(
-                        capture.at("scene"), {{"planet_hop", WorkspaceScene::PlanetHop}});
+                    package.workspace_capture.scene = field(capture, "scene", [](const Json &v) {
+                        return choice<WorkspaceScene>(v,
+                            {{"planet_hop", WorkspaceScene::ItemCards},
+                                {"item_cards", WorkspaceScene::ItemCards}});
+                    });
             }
             if (root.contains("bounds")) {
+                PathGuard bounds_guard("bounds");
                 array(root.at("bounds"), 4);
-                require(root.at("bounds").size() == 4, "bounds requires four fractions");
+                require_json(root.at("bounds").size() == 4, "bounds requires four fractions");
                 for (unsigned i = 0; i < 4; ++i) {
-                    PathGuard bounds_guard("bounds");
                     IndexGuard bounds_index_guard(i);
                     package.bounds[i] = number(root.at("bounds")[i]);
                 }
             }
-            if (root.contains("blur_mask")) package.blur_mask = root.at("blur_mask").get<bool>();
+            if (root.contains("blur_mask")) package.blur_mask = field(root, "blur_mask", boolean);
             if (root.contains("parameters")) {
+                PathGuard parameters_guard("parameters");
                 const auto &parameters = root.at("parameters");
-                require(parameters.is_object() && parameters.size() <= MAX_PARAMETERS,
+                require_json(parameters.is_object() && parameters.size() <= MAX_PARAMETERS,
                     "invalid parameters");
                 for (const auto &[name, json] : parameters.items()) {
-                    PathGuard param_guard("parameters", name);
+                    PathGuard param_guard(name);
                     fields(json, {"type", "default", "min", "max"});
                     Parameter parameter;
                     parameter.name = name;
-                    const auto type = choice<ValueType>(json.at("type"),
-                        {{"float", ValueType::Float},
-                            {"int", ValueType::Int},
-                            {"bool", ValueType::Bool},
-                            {"vec2", ValueType::Vec2},
-                            {"vec3", ValueType::Vec3},
-                            {"vec4", ValueType::Vec4}});
+                    const auto type = field(json, "type", [](const Json &v) {
+                        return choice<ValueType>(v,
+                            {{"float", ValueType::Float},
+                                {"int", ValueType::Int},
+                                {"bool", ValueType::Bool},
+                                {"vec2", ValueType::Vec2},
+                                {"vec3", ValueType::Vec3},
+                                {"vec4", ValueType::Vec4}});
+                    });
                     {
                         PathGuard default_guard("default");
                         parameter.initial = value(json.at("default"), type);
@@ -1530,10 +1585,30 @@ namespace hyprimate::shader {
                         type != ValueType::Bool || (!json.contains("min") && !json.contains("max")),
                         "boolean parameters do not accept ranges");
                     if (json.contains("min"))
-                        parameter.minimum = parameter_bound(json.at("min"), type);
+                        parameter.minimum = field(
+                            json, "min", [&](const Json &v) { return parameter_bound(v, type); });
                     if (json.contains("max"))
-                        parameter.maximum = parameter_bound(json.at("max"), type);
+                        parameter.maximum = field(
+                            json, "max", [&](const Json &v) { return parameter_bound(v, type); });
                     package.parameters.push_back(std::move(parameter));
+                }
+            }
+            if (root.contains("mutable_parameters")) {
+                PathGuard list_guard("mutable_parameters");
+                const auto &names = root.at("mutable_parameters");
+                array(names, MAX_PARAMETERS);
+                for (std::size_t i = 0; i < names.size(); ++i) {
+                    IndexGuard name_guard(i);
+                    const auto name = text(names[i]);
+                    const auto found = std::find_if(package.parameters.begin(),
+                        package.parameters.end(),
+                        [&](const Parameter &parameter) { return parameter.name == name; });
+                    if (found == package.parameters.end())
+                        parse_fail("unknown mutable parameter: " + name);
+                    const auto bit = std::uint64_t{1} << (found - package.parameters.begin());
+                    if (package.live_parameter_mask & bit)
+                        parse_fail("duplicate mutable parameter: " + name);
+                    package.live_parameter_mask |= bit;
                 }
             }
             if (root.contains("window_lifecycle"))
@@ -1544,6 +1619,7 @@ namespace hyprimate::shader {
             if (root.contains("continuations"))
                 continuations(package, root.at("continuations"), has_optional_screen_layers);
             if (root.contains("environment")) {
+                PathGuard environment_guard("environment");
                 const auto &e = root.at("environment");
                 fields(e,
                     {"original",
@@ -1561,15 +1637,18 @@ namespace hyprimate::shader {
                          {"interactions", &Environment::interactions},
                          {"publish", &Environment::publish},
                          {"sample_state", &Environment::sample_state}}) {
-                    if (e.contains(key)) {
-                        PathGuard env_guard("environment", key);
-                        env.*member = boolean(e.at(key));
-                    }
+                    if (e.contains(key)) env.*member = field(e, key, boolean);
                 }
-                if (e.contains("settle_ms")) env.settle_ms = natural(e.at("settle_ms"), 1, 60000);
-                if (e.contains("channel")) env.channel = text(e.at("channel"));
-                if (e.contains("state")) env.state = reference(package, e.at("state"));
-                if (e.contains("emit")) env.emit = reference(package, e.at("emit"));
+                if (e.contains("settle_ms"))
+                    env.settle_ms =
+                        field(e, "settle_ms", [](const Json &v) { return natural(v, 1, 60000); });
+                if (e.contains("channel")) env.channel = field(e, "channel", text);
+                if (e.contains("state"))
+                    env.state =
+                        field(e, "state", [&](const Json &v) { return reference(package, v); });
+                if (e.contains("emit"))
+                    env.emit =
+                        field(e, "emit", [&](const Json &v) { return reference(package, v); });
             }
             validate(package);
             return package;

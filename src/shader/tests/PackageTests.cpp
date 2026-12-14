@@ -1616,6 +1616,67 @@ namespace {
         }
         check(loaded && !loaded->window_lifecycle->fuel_per_quantum,
             "lifecycle fuel defaults to runtime limit");
+        {
+            const auto rejects_at = [&](const Json &candidate,
+                                        std::string_view detail,
+                                        std::string_view path) {
+                const auto result = f.load(candidate);
+                check(!result && result.error().contains(detail) && result.error().contains(path),
+                    "window capability error carries its diagnostic and JSON path");
+            };
+            const Json scalar = {{"type", "float"}, {"default", 0}};
+            auto options = manifest;
+            options["parameters"] = {{"alpha", scalar}, {"middle", scalar}, {"omega", scalar}};
+            options["timing"] = "natural";
+            options["mutable_parameters"] = {"omega", "alpha"};
+            const auto active = f.load(options);
+            check(active && active->window_timing == WindowTiming::Natural &&
+                      active->live_parameter_mask == 0b101,
+                "natural timing and mutable parameters resolve by parameter order");
+            auto programmatic = *active;
+            programmatic.live_parameter_mask |= std::uint64_t{1} << 63;
+            const auto invalid_mask = validate_package(programmatic);
+            check(
+                !invalid_mask && invalid_mask.error().contains("mask exceeds declared parameters"),
+                "programmatic mutable mask cannot reference undeclared parameters");
+
+            auto malformed = options;
+            malformed["timing"] = true;
+            rejects_at(malformed, "expected a string", "at timing");
+            malformed["timing"] = "automatic";
+            rejects_at(malformed, "unsupported value", "at timing");
+            malformed = options;
+            malformed["mutable_parameters"] = "alpha";
+            rejects_at(malformed, "invalid array", "at mutable_parameters");
+            malformed["mutable_parameters"] = {"omega", 1};
+            rejects_at(malformed, "expected a string", "at mutable_parameters[1]");
+            malformed["mutable_parameters"] = {"omega", "missing"};
+            rejects_at(malformed, "unknown mutable parameter", "at mutable_parameters[1]");
+            malformed["mutable_parameters"] = {"omega", "omega"};
+            rejects_at(malformed, "duplicate mutable parameter", "at mutable_parameters[1]");
+
+            auto worker = options;
+            worker["window_lifecycle"]["worker"] = {{"version", 3}};
+            worker.erase("mutable_parameters");
+            rejects_at(worker, "requires a synchronous v1 window lifecycle", "at timing");
+            worker["timing"] = "fixed";
+            worker["mutable_parameters"] = {"alpha"};
+            rejects_at(
+                worker, "require a synchronous v1 window lifecycle", "at mutable_parameters");
+
+            auto plain = minimal();
+            plain["parameters"] = {{"alpha", scalar}};
+            plain["timing"] = "natural";
+            rejects_at(plain, "requires a synchronous v1 window lifecycle", "at timing");
+            plain["timing"] = "fixed";
+            plain["mutable_parameters"] = {"alpha"};
+            rejects_at(plain, "require a synchronous v1 window lifecycle", "at mutable_parameters");
+            plain["mutable_parameters"] = Json::array();
+            const auto defaults = f.load(plain);
+            check(defaults && defaults->window_timing == WindowTiming::Fixed &&
+                      defaults->live_parameter_mask == 0,
+                "fixed timing and an empty list do not opt in to window capabilities");
+        }
         auto conflicting = manifest;
         conflicting["event_capabilities"] = {
             {"version", 1}, {"close", {{"optional", {"retained_close_recenter"}}}}};
@@ -2882,6 +2943,29 @@ namespace {
                   legacy_loaded->passes[0].inputs[0].resource.kind == ResourceKind::Texture,
             "legacy package still resolves a dotted resource name");
     }
+    void workspace_item_scene() {
+        Fixture f;
+        f.file("item.frag",
+            "layout(location=0) out vec4 color; void main(){color=texture(cardImage,hypr_uv);}");
+        auto manifest = Json{{"version", 2},
+            {"events", {"workspace"}},
+            {"workspace_capture", {{"profile", "scene_stack"}}},
+            {"passes",
+                Json::array({{{"name", "draw"},
+                    {"fragment", "item.frag"},
+                    {"workspace_items", "previews"},
+                    {"clear", false},
+                    {"inputs", {{"cardImage", "workspace.item.image"}}},
+                    {"outputs", {"output"}}}})}};
+        for (const char *scene : {"planet_hop", "item_cards"}) {
+            manifest["workspace_capture"]["scene"] = scene;
+            const auto loaded = f.load(manifest);
+            check(loaded && loaded->workspace_capture.scene == WorkspaceScene::ItemCards &&
+                      loaded->passes[0].inputs[0].resource ==
+                          Ref{ResourceKind::WorkspaceItem, 0, Side::Single},
+                "both scene spellings preserve workspace item binding names");
+        }
+    }
     void error_paths() {
         Fixture f;
         const auto contains = [](const std::string &text, const char *needle) {
@@ -2926,6 +3010,23 @@ namespace {
         check(!bad && contains(bad.error(), "passes[0].inputs.color") &&
                   contains(bad.error(), "unknown resource: missing"),
             "pass input error carries index and key path");
+        // Integer default in a raw version 2 manifest reports the expected type.
+        bad = f.raw(
+            "{\"version\":2,\"fragment\":\"simple.frag\","
+            "\"parameters\":{\"gain\":{\"type\":\"int\",\"default\":\"bad\"}}}");
+        check(!bad && contains(bad.error(), "parameters.gain.default") &&
+                  contains(bad.error(), "integer parameter requires an integer"),
+            "int parameter default error carries JSON path");
+        j = minimal();
+        j["parameters"] = {{"gain", {{"type", "float"}, {"default", 1}, {"min", "bad"}}}};
+        bad = f.load(j);
+        check(!bad && contains(bad.error(), "parameters.gain.min"),
+            "parameter bound error carries JSON path");
+        j = minimal();
+        j["event_capabilities"] = {{"version", 1}, {"close", {{"optional", {false}}}}};
+        bad = f.load(j);
+        check(!bad && contains(bad.error(), "event_capabilities.close.optional[0]"),
+            "event capability error carries JSON path");
     }
 }  // namespace
 int main() {
@@ -2956,6 +3057,7 @@ int main() {
         window_lifecycle_material_contract();
         window_lifecycle_programmatic_validation();
         window_gpu_update_contract();
+        workspace_item_scene();
         error_paths();
         std::cout << "PackageTests passed\n";
         return 0;
