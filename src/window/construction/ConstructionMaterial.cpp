@@ -11,8 +11,8 @@
 #include <png.h>
 
 #include "construction_atlas_generated.hpp"
+#include "diagnostics/ConstructionGpuDiagnostics.hpp"
 #include "gl/Storage.hpp"
-#include "window/construction/ConstructionGpuDiagnostics.hpp"
 #include "window/construction/ConstructionMaterial.hpp"
 
 namespace hyprimate {

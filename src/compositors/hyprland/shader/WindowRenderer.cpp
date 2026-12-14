@@ -28,6 +28,7 @@
 #include "compositors/hyprland/window/HyprContinuationOutput.hpp"
 #include "compositors/hyprland/window/shared/StockLowerScene.hpp"
 #include "diagnostics/ClothResizeTrace.hpp"
+#include "diagnostics/ConstructionGpuDiagnostics.hpp"
 #include "diagnostics/SmokeEvidence.hpp"
 #include "gl/AlphaMatte.hpp"
 #include "gl/CloseSourceCrop.hpp"
@@ -35,7 +36,6 @@
 #include "perf/LiveProfiler.hpp"
 #include "shader/GlesRuntime.hpp"
 #include "shader/WindowReceiptViewport.hpp"
-#include "window/construction/ConstructionGpuDiagnostics.hpp"
 #include "window/construction/ConstructionOwnershipDiagnostics.hpp"
 
 namespace ownership_diagnostics = hyprimate::construction::ownership_diagnostics;
