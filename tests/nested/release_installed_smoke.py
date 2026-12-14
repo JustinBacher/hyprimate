@@ -135,6 +135,27 @@ def configure_baseline(session, style):
     return baseline
 
 
+def settled_background(session, label):
+    # Plugin load and reload can both redraw the native scene after configuration.
+    time.sleep(1.2)
+    session.hc('dismissnotify', '-1')
+    name = f'{label}-background'
+    deadline = time.monotonic() + 5
+    previous = session.snap(name)
+    stable_since = time.monotonic()
+    while time.monotonic() < deadline:
+        time.sleep(.15)
+        # snap returns RGB and overwrites the same evidence file on each sample.
+        shot = session.snap(name)
+        now = time.monotonic()
+        if shot.size != previous.size or ImageChops.difference(shot, previous).getbbox():
+            stable_since = now
+        elif now - stable_since >= .4:
+            return shot
+        previous = shot
+    raise RuntimeError((label, 'background did not settle before opening the window'))
+
+
 def plugin_names(session):
     entries = json.loads(session.hc('-j', 'plugin', 'list'))
     return [str(entry.get('name', '')).lower() for entry in entries]
@@ -248,9 +269,7 @@ def run_smoke(session, package, count_opens):
     lists = {'initial': plugin_names(session)}
     require_only_hyprimate(lists['initial'], 'initial')
     baseline = configure_baseline(session, package['style'])
-    time.sleep(1.2)
-    session.hc('dismissnotify', '-1')
-    background = session.snap('first-background')
+    background = settled_background(session, 'first')
     first = window_cycle(session, package, 'first', 'release-smoke-first',
                          background)
     opens_first = require_manifest_opens(
@@ -276,7 +295,7 @@ def run_smoke(session, package, count_opens):
     if baseline_after != baseline:
         raise RuntimeError(('baseline changed across reload',
                             baseline, baseline_after))
-    background_after = session.snap('second-background')
+    background_after = settled_background(session, 'second')
     second = window_cycle(session, package, 'second', 'release-smoke-second',
                           background_after)
     opens_second = require_manifest_opens(
@@ -298,7 +317,7 @@ def main():
                         help='installed bundled shaders directory')
     parser.add_argument('--runtime-root', type=Path,
                         help='absolute existing directory for private compositor '
-                             'sockets (default: output directory)')
+                             'sockets (default: HYPRIMATE_EVIDENCE_RUNTIME_ROOT or /tmp)')
     args = parser.parse_args()
 
     plugin = args.plugin.resolve(strict=True)
@@ -307,7 +326,6 @@ def main():
         parser.error('expected an installed plugin file and a bundled shaders directory')
     node = evidence.resolve_render_node(args.render_node)
     output = args.output.resolve()
-    runtime_root = args.runtime_root if args.runtime_root is not None else output
     try:
         package = select_package(bundled_dir)
         output.parent.mkdir(parents=True, exist_ok=True)
@@ -328,7 +346,7 @@ def main():
         result = evidence.session_run(
             output, plugin, node, 'native',
             lambda session: run_smoke(session, package, count_opens),
-            compute=False, runtime_root=runtime_root, child_env=audit_env)
+            compute=False, runtime_root=args.runtime_root, child_env=audit_env)
     finally:
         if output.is_dir():
             dest = output / 'manifest-audit'
