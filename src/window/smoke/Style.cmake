@@ -51,7 +51,7 @@ endif()
         target_link_options(smoke-visual-qualification PRIVATE "LINKER:--wrap=${call}")
     endforeach()
 
-    add_executable(smoke-package-replay
+    add_executable(smoke-package-replay EXCLUDE_FROM_ALL
         src/window/smoke/tests/SmokeMaterialTests.cpp
         src/window/smoke/SmokeMaterial.cpp)
     add_dependencies(smoke-package-replay generate-smoke-shaders)
