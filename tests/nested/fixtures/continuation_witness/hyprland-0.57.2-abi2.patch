@@ -410,7 +410,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
  
      if (presented && m_pending->kind == FRAME_COMPOSED && Screenshare::mgr())
          Screenshare::mgr()->onOutputCommit(m_monitor->m_self.lock(), m_pending->copyFBPrepared);
-@@ -218,8 +287,16 @@
+@@ -218,11 +287,19 @@
  
  void COutputCommitCoordinator::failed(SFrame&& frame, bool rollbackSwapchain) {
      LOG(Log::TRACE, "COutputCommitCoordinator: failed for {}", m_monitor->m_name);
@@ -429,6 +429,9 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 +            Render::Continuation::PrivateTest::commitRejected(m_monitor, *frame.continuation);
 +#endif
 +    }
+
+     if (m_monitor->m_output)
+         m_monitor->m_output->state->resetExplicitFences();
 @@ -261,15 +333,20 @@
  }
  
@@ -1594,7 +1597,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
                  postProcessFBs[i]->setImageDescription(savedDescriptions[i]);
 --- /dev/null
 +++ b/src/render/PrivateContinuationTest.cpp
-@@ -0,0 +1,983 @@
+@@ -0,0 +1,985 @@
 +#include "PrivateContinuationTest.hpp"
 +
 +#ifdef HYPRLAND_PRIVATE_CONTINUATION_TEST
@@ -1864,6 +1867,8 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 +static SSubmission lossSubmission{};
 +static uint64_t lossSerial = 0;
 +
++static std::string submissionFields(const SSubmission& s, const char* p = "");
++
 +void Render::Continuation::PrivateTest::commitRejected(Monitor::CMonitor* monitor, const SSubmission& submission) {
 +    if (!lossSerial || submission != lossSubmission || !lossResultSafe(monitor))
 +        return;
@@ -1963,7 +1968,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 +    return owners == (requireOwner ? 1U : 0U) && backgroundsA == 1 && backgroundsB == 1;
 +}
 +
-+static std::string submissionFields(const SSubmission& s, const char* p = "") {
++static std::string submissionFields(const SSubmission& s, const char* p) {
 +    return std::format("{}incarnation={} {}submission={} {}epoch={} {}output_id={} {}swapchain={} {}buffer={} {}renderbuffer={} "
 +                       "{}resources={} {}scene={} {}context={} {}backend={} {}egl_display={} {}egl_context={} {}pass={} "
 +                       "{}main_fb={} {}main_color={} {}out_fb={} {}out_color={} {}workspace={} {}special_workspace={} "
@@ -2679,7 +2684,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
  
              renderdata.blur = windowBlur;
          }
-@@ -1961,6 +1972,22 @@
+@@ -1961,9 +1972,25 @@
  void IHyprRenderer::abortRender() {
      if (!m_context.active())
          return;
@@ -2704,6 +2709,9 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 +                m_context.m_data.pMonitor->m_continuationFence->submission());
 +#endif
 +    }
+
+     finishRender();
+ }
 @@ -2228,6 +2245,9 @@
  void IHyprRenderer::renderMirrored(CRenderContext& ctx) {
      auto monitor  = ctx.m_data.pMonitor;
