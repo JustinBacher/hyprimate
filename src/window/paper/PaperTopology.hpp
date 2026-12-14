@@ -134,7 +134,7 @@ namespace hyprimate::paper {
             std::size_t target = 0, order = 0;
         };
         std::vector<std::uint32_t> strain_schedule_, bend_schedule_, schedule_level_,
-            schedule_node_level_;
+            schedule_node_level_, schedule_start_;
         std::size_t scheduled_hinges_ = SIZE_MAX;
         void schedule_hinges();
         std::vector<unsigned> distance_scratch_;

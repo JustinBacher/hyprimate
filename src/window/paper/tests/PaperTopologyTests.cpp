@@ -254,6 +254,75 @@ int main() {
         CHECK(snapshot.adjacency_generation() != generation);
         CHECK(snapshot.face_edges(0, generation).empty());
         check_face_edges(snapshot);
+        // Repeated internal edits must publish the same canonical hinge order and
+        // adjacency a single full rebuild of the identical result would.
+        {
+            auto repeated = square();
+            repeated.adapt(params, 4);
+            const auto canonical = [](const Topology &topology) {
+                std::vector<std::tuple<std::uint64_t, std::uint64_t, double, double>> hinges;
+                for (const auto &hinge : topology.hinges)
+                    hinges.emplace_back(topology.nodes[hinge.a].id,
+                        topology.nodes[hinge.b].id,
+                        hinge.length,
+                        hinge.memory);
+                std::vector<std::array<std::size_t, 2>> table;
+                for (std::size_t i = 0; i < topology.faces.size(); ++i)
+                    for (unsigned side = 0; side < 3; ++side)
+                        table.push_back({i, topology.face_edge(i, side)});
+                return std::tuple{std::move(hinges), std::move(table), mass(topology)};
+            };
+            const auto before = canonical(repeated);
+            const auto generation = repeated.adjacency_generation();
+            set_affine_state(repeated, 0.7);
+            repeated.adapt(params, 8);
+            const auto incremental = canonical(repeated);
+            const auto incremental_count = repeated.nodes.size();
+            CHECK(incremental_count > 4);
+            CHECK(repeated.adjacency_generation() > generation);
+            // Rebuild a clone for the full-rebuild reference: public rebuild()
+            // clears split history, which the collapse phase below needs.
+            auto reference = repeated;
+            const auto reference_generation = reference.adjacency_generation();
+            reference.rebuild();
+            CHECK(reference.adjacency_generation() > reference_generation);
+            CHECK(reference.adjacency_valid());
+            check_face_edges(reference);
+            const auto full = canonical(reference);
+            CHECK(reference.nodes.size() == incremental_count);
+            CHECK(std::get<0>(incremental) == std::get<0>(full));
+            CHECK(std::get<1>(incremental) == std::get<1>(full));
+            CHECK(near(std::get<2>(incremental), std::get<2>(full)));
+            CHECK(std::get<0>(before).size() <= std::get<0>(incremental).size());
+            // Collapse flat back through the inverse edit and re-check exact
+            // canonical state: original vertex count, IDs, hinge count and mass.
+            const auto original_ids = [&] {
+                std::vector<std::uint64_t> ids;
+                for (const auto &node : square().nodes) ids.push_back(node.id);
+                return ids;
+            }();
+            for (auto &node : repeated.nodes) {
+                node.x = node.prev = material(repeated, node.uv);
+                node.velocity = {};
+            }
+            const auto split_generation = repeated.adjacency_generation();
+            for (std::uint64_t tick = 40; tick <= 200 && repeated.nodes.size() > 4; tick += 4)
+                repeated.adapt(params, tick);
+            CHECK(repeated.adjacency_generation() > split_generation);
+            CHECK(repeated.nodes.size() == 4);
+            CHECK(repeated.hinges.size() == 5);
+            for (std::size_t i = 0; i < original_ids.size(); ++i) {
+                const auto node = std::find_if(repeated.nodes.begin(),
+                    repeated.nodes.end(),
+                    [&](const Node &candidate) { return candidate.id == original_ids[i]; });
+                CHECK(node != repeated.nodes.end());
+            }
+            check_mesh(repeated);
+            repeated.rebuild();
+            const auto collapsed = canonical(repeated);
+            CHECK(near(std::get<2>(collapsed), 1));
+            check_face_edges(repeated);
+        }
         const auto valid_generation = snapshot.adjacency_generation();
         snapshot.faces[0].v[2] = snapshot.faces[0].v[0];
         bool rejected = false;

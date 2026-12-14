@@ -477,7 +477,8 @@ namespace hyprimate::paper {
                 depth = std::max(depth, level);
             }
             // Stable counting sort by level: equal levels keep their natural order.
-            std::vector<std::uint32_t> start(static_cast<std::size_t>(depth) + 2, 0);
+            auto &start = schedule_start_;
+            start.assign(static_cast<std::size_t>(depth) + 2, 0);
             for (std::size_t i = 0; i < count; ++i)
                 if (schedule_level_[i]) ++start[schedule_level_[i] + 1];
             std::partial_sum(start.begin(), start.end(), start.begin());

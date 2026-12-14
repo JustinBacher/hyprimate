@@ -12,6 +12,7 @@
 #include "wasm/WasmRuntime.hpp"
 #include "window/paper/PaperCrumple.hpp"
 #include "window/paper/PaperRenderMesh.hpp"
+#include "window/paper/PaperTopology.hpp"
 
 namespace s = hyprimate::shader;
 namespace w = hyprimate::wasm;
@@ -28,6 +29,56 @@ namespace {
     }
 }  // namespace
 int main(int argc, char **argv) try {
+    if (argc == 2 && std::string_view(argv[1]) == "--topology-edits") {
+        PaperParams params;
+        params.simulation_quality = PaperQuality::High;
+        paper::Topology topology;
+        topology.initialize({400, 300}, 17, params);
+        using Clock = std::chrono::steady_clock;
+        std::size_t net_added = 0, net_removed = 0;
+        const auto generation_start = topology.adjacency_generation();
+        double split_ms = 0, collapse_ms = 0;
+        for (std::uint64_t cycle = 0; cycle < 16; ++cycle) {
+            for (auto &node : topology.nodes) {
+                node.x = {(node.uv.x - .5) * topology.material_size.x * .7,
+                    (node.uv.y - .5) * topology.material_size.y,
+                    0};
+                node.prev = node.x;
+                node.velocity = {};
+            }
+            auto start = Clock::now();
+            const auto before_split = topology.nodes.size();
+            for (std::uint64_t i = 0; i < 8; ++i) topology.adapt(params, cycle * 256 + i * 4 + 4);
+            const auto after_split = topology.nodes.size();
+            split_ms += std::chrono::duration<double, std::milli>(Clock::now() - start).count();
+            if (after_split > before_split) net_added += after_split - before_split;
+            for (auto &node : topology.nodes) {
+                node.x = {(node.uv.x - .5) * topology.material_size.x,
+                    (node.uv.y - .5) * topology.material_size.y,
+                    0};
+                node.prev = node.x;
+                node.velocity = {};
+            }
+            start = Clock::now();
+            for (std::uint64_t i = 0; i < 32; ++i) topology.adapt(params, cycle * 256 + 64 + i * 4);
+            collapse_ms += std::chrono::duration<double, std::milli>(Clock::now() - start).count();
+            if (after_split > topology.nodes.size())
+                net_removed += after_split - topology.nodes.size();
+        }
+        require(net_added > 0 && net_removed > 0, "topology workload did not edit");
+        std::printf(
+            "topology_cycles=16 net_added=%zu net_removed=%zu generation_edits=%llu "
+            "split_adapt_ms=%0.6f collapse_adapt_ms=%0.6f ms_per_generation=%.6f\n",
+            net_added,
+            net_removed,
+            static_cast<unsigned long long>(topology.adjacency_generation() - generation_start),
+            split_ms,
+            collapse_ms,
+            topology.adjacency_generation() > generation_start
+                ? (split_ms + collapse_ms) / (topology.adjacency_generation() - generation_start)
+                : 0);
+        return 0;
+    }
     if (argc != 2 && argc != 4 && argc != 5) return 2;
     const std::uint64_t first = argc >= 4 ? std::stoull(argv[2]) : 2;
     const std::uint64_t last = argc >= 4 ? std::stoull(argv[3]) : 1500;
