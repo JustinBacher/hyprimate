@@ -575,9 +575,8 @@ namespace hyprimate::shader {
         constexpr std::array<float, 4> FULL_DOMAIN{0, 0, 1, 1};
         const auto &pass = owner->package.passes[index];
 #ifdef HYPRIMATE_SMOKE_DIAGNOSTICS
-        const auto &compiled = diagnostic_alternative && pass.phase == Phase::Render
-                                   ? *diagnostic_alternative
-                                   : owner->passes[index];
+        const auto &compiled =
+            *diagnostics.select_pass(&owner->passes[index], pass.phase == Phase::Render);
 #else
         const auto &compiled = owner->passes[index];
 #endif
@@ -647,8 +646,9 @@ namespace hyprimate::shader {
             return true;
         }
 #ifdef HYPRIMATE_SMOKE_DIAGNOSTICS
-        const bool timed_composite = diagnostic_active && final && pass.phase == Phase::Render;
-        std::chrono::steady_clock::time_point composite_start;
+        const bool timed_composite = diagnostics.active && final && pass.phase == Phase::Render;
+        gles_detail::SmokeDiagnosticSession::CompositeTimer composite_timer{
+            diagnostics, timed_composite};
 #endif
 #ifdef HYPRIMATE_SMOKE_DIAGNOSTICS
         const bool live_composite =
@@ -722,10 +722,7 @@ namespace hyprimate::shader {
             const bool clear = !composite && (pass.clear || (final && clear_final));
             if (final) clear_final = false;
 #ifdef HYPRIMATE_SMOKE_DIAGNOSTICS
-            std::chrono::steady_clock::time_point clear_start;
-            if (timed_composite) {
-                clear_start = diagnostics::smoke_raster::finish_now();
-            }
+            composite_timer.begin_clear();
 #endif
             if (clear) {
                 for (std::size_t i = 0; i < pass.outputs.size(); ++i) {
@@ -733,12 +730,7 @@ namespace hyprimate::shader {
                 }
             }
 #ifdef HYPRIMATE_SMOKE_DIAGNOSTICS
-            if (timed_composite) {
-                composite_start = diagnostics::smoke_raster::finish_now();
-                if (clear)
-                    diagnostic_result.clear_wall_ms +=
-                        diagnostics::smoke_raster::duration_ms(clear_start, composite_start);
-            }
+            composite_timer.begin_draw(clear);
 #endif
             if (viewport) {
                 // A GL viewport does not explicitly bound raster coverage
@@ -1004,10 +996,7 @@ namespace hyprimate::shader {
         }
 #endif
 #ifdef HYPRIMATE_SMOKE_DIAGNOSTICS
-        if (timed_composite) {
-            diagnostic_result.composite_wall_ms += diagnostics::smoke_raster::duration_ms(
-                composite_start, diagnostics::smoke_raster::finish_now());
-        }
+        composite_timer.finish();
 #endif
         if (!gl_ok(error, "executing native shader pass")) {
             return false;
@@ -1176,16 +1165,10 @@ namespace hyprimate::shader {
                 continue;
             }
 #ifdef HYPRIMATE_SMOKE_DIAGNOSTICS
-            const bool timed_solver = diagnostic_active && phase == Phase::Update;
+            const bool timed_solver = diagnostics.active && phase == Phase::Update;
             const bool timed_raster = profile_render && phase == Phase::Render;
-            const bool pressure = passes[i].name == "pressure";
-            std::chrono::steady_clock::time_point solver_start;
-            double solver_cpu_start = 0;
-            const auto solver_draws_before = stats.draws;
-            if (timed_solver || timed_raster) {
-                solver_start = diagnostics::smoke_raster::finish_now();
-                solver_cpu_start = HYPRIMATE_SMOKE_THREAD_CPU_MS();
-            }
+            const auto solver_timer =
+                diagnostics.begin_pass(timed_solver || timed_raster, stats.draws);
 #endif
             for (unsigned iteration = 0; iteration < passes[i].iterations; ++iteration) {
                 if (!draw(i,
@@ -1202,25 +1185,7 @@ namespace hyprimate::shader {
                 }
             }
 #ifdef HYPRIMATE_SMOKE_DIAGNOSTICS
-            if (timed_solver || timed_raster) {
-                const double cpu = HYPRIMATE_SMOKE_THREAD_CPU_MS() - solver_cpu_start;
-                const double wall = diagnostics::smoke_raster::duration_ms(
-                    solver_start, diagnostics::smoke_raster::finish_now());
-                if (timed_raster) {
-                    HYPRIMATE_SMOKE_RASTER_PASS(passes[i].name.c_str(),
-                        wall,
-                        cpu,
-                        static_cast<unsigned long long>(stats.draws - solver_draws_before));
-                } else if (pressure) {
-                    diagnostic_result.pressure_cpu_ms += cpu;
-                    diagnostic_result.pressure_wall_ms += wall;
-                    diagnostic_result.pressure_draws += stats.draws - solver_draws_before;
-                } else {
-                    diagnostic_result.other_solver_cpu_ms += cpu;
-                    diagnostic_result.other_solver_wall_ms += wall;
-                    diagnostic_result.other_solver_draws += stats.draws - solver_draws_before;
-                }
-            }
+            diagnostics.finish_pass(solver_timer, timed_raster, passes[i].name, stats.draws);
 #endif
             ++i;
         }
@@ -1230,13 +1195,13 @@ namespace hyprimate::shader {
     Instance::~Instance() = default;
 #ifdef HYPRIMATE_SMOKE_DIAGNOSTICS
     void Instance::diagnostic_timing(bool enabled) noexcept {
-        if (m_impl) m_impl->diagnostic_enabled = enabled;
+        if (m_impl) m_impl->diagnostics.enabled = enabled;
     }
     DiagnosticTiming Instance::diagnostic_timing() const noexcept {
-        return m_impl ? m_impl->diagnostic_result : DiagnosticTiming{};
+        return m_impl ? m_impl->diagnostics.result : DiagnosticTiming{};
     }
     DiagnosticTiming Instance::diagnostic_replay_timing() const noexcept {
-        return m_impl ? m_impl->diagnostic_replay_result : DiagnosticTiming{};
+        return m_impl ? m_impl->diagnostics.replay_result : DiagnosticTiming{};
     }
     bool Instance::diagnostic_committed_values(Values &out) const {
         if (!m_impl || m_impl->transaction.faulted || !m_impl->guest.window() ||
@@ -1254,7 +1219,7 @@ namespace hyprimate::shader {
         std::string &error) {
         error.clear();
         if (!m_impl || !alternative.m_impl || !m_impl->owner->armed || !alternative.m_impl->armed ||
-            m_impl->transaction.faulted || m_impl->diagnostic_alternative)
+            m_impl->transaction.faulted || m_impl->diagnostics.alternative)
             return fail(error, "unavailable diagnostic shader generation");
         auto &instance = *m_impl;
         const auto &original = *instance.owner;
@@ -1299,18 +1264,12 @@ namespace hyprimate::shader {
             original.source_free != other.source_free || original.final_depth != other.final_depth)
             return fail(error, "unsupported diagnostic composite layout");
         const auto saved_stats = instance.stats;
-        const auto saved_timing = instance.diagnostic_result;
-        const auto saved_phase_cpu = instance.diagnostic_phase_cpu_ms;
-        instance.diagnostic_result = {};
-        instance.diagnostic_phase_cpu_ms = 0;
-        instance.diagnostic_active = measure_timings;
-        instance.diagnostic_alternative = &gpu;
-        const bool result = render_window(source, target, WindowDrawMode::Replay, tick, error);
-        instance.diagnostic_alternative = nullptr;
-        instance.diagnostic_active = false;
-        instance.diagnostic_replay_result = instance.diagnostic_result;
-        instance.diagnostic_result = saved_timing;
-        instance.diagnostic_phase_cpu_ms = saved_phase_cpu;
+        bool result;
+        {
+            gles_detail::SmokeDiagnosticSession::ReplayGuard replay_guard{
+                instance.diagnostics, &gpu, measure_timings};
+            result = render_window(source, target, WindowDrawMode::Replay, tick, error);
+        }
         instance.stats = saved_stats;
         return result;
     }
@@ -2000,7 +1959,7 @@ namespace hyprimate::shader {
         const gles_detail::LifecycleRequest &request,
         std::string &error) {
 #ifdef HYPRIMATE_SMOKE_DIAGNOSTICS
-        if (m_impl && request.mode == WindowDrawMode::Owner && !m_impl->diagnostic_enabled &&
+        if (m_impl && request.mode == WindowDrawMode::Owner && !m_impl->diagnostics.enabled &&
             !m_impl->capture_lane_role && m_impl->guest.window() &&
             m_impl->guest.window()->observation.event == HYPRIMATE_CLOSE &&
             m_impl->smoke_live.frames < 4 && smoke_live_timing_enabled()) {
@@ -2028,16 +1987,13 @@ namespace hyprimate::shader {
             HYPRIMATE_SMOKE_LIVE_FRAME_RESULT(result);
             return result;
         }
-        if (m_impl && m_impl->diagnostic_enabled && request.mode == WindowDrawMode::Owner) {
+        if (m_impl && m_impl->diagnostics.enabled && request.mode == WindowDrawMode::Owner) {
             auto &instance = *m_impl;
-            instance.diagnostic_result = {};
-            instance.diagnostic_phase_cpu_ms = 0;
-            instance.diagnostic_active = true;
-            const double start = HYPRIMATE_SMOKE_THREAD_CPU_MS();
-            const bool result = render_impl(source, target, request, error);
-            instance.diagnostic_result.bookkeeping_cpu_ms = std::max(
-                0.0, HYPRIMATE_SMOKE_THREAD_CPU_MS() - start - instance.diagnostic_phase_cpu_ms);
-            instance.diagnostic_active = false;
+            bool result;
+            {
+                gles_detail::SmokeDiagnosticSession::OwnerGuard owner_guard{instance.diagnostics};
+                result = render_impl(source, target, request, error);
+            }
             return result;
         }
 #endif
@@ -2633,7 +2589,7 @@ namespace hyprimate::shader {
                     }
                     return result;
                 }
-                if (!instance.diagnostic_active)
+                if (!instance.diagnostics.active)
                     return instance.phase(phase,
                         timing,
                         source,
@@ -2661,20 +2617,20 @@ namespace hyprimate::shader {
                         start, diagnostics::smoke_raster::finish_now());
                 }
                 draws = instance.stats.draws - before;
-                instance.diagnostic_phase_cpu_ms += HYPRIMATE_SMOKE_THREAD_CPU_MS() - cpu_start;
+                instance.diagnostics.phase_cpu_ms += HYPRIMATE_SMOKE_THREAD_CPU_MS() - cpu_start;
                 return result;
             };
             const auto live_update = [&] {
                 if (!instance.smoke_live.active)
                     return timed_phase(Phase::Update,
-                        instance.diagnostic_result.solver_wall_ms,
-                        instance.diagnostic_result.solver_draws);
+                        instance.diagnostics.result.solver_wall_ms,
+                        instance.diagnostics.result.solver_draws);
                 const auto start = diagnostics::smoke_raster::finish_now();
                 const double cpu_start = HYPRIMATE_SMOKE_THREAD_CPU_MS();
                 const auto before = instance.stats.draws;
                 const bool result = timed_phase(Phase::Update,
-                    instance.diagnostic_result.solver_wall_ms,
-                    instance.diagnostic_result.solver_draws);
+                    instance.diagnostics.result.solver_wall_ms,
+                    instance.diagnostics.result.solver_draws);
                 HYPRIMATE_SMOKE_LIVE_UPDATE_FINISH(instance.transaction.primed,
                     start,
                     cpu_start,
@@ -2712,8 +2668,8 @@ namespace hyprimate::shader {
             }
 #ifdef HYPRIMATE_SMOKE_DIAGNOSTICS
             const bool drawn = timed_phase(Phase::Render,
-                instance.diagnostic_result.composite_wall_ms,
-                instance.diagnostic_result.composite_draws);
+                instance.diagnostics.result.composite_wall_ms,
+                instance.diagnostics.result.composite_draws);
 #else
             const bool drawn = instance.phase(Phase::Render,
                 timing,

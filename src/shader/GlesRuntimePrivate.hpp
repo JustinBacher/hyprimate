@@ -24,6 +24,9 @@
 #include "../wasm/WasmRuntime.hpp"
 #include "../wasm/WindowWorker.hpp"
 #include "GlesRenderExecution.hpp"
+#ifdef HYPRIMATE_SMOKE_DIAGNOSTICS
+#include "GlesSmokeDiagnostics.hpp"
+#endif
 #include "GlesState.hpp"
 #include "PresentationTracker.hpp"
 #include "gl/EglContext.hpp"
@@ -1088,10 +1091,7 @@ namespace hyprimate::shader {
         } guest;
         Statistics stats;
 #ifdef HYPRIMATE_SMOKE_DIAGNOSTICS
-        DiagnosticTiming diagnostic_result, diagnostic_replay_result;
-        double diagnostic_phase_cpu_ms = 0;
-        const gles_detail::CompiledPass *diagnostic_alternative = nullptr;
-        bool diagnostic_enabled = false, diagnostic_active = false;
+        gles_detail::SmokeDiagnosticSession diagnostics;
         bool solver_scratch = false, solver_ready = false, solver_running = false;
         bool solver_measure = false;
         DiagnosticSolverSample solver_sample;
