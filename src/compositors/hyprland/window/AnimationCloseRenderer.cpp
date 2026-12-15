@@ -40,6 +40,7 @@
 #include "WindowAnimationPass.hpp"
 #include "compositors/hyprland/CaptureScope.hpp"
 #include "diagnostics/SmokeEvidence.hpp"
+#include "window/WindowAnimationGeometry.hpp"
 #include "window/WindowAnimations.hpp"
 
 namespace hyprimate::animation::close_detail {

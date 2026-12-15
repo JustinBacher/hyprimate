@@ -6,6 +6,15 @@
 
 namespace hyprimate::animation {
     template <class Port, class... Styles>
+    bool CWindowAnimations<Port, StyleList<Styles...>>::mapped_blur_safe(Handle handle) const {
+        bool safe = false;
+        visit(handle, [&]<class Style>(const auto &slot, const auto &) {
+            if constexpr (requires { Style::mapped_blur_safe(slot.state); })
+                safe = Style::mapped_blur_safe(slot.state);
+        });
+        return safe;
+    }
+    template <class Port, class... Styles>
     Box CWindowAnimations<Port, StyleList<Styles...>>::extents(
         Handle handle, const Box &capture) const {
         const auto STATE = view(handle);
@@ -64,11 +73,10 @@ namespace hyprimate::animation {
         return draw(handle, draw_info);
     }
     template <class Port, class... Styles>
-    template <class Display>
     bool CWindowAnimations<Port, StyleList<Styles...>>::display_tail(Handle handle,
         const Draw<Canvas> &draw_info,
         bool retained_no_screen_share,
-        Display &&display) {
+        std::function_ref<void()> display) {
         if (!draw_tail(handle, draw_info, retained_no_screen_share)) {
             return false;
         }
@@ -78,7 +86,7 @@ namespace hyprimate::animation {
             !tail_allowed(handle, *draw_info.canvas, retained_no_screen_share)) {
             return false;
         }
-        std::forward<Display>(display)();
+        display();
         return true;
     }
     template <class Port, class... Styles>

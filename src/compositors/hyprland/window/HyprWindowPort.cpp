@@ -36,6 +36,7 @@
 #include "WindowAnimationPass.hpp"
 #include "compositors/hyprland/gl/NativeResource.hpp"
 #include "compositors/hyprland/window/shared/StockLowerScene.hpp"
+#include "window/WindowAnimationGeometry.hpp"
 #include "window/WindowAnimations.hpp"
 #include "workspace/WorkspaceCapturePolicy.hpp"
 

@@ -24,6 +24,7 @@
 #include "compositors/hyprland/CaptureScope.hpp"
 #include "diagnostics/SmokeEvidence.hpp"
 #include "perf/LiveProfiler.hpp"
+#include "window/WindowAnimationGeometry.hpp"
 #include "window/WindowAnimations.hpp"
 
 using namespace hyprimate::animation::close_detail;

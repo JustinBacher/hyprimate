@@ -15,7 +15,7 @@
 #include "config_settings_generated.hpp"
 #include "window/CloseBatch.hpp"
 #include "window/PublicationReceipt.hpp"
-#include "window/WindowAnimations.hpp"
+#include "window/WindowAnimationsImplementation.hpp"
 
 using namespace hyprimate;
 using namespace hyprimate::animation;

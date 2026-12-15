@@ -22,11 +22,7 @@ namespace hyprimate::window {
     }
 }  // namespace hyprimate::window
 
-// Production type composition is complete above (CHyprWindowPort and the
-// package module). Non-template members of this specialization are
-// instantiated only in HyprWindowAnimations.cpp; the extern template keeps
-// other production translation units from implicitly instantiating them.
-// Public member templates (update_settings, display_tail,
-// for_each_dying_view) and in-class inline members are not covered by class
-// explicit instantiation and remain instantiated where used.
+// Production uses the explicit instantiation in HyprWindowAnimations.cpp.
+// Member templates used in production are defined inline; generic ports include
+// WindowAnimationsImplementation.hpp.
 extern template class hyprimate::animation::CWindowAnimations<CHyprWindowPort, ProductionStyles>;

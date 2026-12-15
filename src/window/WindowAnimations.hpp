@@ -5,6 +5,7 @@
 #include <cstdlib>
 #include <cstring>
 #endif
+#include <functional>
 #include <optional>
 #include <ranges>
 #include <span>
@@ -77,14 +78,7 @@ namespace hyprimate::animation {
         bool active(Handle handle) const;
         std::optional<Frame> view(Handle handle) const;
         std::optional<Frame> mapped_view(Handle handle) const;
-        [[nodiscard]] bool mapped_blur_safe(Handle handle) const {
-            bool safe = false;
-            visit(handle, [&]<class Style>(const auto &slot, const auto &) {
-                if constexpr (requires { Style::mapped_blur_safe(slot.state); })
-                    safe = Style::mapped_blur_safe(slot.state);
-            });
-            return safe;
-        }
+        [[nodiscard]] bool mapped_blur_safe(Handle handle) const;
         std::optional<Handle> pending_for(WindowId window_id) const;
         // Frozen placement for checking the snapshot producer before retaining pixels.
         std::optional<PendingPublicClose> pending_public_close(Handle handle) const;
@@ -126,11 +120,10 @@ namespace hyprimate::animation {
         bool draw(Handle handle, const Draw<Canvas> &draw);
         bool tail_allowed(Handle handle, const Canvas &canvas, bool retained_no_screen_share) const;
         bool draw_tail(Handle handle, const Draw<Canvas> &draw, bool retained_no_screen_share);
-        template <class Display>
         bool display_tail(Handle handle,
             const Draw<Canvas> &draw,
             bool retained_no_screen_share,
-            Display &&display);
+            std::function_ref<void()> display);
         void detach_transformers();
         void end_all();
         [[nodiscard]] CallbackLifetime::Ticket callback_ticket() const {
@@ -301,11 +294,3 @@ namespace hyprimate::animation {
         InFlightWarp *m_warps = nullptr;
     };
 }  // namespace hyprimate::animation
-
-// Definitions live in WindowAnimationsImplementation.hpp and are included by default for
-// tests/generic compositions. Production suppression waits until the public callback templates
-// (update_settings, display_tail) are inline or type-erased, since class
-// explicit instantiation does not cover member templates.
-#ifndef HYPRIMATE_WINDOW_ANIMATIONS_NO_IMPLEMENTATION
-#include "WindowAnimationsImplementation.hpp"
-#endif
