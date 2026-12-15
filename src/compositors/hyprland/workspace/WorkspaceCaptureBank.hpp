@@ -16,6 +16,7 @@
 
 #include "compositors/hyprland/gl/CompositorContext.hpp"
 #include "compositors/hyprland/gl/NativeResource.hpp"
+#include "compositors/hyprland/shader/HyprShaderTarget.hpp"
 #include "gl/FramebufferAllocationState.hpp"
 #include "workspace/WorkspaceCapturePlan.hpp"
 
@@ -127,7 +128,7 @@ namespace hyprimate::workspace {
             const SP<Render::IFramebuffer> &framebuffer) noexcept {
             return framebuffer ? static_cast<std::uint64_t>(framebuffer->m_size.x) *
                                      static_cast<std::uint64_t>(framebuffer->m_size.y) *
-                                     (framebuffer->m_drmFormat == DRM_FORMAT_ABGR8888 ? 4 : 8)
+                                     hyprimate::shader::hyprland::drm_bytes_per_pixel(framebuffer->m_drmFormat)
                                : 0;
         }
 
@@ -175,7 +176,9 @@ namespace hyprimate::workspace {
             const NColorManagement::PImageDescription &description,
             std::string_view label = "hyprimate workspace capture") {
             CaptureAllocation result;
-            const auto BYTES = capture_extent_bytes(size.x, size.y, format != DRM_FORMAT_ABGR8888);
+            const bool wide_color =
+                hyprimate::shader::hyprland::drm_bytes_per_pixel(static_cast<DRMFormat>(format)) == 8;
+            const auto BYTES = capture_extent_bytes(size.x, size.y, wide_color);
             if (!BYTES) {
                 result.outcome = CaptureAllocationOutcome::InvalidExtent;
                 return result;
@@ -204,7 +207,7 @@ namespace hyprimate::workspace {
             if (!capture_allocation_allowed({.bytes = *BYTES,
                     .monitor_bytes = monitor_total,
                     .total_bytes = grand_total,
-                    .wide_color = format != DRM_FORMAT_ABGR8888})) {
+                    .wide_color = wide_color})) {
                 result.outcome = CaptureAllocationOutcome::BudgetExceeded;
                 return result;
             }

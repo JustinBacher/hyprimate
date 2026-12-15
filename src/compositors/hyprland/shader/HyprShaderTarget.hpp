@@ -34,6 +34,25 @@ namespace hyprimate::shader::hyprland {
                 return format;
         }
     }
+    // The eight wide formats are 4x16-bit channels (8 bytes); all other
+    // single-plane color formats accounted here are 4 bytes. Unsupported/unknown
+    // formats fall back to 4 so budget accounting never undercounts a known
+    // framebuffer; callers that must reject unsupported formats check the format itself.
+    [[nodiscard]] constexpr unsigned drm_bytes_per_pixel(DRMFormat format) {
+        switch (format) {
+            case DRM_FORMAT_ABGR16161616F:
+            case DRM_FORMAT_XBGR16161616F:
+            case DRM_FORMAT_ARGB16161616F:
+            case DRM_FORMAT_XRGB16161616F:
+            case DRM_FORMAT_ABGR16161616:
+            case DRM_FORMAT_XBGR16161616:
+            case DRM_FORMAT_ARGB16161616:
+            case DRM_FORMAT_XRGB16161616:
+                return 8;
+            default:
+                return 4;
+        }
+    }
     [[nodiscard]] std::optional<Target> direct_target(Render::CRenderContext &ctx,
         const Image &encoding,
         const Box &box,

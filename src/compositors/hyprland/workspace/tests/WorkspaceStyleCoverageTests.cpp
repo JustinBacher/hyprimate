@@ -3,12 +3,25 @@
 
 namespace {
     using hyprimate::shader::hyprland::alpha_format;
+    using hyprimate::shader::hyprland::drm_bytes_per_pixel;
     static_assert(alpha_format(DRM_FORMAT_ABGR8888) == alpha_format(DRM_FORMAT_XBGR8888));
     static_assert(alpha_format(DRM_FORMAT_XRGB8888) == alpha_format(DRM_FORMAT_ABGR8888));
     static_assert(alpha_format(DRM_FORMAT_ABGR2101010) == alpha_format(DRM_FORMAT_XBGR2101010));
     static_assert(alpha_format(DRM_FORMAT_XRGB2101010) == alpha_format(DRM_FORMAT_ABGR2101010));
     static_assert(alpha_format(DRM_FORMAT_ABGR8888) != alpha_format(DRM_FORMAT_ABGR2101010));
     static_assert(alpha_format(DRM_FORMAT_ABGR8888) != alpha_format(DRM_FORMAT_ARGB8888));
+    static_assert(drm_bytes_per_pixel(DRM_FORMAT_ABGR16161616F) == 8);
+    static_assert(drm_bytes_per_pixel(DRM_FORMAT_XBGR16161616F) == 8);
+    static_assert(drm_bytes_per_pixel(DRM_FORMAT_ARGB16161616F) == 8);
+    static_assert(drm_bytes_per_pixel(DRM_FORMAT_XRGB16161616F) == 8);
+    static_assert(drm_bytes_per_pixel(DRM_FORMAT_ABGR16161616) == 8);
+    static_assert(drm_bytes_per_pixel(DRM_FORMAT_XBGR16161616) == 8);
+    static_assert(drm_bytes_per_pixel(DRM_FORMAT_ARGB16161616) == 8);
+    static_assert(drm_bytes_per_pixel(DRM_FORMAT_XRGB16161616) == 8);
+    static_assert(drm_bytes_per_pixel(DRM_FORMAT_ABGR8888) == 4);
+    static_assert(drm_bytes_per_pixel(DRM_FORMAT_XBGR8888) == 4);
+    static_assert(drm_bytes_per_pixel(DRM_FORMAT_ABGR2101010) == 4);
+    static_assert(drm_bytes_per_pixel(DRM_FORMAT_INVALID) == 4);
 
     // Invalid styles must make coverage false without instantiating KIND/Resources.
     struct IncompleteWorkspaceStyle {};

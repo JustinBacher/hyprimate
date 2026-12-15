@@ -28,6 +28,7 @@
 namespace hyprimate::shader {
     namespace {
         using hyprland::alpha_format;
+        using hyprland::drm_bytes_per_pixel;
         using hyprland::ClipList;
         using hyprland::direct_target;
         using hyprland::Extent;
@@ -43,12 +44,7 @@ namespace hyprimate::shader {
     }  // namespace
     namespace {
         std::uint64_t scene_bytes(unsigned width, unsigned height, DRMFormat format) {
-            const bool wide =
-                format == DRM_FORMAT_ABGR16161616F || format == DRM_FORMAT_XBGR16161616F ||
-                format == DRM_FORMAT_ARGB16161616F || format == DRM_FORMAT_XRGB16161616F ||
-                format == DRM_FORMAT_ABGR16161616 || format == DRM_FORMAT_XBGR16161616 ||
-                format == DRM_FORMAT_ARGB16161616 || format == DRM_FORMAT_XRGB16161616;
-            return std::uint64_t{width} * height * (wide ? 8U : 4U);
+            return std::uint64_t{width} * height * drm_bytes_per_pixel(format);
         }
     }  // namespace
 

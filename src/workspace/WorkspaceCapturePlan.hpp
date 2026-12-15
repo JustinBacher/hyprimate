@@ -136,6 +136,9 @@ namespace hyprimate::workspace {
         }
         return CaptureBufferAction::Reuse;
     }
+    // Hyprland-side callers derive wide_color from hyprimate::shader::hyprland::drm_bytes_per_pixel().
+    inline constexpr std::uint64_t CAPTURE_BYTES_PER_PIXEL_WIDE = 8;
+    inline constexpr std::uint64_t CAPTURE_BYTES_PER_PIXEL_NARROW = 4;
     inline std::optional<std::uint64_t> capture_extent_bytes(
         double width, double height, bool wide_color) {
         constexpr double MAX_SIZE = std::numeric_limits<int>::max();
@@ -145,7 +148,8 @@ namespace hyprimate::workspace {
             return std::nullopt;
         }
         const auto PIXELS = static_cast<std::uint64_t>(width) * static_cast<std::uint64_t>(height);
-        const std::uint64_t BYTES_PER_PIXEL = wide_color ? 8 : 4;
+        const std::uint64_t BYTES_PER_PIXEL =
+            wide_color ? CAPTURE_BYTES_PER_PIXEL_WIDE : CAPTURE_BYTES_PER_PIXEL_NARROW;
         if (PIXELS > std::numeric_limits<std::uint64_t>::max() / BYTES_PER_PIXEL) {
             return std::nullopt;
         }
