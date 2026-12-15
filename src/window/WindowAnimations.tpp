@@ -18,24 +18,6 @@ namespace hyprimate::animation {
             return is_usable(box) && std::isfinite(box.x + box.w) && std::isfinite(box.y + box.h);
         }
 
-        inline bool same_observation(const Observation &lhs, const Observation &rhs) noexcept {
-            return lhs.window == rhs.window && lhs.monitor == rhs.monitor &&
-                   lhs.workspace == rhs.workspace && same_box(lhs.body, rhs.body) &&
-                   same_box(lhs.capture, rhs.capture) && same_box(lhs.goal_body, rhs.goal_body) &&
-                   same_box(lhs.screen, rhs.screen) && same_box(lhs.work_area, rhs.work_area) &&
-                   lhs.workspace_offset.x == rhs.workspace_offset.x &&
-                   lhs.workspace_offset.y == rhs.workspace_offset.y &&
-                   lhs.floating_offset.x == rhs.floating_offset.x &&
-                   lhs.floating_offset.y == rhs.floating_offset.y && lhs.scale == rhs.scale &&
-                   lhs.mapped == rhs.mapped && lhs.fullscreen == rhs.fullscreen &&
-                   lhs.hidden == rhs.hidden && lhs.floating == rhs.floating &&
-                   lhs.animating_in == rhs.animating_in &&
-                   lhs.layout_animated == rhs.layout_animated && lhs.held == rhs.held &&
-                   lhs.workspace_visible == rhs.workspace_visible &&
-                   lhs.workspace_moving == rhs.workspace_moving && lhs.pinned == rhs.pinned &&
-                   lhs.no_screen_share == rhs.no_screen_share && lhs.resize_held == rhs.resize_held;
-        }
-
         inline Box translated(Box box, Vec2 offset) {
             box.x += offset.x;
             box.y += offset.y;

@@ -1,0 +1,146 @@
+#include "Check.hpp"
+#include "window/WindowAnimationGeometry.hpp"
+#include "window/WindowMappedDrawAdmission.hpp"
+
+using namespace hyprimate;
+using namespace hyprimate::animation;
+
+namespace {
+    constexpr Handle HANDLE{};
+    constexpr WindowId WINDOW = 17;
+    constexpr MonitorId MONITOR = 2;
+    constexpr std::uint64_t INCARNATION = 8;
+    using DrawAdmission = WindowMappedDrawAdmission;
+
+    struct Fixture {
+        WindowAnimationCore core;
+        CallbackLifetime lifetime;
+        Observation observation{.window = WINDOW,
+            .monitor = MONITOR,
+            .workspace = 3,
+            .body = {20, 40, 100, 80},
+            .capture = {16, 36, 108, 88},
+            .goal_body = {20, 40, 100, 80},
+            .screen = {0, 0, 800, 600},
+            .work_area = {0, 0, 800, 600},
+            .scale = 1,
+            .mapped = true};
+        Observation previous = observation;
+        DrawAdmission::Facts facts{.source = detail::source_device(observation),
+            .monitor = MONITOR,
+            .window = WINDOW,
+            .scale = observation.scale,
+            .output_transform = observation.output_transform,
+            .real_pass = true,
+            .queued_source = std::nullopt};
+        PassKind pass = PassKind::Live;
+        bool captures = false;
+        bool retire_on_observe = false;
+        bool retire_on_pass = false;
+        bool advance_on_output = false;
+        int source_calls = 0;
+        int output_calls = 0;
+
+        Fixture() {
+            core.admit(WindowAnimationCore::Record{.origin = WINDOW,
+                .monitor = MONITOR,
+                .workspace = observation.workspace,
+                .last_frame = 23,
+                .captured_scale = observation.scale,
+                .current = {.running = true},
+                .handle = HANDLE,
+                .phase = WindowAnimationCore::MappedPhase{},
+                .window_lifecycle = true});
+        }
+        ~Fixture() { retire(); }
+        void retire() { core.retire(HANDLE, End::Interrupted, false, [](const auto &, End) {}); }
+        DrawAdmission::Result query() {
+            const auto ticket = lifetime.ticket();
+            DrawAdmission owner(core, HANDLE, ticket, core.record(HANDLE)->phase.index());
+            return owner.admit(facts, {
+                .borrow = []() -> std::optional<MappedWorkerSourceBorrow> {
+                    return MappedWorkerSourceBorrow{WINDOW, INCARNATION};
+                },
+                .observe = [&](const MappedWorkerSourceBorrow &) -> std::optional<Observation> {
+                    if (retire_on_observe) retire();
+                    return observation;
+                },
+                .still_current = [&](const MappedWorkerSourceBorrow &borrow) {
+                    return borrow.origin == WINDOW && borrow.incarnation == INCARNATION;
+                },
+                .source_allowed = [&](const MappedWorkerSourceBorrow &, const Observation &) {
+                    ++source_calls;
+                    return true;
+                },
+                .blur_required = [](const MappedWorkerSourceBorrow &) { return false; },
+                .previous = [&](const MappedWorkerSourceBorrow &) -> std::optional<Observation> {
+                    return previous;
+                },
+                .canvas_pass = [&] {
+                    if (retire_on_pass) retire();
+                    return pass;
+                },
+                .canvas_captures_pixels = [&] { return captures; },
+                .monitor_facts = [&](MonitorId monitor) -> std::optional<ScreenFacts> {
+                    ++output_calls;
+                    if (advance_on_output) ++core.record(HANDLE)->last_frame;
+                    return ScreenFacts{.monitor = monitor,
+                        .now = {},
+                        .screen = observation.screen,
+                        .work_area = observation.work_area,
+                        .scale = observation.scale};
+                },
+            });
+        }
+    };
+}
+
+int main() {
+    {
+        Fixture scene;
+        scene.facts.queued_source = scene.previous;
+        scene.observation.capture.x += 2;
+        CHECK(scene.query().allowed);
+        ++scene.facts.queued_source->output_transform;
+        const auto mismatch = scene.query();
+        CHECK(!mismatch.allowed && mismatch.denial == DrawAdmission::Denial::OwnerSourceMismatch);
+        CHECK(!mismatch.capture_observation);
+    }
+    {
+        Fixture scene;
+        scene.pass = PassKind::WorkspaceSource;
+        scene.captures = true;
+        scene.facts.real_pass = false;
+        const auto admitted = scene.query();
+        CHECK(admitted.allowed && admitted.capture_observation.has_value());
+        CHECK(scene.output_calls == 1);
+        ++scene.facts.output_transform;
+        const auto mismatch = scene.query();
+        CHECK(mismatch.allowed && !mismatch.capture_observation);
+        CHECK(scene.output_calls == 1);
+    }
+    {
+        Fixture scene;
+        scene.retire_on_observe = true;
+        const auto retired = scene.query();
+        CHECK(!retired.allowed && retired.denial == DrawAdmission::Denial::StaleOwner);
+        CHECK(scene.source_calls == 0 && !retired.capture_observation);
+    }
+    {
+        Fixture scene;
+        scene.retire_on_pass = true;
+        const auto retired = scene.query();
+        CHECK(!retired.allowed && retired.denial == DrawAdmission::Denial::StaleOwner);
+        CHECK(!retired.capture_observation);
+    }
+    {
+        Fixture scene;
+        scene.pass = PassKind::WorkspaceSource;
+        scene.captures = true;
+        scene.facts.real_pass = false;
+        scene.advance_on_output = true;
+        const auto superseded = scene.query();
+        CHECK(!superseded.allowed && superseded.denial == DrawAdmission::Denial::StaleOwner);
+        CHECK(scene.output_calls == 1 && !superseded.capture_observation);
+    }
+}

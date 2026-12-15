@@ -5,6 +5,7 @@
 #include <utility>
 
 #include "WindowCloseDraw.hpp"
+#include "WindowMappedDrawAdmission.hpp"
 #include "WindowMappedPublication.hpp"
 
 namespace hyprimate::animation {
@@ -221,105 +222,90 @@ namespace hyprimate::animation {
         if (!entry_current()) return false;
         const bool PUBLIC_MAPPED = entry->is_mapped() && entry->mapped().public_mapped_only;
         std::optional<Observation> capture_observation;
+        using MappedDenial = WindowMappedDrawAdmission::Denial;
+        auto source_denial = MappedDenial::None;
+        const auto can_interrupt_source = [&] {
+            return source_denial != MappedDenial::StaleOwner && source_denial != MappedDenial::NoBorrow;
+        };
         const auto mapped_source_allowed = [&] {
-            capture_observation.reset();
-            const auto *window = tracked(ORIGIN);
-            if (!window || window->handle != handle) return false;
-            const auto INCARNATION = window->incarnation;
-            const auto WINDOW = window->window;
-            const auto reborrow_window = [&] {
+            const Tracked *borrowed = nullptr;
+            std::optional<typename Port::WindowRef> source_window;
+            const auto borrow = [&]() -> std::optional<MappedWorkerSourceBorrow> {
+                if (!entry_current()) return std::nullopt;
+                borrowed = tracked(ORIGIN);
+                if (!borrowed || borrowed->handle != handle) return std::nullopt;
+                source_window = borrowed->window;
+                return MappedWorkerSourceBorrow{ORIGIN, borrowed->incarnation};
+            };
+            const auto still_current = [&](const MappedWorkerSourceBorrow &source) {
                 if (!entry_current()) return false;
-                window = tracked(ORIGIN);
-                return window && window->incarnation == INCARNATION && window->handle == handle;
+                borrowed = m_tracked.find(source.origin, source.incarnation);
+                return borrowed && borrowed->handle == handle;
             };
-            const auto observation = m_port.observe(WINDOW);
-            if (!reborrow_window()) return false;
-            const bool allowed_source =
-                observation && public_mapped_source_allowed(*window, *observation);
-            if (!reborrow_window()) return false;
-            if (!allowed_source) {
+            const auto observe = [&](const MappedWorkerSourceBorrow &) { return m_port.observe(*source_window); };
+            const WindowMappedDrawAdmission::Facts facts{
+                .source = draw_info.source,
+                .monitor = draw_info.monitor,
+                .window = draw_info.window,
+                .scale = draw_info.scale,
+                .output_transform = draw_info.output_transform,
+                .includes_desktop_pixels = draw_info.includes_desktop_pixels,
+                .real_pass = REAL_PASS,
+                .queued_source =
+                    draw_info.queued_source ? std::optional<Observation>{*draw_info.queued_source}
+                                            : std::nullopt};
+            WindowMappedDrawAdmission admission{m_core, handle, CALLBACK, PHASE};
+            auto admitted = admission.admit(facts,
+                {borrow,
+                 observe,
+                 still_current,
+                 [&](const MappedWorkerSourceBorrow &, const Observation &candidate) {
+                     return public_mapped_source_allowed(*borrowed, candidate);
+                 },
+                 [&](const MappedWorkerSourceBorrow &) {
+                     return m_port.mapped_blur_required(*source_window);
+                 },
+                 [&](const MappedWorkerSourceBorrow &) -> std::optional<Observation> {
+                     return borrowed->previous;
+                 },
+                 pass_kind,
+                 captures,
+                 [&](MonitorId monitor) { return m_port.monitor_facts(monitor); }});
+            capture_observation = std::move(admitted.capture_observation);
+            source_denial = admitted.denial;
 #ifdef HYPRIMATE_DIAGNOSTICS
-                refuse(!observation ? "no-observation" : "source-admission");
-#endif
-                return false;
+            if (!admitted.allowed) {
+                const char *reason = nullptr;
+                switch (admitted.denial) {
+                    case WindowMappedDrawAdmission::Denial::NoObservation:
+                        reason = "no-observation";
+                        break;
+                    case WindowMappedDrawAdmission::Denial::SourceAdmission:
+                        reason = "source-admission";
+                        break;
+                    case WindowMappedDrawAdmission::Denial::BlurRequired:
+                        reason = "blur-required";
+                        break;
+                    case WindowMappedDrawAdmission::Denial::ProjectedOwnerMismatch:
+                        reason = "projected-owner-mismatch";
+                        break;
+                    case WindowMappedDrawAdmission::Denial::OwnerSourceMismatch:
+                        reason = "owner-source-mismatch";
+                        break;
+                    default:
+                        break;
+                }
+                if (reason)
+                    refuse(reason,
+                        admitted.observation ? &*admitted.observation : nullptr,
+                        admitted.previous ? &*admitted.previous : nullptr);
             }
-            const bool needs_blur =
-                !entry->mapped().allows_mapped_blur && m_port.mapped_blur_required(WINDOW);
-            if (!reborrow_window()) return false;
-            if (needs_blur) {
-#ifdef HYPRIMATE_DIAGNOSTICS
-                refuse("blur-required",
-                    &*observation,
-                    window->previous ? &*window->previous : nullptr);
 #endif
-                return false;
-            }
-            // A read-only replay may not use a worker pose from another owner,
-            // but it also must not revoke the live lease.
-            if (entry->window_lifecycle && entry->current.publish_projected_work &&
-                (observation->monitor != entry->monitor || !window->previous ||
-                    observation->workspace != window->previous->workspace)) {
-#ifdef HYPRIMATE_DIAGNOSTICS
-                refuse("projected-owner-mismatch",
-                    &*observation,
-                    window->previous ? &*window->previous : nullptr);
-#endif
-                return false;
-            }
-            const bool PROFILE_OWNER =
-                entry->window_lifecycle && REAL_PASS && !draw_info.canvas->captures_pixels() &&
-                draw_info.monitor != 0 && draw_info.monitor == entry->monitor;
-            // The compositor freezes its source box when queuing the window pass.
-            // Decorations can update their cached extents while that pass executes.
-            // A pass-bound observation proves the old box belonged to this same
-            // window; it does not authorize a changed body, output, or privacy state.
-            const auto queued_source_matches = [&] {
-                if (!draw_info.queued_source || !window->previous) return false;
-                const auto &queued = *draw_info.queued_source;
-                auto current = *observation;
-                current.capture = queued.capture;
-                return detail::same_observation(queued, *window->previous) &&
-                       detail::same_observation(queued, current) &&
-                       queued.output_transform == observation->output_transform &&
-                       queued.output_transform == window->previous->output_transform &&
-                       detail::same_box(draw_info.source, detail::source_device(queued));
-            };
-            const bool allowed =
-                !PROFILE_OWNER ||
-                (observation->monitor == entry->monitor &&
-                    observation->scale == entry->captured_scale && window->previous &&
-                    (detail::same_box(draw_info.source, detail::source_device(*observation)) ||
-                        queued_source_matches()) &&
-                    detail::same_box(draw_info.source, detail::source_device(*window->previous)));
-#ifdef HYPRIMATE_DIAGNOSTICS
-            if (!allowed)
-                refuse("owner-source-mismatch",
-                    &*observation,
-                    window->previous ? &*window->previous : nullptr);
-#endif
-            if (allowed && draw_info.canvas->pass() == PassKind::WorkspaceSource &&
-                draw_info.canvas->captures_pixels() && !draw_info.includes_desktop_pixels &&
-                window->previous && observation->monitor == entry->monitor &&
-                observation->scale == entry->captured_scale &&
-                (!draw_info.window || draw_info.window == entry->origin) &&
-                draw_info.monitor == observation->monitor &&
-                draw_info.scale == observation->scale &&
-                draw_info.output_transform == observation->output_transform &&
-                window->previous->output_transform == observation->output_transform &&
-                detail::same_observation(*observation, *window->previous) &&
-                detail::same_box(draw_info.source, detail::source_device(*observation))) {
-                const auto output = m_port.monitor_facts(observation->monitor);
-                if (!reborrow_window()) return false;
-                if (output && output->monitor == observation->monitor &&
-                    output->scale == observation->scale &&
-                    detail::same_box(output->screen, observation->screen))
-                    capture_observation = *observation;
-            }
-            return allowed;
+            return admitted.allowed;
         };
         if (PUBLIC_MAPPED && !mapped_source_allowed()) {
-            if (entry_current() && entry->window_lifecycle && REAL_PASS &&
-                !draw_info.canvas->captures_pixels() && draw_info.monitor != 0 &&
+            if (can_interrupt_source() && entry_current() && entry->window_lifecycle && REAL_PASS &&
+                !captures() && entry_current() && draw_info.monitor != 0 &&
                 draw_info.monitor == entry->monitor) {
                 fail_mapped_lifecycle(handle, entry->monitor);
             }
@@ -484,7 +470,7 @@ namespace hyprimate::animation {
             const auto admitted_capture = capture_observation;
             entry = current;
             if (!mapped_source_allowed()) {
-                if (entry_current() && MAPPED_OWNER && current->window_lifecycle) {
+                if (can_interrupt_source() && entry_current() && MAPPED_OWNER && entry->window_lifecycle) {
                     fail_mapped_lifecycle(handle, isolated_draw.monitor);
                 }
                 return false;
