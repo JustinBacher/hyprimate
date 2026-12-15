@@ -1752,17 +1752,7 @@ namespace hyprimate::shader {
             return false;
         const auto &package = m_impl->owner->package;
         const auto &decl = package.continuations[*m_impl->continuation];
-        bool update = false;
-        for (std::size_t i = decl.begin; i < decl.end; ++i) {
-            const auto &pass = package.passes[i];
-            if (pass.phase == Phase::Render) continue;
-            if (pass.cpu.empty() || !pass.kernel.empty() || pass.compute ||
-                !std::ranges::all_of(
-                    pass.outputs, [](Ref ref) { return ref.kind == ResourceKind::Buffer; }))
-                return false;
-            update |= pass.phase == Phase::Update;
-        }
-        return update;
+        return m_impl->continuation_state->has_buffer_update(decl, package.passes);
     }
 
     bool Instance::update_continuation_buffers(const HyprimateContinuationScreenV1 &screen,
@@ -1821,56 +1811,12 @@ namespace hyprimate::shader {
         auto &self = *m_impl;
         auto &state = *self.continuation_state;
         const auto &decl = self.owner->package.continuations[*self.continuation];
-        if (state.candidate || state.updating || !screen.tick ||
-            (self.transaction.have_tick &&
-                screen.tick <= self.transaction.pending_frame.frame.tick) ||
-            !std::isfinite(screen.elapsed_s) || !std::isfinite(screen.delta_s) ||
-            screen.elapsed_s < 0 ||
-            (state.screen.tick && screen.elapsed_s < state.screen.elapsed_s) ||
-            screen.elapsed_s > std::numeric_limits<float>::max() || screen.delta_s < 0 ||
-            screen.delta_s > 0.25 || !screen.width || !screen.height ||
-            screen.width != self.gpu.capture.width || screen.height != self.gpu.capture.height ||
-            screen.reserved[0] || screen.reserved[1] || draws.size() < decl.max_draws)
-            return fail(error, "invalid or duplicate continuation screen tick");
-        if (!std::isfinite(output.logical[0]) || !std::isfinite(output.logical[1]) ||
-            !std::isfinite(output.logical[2]) || !std::isfinite(output.logical[3]) ||
-            output.logical[2] <= 0 || output.logical[3] <= 0 ||
-            !std::isfinite(output.logical[0] + output.logical[2]) ||
-            !std::isfinite(output.logical[1] + output.logical[3]) || !std::isfinite(output.scale) ||
-            output.scale <= 0 ||
-            (output.special_scope && output.special_scope == output.regular_scope) ||
-            !output.stream_seed ||
-            (state.screen.tick && (state.output.stream_seed != output.stream_seed ||
-                                      state.output.regular_scope != output.regular_scope ||
-                                      state.output.special_scope != output.special_scope)))
-            return fail(error, "invalid continuation output facts");
-        std::size_t records = 0, bytes = 0;
-        const auto valid_scope = [&](std::uint32_t tag) {
-            if (!tag) return !output.regular_scope && !output.special_scope;
-            return tag == output.regular_scope || tag == output.special_scope;
-        };
-        if (notices.size() > state.notice_read.size())
-            return fail(error, "too many continuation notices");
-        for (const auto &notice : notices) {
-            if (!notice.producer_token || !valid_scope(notice.scope_tag) ||
-                notice.kind > HYPRIMATE_CONTINUATION_OWNER_DETACHED || notice.reserved ||
-                !std::isfinite(notice.progress) || notice.progress < 0 || notice.progress > 1)
-                return fail(error, "invalid continuation notice");
-        }
-        for (const auto &input : inputs) {
-            if (!input.producer_token || !valid_scope(input.scope_tag) ||
-                !std::isfinite(input.progress) || input.progress < 0 || input.progress > 1 ||
-                input.records.size() % decl.limits.stride)
-                return fail(error, "invalid continuation intake metadata");
-            const auto count = input.records.size() / decl.limits.stride;
-            if (count > decl.limits.tick_records - records ||
-                input.records.size() > decl.limits.tick_bytes - bytes ||
-                !valid_continuation_records(decl, static_cast<std::uint32_t>(count), input.records))
-                return fail(error, "invalid continuation intake packet");
-            records += count;
-            bytes += input.records.size();
-        }
-        if (records > 1024) return fail(error, "too many continuation records");
+        std::size_t records = 0;
+        if (const char *rejected = state.preflight(decl, screen, output, inputs, notices,
+                draws.size(), self.transaction.have_tick,
+                self.transaction.have_tick ? self.transaction.pending_frame.frame.tick : 0,
+                self.gpu.capture.width, self.gpu.capture.height, records))
+            return fail(error, rejected);
         state.begin(screen, output, inputs, notices, records);
         const Impl::ContinuationState::BorrowGuard clear{state};
         Frame frame{};
@@ -1924,30 +1870,23 @@ namespace hyprimate::shader {
         const EnvironmentInputs *borrowed_environment,
         std::string &error) {
         error.clear();
-        if (!m_impl || !m_impl->continuation_state || m_impl->transaction.faulted ||
-            !m_impl->continuation_state->has_unaccounted_draw(draw))
+        if (!m_impl || !m_impl->continuation_state || m_impl->transaction.faulted)
             return fail(error, "invalid continuation candidate draw");
         auto &state = *m_impl->continuation_state;
-        state.selected = draw;
         const auto &decl = m_impl->owner->package.continuations[*m_impl->continuation];
-        const auto slice =
-            std::find_if(decl.slices.begin(), decl.slices.end(), [&](const auto &item) {
-                return static_cast<unsigned>(item.placement) == state.draws[draw].placement;
-            });
-        if (slice == decl.slices.end()) {
+        const auto &passes = m_impl->owner->package.passes;
+        const auto preparation =
+            state.prepare_draw(draw, decl, passes, borrowed_environment != nullptr);
+        if (preparation.status == Impl::ContinuationState::DrawPreflight::InvalidDraw)
+            return fail(error, "invalid continuation candidate draw");
+        if (preparation.status ==
+            Impl::ContinuationState::DrawPreflight::UndeclaredPlacement) {
             state.clear_prefixes();
             m_impl->transaction.faulted = true;
             return fail(error, "undeclared placement");
         }
-        const auto &passes = m_impl->owner->package.passes;
-        state.selected_has_mesh_output = std::any_of(
-            passes.begin() + slice->begin, passes.begin() + slice->end, [](const Pass &item) {
-                return item.mesh >= 0 && std::ranges::any_of(item.outputs, [](Ref ref) {
-                    return ref.kind == ResourceKind::Output;
-                });
-            });
-        const bool wallpaper = decl.wallpaper == ContinuationWallpaper::Original;
-        if (!wallpaper && borrowed_environment)
+        if (preparation.status ==
+            Impl::ContinuationState::DrawPreflight::WallpaperNotDeclared)
             return fail(error, "continuation wallpaper input is not declared");
         Source source{};
         if (borrowed_environment) {

@@ -1,11 +1,13 @@
 #pragma once
 
 #include <algorithm>
+#include <ranges>
 #include <array>
 #include <chrono>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -705,6 +707,131 @@ namespace hyprimate::shader {
             void clear_prefixes() noexcept {
                 vertex_prefixes.fill(std::nullopt);
                 instance_prefixes.fill(std::nullopt);
+            }
+
+            // Typed preflight for a candidate tick: validates every condition that must
+            // hold before the borrowed intake is staged, returning the first public
+            // error literal in the original order or nullptr on success. Records the
+            // admitted record count for begin(); the caller does not re-derive it.
+            const char *preflight(const ContinuationDeclaration &decl,
+                const HyprimateContinuationScreenV1 &screen_in,
+                const HyprimateContinuationOutputV1 &output_in,
+                std::span<const ContinuationInput> inputs_in,
+                std::span<const HyprimateContinuationNoticeV1> notices_in,
+                std::size_t draw_capacity,
+                bool have_tick,
+                std::uint64_t pending_tick,
+                unsigned capture_width,
+                unsigned capture_height,
+                std::size_t &record_count_out) const noexcept {
+                if (candidate || updating || !screen_in.tick ||
+                    (have_tick && screen_in.tick <= pending_tick) ||
+                    !std::isfinite(screen_in.elapsed_s) || !std::isfinite(screen_in.delta_s) ||
+                    screen_in.elapsed_s < 0 ||
+                    (screen.tick && screen_in.elapsed_s < screen.elapsed_s) ||
+                    screen_in.elapsed_s > std::numeric_limits<float>::max() ||
+                    screen_in.delta_s < 0 || screen_in.delta_s > 0.25 || !screen_in.width ||
+                    !screen_in.height || screen_in.width != capture_width ||
+                    screen_in.height != capture_height || screen_in.reserved[0] ||
+                    screen_in.reserved[1] || draw_capacity < decl.max_draws)
+                    return "invalid or duplicate continuation screen tick";
+                if (!std::isfinite(output_in.logical[0]) || !std::isfinite(output_in.logical[1]) ||
+                    !std::isfinite(output_in.logical[2]) || !std::isfinite(output_in.logical[3]) ||
+                    output_in.logical[2] <= 0 || output_in.logical[3] <= 0 ||
+                    !std::isfinite(output_in.logical[0] + output_in.logical[2]) ||
+                    !std::isfinite(output_in.logical[1] + output_in.logical[3]) ||
+                    !std::isfinite(output_in.scale) || output_in.scale <= 0 ||
+                    (output_in.special_scope &&
+                        output_in.special_scope == output_in.regular_scope) ||
+                    !output_in.stream_seed ||
+                    (screen.tick && (output.stream_seed != output_in.stream_seed ||
+                                        output.regular_scope != output_in.regular_scope ||
+                                        output.special_scope != output_in.special_scope)))
+                    return "invalid continuation output facts";
+                std::size_t records = 0, bytes = 0;
+                const auto valid_scope = [&](std::uint32_t tag) {
+                    if (!tag) return !output_in.regular_scope && !output_in.special_scope;
+                    return tag == output_in.regular_scope || tag == output_in.special_scope;
+                };
+                if (notices_in.size() > notice_read.size())
+                    return "too many continuation notices";
+                for (const auto &notice : notices_in) {
+                    if (!notice.producer_token || !valid_scope(notice.scope_tag) ||
+                        notice.kind > HYPRIMATE_CONTINUATION_OWNER_DETACHED || notice.reserved ||
+                        !std::isfinite(notice.progress) || notice.progress < 0 ||
+                        notice.progress > 1)
+                        return "invalid continuation notice";
+                }
+                for (const auto &input : inputs_in) {
+                    if (!input.producer_token || !valid_scope(input.scope_tag) ||
+                        !std::isfinite(input.progress) || input.progress < 0 ||
+                        input.progress > 1 || input.records.size() % decl.limits.stride)
+                        return "invalid continuation intake metadata";
+                    const auto count = input.records.size() / decl.limits.stride;
+                    if (count > decl.limits.tick_records - records ||
+                        input.records.size() > decl.limits.tick_bytes - bytes ||
+                        !valid_continuation_records(
+                            decl, static_cast<std::uint32_t>(count), input.records))
+                        return "invalid continuation intake packet";
+                    records += count;
+                    bytes += input.records.size();
+                }
+                if (records > 1024) return "too many continuation records";
+                record_count_out = records;
+                return nullptr;
+            }
+
+            // Whether the declared passes admit the scratch-free buffer-only
+            // update route. Outer instance readiness is the caller's check.
+            bool has_buffer_update(const ContinuationDeclaration &decl,
+                const std::vector<Pass> &passes) const noexcept {
+                if (candidate || updating) return false;
+                bool update = false;
+                for (std::size_t i = decl.begin; i < decl.end; ++i) {
+                    const auto &pass = passes[i];
+                    if (pass.phase == Phase::Render) continue;
+                    if (pass.cpu.empty() || !pass.kernel.empty() || pass.compute ||
+                        !std::ranges::all_of(pass.outputs, [](Ref ref) {
+                            return ref.kind == ResourceKind::Buffer;
+                        }))
+                        return false;
+                    update |= pass.phase == Phase::Update;
+                }
+                return update;
+            }
+
+            // Typed decision for one candidate draw. Placement and mesh-output facts
+            // are resolved here; the caller owns GL/environment validation, the
+            // shared raster call, and each fault/clear side effect in its original
+            // position. Status mirrors the original branch order exactly.
+            enum class DrawPreflight { Ready, InvalidDraw, UndeclaredPlacement, WallpaperNotDeclared };
+            struct DrawPreparation {
+                DrawPreflight status = DrawPreflight::InvalidDraw;
+                bool wallpaper = false;
+            };
+            DrawPreparation prepare_draw(unsigned draw_in,
+                const ContinuationDeclaration &decl,
+                const std::vector<Pass> &passes,
+                bool has_borrowed_environment) noexcept {
+                if (!has_unaccounted_draw(draw_in)) return {DrawPreflight::InvalidDraw, false};
+                selected = draw_in;
+                const auto slice = std::find_if(decl.slices.begin(), decl.slices.end(),
+                    [&](const auto &item) {
+                        return static_cast<unsigned>(item.placement) == draws[draw_in].placement;
+                    });
+                if (slice == decl.slices.end())
+                    return {DrawPreflight::UndeclaredPlacement, false};
+                selected_has_mesh_output = std::any_of(passes.begin() + slice->begin,
+                    passes.begin() + slice->end, [](const Pass &item) {
+                        return item.mesh >= 0 &&
+                               std::ranges::any_of(item.outputs, [](Ref ref) {
+                                   return ref.kind == ResourceKind::Output;
+                               });
+                    });
+                const bool wallpaper = decl.wallpaper == ContinuationWallpaper::Original;
+                if (!wallpaper && has_borrowed_environment)
+                    return {DrawPreflight::WallpaperNotDeclared, wallpaper};
+                return {DrawPreflight::Ready, wallpaper};
             }
 
             // ContinuationState owns the candidate-tick transaction: begin() stages the
