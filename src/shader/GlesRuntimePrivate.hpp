@@ -399,65 +399,62 @@ namespace hyprimate::shader::gles_detail {
         unsigned read = 0;
     };
 
-    // Resolved render mode: RenderRequest unpacked once at the render_impl
-    // seam into the routing flags the draw body consumes, grouped behind
-    // one typed input instead of loose locals assigned by a visit.
-    // `fallback` owns the normal/capture execution context; `execution`
-    // points at it except for LifecycleRequest, which aliases the caller's
-    // context so a PairFirst draw can report pair_stateful_update back.
-    // resolve() fills a caller-owned object in place, so `execution` never
-    // points into a moved-from temporary.
-    struct RenderMode {
-        bool advance_simulation = false;
-        bool window = false;
-        bool source_free = false;
-        bool update_only = false;
-        bool retired = false;
-        bool diagnostic_solver = false;
-        WindowDrawMode mode = WindowDrawMode::Replay;
-        std::uint64_t expected_tick = 0;
-        RenderExecutionContext fallback;
-        RenderExecutionContext *execution = nullptr;
-
-        void resolve(
-            const RenderRequest &request, RenderExecutionContext fallback_context) noexcept {
-            advance_simulation = false;
-            window = false;
-            source_free = false;
-            update_only = false;
-            retired = false;
-            diagnostic_solver = false;
-            mode = WindowDrawMode::Replay;
-            expected_tick = 0;
-            fallback = fallback_context;
-            execution = &fallback;
-            if (const auto *typed = std::get_if<OrdinaryRequest>(&request)) {
-                advance_simulation = typed->advance_simulation;
-            } else if (const auto *typed = std::get_if<SourceFreeRequest>(&request)) {
-                advance_simulation = typed->advance_simulation;
-                source_free = true;
-            } else if (std::get_if<ContinuationUpdateRequest>(&request)) {
-                advance_simulation = source_free = update_only = true;
-            } else if (std::get_if<ContinuationDrawRequest>(&request)) {
-                source_free = true;
-            } else if (const auto *typed = std::get_if<LifecycleRequest>(&request)) {
-                window = true;
-                mode = typed->mode;
-                expected_tick = typed->expected_tick;
-                execution = &typed->execution;
-            } else if (const auto *typed = std::get_if<CaptureRequest>(&request)) {
-                window = true;
-                fallback = typed->execution;
-            } else if (const auto *typed = std::get_if<RetiredRequest>(&request)) {
-                window = true;
-                retired = true;
-                expected_tick = typed->serial;
-            } else if (const auto *typed = std::get_if<DiagnosticSolverRequest>(&request)) {
-                window = true;
-                diagnostic_solver = true;
-                expected_tick = typed->expected_tick;
-            }
+    // Borrow the typed route instead of copying it into independently mutable flags.
+    // Only a lifecycle draw can report a stateful pair update to its caller.
+    struct RasterRequestView {
+        bool advance_simulation() const noexcept {
+            if (const auto *typed = std::get_if<OrdinaryRequest>(&request))
+                return typed->advance_simulation;
+            if (const auto *typed = std::get_if<SourceFreeRequest>(&request))
+                return typed->advance_simulation;
+            return update_only();
         }
+        bool source_free() const noexcept {
+            return std::holds_alternative<SourceFreeRequest>(request) || update_only() ||
+                   std::holds_alternative<ContinuationDrawRequest>(request);
+        }
+        bool update_only() const noexcept {
+            return std::holds_alternative<ContinuationUpdateRequest>(request);
+        }
+        bool window() const noexcept {
+            return !std::holds_alternative<OrdinaryRequest>(request) && !source_free();
+        }
+        bool retired() const noexcept {
+            return std::holds_alternative<RetiredRequest>(request);
+        }
+        bool diagnostic_solver() const noexcept {
+            return std::holds_alternative<DiagnosticSolverRequest>(request);
+        }
+        WindowDrawMode mode() const noexcept {
+            if (const auto *typed = std::get_if<LifecycleRequest>(&request))
+                return typed->mode;
+            return WindowDrawMode::Replay;
+        }
+        std::uint64_t expected_tick() const noexcept {
+            if (const auto *typed = std::get_if<LifecycleRequest>(&request))
+                return typed->expected_tick;
+            if (const auto *typed = std::get_if<DiagnosticSolverRequest>(&request))
+                return typed->expected_tick;
+            return 0;
+        }
+        RenderExecutionContext &execution() noexcept {
+            if (const auto *typed = std::get_if<LifecycleRequest>(&request))
+                return typed->execution;
+            return fallback;
+        }
+        const RenderExecutionContext &execution() const noexcept {
+            if (const auto *typed = std::get_if<LifecycleRequest>(&request))
+                return typed->execution;
+            return fallback;
+        }
+        explicit RasterRequestView(const RenderRequest &typed) noexcept : request(typed) {
+            if (const auto *capture = std::get_if<CaptureRequest>(&request))
+                fallback = capture->execution;
+        }
+
+      private:
+        const RenderRequest &request;
+        RenderExecutionContext fallback{};
     };
 }  // namespace hyprimate::shader::gles_detail
 
@@ -654,20 +651,46 @@ namespace hyprimate::shader {
         Impl *capture_parent = nullptr;
         bool capture_lane_role = false;
         struct WindowRoute {
+            enum class PoseSource { None, Staged, Committed };
             bool promote = false;
             bool step_window_update = false;
-            bool uses_staged_pose = false;
+            PoseSource pose_source = PoseSource::None;
+            // Receipt selected by the planner from WindowState, borrowed for
+            // the draw; null exactly when pose_source is None.
+            const WindowPose *pose = nullptr;
         };
-        // Inputs to resolve_window_route, grouped behind the resolved
-        // render mode so contradictory flag combinations (e.g. a window
-        // mode with window=false) cannot be passed.
+        // Inputs to resolve_window_route, borrowing the typed
+        // request/context for this draw.
         struct WindowRouteInput {
             WindowState *window_state = nullptr;
-            const gles_detail::RenderMode &mode;
+            const gles_detail::RasterRequestView &mode;
             const Target &target;
         };
         bool resolve_window_route(
             const WindowRouteInput &input, WindowRoute &route, std::string &error);
+        // Typed planner behind resolve_window_route (defined in
+        // GlesWindowLifecycle.cpp): owns worker-pose selection and
+        // owner/replay/capture/retired admission against mandatory typed
+        // references to the live lifecycle state.
+        struct WindowRoutePlanner {
+            Impl &impl;
+            const WindowRouteInput &input;
+            WindowRoute &route;
+            std::string &error;
+
+            bool plan();
+
+          private:
+            bool admit_diagnostic_solver(WindowState &window,
+                const Target &target,
+                std::uint64_t expected_tick);
+            bool admit_capture(WindowState &window, const Target &target);
+            bool admit_owner_replay(WindowState &window,
+                const Target &target,
+                const gles_detail::RenderExecutionContext &execution,
+                WindowDrawMode mode,
+                std::uint64_t expected_tick);
+        };
         // Live-simulation advance flags, grouped so the four-way
         // combination is named at the advance_live_simulation call site.
         struct LiveSimulationAdvance {
@@ -1127,7 +1150,7 @@ namespace hyprimate::shader {
         };
         bool submit_window_raster(const Source &source,
             const Target &target,
-            const gles_detail::RenderMode &mode_input,
+            gles_detail::RasterRequestView &mode_input,
             const gles_detail::RetiredRequest *retired,
             WindowState *window_state,
             const WindowRoute &route,

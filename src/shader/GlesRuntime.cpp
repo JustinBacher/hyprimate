@@ -34,21 +34,6 @@ namespace hyprimate::shader {
                    r[1] >= 0 && r[2] > 0 && r[3] > 0 && r[0] + r[2] <= ONE && r[1] + r[3] <= ONE;
         }
         constexpr GLenum PRIMITIVES_GENERATED_QUERY = 0x8C87;
-        // Owner-pair transaction state, grouped at the render_window_pair
-        // seam: the first (color) draw defers promotion in `first` and
-        // reports stateful writes back through it; if the matte then fails
-        // after the color draw wrote stateful outputs or uploaded over the
-        // committed buffers, the instance must fault rather than expose
-        // the previous pose.
-        struct PairTransaction {
-            gles_detail::RenderExecutionContext first;
-            std::uint64_t uploaded_before = 0;
-            bool owner = false;
-
-            bool matte_failure_faults(std::uint64_t uploaded_after) const noexcept {
-                return owner && (first.pair_stateful_update || uploaded_after != uploaded_before);
-            }
-        };
 
         bool window_rectangles_allow_compute(const Limits &limits) {
             constexpr GLenum mode = 0x8F13, count = 0x8F15;  // EXT_window_rectangles
@@ -2100,89 +2085,6 @@ namespace hyprimate::shader {
         return result;
     }
 
-    bool Instance::render_window_pair(const Source &source,
-        const Target &color,
-        WindowDrawMode mode,
-        std::uint64_t expected_tick,
-        const WindowMatteTarget *matte,
-        std::string &error) {
-        if (color.blur_mask) return fail(error, "window pair requires a color target");
-        if (!matte) return render_window(source, color, mode, expected_tick, error);
-
-        const auto *staged =
-            mode == WindowDrawMode::Owner ? window_pose(WindowPoseSelection::Staged) : nullptr;
-        const auto *pose = staged ? staged : window_pose(WindowPoseSelection::Committed);
-        if (!pose) return fail(error, "window pair has no selected pose");
-        const auto &package = m_impl->owner->package;
-        const auto &profile = *package.window_lifecycle;
-        if (pose->tick != expected_tick &&
-            (staged || mode != WindowDrawMode::Owner || !profile.normalized_worker()))
-            return fail(error, "window pair has no exact selected pose");
-        const bool closing = pose->frame.event == Event::Close;
-        if (!package.blur_mask || (closing && profile.close_blur.value_or(WindowCloseBlur::Posed) !=
-                                                  WindowCloseBlur::Posed))
-            return fail(error, "selected window pose does not support a posed matte");
-        const bool shape = closing || profile.blur_source.value_or(WindowBlurSource::Shape) ==
-                                          WindowBlurSource::Shape;
-        if ((closing && source.snapshot_sampling) || shape != (matte->shape != nullptr) ||
-            !matte->framebuffer || !matte->texture || matte->framebuffer == color.framebuffer ||
-            matte->texture == color.texture || matte->texture == source.texture ||
-            (matte->shape &&
-                (matte->shape->texture == color.texture ||
-                    matte->shape->texture == source.texture ||
-                    matte->shape->width != source.width || matte->shape->height != source.height ||
-                    matte->shape->uv != source.uv ||
-                    matte->shape->snapshot_sampling != source.snapshot_sampling)))
-            return fail(error, "invalid private window matte lease");
-
-        auto mask = color;
-        mask.framebuffer = matte->framebuffer;
-        mask.texture = matte->texture;
-        mask.blur_mask = true;
-        mask.submitted = nullptr;
-        PairTransaction pair;
-        pair.first = gles_detail::RenderExecutionContext::pair_first(mode == WindowDrawMode::Owner);
-        pair.uploaded_before = m_impl->stats.upload_bytes;
-        pair.owner = mode == WindowDrawMode::Owner;
-        if (!render_window_with_context(source,
-                color,
-                gles_detail::LifecycleRequest{mode, expected_tick, pair.first},
-                error))
-            return false;
-        auto mask_source = source;
-        mask_source.lower_scene = 0;
-        if (shape) {
-            // Change only the primary sampler to the host pre-approved shape.
-            // Do not lend the lower-scene image to the matte.
-            mask_source.texture = matte->shape->texture;
-            mask_source.snapshot_sampling = matte->shape->snapshot_sampling;
-        }
-        auto matte_execution = gles_detail::RenderExecutionContext::pair_matte(
-            staged != nullptr, mode == WindowDrawMode::Owner);
-        const bool matte_rendered = render_window_with_context(mask_source,
-            mask,
-            gles_detail::LifecycleRequest{WindowDrawMode::Replay, expected_tick, matte_execution},
-            error);
-        if (!matte_rendered) {
-            // Staged uploads reuse the committed buffers; they cannot be exposed
-            // as the old pose after a failed matte. Fault rather than copy them.
-            if (pair.matte_failure_faults(m_impl->stats.upload_bytes)) {
-                m_impl->transaction.faulted = true;
-                m_impl->guest.cancel_window_worker();
-            }
-            return false;
-        }
-        if (mode == WindowDrawMode::Owner) {
-            m_impl->guest.promote_window(*m_impl->owner, m_impl->gpu);
-#ifdef HYPRIMATE_WORKER_RECEIPT_MARKER
-            if (profile.worker_version)
-                diagnostics::worker_receipt::stage(static_cast<std::uint32_t>(pose->frame.event),
-                    window_worker_serial(false),
-                    expected_tick);
-#endif
-        }
-        return true;
-    }
     bool Instance::render_retired_window(const Source &source,
         const Target &target,
         std::uint64_t serial,
@@ -2411,90 +2313,6 @@ namespace hyprimate::shader {
         return std::make_shared<wasm::WindowWorkerPool>();
     }
 
-    bool Instance::Impl::resolve_window_route(
-        const WindowRouteInput &input, WindowRoute &route, std::string &error) {
-        const auto &render_mode = input.mode;
-        const auto &execution = *render_mode.execution;
-        const auto &target = input.target;
-        const auto mode = render_mode.mode;
-        const std::uint64_t expected_tick = render_mode.expected_tick;
-        auto *window_state = input.window_state;
-        const bool capture_intent = execution.capture_lane();
-        route.uses_staged_pose = capture_intent || execution.pair_replay_staged();
-#ifdef HYPRIMATE_SMOKE_DIAGNOSTICS
-        const bool solver_execution = render_mode.window && render_mode.diagnostic_solver;
-        route.uses_staged_pose |= solver_execution;
-        if (solver_execution) {
-            if (!window_state || !window_state->has_stage ||
-                window_state->staged.tick != expected_tick || target.blur_mask ||
-                target.private_clip.has_value() !=
-                    ((window_state->staged.pose.flags & HYPRIMATE_WINDOW_CLIP_PRESENT) != 0))
-                return fail(error, "invalid diagnostic staged draw");
-            route.step_window_update = true;
-        } else
-#endif
-            if (render_mode.window && capture_intent) {
-            if (!window_state || !window_state->has_stage || target.blur_mask)
-                return fail(error, "invalid staged capture draw");
-            const auto &receipt = window_state->staged;
-            if (target.private_clip.has_value() !=
-                ((receipt.pose.flags & HYPRIMATE_WINDOW_CLIP_PRESENT) != 0))
-                return fail(error, "window target clip does not match its capture pose");
-            const auto &gpu = owner->package.window_lifecycle->gpu_update;
-            route.step_window_update =
-                !gpu || !gpu->run_parameter ||
-                window_state->staged_values[*gpu->run_parameter].integer != 0;
-        } else if (render_mode.window && !render_mode.retired) {
-            if (!window_state || !expected_tick ||
-                (mode != WindowDrawMode::Owner && mode != WindowDrawMode::Replay))
-                return fail(error, "invalid window draw mode or receipt");
-            const bool normalized = owner->package.window_lifecycle->normalized_worker();
-            if (normalized && ((mode != WindowDrawMode::Owner && !execution.pair_replay_active()) ||
-                                  !guest.window_worker_owner_authorized(
-                                      *owner->package.window_lifecycle, expected_tick)))
-                return fail(error, "normalized worker requires a current owner authorization");
-            if (const auto &worker = window_state->worker;
-                worker &&
-                (worker->completed || worker->closing_requested || !worker->lease.live() ||
-                    worker->lease.failed() ||
-                    (window_state->observation.event == HYPRIMATE_CLOSE &&
-                        !guest.window_worker_owner_authorized(
-                            *owner->package.window_lifecycle, window_state->accepted_tick))))
-                return fail(error, "worker window render lease is not authorized");
-            if ((mode == WindowDrawMode::Owner || execution.pair_replay_staged()) &&
-                window_state->has_stage && window_state->staged.tick == expected_tick) {
-                if (mode == WindowDrawMode::Owner &&
-                    !guest.window_worker_owner_authorized(
-                        *owner->package.window_lifecycle, expected_tick))
-                    return fail(error, "worker window owner receipt has not been authorized");
-                route.promote = mode == WindowDrawMode::Owner;
-            } else if (!window_state->has_commit ||
-                       (!normalized && window_state->committed.tick != expected_tick) ||
-                       (mode == WindowDrawMode::Owner && window_state->has_stage &&
-                           !execution.pair_replay_staged())) {
-                return fail(error, "window draw receipt is stale");
-            }
-            const auto &receipt = (route.promote || execution.pair_replay_staged())
-                                      ? window_state->staged
-                                      : window_state->committed;
-            if (target.blur_mask && receipt.frame.event == Event::Close &&
-                owner->package.window_lifecycle->close_blur == WindowCloseBlur::NativeUnwarped)
-                return fail(error, "native unwarped close does not replay a posed blur mask");
-            if (target.private_clip.has_value() !=
-                ((receipt.pose.flags & HYPRIMATE_WINDOW_CLIP_PRESENT) != 0))
-                return fail(error, "window target clip does not match its receipt");
-            if (route.promote) {
-                const auto &profile = *owner->package.window_lifecycle;
-                const auto &gpu = profile.gpu_update;
-                route.step_window_update =
-                    !profile.worker_version &&
-                    (!gpu || !gpu->run_parameter ||
-                        window_state->staged_values[*gpu->run_parameter].integer != 0);
-            }
-        }
-        return true;
-    }
-
     bool Instance::Impl::advance_live_simulation(const Source &source,
         const Target &target,
         gles_detail::DrawState *guard,
@@ -2612,7 +2430,7 @@ namespace hyprimate::shader {
     // The shared executor admits borrowed resources before handing off the draw.
     bool Instance::Impl::submit_window_raster(const Source &source,
         const Target &target,
-        const gles_detail::RenderMode &mode_input,
+        gles_detail::RasterRequestView &mode_input,
         const gles_detail::RetiredRequest *retired,
         WindowState *window_state,
         const WindowRoute &route,
@@ -2620,16 +2438,16 @@ namespace hyprimate::shader {
         std::string &error) {
         auto &instance = *this;
         const auto &program = *owner;
-        auto &execution = *mode_input.execution;
-        const auto mode = mode_input.mode;
+        auto &execution = mode_input.execution();
+        const auto mode = mode_input.mode();
 #ifdef HYPRIMATE_WORKER_RECEIPT_MARKER
-        const auto expected_tick = mode_input.expected_tick;
+        const auto expected_tick = mode_input.expected_tick();
 #endif
 #ifdef HYPRIMATE_SMOKE_DIAGNOSTICS
-        const bool solver_execution = mode_input.diagnostic_solver;
+        const bool solver_execution = mode_input.diagnostic_solver();
 #endif
         const bool promote = route.promote;
-        const bool uses_staged_pose = route.uses_staged_pose;
+        const bool staged_pose = route.pose_source == WindowRoute::PoseSource::Staged;
         const bool step_window_update = route.step_window_update;
         const bool step_window_compute = step_window_update && !program.compute_kernels.empty();
         const bool capture_intent = execution.capture_lane();
@@ -2644,9 +2462,7 @@ namespace hyprimate::shader {
                    program.package.window_lifecycle->worker_version == 3 &&
                    !program.package.window_lifecycle->normalized_worker()) {
             const auto *selected =
-                (promote || uses_staged_pose)
-                    ? (window_state->has_stage ? &window_state->staged : nullptr)
-                    : (window_state->has_commit ? &window_state->committed : nullptr);
+                (staged_pose ? window_state->has_stage : window_state->has_commit) ? route.pose : nullptr;
             if (selected && selected->frame.event == Event::Resize) {
                 const double scale = window_state->observation.scale;
                 capture_pixels = {selected->frame.window_capture[2] * scale,
@@ -2732,7 +2548,7 @@ namespace hyprimate::shader {
         }
         {
             auto &w = *window_state;
-            if (w.worker && w.worker->restore_checkpoint && !promote && !uses_staged_pose) {
+            if (w.worker && w.worker->restore_checkpoint && !promote && !staged_pose) {
                 std::swap(w.worker->pin, w.worker->checkpoint.pin);
                 const bool restored = instance.guest.upload_window(
                     *instance.owner, instance.gpu, instance.stats.upload_bytes, error);
@@ -2756,10 +2572,10 @@ namespace hyprimate::shader {
                 return false;
             }
             guard->invalidate_samplers();
-            const auto &pose = (promote || uses_staged_pose) ? w.staged : w.committed;
+            const auto &pose = *route.pose;
             Timing timing{pose.frame, seed_values(pose.frame.seed)};
             timing.raster_values =
-                (promote || uses_staged_pose) ? &w.staged_values : &w.committed_values;
+                staged_pose ? &w.staged_values : &w.committed_values;
             if (program.package.window_lifecycle->normalized_worker()) {
                 timing.frame.width = w.worker->frame.width;
                 timing.frame.height = w.worker->frame.height;
@@ -2943,16 +2759,14 @@ namespace hyprimate::shader {
         const gles_detail::RenderRequest &request,
         std::string &error) {
         error.clear();
-        auto default_execution = gles_detail::RenderExecutionContext::normal();
-        gles_detail::RenderMode render_mode;
-        render_mode.resolve(request, default_execution);
-        const bool advance_simulation = render_mode.advance_simulation;
-        const bool window = render_mode.window;
-        const bool source_free = render_mode.source_free;
-        const bool update_only = render_mode.update_only;
+        gles_detail::RasterRequestView render_mode{request};
+        const bool advance_simulation = render_mode.advance_simulation();
+        const bool window = render_mode.window();
+        const bool source_free = render_mode.source_free();
+        const bool update_only = render_mode.update_only();
         const auto *retired = std::get_if<gles_detail::RetiredRequest>(&request);
-        const WindowDrawMode mode = render_mode.mode;
-        auto &execution = *render_mode.execution;
+        const WindowDrawMode mode = render_mode.mode();
+        auto &execution = render_mode.execution();
         if (!owner->armed || transaction.faulted) {
             return fail(error, "no usable shader instance");
         }

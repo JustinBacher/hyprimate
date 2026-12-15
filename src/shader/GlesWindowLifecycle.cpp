@@ -9,6 +9,7 @@
 #include "diagnostics/ClothResizeTrace.hpp"
 #include "window/ContinuationBroker.hpp"
 #include "window/PublicationReceipt.hpp"
+#include "diagnostics/WorkerReceiptMarker.hpp"
 
 namespace hyprimate::shader {
     using namespace gles_detail;
@@ -1754,6 +1755,254 @@ namespace hyprimate::shader {
             std::swap(w.committed_handoff, w.staged_handoff);
         }
         commit_window_worker(*program.package.window_lifecycle);
+    }
+
+    bool Instance::Impl::WindowRoutePlanner::plan() {
+        const auto &render_mode = input.mode;
+        if (!render_mode.window() || render_mode.retired()) return true;
+        const auto &execution = render_mode.execution();
+        auto *window_state = input.window_state;
+#ifdef HYPRIMATE_SMOKE_DIAGNOSTICS
+        if (render_mode.diagnostic_solver()) {
+            if (!window_state)
+                return fail(error, "invalid diagnostic staged draw");
+            return admit_diagnostic_solver(*window_state, input.target, render_mode.expected_tick());
+        }
+#endif
+        if (execution.capture_lane()) {
+            if (!window_state)
+                return fail(error, "invalid staged capture draw");
+            return admit_capture(*window_state, input.target);
+        }
+        if (!window_state)
+            return fail(error, "invalid window draw mode or receipt");
+        return admit_owner_replay(*window_state,
+            input.target,
+            execution,
+            render_mode.mode(),
+            render_mode.expected_tick());
+    }
+
+    bool Instance::Impl::WindowRoutePlanner::admit_diagnostic_solver(WindowState &window,
+        const Target &target,
+        std::uint64_t expected_tick) {
+        if (!window.has_stage || window.staged.tick != expected_tick ||
+            target.blur_mask ||
+            target.private_clip.has_value() !=
+                ((window.staged.pose.flags & HYPRIMATE_WINDOW_CLIP_PRESENT) != 0))
+            return fail(error, "invalid diagnostic staged draw");
+        route.step_window_update = true;
+        route.pose_source = WindowRoute::PoseSource::Staged;
+        route.pose = &window.staged;
+        return true;
+    }
+
+    bool Instance::Impl::WindowRoutePlanner::admit_capture(WindowState &window,
+        const Target &target) {
+        if (!window.has_stage || target.blur_mask)
+            return fail(error, "invalid staged capture draw");
+        const auto &receipt = window.staged;
+        if (target.private_clip.has_value() !=
+            ((receipt.pose.flags & HYPRIMATE_WINDOW_CLIP_PRESENT) != 0))
+            return fail(error, "window target clip does not match its capture pose");
+        const auto &gpu = impl.owner->package.window_lifecycle->gpu_update;
+        route.step_window_update =
+            !gpu || !gpu->run_parameter ||
+            window.staged_values[*gpu->run_parameter].integer != 0;
+        route.pose_source = WindowRoute::PoseSource::Staged;
+        route.pose = &receipt;
+        return true;
+    }
+
+    bool Instance::Impl::WindowRoutePlanner::admit_owner_replay(WindowState &window,
+        const Target &target,
+        const gles_detail::RenderExecutionContext &execution,
+        WindowDrawMode mode,
+        std::uint64_t expected_tick) {
+        const auto &profile = *impl.owner->package.window_lifecycle;
+        if (!expected_tick || (mode != WindowDrawMode::Owner && mode != WindowDrawMode::Replay))
+            return fail(error, "invalid window draw mode or receipt");
+        const bool normalized = profile.normalized_worker();
+        if (normalized && ((mode != WindowDrawMode::Owner && !execution.pair_replay_active()) ||
+                              !impl.guest.window_worker_owner_authorized(profile, expected_tick)))
+            return fail(error, "normalized worker requires a current owner authorization");
+        if (const auto &worker = window.worker;
+            worker &&
+            (worker->completed || worker->closing_requested || !worker->lease.live() ||
+                worker->lease.failed() ||
+                (window.observation.event == HYPRIMATE_CLOSE &&
+                    !impl.guest.window_worker_owner_authorized(profile, window.accepted_tick))))
+            return fail(error, "worker window render lease is not authorized");
+        if ((mode == WindowDrawMode::Owner || execution.pair_replay_staged()) &&
+            window.has_stage && window.staged.tick == expected_tick) {
+            if (mode == WindowDrawMode::Owner &&
+                !impl.guest.window_worker_owner_authorized(profile, expected_tick))
+                return fail(error, "worker window owner receipt has not been authorized");
+            route.promote = mode == WindowDrawMode::Owner;
+        } else if (!window.has_commit ||
+                   (!normalized && window.committed.tick != expected_tick) ||
+                   (mode == WindowDrawMode::Owner && window.has_stage &&
+                       !execution.pair_replay_staged())) {
+            return fail(error, "window draw receipt is stale");
+        }
+        const bool staged_receipt = route.promote || execution.pair_replay_staged();
+        const auto &receipt = staged_receipt ? window.staged : window.committed;
+        if (target.blur_mask && receipt.frame.event == Event::Close &&
+            profile.close_blur == WindowCloseBlur::NativeUnwarped)
+            return fail(error, "native unwarped close does not replay a posed blur mask");
+        if (target.private_clip.has_value() !=
+            ((receipt.pose.flags & HYPRIMATE_WINDOW_CLIP_PRESENT) != 0))
+            return fail(error, "window target clip does not match its receipt");
+        if (route.promote) {
+            const auto &gpu = profile.gpu_update;
+            route.step_window_update =
+                !profile.worker_version &&
+                (!gpu || !gpu->run_parameter ||
+                    window.staged_values[*gpu->run_parameter].integer != 0);
+        }
+        route.pose_source = staged_receipt ? WindowRoute::PoseSource::Staged
+                                           : WindowRoute::PoseSource::Committed;
+        route.pose = &receipt;
+        return true;
+    }
+
+    bool Instance::Impl::resolve_window_route(
+        const WindowRouteInput &input, WindowRoute &route, std::string &error) {
+        WindowRoutePlanner planner{*this, input, route, error};
+        return planner.plan();
+    }
+
+    namespace {
+        // Typed preparation for one window pair: the pose pinned across the
+        // first (color) and matte draws, the derived matte target/source,
+        // and both draws' execution contexts. Planning performs no GPU
+        // draws; render_window_pair executes the plan via the single
+        // render_window_with_context path.
+        struct WindowPairPlan {
+            const WindowPose *pose = nullptr;
+            bool owner = false;
+            Target mask{};
+            Source mask_source{};
+            gles_detail::RenderExecutionContext first;
+            gles_detail::RenderExecutionContext matte;
+            std::uint64_t uploaded_before = 0;
+
+            bool matte_failure_faults(std::uint64_t uploaded_after) const noexcept {
+                return owner && (first.pair_stateful_update || uploaded_after != uploaded_before);
+            }
+        };
+
+        bool plan_window_pair(const Package &package,
+            const WindowPose &pose,
+            bool staged,
+            WindowDrawMode mode,
+            std::uint64_t expected_tick,
+            const Source &source,
+            const Target &color,
+            const WindowMatteTarget &matte,
+            std::uint64_t uploaded_before,
+            WindowPairPlan &plan,
+            std::string &error) {
+            const auto &profile = *package.window_lifecycle;
+            if (pose.tick != expected_tick &&
+                (staged || mode != WindowDrawMode::Owner || !profile.normalized_worker()))
+                return fail(error, "window pair has no exact selected pose");
+            const bool closing = pose.frame.event == Event::Close;
+            if (!package.blur_mask ||
+                (closing && profile.close_blur.value_or(WindowCloseBlur::Posed) !=
+                                WindowCloseBlur::Posed))
+                return fail(error, "selected window pose does not support a posed matte");
+            const bool shape = closing || profile.blur_source.value_or(WindowBlurSource::Shape) ==
+                                              WindowBlurSource::Shape;
+            if ((closing && source.snapshot_sampling) || shape != (matte.shape != nullptr) ||
+                !matte.framebuffer || !matte.texture || matte.framebuffer == color.framebuffer ||
+                matte.texture == color.texture || matte.texture == source.texture ||
+                (matte.shape &&
+                    (matte.shape->texture == color.texture ||
+                        matte.shape->texture == source.texture ||
+                        matte.shape->width != source.width || matte.shape->height != source.height ||
+                        matte.shape->uv != source.uv ||
+                        matte.shape->snapshot_sampling != source.snapshot_sampling)))
+                return fail(error, "invalid private window matte lease");
+
+            plan.pose = &pose;
+            plan.owner = mode == WindowDrawMode::Owner;
+            plan.mask = color;
+            plan.mask.framebuffer = matte.framebuffer;
+            plan.mask.texture = matte.texture;
+            plan.mask.blur_mask = true;
+            plan.mask.submitted = nullptr;
+            plan.mask_source = source;
+            plan.mask_source.lower_scene = 0;
+            if (shape) {
+                // Change only the primary sampler to the host pre-approved shape.
+                // Do not lend the lower-scene image to the matte.
+                plan.mask_source.texture = matte.shape->texture;
+                plan.mask_source.snapshot_sampling = matte.shape->snapshot_sampling;
+            }
+            plan.first = gles_detail::RenderExecutionContext::pair_first(plan.owner);
+            plan.matte = gles_detail::RenderExecutionContext::pair_matte(staged, plan.owner);
+            plan.uploaded_before = uploaded_before;
+            return true;
+        }
+    }  // namespace
+
+    bool Instance::render_window_pair(const Source &source,
+        const Target &color,
+        WindowDrawMode mode,
+        std::uint64_t expected_tick,
+        const WindowMatteTarget *matte,
+        std::string &error) {
+        if (color.blur_mask) return fail(error, "window pair requires a color target");
+        if (!matte) return render_window(source, color, mode, expected_tick, error);
+
+        const auto *staged =
+            mode == WindowDrawMode::Owner ? window_pose(WindowPoseSelection::Staged) : nullptr;
+        const auto *pose = staged ? staged : window_pose(WindowPoseSelection::Committed);
+        if (!pose) return fail(error, "window pair has no selected pose");
+        // Pin the first->matte pose before either draw: the matte replays
+        // this exact receipt and never re-selects or re-steps the guest.
+        WindowPairPlan plan;
+        if (!plan_window_pair(m_impl->owner->package,
+                *pose,
+                staged != nullptr,
+                mode,
+                expected_tick,
+                source,
+                color,
+                *matte,
+                m_impl->stats.upload_bytes,
+                plan,
+                error))
+            return false;
+        if (!render_window_with_context(source,
+                color,
+                gles_detail::LifecycleRequest{mode, expected_tick, plan.first},
+                error))
+            return false;
+        const bool matte_rendered = render_window_with_context(plan.mask_source,
+            plan.mask,
+            gles_detail::LifecycleRequest{WindowDrawMode::Replay, expected_tick, plan.matte},
+            error);
+        if (!matte_rendered) {
+            // Staged uploads reuse the committed buffers; they cannot be exposed
+            // as the old pose after a failed matte. Fault rather than copy them.
+            if (plan.matte_failure_faults(m_impl->stats.upload_bytes)) {
+                m_impl->transaction.faulted = true;
+                m_impl->guest.cancel_window_worker();
+            }
+            return false;
+        }
+        if (plan.owner) {
+            m_impl->guest.promote_window(*m_impl->owner, m_impl->gpu);
+#ifdef HYPRIMATE_WORKER_RECEIPT_MARKER
+            if (m_impl->owner->package.window_lifecycle->worker_version)
+                diagnostics::worker_receipt::stage(static_cast<std::uint32_t>(plan.pose->frame.event),
+                    window_worker_serial(false),
+                    expected_tick);
+#endif
+        }
+        return true;
     }
 
     WindowHandoff Instance::retire_window_worker_for_close(std::uint64_t accepted_serial) noexcept {
