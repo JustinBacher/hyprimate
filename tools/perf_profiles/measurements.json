@@ -1,0 +1,578 @@
+{
+  "schema_version": 1,
+  "recorded_at": "2026-12-15T14:19:37Z",
+  "git_commit": "5a3a6a0",
+  "environment": {
+    "compositor": "Hyprland (isolated headless GPU session)",
+    "cpu_model": "AMD Ryzen 5 5600X 6-Core Processor",
+    "gpu_model": "NVIDIA GeForce RTX 2070 SUPER",
+    "gpu_pci": "0000:04:00.0",
+    "gpu_driver": "NVIDIA 620.85.02"
+  },
+  "methodology": {
+    "refresh_hz": 60,
+    "resolutions": [
+      "1080p",
+      "1440p",
+      "4K"
+    ],
+    "window_cycles": 2,
+    "workspace_turns": 4,
+    "output_timing": true
+  },
+  "idle": {
+    "resolution": "1080p",
+    "width": 1920,
+    "height": 1080,
+    "refresh_hz": 60.0,
+    "stock_cpu_ms": 0.5147,
+    "stock_gpu_ms": 0.1516,
+    "delta_cpu_ms": 0.0,
+    "delta_gpu_ms": 0.0107,
+    "delta_ram_mb": 14.559,
+    "delta_vram_mb": 0.0,
+    "samples": 80
+  },
+  "styles": {
+    "liquid": {
+      "domain": "window",
+      "workload": "Standardized open, move trajectory, and close of a 50%x55% floating window",
+      "resolutions": {
+        "1080p": {
+          "width": 1920,
+          "height": 1080,
+          "refresh_hz": 60.0,
+          "stock_cpu_ms": 0.4543,
+          "stock_gpu_ms": 0.2012,
+          "delta_cpu_ms": 0.7076,
+          "delta_gpu_ms": 0.0941,
+          "worker_cpu_ms": 0.0,
+          "delta_ram_mb": 2.23,
+          "delta_vram_mb": 6.0,
+          "samples": 194
+        },
+        "1440p": {
+          "width": 2560,
+          "height": 1440,
+          "refresh_hz": 60.0,
+          "stock_cpu_ms": 0.4758,
+          "stock_gpu_ms": 0.2342,
+          "delta_cpu_ms": 0.7433,
+          "delta_gpu_ms": 0.1396,
+          "worker_cpu_ms": 0.0,
+          "delta_ram_mb": 3.922,
+          "delta_vram_mb": 12.0,
+          "samples": 196
+        },
+        "4K": {
+          "width": 3840,
+          "height": 2160,
+          "refresh_hz": 60.0,
+          "stock_cpu_ms": 0.5723,
+          "stock_gpu_ms": 0.3165,
+          "delta_cpu_ms": 0.9051,
+          "delta_gpu_ms": 0.3685,
+          "worker_cpu_ms": 0.0,
+          "delta_ram_mb": 8.703,
+          "delta_vram_mb": 12.0,
+          "samples": 196
+        }
+      }
+    },
+    "paper": {
+      "domain": "window",
+      "workload": "Standardized open, move trajectory, and close of a 50%x55% floating window",
+      "resolutions": {
+        "1080p": {
+          "width": 1920,
+          "height": 1080,
+          "refresh_hz": 60.0,
+          "stock_cpu_ms": 0.4543,
+          "stock_gpu_ms": 0.2012,
+          "delta_cpu_ms": 0.8835,
+          "delta_gpu_ms": 0.389,
+          "worker_cpu_ms": 0.0,
+          "delta_ram_mb": 3.363,
+          "delta_vram_mb": 14.0,
+          "samples": 203
+        },
+        "1440p": {
+          "width": 2560,
+          "height": 1440,
+          "refresh_hz": 60.0,
+          "stock_cpu_ms": 0.4758,
+          "stock_gpu_ms": 0.2342,
+          "delta_cpu_ms": 1.0176,
+          "delta_gpu_ms": 0.6617,
+          "worker_cpu_ms": 0.0,
+          "delta_ram_mb": 4.191,
+          "delta_vram_mb": 23.0,
+          "samples": 201
+        },
+        "4K": {
+          "width": 3840,
+          "height": 2160,
+          "refresh_hz": 60.0,
+          "stock_cpu_ms": 0.5723,
+          "stock_gpu_ms": 0.3165,
+          "delta_cpu_ms": 1.8619,
+          "delta_gpu_ms": 1.6689,
+          "worker_cpu_ms": 0.0,
+          "delta_ram_mb": 8.703,
+          "delta_vram_mb": 42.0,
+          "samples": 202
+        }
+      }
+    },
+    "cloth": {
+      "domain": "window",
+      "workload": "Standardized open, move trajectory, and close of a 50%x55% floating window",
+      "resolutions": {
+        "1080p": {
+          "width": 1920,
+          "height": 1080,
+          "refresh_hz": 60.0,
+          "stock_cpu_ms": 0.4543,
+          "stock_gpu_ms": 0.2012,
+          "delta_cpu_ms": 0.7526,
+          "delta_gpu_ms": 0.5079,
+          "worker_cpu_ms": 0.0,
+          "delta_ram_mb": 10.184,
+          "delta_vram_mb": 50.0,
+          "samples": 249
+        },
+        "1440p": {
+          "width": 2560,
+          "height": 1440,
+          "refresh_hz": 60.0,
+          "stock_cpu_ms": 0.4758,
+          "stock_gpu_ms": 0.2342,
+          "delta_cpu_ms": 0.7219,
+          "delta_gpu_ms": 0.4753,
+          "worker_cpu_ms": 0.0,
+          "delta_ram_mb": 7.512,
+          "delta_vram_mb": 74.0,
+          "samples": 249
+        },
+        "4K": {
+          "width": 3840,
+          "height": 2160,
+          "refresh_hz": 60.0,
+          "stock_cpu_ms": 0.5723,
+          "stock_gpu_ms": 0.3165,
+          "delta_cpu_ms": 0.809,
+          "delta_gpu_ms": 0.5004,
+          "worker_cpu_ms": 0.0,
+          "delta_ram_mb": 8.703,
+          "delta_vram_mb": 134.0,
+          "samples": 246
+        }
+      }
+    },
+    "swarm": {
+      "domain": "window",
+      "workload": "Standardized open, move trajectory, and close of a 50%x55% floating window",
+      "resolutions": {
+        "1080p": {
+          "width": 1920,
+          "height": 1080,
+          "refresh_hz": 60.0,
+          "stock_cpu_ms": 0.4543,
+          "stock_gpu_ms": 0.2012,
+          "delta_cpu_ms": 2.5613,
+          "delta_gpu_ms": 0.5368,
+          "worker_cpu_ms": 0.0,
+          "delta_ram_mb": 3.953,
+          "delta_vram_mb": 95.0,
+          "samples": 330
+        },
+        "1440p": {
+          "width": 2560,
+          "height": 1440,
+          "refresh_hz": 60.0,
+          "stock_cpu_ms": 0.4758,
+          "stock_gpu_ms": 0.2342,
+          "delta_cpu_ms": 2.851,
+          "delta_gpu_ms": 0.6595,
+          "worker_cpu_ms": 0.0,
+          "delta_ram_mb": 4.094,
+          "delta_vram_mb": 168.0,
+          "samples": 371
+        },
+        "4K": {
+          "width": 3840,
+          "height": 2160,
+          "refresh_hz": 60.0,
+          "stock_cpu_ms": 0.5723,
+          "stock_gpu_ms": 0.3165,
+          "delta_cpu_ms": 3.6421,
+          "delta_gpu_ms": 0.7371,
+          "worker_cpu_ms": 0.0,
+          "delta_ram_mb": 0.003,
+          "delta_vram_mb": 338.0,
+          "samples": 411
+        }
+      }
+    },
+    "bubble": {
+      "domain": "window",
+      "workload": "Standardized open, move trajectory, and close of a 50%x55% floating window",
+      "resolutions": {
+        "1080p": {
+          "width": 1920,
+          "height": 1080,
+          "refresh_hz": 60.0,
+          "stock_cpu_ms": 0.4543,
+          "stock_gpu_ms": 0.2012,
+          "delta_cpu_ms": 2.0318,
+          "delta_gpu_ms": 0.9024,
+          "worker_cpu_ms": 0.0,
+          "delta_ram_mb": 6.559,
+          "delta_vram_mb": 62.0,
+          "samples": 186
+        },
+        "1440p": {
+          "width": 2560,
+          "height": 1440,
+          "refresh_hz": 60.0,
+          "stock_cpu_ms": 0.4758,
+          "stock_gpu_ms": 0.2342,
+          "delta_cpu_ms": 2.695,
+          "delta_gpu_ms": 1.5836,
+          "worker_cpu_ms": 0.0,
+          "delta_ram_mb": 4.016,
+          "delta_vram_mb": 86.0,
+          "samples": 186
+        },
+        "4K": {
+          "width": 3840,
+          "height": 2160,
+          "refresh_hz": 60.0,
+          "stock_cpu_ms": 0.5723,
+          "stock_gpu_ms": 0.3165,
+          "delta_cpu_ms": 3.7657,
+          "delta_gpu_ms": 2.7908,
+          "worker_cpu_ms": 0.0,
+          "delta_ram_mb": 8.703,
+          "delta_vram_mb": 172.0,
+          "samples": 187
+        }
+      }
+    },
+    "smoke": {
+      "domain": "window",
+      "workload": "Standardized open, move trajectory, and close of a 50%x55% floating window",
+      "resolutions": {
+        "1080p": {
+          "width": 1920,
+          "height": 1080,
+          "refresh_hz": 60.0,
+          "stock_cpu_ms": 0.4543,
+          "stock_gpu_ms": 0.2012,
+          "delta_cpu_ms": 1.2885,
+          "delta_gpu_ms": 0.7684,
+          "worker_cpu_ms": 0.0,
+          "delta_ram_mb": 7.066,
+          "delta_vram_mb": 79.0,
+          "samples": 282
+        },
+        "1440p": {
+          "width": 2560,
+          "height": 1440,
+          "refresh_hz": 60.0,
+          "stock_cpu_ms": 0.4758,
+          "stock_gpu_ms": 0.2342,
+          "delta_cpu_ms": 1.7885,
+          "delta_gpu_ms": 1.1611,
+          "worker_cpu_ms": 0.0,
+          "delta_ram_mb": 0.003,
+          "delta_vram_mb": 163.0,
+          "samples": 308
+        },
+        "4K": {
+          "width": 3840,
+          "height": 2160,
+          "refresh_hz": 60.0,
+          "stock_cpu_ms": 0.5723,
+          "stock_gpu_ms": 0.3165,
+          "delta_cpu_ms": 2.7523,
+          "delta_gpu_ms": 1.8653,
+          "worker_cpu_ms": 0.0,
+          "delta_ram_mb": 0.003,
+          "delta_vram_mb": 284.0,
+          "samples": 302
+        }
+      }
+    },
+    "burn": {
+      "domain": "window",
+      "workload": "Standardized open, move trajectory, and close of a 50%x55% floating window",
+      "resolutions": {
+        "1080p": {
+          "width": 1920,
+          "height": 1080,
+          "refresh_hz": 60.0,
+          "stock_cpu_ms": 0.4543,
+          "stock_gpu_ms": 0.2012,
+          "delta_cpu_ms": 0.7292,
+          "delta_gpu_ms": 0.2,
+          "worker_cpu_ms": 0.0,
+          "delta_ram_mb": 9.91,
+          "delta_vram_mb": 70.0,
+          "samples": 333
+        },
+        "1440p": {
+          "width": 2560,
+          "height": 1440,
+          "refresh_hz": 60.0,
+          "stock_cpu_ms": 0.4758,
+          "stock_gpu_ms": 0.2342,
+          "delta_cpu_ms": 0.828,
+          "delta_gpu_ms": 0.309,
+          "worker_cpu_ms": 0.0,
+          "delta_ram_mb": 3.156,
+          "delta_vram_mb": 96.0,
+          "samples": 342
+        },
+        "4K": {
+          "width": 3840,
+          "height": 2160,
+          "refresh_hz": 60.0,
+          "stock_cpu_ms": 0.5723,
+          "stock_gpu_ms": 0.3165,
+          "delta_cpu_ms": 1.4573,
+          "delta_gpu_ms": 0.6943,
+          "worker_cpu_ms": 0.0,
+          "delta_ram_mb": 0.003,
+          "delta_vram_mb": 173.0,
+          "samples": 355
+        }
+      }
+    },
+    "construction": {
+      "domain": "window",
+      "workload": "Standardized open, move trajectory, and close of a 50%x55% floating window",
+      "resolutions": {
+        "1080p": {
+          "width": 1920,
+          "height": 1080,
+          "refresh_hz": 60.0,
+          "stock_cpu_ms": 0.4543,
+          "stock_gpu_ms": 0.2012,
+          "delta_cpu_ms": 0.6841,
+          "delta_gpu_ms": 0.3209,
+          "worker_cpu_ms": 0.0,
+          "delta_ram_mb": 11.383,
+          "delta_vram_mb": 52.0,
+          "samples": 220
+        },
+        "1440p": {
+          "width": 2560,
+          "height": 1440,
+          "refresh_hz": 60.0,
+          "stock_cpu_ms": 0.4758,
+          "stock_gpu_ms": 0.2342,
+          "delta_cpu_ms": 0.7487,
+          "delta_gpu_ms": 0.3379,
+          "worker_cpu_ms": 0.0,
+          "delta_ram_mb": 3.973,
+          "delta_vram_mb": 60.0,
+          "samples": 214
+        },
+        "4K": {
+          "width": 3840,
+          "height": 2160,
+          "refresh_hz": 60.0,
+          "stock_cpu_ms": 0.5723,
+          "stock_gpu_ms": 0.3165,
+          "delta_cpu_ms": 0.8557,
+          "delta_gpu_ms": 0.4094,
+          "worker_cpu_ms": 0.0,
+          "delta_ram_mb": 8.703,
+          "delta_vram_mb": 116.0,
+          "samples": 218
+        }
+      }
+    },
+    "rotation": {
+      "domain": "workspace",
+      "workload": "Standardized round-trip workspace transitions with populated floating windows",
+      "resolutions": {
+        "1080p": {
+          "width": 1920,
+          "height": 1080,
+          "refresh_hz": 60.0,
+          "stock_cpu_ms": 0.4592,
+          "stock_gpu_ms": 0.1925,
+          "delta_cpu_ms": 1.1995,
+          "delta_gpu_ms": 0.5992,
+          "worker_cpu_ms": 0.0,
+          "delta_ram_mb": 0.008,
+          "delta_vram_mb": 87.012,
+          "samples": 99
+        },
+        "1440p": {
+          "width": 2560,
+          "height": 1440,
+          "refresh_hz": 60.0,
+          "stock_cpu_ms": 0.5513,
+          "stock_gpu_ms": 0.2272,
+          "delta_cpu_ms": 1.8145,
+          "delta_gpu_ms": 1.215,
+          "worker_cpu_ms": 0.0,
+          "delta_ram_mb": 0.004,
+          "delta_vram_mb": 154.688,
+          "samples": 98
+        },
+        "4K": {
+          "width": 3840,
+          "height": 2160,
+          "refresh_hz": 60.0,
+          "stock_cpu_ms": 0.5553,
+          "stock_gpu_ms": 0.2814,
+          "delta_cpu_ms": 3.6154,
+          "delta_gpu_ms": 2.9537,
+          "worker_cpu_ms": 0.0,
+          "delta_ram_mb": 0.002,
+          "delta_vram_mb": 348.047,
+          "samples": 99
+        }
+      }
+    },
+    "planet_hop": {
+      "domain": "workspace",
+      "workload": "Standardized round-trip workspace transitions with populated floating windows",
+      "resolutions": {
+        "1080p": {
+          "width": 1920,
+          "height": 1080,
+          "refresh_hz": 60.0,
+          "stock_cpu_ms": 0.4592,
+          "stock_gpu_ms": 0.1925,
+          "delta_cpu_ms": 0.9488,
+          "delta_gpu_ms": 0.53,
+          "worker_cpu_ms": 0.0,
+          "delta_ram_mb": 0.002,
+          "delta_vram_mb": 118.652,
+          "samples": 102
+        },
+        "1440p": {
+          "width": 2560,
+          "height": 1440,
+          "refresh_hz": 60.0,
+          "stock_cpu_ms": 0.5513,
+          "stock_gpu_ms": 0.2272,
+          "delta_cpu_ms": 1.099,
+          "delta_gpu_ms": 0.794,
+          "worker_cpu_ms": 0.0,
+          "delta_ram_mb": 0.016,
+          "delta_vram_mb": 210.938,
+          "samples": 102
+        },
+        "4K": {
+          "width": 3840,
+          "height": 2160,
+          "refresh_hz": 60.0,
+          "stock_cpu_ms": 0.5553,
+          "stock_gpu_ms": 0.2814,
+          "delta_cpu_ms": 2.3194,
+          "delta_gpu_ms": 1.6901,
+          "worker_cpu_ms": 0.0,
+          "delta_ram_mb": 0.002,
+          "delta_vram_mb": 474.609,
+          "samples": 102
+        }
+      }
+    },
+    "cube": {
+      "domain": "workspace",
+      "workload": "Standardized round-trip workspace transitions with populated floating windows",
+      "resolutions": {
+        "1080p": {
+          "width": 1920,
+          "height": 1080,
+          "refresh_hz": 60.0,
+          "stock_cpu_ms": 0.4592,
+          "stock_gpu_ms": 0.1925,
+          "delta_cpu_ms": 0.1778,
+          "delta_gpu_ms": 0.0703,
+          "worker_cpu_ms": 0.0,
+          "delta_ram_mb": 0.001,
+          "delta_vram_mb": 31.641,
+          "samples": 100
+        },
+        "1440p": {
+          "width": 2560,
+          "height": 1440,
+          "refresh_hz": 60.0,
+          "stock_cpu_ms": 0.5513,
+          "stock_gpu_ms": 0.2272,
+          "delta_cpu_ms": 0.2397,
+          "delta_gpu_ms": 0.084,
+          "worker_cpu_ms": 0.0,
+          "delta_ram_mb": 0.008,
+          "delta_vram_mb": 56.25,
+          "samples": 98
+        },
+        "4K": {
+          "width": 3840,
+          "height": 2160,
+          "refresh_hz": 60.0,
+          "stock_cpu_ms": 0.5553,
+          "stock_gpu_ms": 0.2814,
+          "delta_cpu_ms": 0.6674,
+          "delta_gpu_ms": 0.4905,
+          "worker_cpu_ms": 0.0,
+          "delta_ram_mb": 0.001,
+          "delta_vram_mb": 126.562,
+          "samples": 99
+        }
+      }
+    },
+    "lava": {
+      "domain": "workspace",
+      "workload": "Standardized round-trip workspace transitions with populated floating windows",
+      "resolutions": {
+        "1080p": {
+          "width": 1920,
+          "height": 1080,
+          "refresh_hz": 60.0,
+          "stock_cpu_ms": 0.4592,
+          "stock_gpu_ms": 0.1925,
+          "delta_cpu_ms": 1.069,
+          "delta_gpu_ms": 0.8843,
+          "worker_cpu_ms": 0.0,
+          "delta_ram_mb": 0.001,
+          "delta_vram_mb": 31.641,
+          "samples": 99
+        },
+        "1440p": {
+          "width": 2560,
+          "height": 1440,
+          "refresh_hz": 60.0,
+          "stock_cpu_ms": 0.5513,
+          "stock_gpu_ms": 0.2272,
+          "delta_cpu_ms": 1.7541,
+          "delta_gpu_ms": 1.589,
+          "worker_cpu_ms": 0.0,
+          "delta_ram_mb": 0.023,
+          "delta_vram_mb": 56.25,
+          "samples": 100
+        },
+        "4K": {
+          "width": 3840,
+          "height": 2160,
+          "refresh_hz": 60.0,
+          "stock_cpu_ms": 0.5553,
+          "stock_gpu_ms": 0.2814,
+          "delta_cpu_ms": 3.3536,
+          "delta_gpu_ms": 3.1337,
+          "worker_cpu_ms": 0.0,
+          "delta_ram_mb": 0.001,
+          "delta_vram_mb": 126.562,
+          "samples": 99
+        }
+      }
+    }
+  }
+}

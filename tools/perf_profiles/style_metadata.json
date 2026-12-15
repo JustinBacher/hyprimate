@@ -1,0 +1,154 @@
+{
+  "liquid": {
+    "domain": "window",
+    "title": "Liquid",
+    "slug": "liquid",
+    "preview_file": "docs/media/previews/liquid.webp",
+    "description": "Mesh deformation and edge shaders scale primarily with window area.",
+    "quality_settings": [],
+    "window_size_sensitive": true,
+    "worker_threaded": false,
+    "capture_pass": false
+  },
+  "paper": {
+    "domain": "window",
+    "title": "Paper",
+    "slug": "paper",
+    "preview_file": "docs/media/previews/paper.webp",
+    "description": "Crumple simulation runs on a worker thread; cost scales with simulation quality.",
+    "quality_settings": [
+      "window.open.options.paper.simulation_quality",
+      "window.close.options.paper.simulation_quality"
+    ],
+    "window_size_sensitive": false,
+    "worker_threaded": true,
+    "capture_pass": false
+  },
+  "cloth": {
+    "domain": "window",
+    "title": "Cloth",
+    "slug": "cloth",
+    "preview_file": "docs/media/previews/cloth.webp",
+    "description": "Sheet physics runs on a worker thread while lit fold geometry renders on the GPU.",
+    "quality_settings": [],
+    "window_size_sensitive": false,
+    "worker_threaded": true,
+    "capture_pass": false
+  },
+  "swarm": {
+    "domain": "window",
+    "title": "Swarm",
+    "slug": "swarm",
+    "preview_file": "docs/media/previews/swarm.webp",
+    "description": "Agent steering and sprite passes scale with configured creature count.",
+    "quality_settings": [
+      "window.options.swarm.count"
+    ],
+    "window_size_sensitive": false,
+    "worker_threaded": false,
+    "capture_pass": false
+  },
+  "bubble": {
+    "domain": "window",
+    "title": "Bubble",
+    "slug": "bubble",
+    "preview_file": "docs/media/previews/bubble.webp",
+    "description": "Thin-film interference and foam simulation scale with bubble count and area.",
+    "quality_settings": [
+      "window.open.options.bubble.count"
+    ],
+    "window_size_sensitive": true,
+    "worker_threaded": false,
+    "capture_pass": false
+  },
+  "smoke": {
+    "domain": "window",
+    "title": "Smoke",
+    "slug": "smoke",
+    "preview_file": "docs/media/previews/smoke.webp",
+    "description": "Procedural volumetric smoke shading scales directly with covered pixels.",
+    "quality_settings": [
+      "window.options.smoke.density"
+    ],
+    "window_size_sensitive": true,
+    "worker_threaded": false,
+    "capture_pass": false
+  },
+  "burn": {
+    "domain": "window",
+    "title": "Burn",
+    "slug": "burn",
+    "preview_file": "docs/media/previews/burn.webp",
+    "description": "Flame edge shading, scorch field updates, and debris scale with density settings.",
+    "quality_settings": [
+      "window.options.burn.fragment_density",
+      "window.options.burn.ember_density"
+    ],
+    "window_size_sensitive": true,
+    "worker_threaded": false,
+    "capture_pass": false
+  },
+  "construction": {
+    "domain": "window",
+    "title": "Construction",
+    "slug": "construction",
+    "preview_file": "docs/media/previews/construction.webp",
+    "description": "Sprite atlas and piecewise window transforms add minimal per-pixel shader work.",
+    "quality_settings": [],
+    "window_size_sensitive": false,
+    "worker_threaded": false,
+    "capture_pass": false
+  },
+  "rotation": {
+    "domain": "workspace",
+    "title": "Rotation",
+    "slug": "rotation",
+    "preview_file": "docs/media/previews/rotation.webp",
+    "description": "Rigid workspace turn stays lightweight; wallpaper gap blur adds GPU work.",
+    "quality_settings": [
+      "workspace.options.rotation.gap_fill_blur"
+    ],
+    "window_size_sensitive": false,
+    "worker_threaded": false,
+    "capture_pass": true
+  },
+  "planet_hop": {
+    "domain": "workspace",
+    "title": "Planet Hop",
+    "slug": "planet-hop",
+    "preview_file": "docs/media/previews/planet-hop.webp",
+    "description": "Planetary shell shading and workspace captures scale with quality and resolution.",
+    "quality_settings": [
+      "workspace.options.planet_hop.sampling_quality",
+      "workspace.options.planet_hop.planet_layout"
+    ],
+    "window_size_sensitive": false,
+    "worker_threaded": false,
+    "capture_pass": true
+  },
+  "cube": {
+    "domain": "workspace",
+    "title": "Cube",
+    "slug": "cube",
+    "preview_file": "docs/media/previews/cube.webp",
+    "description": "Textured 3D workspace faces keep shader cost flat across typical output resolutions.",
+    "quality_settings": [],
+    "window_size_sensitive": false,
+    "worker_threaded": false,
+    "capture_pass": true
+  },
+  "lava": {
+    "domain": "workspace",
+    "title": "Lava",
+    "slug": "lava",
+    "preview_file": "docs/media/previews/lava.webp",
+    "description": "Multi-pass molten flow and crust shading scale with output resolution and layers.",
+    "quality_settings": [
+      "workspace.options.lava.variant",
+      "workspace.options.lava.window_behavior"
+    ],
+    "window_size_sensitive": false,
+    "worker_threaded": false,
+    "capture_pass": true
+  }
+}

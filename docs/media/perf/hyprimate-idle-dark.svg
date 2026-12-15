@@ -1,0 +1,173 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 660 56" width="660" height="56" role="img" aria-labelledby="title desc">
+  <title id="title">Hyprimate Overhead at Rest</title>
+  <desc id="desc">Hyprimate at rest: CPU +0% frame budget (+15 MB RAM), GPU &lt;1% frame budget (+0 MB VRAM).</desc>
+  <defs>
+    <linearGradient id="cpu-grad" gradientUnits="userSpaceOnUse" x1="15.5" y1="46.0" x2="48.5" y2="13.0">
+      <stop offset="0%" stop-color="#3b82f6"/>
+      <stop offset="100%" stop-color="#7dd3fc"/>
+    </linearGradient>
+    <linearGradient id="gpu-grad" gradientUnits="userSpaceOnUse" x1="21.5" y1="40.0" x2="42.5" y2="19.0">
+      <stop offset="0%" stop-color="#9333ea"/>
+      <stop offset="100%" stop-color="#d8b4fe"/>
+    </linearGradient>
+    <linearGradient id="vdiv-1" gradientUnits="userSpaceOnUse" x1="138" y1="10" x2="138" y2="46">
+      <stop offset="0%" stop-color="#28303b" stop-opacity="0.15"/>
+      <stop offset="25%" stop-color="#28303b" stop-opacity="1"/>
+      <stop offset="75%" stop-color="#28303b" stop-opacity="1"/>
+      <stop offset="100%" stop-color="#28303b" stop-opacity="0.15"/>
+    </linearGradient>
+    <linearGradient id="vdiv-2" gradientUnits="userSpaceOnUse" x1="399" y1="10" x2="399" y2="46">
+      <stop offset="0%" stop-color="#28303b" stop-opacity="0.15"/>
+      <stop offset="25%" stop-color="#28303b" stop-opacity="1"/>
+      <stop offset="75%" stop-color="#28303b" stop-opacity="1"/>
+      <stop offset="100%" stop-color="#28303b" stop-opacity="0.15"/>
+    </linearGradient>
+  </defs>
+  <style>
+    svg {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif;
+      text-rendering: geometricPrecision;
+    }
+    .card { fill: #141921; stroke: #2a313c; stroke-width: 1; }
+    .v-divider-1 { stroke: url(#vdiv-1); stroke-width: 1; }
+    .v-divider-2 { stroke: url(#vdiv-2); stroke-width: 1; }
+    .ring-track { fill: none; stroke: #212730; stroke-width: 4.0; stroke-linecap: round; }
+    .cpu-base { fill: none; stroke: #6e7784; stroke-width: 4.0; stroke-linecap: round; }
+    .cpu-delta { fill: none; stroke: url(#cpu-grad); stroke-width: 4.0; stroke-linecap: round; }
+    .gpu-base { fill: none; stroke: #6e7784; stroke-width: 4.0; stroke-linecap: round; }
+    .gpu-delta { fill: none; stroke: url(#gpu-grad); stroke-width: 4.0; stroke-linecap: round; }
+    .dot-cpu { fill: #60a5fa; }
+    .dot-gpu { fill: #c084fc; }
+    .info-title { font-size: 13px; font-weight: 600; fill: #edf2f7; }
+    .label-cpu { font-size: 9.5px; font-weight: 600; letter-spacing: 0.06em; fill: #60a5fa; }
+    .label-gpu { font-size: 9.5px; font-weight: 600; letter-spacing: 0.06em; fill: #c084fc; }
+    .label-mem { font-size: 9.5px; font-weight: 600; letter-spacing: 0.06em; fill: #7e8896; }
+    .metric-pct { font-size: 16.5px; font-weight: 700; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+    .cpu-text { fill: #60a5fa; }
+    .gpu-text { fill: #c084fc; }
+    .metric-mem { font-size: 13px; font-weight: 600; fill: #edf2f7; font-variant-numeric: tabular-nums; }
+    .val-final { opacity: 1; }
+    .val-step { opacity: 0; }
+      @keyframes cpu-base-anim {
+        0.000% { stroke-dashoffset: 77.754; opacity: 0; }
+        2.000% { stroke-dashoffset: 77.754; opacity: 1; }
+        74.000% { stroke-dashoffset: 75.353; opacity: 1; }
+        100.000% { stroke-dashoffset: 75.353; opacity: 1; }
+      }
+      @keyframes cpu-delta-anim {
+        0.000% { stroke-dashoffset: 77.754; opacity: 0; }
+        2.000% { stroke-dashoffset: 77.754; opacity: 0; }
+        74.000% { stroke-dashoffset: 75.353; opacity: 0; }
+        100.000% { stroke-dashoffset: 75.353; opacity: 0; }
+      }
+      @keyframes gpu-base-anim {
+        0.000% { stroke-dashoffset: 49.480; opacity: 0; }
+        2.000% { stroke-dashoffset: 49.480; opacity: 1; }
+        74.000% { stroke-dashoffset: 49.030; opacity: 1; }
+        100.000% { stroke-dashoffset: 49.030; opacity: 1; }
+      }
+      @keyframes gpu-delta-anim {
+        0.000% { stroke-dashoffset: 49.480; opacity: 0; }
+        2.000% { stroke-dashoffset: 49.480; opacity: 1; }
+        74.000% { stroke-dashoffset: 46.830; opacity: 1; }
+        100.000% { stroke-dashoffset: 46.830; opacity: 1; }
+      }
+      @keyframes kf-ram-mb-s0 {
+        0.000% { opacity: 1; }
+        15.333% { opacity: 0; }
+        100.000% { opacity: 0; }
+      }
+      @keyframes kf-ram-mb-s1 {
+        0.000% { opacity: 0; }
+        15.333% { opacity: 1; }
+        26.667% { opacity: 0; }
+        100.000% { opacity: 0; }
+      }
+      @keyframes kf-ram-mb-s2 {
+        0.000% { opacity: 0; }
+        26.667% { opacity: 1; }
+        38.000% { opacity: 0; }
+        100.000% { opacity: 0; }
+      }
+      @keyframes kf-ram-mb-s3 {
+        0.000% { opacity: 0; }
+        38.000% { opacity: 1; }
+        49.333% { opacity: 0; }
+        100.000% { opacity: 0; }
+      }
+      @keyframes kf-ram-mb-s4 {
+        0.000% { opacity: 0; }
+        49.333% { opacity: 1; }
+        60.667% { opacity: 0; }
+        100.000% { opacity: 0; }
+      }
+      @keyframes kf-ram-mb-s5 {
+        0.000% { opacity: 0; }
+        60.667% { opacity: 1; }
+        100.000% { opacity: 1; }
+      }
+      @keyframes kf-gpu-pct-s0 {
+        0.000% { opacity: 1; }
+        38.000% { opacity: 0; }
+        100.000% { opacity: 0; }
+      }
+      @keyframes kf-gpu-pct-s1 {
+        0.000% { opacity: 0; }
+        38.000% { opacity: 1; }
+        100.000% { opacity: 1; }
+      }
+      @keyframes fade-in-subtle {
+        0% { opacity: 0; transform: translateY(3px); }
+        100% { opacity: 1; transform: translateY(0); }
+      }
+    @media (prefers-reduced-motion: no-preference) {
+      .cpu-base { animation: cpu-base-anim 1.50s cubic-bezier(0.22, 1, 0.36, 1) 1 both; }
+      .cpu-delta { animation: cpu-delta-anim 1.50s cubic-bezier(0.22, 1, 0.36, 1) 1 both; }
+      .gpu-base { animation: gpu-base-anim 1.50s cubic-bezier(0.22, 1, 0.36, 1) 1 both; }
+      .gpu-delta { animation: gpu-delta-anim 1.50s cubic-bezier(0.22, 1, 0.36, 1) 1 both; }
+      .ram-mb-s0 { animation: kf-ram-mb-s0 1.50s step-end 1 both; }
+      .ram-mb-s1 { animation: kf-ram-mb-s1 1.50s step-end 1 both; }
+      .ram-mb-s2 { animation: kf-ram-mb-s2 1.50s step-end 1 both; }
+      .ram-mb-s3 { animation: kf-ram-mb-s3 1.50s step-end 1 both; }
+      .ram-mb-s4 { animation: kf-ram-mb-s4 1.50s step-end 1 both; }
+      .ram-mb-s5 { animation: kf-ram-mb-s5 1.50s step-end 1 both; }
+      .gpu-pct-s0 { animation: kf-gpu-pct-s0 1.50s step-end 1 both; }
+      .gpu-pct-s1 { animation: kf-gpu-pct-s1 1.50s step-end 1 both; }
+      .info-group { animation: fade-in-subtle 0.38s cubic-bezier(0.22, 1, 0.36, 1) 0.15s 1 both; }
+    }
+  </style>
+  <rect x="0.5" y="0.5" width="659" height="55" rx="12" class="card"/>
+  <g id="gauges">
+    <path d="M 20.33 41.17 A 16.50 16.50 0 1 1 43.67 41.17" class="ring-track"/>
+    <path d="M 20.33 41.17 A 16.50 16.50 0 1 1 43.67 41.17" class="cpu-delta" stroke-dasharray="77.754 81.754" stroke-dashoffset="75.353" opacity="0"/>
+    <path d="M 20.33 41.17 A 16.50 16.50 0 1 1 43.67 41.17" class="cpu-base" stroke-dasharray="77.754 81.754" stroke-dashoffset="75.353" opacity="1"/>
+    <path d="M 24.58 36.92 A 10.50 10.50 0 1 1 39.42 36.92" class="ring-track"/>
+    <path d="M 24.58 36.92 A 10.50 10.50 0 1 1 39.42 36.92" class="gpu-delta" stroke-dasharray="49.480 53.480" stroke-dashoffset="46.830" opacity="1"/>
+    <path d="M 24.58 36.92 A 10.50 10.50 0 1 1 39.42 36.92" class="gpu-base" stroke-dasharray="49.480 53.480" stroke-dashoffset="49.030" opacity="1"/>
+  </g>
+  <g id="info" class="info-group">
+    <text x="64" y="32.5" class="info-title">At Rest</text>
+  </g>
+  <line x1="138" y1="10" x2="138" y2="46" class="v-divider-1"/>
+  <g id="cpu-metrics">
+    <circle cx="165" cy="18.5" r="2.2" class="dot-cpu"/>
+    <text x="171.5" y="21.5" class="label-cpu">CPU</text>
+    <text x="376" y="21.5" text-anchor="end" class="label-mem">RAM</text>
+    <text x="162.0" y="41.0" text-anchor="start" class="metric-pct cpu-text val-final cpu-pct-s0">+0%</text>
+    <text x="376.0" y="40.0" text-anchor="end" class="metric-mem val-step ram-mb-s0">+0 MB</text>
+    <text x="376.0" y="40.0" text-anchor="end" class="metric-mem val-step ram-mb-s1">+6 MB</text>
+    <text x="376.0" y="40.0" text-anchor="end" class="metric-mem val-step ram-mb-s2">+10 MB</text>
+    <text x="376.0" y="40.0" text-anchor="end" class="metric-mem val-step ram-mb-s3">+13 MB</text>
+    <text x="376.0" y="40.0" text-anchor="end" class="metric-mem val-step ram-mb-s4">+14 MB</text>
+    <text x="376.0" y="40.0" text-anchor="end" class="metric-mem val-final ram-mb-s5">+15 MB</text>
+  </g>
+  <line x1="399" y1="10" x2="399" y2="46" class="v-divider-2"/>
+  <g id="gpu-metrics">
+    <circle cx="425" cy="18.5" r="2.2" class="dot-gpu"/>
+    <text x="431.5" y="21.5" class="label-gpu">GPU</text>
+    <text x="636" y="21.5" text-anchor="end" class="label-mem">VRAM</text>
+    <text x="422.0" y="41.0" text-anchor="start" class="metric-pct gpu-text val-step gpu-pct-s0">+0%</text>
+    <text x="422.0" y="41.0" text-anchor="start" class="metric-pct gpu-text val-final gpu-pct-s1">&lt;1%</text>
+    <text x="636.0" y="40.0" text-anchor="end" class="metric-mem val-final vram-mb-s0">+0 MB</text>
+  </g>
+</svg>
