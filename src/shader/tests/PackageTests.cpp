@@ -1204,16 +1204,68 @@ namespace {
             "a single placement adds no passes");
         auto bad = manifest;
         bad["continuations"] = Json::array();
-        check(!f.load(bad), "screen_layers and continuations are mutually exclusive");
+        auto rejected = f.load(bad);
+        check(!rejected && rejected.error().contains("at screen_layers") &&
+                  rejected.error().contains("mutually exclusive"),
+            "screen layer exclusivity error carries JSON path");
         bad = manifest;
         bad["screen_layers"][0]["draw"]["end"] = "missing";
-        check(!f.load(bad), "unknown draw pass rejected");
+        rejected = f.load(bad);
+        check(!rejected && rejected.error().contains("screen_layers[0].draw.end") &&
+                  rejected.error().contains("unknown screen layer pass: missing"),
+            "unknown draw pass error carries JSON path");
         bad = manifest;
         bad["screen_layers"][0]["record"]["per_tick"] = 0;
-        check(!f.load(bad), "empty tick rejected");
+        rejected = f.load(bad);
+        check(!rejected && rejected.error().contains("screen_layers[0].record.per_tick"),
+            "record limit error carries JSON path");
         bad = manifest;
         bad["screen_layers"][0]["reserved"] = 0;
-        check(!f.load(bad), "unknown screen layer fields rejected");
+        rejected = f.load(bad);
+        check(!rejected && rejected.error().contains("screen_layers[0]") &&
+                  rejected.error().contains("unsupported field: reserved"),
+            "unknown screen layer field error carries JSON path");
+        bad = manifest;
+        bad["screen_layers"][0]["draw"]["begin"] = "consumer_draw";
+        bad["screen_layers"][0]["draw"]["end"] = "consumer_init";
+        rejected = f.load(bad);
+        check(!rejected && rejected.error().contains("screen_layers[0].draw") &&
+                  rejected.error().contains("reversed"),
+            "reversed draw range error carries JSON path");
+        bad = manifest;
+        bad["screen_layers"][0]["record"].erase("stride");
+        rejected = f.load(bad);
+        check(!rejected && rejected.error().contains("screen_layers[0].record.stride") &&
+                  rejected.error().contains("missing required field"),
+            "missing record stride error carries JSON path");
+        bad = manifest;
+        bad["screen_layers"][0]["record"]["lanes"][1]["min"] = 3;
+        bad["screen_layers"][0]["record"]["lanes"][1]["max"] = 0;
+        rejected = f.load(bad);
+        check(!rejected && rejected.error().contains("screen_layers[0].record.lanes[1]") &&
+                  rejected.error().contains("lane bounds"),
+            "derived continuation lane error carries layer provenance path");
+        bad = manifest;
+        bad["screen_layers"][0]["placements"] = {"under_owner", "bogus"};
+        rejected = f.load(bad);
+        check(!rejected && rejected.error().contains("screen_layers[0].placements[1]") &&
+                  rejected.error().contains("unsupported value: bogus"),
+            "derived slice placement error carries layer provenance path");
+        bad = manifest;
+        bad["screen_layers"][0]["placements"] =
+            {"under_owner", "under_owner", "post_windows"};
+        rejected = f.load(bad);
+        check(!rejected && rejected.error().contains("screen_layers[0].placements[1]") &&
+                  rejected.error().contains("duplicate continuation placement"),
+            "duplicate derived placement error carries layer provenance path");
+        bad = manifest;
+        bad["screen_layers"][0]["placements"] =
+            {"under_owner", "post_windows", "post_windows"};
+        rejected = f.load(bad);
+        check(!rejected && rejected.error().contains("screen_layers[0].placements[2]") &&
+                  rejected.error().contains("invalid continuation placement slice"),
+            "colliding generated pass ranges identify the repeated authored placement");
+        check(bool(f.load(manifest)), "unchanged screen layer manifest still loads");
     }
     void continuation_manifest() {
         Fixture f;
@@ -3054,6 +3106,48 @@ namespace {
         bad = f.load(j);
         check(!bad && contains(bad.error(), "event_capabilities.close.optional[0]"),
             "event capability error carries JSON path");
+        // Semantic (post-parse) parameter range failure carries the parameter path.
+        j = minimal();
+        j["parameters"] =
+            {{"gain", {{"type", "float"}, {"default", 5}, {"min", 0}, {"max", 1}}}};
+        bad = f.load(j);
+        check(!bad && contains(bad.error(), "parameters.gain") &&
+                  contains(bad.error(), "parameter outside range"),
+            "semantic parameter range error carries JSON path");
+        // Resource name collision between textures and buffers.
+        j = minimal();
+        j["textures"] = {{"scene", {{"width", 4}, {"height", 4}}}};
+        j["buffers"] = {{"scene", {{"bytes", 4}}}};
+        bad = f.load(j);
+        check(!bad && contains(bad.error(), "buffers.scene") &&
+                  contains(bad.error(), "duplicate resource name"),
+            "duplicate resource error carries JSON path");
+        // Pass-level semantic failures carry the pass index.
+        j = {{"version", 1},
+            {"passes",
+                Json::array(
+                    {raster("draw", "render", "output"), raster("draw", "render", "output")})}};
+        bad = f.load(j);
+        check(!bad && contains(bad.error(), "passes[1]") &&
+                  contains(bad.error(), "duplicate pass name"),
+            "duplicate pass error carries JSON path");
+        j = {{"version", 1},
+            {"parameters", {{"gain", {{"type", "float"}, {"default", 1}}}}},
+            {"passes", Json::array({raster("draw", "render", "output")})}};
+        j["passes"][0]["inputs"] = {{"gain", "source"}};
+        bad = f.load(j);
+        check(!bad && contains(bad.error(), "passes[0].inputs.gain") &&
+                  contains(bad.error(), "colliding sampler binding"),
+            "sampler collision error carries JSON path");
+        // Programmatic packages validated without a manifest get the same paths.
+        auto programmatic = f.load(minimal());
+        check(bool(programmatic), "programmatic fixture loads");
+        programmatic->passes[0].iterations = 0;
+        const auto invalid_programmatic = validate_package(*programmatic);
+        check(!invalid_programmatic && contains(invalid_programmatic.error(), "passes[0]") &&
+                  contains(invalid_programmatic.error(), "invalid pass iterations"),
+            "programmatic pass error carries JSON path");
+        check(bool(f.load(minimal())), "unchanged minimal manifest still loads");
     }
 }  // namespace
 int main() {

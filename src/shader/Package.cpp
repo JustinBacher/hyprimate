@@ -1,6 +1,7 @@
 #include <algorithm>
 #include <bit>
 #include <cerrno>
+#include <charconv>
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
@@ -27,53 +28,10 @@ namespace hyprimate::shader {
     using namespace package_detail;
     namespace {
         using Json = nlohmann::json;
-        // Stack nodes borrow the parser's keys; successful reads do not build a path string.
-        struct JsonPath;
-        thread_local const JsonPath *current_path = nullptr;
-        struct JsonPath {
-            const JsonPath *parent = current_path;
-            std::string_view key, child;
-            std::optional<std::size_t> index;
-
-            explicit JsonPath(std::string_view name, std::string_view nested = {})
-                : key(name), child(nested) {
-                current_path = this;
-            }
-            explicit JsonPath(std::size_t n) : index(n) {
-                current_path = this;
-            }
-            ~JsonPath() {
-                current_path = parent;
-            }
-            JsonPath(const JsonPath &) = delete;
-            JsonPath &operator=(const JsonPath &) = delete;
-
-            void append(std::string &path) const {
-                if (parent) parent->append(path);
-                if (index) {
-                    path += '[';
-                    path += std::to_string(*index);
-                    path += ']';
-                } else {
-                    if (!path.empty()) path += '.';
-                    path += key;
-                    if (!child.empty()) {
-                        path += '.';
-                        path += child;
-                    }
-                }
-            }
-        };
-        using PathGuard = JsonPath;
-        using IndexGuard = JsonPath;
-
+        // JsonPath, PathGuard and IndexGuard come from
+        // PackageValidationPrivate.hpp so semantic validation shares the
+        // same stack; fail() appends the current path on error only.
         [[noreturn]] void parse_fail(std::string message) {
-            if (current_path) {
-                std::string path;
-                current_path->append(path);
-                message += " at ";
-                message += path;
-            }
             fail(message);
         }
         void require_json(bool condition, std::string_view message) {
@@ -781,9 +739,13 @@ namespace hyprimate::shader {
             std::size_t source_bytes = 0;
             std::string helpers;
             if (root.contains("helpers")) {
+                PathGuard helpers_guard("helpers");
                 array(root.at("helpers"), 16);
-                for (const auto &path : root.at("helpers")) {
-                    auto helper = read_asset_text(base, text(path), "shader helper", MiB);
+                for (std::size_t helper_index = 0; helper_index < root.at("helpers").size();
+                     ++helper_index) {
+                    IndexGuard helper_guard(helper_index);
+                    auto helper =
+                        read_asset_text(base, text(root.at("helpers")[helper_index]), "shader helper", MiB);
                     require(helper.find('\0') == helper.npos, "NUL in shader helper");
                     require(helper.size() + helpers.size() + 1 <= MaxSource,
                         "helpers exceed source budget");
@@ -1322,12 +1284,21 @@ namespace hyprimate::shader {
                     IndexGuard slice_guard(declaration.slices.size());
                     fields(slice, {"placement", "begin", "end"});
                     ContinuationSlice value;
-                    value.placement = choice<ContinuationPlacement>(slice.at("placement"),
-                        {{"post_wallpaper", ContinuationPlacement::PostWallpaper},
-                            {"under_owner", ContinuationPlacement::UnderOwner},
-                            {"post_windows", ContinuationPlacement::PostWindows}});
-                    value.begin = index(slice.at("begin"));
-                    value.end = index(slice.at("end")) + 1;
+                    {
+                        PathGuard placement_guard("placement");
+                        value.placement = choice<ContinuationPlacement>(slice.at("placement"),
+                            {{"post_wallpaper", ContinuationPlacement::PostWallpaper},
+                                {"under_owner", ContinuationPlacement::UnderOwner},
+                                {"post_windows", ContinuationPlacement::PostWindows}});
+                    }
+                    {
+                        PathGuard begin_guard("begin");
+                        value.begin = index(slice.at("begin"));
+                    }
+                    {
+                        PathGuard end_guard("end");
+                        value.end = index(slice.at("end")) + 1;
+                    }
                     limits.placements |= std::uint64_t{1} << static_cast<unsigned>(value.placement);
                     declaration.slices.push_back(value);
                 }
@@ -1337,38 +1308,77 @@ namespace hyprimate::shader {
         // `screen_layers` is shorthand for an optional accepted-owner continuation. The author
         // declares the draw passes once; the loader duplicates them for each additional placement
         // and derives packet and tick limits from the record.
-        Json expand_screen_layers(Json root) {
+        // Authored index behind each expanded pass and authored layer behind
+        // each derived continuation, so a failure after expansion is reported
+        // against the manifest the author wrote, not the synthesized one.
+        struct LayerProvenance {
+            std::vector<std::optional<std::size_t>> pass_source;
+            std::vector<std::size_t> continuation_layer;
+        };
+        Json expand_screen_layers(Json root, LayerProvenance &provenance) {
             if (!root.contains("screen_layers")) return root;
-            require(!root.contains("continuations"),
-                "screen_layers and continuations are mutually exclusive");
-            require(root.contains("passes") && root.at("passes").is_array(),
-                "screen_layers require passes");
+            {
+                PathGuard layers_guard("screen_layers");
+                require(!root.contains("continuations"),
+                    "screen_layers and continuations are mutually exclusive");
+                require(root.contains("passes") && root.at("passes").is_array(),
+                    "screen_layers require passes");
+            }
             const auto &layers = root.at("screen_layers");
+            PathGuard layers_guard("screen_layers");
             array(layers, animation::ContinuationBroker::MAX_DECLARATIONS);
             require(!layers.empty(), "screen_layers must not be empty");
+            auto &passes = root.at("passes");
+            provenance.pass_source.resize(passes.size());
+            for (std::size_t i = 0; i < passes.size(); ++i) provenance.pass_source[i] = i;
             Json continuations = Json::array();
+            std::size_t layer_index = 0;
             for (const auto &layer : layers) {
+                IndexGuard layer_guard(layer_index);
                 fields(layer, {"id", "begin", "draw", "record", "placements"});
-                const auto &draw = layer.at("draw");
-                fields(draw, {"begin", "end", "max_draws"});
-                const auto &record = layer.at("record");
-                fields(record, {"stride", "per_tick", "lanes"});
-                auto &passes = root.at("passes");
-                const auto find = [&](const Json &name) -> std::size_t {
-                    const auto wanted = text(name);
+                const Json draw = field(layer, "draw", [](const Json &v) { return v; });
+                const Json record = field(layer, "record", [](const Json &v) { return v; });
+                {
+                    PathGuard draw_guard("draw");
+                    fields(draw, {"begin", "end", "max_draws"});
+                }
+                {
+                    PathGuard record_guard("record");
+                    fields(record, {"stride", "per_tick", "lanes"});
+                }
+                const auto find = [&](std::string_view wanted) -> std::size_t {
                     for (std::size_t i = 0; i < passes.size(); ++i)
-                        if (passes[i].contains("name") && passes[i].at("name") == wanted) return i;
-                    require(false, "unknown screen layer pass: " + wanted);
+                        if (passes[i].contains("name") && passes[i].at("name").is_string() &&
+                            passes[i].at("name").get_ref<const std::string &>() == wanted)
+                            return i;
+                    require(false, "unknown screen layer pass: " + std::string(wanted));
                     return 0;
                 };
-                const auto first = find(draw.at("begin")), last = find(draw.at("end"));
-                require(first <= last, "screen layer draw range is reversed");
+                std::size_t first = 0, last = 0;
+                {
+                    PathGuard draw_guard("draw");
+                    {
+                        PathGuard begin_guard("begin");
+                        require_json(draw.contains("begin"), "missing required field");
+                        first = find(text(draw.at("begin")));
+                    }
+                    {
+                        PathGuard end_guard("end");
+                        require_json(draw.contains("end"), "missing required field");
+                        last = find(text(draw.at("end")));
+                    }
+                    require(first <= last, "screen layer draw range is reversed");
+                }
                 std::vector<std::string> placements{"under_owner", "post_windows"};
                 if (layer.contains("placements")) {
-                    array(layer.at("placements"), 3);
+                    PathGuard placements_guard("placements");
+                    const auto &items = layer.at("placements");
+                    array(items, 3);
                     placements.clear();
-                    for (const auto &item : layer.at("placements"))
-                        placements.push_back(text(item));
+                    for (std::size_t i = 0; i < items.size(); ++i) {
+                        IndexGuard placement_guard(i);
+                        placements.push_back(text(items[i]));
+                    }
                     require(!placements.empty(), "screen layer placements must not be empty");
                 }
                 Json slices = Json::array();
@@ -1378,6 +1388,9 @@ namespace hyprimate::shader {
                     {"end", original.back().at("name")}});
                 std::size_t insert = last + 1;
                 std::string end = original.back().at("name");
+                const std::vector<std::optional<std::size_t>> source(
+                    provenance.pass_source.begin() + first,
+                    provenance.pass_source.begin() + last + 1);
                 for (std::size_t p = 1; p < placements.size(); ++p) {
                     Json copy = original;
                     for (auto &pass : copy)
@@ -1387,29 +1400,112 @@ namespace hyprimate::shader {
                         {"end", copy.back().at("name")}});
                     end = copy.back().at("name").get<std::string>();
                     passes.insert(passes.begin() + insert, copy.begin(), copy.end());
+                    provenance.pass_source.insert(
+                        provenance.pass_source.begin() + insert, source.begin(), source.end());
                     insert += copy.size();
                 }
-                const auto stride =
-                    natural(record.at("stride"), 4, animation::ContinuationBroker::MAX_LANES * 4);
-                const auto per_tick = natural(
-                    record.at("per_tick"), 1, animation::ContinuationBroker::MAX_PACKET_RECORDS);
+                std::size_t stride = 0, per_tick = 0;
+                Json lanes;
+                {
+                    PathGuard record_guard("record");
+                    stride = field(record, "stride", [](const Json &v) {
+                        return natural(v, 4, animation::ContinuationBroker::MAX_LANES * 4);
+                    });
+                    per_tick = field(record, "per_tick", [](const Json &v) {
+                        return natural(
+                            v, 1, animation::ContinuationBroker::MAX_PACKET_RECORDS);
+                    });
+                    lanes = field(record, "lanes", [](const Json &v) { return v; });
+                }
+                Json max_draws(1);
+                {
+                    PathGuard draw_guard("draw");
+                    if (draw.contains("max_draws"))
+                        max_draws = field(draw, "max_draws", [](const Json &v) { return v; });
+                }
                 continuations.push_back({{"version", 1},
-                    {"id", layer.at("id")},
+                    {"id", field(layer, "id", [](const Json &v) { return v; })},
                     {"ingress", "accepted_owner_draw"},
                     {"stride", stride},
-                    {"lanes", record.at("lanes")},
+                    {"lanes", lanes},
                     {"packet_records", per_tick},
                     {"packet_bytes", std::size_t{stride} * per_tick},
                     {"tick_records", per_tick},
                     {"tick_bytes", std::size_t{stride} * per_tick},
-                    {"begin", layer.at("begin")},
+                    {"begin", field(layer, "begin", [](const Json &v) { return v; })},
                     {"end", end},
-                    {"max_draws", draw.contains("max_draws") ? draw.at("max_draws") : Json(1)},
+                    {"max_draws", max_draws},
                     {"slices", slices}});
+                provenance.continuation_layer.push_back(layer_index);
+                ++layer_index;
             }
             root.erase("screen_layers");
             root["continuations"] = std::move(continuations);
             return root;
+        }
+        // Rewrite only the trailing " at <path>" of a load error through the
+        // expansion provenance; error text and the "package <path>: " prefix
+        // added by the caller are otherwise preserved.
+        std::string authored_path(const std::string &error, const LayerProvenance &provenance) {
+            if (provenance.pass_source.empty() && provenance.continuation_layer.empty())
+                return error;
+            const auto at = error.rfind(" at ");
+            if (at == std::string::npos) return error;
+            const auto path = std::string_view(error).substr(at + 4);
+            const auto head = [&](std::string_view prefix, std::size_t &index,
+                                  std::string_view &rest) {
+                if (!path.starts_with(prefix)) return false;
+                const auto close = path.find(']', prefix.size());
+                if (close == std::string::npos) return false;
+                const auto digits = path.substr(prefix.size(), close - prefix.size());
+                const auto *end = digits.data() + digits.size();
+                const auto [ptr, ec] = std::from_chars(digits.data(), end, index);
+                if (ec != std::errc{} || ptr != end) return false;
+                rest = path.substr(close + 1);
+                return true;
+            };
+            const auto rewrite = [&](const std::string &mapped) {
+                return error.substr(0, at + 4) + mapped;
+            };
+            std::size_t index = 0;
+            std::string_view rest;
+            if (head("passes[", index, rest) && index < provenance.pass_source.size() &&
+                provenance.pass_source[index])
+                return rewrite("passes[" + std::to_string(*provenance.pass_source[index]) +
+                               "]" + std::string(rest));
+            if (head("continuations[", index, rest) &&
+                index < provenance.continuation_layer.size()) {
+                const std::string layer = "screen_layers[" +
+                                          std::to_string(provenance.continuation_layer[index]) +
+                                          "]";
+                if (rest.starts_with(".lanes"))
+                    return rewrite(layer + ".record.lanes" + std::string(rest.substr(6)));
+                if (rest.starts_with(".slices[")) {
+                    const auto close = rest.find(']');
+                    const auto digits = rest.substr(8, close - 8);
+                    const auto tail = close == std::string_view::npos
+                                          ? std::string_view{}
+                                          : rest.substr(close + 1);
+                    const auto valid = !digits.empty() &&
+                                       digits.find_first_not_of("0123456789") ==
+                                           std::string_view::npos;
+                    if (valid && tail == ".placement")
+                        return rewrite(layer + ".placements[" + std::string(digits) + "]");
+                    if (valid && tail == ".begin") return rewrite(layer + ".draw.begin");
+                    if (valid && tail == ".end") return rewrite(layer + ".draw.end");
+                    return rewrite(layer);
+                }
+                if (rest == ".stride") return rewrite(layer + ".record.stride");
+                if (rest == ".packet_records" || rest == ".packet_bytes" ||
+                    rest == ".tick_records" || rest == ".tick_bytes")
+                    return rewrite(layer + ".record.per_tick");
+                if (rest == ".max_draws") return rewrite(layer + ".draw.max_draws");
+                if (rest == ".begin") return rewrite(layer + ".begin");
+                if (rest == ".end") return rewrite(layer + ".draw.end");
+                if (rest == ".id") return rewrite(layer + ".id");
+                return rewrite(layer);
+            }
+            return error;
         }
     }  // namespace
 
@@ -1454,13 +1550,14 @@ namespace hyprimate::shader {
         return false;
     }
     std::expected<Package, std::string> load_package(const std::string &path) {
+        LayerProvenance provenance;
         try {
             Package package;
             const auto file = std::filesystem::absolute(expand(path)).lexically_normal();
             package.path = file.string();
             auto manifest = parse(read_manifest(file, 65536));
             const bool has_optional_screen_layers = manifest.contains("screen_layers");
-            const auto root = expand_screen_layers(std::move(manifest));
+            const auto root = expand_screen_layers(std::move(manifest), provenance);
             fields(root,
                 {"version",
                     "events",
@@ -1675,7 +1772,8 @@ namespace hyprimate::shader {
             validate(package);
             return package;
         } catch (const std::exception &error) {
-            return std::unexpected("package " + path + ": " + error.what());
+            return std::unexpected(
+                "package " + path + ": " + authored_path(error.what(), provenance));
         }
     }
     namespace {
