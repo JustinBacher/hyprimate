@@ -453,13 +453,7 @@ void CHyprStockContinuationOutput::fail(Output &o, const char *reason) noexcept 
     }
     for (auto &tick : m->ticks)
         if (tick && tick->continuation.key.output == w.output) tick.reset();
-    for (auto &sample : m->observations.worker_samples)
-        if (sample.token && sample.stamp.monitor == id) m->observations.cancel_sample(sample);
-    for (auto &item : m->observations.pending) {
-        if (!item.used || item.stamp.monitor != id) continue;
-        m->broker.revoke_staged(item.staged);
-        item = {};
-    }
+    m->cancel_observations_for_monitor(id);
     if (m_plan_output == &o) {
         m_plan_output = nullptr;
         m_plan_context = nullptr;
@@ -1076,13 +1070,7 @@ void CHyprStockContinuationOutput::remove_monitor(const PHLMONITOR &monitor) noe
         if (foot->capture_dirty && monitor->resources()) monitor->resources()->invalidateMirrorFB();
         *foot = {};
     }
-    for (auto &sample : m->observations.worker_samples)
-        if (sample.token && sample.stamp.monitor == id) m->observations.cancel_sample(sample);
-    for (auto &item : m->observations.pending)
-        if (item.used && item.stamp.monitor == id) {
-            m->broker.revoke_staged(item.staged);
-            item = {};
-        }
+    m->cancel_observations_for_monitor(id);
     for (auto &frame : m->frames)
         if (frame.stamp.monitor == id) frame = {};
     m->broker.forget_monitor(id);

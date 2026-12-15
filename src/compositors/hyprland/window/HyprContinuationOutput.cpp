@@ -173,14 +173,7 @@ struct CHyprFenceContinuationOutput::Fence {
             if (!shared.scopes[i] || shared.scopes[i]->key.output != w.output) continue;
             shared.clear_scope(i);
         }
-        for (auto &sample : shared.observations.worker_samples)
-            if (sample.token && sample.stamp.monitor == w.output.monitor)
-                shared.observations.cancel_sample(sample);
-        for (auto &item : shared.observations.pending) {
-            if (!item.used || item.stamp.monitor != w.output.monitor) continue;
-            shared.broker.revoke_staged(item.staged);
-            item = {};
-        }
+        shared.cancel_observations_for_monitor(w.output.monitor);
         if (result_authority && result_authority->witness == w) result_authority.reset();
         if (shared.callbacks) shared.callbacks->on_revoked(w);
     }
@@ -267,14 +260,11 @@ void CHyprFenceContinuationOutput::Fence::event(const Event &event) {
                 old.witness.output.incarnation >= epoch.incarnation)
                 continue;
             shared.broker.revoke_output(old.witness.output);
-            for (auto &sample : shared.observations.worker_samples)
-                if (sample.token && sample.stamp.monitor == monitor_id)
-                    shared.observations.cancel_sample(sample);
-            for (auto &item : shared.observations.pending)
-                if (item.used && item.owner_proven && item.stamp.monitor == monitor_id) {
-                    shared.broker.revoke_staged(item.staged);
-                    item = {};
-                }
+            shared.cancel_worker_samples_if(
+                [monitor_id](const auto &sample) { return sample.stamp.monitor == monitor_id; });
+            shared.revoke_pending_if([monitor_id](const auto &item) {
+                return item.owner_proven && item.stamp.monitor == monitor_id;
+            });
             if (old.active) revoke_admission(old);
             if (!old.composed && !shared.broker.erase_debt(old.witness.output)) old = {};
         }
@@ -619,13 +609,9 @@ void CHyprFenceContinuationOutput::Fence::event(const Event &event) {
         output->detach_cleanup = event.cleanupSerial;
         output->detached_window = window;
         output->detach_submission = event.submission;
-        for (auto &sample : shared.observations.worker_samples)
-            if (sample.token && sample.window == window) shared.observations.cancel_sample(sample);
-        for (auto &item : shared.observations.pending)
-            if (item.used && item.window == window) {
-                shared.broker.revoke_staged(item.staged);
-                item = {};
-            }
+        shared.cancel_worker_samples_if(
+            [window](const auto &sample) { return sample.window == window; });
+        shared.revoke_pending_if([window](const auto &item) { return item.window == window; });
         return;
     }
 #elif defined(HYPRLAND_CONTINUATION_OWNER_DETACH)
@@ -1142,13 +1128,7 @@ void CHyprFenceContinuationOutput::remove_monitor(const PHLMONITOR &monitor) noe
     if (!m->installed || !monitor) return;
     const auto id = m->port.monitor_identity(monitor);
     invalidate(PHLMONITORREF{monitor});
-    for (auto &sample : m->observations.worker_samples)
-        if (sample.token && sample.stamp.monitor == id) m->observations.cancel_sample(sample);
-    for (auto &item : m->observations.pending)
-        if (item.used && item.stamp.monitor == id) {
-            m->broker.revoke_staged(item.staged);
-            item = {};
-        }
+    m->cancel_observations_for_monitor(id);
     for (auto &frame : m->frames)
         if (frame.stamp.monitor == id) frame = {};
     m->observations.remove_monitor(id, m->retire_observation_scope());
@@ -1775,23 +1755,20 @@ bool CHyprContinuationBase::retained_handle_active(Handle handle, WindowId windo
 void CHyprContinuationBase::revoke_handle(Handle handle) noexcept {
     m->observations.revoke_handle(
         handle, m->retire_observation_scope(), m->notify_observation_revoked());
-    for (auto &sample : m->observations.worker_samples)
-        if (sample.token && sample.handle == handle) m->observations.cancel_sample(sample);
+    m->cancel_worker_samples_if([handle](const auto &sample) { return sample.handle == handle; });
     for (auto &owner : m->owners) {
         if (owner.used && owner.handle == handle) {
             m->broker.revoke_producer(owner.producer);
             owner = {};
         }
     }
-    for (auto &entry : m->observations.pending)
-        if (entry.used && entry.handle == handle) entry = {};
+    m->clear_pending_if([handle](const auto &item) { return item.handle == handle; });
 #ifdef HYPRIMATE_CONTINUATION_WITNESS
     m->prune_body_reservations();
 #endif
 }
 void CHyprContinuationBase::interrupt_handle(Handle handle) noexcept {
-    for (auto &sample : m->observations.worker_samples)
-        if (sample.token && sample.handle == handle) m->observations.cancel_sample(sample);
+    m->cancel_worker_samples_if([handle](const auto &sample) { return sample.handle == handle; });
     for (auto &owner : m->owners) {
         if (!owner.used || owner.handle != handle) continue;
         bool revoke = false;
@@ -1812,11 +1789,7 @@ void CHyprContinuationBase::interrupt_handle(Handle handle) noexcept {
         }
         if (revoke) m->broker.revoke_producer(owner.producer);
     }
-    for (auto &entry : m->observations.pending) {
-        if (!entry.used || entry.handle != handle) continue;
-        m->broker.revoke_staged(entry.staged);
-        entry = {};
-    }
+    m->revoke_pending_if([handle](const auto &item) { return item.handle == handle; });
 #ifdef HYPRIMATE_CONTINUATION_WITNESS
     if (body_witness()) {
         m->prune_body_reservations();
@@ -1837,7 +1810,7 @@ void CHyprContinuationBase::revoke_all() noexcept {
 }
 
 void CHyprContinuationBase::revoke_producers() noexcept {
-    for (auto &sample : m->observations.worker_samples) m->observations.cancel_sample(sample);
+    m->cancel_worker_samples_if([](const auto &) { return true; });
     for (auto &owner : m->owners) {
         if (owner.used) m->broker.revoke_producer(owner.producer);
         owner = {};
@@ -1859,14 +1832,15 @@ void CHyprContinuationBase::finish_revoke() noexcept {
 }
 void CHyprContinuationBase::retire_generation(std::uint64_t generation) noexcept {
     if (!generation) return;
-    for (auto &sample : m->observations.worker_samples)
-        if (sample.token && sample.reservation.producer.prepared_generation == generation)
-            m->observations.cancel_sample(sample);
+    m->cancel_worker_samples_if([generation](const auto &sample) {
+        return sample.reservation.producer.prepared_generation == generation;
+    });
     m->broker.retire_generation(generation);
     for (auto &owner : m->owners)
         if (owner.used && owner.producer.prepared_generation == generation) owner = {};
-    for (auto &entry : m->observations.pending)
-        if (entry.used && entry.staged.producer.prepared_generation == generation) entry = {};
+    m->clear_pending_if([generation](const auto &item) {
+        return item.staged.producer.prepared_generation == generation;
+    });
     for (std::size_t i = 0; i < m->scopes.size(); ++i) {
         if (!m->scopes[i] || m->scopes[i]->key.prepared_generation != generation) continue;
 #ifdef HYPRIMATE_DIAGNOSTICS
@@ -2041,9 +2015,7 @@ hyprimate::shader::WorkerSampleReservation CHyprContinuationBase::reserve_worker
     }
     if (!source_frame) return denied("missing-frame");
     const auto now = Clock::now();
-    for (auto &entry : m->observations.worker_samples) {
-        if (entry.token && entry.expires <= now) m->observations.cancel_sample(entry);
-    }
+    m->cancel_worker_samples_if([now](const auto &sample) { return sample.expires <= now; });
     if (m->next_token == UINT64_MAX || !m->observations.worker_capacity_available())
         return denied("capacity");
     const auto reservation = prepare_advance(handle, program, kind, event_epoch);

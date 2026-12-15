@@ -126,6 +126,36 @@ struct CHyprContinuationBase::Shared {
         return observations.validate(
             w, has_generation(), close_producer_matches(), retire_observation_scope());
     }
+    // Shared observation-registry teardown composition for both transports.
+    // Each predicate keeps its call site's policy (monitor/window/handle/
+    // generation/expiry); iteration and side-effect order live here so the
+    // fence and stock hosts no longer poke the registry stores directly.
+    template <class Match>
+    void cancel_worker_samples_if(Match match) noexcept {
+        for (auto &sample : observations.worker_samples)
+            if (sample.token && match(sample)) observations.cancel_sample(sample);
+    }
+    template <class Match>
+    void revoke_pending_if(Match match) noexcept {
+        for (auto &item : observations.pending) {
+            if (!item.used || !match(item)) continue;
+            broker.revoke_staged(item.staged);
+            item = {};
+        }
+    }
+    template <class Match>
+    void clear_pending_if(Match match) noexcept {
+        for (auto &item : observations.pending)
+            if (item.used && match(item)) item = {};
+    }
+    void cancel_observations_for_monitor(MonitorId monitor) noexcept {
+        cancel_worker_samples_if([monitor](const ObservationRegistry::WorkerSample &sample) {
+            return sample.stamp.monitor == monitor;
+        });
+        revoke_pending_if([monitor](const ObservationRegistry::Pending &item) {
+            return item.stamp.monitor == monitor;
+        });
+    }
     std::array<std::optional<ScreenTick>, ContinuationBroker::MAX_AGGREGATES> ticks{};
     LayerPool layer_pool;
     bool current_tick(const SubmissionWitness &w,
