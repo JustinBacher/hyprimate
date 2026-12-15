@@ -20,6 +20,7 @@
 #include "WindowAnimationPort.hpp"
 #include "WindowMappedAdmission.hpp"
 #include "WindowStyle.hpp"
+#include "WindowWarpLifetime.hpp"
 #include "shared/WindowStyleList.hpp"
 
 namespace hyprimate::animation {
@@ -206,18 +207,8 @@ namespace hyprimate::animation {
             WindowAnimationCore::DrawLease lease;
         };
         void end_style(Handle handle, End why);
-        struct InFlightWarp {
-            Port::WindowRef window;
-            WindowId id;
-            std::uint64_t incarnation;
-            InFlightWarp *previous;
-            std::optional<Box> restore;
-            std::optional<Handle> restore_handle;
-            std::vector<std::pair<typename Port::WindowRef, Handle>> detaches;
-        };
         void warp_body(
             const Port::WindowRef &window, WindowId id, std::uint64_t incarnation, const Box &box);
-        void finish_warp(InFlightWarp &flight);
         void detach_transformer(const Port::WindowRef &window, Handle handle);
         std::optional<Handle> acquire(Tracked &tracked,
             const Observation &observation,
@@ -281,6 +272,7 @@ namespace hyprimate::animation {
         std::uint64_t m_continuation_revision = 0;
         std::uint64_t m_seed = 0;
         CallbackLifetime m_callbacks;
-        InFlightWarp *m_warps = nullptr;
+        using NativeWarp = WindowWarpLifetime<typename Port::WindowRef>;
+        NativeWarp m_warps;
     };
 }  // namespace hyprimate::animation

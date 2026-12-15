@@ -187,7 +187,7 @@ namespace hyprimate::animation {
         if (!current_owner()) return;
         event_place.opening_edge = window->admission.opening_edge;
         if (window->driven) {
-            if (m_warps == nullptr && is_usable(observation->goal_body) &&
+            if (!m_warps.active() && is_usable(observation->goal_body) &&
                 !detail::same_box(observation->goal_body, window->last_warp)) window->goal = observation->goal_body;
             event_place.goal_body = window->goal;
             event_place.rest_capture = detail::rest_capture(*observation, window->goal);

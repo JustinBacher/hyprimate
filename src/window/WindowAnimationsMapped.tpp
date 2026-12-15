@@ -46,75 +46,78 @@ namespace hyprimate::animation {
     template <class Port, class... Styles>
     void CWindowAnimations<Port, StyleList<Styles...>>::warp_body(
         const Port::WindowRef &window, WindowId id, std::uint64_t incarnation, const Box &box) {
-        InFlightWarp flight{.window = window, .id = id, .incarnation = incarnation, .previous = m_warps};
-        m_warps = &flight;
         const auto TICKET = callback_ticket();
+        typename NativeWarp::Scope flight{m_warps, window, id, incarnation, TICKET};
         const auto *owner = tracked(id);
         const auto CURRENT_HANDLE = owner ? owner->handle : std::nullopt;
         const bool RESTORING = owner == nullptr || !owner->driven;
+        const auto tracked_facts = [&](WindowId wanted,
+                                       const std::optional<Handle> &entry_handle) -> WarpTrackedFacts {
+            WarpTrackedFacts facts;
+            const auto *current = tracked(wanted);
+            if (current == nullptr) return facts;
+            const auto *entry = entry_handle ? record(*entry_handle) : nullptr;
+            facts.present = true;
+            facts.incarnation = current->incarnation;
+            facts.driven = current->driven;
+            facts.handle = current->handle;
+            facts.entry_mapped = entry != nullptr && entry->is_mapped();
+            return facts;
+        };
         const auto continuing = [&] {
             if (!TICKET.valid()) return false;
-            const auto *current = tracked(id);
-            if (RESTORING) {
-                return current == nullptr || (current->incarnation == incarnation &&
-                    !current->driven && (!current->handle || current->handle == CURRENT_HANDLE));
-            }
-            const auto *entry = CURRENT_HANDLE ? record(*CURRENT_HANDLE) : nullptr;
-            return current != nullptr && current->incarnation == incarnation &&
-                current->handle == CURRENT_HANDLE && current->driven &&
-                entry != nullptr && entry->is_mapped();
+            return warp_continuing(TICKET,
+                RESTORING,
+                incarnation,
+                CURRENT_HANDLE,
+                tracked_facts(id, RESTORING ? std::nullopt : CURRENT_HANDLE));
+        };
+        const auto finish = [&] {
+            flight.finish(typename NativeWarp::FinishHooks{
+                .tracked_facts =
+                    [&](WindowId wanted) { return tracked_facts(wanted, std::nullopt); },
+                .warp_body =
+                    [&](const Port::WindowRef &w,
+                        WindowId restore_id,
+                        std::uint64_t restore_incarnation,
+                        const Box &restore_box) {
+                        warp_body(w, restore_id, restore_incarnation, restore_box);
+                    },
+                .damage_window =
+                    [&](const Port::WindowRef &w) { m_port.damage_window(w); },
+                .take_deferred_warp_end =
+                    [&] { return m_core.take_deferred_warp_end(); },
+                .end = [&](Handle handle, End why) { end(handle, why); },
+                .expired_without_handle =
+                    [&](WindowId origin) {
+                        const auto *current = tracked(origin);
+                        return current != nullptr && current->expired && !current->handle;
+                    },
+                .unmap = [&](WindowId origin) { unmap(origin); },
+                .detach_transformer =
+                    [&](const Port::WindowRef &w, Handle handle) {
+                        m_port.detach_transformer(w, handle);
+                    },
+            });
         };
         try {
-            m_port.warp_body(window, box, {.state = &continuing, .check = [](const void *state) {
+            m_port.warp_body(flight.flight().window, box, {.state = &continuing, .check = [](const void *state) {
                 return (*static_cast<const decltype(continuing) *>(state))();
             }});
         } catch (...) {
-            if (TICKET.alive()) {
-                m_warps = flight.previous;
-                finish_warp(flight);
-            }
+            if (TICKET.alive()) finish();
             throw;
         }
-        if (TICKET.alive()) {
-            m_warps = flight.previous;
-            finish_warp(flight);
-        }
-    }
-    template <class Port, class... Styles>
-    void CWindowAnimations<Port, StyleList<Styles...>>::finish_warp(InFlightWarp &flight) {
-        const auto TICKET = callback_ticket();
-        if (flight.restore) {
-            const auto *current = tracked(flight.id);
-            if (current == nullptr ||
-                (current->incarnation == flight.incarnation && !current->driven &&
-                    (!current->handle || current->handle == flight.restore_handle))) {
-                warp_body(flight.window, flight.id, flight.incarnation, *flight.restore);
-                if (!TICKET.alive()) return;
-                m_port.damage_window(flight.window);
-            }
-        }
-        if (!TICKET.alive() || m_warps != nullptr) return;
-        while (const auto pending = m_core.take_deferred_warp_end()) {
-            end(pending->handle, pending->why);
-            if (!TICKET.alive()) return;
-            const auto *current = tracked(pending->origin);
-            if (current != nullptr && current->expired && !current->handle) unmap(pending->origin);
-            if (!TICKET.alive()) return;
-        }
-        for (const auto &[window, handle] : flight.detaches) {
-            m_port.detach_transformer(window, handle);
-        }
+        if (TICKET.alive()) finish();
     }
     template <class Port, class... Styles>
     void CWindowAnimations<Port, StyleList<Styles...>>::detach_transformer(
         const Port::WindowRef &window, Handle handle) {
-        if (m_warps == nullptr) {
+        if (!m_warps.active()) {
             m_port.detach_transformer(window, handle);
             return;
         }
-        auto *outermost = m_warps;
-        while (outermost->previous != nullptr) outermost = outermost->previous;
-        outermost->detaches.emplace_back(window, handle);
+        m_warps.defer_detach(window, handle);
     }
     template <class Port, class... Styles>
     void CWindowAnimations<Port, StyleList<Styles...>>::release_drive(Tracked &tracked_window) {
@@ -124,42 +127,40 @@ namespace hyprimate::animation {
         const auto WINDOW = tracked_window.window;
         const auto ID = tracked_window.id;
         const auto INCARNATION = tracked_window.incarnation;
+        const auto ticket = callback_ticket();
         const auto LAST_WARP = tracked_window.last_warp;
         const auto CURRENT_HANDLE = tracked_window.handle;
         auto goal = tracked_window.goal;
         // A warp can synchronously re-enter release through unmap or close.
         tracked_window.driven = false;
         const auto OBSERVED = m_port.observe(WINDOW);
-        if (!OBSERVED && !m_port.window_alive(WINDOW)) {
+        if (!ticket.alive()) return;
+        if ((!OBSERVED && !m_port.window_alive(WINDOW)) || !ticket.alive()) {
             return;
         }
-        if (m_warps == nullptr && OBSERVED && is_usable(OBSERVED->goal_body) &&
+        if (!m_warps.active() && OBSERVED && is_usable(OBSERVED->goal_body) &&
             !detail::same_box(OBSERVED->goal_body, LAST_WARP)) {
             goal = OBSERVED->goal_body;
         }
         if (auto *current = tracked(ID); current != nullptr) {
-            if (current->incarnation != INCARNATION || current->driven) {
+            if (current->incarnation != INCARNATION || current->driven ||
+                (current->handle && current->handle != CURRENT_HANDLE)) {
                 return;
             }
             current->goal = goal;
         }
-        InFlightWarp *outermost = nullptr;
-        for (auto *flight = m_warps; flight != nullptr; flight = flight->previous) {
-            if (flight->id == ID && flight->incarnation == INCARNATION) outermost = flight;
-        }
-        if (outermost != nullptr) {
-            outermost->restore = goal;
-            outermost->restore_handle = CURRENT_HANDLE;
+        if (auto *outermost = m_warps.find_restore_target(ID, INCARNATION)) {
+            NativeWarp::queue_restore(*outermost, goal, CURRENT_HANDLE);
             return;
         }
         warp_body(WINDOW, ID, INCARNATION, goal);
-        m_port.damage_window(WINDOW);
+        if (ticket.alive()) m_port.damage_window(WINDOW);
     }
     template <class Port, class... Styles>
     bool CWindowAnimations<Port, StyleList<Styles...>>::prepare_workspace_capture(MonitorId monitor) {
         // A callback may request a capture while a native box write is only
         // partly applied.  The caller must take its incomplete-capture path.
-        if (m_warps != nullptr) {
+        if (m_warps.active()) {
             return false;
         }
         if (m_policy.during_workspace_switch) {
@@ -182,7 +183,7 @@ namespace hyprimate::animation {
             auto after = m_port.observe(ref);
             if (auto *refreshed = reborrow()) refreshed->previous = std::move(after);
         });
-        return ticket.valid() && m_warps == nullptr;
+        return ticket.valid() && !m_warps.active();
     }
     template <class Port, class... Styles>
     bool CWindowAnimations<Port, StyleList<Styles...>>::apply(

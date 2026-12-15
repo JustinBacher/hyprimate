@@ -108,6 +108,7 @@ add_library(hyprimate-core STATIC
     src/window/ContinuationBroker.cpp
     src/window/WindowAnimationClock.cpp
     src/window/WindowAnimationCore.cpp
+    src/window/WindowWarpLifetime.cpp
     src/window/WindowRetainedClose.cpp
     src/window/WindowCloseDraw.cpp
     src/window/WindowDyingFrame.cpp
@@ -316,6 +317,10 @@ if(BUILD_TESTING)
     add_executable(window-animation-core-tests tests/WindowAnimationCoreTests.cpp)
     target_link_libraries(window-animation-core-tests PRIVATE hyprimate-core)
     add_test(NAME window-animation-core-tests COMMAND window-animation-core-tests)
+
+    add_executable(window-warp-lifetime-tests tests/WindowWarpLifetimeTests.cpp)
+    target_link_libraries(window-warp-lifetime-tests PRIVATE hyprimate-core)
+    add_test(NAME window-warp-lifetime-tests COMMAND window-warp-lifetime-tests)
 
     add_executable(window-close-draw-tests tests/WindowCloseDrawTests.cpp)
     target_link_libraries(window-close-draw-tests PRIVATE hyprimate-core)

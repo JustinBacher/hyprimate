@@ -190,7 +190,7 @@ namespace hyprimate::animation {
     }
     template <class Port, class... Styles>
     void CWindowAnimations<Port, StyleList<Styles...>>::end(Handle handle, End why) {
-        m_core.retire(handle, why, m_warps != nullptr, [&](const Record &item, End reason) {
+        m_core.retire(handle, why, m_warps.active(), [&](const Record &item, End reason) {
             finish_retirement(item, reason);
         });
     }
@@ -420,7 +420,7 @@ namespace hyprimate::animation {
         if (!ticket.valid()) return;
         window = m_tracked.find(window_id, incarnation);
         if (!window) return;
-        if (m_warps != nullptr && window->handle && !record(*window->handle))
+        if (m_warps.active() && window->handle && !record(*window->handle))
             window->expired = true;
         if (window->handle) return;
         m_port.forget_window_reference(window_id);
@@ -618,7 +618,7 @@ namespace hyprimate::animation {
     void CWindowAnimations<Port, StyleList<Styles...>>::frame(const FrameStamp &stamp) {
         // A render callback reached from a native geometry update must not
         // drive another window while the native animation manager is in use.
-        if (m_warps != nullptr) return;
+        if (m_warps.active()) return;
         const auto ticket = callback_ticket();
         tick_screens(stamp);
         if (!ticket.valid()) return;
