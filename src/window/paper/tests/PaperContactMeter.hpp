@@ -27,7 +27,16 @@ namespace hyprimate::paper::contact_meter {
     };
     inline Receipt receipt;
 
-    inline bool debit(Category category, std::uint64_t amount = 1) {
+    // Passive accounting never affects model execution; WASM fuel is the
+    // authoritative execution bound. The separate limiter below exists only
+    // for explicit diagnostic cutpoint testing in this synthetic guest.
+    inline void observe(Category category, std::uint64_t amount = 1) {
+        auto &r = receipt;
+        if (!r.active) return;
+        r.units[category] += amount;
+        r.total += amount;
+    }
+    inline bool limit(Category category, std::uint64_t amount = 1) {
         auto &r = receipt;
         if (!r.active) return true;
         if (r.cut) return false;
@@ -37,8 +46,6 @@ namespace hyprimate::paper::contact_meter {
             r.rejected = amount;
             return false;
         }
-        r.units[category] += amount;
-        r.total += amount;
         return true;
     }
     inline std::uint64_t sort_charge(std::size_t count) {

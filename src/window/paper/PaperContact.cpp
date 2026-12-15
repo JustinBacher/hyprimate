@@ -7,13 +7,18 @@
 
 #ifdef HYPRIMATE_PAPER_CONTACT_METER
 #include "window/paper/tests/PaperContactMeter.hpp"
+// Observation is passive/non-interfering; the limiter honors an explicitly
+// configured diagnostic ceiling at the cutpoint. The synthetic guest arms
+// it deliberately and never resumes the slice.
 #define PAPER_METER(category, amount)                                         \
     do {                                                                      \
-        if (!contact_meter::debit(contact_meter::category, (amount))) return; \
+        if (!contact_meter::limit(contact_meter::category, (amount))) return; \
+        contact_meter::observe(contact_meter::category, (amount));            \
     } while (false)
 #define PAPER_METER_BOOL(category, amount)                                          \
     do {                                                                            \
-        if (!contact_meter::debit(contact_meter::category, (amount))) return false; \
+        if (!contact_meter::limit(contact_meter::category, (amount))) return false; \
+        contact_meter::observe(contact_meter::category, (amount));                  \
     } while (false)
 #define PAPER_METER_CUT()                       \
     do {                                        \
@@ -487,8 +492,8 @@ namespace hyprimate::paper {
                 auto &own = vertex ? active_vertices_ : active_;
                 auto &scan = vf && !vertex ? active_vertices_ : active_;
 #ifdef HYPRIMATE_PAPER_CONTACT_METER
-                PAPER_METER(Prune, active_.size() + active_vertices_.size());
-                PAPER_METER(Candidate, active_.size() + active_vertices_.size());
+                PAPER_METER(Prune, scan.size());
+                PAPER_METER(Candidate, scan.size());
 #endif
                 std::size_t ended = 0;
                 for (const auto &entry : scan) {
@@ -654,11 +659,13 @@ namespace hyprimate::paper {
         }
         const auto root = [&](std::uint32_t i) {
 #ifdef HYPRIMATE_PAPER_CONTACT_METER
-            if (!contact_meter::debit(contact_meter::Root)) return i;
+            if (!contact_meter::limit(contact_meter::Root)) return i;
+            contact_meter::observe(contact_meter::Root);
 #endif
             while (parent[i] != i) {
 #ifdef HYPRIMATE_PAPER_CONTACT_METER
-                if (!contact_meter::debit(contact_meter::Root)) return i;
+                if (!contact_meter::limit(contact_meter::Root)) return i;
+                contact_meter::observe(contact_meter::Root);
 #endif
                 parent[i] = parent[parent[i]];
                 i = parent[i];

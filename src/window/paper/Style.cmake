@@ -39,6 +39,14 @@ if(BUILD_TESTING)
         add_test(NAME paper-${target}-tests COMMAND paper-${target}-tests)
     endforeach()
 
+    add_executable(paper-contact-meter-tests
+        src/window/paper/tests/PaperContactMeterTests.cpp
+        src/window/paper/PaperContact.cpp)
+    target_compile_definitions(paper-contact-meter-tests PRIVATE HYPRIMATE_PAPER_CONTACT_METER=1)
+    target_link_libraries(paper-contact-meter-tests PRIVATE paper-oracle)
+    target_include_directories(paper-contact-meter-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
+    add_test(NAME paper-contact-meter-tests COMMAND paper-contact-meter-tests)
+
     add_executable(paper-material-tests src/window/paper/tests/PaperMaterialTests.cpp
         src/window/paper/PaperMaterial.cpp
         src/window/paper/PaperRenderMesh.cpp)

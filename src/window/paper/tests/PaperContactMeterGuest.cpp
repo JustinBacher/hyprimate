@@ -1,6 +1,7 @@
 // Synthetic Close-only diagnostic guest. It uses the production model and
 // parameter/geometry helpers but never reconstructs or publishes drawable
-// geometry. The selected quantum emits a receipt and must not be resumed.
+// geometry. The selected quantum emits a receipt and must not be resumed; the limiter is armed here
+// only.
 #include <array>
 #include <cstdint>
 
@@ -24,6 +25,8 @@ namespace {
         if (result == 0) {
             receipt = {};
             receipt.enabled = job->serial == PAPER_METER_SERIAL;
+            // The diagnostic ceiling is armed deliberately as the cutpoint/safety contract for this
+            // synthetic slice; observation itself stays passive and a cut slice is never resumed.
             receipt.limit = PAPER_METER_LIMIT;
         }
         return result;
