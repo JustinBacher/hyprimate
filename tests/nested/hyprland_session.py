@@ -10,6 +10,16 @@ def _safe_component(value):
             and Path(value).name == value)
 
 
+def wayland_output_ready(env, *, runner=None, timeout=2):
+    """Probe the private parent's registry once; a slow reply is not ready."""
+    try:
+        result = (runner or subprocess.run)(['wayland-info'], env=env, text=True,
+                                            capture_output=True, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        return False
+    return result.returncode == 0 and 'wl_output' in result.stdout
+
+
 def find_owned_instance(runtime, env, owns_instance, *, hyprctl='hyprctl',
                         parent_socket=None, require_success=False, runner=None, timeout=5):
     """Probe once; return the owned instance only when both private sockets exist.

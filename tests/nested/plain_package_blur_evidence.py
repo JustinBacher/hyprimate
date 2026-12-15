@@ -20,6 +20,7 @@ from PIL import Image, ImageChops, ImageStat
 import shader_evidence as base
 from shader_evidence import (ROOT, SCENE_CONFIG, WIDTH, HEIGHT, client_box, color_bias,
                              evidence, probe_package, selection, settings)
+from hyprland_session import find_owned_instance, run_hyprctl, wayland_output_ready
 
 BLUR = ('hl.config({decoration={active_opacity=0.65,inactive_opacity=0.65,'
         'blur={enabled=true,size=6,passes=2}}})')
@@ -50,32 +51,23 @@ def run(out, plugin, runtime, processes):
                               '--socket', 'shader-parent'])
     evidence.until(lambda: (runtime / 'shader-parent').is_socket(), parent)
     env.update(WAYLAND_DISPLAY='shader-parent', AQ_BACKENDS='wayland')
-    evidence.until(lambda: 'wl_output' in sp.run(['wayland-info'], env=env, text=True,
-                                                 capture_output=True, timeout=2).stdout, parent)
+    evidence.until(lambda: wayland_output_ready(env), parent)
     config = runtime / 'hyprland.lua'
     base_config = (ROOT / 'tests/nested/hyprland.lua').read_text() + SCENE_CONFIG
     config.write_text(base_config)
     compositor = start('hyprland', ['Hyprland', '-c', config])
 
     def identify():
-        result = sp.run(['hyprctl', 'instances', '-j'], env=env, text=True,
-                        capture_output=True, timeout=5).stdout.strip()
-        if not result.startswith('['):
-            return None
-        return next((entry for entry in json.loads(result)
-                     if entry['pid'] == compositor.pid and
-                     (runtime / 'hypr' / entry['instance'] / '.socket.sock').is_socket()), None)
+        return find_owned_instance(
+            runtime, env, lambda pid: pid == compositor.pid, parent_socket='shader-parent')
 
     instance = evidence.until(identify, compositor)
     env.update(HYPRLAND_INSTANCE_SIGNATURE=instance['instance'], WAYLAND_DISPLAY=instance['wl_socket'])
 
     def hc(*command):
-        result = sp.run(['hyprctl', '-i', instance['instance'], *command], env=env,
-                        text=True, capture_output=True, timeout=10)
-        reply = result.stdout.strip()
-        if result.returncode or (command[0] in ('eval', 'dispatch', 'plugin') and reply != 'ok'):
-            raise RuntimeError((command, reply, result.stderr))
-        return reply
+        return run_hyprctl(
+            env, instance['instance'], *command, timeout=10, process=compositor,
+            require_success=True, ok_commands=('eval', 'dispatch', 'plugin'))
 
     monitor = evidence.until(lambda: next((m for m in json.loads(hc('-j', 'monitors'))
                                            if m['name'].startswith('WAYLAND-') and m['width'] > 0), None),

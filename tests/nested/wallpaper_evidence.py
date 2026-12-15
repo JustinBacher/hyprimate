@@ -18,7 +18,7 @@ import time
 from PIL import Image
 
 from burn_evidence import ROOT, until
-from hyprland_session import find_owned_instance, run_hyprctl
+from hyprland_session import find_owned_instance, run_hyprctl, wayland_output_ready
 
 
 def layers():
@@ -107,8 +107,7 @@ def verify(out, plugin, runtime, processes):
                               '--no-global-shortcuts', '--socket', 'wallpaper-parent'])
     until(lambda: (runtime / 'wallpaper-parent').is_socket(), parent)
     env.update(WAYLAND_DISPLAY='wallpaper-parent', AQ_BACKENDS='wayland')
-    until(lambda: 'wl_output' in sp.run(['wayland-info'], env=env, text=True,
-          capture_output=True, timeout=5).stdout, parent)
+    until(lambda: wayland_output_ready(env, timeout=5), parent)
     config = runtime / 'hyprland.lua'
     config.write_text((ROOT / 'tests/nested/hyprland.lua').read_text() + '''
 hl.monitor({output="",mode="800x600@60",position="0x0",scale=1})

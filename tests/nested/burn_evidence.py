@@ -19,6 +19,7 @@ import tempfile
 import time
 
 from PIL import Image, ImageChops, ImageStat
+from hyprland_session import find_owned_instance, run_hyprctl, wayland_output_ready
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -273,26 +274,20 @@ def run(out, plugin, runtime, procs, record, single_output):
     env.update(WAYLAND_DISPLAY='burn-parent', AQ_BACKENDS='wayland')
     # A published socket can precede the parent's usable wl_output. Complete
     # a registry round trip before Aquamarine negotiates its first swapchain.
-    until(lambda: 'wl_output' in sp.run(['wayland-info'], env=env, text=True,
-                                        capture_output=True, timeout=5).stdout, parent)
+    until(lambda: wayland_output_ready(env, timeout=5), parent)
     compositor = start('hyprland', ['Hyprland', '-c', ROOT / 'tests/nested/hyprland.lua'])
 
     def identify():
-        reply = sp.run(['hyprctl', 'instances', '-j'], env=env, text=True, capture_output=True).stdout.strip()
-        return next((v for v in json.loads(reply) if v['pid'] == compositor.pid and
-                     (runtime / 'hypr' / v['instance'] / '.socket.sock').is_socket()), None) if reply.startswith('[') else None
+        return find_owned_instance(
+            runtime, env, lambda pid: pid == compositor.pid, parent_socket='burn-parent')
 
     instance = until(identify, compositor)
     env.update(HYPRLAND_INSTANCE_SIGNATURE=instance['instance'], WAYLAND_DISPLAY=instance['wl_socket'])
 
     def hc(*cmd):
-        result = sp.run(['hyprctl', '-i', instance['instance'], *cmd], env=env, text=True, capture_output=True)
-        reply = result.stdout.strip()
-        if result.returncode:
-            raise RuntimeError((cmd, reply, result.stderr))
-        if cmd[0] in ('eval', 'dispatch', 'plugin') and reply != 'ok':
-            raise RuntimeError((cmd, reply))
-        return reply
+        return run_hyprctl(
+            env, instance['instance'], *cmd, timeout=10, process=compositor,
+            require_success=True, ok_commands=('eval', 'dispatch', 'plugin'))
 
     def ready_outputs():
         return [m for m in json.loads(hc('-j', 'monitors')) if m['name'] != 'FALLBACK'

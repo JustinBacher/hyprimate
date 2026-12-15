@@ -68,7 +68,6 @@ def selection(path, milliseconds, tint):
 
 def settings(open_effect, close_effect):
     return ('hl.config({plugin={hyprimate={window={style="liquid",movement={enabled=false},'
-            'options={liquid={backend="native"}},' +
             'open=' + open_effect + ',close=' + close_effect + '}}}})')
 
 
