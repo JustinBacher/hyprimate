@@ -19,7 +19,7 @@ import tempfile
 import time
 
 from PIL import Image, ImageChops, ImageStat
-from hyprland_session import find_owned_instance, run_hyprctl, wayland_output_ready
+from hyprland_session import find_owned_instance, run_hyprctl, wait_for_private_process, wayland_output_ready
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -63,13 +63,7 @@ def wallpaper():
 
 
 def until(fn, process):
-    deadline = time.monotonic() + 30
-    while time.monotonic() < deadline and process.poll() is None:
-        result = fn()
-        if result:
-            return result
-        time.sleep(.05)
-    raise RuntimeError(f'private process not ready (exit {process.poll()}); see logs')
+    return wait_for_private_process(fn, process, 'readiness; see private process logs', 30)
 
 
 def movement_matrix(hc, send, scene, snap, baseline, difference, metrics, out, compositor_pid):

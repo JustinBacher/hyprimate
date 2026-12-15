@@ -5,7 +5,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from hyprland_session import find_owned_instance, run_hyprctl, wayland_output_ready
+from hyprland_session import find_owned_instance, run_hyprctl, wait_for_private_process, wayland_output_ready
 
 
 def _socket(path):
@@ -131,3 +131,27 @@ def test_run_hyprctl_ok_and_failure_replies_are_exact():
     with pytest.raises(RuntimeError) as caught:
         run_hyprctl({}, 'sig', 'monitors', runner=failed, require_success=True)
     assert caught.value.args == ((('monitors',), 'out', 'err'),)
+
+
+def test_private_process_wait_retries_then_returns_ready_value(monkeypatch):
+    monkeypatch.setattr('hyprland_session.time.monotonic', lambda: 0)
+    monkeypatch.setattr('hyprland_session.time.sleep', lambda _: None)
+    values = iter([None, 'ready'])
+    process = SimpleNamespace(poll=lambda: None)
+    assert wait_for_private_process(lambda: next(values), process, 'boot') == 'ready'
+
+
+def test_private_process_wait_does_not_probe_an_exited_process():
+    process = SimpleNamespace(poll=lambda: 37)
+    with pytest.raises(RuntimeError, match='private process exited.*37'):
+        wait_for_private_process(lambda: pytest.fail('probed after exit'), process, 'boot')
+
+
+def test_private_process_wait_stops_at_deadline(monkeypatch):
+    times = iter([0, 0, 2])
+    monkeypatch.setattr('hyprland_session.time.monotonic', lambda: next(times))
+    monkeypatch.setattr('hyprland_session.time.sleep', lambda _: None)
+    values = iter([False])
+    process = SimpleNamespace(poll=lambda: None)
+    with pytest.raises(RuntimeError, match='boot.*timed out'):
+        wait_for_private_process(lambda: next(values), process, 'boot', timeout=1)

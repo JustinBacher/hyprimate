@@ -21,6 +21,7 @@ from PIL import Image
 import construction_evidence as evidence
 import construction_output_recreation_evidence as recreation
 import construction_output_recreation_soak as soak
+from hyprland_session import wait_for_private_process as wait_for
 
 
 SIZE = (480, 320)
@@ -30,18 +31,6 @@ DURATION = 12.0
 def require(condition, detail):
     if not condition:
         raise RuntimeError(detail)
-
-
-def wait_for(predicate, process, detail, timeout=10.0):
-    deadline = time.monotonic() + timeout
-    while time.monotonic() < deadline:
-        if process.poll() is not None:
-            raise RuntimeError((detail, "private compositor exited", process.returncode))
-        value = predicate()
-        if value:
-            return value
-        time.sleep(0.05)
-    raise RuntimeError((detail, "timed out"))
 
 
 def rows_from_log(path):

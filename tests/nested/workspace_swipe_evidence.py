@@ -20,6 +20,7 @@ import sys
 import tempfile
 import time
 
+from hyprland_session import wait_for_private_process
 
 HYPRLAND = Path('/usr/bin/Hyprland')
 CASES = ('keyboard', 'forward', 'reverse', 'cancel', 'interrupt', 'continuous')
@@ -96,14 +97,7 @@ def preflight(args, *, drm=False):
 
 
 def poll(session, predicate, description, timeout=12):
-    deadline = time.monotonic() + timeout
-    while time.monotonic() < deadline:
-        require(session.hypr.poll() is None, f'Private compositor terminated: {session.hypr.returncode}')
-        value = predicate()
-        if value:
-            return value
-        time.sleep(.025)
-    raise RuntimeError(f'Timed out: {description}')
+    return wait_for_private_process(predicate, session.hypr, description, timeout, interval=.025)
 
 
 def configuration():

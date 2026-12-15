@@ -2,12 +2,27 @@
 import json
 from pathlib import Path
 import subprocess
+import time
 
 
 def _safe_component(value):
     """True only for one non-empty path component (never '', '.', or '..')."""
     return (isinstance(value, str) and bool(value) and value not in ('.', '..')
             and Path(value).name == value)
+
+
+def wait_for_private_process(predicate, process, detail, timeout=10.0, *, interval=0.05):
+    """Return the first ready result; never probe after the child has exited."""
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        status = process.poll()
+        if status is not None:
+            raise RuntimeError((detail, 'private process exited', status))
+        value = predicate()
+        if value:
+            return value
+        time.sleep(interval)
+    raise RuntimeError((detail, 'timed out'))
 
 
 def wayland_output_ready(env, *, runner=None, timeout=2):
