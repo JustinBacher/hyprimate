@@ -1,7 +1,6 @@
 #pragma once
 
 #include <array>
-#include <cstdio>
 
 #include <GLES3/gl3.h>
 

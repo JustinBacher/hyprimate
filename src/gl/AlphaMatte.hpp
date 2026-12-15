@@ -1,7 +1,5 @@
 #pragma once
 
-#include <cstdio>
-
 #include "gl/RawGlState.hpp"
 #include "gl/ShaderCompile.hpp"
 
@@ -47,8 +45,6 @@ void main() { matte = vec4(texelFetch(hypr_color, ivec2(gl_FragCoord.xy), 0).a);
 )";
             std::string error;
             m_program = compile_raster_program(vertex, fragment, error);
-            if (!m_program && !error.empty())
-                std::fprintf(stderr, "hyprimate: alpha matte %s\n", error.c_str());
             if (m_program) {
                 const GLint sampler = glGetUniformLocation(m_program, "hypr_color");
                 if (sampler >= 0) {

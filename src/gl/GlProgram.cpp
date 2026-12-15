@@ -1,5 +1,4 @@
 #include <array>
-#include <cstdio>
 
 #include "gl/GlProgram.hpp"
 
@@ -11,8 +10,6 @@ namespace hyprimate::gl {
             const char *message) noexcept {
             if (report)
                 report(label, stage, message);
-            else
-                (void)std::fprintf(stderr, "hyprimate: %s %s: %s\n", label, stage, message);
         }
 
         [[nodiscard]] GLuint compile_shader(GLenum type,
