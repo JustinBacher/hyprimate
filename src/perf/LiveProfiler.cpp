@@ -153,10 +153,26 @@ namespace hyprimate::perf {
             Memory baseline, current;
             std::uint64_t rss_peak = 0;
         };
+        // Report-only view: every field state_json reads, and none of the
+        // write-only frame scratch (frame aggregates, monitors, token cursor).
+        struct ReportSnapshot {
+            std::array<const Row *, ROWS> rows{};
+            std::array<const OutputTiming *, MONITORS> output_timing{};
+            std::vector<OutsideInterval> outside_intervals;
+            std::size_t outside_count = 0, row_count = 0;
+            std::array<std::uint64_t, 6> output_drops{};
+            std::uint64_t session_token = 0, started = 0, stopped = 0;
+            std::uint64_t dropped_rows = 0, dropped_monitors = 0, dropped_gpu = 0;
+            std::uint64_t dropped_frame_aggregates = 0, disjoint_events = 0,
+                          rejected_presentations = 0, outside_dropped = 0;
+            GpuStatus gpu_status = GpuStatus::NoContext;
+            Memory baseline, current;
+            std::uint64_t rss_peak = 0, collector_storage = 0;
+        };
         std::mutex mutex;
         std::shared_ptr<State> state;
         std::shared_ptr<const State> retained_state;
-        std::string stopped_report;
+        std::shared_ptr<const std::string> stopped_report;
         std::uint64_t stopped_generation = 0;
         // One atomic token publishes both the session identity and enabled bit.
         std::atomic<std::uint64_t> token{0};
@@ -265,7 +281,7 @@ namespace hyprimate::perf {
             // the only mutable state; an inactive generation is retained immutably
             // (like a stopped one) so report() never aliases a mutable `state`.
             retained_state.reset();
-            stopped_report.clear();
+            stopped_report.reset();
             stopped_generation = 0;
             if (running) {
                 state = std::move(next);
@@ -275,44 +291,6 @@ namespace hyprimate::perf {
             }
             token.store(
                 next_token | static_cast<std::uint64_t>(running), std::memory_order_release);
-        }
-        // Deep copy for a running report only. Stopped generations need no copy:
-        // stop() transfers ownership to retained_state, which recording can no
-        // longer reach once the token is even and `state` is null.
-        std::shared_ptr<State> snapshot_state(const State &source) {
-            auto copy = std::make_shared<State>();
-            copy->row_count = source.row_count;
-            for (std::size_t i = 0; i < source.row_count; ++i)
-                copy->rows[i] = std::make_unique<Row>(*source.rows[i]);
-            for (std::size_t i = 0; i < MONITORS; ++i)
-                if (source.monitors[i])
-                    copy->monitors[i] = std::make_unique<Monitor>(*source.monitors[i]);
-            copy->frame_aggregates = source.frame_aggregates;
-            for (std::size_t i = 0; i < MONITORS; ++i)
-                if (source.output_timing[i])
-                    copy->output_timing[i] =
-                        std::make_unique<OutputTiming>(*source.output_timing[i]);
-            copy->output_drops = source.output_drops;
-            copy->outside_count = source.outside_count;
-            copy->outside_intervals = source.outside_intervals;
-            copy->outside_dropped = source.outside_dropped;
-            copy->next_frame_token = source.next_frame_token;
-            copy->dropped_frame_aggregates = source.dropped_frame_aggregates;
-            copy->session_token = source.session_token;
-            copy->running = source.running;
-            copy->started = source.started;
-            copy->stopped = source.stopped;
-            copy->memory_time = source.memory_time;
-            copy->dropped_rows = source.dropped_rows;
-            copy->dropped_monitors = source.dropped_monitors;
-            copy->dropped_gpu = source.dropped_gpu;
-            copy->disjoint_events = source.disjoint_events;
-            copy->rejected_presentations = source.rejected_presentations;
-            copy->gpu_status = source.gpu_status;
-            copy->baseline = source.baseline;
-            copy->current = source.current;
-            copy->rss_peak = source.rss_peak;
-            return copy;
         }
         std::uint64_t collector_storage_bytes(const State &data) noexcept {
             std::uint64_t bytes = sizeof(State);
@@ -326,6 +304,99 @@ namespace hyprimate::perf {
             for (std::size_t i = 0; i < data.outside_count; ++i)
                 bytes += data.outside_intervals[i].operation.capacity();
             return bytes;
+        }
+        std::uint64_t report_storage_bytes(const State &data) noexcept {
+            return collector_storage_bytes(data);
+        }
+        std::uint64_t report_storage_bytes(const ReportSnapshot &data) noexcept {
+            return data.collector_storage;
+        }
+        // Reused per-reporting-thread snapshot storage, grown lazily to the
+        // sizes observed under the recording lock on the previous attempt.
+        // ensure_observed() runs only outside the lock and only ever grows
+        // (retained high-water storage is reused across reports), so a
+        // one-row report allocates one Row of scratch, not the fixed
+        // ROWS/MONITORS/SAMPLES maxima (~7 MiB). Once the observed sizes fit,
+        // fill_snapshot_locked() under the lock copies into existing storage
+        // (including reserved outside-string capacities): no allocation, and
+        // no frame scratch is copied at all.
+        struct ReportScratch {
+            ReportSnapshot snapshot;
+            std::vector<Row> row_storage;
+            std::vector<OutputTiming> output_storage;
+            std::size_t observed_rows = 0, observed_outputs = 0, observed_outside = 0;
+            std::array<std::size_t, SAMPLES> observed_outside_lengths{};
+
+            void observe_locked(const State &source) noexcept {
+                observed_rows = source.row_count;
+                observed_outputs = 0;
+                for (const auto &entry : source.output_timing)
+                    if (entry) ++observed_outputs;
+                observed_outside = source.outside_count;
+                for (std::size_t i = 0; i < observed_outside; ++i)
+                    observed_outside_lengths[i] = source.outside_intervals[i].operation.size();
+            }
+            bool fits_observed() const noexcept {
+                if (row_storage.size() < observed_rows ||
+                    output_storage.size() < observed_outputs ||
+                    snapshot.outside_intervals.size() < observed_outside)
+                    return false;
+                for (std::size_t i = 0; i < observed_outside; ++i)
+                    if (snapshot.outside_intervals[i].operation.capacity() <
+                        observed_outside_lengths[i])
+                        return false;
+                return true;
+            }
+            void ensure_observed() {
+                if (row_storage.size() < observed_rows) row_storage.resize(observed_rows);
+                if (output_storage.size() < observed_outputs)
+                    output_storage.resize(observed_outputs);
+                if (snapshot.outside_intervals.size() < observed_outside)
+                    snapshot.outside_intervals.resize(observed_outside);
+                for (std::size_t i = 0; i < observed_outside; ++i) {
+                    auto &operation = snapshot.outside_intervals[i].operation;
+                    if (operation.capacity() < observed_outside_lengths[i])
+                        operation.reserve(observed_outside_lengths[i]);
+                }
+            }
+        };
+        // Precondition: scratch.fits_observed() held under this same lock
+        // acquisition, so every destination is pre-sized (and outside string
+        // capacities pre-reserved) and these copies allocate nothing.
+        void fill_snapshot_locked(ReportScratch &scratch, State &source) noexcept {
+            auto &snapshot = scratch.snapshot;
+            snapshot.row_count = source.row_count;
+            for (std::size_t i = 0; i < source.row_count; ++i) {
+                scratch.row_storage[i] = *source.rows[i];
+                snapshot.rows[i] = &scratch.row_storage[i];
+            }
+            for (std::size_t i = source.row_count; i < ROWS; ++i) snapshot.rows[i] = nullptr;
+            std::size_t output = 0;
+            for (std::size_t i = 0; i < MONITORS; ++i) {
+                snapshot.output_timing[i] = nullptr;
+                if (!source.output_timing[i]) continue;
+                scratch.output_storage[output] = *source.output_timing[i];
+                snapshot.output_timing[i] = &scratch.output_storage[output++];
+            }
+            for (std::size_t i = 0; i < source.outside_count; ++i)
+                snapshot.outside_intervals[i] = source.outside_intervals[i];
+            snapshot.outside_count = source.outside_count;
+            snapshot.output_drops = source.output_drops;
+            snapshot.session_token = source.session_token;
+            snapshot.started = source.started;
+            snapshot.stopped = source.stopped;
+            snapshot.dropped_rows = source.dropped_rows;
+            snapshot.dropped_monitors = source.dropped_monitors;
+            snapshot.dropped_gpu = source.dropped_gpu;
+            snapshot.dropped_frame_aggregates = source.dropped_frame_aggregates;
+            snapshot.disjoint_events = source.disjoint_events;
+            snapshot.rejected_presentations = source.rejected_presentations;
+            snapshot.outside_dropped = source.outside_dropped;
+            snapshot.gpu_status = source.gpu_status;
+            snapshot.baseline = source.baseline;
+            snapshot.current = source.current;
+            snapshot.rss_peak = source.rss_peak;
+            snapshot.collector_storage = collector_storage_bytes(source);
         }
         void observe_memory(Row &row, const Memory &memory) noexcept {
             if (!memory.valid) return;
@@ -355,7 +426,8 @@ namespace hyprimate::perf {
             }
             out << '}';
         }
-        std::string state_json(const State &data) {
+        template <typename Data>
+        std::string state_json_impl(const Data &data) {
             constexpr std::array<std::string_view, 4> GPU_STATUSES{
                 "no_context", "unsupported", "available", "disjoint"};
             std::ostringstream out;
@@ -416,7 +488,8 @@ namespace hyprimate::perf {
                 if (i) out << ',';
                 const auto &sample = data.outside_intervals[i];
                 out << "{\"monitor\":" << sample.monitor
-                    << ",\"operation\":" << quoted(sample.operation)
+                    << ",\"operation\":"
+                    << quoted(sample.operation)
                     << ",\"start_monotonic_ns\":" << sample.start
                     << ",\"end_monotonic_ns\":" << sample.end
                     << ",\"wall_ns\":" << sample.end - sample.start
@@ -471,7 +544,7 @@ namespace hyprimate::perf {
                 << static_cast<std::int64_t>(data.current.rss) -
                        static_cast<std::int64_t>(data.baseline.rss)
                 << ",\"virtual_bytes\":" << data.current.virtual_bytes
-                << ",\"collector_storage_bytes\":" << collector_storage_bytes(data)
+                << ",\"collector_storage_bytes\":" << report_storage_bytes(data)
                 << ",\"sampling_interval_ms\":250},\"styles\":[";
             for (std::size_t i = 0; i < data.row_count; ++i) {
                 if (i) out << ',';
@@ -542,6 +615,9 @@ namespace hyprimate::perf {
             out << "]}";
             return out.str();
         }
+        std::string state_json(const State &data) {
+            return state_json_impl(data);
+        }
     }  // namespace
 
     bool enabled() noexcept {
@@ -578,7 +654,7 @@ namespace hyprimate::perf {
                 state->outside_intervals.shrink_to_fit();
         } catch (...) {
         }
-        stopped_report.clear();
+        stopped_report.reset();
         stopped_generation = 0;
         // O(1) ownership transfer, no allocation or copy under the lock: the same
         // State becomes the immutable retained generation. Recording paths are
@@ -661,9 +737,13 @@ namespace hyprimate::perf {
         m_cpu = clock_ns(CLOCK_THREAD_CPUTIME_ID);
         // Own the name only for the outermost eligible scope, the sole scope that
         // records: callers may hand over a temporary or a string they mutate later.
+        // A plain std::string keeps short names in SSO storage in this scope
+        // object: no heap allocation at all (make_shared allocated even for
+        // SSO-length names).
         try {
-            m_operation.assign(operation);
+            if (!operation.empty()) m_operation.assign(operation.data(), operation.size());
         } catch (...) {
+            m_operation.clear();
             m_session = 0;
         }
     }
@@ -684,7 +764,7 @@ namespace hyprimate::perf {
             if (state->outside_intervals.size() == state->outside_count)
                 state->outside_intervals.emplace_back();
             state->outside_intervals[state->outside_count] = {
-                m_operation, m_monitor, m_wall, wall, cpu - m_cpu};
+                std::move(m_operation), m_monitor, m_wall, wall, cpu - m_cpu};
             ++state->outside_count;
         } catch (...) {
             ++state->outside_dropped;
@@ -975,81 +1055,71 @@ namespace hyprimate::perf {
         if (status == GpuStatus::Disjoint) ++state->disjoint_events;
     }
     std::string report() {
-        // /proc I/O happens unlocked; generation selection and any snapshot happen
-        // under one lock acquisition, and serialization happens unlocked. A racing
-        // start/stop/reset therefore changes *which* generation is selected at
-        // lock time rather than invalidating a pre-lock capture: no recursion,
-        // no retry, and never a mutable running state serialized unlocked.
-        const bool was_enabled = enabled();
-        const Memory memory = was_enabled ? process_memory() : Memory{};
+        const Memory memory = enabled() ? process_memory() : Memory{};
         std::shared_ptr<const State> stopped_source;
-        std::shared_ptr<State> sampled;
-        std::string cached;
+        std::shared_ptr<const std::string> cached;
         std::uint64_t selected_generation = 0;
-        bool have_cached = false;
-        {
-            std::lock_guard lock(mutex);
-            selected_generation = token.load(std::memory_order_relaxed);
-            if (selected_generation & 1U) {
-                if (state && was_enabled) {
+        bool captured = false;
+        ReportScratch scratch;
+        // Select and copy one coherent generation under the recording lock.
+        // When the scratch is too small, observe what is needed, grow out of
+        // lock and reselect. Bound retries if recording or restarts keep
+        // outrunning snapshot preparation.
+        // Within a generation, a failed fit requires at least one append
+        // to a bounded collector, so ordinary concurrent growth cannot
+        // exhaust this bound. Repeated generation changes can.
+        constexpr std::size_t attempts = ROWS + MONITORS + SAMPLES + 1;
+        for (std::size_t attempt = 0; attempt < attempts; ++attempt) {
+            {
+                std::lock_guard lock(mutex);
+                selected_generation = token.load(std::memory_order_relaxed);
+                if (!(selected_generation & 1U)) {
+                    if (stopped_generation == selected_generation && stopped_report)
+                        cached = stopped_report;
+                    else if (retained_state && retained_state->session_token == selected_generation)
+                        stopped_source = retained_state;
+                    break;
+                }
+                if (memory.valid) {
                     state->current = memory;
-                    if (state->current.valid)
-                        state->rss_peak = std::max(state->rss_peak, memory.rss);
+                    state->rss_peak = std::max(state->rss_peak, memory.rss);
                 }
-                // Snapshot under the lock, serialize outside it: concurrent
-                // recording may not mutate a generation already being reported.
-                if (state) {
-                    try {
-                        sampled = snapshot_state(*state);
-                    } catch (...) {
-                    }
+                scratch.observe_locked(*state);
+                if (scratch.fits_observed()) {
+                    fill_snapshot_locked(scratch, *state);
+                    captured = true;
+                    break;
                 }
-            } else if (stopped_generation == selected_generation && !stopped_report.empty()) {
-                cached = stopped_report;
-                have_cached = true;
-            } else if (retained_state && retained_state->session_token == selected_generation) {
-                // Immutable by construction (stop transfer / inactive reset): the
-                // local shared_ptr keeps it alive even if a concurrent start/reset
-                // replaces the global retained_state.
-                stopped_source = retained_state;
             }
-        }
-        if (have_cached) return cached;
-        if (sampled) {
+            if (attempt + 1 == attempts) break;
             try {
-                return state_json(*sampled);
+                scratch.ensure_observed();
             } catch (...) {
-                return "{\"schema_version\":1,\"enabled\":true,\"styles\":[]}";
+                break;
             }
         }
-        if (!stopped_source)
-            return (selected_generation & 1U)
-                       ? "{\"schema_version\":1,\"enabled\":true,\"styles\":[]}"
-                       : "{\"schema_version\":1,\"enabled\":false,\"styles\":[]}";
-        std::string computed;
+        // Both the active snapshot and the stopped collector are immutable to
+        // recording here. Copying a cached report also needs no recording lock.
         try {
-            computed = state_json(*stopped_source);
-        } catch (...) {
-            return "{\"schema_version\":1,\"enabled\":false,\"styles\":[]}";
-        }
-        {
-            std::lock_guard lock(mutex);
-            if (token.load(std::memory_order_relaxed) == selected_generation) {
-                if (stopped_generation == selected_generation && !stopped_report.empty()) {
-                    // Another reporter published first; the cache is authoritative.
-                    retained_state.reset();
-                } else if (retained_state == stopped_source) {
-                    try {
+            if (cached) return *cached;
+            if (captured) return state_json_impl(scratch.snapshot);
+            if (stopped_source) {
+                auto computed = std::make_shared<const std::string>(state_json(*stopped_source));
+                {
+                    std::lock_guard lock(mutex);
+                    if (token.load(std::memory_order_relaxed) == selected_generation &&
+                        retained_state == stopped_source) {
                         stopped_report = computed;
                         stopped_generation = selected_generation;
-                        // The cache now holds the report: release the large retained
-                        // collector instead of keeping it for later reports.
                         retained_state.reset();
-                    } catch (...) {
                     }
                 }
+                return *computed;
             }
+        } catch (...) {
         }
-        return computed;
+        return (selected_generation & 1U)
+                   ? "{\"schema_version\":1,\"enabled\":true,\"styles\":[]}"
+                   : "{\"schema_version\":1,\"enabled\":false,\"styles\":[]}";
     }
 }  // namespace hyprimate::perf

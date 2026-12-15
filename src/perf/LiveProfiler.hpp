@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <memory>
 #include <string>
 #include <string_view>
 
@@ -46,6 +47,8 @@ namespace hyprimate::perf {
         OutsideOutputScope &operator=(const OutsideOutputScope &) = delete;
 
       private:
+        // Owned name; plain std::string keeps short names in SSO storage in
+        // this scope object, with no heap control-block allocation per scope.
         std::string m_operation;
         std::uint64_t m_monitor = 0, m_session = 0, m_wall = 0, m_cpu = 0, m_epoch = 0;
         bool m_counted = false;

@@ -24,6 +24,9 @@ namespace {
         frame_end(monitor);
         present(monitor, stamp, true, 100);
     }
+    void emit_report(const char *name, const std::string &text) {
+        std::cout << "{\"case\":\"" << name << "\",\"report\":" << text << "}\n";
+    }
 }  // namespace
 int main() {
     reset();
@@ -233,6 +236,17 @@ int main() {
     emit("outside_dynamic_operation");
     reset();
     start();
+    {
+        std::string operation(80, 'x');
+        operation.replace(0, 4, "long");
+        {
+            OutsideOutputScope long_operation(11, operation);
+        }
+        operation.assign(80, 'y');
+    }
+    emit("outside_long_operation");
+    reset();
+    start();
     for (unsigned i = 0; i < 600; ++i) {
         OutsideOutputScope scope(11, "bounded-outside");
     }
@@ -243,6 +257,49 @@ int main() {
     worker_overload(PAPER, std::numeric_limits<double>::quiet_NaN(), 5, 5, 5);
     worker_overload(PAPER, std::numeric_limits<double>::infinity(), 7, 7, 7);
     emit("overload_nonfinite");
+    // Snapshot one generation while recording appends rows, output histories,
+    // long interval names and pending frame aggregates.
+    {
+        reset();
+        start();
+        const auto session = generation();
+        gpu_sample(PAPER, session, 1'000'000);
+        std::vector<std::string> growth_styles;
+        for (unsigned i = 0; i < 32; ++i)
+            growth_styles.emplace_back("growth-style-" + std::to_string(i));
+        std::atomic<bool> ready{false};
+        std::thread grower([&] {
+            while (!ready.load(std::memory_order_acquire)) std::this_thread::yield();
+            for (unsigned i = 0; i < 400; ++i) {
+                gpu_sample(PAPER, session, 1'000);
+                const Key fresh{Domain::Workspace, growth_styles[i % growth_styles.size()], "grow"};
+                gpu_sample(fresh, session, 2'000);
+                frame_begin(11, 100);
+                {
+                    FrameScope scope(fresh, 11);
+                    if (scope.token()) frame_gpu_begin(scope.token(), scope.session());
+                }
+                frame_end(11);
+                output_sample(session,
+                    20 + (i % 8),
+                    1'000'000,
+                    500'000,
+                    1'450'000'000ULL + i,
+                    1'000'000'000ULL,
+                    500'000'000ULL,
+                    100'000'000ULL,
+                    200'000'000ULL);
+                OutsideOutputScope outside(11, "growth-outside-operation-with-a-long-name");
+            }
+        });
+        ready.store(true, std::memory_order_release);
+        for (unsigned i = 0; i < 24; ++i) {
+            const auto name = "concurrent_growth_" + std::to_string(i);
+            emit_report(name.c_str(), report());
+        }
+        grower.join();
+        emit("concurrent_growth_24");
+    }
     // Bounded concurrency regression: report() racing start/stop/reset and
     // recording must complete (no recursive-lock deadlock on a generation race)
     // and every report must be a well-formed, generation-coherent snapshot.

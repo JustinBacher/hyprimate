@@ -223,6 +223,12 @@ class LiveProfilerTests(unittest.TestCase):
             [interval["operation"] for interval in intervals],
             ["dynamic-before-record", "temporary-operation"],
         )
+        timing = CASES["outside_long_operation"]["output_timing"]
+        self.assertEqual(timing["outside_dropped"], 0)
+        self.assertEqual(
+            [interval["operation"] for interval in timing["outside_intervals"]],
+            ["long" + "x" * 76],
+        )
 
     def test_nonfinite_worker_overload_values_are_rejected(self):
         paper = row(CASES["overload_nonfinite"], "paper")
@@ -243,6 +249,50 @@ class LiveProfilerTests(unittest.TestCase):
         paper = row(report, "paper")
         self.assertEqual(paper["gpu"]["samples"], 1)
         self.assertEqual(paper["gpu"]["p50_ms"], 2)
+
+    def test_concurrent_growth_reports_are_coherent(self):
+        cases = [
+            CASES[name]
+            for name in sorted(
+                (key for key in CASES if key.startswith("concurrent_growth_")),
+                key=lambda key: int(key.rsplit("_", 1)[1]),
+            )
+        ]
+        self.assertTrue(cases)
+        previous_samples = 0
+        previous_styles = 0
+        for report in cases:
+            self.assertTrue(report["enabled"])
+            self.assertEqual(report["generation"] % 2, 1)
+            self.assertGreaterEqual(len(report["styles"]), previous_styles)
+            previous_styles = len(report["styles"])
+            timing = report["output_timing"]
+            self.assertLessEqual(len(timing["outside_intervals"]), 512)
+            self.assertLessEqual(len(timing["monitors"]), 16)
+            for style in report["styles"]:
+                series = [
+                    style["gpu"],
+                    style["frame_submission_cpu"],
+                    style["frame_gpu_query_sum"],
+                    style["draw_intervals"],
+                    style["presentation_intervals"],
+                    style["presentation_callback_intervals"],
+                ]
+                series += [
+                    item
+                    for phase in style["cpu"].values()
+                    for item in phase.values()
+                ]
+                for item in series:
+                    self.assertEqual(
+                        item["retained_samples"], min(item["samples"], 512))
+            paper_samples = row(report, "paper")["gpu"]["samples"]
+            self.assertGreaterEqual(paper_samples, previous_samples)
+            previous_samples = paper_samples
+        self.assertEqual(previous_samples, 401)
+        self.assertEqual(previous_styles, 33)
+        self.assertEqual(len(timing["monitors"]), 8)
+        self.assertEqual(len(timing["outside_intervals"]), 400)
 
 
 if __name__ == "__main__":
