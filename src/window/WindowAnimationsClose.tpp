@@ -8,6 +8,7 @@
 #include "StyleContract.hpp"
 #include "WindowDyingFrame.hpp"
 #include "WindowCloseBind.hpp"
+#include "WindowCloseAdmission.hpp"
 
 #include "diagnostics/SmokeEvidence.hpp"
 
@@ -62,7 +63,6 @@ namespace hyprimate::animation {
         auto observation = m_port.observe(WINDOW);
         if (!original_owner()) return;
         bool drawn_open = false;
-        bool drawn_worker_close = false;
         if constexpr (requires { m_port.supports_drawn_worker_close(); }) {
             if (m_port.supports_drawn_worker_close() && original_owner() && ORIGINAL_HANDLE) {
                 visit(*ORIGINAL_HANDLE, [&]<class Style>(auto &slot, auto &) {
@@ -74,313 +74,192 @@ namespace hyprimate::animation {
         if (!original_owner()) return;
         const bool drawn_handoff = drawn_open && window->handle &&
             window->handle->style == KIND && paper_close_request;
-        const auto *mapped = window->handle ? record(*window->handle) : nullptr;
-        const bool blank_open = drawn_open && mapped && !mapped->mapped().mapped_failed &&
-            mapped->mapped().open_presentation == OpenPresentation::Pending;
-        // Even a blank Open must not take over a protected or blurred snapshot.
-        const bool INVALID_DRAWN_CLOSE = (drawn_handoff || blank_open) && (!m_policy.enabled || m_policy.inert ||
-                !m_policy.close_available || !observation || !window->previous ||
-                !public_mapped_source_allowed(*window, *observation) ||
-                m_port.mapped_blur_required(WINDOW) ||
-                m_port.workspace_switch(observation->monitor) || observation->workspace_moving);
-        if (!original_owner()) return;
-        if (INVALID_DRAWN_CLOSE) {
-            end(*ORIGINAL_HANDLE, End::Interrupted);
-            return;
-        }
-        // A transparent Open has already replaced the client. Cancel its
-        // worker before snapshot capture, then own only a verified blank
-        // fadeout; never start a fresh native flat-sheet close.
-        if (window->handle) {
-            auto *entry = mapped_record(*window->handle);
-            if (entry && entry->mapped().open_presentation == OpenPresentation::Pending && !entry->mapped().mapped_failed &&
-                observation && observation->mapped && !observation->fullscreen &&
-                is_usable(observation->capture) && is_usable(observation->body) &&
-                std::isfinite(observation->scale) && observation->scale > 0 &&
-                m_policy.enabled && !m_policy.inert && !observation->no_screen_share &&
-                m_port.session_unlocked() && m_port.identity(WINDOW) == window_id) {
-                if (!original_owner()) return;
-                const auto EXPECTED_HANDLE = *ORIGINAL_HANDLE;
-                visit(EXPECTED_HANDLE, []<class Style>(auto &slot, auto &resources) {
-                    if constexpr (requires { Style::revoke_mapped_worker(slot.state, resources); })
-                        Style::revoke_mapped_worker(slot.state, resources);
-                });
-                if (!original_owner()) return;
-                release_drive(*window);
-                if (!original_owner()) return;
-                observation = m_port.observe(WINDOW);
-                if (!original_owner()) return;
-                entry = mapped_record(EXPECTED_HANDLE);
-                if (!entry || entry->mapped().open_presentation != OpenPresentation::Pending ||
-                    entry->mapped().mapped_failed) return;
-                const bool invalid = !observation || !observation->mapped || observation->fullscreen ||
-                    !is_usable(observation->capture) || !is_usable(observation->body) ||
-                    (drawn_open && (!public_mapped_source_allowed(*window, *observation) ||
-                        m_port.mapped_blur_required(WINDOW)));
-                if (!original_owner()) return;
-                if (invalid) {
-                    end(EXPECTED_HANDLE, End::Interrupted);
-                    return;
-                }
-                entry = mapped_record(EXPECTED_HANDLE);
-                auto place = detail::place(*observation, {}, next_seed());
-                entry->monitor = observation->monitor;
-                entry->workspace = observation->workspace;
-                entry->continuation_event_seed = place.seed;
-                entry->no_screen_share = observation->no_screen_share;
-                entry->window_lifecycle = false;
-                entry->captured_scale = observation->scale;
-                entry->source_device = detail::source_device(*observation);
-                entry->current = {};
-                entry->begin_capture({.close = {.place = std::move(place), .public_close_only = true},
-                    .since = now, .target = CaptureTarget::BlankOpen, .drawn_worker_close = drawn_open});
-                detach_transformer(window->window, *window->handle);
-                return;
-            }
-            if (entry && drawn_handoff) {
-                if (!m_policy.closing) {
-                    end(*window->handle, End::Interrupted);
-                    return;
-                }
-                const auto saved = entry->mapped().drawn_worker_place;
-                const auto output = observation ? m_port.monitor_facts(observation->monitor) : std::nullopt;
-                if (!original_owner()) return;
-                entry = mapped_record(*ORIGINAL_HANDLE);
-                const auto same_place = [&](const Observation &a, const Observation &b) {
-                    return a.window == b.window && a.monitor == b.monitor && a.workspace == b.workspace &&
-                        a.scale == b.scale && a.output_transform == b.output_transform &&
-                        a.pinned == b.pinned && detail::same_box(a.body, b.body) &&
-                        detail::same_box(a.capture, b.capture) && detail::same_box(a.screen, b.screen) &&
-                        detail::same_box(detail::source_device(a), detail::source_device(b));
-                };
-
-                bool prepared = false;
-                std::uint64_t selected_serial = 0;
-                visit(*window->handle, [&]<class Style>(auto &slot, auto &) {
+        CloseAdmissionFacts admission_facts;
+        admission_facts.policy = m_policy;
+        admission_facts.window = window_id;
+        admission_facts.handle = ORIGINAL_HANDLE;
+        admission_facts.observation = observation;
+        admission_facts.previous = window->previous;
+        admission_facts.drawn_open = drawn_open;
+        admission_facts.drawn_handoff = drawn_handoff;
+        admission_facts.original_style_matches_kind = window->handle && window->handle->style == KIND;
+        const auto still_mapped_handle = [&](Handle handle) {
+            if (!ticket.valid()) return false;
+            window = tracked(window_id);
+            return window && window->incarnation == INCARNATION && window->handle == handle && mapped_record(handle);
+        };
+        const auto detach = [&](Handle handle) { detach_transformer(WINDOW, handle); };
+        const auto finish = [&](Handle handle, End why) { end(handle, why); };
+        auto admitted = WindowCloseAdmission::admit_pre_style(m_core, ticket, admission_facts, {
+            .still_current = [&] { return original_owner(); },
+            .still_mapped_handle = still_mapped_handle,
+            .observe = [&] { return m_port.observe(WINDOW); },
+            .previous = [&]() -> std::optional<Observation> {
+                auto *live = tracked(window_id);
+                return live ? live->previous : std::nullopt;
+            },
+            .public_source_allowed = [&](const Observation &candidate) {
+                auto *live = tracked(window_id);
+                return live && live->incarnation == INCARNATION && public_mapped_source_allowed(*live, candidate);
+            },
+            .mapped_blur_required = [&] { return m_port.mapped_blur_required(WINDOW); },
+            .workspace_switch = [&](MonitorId monitor) { return m_port.workspace_switch(monitor); },
+            .session_unlocked = [&] { return m_port.session_unlocked(); },
+            .identity_matches = [&] { return m_port.identity(WINDOW) == window_id; },
+            .monitor_facts = [&](MonitorId monitor) { return m_port.monitor_facts(monitor); },
+            .select_worker_serial = [&] {
+                std::uint64_t serial = 0;
+                if (ORIGINAL_HANDLE) visit(*ORIGINAL_HANDLE, [&]<class Style>(auto &slot, auto &) {
                     if constexpr (requires { Style::select_mapped_worker_continuation(slot.state); })
-                        selected_serial = Style::select_mapped_worker_continuation(slot.state);
+                        serial = Style::select_mapped_worker_continuation(slot.state);
                 });
-                if (!original_owner()) return;
-                entry = mapped_record(*ORIGINAL_HANDLE);
-                if (!entry->mapped().mapped_failed && entry->current.running &&
-                    !entry->current.owner_pending && !entry->current.native_presentation &&
-                    observation && saved && window->previous &&
-                    selected_serial && output && output->monitor == observation->monitor &&
-                    output->scale == observation->scale && detail::same_box(output->screen, observation->screen) &&
-                    same_place(*saved, *observation) && same_place(*saved, *window->previous) &&
-                    m_port.identity(WINDOW) == window_id && original_owner() &&
-                    public_mapped_source_allowed(*window, *observation) &&
-                    !m_port.mapped_blur_required(WINDOW)) {
-                    if (!original_owner()) return;
-                    visit(*ORIGINAL_HANDLE, [&]<class Style>(auto &slot, auto &resources) {
-                        if constexpr (requires { Style::prepare_drawn_mapped_close(
-                                                  slot.state, resources, selected_serial); })
-                            prepared = Style::prepare_drawn_mapped_close(
-                                slot.state, resources, selected_serial);
-                    });
-                }
-                if (!original_owner()) return;
-                if (!prepared) {
-                    end(*window->handle, End::Interrupted);
-                    return;
-                }
-                drawn_worker_close = true;
-            }
-            // Immediate revocation is required even when a subsequent native
-            // close is selected or an in-flight draw delays destruction.
-            if (!original_owner()) return;
-            entry = mapped_record(*ORIGINAL_HANDLE);
-            if (entry && entry->window_lifecycle && !drawn_handoff) {
-                visit(*window->handle, []<class Style>(auto &slot, auto &resources) {
+                return serial;
+            },
+            .prepare_drawn_close = [&](std::uint64_t serial) {
+                bool prepared = false;
+                if (ORIGINAL_HANDLE) visit(*ORIGINAL_HANDLE, [&]<class Style>(auto &slot, auto &resources) {
+                    if constexpr (requires { Style::prepare_drawn_mapped_close(slot.state, resources, serial); })
+                        prepared = Style::prepare_drawn_mapped_close(slot.state, resources, serial);
+                });
+                return prepared;
+            },
+            .prepare_mapped_close_or_revoke = [&] {
+                if (ORIGINAL_HANDLE) visit(*ORIGINAL_HANDLE, []<class Style>(auto &slot, auto &resources) {
                     if constexpr (requires { Style::prepare_mapped_close(slot.state, resources); })
                         Style::prepare_mapped_close(slot.state, resources);
                     else if constexpr (requires { Style::revoke_mapped_worker(slot.state, resources); })
                         Style::revoke_mapped_worker(slot.state, resources);
                 });
-            }
-        }
-        if (!original_owner()) return;
-        if (!m_policy.enabled || m_policy.inert || !m_policy.closing || !m_policy.close_available ||
-            !observation || !observation->mapped || observation->fullscreen ||
-            !is_usable(observation->capture) || !is_usable(observation->body) ||
-            !std::isfinite(observation->scale) || observation->scale <= 0) {
+            },
+            .revoke_worker = [&] {
+                if (ORIGINAL_HANDLE) visit(*ORIGINAL_HANDLE, []<class Style>(auto &slot, auto &resources) {
+                    if constexpr (requires { Style::revoke_mapped_worker(slot.state, resources); })
+                        Style::revoke_mapped_worker(slot.state, resources);
+                });
+            },
+            .release_drive = [&] { auto *live = tracked(window_id); if (live) release_drive(*live); },
+            .can_retain = [&] {
+                bool retain = true;
+                if (ORIGINAL_HANDLE) visit(*ORIGINAL_HANDLE, [&]<class Style>(auto &slot, auto &resources) {
+                    if constexpr (requires { Style::can_retain_close(slot.state, resources); }) {
+                        static_assert(noexcept(Style::can_retain_close(slot.state, resources)));
+                        retain = Style::can_retain_close(slot.state, resources);
+                    }
+                });
+                return retain;
+            },
+            .acquire = [&](const Observation &candidate) -> std::optional<Handle> {
+                auto *live = tracked(window_id);
+                if (!live || live->incarnation != INCARNATION) return std::nullopt;
+                return acquire(*live, candidate, 0, KIND);
+            },
+            .neighbourhood = [&] { return m_port.neighbourhood(WINDOW); },
+            .next_seed = [&] { return next_seed(); },
+            .abandon_ending = [&] {
+                window = tracked(window_id);
+                if (window && window->incarnation == INCARNATION) abandon_ending();
+            },
+            .tracked_without_handle = [&] {
+                window = tracked(window_id);
+                return window && window->incarnation == INCARNATION && !window->handle;
+            },
+            .report_rejected = [&](const CloseRejectionFacts &rejected) {
 #ifdef HYPRIMATE_DIAGNOSTICS
-            if (hyprimate::smoke_evidence::enabled())
-                std::fprintf(stderr, "[hyprimate] close admission rejected enabled=%d inert=%d closing=%d available=%d observation=%d mapped=%d fullscreen=%d capture=%d body=%d scale=%.6f\n",
-                    m_policy.enabled, m_policy.inert, m_policy.closing, m_policy.close_available,
-                    observation.has_value(), observation && observation->mapped,
-                    observation && observation->fullscreen, observation && is_usable(observation->capture),
-                    observation && is_usable(observation->body), observation ? observation->scale : 0.0);
+                if (hyprimate::smoke_evidence::enabled())
+                    std::fprintf(stderr, "[hyprimate] close admission rejected enabled=%d inert=%d closing=%d available=%d observation=%d mapped=%d fullscreen=%d capture=%d body=%d scale=%.6f\n",
+                        rejected.enabled, rejected.inert, rejected.closing, rejected.available,
+                        rejected.observation.has_value(), rejected.observation && rejected.observation->mapped,
+                        rejected.observation && rejected.observation->fullscreen,
+                        rejected.observation && is_usable(rejected.observation->capture),
+                        rejected.observation && is_usable(rejected.observation->body),
+                        rejected.observation ? rejected.observation->scale : 0.0);
 #endif
-            if (window->handle) {
-                end(*window->handle, End::Interrupted);
-            }
-            return;
-        }
-        bool retain = !window->handle || window->handle->style == KIND;
-        if (drawn_open && !drawn_handoff) retain = false;
-        if (window->handle) {
-            const auto *existing = record(*window->handle);
-            if (existing && existing->window_lifecycle && existing->mapped().mapped_failed) retain = false;
-        }
-        if (retain && window->handle) {
-            visit(*window->handle, [&]<class Style>(auto &slot, auto &resources) {
-                if constexpr (requires { Style::can_retain_close(slot.state, resources); }) {
-                    static_assert(noexcept(Style::can_retain_close(slot.state, resources)));
-                    retain = Style::can_retain_close(slot.state, resources);
-                }
-            });
-        }
-        if (!original_owner()) return;
-        if (drawn_handoff && !retain) {
-            end(*window->handle, End::Interrupted);
-            return;
-        }
-        if (!retain && window->handle) {
-            end(*window->handle, End::Interrupted);
-            window = tracked(window_id);
-            if (window != nullptr && window->incarnation == INCARNATION) abandon_ending();
-            if (window == nullptr || window->incarnation != INCARNATION || window->handle) return;
-            observation = m_port.observe(WINDOW);
-            window = tracked(window_id);
-            if (window == nullptr || window->incarnation != INCARNATION || window->handle) return;
-            if (!observation || !observation->mapped || observation->fullscreen ||
-                !is_usable(observation->capture) || !is_usable(observation->body) ||
-                !std::isfinite(observation->scale) || observation->scale <= 0) {
-                return;
-            }
-        }
-        auto handle = window->handle;
-        if (!handle) handle = acquire(*window, *observation, 0, KIND);
-        if (!handle) return;
-        const auto current_owner = [&] {
-            if (!ticket.valid()) return false;
-            window = tracked(window_id);
-            return window && window->incarnation == INCARNATION && window->handle == handle &&
-                mapped_record(*handle);
-        };
-        if (!current_owner()) return;
-        auto event_place = detail::place(*observation, m_port.neighbourhood(WINDOW), next_seed());
+            },
+            .detach_transformer = detach,
+            .end = finish,
+        }, now);
+        if (admitted.outcome != CloseAdmissionOutcome::StandardReady || !admitted.ready) return;
+        const auto handle = admitted.ready->handle;
+        observation = admitted.ready->observation;
+        auto event_place = std::move(admitted.ready->place);
+        const auto drawn_worker_close = admitted.ready->drawn_worker_close;
+        const auto current_owner = [&] { return still_mapped_handle(handle); };
         if (!current_owner()) return;
         event_place.opening_edge = window->admission.opening_edge;
         if (window->driven) {
             if (m_warps == nullptr && is_usable(observation->goal_body) &&
-                !detail::same_box(observation->goal_body, window->last_warp)) {
-                window->goal = observation->goal_body;
-            }
+                !detail::same_box(observation->goal_body, window->last_warp)) window->goal = observation->goal_body;
             event_place.goal_body = window->goal;
             event_place.rest_capture = detail::rest_capture(*observation, window->goal);
         }
         CloseStart result = CloseStart::Declined;
-        bool public_only = false;
-        bool allows_blur = false;
-        bool allows_pre_blur = true;
-        bool requires_posed_blur = false;
-        bool native_close_blur = false;
-        bool window_lifecycle = false;
-        bool recenter = false;
-        auto retained_recenter = RetainedCloseRecenter::None;
-        bool retained_recenter_available = true;
+        CloseStyleCapabilities caps;
         {
-            InFlightDraw flight{*this, *handle};
-            visit(*handle, [&]<class Style>(auto &slot, auto &resources) {
+            InFlightDraw flight{*this, handle};
+            visit(handle, [&]<class Style>(auto &slot, auto &resources) {
                 if constexpr (requires { Style::PUBLIC_CLOSE_ONLY; }) {
-                    public_only = Style::PUBLIC_CLOSE_ONLY;
-                    if (public_only && (observation->no_screen_share || !m_port.session_unlocked() ||
-                        observation->window != window_id || m_port.identity(WINDOW) != window_id)) {
-                        return;
-                    }
+                    caps.public_only = Style::PUBLIC_CLOSE_ONLY;
+                    if (caps.public_only && (observation->no_screen_share || !m_port.session_unlocked() ||
+                        observation->window != window_id || m_port.identity(WINDOW) != window_id)) return;
                 }
                 const perf::CpuScope PROFILE{profile_key(Style::KIND, "close"), perf::Phase::Setup};
 #ifdef HYPRIMATE_DIAGNOSTICS
-                if constexpr (requires { resources.prepared.close_duration; }) {
+                if constexpr (requires { resources.prepared.close_duration; })
                     if (hyprimate::smoke_evidence::enabled())
                         std::fprintf(stderr, "[hyprimate] close effective duration seconds=%.6f\n",
                             static_cast<double>(resources.prepared.close_duration));
-                }
 #endif
                 if (!current_owner()) return;
                 result = Style::close(slot.state, event_place, resources);
                 if (!current_owner()) return;
                 if constexpr (requires { m_port.continuation_host();
-                                      Style::prepare_continuation(slot.state, m_port.continuation_host(), *handle); }) {
-                    if (result == CloseStart::Owned)
-                        Style::prepare_continuation(slot.state, m_port.continuation_host(), *handle);
+                                      Style::prepare_continuation(slot.state, m_port.continuation_host(), handle); }) {
+                    if (result == CloseStart::Owned) Style::prepare_continuation(slot.state, m_port.continuation_host(), handle);
                     if (!current_owner()) return;
                 }
                 if constexpr (requires { Style::uses_window_lifecycle(slot.state); }) {
                     static_assert(noexcept(Style::uses_window_lifecycle(slot.state)));
-                    window_lifecycle = Style::uses_window_lifecycle(slot.state);
+                    caps.window_lifecycle = Style::uses_window_lifecycle(slot.state);
                 }
                 if constexpr (requires { Style::recenter_close(slot.state); }) {
                     static_assert(noexcept(Style::recenter_close(slot.state)));
-                    recenter = window_lifecycle && Style::recenter_close(slot.state);
+                    caps.recenter = caps.window_lifecycle && Style::recenter_close(slot.state);
                 }
                 if constexpr (requires { Style::retained_close_recenter(slot.state); }) {
                     static_assert(noexcept(Style::retained_close_recenter(slot.state)));
-                    retained_recenter = Style::retained_close_recenter(slot.state);
+                    caps.retained_recenter = Style::retained_close_recenter(slot.state);
                 }
                 if constexpr (requires { Style::retained_close_recenter_available(slot.state); }) {
                     static_assert(noexcept(Style::retained_close_recenter_available(slot.state)));
-                    retained_recenter_available = Style::retained_close_recenter_available(slot.state);
+                    caps.retained_recenter_available = Style::retained_close_recenter_available(slot.state);
                 }
-                allows_blur = Style::DRAWS_UNDER_BLUR;
-                if constexpr (requires { Style::close_blur_safe(slot.state); }) {
-                    allows_pre_blur = Style::close_blur_safe(slot.state);
-                }
+                caps.allows_blur = Style::DRAWS_UNDER_BLUR;
+                if constexpr (requires { Style::close_blur_safe(slot.state); }) caps.allows_pre_blur = Style::close_blur_safe(slot.state);
                 if constexpr (requires { Style::requires_posed_close_blur(slot.state); }) {
                     static_assert(noexcept(Style::requires_posed_close_blur(slot.state)));
-                    requires_posed_blur = Style::requires_posed_close_blur(slot.state);
+                    caps.requires_posed_blur = Style::requires_posed_close_blur(slot.state);
                 }
                 if constexpr (requires { Style::close_uses_native_blur(slot.state); }) {
                     static_assert(noexcept(Style::close_uses_native_blur(slot.state)));
-                    native_close_blur = Style::close_uses_native_blur(slot.state);
+                    caps.native_close_blur = Style::close_uses_native_blur(slot.state);
                 }
             });
         }
 #ifdef HYPRIMATE_DIAGNOSTICS
         if (hyprimate::smoke_evidence::enabled())
             std::fprintf(stderr, "[hyprimate] smoke close admission result=%u public=%d lifecycle=%d\n",
-                static_cast<unsigned>(result), public_only, window_lifecycle);
+                static_cast<unsigned>(result), caps.public_only, caps.window_lifecycle);
 #endif
 #ifdef HYPRIMATE_DIAGNOSTICS
         if (hyprimate::smoke_evidence::lifecycle_enabled() && result == CloseStart::Declined)
             std::fprintf(stderr, "[hyprimate] smoke-lifecycle admission branch=style-declined window=%llu handle=%u:%u monitor=%llu fadeout=0\n",
-                static_cast<unsigned long long>(window_id), handle->index, handle->generation,
+                static_cast<unsigned long long>(window_id), handle.index, handle.generation,
                 static_cast<unsigned long long>(observation->monitor));
 #endif
         if (!current_owner()) return;
-        if (result == CloseStart::Declined) {
-            end(*handle, End::Interrupted);
-            return;
-        }
-        auto *entry = record(*handle);
-        if (entry->monitor != observation->monitor) {
-            entry->stall_count = 0;
-        }
-        entry->monitor = observation->monitor;
-        entry->workspace = observation->workspace;
-        entry->last_step = now;
-        entry->stepped = true;
-        entry->continuation_event_seed = event_place.seed;
-        event_place.near = {};
-        entry->no_screen_share = observation->no_screen_share;
-        entry->window_lifecycle = window_lifecycle;
-        entry->captured_scale = observation->scale;
-        entry->source_device = detail::source_device(*observation);
-        entry->begin_capture({.close = {.place = std::move(event_place),
-                                 .public_close_only = public_only,
-                                 .allows_close_blur = allows_blur,
-                                 .allows_close_pre_blur = allows_pre_blur,
-                                 .requires_posed_close_blur = requires_posed_blur,
-                                 .native_close_blur = native_close_blur,
-                                 .recenter_close = recenter},
-            .since = now,
-            .target = result == CloseStart::Owned ? CaptureTarget::Owned : CaptureTarget::Native,
-            .retained_close_recenter = retained_recenter,
-            .centered_close_supported = retained_recenter_available,
-            .drawn_worker_close = drawn_worker_close});
-        detach_transformer(window->window, *handle);
+        WindowCloseAdmission::publish_standard(m_core, ticket, handle, *observation,
+            std::move(event_place), caps, result, drawn_worker_close, now,
+            {.still_current = still_mapped_handle, .detach_transformer = detach, .end = finish});
     }
     template <class Port, class... Styles>
     void CWindowAnimations<Port, StyleList<Styles...>>::bind_fadeout(
