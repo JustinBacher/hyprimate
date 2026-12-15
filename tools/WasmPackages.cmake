@@ -106,20 +106,27 @@ endfunction()
 # consumer of it. The header is a compile input only; it is never installed or
 # listed as a package asset.
 function(hyprimate_generate_parameter_indices output manifest)
-    cmake_parse_arguments(indices "" "PREFIX" "EXTRA_DEPENDS" ${ARGN})
+    cmake_parse_arguments(indices "" "PREFIX" "EXTRA_DEPENDS;DEFINES;ALIAS_GROUPS" ${ARGN})
     if(NOT Python3_EXECUTABLE)
         find_package(Python3 REQUIRED COMPONENTS Interpreter)
     endif()
     if(NOT indices_PREFIX)
         set(indices_PREFIX "PARAM_")
     endif()
+    set(indices_args)
+    foreach(define IN LISTS indices_DEFINES)
+        list(APPEND indices_args --define "${define}")
+    endforeach()
+    foreach(group IN LISTS indices_ALIAS_GROUPS)
+        list(APPEND indices_args --alias-group "${group}")
+    endforeach()
     get_filename_component(manifest "${manifest}" ABSOLUTE BASE_DIR "${HYPRIMATE_SOURCE_DIR}")
     string(SHA256 dep_key "${output}")
     string(SUBSTRING "${dep_key}" 0 16 dep_stem)
     set(depfile "${CMAKE_CURRENT_BINARY_DIR}/parameter-indices/${dep_stem}.d")
     add_custom_command(OUTPUT "${output}"
         COMMAND "${Python3_EXECUTABLE}" "${HYPRIMATE_SOURCE_DIR}/tools/generate_parameter_indices.py"
-            "${manifest}" --output "${output}" --prefix "${indices_PREFIX}" --depfile "${depfile}"
+            "${manifest}" --output "${output}" --prefix "${indices_PREFIX}" ${indices_args} --depfile "${depfile}"
         DEPENDS "${manifest}" "${HYPRIMATE_SOURCE_DIR}/tools/generate_parameter_indices.py" ${indices_EXTRA_DEPENDS}
         DEPFILE "${depfile}"
         VERBATIM)
@@ -128,7 +135,7 @@ endfunction()
 
 function(hyprimate_add_wasm_package name)
     cmake_parse_arguments(PARSE_ARGV 1 package "INSTALL" "OUTPUT_DIR;TARGET;VARIANT_SOURCE;MANIFEST"
-        "SOURCES;ASSETS;GENERATED_ASSETS;GENERATED_ASSET_TARGETS;COMPILE_OPTIONS;LINK_OPTIONS;INCLUDE_DIRS;DEPENDS;EXTRA_OUTPUTS;VARIANT_OPTIONS;PARAMETER_SOURCES")
+        "SOURCES;ASSETS;GENERATED_ASSETS;GENERATED_ASSET_TARGETS;COMPILE_OPTIONS;LINK_OPTIONS;INCLUDE_DIRS;DEPENDS;EXTRA_OUTPUTS;VARIANT_OPTIONS;PARAMETER_SOURCES;PARAMETER_DEFINES;PARAMETER_ALIAS_GROUPS;PARAMETER_EXTRA_DEPENDS")
     if(package_INSTALL)
         hyprimate_wasm_package_is_staged("${name}" staged)
         if(staged)
@@ -148,7 +155,10 @@ function(hyprimate_add_wasm_package name)
     endif()
     if(package_MANIFEST)
         set(indices_header "${package_OUTPUT_DIR}-build/parameter_indices.hpp")
-        hyprimate_generate_parameter_indices("${indices_header}" "${package_MANIFEST}")
+        hyprimate_generate_parameter_indices("${indices_header}" "${package_MANIFEST}"
+            EXTRA_DEPENDS ${package_PARAMETER_EXTRA_DEPENDS}
+            DEFINES ${package_PARAMETER_DEFINES}
+            ALIAS_GROUPS ${package_PARAMETER_ALIAS_GROUPS})
         if(NOT package_PARAMETER_SOURCES)
             list(GET package_SOURCES 0 package_PARAMETER_SOURCES)
         endif()

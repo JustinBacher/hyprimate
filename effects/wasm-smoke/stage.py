@@ -6,13 +6,10 @@ from pathlib import Path
 
 parser = argparse.ArgumentParser()
 parser.add_argument('output', type=Path)
-parser.add_argument('--indices-output', type=Path, required=True)
 parser.add_argument('--pressure-iterations', type=int, choices=range(1, 23), default=22)
 parser.add_argument('--capture-state', action='store_true')
 parser.add_argument('--private-phase-marker', action='store_true',
                     help='embed private in-band Smoke phase diagnostics')
-parser.add_argument('--evidence-update-trap', action='store_true',
-                    help='build a private guest that traps on a positive-time update')
 args = parser.parse_args()
 out = args.output
 out.mkdir(parents=True, exist_ok=True)
@@ -64,18 +61,6 @@ if args.capture_state:
     parameters['capture_model_color'] = {
         'type':'int', 'default':0, 'min':-2147483648, 'max':2147483647}
 project_params = ['advance_fluid', 'grid_height', 'grid_width'] + [f'p{i:02}' for i in range(22)]
-def aliases(prefix, names):
-    return ''.join(f'constexpr unsigned {prefix}_{name.upper()} = {index};\n'
-                   for index, name in enumerate(names))
-header = '#pragma once\n' + aliases('PARAM', sorted(parameters))
-if args.evidence_update_trap:
-    header += '#define HYPRIMATE_SMOKE_EVIDENCE_UPDATE_TRAP 1\n'
-header += aliases('WRITE_PROJECT', project_params)
-if args.capture_state:
-    header += aliases('WRITE_OBSERVE', model_params)
-    header += aliases('WRITE_CAPTURE', project_params + history_params)
-args.indices_output.parent.mkdir(parents=True, exist_ok=True)
-args.indices_output.write_text(header)
 textures = {}
 for name, fmt, ping in [('velocity','rg16f',True),('pressure','r16f',True),('dye','rgba16f',True),
                         ('age','r16f',True),('divergence','r16f',False),

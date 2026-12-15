@@ -19,14 +19,20 @@ if(NOT smoke_staged)
     set(smoke_source_dir "${CMAKE_CURRENT_SOURCE_DIR}/effects/wasm-smoke")
     set(smoke_output_dir "${CMAKE_CURRENT_BINARY_DIR}/generated-shaders/wasm-smoke")
     set(smoke_build_dir "${CMAKE_CURRENT_BINARY_DIR}/generated-shaders/wasm-smoke-build")
-    set(smoke_indices "${smoke_build_dir}/parameter_indices.hpp")
     set(smoke_mode "${smoke_build_dir}/build-mode")
     set(smoke_stage_args --pressure-iterations "${HYPRIMATE_SMOKE_PRESSURE_ITERATIONS}")
     set(smoke_stage_inputs "${smoke_source_dir}/stage.py" "${smoke_source_dir}/smoke.frag")
     set(smoke_entry_options)
     set(smoke_link_options -Wl,--strip-all)
+    # The shared generator names the guest's write banks after the CPU passes
+    # and capture projection in the staged manifest; the trap macro is a plain
+    # header define for the same header.
+    set(smoke_parameter_alias_groups "WRITE_PROJECT=project_cpu")
+    set(smoke_parameter_defines)
     if(BUILD_TESTING)
         list(APPEND smoke_stage_args --capture-state)
+        list(APPEND smoke_parameter_alias_groups "WRITE_OBSERVE=observe"
+            "WRITE_CAPTURE=project_cpu+@capture_history")
         list(APPEND smoke_entry_options -DHYPRIMATE_CAPTURE_STATE)
         list(APPEND smoke_link_options -Wl,--max-memory=16777216)
     endif()
@@ -35,23 +41,29 @@ if(NOT smoke_staged)
         list(APPEND smoke_stage_inputs "${smoke_source_dir}/phase-marker.glsl")
     endif()
     if(HYPRIMATE_SMOKE_EVIDENCE_UPDATE_TRAP)
-        list(APPEND smoke_stage_args --evidence-update-trap)
+        list(APPEND smoke_parameter_defines HYPRIMATE_SMOKE_EVIDENCE_UPDATE_TRAP)
     endif()
     # Make mode changes rebuild the same package outputs on timestamp-only generators, too.
-    file(CONFIGURE OUTPUT "${smoke_mode}" CONTENT "${smoke_stage_args}\n")
+    file(CONFIGURE OUTPUT "${smoke_mode}" CONTENT "${smoke_stage_args}\n${smoke_parameter_defines}\n${smoke_parameter_alias_groups}\n")
 
     set(smoke_generated_assets "${smoke_output_dir}/effect.json" "${smoke_output_dir}/noise.r8"
         "${smoke_output_dir}/smoke.frag")
-    add_custom_command(OUTPUT "${smoke_indices}" ${smoke_generated_assets}
+    add_custom_command(OUTPUT ${smoke_generated_assets}
         COMMAND "${Python3_EXECUTABLE}" "${smoke_source_dir}/stage.py" "${smoke_output_dir}"
-            --indices-output "${smoke_indices}" ${smoke_stage_args}
+            ${smoke_stage_args}
         DEPENDS ${smoke_stage_inputs} "${smoke_mode}"
         VERBATIM)
-    # Give the generated files one owner. Only the simulation entry waits for
-    # this target before compiling; its depfile tracks subsequent header changes.
-    add_custom_target(wasm-smoke-stage DEPENDS "${smoke_indices}" ${smoke_generated_assets})
+    # Give the generated files one owner. parameter_indices.hpp is generated
+    # from effect.json by the shared generator (MANIFEST below), depending on
+    # the staged manifest and the build-mode file; only the simulation entry
+    # waits for this target before compiling.
+    add_custom_target(wasm-smoke-stage DEPENDS ${smoke_generated_assets})
 
     hyprimate_add_wasm_package(wasm-smoke INSTALL OUTPUT_DIR "${smoke_output_dir}"
+        MANIFEST "${smoke_output_dir}/effect.json"
+        PARAMETER_DEFINES ${smoke_parameter_defines}
+        PARAMETER_ALIAS_GROUPS ${smoke_parameter_alias_groups}
+        PARAMETER_EXTRA_DEPENDS "${smoke_mode}"
         SOURCES effects/wasm-smoke/simulation.cpp src/window/smoke/Smoke.cpp src/window/smoke/SmokeTransit.cpp
         ASSETS "${smoke_source_dir}/velocity.frag" "${smoke_source_dir}/divergence.frag"
             "${smoke_source_dir}/pressure.frag" "${smoke_source_dir}/project.frag"
