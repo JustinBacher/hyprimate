@@ -175,6 +175,7 @@ namespace hyprimate::animation {
             void *context;
             void (*release)(void *, Handle, End, const CallbackLifetime::Ticket &);
         };
+        enum class DrawUse { Pin, Mesh };
         // Pins the style and visual storage for a handle across native callbacks.
         // Nested operations on the same handle defer teardown to its oldest lease.
         class DrawLease {
@@ -183,15 +184,20 @@ namespace hyprimate::animation {
             ~DrawLease();
             DrawLease(const DrawLease &) = delete;
             DrawLease &operator=(const DrawLease &) = delete;
+            [[nodiscard]] bool mesh_access(Handle handle) const {
+                return m_linked && m_use == DrawUse::Mesh && m_handle == handle && m_ticket.valid();
+            }
 
           private:
             DrawLease(WindowAnimationCore &core, Handle handle,
-                CallbackLifetime::Ticket ticket, DrawCleanup cleanup);
+                CallbackLifetime::Ticket ticket, DrawCleanup cleanup, DrawUse use);
             WindowAnimationCore &m_core;
             const Handle m_handle;
             const CallbackLifetime::Ticket m_ticket;
             const DrawCleanup m_cleanup;
+            const DrawUse m_use;
             DrawLease *const m_previous;
+            bool m_linked = false;
             std::optional<End> m_deferred;
         };
         enum class MappedSample { Skip, Ready, Migrated };
@@ -252,7 +258,9 @@ namespace hyprimate::animation {
         std::optional<DeferredWarpEnd> take_deferred_warp_end();
         void for_each_reverse(
             const CallbackLifetime::Ticket &ticket, std::function_ref<void(Record &)> visit);
-        [[nodiscard]] DrawLease borrow_draw(Handle handle, CallbackLifetime::Ticket ticket, DrawCleanup cleanup);
+        [[nodiscard]] DrawLease borrow_draw(Handle handle, CallbackLifetime::Ticket ticket,
+            DrawCleanup cleanup, DrawUse use = DrawUse::Pin);
+        [[nodiscard]] bool mesh_busy(Handle handle) const;
         bool defer_draw_retirement(Handle handle, End why);
 
         std::size_t dying_count() const;

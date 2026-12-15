@@ -193,14 +193,15 @@ namespace hyprimate::animation {
             return WindowAnimationCore::dying_view(entry);
         }
         struct InFlightDraw {
-            InFlightDraw(CWindowAnimations &module, Handle draw_handle)
+            InFlightDraw(CWindowAnimations &module, Handle draw_handle,
+                WindowAnimationCore::DrawUse use = WindowAnimationCore::DrawUse::Pin)
                 : lease(module.m_core.borrow_draw(draw_handle, module.callback_ticket(),
                       {&module, [](void *context, Handle handle, End why,
                                     const CallbackLifetime::Ticket &ticket) {
                         auto &owner = *static_cast<CWindowAnimations *>(context);
                         owner.end_style(handle, why);
                         if (ticket.alive()) owner.m_port.release_visuals(handle);
-                    }})) {
+                    }}, use)) {
             }
             WindowAnimationCore::DrawLease lease;
         };

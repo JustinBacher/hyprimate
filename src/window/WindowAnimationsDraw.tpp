@@ -5,6 +5,7 @@
 #include <utility>
 
 #include "WindowCloseDraw.hpp"
+#include "WindowDrawVisualBorrow.hpp"
 #include "WindowMappedDrawAdmission.hpp"
 #include "WindowMappedPublication.hpp"
 
@@ -99,6 +100,8 @@ namespace hyprimate::animation {
     template <class Port, class... Styles>
     bool CWindowAnimations<Port, StyleList<Styles...>>::draw(
         Handle handle, const Draw<Canvas> &draw_info) {
+        // A recursive draw cannot overwrite a mesh still borrowed by its caller.
+        if (m_core.mesh_busy(handle)) return false;
         const auto CALLBACK = callback_ticket();
         const bool ALLOWED = draw_info.canvas && allows_draw(*draw_info.canvas);
         if (!CALLBACK.valid()) return false;
@@ -407,50 +410,24 @@ namespace hyprimate::animation {
             const auto PROFILE_KEY =
                 profile_key(Style::KIND, entry->is_mapped() ? "shared" : "close");
             const perf::CpuScope PROFILE{PROFILE_KEY, perf::Phase::Draw};
-            if constexpr (requires { Style::warm(resources); }) {
-                Style::warm(resources);
-            }
-            if (!entry_current()) {
-                return;
-            }
-            if constexpr (requires {
-                              Style::invalidate_mapped_publication(slot.state, resources);
-                          }) {
-                if (MAPPED_OWNER) {
-                    Style::invalidate_mapped_publication(slot.state, resources);
+            const auto prepare = [&] {
+                if constexpr (requires { Style::warm(resources); }) Style::warm(resources);
+                if (!entry_current()) return false;
+                if constexpr (requires { Style::invalidate_mapped_publication(slot.state, resources); }) {
+                    if (MAPPED_OWNER) {
+                        Style::invalidate_mapped_publication(slot.state, resources);
+                        return entry_current();
+                    }
                 }
-            }
+                return true;
+            };
             if constexpr (SelfDrawn<Style, Canvas>) {
-                drawn = Style::draw(slot.state, isolated_draw, resources);
+                if (prepare()) drawn = Style::draw(slot.state, isolated_draw, resources);
             } else if constexpr (MeshWindowPort<Port>) {
-                auto &cache = m_port.visual_cache(handle);
-                if (!entry_current()) return;
-                auto &buffers = draw_info.canvas->pass() == PassKind::Live ? cache.buffers
-                                                                           : cache.scratch_buffers;
-                if (perf::enabled()) {
-                    // These vectors belong to this handle's visual cache, not the native image.
-                    perf::resource_sample(PROFILE_KEY,
-                        sizeof(slot.state) + (buffers.window.capacity() + buffers.under.capacity() +
-                                                 buffers.shade.capacity()) *
-                                                 sizeof(typename Canvas::Vertex),
-                        0);
-                }
-                bool indexed = false;
-                if constexpr (requires { Canvas::indexed_meshes(); }) {
-                    indexed = Canvas::indexed_meshes();
-                }
-                const MeshTarget<typename Canvas::Vertex> TARGET{draw_info.source,
-                    draw_info.output,
-                    draw_info.image_origin,
-                    draw_info.image_size,
-                    draw_info.scale,
-                    &buffers,
-                    indexed};
-                const auto MESH = [&] {
-                    HYPRIMATE_CPU_SCOPE((perf::Key{perf::Domain::Window, "sheet", "mesh-fill"}));
-                    return Style::mesh(slot.state, TARGET, resources);
-                }();
-                if (entry_current()) drawn = draw_info.canvas->submit_mesh(MESH, isolated_draw);
+                const InFlightDraw mesh{*this, handle, WindowAnimationCore::DrawUse::Mesh};
+                if (mesh.lease.mesh_access(handle) && prepare())
+                    drawn = submit_borrowed_window_mesh<Style>(m_port, handle, mesh.lease,
+                        slot.state, resources, isolated_draw, PROFILE_KEY, entry_current);
             } else {
                 static_assert(
                     MeshWindowPort<Port>, "Mesh-drawn window styles require a mesh window port");

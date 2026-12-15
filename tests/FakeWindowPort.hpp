@@ -50,7 +50,9 @@ namespace hyprimate::animation::test {
         void composite(const Box &box, float /*alpha*/) {
             composites.push_back(box);
         }
-        bool submit_mesh(const Mesh<Vertex> & /*mesh*/, const Draw<FakeCanvas> &draw) {
+        std::function<void(const Mesh<Vertex> &)> during_mesh_submit;
+        bool submit_mesh(const Mesh<Vertex> &mesh, const Draw<FakeCanvas> &draw) {
+            if (during_mesh_submit) during_mesh_submit(mesh);
             draws.push_back(draw.image->id);
             return true;
         }

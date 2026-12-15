@@ -3865,7 +3865,20 @@ namespace {
         CHECK(module.draw(HANDLE, DRAW));
         CHECK(cache.buffers.window.size() == 1);
         CHECK(cache.scratch_buffers.window.size() == 2);
-        module.end_all();
+        int submissions = 0;
+        canvas.during_mesh_submit = [&](const Mesh<FakeCanvas::Vertex> &mesh) {
+            if (++submissions != 1) return;
+            CHECK(mesh.window && mesh.window->size() == 3);
+            CHECK(!module.draw(HANDLE, DRAW));
+            CHECK(mesh.window && mesh.window->size() == 3);
+            module.end_all();
+            CHECK(!module.active(HANDLE));
+            CHECK(fixture.port.find_visuals(HANDLE) != nullptr);
+            CHECK(mesh.window && mesh.window->size() == 3);
+        };
+        CHECK(!module.draw(HANDLE, DRAW));
+        CHECK(submissions == 1);
+        CHECK(fixture.port.find_visuals(HANDLE) == nullptr);
     }
     void independent_fadeouts_reversed() {
         Fixture fixture;

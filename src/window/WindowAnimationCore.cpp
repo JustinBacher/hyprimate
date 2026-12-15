@@ -200,21 +200,31 @@ namespace hyprimate::animation {
     }
 
     WindowAnimationCore::DrawLease::DrawLease(WindowAnimationCore &core, Handle handle,
-        CallbackLifetime::Ticket ticket, DrawCleanup cleanup)
+        CallbackLifetime::Ticket ticket, DrawCleanup cleanup, DrawUse use)
         : m_core(core), m_handle(handle), m_ticket(std::move(ticket)), m_cleanup(cleanup),
-          m_previous(core.m_draws) {
+          m_use(use), m_previous(core.m_draws) {
+        if (use == DrawUse::Mesh &&
+            (!m_ticket.valid() || !m_core.record(handle) || m_core.mesh_busy(handle)))
+            return;
+        m_linked = true;
         m_core.m_draws = this;
     }
     WindowAnimationCore::DrawLease::~DrawLease() {
-        if (!m_ticket.alive()) return;
+        if (!m_linked || !m_ticket.alive()) return;
         assert(m_core.m_draws == this);
         // Pop before cleanup: disposal can synchronously enter another draw.
         m_core.m_draws = m_previous;
         if (m_deferred) m_cleanup.release(m_cleanup.context, m_handle, *m_deferred, m_ticket);
     }
     WindowAnimationCore::DrawLease WindowAnimationCore::borrow_draw(
-        Handle handle, CallbackLifetime::Ticket ticket, DrawCleanup cleanup) {
-        return {*this, handle, std::move(ticket), cleanup};
+        Handle handle, CallbackLifetime::Ticket ticket, DrawCleanup cleanup, DrawUse use) {
+        return {*this, handle, std::move(ticket), cleanup, use};
+    }
+    bool WindowAnimationCore::mesh_busy(Handle handle) const {
+        for (auto *lease = m_draws; lease; lease = lease->m_previous) {
+            if (lease->m_use == DrawUse::Mesh && lease->m_handle == handle) return true;
+        }
+        return false;
     }
     bool WindowAnimationCore::defer_draw_retirement(Handle handle, End why) {
         DrawLease *outermost = nullptr;
