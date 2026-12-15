@@ -1,10 +1,12 @@
 #include <algorithm>
+#include <bit>
 #include <cmath>
 #include <cstdint>
 #include <map>
 #include <set>
 #include <stdexcept>
 #include <utility>
+#include <vector>
 
 #include "Check.hpp"
 #include "window/paper/PaperContact.hpp"
@@ -803,6 +805,97 @@ int main() {
         CHECK(reacquired->contact_age >= 4);
         CHECK(reacquired->prev.z > 0);
         CHECK(reacquired->x.z > 0);
+    }
+
+    // Repeated edits over sparse, alternating, nonmonotonic stable IDs, using
+    // the benchmark's 16 compress / split / flatten / collapse cycles. Each
+    // inverse flatten must compact middle nodes: at least one surviving
+    // generated identity shifts to a lower index. The raw baseline/candidate
+    // trace is the exact oracle; here only canonical invariants are checked.
+    {
+        Topology sparse;
+        auto high = params;
+        high.simulation_quality = PaperQuality::High;
+        sparse.initialize({400, 300}, 17, high);
+        const auto original_count = sparse.nodes.size();
+        // Alternating disjoint sparse ranks: even indices jump high, odd stay
+        // low, so neither ID order nor index order reveals material adjacency.
+        for (std::size_t i = 0; i < original_count; ++i)
+            sparse.nodes[i].id = (i % 2 == 0 ? original_count + i : i) * 1000003ULL + 7ULL;
+        sparse.rebuild();
+        // Capture stable identities only after relabeling and rebuild.
+        std::map<std::uint64_t, std::array<std::uint64_t, 2>> original_uv;
+        std::set<std::uint64_t> original_ids;
+        for (const auto &node : sparse.nodes) {
+            original_uv.emplace(node.id,
+                std::array<std::uint64_t, 2>{std::bit_cast<std::uint64_t>(node.uv.x),
+                    std::bit_cast<std::uint64_t>(node.uv.y)});
+            original_ids.insert(node.id);
+        }
+        CHECK(original_ids.size() == original_count);
+        bool ids_rise = false, ids_fall = false;
+        for (std::size_t i = 1; i < sparse.nodes.size(); ++i) {
+            ids_rise |= sparse.nodes[i].id > sparse.nodes[i - 1].id;
+            ids_fall |= sparse.nodes[i].id < sparse.nodes[i - 1].id;
+        }
+        CHECK(ids_rise && ids_fall);  // Nonmonotonic by construction.
+        check_mesh(sparse);
+        check_face_edges(sparse);
+        bool cycles_compacted = false;
+        for (std::uint64_t cycle = 0; cycle < 16; ++cycle) {
+            // Compress, as in the benchmark workload.
+            for (auto &node : sparse.nodes) {
+                node.x = {(node.uv.x - .5) * sparse.material_size.x * .7,
+                    (node.uv.y - .5) * sparse.material_size.y,
+                    0};
+                node.prev = node.x;
+                node.velocity = {};
+            }
+            for (std::uint64_t i = 0; i < 8; ++i) sparse.adapt(high, cycle * 256 + i * 4 + 4);
+            CHECK(sparse.nodes.size() > original_count);
+            const auto protected_id = sparse.nodes.back().id;
+            sparse.nodes.back().contact_age = 1;  // Keep a newer midpoint through compaction.
+            for (auto &node : sparse.nodes) {
+                node.x = {(node.uv.x - .5) * sparse.material_size.x,
+                    (node.uv.y - .5) * sparse.material_size.y,
+                    0};
+                node.prev = node.x;
+                node.velocity = {};
+            }
+            // Measure compaction around each collapse adapt: removing an older
+            // midpoint shifts surviving generated identities to lower indices.
+            for (std::uint64_t i = 0; i < 32; ++i) {
+                std::map<std::uint64_t, std::size_t> before;
+                for (std::size_t j = 0; j < sparse.nodes.size(); ++j)
+                    before[sparse.nodes[j].id] = j;
+                sparse.adapt(high, cycle * 256 + 64 + i * 4);
+                for (const auto &[id, previous] : before) {
+                    if (original_ids.count(id)) continue;
+                    const auto found = std::find_if(sparse.nodes.begin(),
+                        sparse.nodes.end(),
+                        [&](const Node &node) { return node.id == id; });
+                    if (found == sparse.nodes.end()) continue;
+                    cycles_compacted |=
+                        static_cast<std::size_t>(found - sparse.nodes.begin()) < previous;
+                }
+            }
+            for (auto &node : sparse.nodes)
+                if (node.id == protected_id) node.contact_age = 0;
+
+            // Every original identity survives, with bit-identical UVs.
+            for (const auto &[id, uv] : original_uv) {
+                const auto found = std::find_if(sparse.nodes.begin(),
+                    sparse.nodes.end(),
+                    [&](const Node &node) { return node.id == id; });
+                CHECK(found != sparse.nodes.end());
+                if (found == sparse.nodes.end()) continue;
+                CHECK(std::bit_cast<std::uint64_t>(found->uv.x) == uv[0]);
+                CHECK(std::bit_cast<std::uint64_t>(found->uv.y) == uv[1]);
+            }
+            check_mesh(sparse);
+            check_face_edges(sparse);
+        }
+        CHECK(cycles_compacted);
     }
     return g_failures == 0 ? 0 : 1;
 }

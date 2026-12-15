@@ -3,7 +3,9 @@
 #include <array>
 #include <bit>
 #include <chrono>
+#include <cstdint>
 #include <cstdio>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -27,63 +29,256 @@ namespace {
         v[2] = width;
         v[3] = height;
     }
+    double elapsed_ms(const std::chrono::steady_clock::time_point &start,
+        const std::chrono::steady_clock::time_point &end) {
+        return std::chrono::duration<double, std::milli>(end - start).count();
+    }
+    // Canonical little-endian fixed-width serialization (no padding, floats as
+    // bit patterns). Used only for --trace qualification; ordinary benchmark
+    // runs never encode or hash payloads. Hash externally (e.g. sha256sum).
+    struct Canon {
+        std::FILE *out = nullptr;
+        void bytes(const void *data, std::size_t count) const {
+            if (out && count) require(std::fwrite(data, 1, count, out) == count, "trace write");
+        }
+        void put(std::uint64_t value, unsigned width) const {
+            unsigned char buffer[8]{};
+            for (unsigned i = 0; i < width; ++i)
+                buffer[i] = static_cast<unsigned char>(value >> (8 * i));
+            bytes(buffer, width);
+        }
+        void u64(std::uint64_t value) const {
+            put(value, 8);
+        }
+        void u32(std::uint32_t value) const {
+            put(value, 4);
+        }
+        void boolean(bool value) const {
+            put(value ? 1 : 0, 1);
+        }
+        void f64(double value) const {
+            u64(std::bit_cast<std::uint64_t>(value));
+        }
+        void f32(float value) const {
+            u32(std::bit_cast<std::uint32_t>(value));
+        }
+        void vec2(Vec2 value) const {
+            f64(value.x);
+            f64(value.y);
+        }
+        void vec3(Vec3 value) const {
+            f64(value.x);
+            f64(value.y);
+            f64(value.z);
+        }
+        void raw(std::span<const std::byte> data) const {
+            u64(data.size());
+            bytes(data.data(), data.size());
+        }
+    };
+    void serialize_topology(const Canon &canon, const paper::Topology &topology) {
+        canon.vec2(topology.material_size);
+        canon.u64(topology.adjacency_generation());
+        canon.boolean(topology.adjacency_valid());
+        canon.u64(topology.nodes.size());
+        for (const auto &node : topology.nodes) {
+            canon.u64(node.id);
+            canon.vec2(node.uv);
+            canon.vec3(node.x);
+            canon.vec3(node.prev);
+            canon.vec3(node.velocity);
+            canon.vec3(node.released);
+            canon.f64(node.inv_mass);
+            canon.u32(node.contact_age);
+            canon.boolean(node.contact);
+        }
+        canon.u64(topology.faces.size());
+        for (const auto &face : topology.faces)
+            for (const auto vertex : face.v) canon.u32(vertex);
+        canon.u64(topology.hinges.size());
+        for (const auto &hinge : topology.hinges) {
+            canon.u32(hinge.a);
+            canon.u32(hinge.b);
+            canon.u32(hinge.c);
+            canon.u32(hinge.d);
+            canon.f64(hinge.length);
+            canon.f64(hinge.rest_angle);
+            canon.f64(hinge.memory);
+        }
+        for (std::size_t i = 0; i < topology.faces.size(); ++i)
+            for (unsigned side = 0; side < 3; ++side)
+                canon.u64(static_cast<std::uint64_t>(topology.face_edge(i, side)));
+        canon.u64(topology.strain_schedule().size());
+        for (const auto index : topology.strain_schedule()) canon.u32(index);
+        canon.u64(topology.bend_schedule().size());
+        for (const auto index : topology.bend_schedule()) canon.u32(index);
+    }
+    void serialize_native(
+        const Canon &canon, const PaperSurface &surface, const CPaperRenderMesh &mesh) {
+        canon.vec2(surface.size);
+        canon.f32(surface.thickness);
+        canon.f32(surface.opacity);
+        canon.f32(surface.shading);
+        canon.f64(surface.shadow_strength);
+        canon.boolean(surface.interaction_mesh);
+        canon.u64(surface.points.size());
+        for (const auto &point : surface.points) {
+            canon.vec3(point.position);
+            canon.vec2(point.uv);
+            canon.boolean(point.contact);
+        }
+        canon.u64(surface.faces.size());
+        for (const auto &face : surface.faces) {
+            for (const auto vertex : face.vertex) canon.u32(vertex);
+            for (const auto crease : face.crease) canon.f32(crease);
+        }
+        canon.u64(mesh.vertices().size());
+        for (const auto &vertex : mesh.vertices()) {
+            canon.f32(vertex.x);
+            canon.f32(vertex.y);
+            canon.f32(vertex.z);
+            canon.f32(vertex.u);
+            canon.f32(vertex.v);
+            canon.f32(vertex.nx);
+            canon.f32(vertex.ny);
+            canon.f32(vertex.nz);
+        }
+    }
+    void serialize_wasm(const Canon &canon,
+        const w::WorkerPacket &packet,
+        std::span<const std::byte> storage,
+        std::span<const w::WorkerOutputSpec> specs) {
+        require(packet.output_count <= specs.size() && packet.output_count <= packet.outputs.size(),
+            "worker output count out of range");
+        for (std::size_t i = 0; i < 4; ++i) canon.f64(packet.pose.bounds[i]);
+        for (std::size_t i = 0; i < 4; ++i) canon.f64(packet.pose.clip[i]);
+        canon.f32(packet.pose.progress);
+        canon.u32(packet.pose.flags);
+        canon.u32(packet.output_count);
+        std::size_t begin = 0;
+        for (std::uint32_t i = 0; i < packet.output_count; ++i) {
+            const auto &output = packet.outputs[i];
+            require(output.end >= begin && output.end <= storage.size(),
+                "worker output interval out of range");
+            canon.u32(output.end);
+            canon.u32(output.max_index);
+            canon.raw(storage.subspan(begin, output.end - begin));
+            begin = output.end;
+        }
+        require(packet.handoff_end >= begin && packet.handoff_end <= storage.size(),
+            "worker handoff interval out of range");
+        canon.raw(storage.subspan(begin, packet.handoff_end - begin));
+    }
 }  // namespace
 int main(int argc, char **argv) try {
-    if (argc == 2 && std::string_view(argv[1]) == "--topology-edits") {
+    // Optional trailing `--trace PATH` on either mode; original positional
+    // forms are unchanged.
+    const char *trace_path = nullptr;
+    int args = argc;
+    if (argc >= 4 && std::string_view(argv[argc - 2]) == "--trace") {
+        trace_path = argv[argc - 1];
+        args = argc - 2;
+    }
+    if (args >= 2 && std::string_view(argv[1]) == "--topology-edits") {
+        if (args != 2) return 2;
         PaperParams params;
         params.simulation_quality = PaperQuality::High;
-        paper::Topology topology;
-        topology.initialize({400, 300}, 17, params);
         using Clock = std::chrono::steady_clock;
+        // One workload, two passes: the timed pass never encodes payloads; the
+        // optional trace pass replays the identical edit sequence untimed and
+        // captures post-split and post-collapse states.
+        const auto run_cycles = [&](bool trace,
+                                    std::FILE *out,
+                                    std::size_t &net_added,
+                                    std::size_t &net_removed,
+                                    double &split_ms,
+                                    double &collapse_ms,
+                                    std::uint64_t &generation_edits) {
+            paper::Topology topology;
+            topology.initialize({400, 300}, 17, params);
+            const auto generation_start = topology.adjacency_generation();
+            const Canon canon{out};
+            for (std::uint64_t cycle = 0; cycle < 16; ++cycle) {
+                for (auto &node : topology.nodes) {
+                    node.x = {(node.uv.x - .5) * topology.material_size.x * .7,
+                        (node.uv.y - .5) * topology.material_size.y,
+                        0};
+                    node.prev = node.x;
+                    node.velocity = {};
+                }
+                const auto start = Clock::now();
+                const auto before_split = topology.nodes.size();
+                for (std::uint64_t i = 0; i < 8; ++i)
+                    topology.adapt(params, cycle * 256 + i * 4 + 4);
+                const auto after_split = topology.nodes.size();
+                if (!trace) split_ms += elapsed_ms(start, Clock::now());
+                if (after_split > before_split) net_added += after_split - before_split;
+                if (trace) {
+                    canon.u64(cycle);
+                    canon.u64(1);
+                    serialize_topology(canon, topology);
+                }
+                for (auto &node : topology.nodes) {
+                    node.x = {(node.uv.x - .5) * topology.material_size.x,
+                        (node.uv.y - .5) * topology.material_size.y,
+                        0};
+                    node.prev = node.x;
+                    node.velocity = {};
+                }
+                const auto collapse_start = Clock::now();
+                for (std::uint64_t i = 0; i < 32; ++i)
+                    topology.adapt(params, cycle * 256 + 64 + i * 4);
+                const auto after_collapse = topology.nodes.size();
+                if (!trace) collapse_ms += elapsed_ms(collapse_start, Clock::now());
+                if (after_split > after_collapse) net_removed += after_split - after_collapse;
+                if (trace) {
+                    canon.u64(cycle);
+                    canon.u64(2);
+                    serialize_topology(canon, topology);
+                }
+            }
+            generation_edits = topology.adjacency_generation() - generation_start;
+        };
         std::size_t net_added = 0, net_removed = 0;
-        const auto generation_start = topology.adjacency_generation();
+        std::uint64_t generation_edits = 0;
         double split_ms = 0, collapse_ms = 0;
-        for (std::uint64_t cycle = 0; cycle < 16; ++cycle) {
-            for (auto &node : topology.nodes) {
-                node.x = {(node.uv.x - .5) * topology.material_size.x * .7,
-                    (node.uv.y - .5) * topology.material_size.y,
-                    0};
-                node.prev = node.x;
-                node.velocity = {};
-            }
-            auto start = Clock::now();
-            const auto before_split = topology.nodes.size();
-            for (std::uint64_t i = 0; i < 8; ++i) topology.adapt(params, cycle * 256 + i * 4 + 4);
-            const auto after_split = topology.nodes.size();
-            split_ms += std::chrono::duration<double, std::milli>(Clock::now() - start).count();
-            if (after_split > before_split) net_added += after_split - before_split;
-            for (auto &node : topology.nodes) {
-                node.x = {(node.uv.x - .5) * topology.material_size.x,
-                    (node.uv.y - .5) * topology.material_size.y,
-                    0};
-                node.prev = node.x;
-                node.velocity = {};
-            }
-            start = Clock::now();
-            for (std::uint64_t i = 0; i < 32; ++i) topology.adapt(params, cycle * 256 + 64 + i * 4);
-            collapse_ms += std::chrono::duration<double, std::milli>(Clock::now() - start).count();
-            if (after_split > topology.nodes.size())
-                net_removed += after_split - topology.nodes.size();
-        }
+        run_cycles(false, nullptr, net_added, net_removed, split_ms, collapse_ms, generation_edits);
         require(net_added > 0 && net_removed > 0, "topology workload did not edit");
         std::printf(
             "topology_cycles=16 net_added=%zu net_removed=%zu generation_edits=%llu "
             "split_adapt_ms=%0.6f collapse_adapt_ms=%0.6f ms_per_generation=%.6f\n",
             net_added,
             net_removed,
-            static_cast<unsigned long long>(topology.adjacency_generation() - generation_start),
+            static_cast<unsigned long long>(generation_edits),
             split_ms,
             collapse_ms,
-            topology.adjacency_generation() > generation_start
-                ? (split_ms + collapse_ms) / (topology.adjacency_generation() - generation_start)
-                : 0);
+            generation_edits > 0 ? (split_ms + collapse_ms) / generation_edits : 0);
+        if (trace_path) {
+            std::FILE *trace_file = std::fopen(trace_path, "wb");
+            require(trace_file, "cannot open topology trace");
+            std::size_t traced_added = 0, traced_removed = 0;
+            std::uint64_t traced_edits = 0;
+            double traced_split_ms = 0, traced_collapse_ms = 0;
+            run_cycles(true,
+                trace_file,
+                traced_added,
+                traced_removed,
+                traced_split_ms,
+                traced_collapse_ms,
+                traced_edits);
+            require(std::fclose(trace_file) == 0, "cannot close topology trace");
+            require(traced_added == net_added && traced_removed == net_removed &&
+                        traced_edits == generation_edits,
+                "topology trace run diverged from timed run");
+        }
         return 0;
     }
-    if (argc != 2 && argc != 4 && argc != 5) return 2;
-    const std::uint64_t first = argc >= 4 ? std::stoull(argv[2]) : 2;
-    const std::uint64_t last = argc >= 4 ? std::stoull(argv[3]) : 1500;
+    if (args < 2 || std::string_view(argv[1]).starts_with("--")) return 2;
+    if (args != 2 && args != 4 && args != 5) return 2;
+    const std::uint64_t first = args >= 4 ? std::stoull(argv[2]) : 2;
+    const std::uint64_t last = args >= 4 ? std::stoull(argv[3]) : 1500;
     // Slices per publication; the host offers up to 12 per tick and publishes the last.
-    const std::uint64_t batch = argc == 5 ? std::stoull(argv[4]) : 1;
+    const std::uint64_t batch = args >= 5 ? std::stoull(argv[4]) : 1;
     require(first >= 2 && first <= last && last <= 1500, "invalid serial range");
     require(batch >= 1 && batch <= 12, "invalid batch size");
     auto package = s::load_package(argv[1]);
@@ -180,6 +375,11 @@ int main(int argc, char **argv) try {
     native.begin(Transition::Close, p, 41, {320, 240});
     PaperSurface surface;
     CPaperRenderMesh mesh;
+    std::FILE *trace_file = nullptr;
+    if (trace_path) {
+        trace_file = std::fopen(trace_path, "wb");
+        require(trace_file, "cannot open close trace");
+    }
     using Clock = std::chrono::steady_clock;
     double native_ms = 0, wasm_ms = 0, solver_ms = 0, frame_ms = 0, mesh_ms = 0;
     std::vector<double> native_samples, wasm_samples;
@@ -210,6 +410,13 @@ int main(int argc, char **argv) try {
                 job, bank, specs, packet, storage, &stats, w::MaxWorkerFuelPerQuantum, &exchange);
         auto end = Clock::now();
         require(bool(result), result ? "" : result.error());
+        // Trace runs after both timed slices; ordinary runs encode nothing.
+        if (trace_file && publish && *result == w::WorkerStatus::Pose) {
+            const Canon canon{trace_file};
+            canon.u64(serial);
+            serialize_native(canon, surface, mesh);
+            serialize_wasm(canon, packet, storage, specs);
+        }
         if (serial >= first) {
             const auto ms = [](auto a, auto b) {
                 return std::chrono::duration<double, std::milli>(b - a).count();
@@ -226,7 +433,7 @@ int main(int argc, char **argv) try {
             fuel += stats.worker_fuel;
         }
         if (serial == last || *result == w::WorkerStatus::Complete) {
-            if (argc == 2 && *result != w::WorkerStatus::Complete)
+            if (args == 2 && *result != w::WorkerStatus::Complete)
                 require(serial != last, "Close did not complete");
             require(!native_samples.empty(), "Close completed before measured range");
             const auto percentile = [](std::vector<double> &samples, double fraction) {
@@ -251,6 +458,7 @@ int main(int argc, char **argv) try {
                 native_ms ? wasm_ms / native_ms : 0,
                 static_cast<unsigned long long>(math_calls),
                 static_cast<unsigned long long>(fuel));
+            if (trace_file) require(std::fclose(trace_file) == 0, "cannot close close trace");
             return 0;
         }
     }
