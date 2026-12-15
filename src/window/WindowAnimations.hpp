@@ -194,22 +194,15 @@ namespace hyprimate::animation {
         }
         struct InFlightDraw {
             InFlightDraw(CWindowAnimations &module, Handle draw_handle)
-                : owner(module), ticket(module.callback_ticket()) {
-                module.m_core.begin_draw(state, draw_handle);
-            }
-            ~InFlightDraw() {
-                if (ticket.alive()) {
-                    owner.m_core.finish_draw(state, [&](Handle handle, End why) {
+                : lease(module.m_core.borrow_draw(draw_handle, module.callback_ticket(),
+                      {&module, [](void *context, Handle handle, End why,
+                                    const CallbackLifetime::Ticket &ticket) {
+                        auto &owner = *static_cast<CWindowAnimations *>(context);
                         owner.end_style(handle, why);
-                        owner.m_port.release_visuals(handle);
-                    });
-                }
+                        if (ticket.alive()) owner.m_port.release_visuals(handle);
+                    }})) {
             }
-            InFlightDraw(const InFlightDraw &) = delete;
-            InFlightDraw &operator=(const InFlightDraw &) = delete;
-            CWindowAnimations &owner;
-            WindowAnimationCore::DrawFlight state;
-            CallbackLifetime::Ticket ticket;
+            WindowAnimationCore::DrawLease lease;
         };
         void end_style(Handle handle, End why);
         struct InFlightWarp {

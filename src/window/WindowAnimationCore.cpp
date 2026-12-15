@@ -199,24 +199,31 @@ namespace hyprimate::animation {
         }
     }
 
-    void WindowAnimationCore::begin_draw(DrawFlight &flight, Handle handle) {
-        flight.handle = handle;
-        flight.previous = m_draws;
-        m_draws = &flight;
+    WindowAnimationCore::DrawLease::DrawLease(WindowAnimationCore &core, Handle handle,
+        CallbackLifetime::Ticket ticket, DrawCleanup cleanup)
+        : m_core(core), m_handle(handle), m_ticket(std::move(ticket)), m_cleanup(cleanup),
+          m_previous(core.m_draws) {
+        m_core.m_draws = this;
+    }
+    WindowAnimationCore::DrawLease::~DrawLease() {
+        if (!m_ticket.alive()) return;
+        assert(m_core.m_draws == this);
+        // Pop before cleanup: disposal can synchronously enter another draw.
+        m_core.m_draws = m_previous;
+        if (m_deferred) m_cleanup.release(m_cleanup.context, m_handle, *m_deferred, m_ticket);
+    }
+    WindowAnimationCore::DrawLease WindowAnimationCore::borrow_draw(
+        Handle handle, CallbackLifetime::Ticket ticket, DrawCleanup cleanup) {
+        return {*this, handle, std::move(ticket), cleanup};
     }
     bool WindowAnimationCore::defer_draw_retirement(Handle handle, End why) {
-        DrawFlight *outermost = nullptr;
-        for (auto *flight = m_draws; flight; flight = flight->previous) {
-            if (flight->handle == handle) outermost = flight;
+        DrawLease *outermost = nullptr;
+        for (auto *lease = m_draws; lease; lease = lease->m_previous) {
+            if (lease->m_handle == handle) outermost = lease;
         }
         if (!outermost) return false;
-        outermost->deferred = why;
+        outermost->m_deferred = why;
         return true;
-    }
-    void WindowAnimationCore::finish_draw(
-        DrawFlight &flight, std::function_ref<void(Handle, End)> release) {
-        m_draws = flight.previous;
-        if (flight.deferred) release(flight.handle, *flight.deferred);
     }
 
     std::size_t WindowAnimationCore::dying_count() const {

@@ -35,6 +35,39 @@ int main() {
     CHECK(core.screen_frame_count() == 0);
     CHECK(!core.screen_active([](MonitorId) { return true; }));
     {
+        WindowAnimationCore draws;
+        CallbackLifetime lifetime;
+        constexpr Handle first{.index = 1};
+        constexpr Handle other{.index = 2};
+        struct Context {
+            WindowAnimationCore &draws;
+            std::optional<Handle> released;
+            unsigned releases = 0;
+        } context{draws, std::nullopt};
+        const WindowAnimationCore::DrawCleanup cleanup{&context,
+            [](void *self, Handle handle, End reason, const CallbackLifetime::Ticket &ticket) {
+                auto &context = *static_cast<Context *>(self);
+                CHECK(reason == End::Interrupted);
+                CHECK(ticket.alive() && !ticket.valid());
+                // Cleanup happens after unlinking the oldest lease. Reentry must
+                // not be able to defer disposal against that popped operation.
+                CHECK(!context.draws.defer_draw_retirement(handle, reason));
+                context.released = handle;
+                ++context.releases;
+            }};
+        {
+            const auto outer = draws.borrow_draw(first, lifetime.ticket(), cleanup);
+            {
+                const auto unrelated = draws.borrow_draw(other, lifetime.ticket(), cleanup);
+                const auto inner = draws.borrow_draw(first, lifetime.ticket(), cleanup);
+                CHECK(draws.defer_draw_retirement(first, End::Interrupted));
+                lifetime.invalidate();
+            }
+            CHECK(context.releases == 0);
+        }
+        CHECK(context.releases == 1 && context.released == first);
+    }
+    {
         // A borrowed bridge hook that invalidates the callback ticket or retires the
         // owner after the receipt has matched must fail closed, never accept stale.
         WindowAnimationCore retained;

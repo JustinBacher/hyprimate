@@ -168,11 +168,31 @@ namespace hyprimate::animation {
             End why;
             WindowId origin;
         };
-        class DrawFlight {
+        // Type-erased synchronous disposal callback. The context is borrowed only
+        // while the owner's lifetime ticket is alive; invalidation alone must not
+        // leak the resources of a retired generation.
+        struct DrawCleanup {
+            void *context;
+            void (*release)(void *, Handle, End, const CallbackLifetime::Ticket &);
+        };
+        // Pins the style and visual storage for a handle across native callbacks.
+        // Nested operations on the same handle defer teardown to its oldest lease.
+        class DrawLease {
             friend class WindowAnimationCore;
-            Handle handle{};
-            DrawFlight *previous = nullptr;
-            std::optional<End> deferred;
+          public:
+            ~DrawLease();
+            DrawLease(const DrawLease &) = delete;
+            DrawLease &operator=(const DrawLease &) = delete;
+
+          private:
+            DrawLease(WindowAnimationCore &core, Handle handle,
+                CallbackLifetime::Ticket ticket, DrawCleanup cleanup);
+            WindowAnimationCore &m_core;
+            const Handle m_handle;
+            const CallbackLifetime::Ticket m_ticket;
+            const DrawCleanup m_cleanup;
+            DrawLease *const m_previous;
+            std::optional<End> m_deferred;
         };
         enum class MappedSample { Skip, Ready, Migrated };
         using SuppressNative = std::function_ref<void(std::uint64_t, bool)>;
@@ -232,9 +252,8 @@ namespace hyprimate::animation {
         std::optional<DeferredWarpEnd> take_deferred_warp_end();
         void for_each_reverse(
             const CallbackLifetime::Ticket &ticket, std::function_ref<void(Record &)> visit);
-        void begin_draw(DrawFlight &flight, Handle handle);
+        [[nodiscard]] DrawLease borrow_draw(Handle handle, CallbackLifetime::Ticket ticket, DrawCleanup cleanup);
         bool defer_draw_retirement(Handle handle, End why);
-        void finish_draw(DrawFlight &flight, std::function_ref<void(Handle, End)> release);
 
         std::size_t dying_count() const;
         bool reserves_fadeout(std::uint64_t fadeout) const;
@@ -295,7 +314,7 @@ namespace hyprimate::animation {
         std::vector<OrderedRecord> m_entry_order;
         std::vector<FadeoutTombstone> m_tombstones;
         std::uint64_t m_next_record = 0;
-        DrawFlight *m_draws = nullptr;
+        DrawLease *m_draws = nullptr;
         std::vector<ScreenFrame> m_screen_frames;
     };
 }  // namespace hyprimate::animation
