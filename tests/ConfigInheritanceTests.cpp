@@ -348,6 +348,9 @@ int main() try {
     config = readConfig(values);
     assert(config.workspace.enabled && config.workspace.style == WorkspaceStyle::Rotation);
     assert(config.style == Style::Liquid);
+    set("window:style", std::string("shader"));
+    assert(readConfig(values).style == Style::Liquid);  // Internal, not a selectable style.
+    set("window:style", std::string("rotation"));
     assert(near(config.workspace.rotation.duration, 9000));
     set("workspace:options:planet_hop:duration", 120000.0F);
     set("workspace:options:rotation:duration", .5F);
@@ -514,6 +517,18 @@ int main() try {
     assert(config.liquid.close.defaultAnimationEdge == LiquidDefaultAnimationEdge::Right);
     assert(config.swarm.open.loneWindowSides.has(SwarmLoneWindowSides::Bottom));
     assert(!config.swarm.close.loneWindowSides.has(SwarmLoneWindowSides::Bottom));
+    set("window:open:options:swarm:lone_window_sides", std::string("  right ,	bottom  "));
+    const auto selected = readConfig(values).swarm.open.loneWindowSides;
+    assert(selected.has(SwarmLoneWindowSides::Right) && selected.has(SwarmLoneWindowSides::Bottom));
+    assert(!selected.has(SwarmLoneWindowSides::Top) && !selected.has(SwarmLoneWindowSides::Left));
+    for (const auto *invalid : {"right,invalid", "right,,bottom", ""}) {
+        set("window:open:options:swarm:lone_window_sides", std::string(invalid));
+        const auto fallback = readConfig(values).swarm.open.loneWindowSides;
+        assert(
+            fallback.has(SwarmLoneWindowSides::Top) && fallback.has(SwarmLoneWindowSides::Bottom));
+        assert(
+            fallback.has(SwarmLoneWindowSides::Left) && fallback.has(SwarmLoneWindowSides::Right));
+    }
 
     // Liquid and cloth choose opening origins and closing exits independently.
     set("window:open:options:liquid:edge_bounds", std::string("work_area"));

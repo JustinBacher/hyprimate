@@ -247,17 +247,17 @@ def tree(settings):
     return root
 
 
-def lua_fields(node, depth):
+def lua_fields(node, depth, comment=lambda item: False):
     pad = '    ' * depth
     lines = []
     for name, child in node.items():
         if isinstance(child, _Node):
             lines.append(f'{pad}{name} = {{')
-            lines.extend(lua_fields(child, depth + 1))
+            lines.extend(lua_fields(child, depth + 1, comment))
             lines.append(f'{pad}}},')
         else:
             value = child['default'] if child['type'] == 'color' else literal(child['default'])
-            lines.append(f'{pad}{name} = {value},')
+            lines.append(f'{pad}{"-- " if comment(child) else ""}{name} = {value},')
     return lines
 
 
@@ -391,8 +391,8 @@ def settings_header(settings):
 def parse_header(settings):
     """Generate compositor-independent clamping, enum/set parsing, and schema inheritance resolution."""
     out = ['// Generated from config/settings.json; do not edit.', '#pragma once', '',
-           '#include <algorithm>', '#include <cmath>', '#include <optional>',
-           '#include <string>', '',
+           '#include <algorithm>', '#include <array>', '#include <cmath>', '#include <optional>',
+           '#include <string>', '#include <string_view>', '#include <utility>', '',
            '#include "config_settings_generated.hpp"', '', 'namespace hyprimate::config {', '']
     enum_items = enums(settings)
     out.append('namespace detail {')
@@ -429,42 +429,72 @@ def parse_header(settings):
     out.append('    return static_cast<int>(std::clamp(value, low, high));')
     out.append('}')
     out.append('')
+    has_choice_enums = any(item['type'] == 'string' for item in enum_items.values())
+    has_set_enums = any(item['type'] == 'set' for item in enum_items.values())
+    if has_choice_enums:
+        out.extend('''template <class E, std::size_t Size>
+inline E parse_choice(const std::string& text, const std::array<std::pair<std::string_view, E>, Size>& choices, E fallback) noexcept {
+    for (const auto& [name, value] : choices) {
+        if (text == name) {
+            return value;
+        }
+    }
+    return fallback;
+}
+'''.splitlines())
+        out.append('')
+    if has_set_enums:
+        out.extend('''template <class E>
+inline std::optional<Flags<E>> parse_set_flags(const std::string& text, std::string_view all_keyword, std::uint8_t all_bits,
+    const std::pair<std::string_view, std::uint8_t>* choices, std::size_t count) noexcept {
+    Flags<E> result;
+    std::size_t start = 0;
+    while (true) {
+        const auto END = text.find(',', start);
+        const auto FIRST = text.find_first_not_of(" \\t", start);
+        if (FIRST == std::string::npos || (END != std::string::npos && FIRST >= END)) {
+            return std::nullopt;
+        }
+        const auto LAST = text.find_last_not_of(" \\t", END == std::string::npos ? END : END - 1);
+        const auto LENGTH = (LAST - FIRST) + 1;
+        const std::string_view token{text.data() + FIRST, LENGTH};
+        if (token == all_keyword) {
+            result.bits = all_bits;
+        } else {
+            bool found = false;
+            for (std::size_t i = 0; i < count; ++i) {
+                if (token == choices[i].first) {
+                    result.bits = static_cast<std::uint8_t>(result.bits | choices[i].second);
+                    found = true;
+                    break;
+                }
+            }
+            if (!found) {
+                return std::nullopt;
+            }
+        }
+        if (END == std::string::npos) {
+            break;
+        }
+        start = END + 1;
+    }
+    return result;
+}
+'''.splitlines())
+        out.append('')
     for name, item in enum_items.items():
         if item['type'] == 'set':
+            pairs = ', '.join(f'{{{literal(choice)}, {1 << i}U}}' for i, choice in enumerate(item['choices']))
             out.append(f'inline std::optional<Flags<{name}>> {_parse_name(item)}(const std::string& text) noexcept {{')
-            out.append(f'    Flags<{name}> result;')
-            out.append('    std::size_t start = 0;')
-            out.append('    while (true) {')
-            out.append("        const auto END = text.find(',', start);")
-            out.append('        const auto FIRST = text.find_first_not_of(" \\t", start);')
-            out.append('        if (FIRST == std::string::npos || (END != std::string::npos && FIRST >= END)) {')
-            out.append('            return std::nullopt;')
-            out.append('        }')
-            out.append('        const auto LAST = text.find_last_not_of(" \\t", END == std::string::npos ? END : END - 1);')
-            out.append('        const auto LENGTH = (LAST - FIRST) + 1;')
-            out.append(f'        if (text.compare(FIRST, LENGTH, {literal(item["all"])}) == 0) {{')
-            out.append(f'            result.bits = {(1 << len(item["choices"])) - 1};')
-            for i, choice in enumerate(item['choices']):
-                out.append(f'        }} else if (text.compare(FIRST, LENGTH, {literal(choice)}) == 0) {{')
-                out.append(f'            result.bits |= {1 << i}U;')
-            out.append('        } else {')
-            out.append('            return std::nullopt;')
-            out.append('        }')
-            out.append('        if (END == std::string::npos) {')
-            out.append('            break;')
-            out.append('        }')
-            out.append('        start = END + 1;')
-            out.append('    }')
-            out.append('    return result;')
+            out.append(f'    constexpr std::array<std::pair<std::string_view, std::uint8_t>, {len(item["choices"])}> CHOICES{{' + '{' + pairs + '}};')
+            out.append(f'    return parse_set_flags<{name}>(text, {literal(item["all"])}, {(1 << len(item["choices"])) - 1}U, CHOICES.data(), CHOICES.size());')
             out.append('}')
             out.append('')
             continue
+        pairs = ', '.join(f'{{{literal(choice)}, {name}::{pascal(choice)}}}' for choice in item['choices'])
         out.append(f'inline {name} {_parse_name(item)}(const std::string& text) noexcept {{')
-        for choice in item['choices']:
-            out.append(f'    if (text == {literal(choice)}) {{')
-            out.append(f'        return {name}::{pascal(choice)};')
-            out.append('    }')
-        out.append(f'    return {name}::{pascal(item["default"])};')
+        out.append(f'    constexpr std::array<std::pair<std::string_view, {name}>, {len(item["choices"])}> CHOICES{{' + '{' + pairs + '}};')
+        out.append(f'    return parse_choice(text, CHOICES, {name}::{pascal(item["default"])});')
         out.append('}')
         out.append('')
     out.append('} // namespace detail')
@@ -826,27 +856,16 @@ def style_documentation(settings, kind, style, *, include_wip_note=False):
 def documentation(settings):
     overrides, style_animations, visible, wip_note, render_table = _doc_helpers(settings)
 
-    def example_fields(node, depth):
-        pad = '    ' * depth
-        result = []
-        for name, child in node.items():
-            if isinstance(child, _Node):
-                result.append(f'{pad}{name} = {{')
-                result.extend(example_fields(child, depth + 1))
-                result.append(f'{pad}}},')
-            else:
-                value = child['default'] if child['type'] == 'color' else literal(child['default'])
-                values = overrides.get(child['path'], [])
-                comment = '-- ' if child.get('optional') and (
-                    len({v['default'] for _, v in values}) > 1
-                    or child.get('natural_timing') or any('fallback' in v for _, v in values)) else ''
-                result.append(f'{pad}{comment}{name} = {value},')
-        return result
+    def example_comment(child):
+        values = overrides.get(child['path'], [])
+        return bool(child.get('optional')) and (
+            len({v['default'] for _, v in values}) > 1
+            or bool(child.get('natural_timing')) or any('fallback' in v for _, v in values))
 
     example = tree(visible)
     example_lua = '\n'.join(['hl.config({', '    decoration = { wobble = { enabled = false } },',
                              '    plugin = {', '        ["hyprimate"] = {',
-                             *example_fields(example, 3), '        },', '    },', '})'])
+                             *lua_fields(example, 3, comment=example_comment), '        },', '    },', '})'])
     window_styles = derived_styles(settings, 'window')
     workspace_styles = derived_styles(settings, 'workspace')
     sections = ['Window animations', 'Custom shader effects',

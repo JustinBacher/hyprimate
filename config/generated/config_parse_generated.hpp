@@ -2,9 +2,12 @@
 #pragma once
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <optional>
 #include <string>
+#include <string_view>
+#include <utility>
 
 #include "config_settings_generated.hpp"
 
@@ -44,127 +47,20 @@ inline int clamp_int(long long value, long long low, long long high) noexcept {
     return static_cast<int>(std::clamp(value, low, high));
 }
 
-inline BubbleShape parse_bubble_shape(const std::string& text) noexcept {
-    if (text == "pillow") {
-        return BubbleShape::Pillow;
+template <class E, std::size_t Size>
+inline E parse_choice(const std::string& text, const std::array<std::pair<std::string_view, E>, Size>& choices, E fallback) noexcept {
+    for (const auto& [name, value] : choices) {
+        if (text == name) {
+            return value;
+        }
     }
-    if (text == "ellipse") {
-        return BubbleShape::Ellipse;
-    }
-    if (text == "circle") {
-        return BubbleShape::Circle;
-    }
-    return BubbleShape::Pillow;
+    return fallback;
 }
 
-inline LiquidDefaultAnimationEdge parse_liquid_default_animation_edge(const std::string& text) noexcept {
-    if (text == "bottom") {
-        return LiquidDefaultAnimationEdge::Bottom;
-    }
-    if (text == "top") {
-        return LiquidDefaultAnimationEdge::Top;
-    }
-    if (text == "left") {
-        return LiquidDefaultAnimationEdge::Left;
-    }
-    if (text == "right") {
-        return LiquidDefaultAnimationEdge::Right;
-    }
-    return LiquidDefaultAnimationEdge::Bottom;
-}
-
-inline LiquidEdgeBounds parse_liquid_edge_bounds(const std::string& text) noexcept {
-    if (text == "screen") {
-        return LiquidEdgeBounds::Screen;
-    }
-    if (text == "work_area") {
-        return LiquidEdgeBounds::WorkArea;
-    }
-    return LiquidEdgeBounds::Screen;
-}
-
-inline PaperCrumpleOrigin parse_paper_crumple_origin(const std::string& text) noexcept {
-    if (text == "center") {
-        return PaperCrumpleOrigin::Center;
-    }
-    if (text == "random") {
-        return PaperCrumpleOrigin::Random;
-    }
-    if (text == "cursor") {
-        return PaperCrumpleOrigin::Cursor;
-    }
-    if (text == "left") {
-        return PaperCrumpleOrigin::Left;
-    }
-    if (text == "right") {
-        return PaperCrumpleOrigin::Right;
-    }
-    if (text == "top") {
-        return PaperCrumpleOrigin::Top;
-    }
-    if (text == "bottom") {
-        return PaperCrumpleOrigin::Bottom;
-    }
-    return PaperCrumpleOrigin::Center;
-}
-
-inline PaperForceDirection parse_paper_force_direction(const std::string& text) noexcept {
-    if (text == "inward") {
-        return PaperForceDirection::Inward;
-    }
-    if (text == "directional") {
-        return PaperForceDirection::Directional;
-    }
-    if (text == "rotational") {
-        return PaperForceDirection::Rotational;
-    }
-    return PaperForceDirection::Inward;
-}
-
-inline PaperSimulationQuality parse_paper_simulation_quality(const std::string& text) noexcept {
-    if (text == "adaptive") {
-        return PaperSimulationQuality::Adaptive;
-    }
-    if (text == "low") {
-        return PaperSimulationQuality::Low;
-    }
-    if (text == "medium") {
-        return PaperSimulationQuality::Medium;
-    }
-    if (text == "high") {
-        return PaperSimulationQuality::High;
-    }
-    return PaperSimulationQuality::Adaptive;
-}
-
-inline ClothDefaultAnimationEdge parse_cloth_default_animation_edge(const std::string& text) noexcept {
-    if (text == "bottom") {
-        return ClothDefaultAnimationEdge::Bottom;
-    }
-    if (text == "top") {
-        return ClothDefaultAnimationEdge::Top;
-    }
-    if (text == "left") {
-        return ClothDefaultAnimationEdge::Left;
-    }
-    if (text == "right") {
-        return ClothDefaultAnimationEdge::Right;
-    }
-    return ClothDefaultAnimationEdge::Bottom;
-}
-
-inline ClothEdgeBounds parse_cloth_edge_bounds(const std::string& text) noexcept {
-    if (text == "screen") {
-        return ClothEdgeBounds::Screen;
-    }
-    if (text == "work_area") {
-        return ClothEdgeBounds::WorkArea;
-    }
-    return ClothEdgeBounds::Screen;
-}
-
-inline std::optional<Flags<SwarmLoneWindowSides>> parse_swarm_lone_window_sides(const std::string& text) noexcept {
-    Flags<SwarmLoneWindowSides> result;
+template <class E>
+inline std::optional<Flags<E>> parse_set_flags(const std::string& text, std::string_view all_keyword, std::uint8_t all_bits,
+    const std::pair<std::string_view, std::uint8_t>* choices, std::size_t count) noexcept {
+    Flags<E> result;
     std::size_t start = 0;
     while (true) {
         const auto END = text.find(',', start);
@@ -174,18 +70,21 @@ inline std::optional<Flags<SwarmLoneWindowSides>> parse_swarm_lone_window_sides(
         }
         const auto LAST = text.find_last_not_of(" \t", END == std::string::npos ? END : END - 1);
         const auto LENGTH = (LAST - FIRST) + 1;
-        if (text.compare(FIRST, LENGTH, "all") == 0) {
-            result.bits = 15;
-        } else if (text.compare(FIRST, LENGTH, "top") == 0) {
-            result.bits |= 1U;
-        } else if (text.compare(FIRST, LENGTH, "bottom") == 0) {
-            result.bits |= 2U;
-        } else if (text.compare(FIRST, LENGTH, "left") == 0) {
-            result.bits |= 4U;
-        } else if (text.compare(FIRST, LENGTH, "right") == 0) {
-            result.bits |= 8U;
+        const std::string_view token{text.data() + FIRST, LENGTH};
+        if (token == all_keyword) {
+            result.bits = all_bits;
         } else {
-            return std::nullopt;
+            bool found = false;
+            for (std::size_t i = 0; i < count; ++i) {
+                if (token == choices[i].first) {
+                    result.bits = static_cast<std::uint8_t>(result.bits | choices[i].second);
+                    found = true;
+                    break;
+                }
+            }
+            if (!found) {
+                return std::nullopt;
+            }
         }
         if (END == std::string::npos) {
             break;
@@ -195,263 +94,129 @@ inline std::optional<Flags<SwarmLoneWindowSides>> parse_swarm_lone_window_sides(
     return result;
 }
 
+inline BubbleShape parse_bubble_shape(const std::string& text) noexcept {
+    constexpr std::array<std::pair<std::string_view, BubbleShape>, 3> CHOICES{{{"pillow", BubbleShape::Pillow}, {"ellipse", BubbleShape::Ellipse}, {"circle", BubbleShape::Circle}}};
+    return parse_choice(text, CHOICES, BubbleShape::Pillow);
+}
+
+inline LiquidDefaultAnimationEdge parse_liquid_default_animation_edge(const std::string& text) noexcept {
+    constexpr std::array<std::pair<std::string_view, LiquidDefaultAnimationEdge>, 4> CHOICES{{{"bottom", LiquidDefaultAnimationEdge::Bottom}, {"top", LiquidDefaultAnimationEdge::Top}, {"left", LiquidDefaultAnimationEdge::Left}, {"right", LiquidDefaultAnimationEdge::Right}}};
+    return parse_choice(text, CHOICES, LiquidDefaultAnimationEdge::Bottom);
+}
+
+inline LiquidEdgeBounds parse_liquid_edge_bounds(const std::string& text) noexcept {
+    constexpr std::array<std::pair<std::string_view, LiquidEdgeBounds>, 2> CHOICES{{{"screen", LiquidEdgeBounds::Screen}, {"work_area", LiquidEdgeBounds::WorkArea}}};
+    return parse_choice(text, CHOICES, LiquidEdgeBounds::Screen);
+}
+
+inline PaperCrumpleOrigin parse_paper_crumple_origin(const std::string& text) noexcept {
+    constexpr std::array<std::pair<std::string_view, PaperCrumpleOrigin>, 7> CHOICES{{{"center", PaperCrumpleOrigin::Center}, {"random", PaperCrumpleOrigin::Random}, {"cursor", PaperCrumpleOrigin::Cursor}, {"left", PaperCrumpleOrigin::Left}, {"right", PaperCrumpleOrigin::Right}, {"top", PaperCrumpleOrigin::Top}, {"bottom", PaperCrumpleOrigin::Bottom}}};
+    return parse_choice(text, CHOICES, PaperCrumpleOrigin::Center);
+}
+
+inline PaperForceDirection parse_paper_force_direction(const std::string& text) noexcept {
+    constexpr std::array<std::pair<std::string_view, PaperForceDirection>, 3> CHOICES{{{"inward", PaperForceDirection::Inward}, {"directional", PaperForceDirection::Directional}, {"rotational", PaperForceDirection::Rotational}}};
+    return parse_choice(text, CHOICES, PaperForceDirection::Inward);
+}
+
+inline PaperSimulationQuality parse_paper_simulation_quality(const std::string& text) noexcept {
+    constexpr std::array<std::pair<std::string_view, PaperSimulationQuality>, 4> CHOICES{{{"adaptive", PaperSimulationQuality::Adaptive}, {"low", PaperSimulationQuality::Low}, {"medium", PaperSimulationQuality::Medium}, {"high", PaperSimulationQuality::High}}};
+    return parse_choice(text, CHOICES, PaperSimulationQuality::Adaptive);
+}
+
+inline ClothDefaultAnimationEdge parse_cloth_default_animation_edge(const std::string& text) noexcept {
+    constexpr std::array<std::pair<std::string_view, ClothDefaultAnimationEdge>, 4> CHOICES{{{"bottom", ClothDefaultAnimationEdge::Bottom}, {"top", ClothDefaultAnimationEdge::Top}, {"left", ClothDefaultAnimationEdge::Left}, {"right", ClothDefaultAnimationEdge::Right}}};
+    return parse_choice(text, CHOICES, ClothDefaultAnimationEdge::Bottom);
+}
+
+inline ClothEdgeBounds parse_cloth_edge_bounds(const std::string& text) noexcept {
+    constexpr std::array<std::pair<std::string_view, ClothEdgeBounds>, 2> CHOICES{{{"screen", ClothEdgeBounds::Screen}, {"work_area", ClothEdgeBounds::WorkArea}}};
+    return parse_choice(text, CHOICES, ClothEdgeBounds::Screen);
+}
+
+inline std::optional<Flags<SwarmLoneWindowSides>> parse_swarm_lone_window_sides(const std::string& text) noexcept {
+    constexpr std::array<std::pair<std::string_view, std::uint8_t>, 4> CHOICES{{{"top", 1U}, {"bottom", 2U}, {"left", 4U}, {"right", 8U}}};
+    return parse_set_flags<SwarmLoneWindowSides>(text, "all", 15U, CHOICES.data(), CHOICES.size());
+}
+
 inline SmokeDirection parse_smoke_direction(const std::string& text) noexcept {
-    if (text == "inside") {
-        return SmokeDirection::Inside;
-    }
-    if (text == "top") {
-        return SmokeDirection::Top;
-    }
-    if (text == "bottom") {
-        return SmokeDirection::Bottom;
-    }
-    if (text == "left") {
-        return SmokeDirection::Left;
-    }
-    if (text == "right") {
-        return SmokeDirection::Right;
-    }
-    return SmokeDirection::Inside;
+    constexpr std::array<std::pair<std::string_view, SmokeDirection>, 5> CHOICES{{{"inside", SmokeDirection::Inside}, {"top", SmokeDirection::Top}, {"bottom", SmokeDirection::Bottom}, {"left", SmokeDirection::Left}, {"right", SmokeDirection::Right}}};
+    return parse_choice(text, CHOICES, SmokeDirection::Inside);
 }
 
 inline LiquidSide parse_liquid_side(const std::string& text) noexcept {
-    if (text == "auto") {
-        return LiquidSide::Auto;
-    }
-    if (text == "nearest") {
-        return LiquidSide::Nearest;
-    }
-    if (text == "origin") {
-        return LiquidSide::Origin;
-    }
-    if (text == "top") {
-        return LiquidSide::Top;
-    }
-    if (text == "bottom") {
-        return LiquidSide::Bottom;
-    }
-    if (text == "left") {
-        return LiquidSide::Left;
-    }
-    if (text == "right") {
-        return LiquidSide::Right;
-    }
-    return LiquidSide::Auto;
+    constexpr std::array<std::pair<std::string_view, LiquidSide>, 7> CHOICES{{{"auto", LiquidSide::Auto}, {"nearest", LiquidSide::Nearest}, {"origin", LiquidSide::Origin}, {"top", LiquidSide::Top}, {"bottom", LiquidSide::Bottom}, {"left", LiquidSide::Left}, {"right", LiquidSide::Right}}};
+    return parse_choice(text, CHOICES, LiquidSide::Auto);
 }
 
 inline ClothSide parse_cloth_side(const std::string& text) noexcept {
-    if (text == "auto") {
-        return ClothSide::Auto;
-    }
-    if (text == "nearest") {
-        return ClothSide::Nearest;
-    }
-    if (text == "origin") {
-        return ClothSide::Origin;
-    }
-    if (text == "top") {
-        return ClothSide::Top;
-    }
-    if (text == "bottom") {
-        return ClothSide::Bottom;
-    }
-    if (text == "left") {
-        return ClothSide::Left;
-    }
-    if (text == "right") {
-        return ClothSide::Right;
-    }
-    return ClothSide::Auto;
+    constexpr std::array<std::pair<std::string_view, ClothSide>, 7> CHOICES{{{"auto", ClothSide::Auto}, {"nearest", ClothSide::Nearest}, {"origin", ClothSide::Origin}, {"top", ClothSide::Top}, {"bottom", ClothSide::Bottom}, {"left", ClothSide::Left}, {"right", ClothSide::Right}}};
+    return parse_choice(text, CHOICES, ClothSide::Auto);
 }
 
 inline WorkspaceStyle parse_workspace_style(const std::string& text) noexcept {
-    if (text == "rotation") {
-        return WorkspaceStyle::Rotation;
-    }
-    if (text == "planet_hop") {
-        return WorkspaceStyle::PlanetHop;
-    }
-    if (text == "cube") {
-        return WorkspaceStyle::Cube;
-    }
-    if (text == "lava") {
-        return WorkspaceStyle::Lava;
-    }
-    return WorkspaceStyle::Rotation;
+    constexpr std::array<std::pair<std::string_view, WorkspaceStyle>, 4> CHOICES{{{"rotation", WorkspaceStyle::Rotation}, {"planet_hop", WorkspaceStyle::PlanetHop}, {"cube", WorkspaceStyle::Cube}, {"lava", WorkspaceStyle::Lava}}};
+    return parse_choice(text, CHOICES, WorkspaceStyle::Rotation);
 }
 
 inline RotationGapFillStyle parse_rotation_gap_fill_style(const std::string& text) noexcept {
-    if (text == "morph") {
-        return RotationGapFillStyle::Morph;
-    }
-    if (text == "background") {
-        return RotationGapFillStyle::Background;
-    }
-    if (text == "wallpaper") {
-        return RotationGapFillStyle::Wallpaper;
-    }
-    if (text == "still") {
-        return RotationGapFillStyle::Still;
-    }
-    return RotationGapFillStyle::Still;
+    constexpr std::array<std::pair<std::string_view, RotationGapFillStyle>, 4> CHOICES{{{"morph", RotationGapFillStyle::Morph}, {"background", RotationGapFillStyle::Background}, {"wallpaper", RotationGapFillStyle::Wallpaper}, {"still", RotationGapFillStyle::Still}}};
+    return parse_choice(text, CHOICES, RotationGapFillStyle::Still);
 }
 
 inline PlanetHopWindowMode parse_planet_hop_window_mode(const std::string& text) noexcept {
-    if (text == "surface") {
-        return PlanetHopWindowMode::Surface;
-    }
-    if (text == "floating") {
-        return PlanetHopWindowMode::Floating;
-    }
-    if (text == "fade") {
-        return PlanetHopWindowMode::Fade;
-    }
-    return PlanetHopWindowMode::Surface;
+    constexpr std::array<std::pair<std::string_view, PlanetHopWindowMode>, 3> CHOICES{{{"surface", PlanetHopWindowMode::Surface}, {"floating", PlanetHopWindowMode::Floating}, {"fade", PlanetHopWindowMode::Fade}}};
+    return parse_choice(text, CHOICES, PlanetHopWindowMode::Surface);
 }
 
 inline PlanetHopOverlayMode parse_planet_hop_overlay_mode(const std::string& text) noexcept {
-    if (text == "world") {
-        return PlanetHopOverlayMode::World;
-    }
-    if (text == "hud") {
-        return PlanetHopOverlayMode::Hud;
-    }
-    if (text == "fade") {
-        return PlanetHopOverlayMode::Fade;
-    }
-    return PlanetHopOverlayMode::Fade;
+    constexpr std::array<std::pair<std::string_view, PlanetHopOverlayMode>, 3> CHOICES{{{"world", PlanetHopOverlayMode::World}, {"hud", PlanetHopOverlayMode::Hud}, {"fade", PlanetHopOverlayMode::Fade}}};
+    return parse_choice(text, CHOICES, PlanetHopOverlayMode::Fade);
 }
 
 inline PlanetHopPlanetLayout parse_planet_hop_planet_layout(const std::string& text) noexcept {
-    if (text == "focused") {
-        return PlanetHopPlanetLayout::Focused;
-    }
-    if (text == "monitor") {
-        return PlanetHopPlanetLayout::Monitor;
-    }
-    if (text == "all") {
-        return PlanetHopPlanetLayout::All;
-    }
-    if (text == "solar_system") {
-        return PlanetHopPlanetLayout::SolarSystem;
-    }
-    return PlanetHopPlanetLayout::Focused;
+    constexpr std::array<std::pair<std::string_view, PlanetHopPlanetLayout>, 4> CHOICES{{{"focused", PlanetHopPlanetLayout::Focused}, {"monitor", PlanetHopPlanetLayout::Monitor}, {"all", PlanetHopPlanetLayout::All}, {"solar_system", PlanetHopPlanetLayout::SolarSystem}}};
+    return parse_choice(text, CHOICES, PlanetHopPlanetLayout::Focused);
 }
 
 inline CubeVariant parse_cube_variant(const std::string& text) noexcept {
-    if (text == "solid") {
-        return CubeVariant::Solid;
-    }
-    if (text == "inside_out") {
-        return CubeVariant::InsideOut;
-    }
-    return CubeVariant::Solid;
+    constexpr std::array<std::pair<std::string_view, CubeVariant>, 2> CHOICES{{{"solid", CubeVariant::Solid}, {"inside_out", CubeVariant::InsideOut}}};
+    return parse_choice(text, CHOICES, CubeVariant::Solid);
 }
 
 inline LavaVariant parse_lava_variant(const std::string& text) noexcept {
-    if (text == "cooling_flow") {
-        return LavaVariant::CoolingFlow;
-    }
-    if (text == "basalt_flow") {
-        return LavaVariant::BasaltFlow;
-    }
-    if (text == "pahoehoe") {
-        return LavaVariant::Pahoehoe;
-    }
-    if (text == "crust_plates") {
-        return LavaVariant::CrustPlates;
-    }
-    return LavaVariant::CrustPlates;
+    constexpr std::array<std::pair<std::string_view, LavaVariant>, 4> CHOICES{{{"cooling_flow", LavaVariant::CoolingFlow}, {"basalt_flow", LavaVariant::BasaltFlow}, {"pahoehoe", LavaVariant::Pahoehoe}, {"crust_plates", LavaVariant::CrustPlates}}};
+    return parse_choice(text, CHOICES, LavaVariant::CrustPlates);
 }
 
 inline LavaWindowBehavior parse_lava_window_behavior(const std::string& text) noexcept {
-    if (text == "melt_with_workspace") {
-        return LavaWindowBehavior::MeltWithWorkspace;
-    }
-    if (text == "burn_up") {
-        return LavaWindowBehavior::BurnUp;
-    }
-    return LavaWindowBehavior::MeltWithWorkspace;
+    constexpr std::array<std::pair<std::string_view, LavaWindowBehavior>, 2> CHOICES{{{"melt_with_workspace", LavaWindowBehavior::MeltWithWorkspace}, {"burn_up", LavaWindowBehavior::BurnUp}}};
+    return parse_choice(text, CHOICES, LavaWindowBehavior::MeltWithWorkspace);
 }
 
 inline Style parse_style(const std::string& text) noexcept {
-    if (text == "liquid") {
-        return Style::Liquid;
-    }
-    if (text == "paper") {
-        return Style::Paper;
-    }
-    if (text == "cloth") {
-        return Style::Cloth;
-    }
-    if (text == "swarm") {
-        return Style::Swarm;
-    }
-    if (text == "bubble") {
-        return Style::Bubble;
-    }
-    if (text == "smoke") {
-        return Style::Smoke;
-    }
-    if (text == "burn") {
-        return Style::Burn;
-    }
-    if (text == "construction") {
-        return Style::Construction;
-    }
-    return Style::Liquid;
+    constexpr std::array<std::pair<std::string_view, Style>, 8> CHOICES{{{"liquid", Style::Liquid}, {"paper", Style::Paper}, {"cloth", Style::Cloth}, {"swarm", Style::Swarm}, {"bubble", Style::Bubble}, {"smoke", Style::Smoke}, {"burn", Style::Burn}, {"construction", Style::Construction}}};
+    return parse_choice(text, CHOICES, Style::Liquid);
 }
 
 inline BurnClosingStyle parse_burn_closing_style(const std::string& text) noexcept {
-    if (text == "consume") {
-        return BurnClosingStyle::Consume;
-    }
-    if (text == "curl") {
-        return BurnClosingStyle::Curl;
-    }
-    return BurnClosingStyle::Curl;
+    constexpr std::array<std::pair<std::string_view, BurnClosingStyle>, 2> CHOICES{{{"consume", BurnClosingStyle::Consume}, {"curl", BurnClosingStyle::Curl}}};
+    return parse_choice(text, CHOICES, BurnClosingStyle::Curl);
 }
 
 inline BurnDebrisDirection parse_burn_debris_direction(const std::string& text) noexcept {
-    if (text == "natural") {
-        return BurnDebrisDirection::Natural;
-    }
-    if (text == "fall") {
-        return BurnDebrisDirection::Fall;
-    }
-    if (text == "rise") {
-        return BurnDebrisDirection::Rise;
-    }
-    if (text == "wind") {
-        return BurnDebrisDirection::Wind;
-    }
-    return BurnDebrisDirection::Natural;
+    constexpr std::array<std::pair<std::string_view, BurnDebrisDirection>, 4> CHOICES{{{"natural", BurnDebrisDirection::Natural}, {"fall", BurnDebrisDirection::Fall}, {"rise", BurnDebrisDirection::Rise}, {"wind", BurnDebrisDirection::Wind}}};
+    return parse_choice(text, CHOICES, BurnDebrisDirection::Natural);
 }
 
 inline PaperMoveStyle parse_paper_move_style(const std::string& text) noexcept {
-    if (text == "flutter") {
-        return PaperMoveStyle::Flutter;
-    }
-    if (text == "glide") {
-        return PaperMoveStyle::Glide;
-    }
-    return PaperMoveStyle::Flutter;
+    constexpr std::array<std::pair<std::string_view, PaperMoveStyle>, 2> CHOICES{{{"flutter", PaperMoveStyle::Flutter}, {"glide", PaperMoveStyle::Glide}}};
+    return parse_choice(text, CHOICES, PaperMoveStyle::Flutter);
 }
 
 inline ConstructionVariant parse_construction_variant(const std::string& text) noexcept {
-    if (text == "native") {
-        return ConstructionVariant::Native;
-    }
-    if (text == "crew_carry") {
-        return ConstructionVariant::CrewCarry;
-    }
-    if (text == "crane") {
-        return ConstructionVariant::Crane;
-    }
-    if (text == "piece_by_piece") {
-        return ConstructionVariant::PieceByPiece;
-    }
-    return ConstructionVariant::CrewCarry;
+    constexpr std::array<std::pair<std::string_view, ConstructionVariant>, 4> CHOICES{{{"native", ConstructionVariant::Native}, {"crew_carry", ConstructionVariant::CrewCarry}, {"crane", ConstructionVariant::Crane}, {"piece_by_piece", ConstructionVariant::PieceByPiece}}};
+    return parse_choice(text, CHOICES, ConstructionVariant::CrewCarry);
 }
 
 } // namespace detail
