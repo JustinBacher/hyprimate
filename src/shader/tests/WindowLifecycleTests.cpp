@@ -3098,7 +3098,12 @@ namespace {
                 if (status == WindowProjectStatus::Error) break;
                 if (status == WindowProjectStatus::Staged) {
                     const auto *pose = instance.window_pose(WindowPoseSelection::Staged);
-                    CHECK(pose && pose->frame.tick == (full_ring ? 32U : 2U));
+                    // select() returns the newest published pose, so a poll delayed
+                    // past later lane publications skips the first visible receipt.
+                    // The invariant is that no pose is visible before preparation
+                    // completes: tick 2 with offered advance, tick 32 at delta 0.
+                    CHECK(pose && pose->frame.tick >= (full_ring ? 32U : 2U) &&
+                          pose->frame.tick <= tick);
                     ready = true;
                 }
             }
