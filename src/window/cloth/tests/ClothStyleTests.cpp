@@ -170,13 +170,20 @@ void operator delete(void *memory, std::size_t) noexcept {
     ::operator delete(memory);
 }
 
+extern "C" int __interceptor_pthread_create(
+    pthread_t *, const pthread_attr_t *, void *(*)(void *), void *) __attribute__((weak));
+// Suppresses ASan's create-interceptor archive member; resolving libc directly via RTLD_NEXT
+// leaves ASan thread tracking desynced and a recycled pthread_t abort with "Joining already
+// joined thread"; routing through ASan's interceptor when present keeps registration.
 // std::thread calls pthread_create in libstdc++, so interpose the first creation on this thread.
 extern "C" int pthread_create(pthread_t *thread,
     const pthread_attr_t *attributes,
     void *(*entry)(void *),
     void *argument) noexcept {
     using Create = int (*)(pthread_t *, const pthread_attr_t *, void *(*)(void *), void *);
-    static const auto CREATE = std::bit_cast<Create>(dlsym(RTLD_NEXT, "pthread_create"));
+    static const auto CREATE = __interceptor_pthread_create != nullptr
+                                   ? __interceptor_pthread_create
+                                   : std::bit_cast<Create>(dlsym(RTLD_NEXT, "pthread_create"));
     ++thread_attempts;
     if (fail_next_thread) {
         fail_next_thread = false;

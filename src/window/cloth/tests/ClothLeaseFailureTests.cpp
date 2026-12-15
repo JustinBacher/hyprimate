@@ -298,12 +298,20 @@ namespace {
 }  // namespace
 
 // Interpose rather than --wrap: std::thread calls pthread_create from libstdc++.so.
+extern "C" int __interceptor_pthread_create(
+    pthread_t *, const pthread_attr_t *, void *(*)(void *), void *) __attribute__((weak));
+// This definition suppresses ASan's create-interceptor archive member, so resolving
+// libc directly via RTLD_NEXT leaves ASan thread tracking desynced and a recycled
+// pthread_t abort with "Joining already joined thread"; routing through ASan's
+// interceptor when present keeps registration.
 extern "C" int pthread_create(pthread_t *thread,
     const pthread_attr_t *attributes,
     void *(*entry)(void *),
     void *argument) noexcept {
     using Create = int (*)(pthread_t *, const pthread_attr_t *, void *(*)(void *), void *);
-    static const auto CREATE = std::bit_cast<Create>(dlsym(RTLD_NEXT, "pthread_create"));
+    static const auto CREATE = __interceptor_pthread_create != nullptr
+                                   ? __interceptor_pthread_create
+                                   : std::bit_cast<Create>(dlsym(RTLD_NEXT, "pthread_create"));
     if (CREATE == nullptr) {
         return EAGAIN;
     }
