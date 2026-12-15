@@ -198,6 +198,16 @@ namespace {
         "std::chrono::time_point<std::chrono::_V2::steady_clock, std::chrono::duration<long, "
         "std::ratio<1l, 1000000000l> > > const&, bool, bool, bool)";
 
+    // Static storage: naming these passes during teardown must not allocate a
+    // temporary std::string (the host removeAllOfType takes const std::string&).
+    // These mirror the const char* constants in WorkspaceHookTrampolines.hpp and
+    // WorkspacePresentationPass.hpp.
+    const std::string WORKSPACE_WALLPAPER_PASS_STR{WORKSPACE_WALLPAPER_PASS_NAME};
+    const std::string WORKSPACE_NATIVE_HUD_BLUR_PASS_STR{
+        hyprimate::workspace::WORKSPACE_NATIVE_HUD_BLUR_PASS_NAME};
+    const std::string WORKSPACE_PRESENTATION_PASS_STR{
+        hyprimate::workspace::WORKSPACE_PRESENTATION_PASS_NAME};
+
 }  // namespace
 
 std::optional<std::uint32_t> workspace_animation_detail::numbered(const PHLWORKSPACE &workspace) {
@@ -472,10 +482,9 @@ void CWorkspaceAnimation::Impl::finish_shutdown() {
     m_observed.clear();
     m_render_output_state.clear_ready();
     m_hook_bridge.release(m_handle);
-    hyprimate::hyprland::remove_queued_pass(WORKSPACE_WALLPAPER_PASS_NAME);
-    hyprimate::hyprland::remove_queued_pass(
-        hyprimate::workspace::WORKSPACE_NATIVE_HUD_BLUR_PASS_NAME);
-    hyprimate::hyprland::remove_queued_pass(hyprimate::workspace::WORKSPACE_PRESENTATION_PASS_NAME);
+    hyprimate::hyprland::remove_queued_pass(WORKSPACE_WALLPAPER_PASS_STR);
+    hyprimate::hyprland::remove_queued_pass(WORKSPACE_NATIVE_HUD_BLUR_PASS_STR);
+    hyprimate::hyprland::remove_queued_pass(WORKSPACE_PRESENTATION_PASS_STR);
     clear();
 }
 

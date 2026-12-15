@@ -248,6 +248,10 @@ namespace hyprimate::animation::test {
             }
             if (during_detach) during_detach(window);
         }
+        void interrupt_continuation(Handle handle) {
+            if (during_interrupt_continuation) during_interrupt_continuation(handle);
+        }
+        std::function<void(Handle)> during_interrupt_continuation;
         void damage(const Box &box) {
             damage_log.push_back(box);
         }

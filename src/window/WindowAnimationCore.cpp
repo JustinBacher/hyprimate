@@ -162,10 +162,24 @@ namespace hyprimate::animation {
             entry->mapped().warp_end = why;
             return;
         }
-        cleanup(*entry, why);
-        const auto retired = std::ranges::find(m_entry_order, handle, &OrderedRecord::handle);
-        m_records.erase(retired->slot);
-        m_entry_order.erase(retired);
+        const auto erase_record = [&] {
+            if (const auto retired =
+                    std::ranges::find(m_entry_order, handle, &OrderedRecord::handle);
+                retired != m_entry_order.end()) {
+                m_records.erase(retired->slot);
+                m_entry_order.erase(retired);
+            }
+        };
+        // A throwing cleanup (port/style callback) must not strand this record
+        // in the registry: erase it on both paths, then report the failure.
+        // The entry pointer is not used after cleanup; erase_record re-finds.
+        try {
+            cleanup(*entry, why);
+        } catch (...) {
+            erase_record();
+            throw;
+        }
+        erase_record();
     }
     std::optional<WindowAnimationCore::DeferredWarpEnd>
     WindowAnimationCore::take_deferred_warp_end() {
@@ -251,6 +265,8 @@ namespace hyprimate::animation {
                    m_tombstones.end();
     }
     void WindowAnimationCore::add_tombstone(std::uint64_t fadeout, bool blank_open) {
+        // admit() reserves tombstones + records + 1 before a record can retire,
+        // so this push_back never allocates during retirement/teardown.
         assert(m_tombstones.size() < m_tombstones.capacity());
         m_tombstones.push_back({fadeout, blank_open});
     }

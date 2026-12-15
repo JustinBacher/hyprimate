@@ -8,6 +8,10 @@
 namespace hyprimate::hyprland {
     // A pass element's destructor and vtable belong to the plugin, even
     // though the render queues are owned by Hyprland.
+    // Callers must pass a pre-constructed std::string with static storage (a
+    // namespace-scope const std::string, as the other pass owners do) so that
+    // teardown allocates nothing constructing the argument; the host
+    // CRenderPass::removeAllOfType(const std::string&) call is the boundary.
     inline void remove_queued_pass(const std::string &type) {
         if (!g_pHyprRenderer) return;
         auto &context = g_pHyprRenderer->context();

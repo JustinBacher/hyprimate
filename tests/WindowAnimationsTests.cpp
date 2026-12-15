@@ -2796,6 +2796,78 @@ namespace {
         CHECK(fixture.port.visuals.empty());
     }
 
+    // A throwing port detach during end_all must not strand the remaining
+    // records, styles, visuals, or screen state: every later cleanup step is
+    // still attempted, and the first failure is reported only afterwards.
+    void end_all_continues_past_port_detach_failure() {
+        Fixture fixture;
+        fixture.window(1);
+        fixture.frame(1);
+        const auto FIRST = fixture.handle(1);
+        fixture.window(2);
+        fixture.frame(1);
+        const auto SECOND = fixture.handle(2);
+        CHECK(fixture.module.active(FIRST));
+        CHECK(fixture.module.active(SECOND));
+        bool thrown = false;
+        fixture.port.during_detach = [&](auto) {
+            if (!thrown) {
+                thrown = true;
+                throw std::runtime_error("detach fault");
+            }
+        };
+        bool reported = false;
+        try {
+            fixture.module.end_all();
+        } catch (const std::runtime_error &) {
+            reported = true;
+        }
+        CHECK(reported);
+        CHECK(fixture.log().ends == 2);
+        CHECK(!fixture.module.active(FIRST));
+        CHECK(!fixture.module.active(SECOND));
+        CHECK(fixture.port.visuals.empty());
+        CHECK(fixture.port.suppressed.empty());
+        CHECK(!fixture.module.needs_frame(1));
+        fixture.port.during_detach = nullptr;
+        fixture.module.end_all();
+        CHECK(fixture.port.visuals.empty());
+    }
+
+    // A throwing interrupt_continuation during finish_retirement must not
+    // strand the remaining cleanup steps (damage, release_drive, end_style,
+    // suppression, visual release, scanout recheck); the first failure is
+    // reported only after all steps are attempted.
+    void finish_retirement_continues_past_interrupt_continuation_failure() {
+        Fixture fixture;
+        fixture.window(1);
+        fixture.frame(1);
+        const auto HANDLE = fixture.handle(1);
+        CHECK(fixture.module.active(HANDLE));
+        bool thrown = false;
+        fixture.port.during_interrupt_continuation = [&](auto) {
+            if (!thrown) {
+                thrown = true;
+                throw std::runtime_error("interrupt fault");
+            }
+        };
+        bool reported = false;
+        try {
+            fixture.module.end_all();
+        } catch (const std::runtime_error &) {
+            reported = true;
+        }
+        CHECK(reported);
+        CHECK(fixture.log().ends == 1);
+        CHECK(!fixture.module.active(HANDLE));
+        CHECK(fixture.port.visuals.empty());
+        CHECK(fixture.port.suppressed.empty());
+        CHECK(!fixture.module.needs_frame(1));
+        fixture.port.during_interrupt_continuation = nullptr;
+        fixture.module.end_all();
+        CHECK(fixture.port.visuals.empty());
+    }
+
     void screen_policy_requires_an_enabled_feature() {
         Fixture fixture;
         fixture.frame(1);
@@ -10446,6 +10518,8 @@ int main() try {
     capacity_and_fadeout_validation();
     pending_invalidation();
     screen_order_and_shutdown();
+    end_all_continues_past_port_detach_failure();
+    finish_retirement_continues_past_interrupt_continuation_failure();
     screen_survives_window_and_allocation_failure();
     unpublished_style_and_visuals_are_rolled_back_on_reentry();
     screen_damages_its_final_frame();
