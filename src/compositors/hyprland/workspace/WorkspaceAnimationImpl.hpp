@@ -75,6 +75,7 @@
 #include "compositors/hyprland/workspace/WorkspaceHookBridge.hpp"
 #include "compositors/hyprland/workspace/WorkspaceInputMethodWatcher.hpp"
 #include "compositors/hyprland/workspace/WorkspaceNativeTiming.hpp"
+#include "compositors/hyprland/workspace/WorkspaceRenderOutputState.hpp"
 #include "compositors/hyprland/workspace/WorkspaceSafetyOracle.hpp"
 #include "compositors/hyprland/workspace/WorkspaceStyleList.hpp"
 #include "gl/FramebufferAllocationState.hpp"
@@ -521,9 +522,6 @@ class CWorkspaceAnimation::Impl : public std::enable_shared_from_this<Impl> {
         const Time::steady_tp &now,
         std::uint64_t output_serial);
     bool ready(const PHLMONITOR &monitor) const;
-    void inhibit_scanout(const PHLMONITOR &monitor);
-    void restore_scanout(const PHLMONITOR &monitor = {});
-    bool needs_native_prime(const PHLMONITOR &monitor, bool enabled) const;
     void prime_outputs() const;
     RenderFn render_original() const {
         // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): Hyprland exposes original
@@ -661,12 +659,7 @@ class CWorkspaceAnimation::Impl : public std::enable_shared_from_this<Impl> {
     std::span<Snapshot> m_mutation_snapshots;
     PHLMONITORREF m_gesture_monitor;
     std::vector<std::shared_ptr<MonitorState>> m_states;
-    struct ReadyOutput {
-        PHLMONITORREF monitor;
-        WP<Aquamarine::IOutput> output;
-    };
-    std::vector<ReadyOutput> m_ready_monitors;
-    std::vector<PHLMONITORREF> m_scanout_inhibited;
+    hyprimate::workspace::WorkspaceRenderOutputState m_render_output_state;
     struct WorkspaceAssociationEntry {
         PHLWORKSPACEREF workspace;
         hyprimate::workspace::WorkspaceAssociation association;

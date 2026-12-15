@@ -390,20 +390,10 @@ void CWorkspaceAnimation::Impl::on_render_stage(const Event::SRenderStageEvent &
         }
         m_output_submission = {};
     }
-    if (m_capture_depth == 0 && event.stage == RENDER_POST && event.monitor &&
-        event.monitor->m_enabled && event.monitor->m_output &&
-        event.monitor->m_drmFormat != DRM_FORMAT_INVALID &&
-        event.monitor->m_transformedSize.x > 0 && event.monitor->m_transformedSize.y > 0) {
-        std::erase_if(m_ready_monitors,
-            [](const auto &item) { return item.monitor.expired() || item.output.expired(); });
-        if (!ready(event.monitor)) {
-            std::erase_if(m_ready_monitors,
-                [&](const auto &item) { return item.monitor.lock() == event.monitor; });
-            m_ready_monitors.push_back({event.monitor, event.monitor->m_output});
-        }
+    if (m_capture_depth == 0 && event.stage == RENDER_POST && m_render_output_state.presented(event.monitor)) {
         if (const auto *active_turn = turn(event.monitor);
             active_turn == nullptr || !active_turn->active()) {
-            restore_scanout(event.monitor);
+            m_render_output_state.restore_scanout(event.monitor);
         }
     }
     if (!event.context || m_capturing == nullptr || !m_capture_wallpaper || m_capture_depth == 0) {
@@ -480,7 +470,7 @@ void CWorkspaceAnimation::Impl::finish_shutdown() {
     m_input_method_watcher.clear();
     m_output_submission = {};
     m_observed.clear();
-    m_ready_monitors.clear();
+    m_render_output_state.clear_ready();
     m_hook_bridge.release(m_handle);
     hyprimate::hyprland::remove_queued_pass(WORKSPACE_WALLPAPER_PASS_NAME);
     hyprimate::hyprland::remove_queued_pass(
@@ -541,12 +531,7 @@ std::shared_ptr<CWorkspaceAnimation::Impl::MonitorState> CWorkspaceAnimation::Im
 }
 
 bool CWorkspaceAnimation::Impl::ready(const PHLMONITOR &monitor) const {
-    return monitor && monitor->m_enabled && monitor->m_output &&
-           monitor->m_drmFormat != DRM_FORMAT_INVALID && monitor->m_transformedSize.x > 0 &&
-           monitor->m_transformedSize.y > 0 &&
-           std::ranges::any_of(m_ready_monitors, [&](const auto &item) {
-               return item.monitor.lock() == monitor && item.output.lock() == monitor->m_output;
-           });
+    return m_render_output_state.ready(monitor);
 }
 
 void CWorkspaceAnimation::Impl::scan_wallpaper_surface(
@@ -1304,56 +1289,22 @@ void CWorkspaceAnimation::Impl::clear_gesture() {
     }
 }
 
-bool CWorkspaceAnimation::Impl::needs_native_prime(const PHLMONITOR &monitor, bool enabled) const {
-    return hyprimate::workspace::WorkspaceTurn::prime_native({.enabled = enabled,
-        .output_configured = monitor && monitor->m_enabled && monitor->m_output &&
-                             monitor->m_drmFormat != DRM_FORMAT_INVALID &&
-                             monitor->m_transformedSize.x > 0 && monitor->m_transformedSize.y > 0,
-        .presented = ready(monitor)});
-}
-
 void CWorkspaceAnimation::Impl::prime_outputs() const {
     for (const auto &monitor : State::monitorState()->monitors()) {
-        if (needs_native_prime(monitor, true)) {
+        if (m_render_output_state.needs_native_prime(monitor, true)) {
             damage(monitor);
         }
     }
 }
 
-void CWorkspaceAnimation::Impl::inhibit_scanout(const PHLMONITOR &monitor) {
-    if (!monitor || monitor->m_solitaryClient.expired()) {
-        return;
-    }
-    if (std::ranges::none_of(
-            m_scanout_inhibited, [&](const auto &weak) { return weak.lock() == monitor; })) {
-        m_scanout_inhibited.emplace_back(monitor);
-    }
-    monitor->m_solitaryClient.reset();
-}
-
-void CWorkspaceAnimation::Impl::restore_scanout(const PHLMONITOR &monitor) {
-    auto inhibited = std::exchange(m_scanout_inhibited, {});
-    for (const auto &weak : inhibited) {
-        const auto candidate = weak.lock();
-        if (!candidate) {
-            continue;
-        }
-        if (monitor && candidate != monitor) {
-            m_scanout_inhibited.push_back(weak);
-        } else {
-            candidate->recheckSolitary();
-        }
-    }
-}
-
 void CWorkspaceAnimation::Impl::pre_checks(const PHLMONITOR &monitor) {
-    if (needs_native_prime(monitor, m_admit_turns && m_turns.enabled())) {
+    if (m_render_output_state.needs_native_prime(monitor, m_admit_turns && m_turns.enabled())) {
         // A scanout frame returns before RENDER_POST. Force one ordinary native
         // frame, not a capture, to establish safe render-resource readiness.
-        inhibit_scanout(monitor);
+        m_render_output_state.inhibit_scanout(monitor);
     }
     if (const auto *active_turn = turn(monitor); active_turn != nullptr && active_turn->active()) {
-        inhibit_scanout(monitor);
+        m_render_output_state.inhibit_scanout(monitor);
     }
 }
 
@@ -1626,7 +1577,7 @@ void CWorkspaceAnimation::Impl::erase_state(const PHLMONITOR &monitor) {
     if (monitor) {
         m_turns.remove(monitor_key(monitor));
     }
-    restore_scanout(monitor);
+    m_render_output_state.restore_scanout(monitor);
 }
 
 void CWorkspaceAnimation::Impl::remove_monitor(const PHLMONITOR &monitor) {
@@ -1634,8 +1585,7 @@ void CWorkspaceAnimation::Impl::remove_monitor(const PHLMONITOR &monitor) {
         return;
     }
     ++m_inventory_revision;  // Other monitors can hold previews from this output.
-    std::erase_if(m_ready_monitors,
-        [&](const auto &item) { return item.monitor.expired() || item.monitor.lock() == monitor; });
+    m_render_output_state.remove_monitor(monitor);
     m_observed.remove_monitor(PHLMONITORREF{monitor});
     erase_state(monitor);
 }
@@ -1654,7 +1604,7 @@ std::uint64_t CWorkspaceAnimation::Impl::clear() {
             damage(MONITOR);
         }
     }
-    restore_scanout();
+    m_render_output_state.restore_scanout();
     return revision;
 }
 
