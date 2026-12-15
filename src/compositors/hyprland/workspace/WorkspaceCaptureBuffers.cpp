@@ -329,7 +329,7 @@ bool CWorkspaceAnimation::Impl::ensure_buffers(MonitorState &entry, const PHLMON
         BudgetedFramebuffer source_wallpaper;
         BudgetedFramebuffer destination_wallpaper;
         BudgetedFramebuffer opaque_backdrop;
-        if (m_uses_wallpaper) {
+        if (m_style_capabilities.planes.uses_wallpaper) {
             source_wallpaper = ALLOCATE();
             destination_wallpaper = ALLOCATE();
             opaque_backdrop = ALLOCATE();
@@ -354,7 +354,8 @@ bool CWorkspaceAnimation::Impl::ensure_buffers(MonitorState &entry, const PHLMON
         }
         const bool COMPLETE =
             source && destination && presentation &&
-            (!m_uses_wallpaper || (source_wallpaper && destination_wallpaper && opaque_backdrop)) &&
+            (!m_style_capabilities.planes.uses_wallpaper ||
+                (source_wallpaper && destination_wallpaper && opaque_backdrop)) &&
             (!LAYOUT.layered ||
                 (source_bottom && destination_bottom &&
                     (!LAYOUT.separate_windows || (source_windows && destination_windows)) &&
@@ -365,7 +366,7 @@ bool CWorkspaceAnimation::Impl::ensure_buffers(MonitorState &entry, const PHLMON
         entry.source = source.framebuffer();
         entry.destination = destination.framebuffer();
         entry.presentation = presentation.framebuffer();
-        if (m_uses_wallpaper) {
+        if (m_style_capabilities.planes.uses_wallpaper) {
             entry.source_wallpaper = source_wallpaper.framebuffer();
             entry.destination_wallpaper = destination_wallpaper.framebuffer();
             entry.opaque_backdrop = opaque_backdrop.framebuffer();
@@ -417,8 +418,8 @@ bool CWorkspaceAnimation::Impl::ensure_buffers(MonitorState &entry, const PHLMON
         entry.source_resources.reset();
     }
     if (!entry.source_resources) {
-        const bool CHARGED =
-            m_capture_profile == hyprimate::shader::WorkspaceCaptureProfile::SceneStack;
+        const bool CHARGED = m_effect_config.policy.capture_profile ==
+                             hyprimate::shader::WorkspaceCaptureProfile::SceneStack;
         const auto BLUR = CHARGED ? allocate_budgeted(entry, monitor)
                                   : entry.port.owner->m_capture_bank.make_unbudgeted(
                                         "hyprimate workspace source blur");
@@ -465,11 +466,13 @@ bool CWorkspaceAnimation::Impl::begin_refresh(
     }
     const auto &live =
         kind == TurnKind::SourceIsolated ? entry.source_frame : entry.destination_frame;
-    if (m_capture_profile == hyprimate::shader::WorkspaceCaptureProfile::SceneStack) {
+    if (m_effect_config.policy.capture_profile ==
+        hyprimate::shader::WorkspaceCaptureProfile::SceneStack) {
         // Transfer the sealed generation to history; write the next capture
         // directly into a complete, budgeted replacement bank. No clone blits.
         if (m_leasing_workspace_views || blend.stale || !live.shader_receipt ||
-            !hyprimate::workspace::aggregate_endpoint_layout(live, false, m_package_item_scene) ||
+            !hyprimate::workspace::aggregate_endpoint_layout(
+                live, false, m_effect_config.policy.item_scene) ||
             live.bottom.backdrop != live.wallpaper)
             return false;
         std::shared_ptr<hyprimate::workspace::WorkspaceCapture> stale;

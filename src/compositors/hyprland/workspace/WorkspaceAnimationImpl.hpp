@@ -211,15 +211,15 @@ class CWorkspaceAnimation::Impl : public std::enable_shared_from_this<Impl> {
         next_pair(const hyprimate::workspace::JourneyEndpoint &from,
             const hyprimate::workspace::JourneyEndpoint &destination) override;
         [[nodiscard]] hyprimate::workspace::WorkspaceTravel travel() const override {
-            return owner->m_travel;
+            return owner->m_style_capabilities.scene.travel;
         }
         [[nodiscard]] double live_boundary() const override;
         [[nodiscard]] bool reuse_captures() const override;
         [[nodiscard]] double max_frame_gap() const override {
-            return owner->m_max_frame_gap;
+            return owner->m_style_capabilities.scene.max_frame_gap;
         }
         [[nodiscard]] bool layered() const override {
-            return owner->m_layered;
+            return owner->m_style_capabilities.planes.layered;
         }
         [[nodiscard]] bool native_hud() const override {
             return owner->replays_layers();
@@ -242,7 +242,7 @@ class CWorkspaceAnimation::Impl : public std::enable_shared_from_this<Impl> {
         explicit MonitorState(Impl *owner) : port(owner, this) {
         }
         void latch_effect() {
-            effect_program = port.owner->m_effect_program;
+            effect_program = port.owner->m_effect_config.program;
             base_duration = port.owner->m_turns.duration();
             curve = port.owner->m_turns.curve();
             effect.reset();
@@ -401,7 +401,7 @@ class CWorkspaceAnimation::Impl : public std::enable_shared_from_this<Impl> {
         }
     };
     [[nodiscard]] bool replays_layers() const {
-        return m_native_hud || m_package_live_layers;
+        return m_style_capabilities.scene.native_hud || m_effect_config.policy.live_layers;
     }
     [[nodiscard]] bool scene_safe() {
         return m_safety.scene_safe(m_input_method_watcher.composing());
@@ -410,15 +410,16 @@ class CWorkspaceAnimation::Impl : public std::enable_shared_from_this<Impl> {
         return m_safety.hud_safe(monitor);
     }
     [[nodiscard]] hyprimate::workspace::CaptureFeatures capture_features() const {
-        return {.wallpaper = m_uses_wallpaper,
-            .layered = m_layered,
-            .individual = m_individual_windows,
+        return {.wallpaper = m_style_capabilities.planes.uses_wallpaper,
+            .layered = m_style_capabilities.planes.layered,
+            .individual = m_style_capabilities.scene.individual_windows,
             .native_hud = replays_layers(),
-            .strict_boundaries =
-                m_capture_profile == hyprimate::shader::WorkspaceCaptureProfile::WindowCoverage ||
-                m_capture_profile == hyprimate::shader::WorkspaceCaptureProfile::SceneStack,
-            .verify_boundary_copies =
-                m_capture_profile == hyprimate::shader::WorkspaceCaptureProfile::SceneStack};
+            .strict_boundaries = m_effect_config.policy.capture_profile ==
+                                     hyprimate::shader::WorkspaceCaptureProfile::WindowCoverage ||
+                                 m_effect_config.policy.capture_profile ==
+                                     hyprimate::shader::WorkspaceCaptureProfile::SceneStack,
+            .verify_boundary_copies = m_effect_config.policy.capture_profile ==
+                                      hyprimate::shader::WorkspaceCaptureProfile::SceneStack};
     }
 
     using Composition =
@@ -433,6 +434,28 @@ class CWorkspaceAnimation::Impl : public std::enable_shared_from_this<Impl> {
         std::uint64_t lifecycle = 0;
         std::optional<Direction> native_direction = std::nullopt;
     };
+    struct MutationSession {
+        MutationSession(Impl &owner_, std::vector<Snapshot> &&snapshots_)
+            : owner(&owner_), snapshots(std::move(snapshots_)) {
+            owner->m_mutation_session = this;
+        }
+        ~MutationSession() {
+            visible = false;
+            if (owner->m_mutation_session == this) {
+                owner->m_mutation_session = nullptr;
+            }
+        }
+        MutationSession(const MutationSession &) = delete;
+        MutationSession &operator=(const MutationSession &) = delete;
+        MutationSession(MutationSession &&) = delete;
+        MutationSession &operator=(MutationSession &&) = delete;
+        Impl *owner;
+        std::vector<Snapshot> snapshots;
+        bool visible = false;
+    };
+    int mutation_depth() const {
+        return m_mutation_session != nullptr ? 1 : 0;
+    }
     Composition composition(const PHLMONITOR &monitor, bool ordered = false) {
         const auto NUMBER = workspace_animation_detail::numbered(monitor->m_activeWorkspace);
         std::uint32_t order = 0;
@@ -606,16 +629,7 @@ class CWorkspaceAnimation::Impl : public std::enable_shared_from_this<Impl> {
     hyprimate::workspace::WorkspaceHookLifetime m_hook_lifetime;
     std::uint64_t m_lifecycle = 0;
     std::uint64_t m_gesture_revision = 0;
-    bool m_uses_wallpaper = false;
-    bool m_native_direction = false;
-    bool m_layered = false;
-    bool m_window_planes = false;
-    bool m_individual_windows = false;
-    bool m_package_item_scene = false;
-    bool m_native_hud = false;
-    bool m_package_live_layers = false;
-    bool m_uses_previews = false;
-    hyprimate::workspace::WorkspaceTravel m_travel = nullptr;
+    hyprimate::workspace::WorkspaceStyleCapabilities m_style_capabilities;
     struct WallpaperAllocation {
         Vector2D size;
         std::uint32_t format = 0;
@@ -637,17 +651,8 @@ class CWorkspaceAnimation::Impl : public std::enable_shared_from_this<Impl> {
     std::array<CHyprSignalListener, 4> m_inventory_listeners;
     bool m_settings_changed = true;
     std::optional<hyprimate::config::SWorkspaceSettings> m_last_settings;
-    std::shared_ptr<hyprimate::shader::SceneProgram> m_effect_program;
-    hyprimate::shader::WorkspaceCaptureProfile m_capture_profile =
-        hyprimate::shader::WorkspaceCaptureProfile::Legacy;
-    bool m_inherit_builtin_policy = true;
     hyprimate::workspace::WorkspaceNativeTiming m_package_timing;
-    bool m_package_native_timing = false;
-    double m_effect_duration = 0.0;
-    std::pair<std::string, std::string> m_effect_request;
-    double m_max_frame_gap = hyprimate::STALL_SECONDS;
-    bool m_effect_style_bundle = false;
-    bool m_admit_turns = false;
+    hyprimate::workspace::WorkspaceEffectConfig m_effect_config;
     std::optional<std::string> m_invalid_curve;
     CHyprSignalListener m_lock_listener;
     CHyprSignalListener m_wallpaper_listener;
@@ -655,8 +660,7 @@ class CWorkspaceAnimation::Impl : public std::enable_shared_from_this<Impl> {
     SP<Render::IFramebuffer> m_capture_wallpaper;
     int m_capture_depth = 0;
     bool m_leasing_workspace_views = false;
-    int m_mutation_depth = 0;
-    std::span<Snapshot> m_mutation_snapshots;
+    MutationSession *m_mutation_session = nullptr;
     PHLMONITORREF m_gesture_monitor;
     std::vector<std::shared_ptr<MonitorState>> m_states;
     hyprimate::workspace::WorkspaceRenderOutputState m_render_output_state;

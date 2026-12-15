@@ -181,7 +181,7 @@ namespace workspace_animation_detail {
                                   : PHLMONITOR{};
         const bool SPECIAL_TARGET =
             workspace && workspace->type() == Workspace::eWorkspaceType::SPECIAL;
-        if (manager != nullptr && manager->m_window_planes &&
+        if (manager != nullptr && manager->m_style_capabilities.planes.window_planes &&
             (!manager->burn_window_planes_allowed(MONITOR, SPECIAL_TARGET) ||
                 (PREVIOUS && !manager->burn_window_planes_allowed(PREVIOUS, SPECIAL_TARGET)))) {
             if (SPECIAL_TARGET || manager->special_workspace_in_native_scene()) {
@@ -221,7 +221,7 @@ namespace workspace_animation_detail {
         }
         const auto MONITOR = self->m_self.lock();
         const auto PREVIOUS = workspace ? workspace->m_monitor.lock() : PHLMONITOR{};
-        if (manager != nullptr && manager->m_window_planes &&
+        if (manager != nullptr && manager->m_style_capabilities.planes.window_planes &&
             (!manager->burn_window_planes_allowed(MONITOR, workspace != nullptr) ||
                 (PREVIOUS &&
                     !manager->burn_window_planes_allowed(PREVIOUS, workspace != nullptr)))) {
@@ -264,7 +264,7 @@ namespace workspace_animation_detail {
         const auto OLD_MONITOR = workspace ? workspace->m_monitor.lock() : PHLMONITOR{};
         const bool SPECIAL_TARGET =
             workspace && workspace->type() == Workspace::eWorkspaceType::SPECIAL;
-        if (manager != nullptr && manager->m_window_planes &&
+        if (manager != nullptr && manager->m_style_capabilities.planes.window_planes &&
             (!manager->burn_window_planes_allowed(OLD_MONITOR, SPECIAL_TARGET) ||
                 !manager->burn_window_planes_allowed(monitor, SPECIAL_TARGET))) {
             if (SPECIAL_TARGET || manager->special_workspace_in_native_scene()) {
@@ -275,7 +275,7 @@ namespace workspace_animation_detail {
             function(self, workspace, monitor, no_warp, carry_focus, replace);
             return;
         }
-        if (manager != nullptr && !manager->m_admit_turns) {
+        if (manager != nullptr && !manager->m_effect_config.admit_turns) {
             const auto *OLD_TURN = manager->turn(OLD_MONITOR);
             const auto *NEW_TURN = manager->turn(monitor);
             if ((OLD_TURN && OLD_TURN->active()) || (NEW_TURN && NEW_TURN->active())) {
@@ -302,7 +302,7 @@ namespace workspace_animation_detail {
         if (function == nullptr) {
             return;
         }
-        if (manager != nullptr && manager->m_window_planes &&
+        if (manager != nullptr && manager->m_style_capabilities.planes.window_planes &&
             (!manager->burn_window_planes_allowed(first) ||
                 !manager->burn_window_planes_allowed(second))) {
             if (manager->special_workspace_in_native_scene()) {
@@ -313,7 +313,7 @@ namespace workspace_animation_detail {
             function(self, first, second);
             return;
         }
-        if (manager != nullptr && !manager->m_admit_turns) {
+        if (manager != nullptr && !manager->m_effect_config.admit_turns) {
             const auto *FIRST_TURN = manager->turn(first);
             const auto *SECOND_TURN = manager->turn(second);
             if ((FIRST_TURN && FIRST_TURN->active()) || (SECOND_TURN && SECOND_TURN->active())) {
@@ -348,7 +348,7 @@ namespace workspace_animation_detail {
         const auto MONITOR = workspace ? workspace->m_monitor.lock() : PHLMONITOR{};
         auto *staged =
             manager != nullptr && workspace ? manager->staged_mutation(MONITOR) : nullptr;
-        if (manager != nullptr && manager->m_window_planes &&
+        if (manager != nullptr && manager->m_style_capabilities.planes.window_planes &&
             !manager->burn_window_planes_allowed(
                 MONITOR, workspace && workspace->type() == Workspace::eWorkspaceType::SPECIAL)) {
             if ((workspace && workspace->type() == Workspace::eWorkspaceType::SPECIAL) ||
@@ -360,7 +360,8 @@ namespace workspace_animation_detail {
             staged = nullptr;
         }
         const bool INCOMING = type == Animation::Workspace::ANIMATION_TYPE_IN;
-        if (staged != nullptr && !instant && manager->m_native_direction &&
+        if (staged != nullptr && !instant &&
+            manager->m_style_capabilities.planes.native_direction &&
             (INCOMING || !staged->native_direction)) {
             std::string_view effective_style;
             if (style) {
@@ -390,7 +391,7 @@ namespace workspace_animation_detail {
         }
         const bool SUPPRESSED = staged != nullptr;
         if (manager != nullptr && manager->m_turns.enabled() && !SUPPRESSED && !instant &&
-            manager->m_mutation_depth == 0 && manager->m_capture_depth == 0 && workspace) {
+            manager->mutation_depth() == 0 && manager->m_capture_depth == 0 && workspace) {
             LOG(Log::DEBUG,
                 "[hyprimate] workspace native-animation-unintercepted workspace={} type={}",
                 workspace->addressableName(),
@@ -419,10 +420,10 @@ namespace workspace_animation_detail {
             same_output_submission(manager, ctx, monitor, manager->m_output_submission.serial)) {
             const auto serial = manager->m_output_submission.serial;
             // Authored packages replace only the ordinary, full-monitor workspace draw.
-            const bool replaceable =
-                manager->m_capture_profile == hyprimate::shader::WorkspaceCaptureProfile::Legacy ||
-                (workspace && workspace == monitor->m_activeWorkspace && translate == Vector2D{} &&
-                    scale == 1.F);
+            const bool replaceable = manager->m_effect_config.policy.capture_profile ==
+                                         hyprimate::shader::WorkspaceCaptureProfile::Legacy ||
+                                     (workspace && workspace == monitor->m_activeWorkspace &&
+                                         translate == Vector2D{} && scale == 1.F);
             const auto ticket =
                 replaceable ? manager->queue(ctx, monitor, now, serial) : std::nullopt;
             if (ticket && same_output_submission(manager, ctx, monitor, serial) &&
@@ -450,10 +451,10 @@ namespace workspace_animation_detail {
             manager ? manager->m_hook_bridge.original<Fn>(WorkspaceHookBridge::Hook::RenderOutput)
                     : nullptr;
         if (!original_render) return;
-        const auto *slot =
-            manager->m_capture_profile == hyprimate::shader::WorkspaceCaptureProfile::SceneStack
-                ? manager->state_slot(monitor)
-                : nullptr;
+        const auto *slot = manager->m_effect_config.policy.capture_profile ==
+                                   hyprimate::shader::WorkspaceCaptureProfile::SceneStack
+                               ? manager->state_slot(monitor)
+                               : nullptr;
         const auto entry = slot ? *slot : nullptr;
         if (!entry) return original_render(renderer, monitor, commit);
         const hyprimate::workspace::ScopedRestore render_start{entry->render_start};
@@ -729,10 +730,10 @@ namespace workspace_animation_detail {
         std::optional<CBox> crop;
         const auto BOUNDARY = [&](const SP<Render::IFramebuffer> &target,
                                   std::optional<CBox> region = std::nullopt) {
-            const auto *capture = manager->m_package_item_scene
+            const auto *capture = manager->m_effect_config.policy.item_scene
                                       ? WorkspaceCaptureScope::current_session(ctx)
                                       : nullptr;
-            if (manager->m_package_item_scene && !capture) {
+            if (manager->m_effect_config.policy.item_scene && !capture) {
                 entry->capture_failed = true;
                 return;
             }

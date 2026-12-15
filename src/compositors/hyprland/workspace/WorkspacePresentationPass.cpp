@@ -269,7 +269,7 @@ namespace {
               m_lifecycle(entry->port.owner->m_lifecycle),
               m_composition(entry->port.owner->composition_id(m_monitor)),
               m_now(now),
-              m_profile(entry->port.owner->m_capture_profile),
+              m_profile(entry->port.owner->m_effect_config.policy.capture_profile),
               m_live_layers(live_layers),
               m_frame(std::move(frame)),
               m_matching_wallpaper(matching_wallpaper),
@@ -318,7 +318,7 @@ namespace {
                 auto *turn = CURRENT();
                 if (!turn || !entry || !entry->effect_program || entry->effect_declined ||
                     owner_pin->state(m_monitor) != entry.get() ||
-                    owner_pin->m_capture_profile != m_profile ||
+                    owner_pin->m_effect_config.policy.capture_profile != m_profile ||
                     hyprimate::shader::scene_workspace_capture(*entry->effect_program).profile !=
                         m_profile) {
                     return false;
@@ -466,9 +466,10 @@ namespace {
             bool staging) const {
             if (!owner.scene_safe() || (owner.replays_layers() && !owner.hud_safe(m_monitor)) ||
                 current_turn(ctx, owner, staging) != &turn || !turn.drawable() ||
-                owner.state(m_monitor) != &entry || owner.m_capture_profile != m_profile ||
-                owner.m_package_live_layers != m_live_layers || !entry.effect_program ||
-                entry.effect_declined ||
+                owner.state(m_monitor) != &entry ||
+                owner.m_effect_config.policy.capture_profile != m_profile ||
+                owner.m_effect_config.policy.live_layers != m_live_layers ||
+                !entry.effect_program || entry.effect_declined ||
                 hyprimate::shader::scene_workspace_capture(*entry.effect_program).profile !=
                     m_profile ||
                 m_monitor->m_output != m_output || &ctx != m_context ||
@@ -503,7 +504,8 @@ namespace {
                            matches(entry.destination_frame,
                                entry.destination_blend,
                                m_frame.destination_view))) &&
-                   (!owner.m_package_item_scene || !owner.m_uses_previews ||
+                   (!owner.m_effect_config.policy.item_scene ||
+                       !owner.m_style_capabilities.scene.uses_previews ||
                        (m_frame.neighbors && m_frame.neighbors == entry.neighbors &&
                            turn.previews_current(owner.m_inventory_revision,
                                [&](hyprimate::workspace::WorkspaceAssociation workspace,
@@ -547,7 +549,7 @@ namespace {
                     entry.source_frame, entry.source_blend, m_frame.source_view.mix);
                 destination_view = stack_view_capture(
                     entry.destination_frame, entry.destination_blend, m_frame.destination_view.mix);
-                if (owner.m_package_item_scene &&
+                if (owner.m_effect_config.policy.item_scene &&
                     (!owner.prepare_frame(
                          entry, TurnKind::SourceIsolated, source_view, m_frame.source_view.mix) ||
                         !owner.prepare_frame(entry,
@@ -565,7 +567,7 @@ namespace {
                     m_profile,
                     ctx.m_data.outFB,
                     ctx.m_data.currentFB,
-                    owner.m_package_item_scene);
+                    owner.m_effect_config.policy.item_scene);
             };
             const auto views = lease();
             if (!views) return false;
@@ -584,7 +586,7 @@ namespace {
                 drawn = effect->render_workspace(ctx, *views, entry.presentation, error);
             } else if (m_profile == Profile::SceneStack) {
                 const hyprimate::shader::WorkspaceSceneInputs *scene = nullptr;
-                if (owner.m_package_item_scene) {
+                if (owner.m_effect_config.policy.item_scene) {
                     hyprimate::workspace::WorkspaceFrame scene_frame{.source = source_view,
                         .destination = destination_view,
                         .presentation = entry.presentation,
@@ -770,7 +772,8 @@ namespace {
             Render::CRenderPass layers;
             const auto authorized = [&](const Render::CRenderPass *pass) {
                 return active() == owner && owner->m_lifecycle == m_lifecycle &&
-                       owner->m_package_live_layers && owner->state(m_monitor) == entry.get() &&
+                       owner->m_effect_config.policy.live_layers &&
+                       owner->state(m_monitor) == entry.get() &&
                        owner->turn(m_monitor) == turn.get() && turn->revision() == m_revision &&
                        turn->active() && owner->composition_id(m_monitor) == m_composition &&
                        !debug_pass_enabled() &&
