@@ -7,6 +7,7 @@
 
 #include "StyleContract.hpp"
 #include "WindowDyingFrame.hpp"
+#include "WindowCloseBind.hpp"
 
 #include "diagnostics/SmokeEvidence.hpp"
 
@@ -418,154 +419,94 @@ namespace hyprimate::animation {
         if (!still_pending()) return;
         const auto COUNT = m_core.dying_count();
         const bool ALREADY_BOUND = m_core.reserves_fadeout(fadeout.fadeout);
-        bool centered_close = false;
-        bool close_interior_only = false;
-        if (entry->pending().drawn_worker_close &&
-            (!observation || observation->no_screen_share || fadeout.no_screen_share ||
-                observation->output_transform != entry->closing().place.output_transform ||
-                observation->workspace != entry->workspace || fadeout.blurred || fadeout.pre_blur)) {
-            abort_capture(CURRENT_HANDLE);
-            return;
-        }
         const bool BLUR_ALLOWED = WindowAnimationCore::close_blur_allowed(*entry, fadeout);
-        if constexpr (requires { m_port.report_required_close_blur_denied(); }) {
-            if (!BLUR_ALLOWED && entry->closing().requires_posed_close_blur)
+        const bool INITIALIZE_CLOSE = entry->pending().close.public_close_only && entry->pending().owns();
+        const bool INITIALIZE_STYLE = INITIALIZE_CLOSE && !entry->pending().blank_open();
+        PendingCloseBindFacts bind_facts{.fadeout = fadeout, .observation = observation,
+            .origin = entry->origin, .handle = CURRENT_HANDLE, .monitor = entry->monitor, .workspace = entry->workspace,
+            .output_transform = entry->closing().place.output_transform, .since = entry->pending().since,
+            .source_device = entry->source_device, .captured_scale = entry->captured_scale,
+            .dying_count = COUNT, .public_close_only = entry->closing().public_close_only,
+            .no_screen_share = entry->no_screen_share, .requires_posed_blur = entry->closing().requires_posed_close_blur,
+            .drawn_worker_close = entry->pending().drawn_worker_close,
+            .centered_close_supported = entry->pending().centered_close_supported,
+            .lifecycle = entry->window_lifecycle, .recenter_close = entry->closing().recenter_close,
+            .blur_allowed = BLUR_ALLOWED, .already_bound = ALREADY_BOUND,
+            .initialize_close = INITIALIZE_CLOSE, .initialize_style = INITIALIZE_STYLE,
+            .recenter = entry->pending().retained_close_recenter};
+        const auto report_blur_denied = [&] {
+            if constexpr (requires { m_port.report_required_close_blur_denied(); })
                 m_port.report_required_close_blur_denied();
-        }
-        if (!still_pending()) return;
-        bool public_source_valid = true;
-        if (entry->closing().public_close_only && observation &&
-            observation->monitor == entry->monitor && fadeout.monitor == entry->monitor) {
-            public_source_valid = !entry->no_screen_share && !observation->no_screen_share && !fadeout.no_screen_share &&
-                observation->window == entry->origin && m_port.identity(WINDOW) == window_id && m_port.session_unlocked();
-            if (!still_pending()) return;
-        }
-        if (!observation || observation->monitor != entry->monitor ||
-            fadeout.monitor != entry->monitor ||
-            (entry->closing().public_close_only &&
-                (!public_source_valid || !is_usable(entry->source_device) ||
-                    (fadeout.workspace_bound && fadeout.workspace != entry->workspace))) ||
-            observation->scale != entry->captured_scale ||
-            fadeout.scale != entry->captured_scale || !std::isfinite(fadeout.scale) ||
-            fadeout.scale <= 0 || fadeout.now < entry->pending().since ||
-            std::chrono::duration<double>(fadeout.now - entry->pending().since).count() > 1.0 ||
-            fadeout.fadeout == 0 || !fadeout.alive || !fadeout.image_available ||
-            fadeout.alpha <= 0 || !std::isfinite(fadeout.alpha) || !is_usable(fadeout.native_box) ||
-            !std::isfinite(fadeout.image_size.x) || !std::isfinite(fadeout.image_size.y) ||
-            fadeout.image_size.x <= 0 || fadeout.image_size.y <= 0 ||
-            !BLUR_ALLOWED || ALREADY_BOUND || COUNT >= 16) {
-#ifdef HYPRIMATE_DIAGNOSTICS
-            if (hyprimate::smoke_evidence::enabled())
-                std::fprintf(stderr, "[hyprimate] smoke close bind rejected facts: observation=%d "
-                    "monitor=%d scale=%d age=%.6f fadeout=%d alive=%d image=%d alpha=%.6f "
-                    "blur_allowed=%d already_bound=%d count=%zu\n",
-                    observation.has_value(), observation && observation->monitor == entry->monitor &&
-                        fadeout.monitor == entry->monitor,
-                    observation && observation->scale == entry->captured_scale &&
-                        fadeout.scale == entry->captured_scale,
-                    std::chrono::duration<double>(fadeout.now - entry->pending().since).count(),
-                    fadeout.fadeout != 0, fadeout.alive, fadeout.image_available, fadeout.alpha,
-                    BLUR_ALLOWED, ALREADY_BOUND, static_cast<std::size_t>(COUNT));
-#endif
-            abort_capture(CURRENT_HANDLE);
-            return;
-        }
-        if (entry->pending().retained_close_recenter != RetainedCloseRecenter::None) {
-            const auto &source = entry->source_device;
-            const bool available = entry->pending().centered_close_supported && !entry->closing().recenter_close && !entry->pending().drawn_worker_close &&
-                !fadeout.blurred && !fadeout.pre_blur && is_usable(source) &&
-                std::floor(source.x) >= 0 && std::floor(source.y) >= 0 &&
-                std::ceil(source.x + source.w) <= fadeout.image_size.x &&
-                std::ceil(source.y + source.h) <= fadeout.image_size.y &&
-                detail::current_output_matches(m_port, *observation);
-            if (!still_pending()) return;
-            if (!available && (entry->pending().retained_close_recenter == RetainedCloseRecenter::Required ||
-                    entry->closing().recenter_close)) {
-                abort_capture(CURRENT_HANDLE);
-                return;
-            }
-            centered_close = available;
-        }
-        if (entry->window_lifecycle) {
-            const auto &proof = fadeout.snapshot_paint;
-            const auto source = entry->source_device;
-            const Box CROP{std::floor(source.x), std::floor(source.y),
-                std::ceil(source.x + source.w) - std::floor(source.x),
-                std::ceil(source.y + source.h) - std::floor(source.y)};
-            const auto encloses = [](const Box &outer, const Box &inner) {
-                return is_usable(outer) && is_usable(inner) &&
-                    std::isfinite(outer.x + outer.w) && std::isfinite(outer.y + outer.h) &&
-                    std::isfinite(inner.x + inner.w) && std::isfinite(inner.y + inner.h) &&
-                    outer.x <= inner.x && outer.y <= inner.y &&
-                    outer.x + outer.w >= inner.x + inner.w &&
-                    outer.y + outer.h >= inner.y + inner.h;
-            };
+        };
+        const auto public_identity_allowed = [&] {
+            return m_port.identity(WINDOW) == window_id && m_port.session_unlocked();
+        };
+        const auto current_output_matches = [&] {
+            return detail::current_output_matches(m_port, *observation);
+        };
+        const auto accepts_partial_source = [&] {
             bool partial_source = false;
             visit(CURRENT_HANDLE, [&]<class Style>(auto &slot, auto &) {
                 if constexpr (requires { Style::accepts_partial_close_source(slot.state); })
                     partial_source = Style::accepts_partial_close_source(slot.state);
             });
-            if (!still_pending()) return;
-            const Box backing{0, 0, fadeout.image_size.x, fadeout.image_size.y};
-            const bool overlaps = is_usable(CROP) && is_usable(backing) &&
-                CROP.x < backing.w && CROP.y < backing.h &&
-                CROP.x + CROP.w > 0 && CROP.y + CROP.h > 0;
-            if ((!encloses(backing, CROP) && !(partial_source && overlaps)) ||
-                !WindowAnimationCore::close_blur_allowed(*entry, fadeout) ||
-                (proof && (!detail::same_box(proof->source_device, source) ||
-                    !encloses(CROP, proof->bounds_device)))) {
-#ifdef HYPRIMATE_DIAGNOSTICS
-                if (hyprimate::smoke_evidence::enabled())
-                    std::fprintf(stderr, "[hyprimate] smoke close bind rejected crop: "
-                        "source=(%.3f,%.3f %.3fx%.3f) image=%.3fx%.3f proof=%d\n",
-                        source.x, source.y, source.w, source.h, fadeout.image_size.x,
-                        fadeout.image_size.y, proof.has_value());
-#endif
-                abort_capture(CURRENT_HANDLE);
-                return;
-            }
-            if (entry->closing().recenter_close && !proof) {
-                Box presentation = source;
-                presentation.x = fadeout.native_box.x + (fadeout.native_box.w - source.w) / 2;
-                presentation.y = fadeout.native_box.y + (fadeout.native_box.h - source.h) / 2;
-                if (!close_sampling_interior(source, presentation)) {
-#ifdef HYPRIMATE_DIAGNOSTICS
-                    if (hyprimate::smoke_evidence::enabled())
-                        std::fputs("[hyprimate] close bind rejected uncertified exterior\n", stderr);
-#endif
-                    abort_capture(CURRENT_HANDLE);
-                    return;
-                }
-                close_interior_only = true;
-            }
-        }
-        const bool INITIALIZE_CLOSE = entry->pending().close.public_close_only && entry->pending().owns();
-        const bool INITIALIZE_STYLE = INITIALIZE_CLOSE && !entry->pending().blank_open();
-        if (INITIALIZE_STYLE) {
+            return partial_source;
+        };
+        const auto accepts_crop = [&](const Box &crop, const Box &source, double scale) {
             bool source_allowed = true;
             visit(CURRENT_HANDLE, [&]<class Style>(auto &slot, auto &) {
-                const auto &source = entry->source_device;
-                const auto SCALE = entry->captured_scale;
                 if constexpr (requires { Style::accepts_close_crop(slot.state, Box{}, Box{}, 1.0); }) {
-                    const double LEFT = std::clamp(-source.x, 0.0, source.w);
-                    const double TOP = std::clamp(-source.y, 0.0, source.h);
-                    const double RIGHT = std::clamp(fadeout.image_size.x - source.x, LEFT, source.w);
-                    const double BOTTOM = std::clamp(fadeout.image_size.y - source.y, TOP, source.h);
-                    const Box CROP{LEFT / SCALE, TOP / SCALE, (RIGHT - LEFT) / SCALE, (BOTTOM - TOP) / SCALE};
-                    static_assert(noexcept(Style::accepts_close_crop(slot.state, CROP, source, SCALE)));
-                    source_allowed = Style::accepts_close_crop(slot.state, CROP, source, SCALE);
+                    static_assert(noexcept(Style::accepts_close_crop(slot.state, crop, source, scale)));
+                    source_allowed = Style::accepts_close_crop(slot.state, crop, source, scale);
                 }
             });
-            if (!still_pending()) return;
-            if (!source_allowed) {
+            return source_allowed;
+        };
+        const auto BIND_CONTINUATION_REVISION = m_continuation_revision;
+        const auto facts_still_current = [&] {
+            if (!CALLBACK.valid() || m_continuation_revision != BIND_CONTINUATION_REVISION) return false;
+            auto *current = record(CURRENT_HANDLE);
+            auto *current_window = tracked(window_id);
+            return current && current->is_pending() && current->handle == CURRENT_HANDLE &&
+                current->handle.generation == bind_facts.handle.generation && current->phase.index() == 1 &&
+                current->pending().since == bind_facts.since && current->origin == bind_facts.origin &&
+                current_window && current_window->incarnation == INCARNATION &&
+                current_window->handle == CURRENT_HANDLE;
+        };
+        const PendingCloseBindHooks bind_hooks{still_pending, facts_still_current, report_blur_denied,
+            public_identity_allowed, current_output_matches, accepts_partial_source, accepts_crop};
+        const auto bind_plan = WindowCloseBind::validate(bind_facts, bind_hooks);
+        if (!bind_plan.proceed) {
+            if (bind_plan.reason == PendingCloseBindPlan::Reason::Stale) return;
 #ifdef HYPRIMATE_DIAGNOSTICS
-                if (hyprimate::smoke_evidence::enabled())
+            if (hyprimate::smoke_evidence::enabled()) {
+                if (bind_plan.reason == PendingCloseBindPlan::Reason::Facts)
+                    std::fprintf(stderr, "[hyprimate] smoke close bind rejected facts: observation=%d "
+                        "monitor=%d scale=%d age=%.6f fadeout=%d alive=%d image=%d alpha=%.6f "
+                        "blur_allowed=%d already_bound=%d count=%zu\n",
+                        bind_facts.observation.has_value(), bind_facts.observation &&
+                            bind_facts.observation->monitor == bind_facts.monitor && bind_facts.fadeout.monitor == bind_facts.monitor,
+                        bind_facts.observation && bind_facts.observation->scale == bind_facts.captured_scale &&
+                            bind_facts.fadeout.scale == bind_facts.captured_scale,
+                        std::chrono::duration<double>(bind_facts.fadeout.now - bind_facts.since).count(),
+                        bind_facts.fadeout.fadeout != 0, bind_facts.fadeout.alive, bind_facts.fadeout.image_available,
+                        bind_facts.fadeout.alpha, bind_facts.blur_allowed, bind_facts.already_bound, bind_facts.dying_count);
+                else if (bind_plan.reason == PendingCloseBindPlan::Reason::LifecycleCrop)
+                    std::fprintf(stderr, "[hyprimate] smoke close bind rejected crop: source=(%.3f,%.3f %.3fx%.3f) image=%.3fx%.3f proof=%d\n",
+                        bind_facts.source_device.x, bind_facts.source_device.y, bind_facts.source_device.w,
+                        bind_facts.source_device.h, bind_facts.fadeout.image_size.x, bind_facts.fadeout.image_size.y,
+                        bind_facts.fadeout.snapshot_paint.has_value());
+                else if (bind_plan.reason == PendingCloseBindPlan::Reason::RecenterExterior)
+                    std::fputs("[hyprimate] close bind rejected uncertified exterior\n", stderr);
+                else if (bind_plan.reason == PendingCloseBindPlan::Reason::StyleCrop)
                     std::fputs("[hyprimate] smoke close bind rejected style crop\n", stderr);
-#endif
-                abort_capture(CURRENT_HANDLE);
-                return;
             }
+#endif
+            abort_capture(CURRENT_HANDLE);
+            return;
         }
+        const bool centered_close = bind_plan.centered_close;
+        const bool close_interior_only = bind_plan.close_interior_only;
         bool retained = false;
         try {
             retained = m_port.bind_fadeout(CURRENT_HANDLE, fadeout.fadeout, image);
@@ -689,16 +630,7 @@ namespace hyprimate::animation {
         }
         entry->no_screen_share |= observation->no_screen_share || fadeout.no_screen_share;
         auto pending = std::move(entry->pending());
-        const auto posed_blur = entry->window_lifecycle && !pending.close.native_close_blur && fadeout.pre_blur
-            ? fadeout.pre_blur_info : std::nullopt;
-        DyingState dying{.close = std::move(pending.close),
-            .fadeout = fadeout.fadeout,
-            .fadeout_info = fadeout,
-            .close_blur_source = posed_blur,
-            .continuation_close_owner = fadeout.continuation_owner,
-            .close_revision = entry->window_lifecycle ? std::uint64_t{1} : std::uint64_t{0},
-            .centered_close = centered_close,
-            .close_interior_only = close_interior_only};
+        auto dying = WindowCloseBind::plan_dying(std::move(pending), fadeout, centered_close, close_interior_only, entry->window_lifecycle);
 #ifdef HYPRIMATE_DIAGNOSTICS
         if (hyprimate::smoke_evidence::enabled())
             std::fprintf(stderr, "[hyprimate] smoke close bound initialized=%d running=%d\n",
@@ -716,24 +648,21 @@ namespace hyprimate::animation {
             return current && current->is_dying() && current->fadeout() == fadeout.fadeout ? current : nullptr;
         };
         const auto initial_view = INITIALIZE_CLOSE ? std::optional{dying_view(*entry)} : std::nullopt;
-        entry = bound_record();
-        if (!entry) return;
-        const bool rejected_geometry = entry->window_lifecycle && entry->current.running &&
-            !entry->current.owner_pending && (!initial_view || !lifecycle_close_geometry_allowed(*entry, *initial_view));
-        entry = bound_record();
-        if (!entry) return;
-        if (rejected_geometry) {
+        const auto bind_geometry = WindowCloseBind::rollback_if_geometry_rejected(m_core, CURRENT_HANDLE, CALLBACK,
+            fadeout.fadeout, initial_view, std::move(pending),
+            [&](const Record &bound, const DyingView &view) { return lifecycle_close_geometry_allowed(bound, view); });
+        if (bind_geometry == WindowCloseBind::GeometryRollback::Stale) return;
+        if (bind_geometry == WindowCloseBind::GeometryRollback::RolledBack) {
 #ifdef HYPRIMATE_DIAGNOSTICS
             if (hyprimate::smoke_evidence::enabled())
                 std::fputs("[hyprimate] close bind rejected lifecycle geometry\n", stderr);
-#endif
-            entry->rollback_capture(std::move(pending));
-#ifdef HYPRIMATE_DIAGNOSTICS
             lifecycle_bind_terminal("initial-geometry-rejected");
 #endif
             abort_capture(CURRENT_HANDLE);
             return;
         }
+        entry = bound_record();
+        if (!entry) return;
         if (entry->is_owned()) {
             entry->owned().defer_native_suppression =
                 entry->window_lifecycle && entry->current.owner_pending && !entry->dying().centered_close;
