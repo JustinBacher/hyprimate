@@ -534,12 +534,6 @@ class Session(construction.Session):
         save(self.out / 'device.json', result)
         return result
 
-    def snap(self, name):
-        path = self.out / (name + '.png')
-        self.run_capture(['grim', '-l', '1', '-o', self.output, path], check=True, timeout=10)
-        with Image.open(path) as image:
-            return image.convert('RGB')
-
     def effect(self, path, duration=12000):
         choice = ('{enabled=true,effect=' + json.dumps(str(path)) +
                   ',effect_duration=' + str(duration) + '}')
