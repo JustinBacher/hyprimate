@@ -2669,6 +2669,336 @@ namespace hyprimate::shader {
         return true;
     }
 
+    // Window submission owns its temporary depth lease and raster GL scopes.
+    // The shared executor admits borrowed resources before handing off the draw.
+    bool Instance::Impl::submit_window_raster(const Source &source,
+        const Target &target,
+        const gles_detail::RenderMode &mode_input,
+        const gles_detail::RetiredRequest *retired,
+        WindowState *window_state,
+        const WindowRoute &route,
+        const RasterScopeInput &raster,
+        std::string &error) {
+        auto &instance = *this;
+        const auto &program = *owner;
+        auto &execution = *mode_input.execution;
+        const auto mode = mode_input.mode;
+#ifdef HYPRIMATE_WORKER_RECEIPT_MARKER
+        const auto expected_tick = mode_input.expected_tick;
+#endif
+#ifdef HYPRIMATE_SMOKE_DIAGNOSTICS
+        const bool solver_execution = mode_input.diagnostic_solver;
+#endif
+        const bool promote = route.promote;
+        const bool uses_staged_pose = route.uses_staged_pose;
+        const bool step_window_update = route.step_window_update;
+        const bool step_window_compute = step_window_update && !program.compute_kernels.empty();
+        const bool capture_intent = execution.capture_lane();
+        const bool output_depth = raster.output_depth;
+        std::optional<Target> depth_target;
+        std::optional<WindowDepthLease> window_depth_lease;
+        std::optional<std::array<double, 2>> capture_pixels;
+        bool worker_resize = false;
+        if ((promote || capture_intent) && !program.package.window_lifecycle->worker_version) {
+            capture_pixels = window_state->staged_capture_pixels;
+        } else if (!retired && window_state && program.package.window_lifecycle &&
+                   program.package.window_lifecycle->worker_version == 3 &&
+                   !program.package.window_lifecycle->normalized_worker()) {
+            const auto *selected =
+                (promote || uses_staged_pose)
+                    ? (window_state->has_stage ? &window_state->staged : nullptr)
+                    : (window_state->has_commit ? &window_state->committed : nullptr);
+            if (selected && selected->frame.event == Event::Resize) {
+                const double scale = window_state->observation.scale;
+                capture_pixels = {selected->frame.window_capture[2] * scale,
+                    selected->frame.window_capture[3] * scale};
+                worker_resize = true;
+            }
+        }
+        if (capture_pixels) {
+            const double width = std::ceil((*capture_pixels)[0]);
+            const double height = std::ceil((*capture_pixels)[1]);
+            if (!std::isfinite(width) || !std::isfinite(height) || width < 1 || height < 1 ||
+                width > MAX_EXTENT || height > MAX_EXTENT)
+                return fail(error, "capture dimensions exceed the GLES/bounded extent");
+            const Extent extent{static_cast<unsigned>(width), static_cast<unsigned>(height)};
+            if (!worker_resize || extent != instance.gpu.capture) {
+                const auto *scratch = output_depth ? &*target.private_output : nullptr;
+                if (!instance.gpu.resize_window_raster(*instance.owner,
+                        extent,
+                        instance.storage_limit(),
+                        instance.stats,
+                        error,
+                        scratch ? scratch->ancillary_bytes : 0,
+                        scratch ? Extent{scratch->width, scratch->height} : Extent{}))
+                    return false;
+            }
+        }
+        if (output_depth &&
+            !prepare_window_depth_target(instance, target, depth_target, window_depth_lease, error))
+            return false;
+        if ((step_window_compute ||
+                ((promote || capture_intent) && instance.gpu.first_owner.textures)) &&
+            !gl_ok(error, "restoring caller state after resource validation")) {
+            instance.transaction.faulted = true;
+            return false;
+        }
+        if ((promote || capture_intent) && instance.gpu.first_owner.textures) {
+            const auto indices = *program.package.window_lifecycle->gpu_update->extent_parameters;
+            const auto width = window_state->staged_values[indices[0]].integer;
+            const auto height = window_state->staged_values[indices[1]].integer;
+            if (width <= 0 || height <= 0 ||
+                !instance.allocate_first_owner(
+                    {static_cast<unsigned>(width), static_cast<unsigned>(height)}, error)) {
+                instance.transaction.faulted = true;
+                discard_errors();
+                if (error.empty()) error = "invalid first-owner texture dimensions";
+                return false;
+            }
+        }
+        std::optional<DrawState> guard(std::in_place,
+            raster.current,
+            program.sampler_count,
+            program.block_count,
+            program.volume_units,
+            raster.use_feedback,
+            program.color,
+            program.max_outputs);
+        std::optional<TargetScope> scoped_target(
+            std::in_place, target, instance.gpu.saved_draw_buffers);
+        scoped_target->select();
+        unsigned active_blocks = 0;
+        bool clear_final = true;
+        if (retired) {
+            const auto &saved = *instance.retired_window;
+            Timing timing{saved.pose.frame, seed_values(saved.pose.frame.seed)};
+            timing.raster_values = &saved.values;
+            if (program.package.window_lifecycle->normalized_worker()) {
+                timing.frame.width = static_cast<float>(retired->presentation_width);
+                timing.frame.height = static_cast<float>(retired->presentation_height);
+                timing.frame.scale = 1.F;
+            }
+            const bool drawn = instance.draw(program.package.window_lifecycle->raster_begin(),
+                0,
+                timing,
+                source,
+                depth_target ? *depth_target : target,
+                &*guard,
+                active_blocks,
+                clear_final,
+                error);
+            scoped_target.reset();
+            guard.reset();
+            return drawn && gl_ok(error, "restoring caller state after retired window draw");
+        }
+        {
+            auto &w = *window_state;
+            if (w.worker && w.worker->restore_checkpoint && !promote && !uses_staged_pose) {
+                std::swap(w.worker->pin, w.worker->checkpoint.pin);
+                const bool restored = instance.guest.upload_window(
+                    *instance.owner, instance.gpu, instance.stats.upload_bytes, error);
+                std::swap(w.worker->pin, w.worker->checkpoint.pin);
+                if (!restored) {
+                    instance.transaction.faulted = true;
+                    instance.guest.cancel_window_worker();
+                    return false;
+                }
+                for (std::size_t i = 0; i < program.package.meshes.size(); ++i)
+                    if (program.package.meshes[i].index_stream)
+                        instance.gpu.vaos[i].index_count = w.worker->checkpoint.index_counts[i];
+                w.worker->restore_checkpoint = false;
+            }
+            if ((step_window_compute && !gl_ok(error, "preparing window compute update")) ||
+                (promote &&
+                    !instance.guest.upload_window(
+                        *instance.owner, instance.gpu, instance.stats.upload_bytes, error))) {
+                instance.transaction.faulted = true;
+                instance.guest.cancel_window_worker();
+                return false;
+            }
+            guard->invalidate_samplers();
+            const auto &pose = (promote || uses_staged_pose) ? w.staged : w.committed;
+            Timing timing{pose.frame, seed_values(pose.frame.seed)};
+            timing.raster_values =
+                (promote || uses_staged_pose) ? &w.staged_values : &w.committed_values;
+            if (program.package.window_lifecycle->normalized_worker()) {
+                timing.frame.width = w.worker->frame.width;
+                timing.frame.height = w.worker->frame.height;
+            }
+            if ((promote || execution.pair_replay_staged()) && w.worker)
+                timing.staged_index_counts = &w.staged_index_counts;
+            const auto raster_begin = program.package.window_lifecycle->raster_begin();
+            if (capture_intent && !instance.transaction.primed &&
+                !instance.phase(Phase::Initialize,
+                    timing,
+                    source,
+                    target,
+                    &*guard,
+                    active_blocks,
+                    clear_final,
+                    error))
+                return false;
+#ifdef HYPRIMATE_SMOKE_DIAGNOSTICS
+            const auto timed_phase = [&](Phase phase, double &wall, std::uint64_t &draws) {
+                if (solver_execution) {
+                    const auto before = instance.stats.draws;
+                    const auto run = [&] {
+                        return instance.phase(phase,
+                            timing,
+                            source,
+                            phase == Phase::Update ? target
+                                                   : (depth_target ? *depth_target : target),
+                            &*guard,
+                            active_blocks,
+                            clear_final,
+                            error,
+                            raster_begin);
+                    };
+                    bool result;
+                    double wall_time = 0, cpu_time = 0;
+                    if (instance.solver_measure) {
+                        const auto start = diagnostics::smoke_raster::finish_now();
+                        const double cpu_start = HYPRIMATE_SMOKE_THREAD_CPU_MS();
+                        result = run();
+                        cpu_time = HYPRIMATE_SMOKE_THREAD_CPU_MS() - cpu_start;
+                        wall_time = diagnostics::smoke_raster::duration_ms(
+                            start, diagnostics::smoke_raster::finish_now());
+                    } else {
+                        result = run();
+                    }
+                    auto &sample = instance.solver_sample;
+                    if (phase == Phase::Update) {
+                        sample.update_draws = instance.stats.draws - before;
+                        sample.update_finish_wall_ms = wall_time;
+                        sample.update_submit_cpu_ms = cpu_time;
+                    } else {
+                        sample.composite_draws = instance.stats.draws - before;
+                        sample.composite_finish_wall_ms = wall_time;
+                        sample.composite_submit_cpu_ms = cpu_time;
+                    }
+                    return result;
+                }
+                if (!instance.diagnostic_active)
+                    return instance.phase(phase,
+                        timing,
+                        source,
+                        phase == Phase::Update ? target : (depth_target ? *depth_target : target),
+                        &*guard,
+                        active_blocks,
+                        clear_final,
+                        error,
+                        raster_begin);
+                const double cpu_start = HYPRIMATE_SMOKE_THREAD_CPU_MS();
+                if (phase == Phase::Update) glFinish();
+                const auto start = std::chrono::steady_clock::now();
+                const auto before = instance.stats.draws;
+                const bool result = instance.phase(phase,
+                    timing,
+                    source,
+                    phase == Phase::Update ? target : (depth_target ? *depth_target : target),
+                    &*guard,
+                    active_blocks,
+                    clear_final,
+                    error,
+                    raster_begin);
+                if (phase == Phase::Update) {
+                    wall = diagnostics::smoke_raster::duration_ms(
+                        start, diagnostics::smoke_raster::finish_now());
+                }
+                draws = instance.stats.draws - before;
+                instance.diagnostic_phase_cpu_ms += HYPRIMATE_SMOKE_THREAD_CPU_MS() - cpu_start;
+                return result;
+            };
+            const auto live_update = [&] {
+                if (!instance.smoke_live.active)
+                    return timed_phase(Phase::Update,
+                        instance.diagnostic_result.solver_wall_ms,
+                        instance.diagnostic_result.solver_draws);
+                const auto start = diagnostics::smoke_raster::finish_now();
+                const double cpu_start = HYPRIMATE_SMOKE_THREAD_CPU_MS();
+                const auto before = instance.stats.draws;
+                const bool result = timed_phase(Phase::Update,
+                    instance.diagnostic_result.solver_wall_ms,
+                    instance.diagnostic_result.solver_draws);
+                HYPRIMATE_SMOKE_LIVE_UPDATE_FINISH(instance.transaction.primed,
+                    start,
+                    cpu_start,
+                    static_cast<unsigned long long>(instance.stats.draws - before),
+                    result);
+                return result;
+            };
+            if (instance.smoke_live.active && !step_window_update)
+                HYPRIMATE_SMOKE_LIVE_UPDATE_SKIPPED(instance.transaction.primed);
+            if (step_window_update && execution.defer_pair_promotion() &&
+                std::ranges::any_of(program.package.passes, [](const Pass &pass) {
+                    return pass.phase == Phase::Update && pass.cpu.empty() && !pass.outputs.empty();
+                }))
+                execution.pair_stateful_update = true;
+            if (step_window_update && !live_update()) {
+#else
+            if (step_window_update && execution.defer_pair_promotion() &&
+                std::ranges::any_of(program.package.passes, [](const Pass &pass) {
+                    return pass.phase == Phase::Update && pass.cpu.empty() && !pass.outputs.empty();
+                }))
+                execution.pair_stateful_update = true;
+            if (step_window_update && !instance.phase(Phase::Update,
+                                          timing,
+                                          source,
+                                          target,
+                                          &*guard,
+                                          active_blocks,
+                                          clear_final,
+                                          error,
+                                          raster_begin)) {
+#endif
+                instance.transaction.faulted = true;
+                instance.guest.cancel_window_worker();
+                return false;
+            }
+#ifdef HYPRIMATE_SMOKE_DIAGNOSTICS
+            const bool drawn = timed_phase(Phase::Render,
+                instance.diagnostic_result.composite_wall_ms,
+                instance.diagnostic_result.composite_draws);
+#else
+            const bool drawn = instance.phase(Phase::Render,
+                timing,
+                source,
+                depth_target ? *depth_target : target,
+                &*guard,
+                active_blocks,
+                clear_final,
+                error,
+                raster_begin);
+#endif
+            scoped_target.reset();
+            guard.reset();
+            if (capture_intent) window_depth_lease.reset();
+            if (!drawn || !gl_ok(error, "restoring caller state after window draw")) {
+                if (mode == WindowDrawMode::Owner) {
+                    instance.transaction.faulted = true;
+                    instance.guest.cancel_window_worker();
+                }
+                return false;
+            }
+#ifdef HYPRIMATE_WORKER_RECEIPT_MARKER
+            if (mode == WindowDrawMode::Owner && w.worker && !execution.defer_pair_promotion()) {
+                const auto serial =
+                    promote && w.worker->pin ? w.worker->pin.serial() : w.worker->committed_serial;
+                diagnostics::worker_receipt::stage(
+                    static_cast<std::uint32_t>(pose.frame.event), serial, expected_tick);
+            }
+#endif
+            if (capture_intent) {
+                w.promote_staged();
+                instance.transaction.primed = true;
+            }
+            if (promote && !execution.defer_pair_promotion()) {
+                instance.guest.promote_window(*instance.owner, instance.gpu);
+            }
+            return true;
+        }
+    }
+
     bool Instance::Impl::execute_render(const Source &source,
         const Target &target,
         const gles_detail::RenderRequest &request,
@@ -2682,9 +3012,7 @@ namespace hyprimate::shader {
         const bool source_free = render_mode.source_free;
         const bool update_only = render_mode.update_only;
         const auto *retired = std::get_if<gles_detail::RetiredRequest>(&request);
-        const bool diagnostic_solver = render_mode.diagnostic_solver;
         const WindowDrawMode mode = render_mode.mode;
-        const std::uint64_t expected_tick = render_mode.expected_tick;
         auto &execution = *render_mode.execution;
         if (!owner->armed || transaction.faulted) {
             return fail(error, "no usable shader instance");
@@ -2742,16 +3070,11 @@ namespace hyprimate::shader {
         WindowState *window_state = window ? instance.guest.window() : nullptr;
         if (retired && !validate_retired_raster(*retired, source, target, error)) return false;
         const bool capture_intent = execution.capture_lane();
-#ifdef HYPRIMATE_SMOKE_DIAGNOSTICS
-        const bool solver_execution = window && diagnostic_solver;
-#endif
         Impl::WindowRoute window_route;
         if (!instance.resolve_window_route(
                 {window_state, render_mode, target}, window_route, error))
             return false;
-        const bool promote = window_route.promote;
         const bool step_window_update = window_route.step_window_update;
-        const bool uses_staged_pose = window_route.uses_staged_pose;
         const bool step_window_compute = step_window_update && !program.compute_kernels.empty();
         const auto profile = program.package.workspace_capture.profile;
         const bool workspace = profile != WorkspaceCaptureProfile::Legacy;
@@ -3074,71 +3397,21 @@ namespace hyprimate::shader {
                 return false;
             }
         }
+        if (window)
+            return submit_window_raster(source,
+                target,
+                render_mode,
+                retired,
+                window_state,
+                window_route,
+                {current, use_feedback, output_depth},
+                error);
         std::optional<Target> depth_target;
         std::optional<WindowDepthLease> window_depth_lease;
-        if (!window && output_depth &&
+        if (output_depth &&
             !prepare_private_depth_target(
                 instance, target, output_depth_groups, depth_target, window_depth_lease, error))
             return false;
-        std::optional<std::array<double, 2>> capture_pixels;
-        bool worker_resize = false;
-        if ((promote || capture_intent) && !program.package.window_lifecycle->worker_version) {
-            capture_pixels = window_state->staged_capture_pixels;
-        } else if (window && !retired && window_state && program.package.window_lifecycle &&
-                   program.package.window_lifecycle->worker_version == 3 &&
-                   !program.package.window_lifecycle->normalized_worker()) {
-            const auto *selected =
-                (promote || uses_staged_pose)
-                    ? (window_state->has_stage ? &window_state->staged : nullptr)
-                    : (window_state->has_commit ? &window_state->committed : nullptr);
-            if (selected && selected->frame.event == Event::Resize) {
-                const double scale = window_state->observation.scale;
-                capture_pixels = {selected->frame.window_capture[2] * scale,
-                    selected->frame.window_capture[3] * scale};
-                worker_resize = true;
-            }
-        }
-        if (capture_pixels) {
-            const double width = std::ceil((*capture_pixels)[0]);
-            const double height = std::ceil((*capture_pixels)[1]);
-            if (!std::isfinite(width) || !std::isfinite(height) || width < 1 || height < 1 ||
-                width > MAX_EXTENT || height > MAX_EXTENT)
-                return fail(error, "capture dimensions exceed the GLES/bounded extent");
-            const Extent extent{static_cast<unsigned>(width), static_cast<unsigned>(height)};
-            if (!worker_resize || extent != instance.gpu.capture) {
-                const auto *scratch = output_depth ? &*target.private_output : nullptr;
-                if (!instance.gpu.resize_window_raster(*instance.owner,
-                        extent,
-                        instance.storage_limit(),
-                        instance.stats,
-                        error,
-                        scratch ? scratch->ancillary_bytes : 0,
-                        scratch ? Extent{scratch->width, scratch->height} : Extent{}))
-                    return false;
-            }
-        }
-        if (window && output_depth &&
-            !prepare_window_depth_target(instance, target, depth_target, window_depth_lease, error))
-            return false;
-        if ((step_window_compute ||
-                ((promote || capture_intent) && instance.gpu.first_owner.textures)) &&
-            !gl_ok(error, "restoring caller state after resource validation")) {
-            instance.transaction.faulted = true;
-            return false;
-        }
-        if ((promote || capture_intent) && instance.gpu.first_owner.textures) {
-            const auto indices = *program.package.window_lifecycle->gpu_update->extent_parameters;
-            const auto width = window_state->staged_values[indices[0]].integer;
-            const auto height = window_state->staged_values[indices[1]].integer;
-            if (width <= 0 || height <= 0 ||
-                !instance.allocate_first_owner(
-                    {static_cast<unsigned>(width), static_cast<unsigned>(height)}, error)) {
-                instance.transaction.faulted = true;
-                discard_errors();
-                if (error.empty()) error = "invalid first-owner texture dimensions";
-                return false;
-            }
-        }
         std::optional<DrawState> guard;
         std::optional<TargetScope> scoped_target;
         if (!separate_simulation) {
@@ -3154,7 +3427,7 @@ namespace hyprimate::shader {
         }
 
         unsigned active_blocks = 0;
-        bool clear_final = window || source_free || target.clear_before_render;
+        bool clear_final = source_free || target.clear_before_render;
         const bool advance_pending =
             advance_simulation && (!instance.transaction.primed || instance.transaction.pending);
         const bool pending_source_free = source_free && advance_pending;
@@ -3195,234 +3468,6 @@ namespace hyprimate::shader {
                 program.max_outputs);
             scoped_target.emplace(target, instance.gpu.saved_draw_buffers);
             scoped_target->select();
-        }
-        if (window && retired) {
-            const auto &saved = *instance.retired_window;
-            Timing timing{saved.pose.frame, seed_values(saved.pose.frame.seed)};
-            timing.raster_values = &saved.values;
-            if (program.package.window_lifecycle->normalized_worker()) {
-                timing.frame.width = static_cast<float>(retired->presentation_width);
-                timing.frame.height = static_cast<float>(retired->presentation_height);
-                timing.frame.scale = 1.F;
-            }
-            const bool drawn = instance.draw(program.package.window_lifecycle->raster_begin(),
-                0,
-                timing,
-                source,
-                depth_target ? *depth_target : target,
-                &*guard,
-                active_blocks,
-                clear_final,
-                error);
-            scoped_target.reset();
-            guard.reset();
-            return drawn && gl_ok(error, "restoring caller state after retired window draw");
-        }
-        if (window) {
-            auto &w = *window_state;
-            if (w.worker && w.worker->restore_checkpoint && !promote && !uses_staged_pose) {
-                std::swap(w.worker->pin, w.worker->checkpoint.pin);
-                const bool restored = instance.guest.upload_window(
-                    *instance.owner, instance.gpu, instance.stats.upload_bytes, error);
-                std::swap(w.worker->pin, w.worker->checkpoint.pin);
-                if (!restored) {
-                    instance.transaction.faulted = true;
-                    instance.guest.cancel_window_worker();
-                    return false;
-                }
-                for (std::size_t i = 0; i < program.package.meshes.size(); ++i)
-                    if (program.package.meshes[i].index_stream)
-                        instance.gpu.vaos[i].index_count = w.worker->checkpoint.index_counts[i];
-                w.worker->restore_checkpoint = false;
-            }
-            if ((step_window_compute && !gl_ok(error, "preparing window compute update")) ||
-                (promote &&
-                    !instance.guest.upload_window(
-                        *instance.owner, instance.gpu, instance.stats.upload_bytes, error))) {
-                instance.transaction.faulted = true;
-                instance.guest.cancel_window_worker();
-                return false;
-            }
-            guard->invalidate_samplers();
-            const auto &pose = (promote || uses_staged_pose) ? w.staged : w.committed;
-            Timing timing{pose.frame, seed_values(pose.frame.seed)};
-            timing.raster_values =
-                (promote || uses_staged_pose) ? &w.staged_values : &w.committed_values;
-            if (program.package.window_lifecycle->normalized_worker()) {
-                timing.frame.width = w.worker->frame.width;
-                timing.frame.height = w.worker->frame.height;
-            }
-            if ((promote || execution.pair_replay_staged()) && w.worker)
-                timing.staged_index_counts = &w.staged_index_counts;
-            const auto raster_begin = program.package.window_lifecycle->raster_begin();
-            if (capture_intent && !instance.transaction.primed &&
-                !instance.phase(Phase::Initialize,
-                    timing,
-                    source,
-                    target,
-                    &*guard,
-                    active_blocks,
-                    clear_final,
-                    error))
-                return false;
-#ifdef HYPRIMATE_SMOKE_DIAGNOSTICS
-            const auto timed_phase = [&](Phase phase, double &wall, std::uint64_t &draws) {
-                if (solver_execution) {
-                    const auto before = instance.stats.draws;
-                    const auto run = [&] {
-                        return instance.phase(phase,
-                            timing,
-                            source,
-                            phase == Phase::Update ? target
-                                                   : (depth_target ? *depth_target : target),
-                            &*guard,
-                            active_blocks,
-                            clear_final,
-                            error,
-                            raster_begin);
-                    };
-                    bool result;
-                    double wall_time = 0, cpu_time = 0;
-                    if (instance.solver_measure) {
-                        const auto start = diagnostics::smoke_raster::finish_now();
-                        const double cpu_start = HYPRIMATE_SMOKE_THREAD_CPU_MS();
-                        result = run();
-                        cpu_time = HYPRIMATE_SMOKE_THREAD_CPU_MS() - cpu_start;
-                        wall_time = diagnostics::smoke_raster::duration_ms(
-                            start, diagnostics::smoke_raster::finish_now());
-                    } else {
-                        result = run();
-                    }
-                    auto &sample = instance.solver_sample;
-                    if (phase == Phase::Update) {
-                        sample.update_draws = instance.stats.draws - before;
-                        sample.update_finish_wall_ms = wall_time;
-                        sample.update_submit_cpu_ms = cpu_time;
-                    } else {
-                        sample.composite_draws = instance.stats.draws - before;
-                        sample.composite_finish_wall_ms = wall_time;
-                        sample.composite_submit_cpu_ms = cpu_time;
-                    }
-                    return result;
-                }
-                if (!instance.diagnostic_active)
-                    return instance.phase(phase,
-                        timing,
-                        source,
-                        phase == Phase::Update ? target : (depth_target ? *depth_target : target),
-                        &*guard,
-                        active_blocks,
-                        clear_final,
-                        error,
-                        raster_begin);
-                const double cpu_start = HYPRIMATE_SMOKE_THREAD_CPU_MS();
-                if (phase == Phase::Update) glFinish();
-                const auto start = std::chrono::steady_clock::now();
-                const auto before = instance.stats.draws;
-                const bool result = instance.phase(phase,
-                    timing,
-                    source,
-                    phase == Phase::Update ? target : (depth_target ? *depth_target : target),
-                    &*guard,
-                    active_blocks,
-                    clear_final,
-                    error,
-                    raster_begin);
-                if (phase == Phase::Update) {
-                    wall = diagnostics::smoke_raster::duration_ms(
-                        start, diagnostics::smoke_raster::finish_now());
-                }
-                draws = instance.stats.draws - before;
-                instance.diagnostic_phase_cpu_ms += HYPRIMATE_SMOKE_THREAD_CPU_MS() - cpu_start;
-                return result;
-            };
-            const auto live_update = [&] {
-                if (!instance.smoke_live.active)
-                    return timed_phase(Phase::Update,
-                        instance.diagnostic_result.solver_wall_ms,
-                        instance.diagnostic_result.solver_draws);
-                const auto start = diagnostics::smoke_raster::finish_now();
-                const double cpu_start = HYPRIMATE_SMOKE_THREAD_CPU_MS();
-                const auto before = instance.stats.draws;
-                const bool result = timed_phase(Phase::Update,
-                    instance.diagnostic_result.solver_wall_ms,
-                    instance.diagnostic_result.solver_draws);
-                HYPRIMATE_SMOKE_LIVE_UPDATE_FINISH(instance.transaction.primed,
-                    start,
-                    cpu_start,
-                    static_cast<unsigned long long>(instance.stats.draws - before),
-                    result);
-                return result;
-            };
-            if (instance.smoke_live.active && !step_window_update)
-                HYPRIMATE_SMOKE_LIVE_UPDATE_SKIPPED(instance.transaction.primed);
-            if (step_window_update && execution.defer_pair_promotion() &&
-                std::ranges::any_of(program.package.passes, [](const Pass &pass) {
-                    return pass.phase == Phase::Update && pass.cpu.empty() && !pass.outputs.empty();
-                }))
-                execution.pair_stateful_update = true;
-            if (step_window_update && !live_update()) {
-#else
-            if (step_window_update && execution.defer_pair_promotion() &&
-                std::ranges::any_of(program.package.passes, [](const Pass &pass) {
-                    return pass.phase == Phase::Update && pass.cpu.empty() && !pass.outputs.empty();
-                }))
-                execution.pair_stateful_update = true;
-            if (step_window_update && !instance.phase(Phase::Update,
-                                          timing,
-                                          source,
-                                          target,
-                                          &*guard,
-                                          active_blocks,
-                                          clear_final,
-                                          error,
-                                          raster_begin)) {
-#endif
-                instance.transaction.faulted = true;
-                instance.guest.cancel_window_worker();
-                return false;
-            }
-#ifdef HYPRIMATE_SMOKE_DIAGNOSTICS
-            const bool drawn = timed_phase(Phase::Render,
-                instance.diagnostic_result.composite_wall_ms,
-                instance.diagnostic_result.composite_draws);
-#else
-            const bool drawn = instance.phase(Phase::Render,
-                timing,
-                source,
-                depth_target ? *depth_target : target,
-                &*guard,
-                active_blocks,
-                clear_final,
-                error,
-                raster_begin);
-#endif
-            scoped_target.reset();
-            guard.reset();
-            if (capture_intent) window_depth_lease.reset();
-            if (!drawn || !gl_ok(error, "restoring caller state after window draw")) {
-                if (mode == WindowDrawMode::Owner) {
-                    instance.transaction.faulted = true;
-                    instance.guest.cancel_window_worker();
-                }
-                return false;
-            }
-#ifdef HYPRIMATE_WORKER_RECEIPT_MARKER
-            if (mode == WindowDrawMode::Owner && w.worker && !execution.defer_pair_promotion()) {
-                const auto serial =
-                    promote && w.worker->pin ? w.worker->pin.serial() : w.worker->committed_serial;
-                diagnostics::worker_receipt::stage(
-                    static_cast<std::uint32_t>(pose.frame.event), serial, expected_tick);
-            }
-#endif
-            if (capture_intent) {
-                w.promote_staged();
-                instance.transaction.primed = true;
-            }
-            if (promote && !execution.defer_pair_promotion()) {
-                instance.guest.promote_window(*instance.owner, instance.gpu);
-            }
-            return true;
         }
         const auto &timing = pending_source_free ? instance.transaction.pending_frame
                                                  : instance.transaction.committed_frame;

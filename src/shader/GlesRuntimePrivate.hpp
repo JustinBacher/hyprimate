@@ -993,6 +993,19 @@ namespace hyprimate::shader {
             const Source &source,
             const Target &target,
             std::string &error) const;
+        struct RasterScopeInput {
+            GLint current;
+            bool use_feedback;
+            bool output_depth;
+        };
+        bool submit_window_raster(const Source &source,
+            const Target &target,
+            const gles_detail::RenderMode &mode_input,
+            const gles_detail::RetiredRequest *retired,
+            WindowState *window_state,
+            const WindowRoute &route,
+            const RasterScopeInput &raster,
+            std::string &error);
         bool execute_render(const Source &source,
             const Target &target,
             const gles_detail::RenderRequest &request,
