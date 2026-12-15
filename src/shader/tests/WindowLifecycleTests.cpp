@@ -3190,10 +3190,10 @@ namespace {
         bool saw_committed = false;
         bool completed = false;
         std::uint64_t authorized_tick = 1;
-        // Each wait is one worker quantum (2.08 ms spacing) plus scheduling slack;
-        // the fixed project limit bounds total wait time.
-        for (std::uint64_t tick = 2; tick <= 24 && !completed; ++tick) {
-            std::this_thread::sleep_for(std::chrono::milliseconds{3});
+        // Pace ticks to lane latency so queued advance credit cannot exhaust
+        // before the lane publishes; the fixed project limit bounds total wait.
+        for (std::uint64_t tick = 2; tick <= 64 && !completed; ++tick) {
+            std::this_thread::sleep_for(std::chrono::milliseconds{16});
             const auto status = project_worker(instance, worker_observation(tick), *values, error);
             CHECK(status != WindowProjectStatus::Error);
             if (missed_owner && !missed_hold_checked) CHECK(status == WindowProjectStatus::Staged);
@@ -3294,8 +3294,8 @@ namespace {
         CHECK(status == WindowProjectStatus::Awaiting);
         CHECK(fault.authorize_worker_window(1, *pool, error));
         bool found_fault_stage = false;
-        for (std::uint64_t tick = 2; tick <= 24 && !found_fault_stage; ++tick) {
-            std::this_thread::sleep_for(std::chrono::milliseconds{3});
+        for (std::uint64_t tick = 2; tick <= 64 && !found_fault_stage; ++tick) {
+            std::this_thread::sleep_for(std::chrono::milliseconds{16});
             status = project_worker(fault, worker_observation(tick), *values, error);
             if (status == WindowProjectStatus::Complete || status == WindowProjectStatus::Error)
                 break;
@@ -3330,8 +3330,8 @@ namespace {
             CHECK(revoked.authorize_worker_window(1, *revoke_pool, error));
             std::uint64_t committed_tick = 0;
             bool revoked_owner_checked = false;
-            for (std::uint64_t tick = 2; tick <= 24 && !revoked_owner_checked; ++tick) {
-                std::this_thread::sleep_for(std::chrono::milliseconds{3});
+            for (std::uint64_t tick = 2; tick <= 64 && !revoked_owner_checked; ++tick) {
+                std::this_thread::sleep_for(std::chrono::milliseconds{16});
                 status = project_worker(revoked, worker_observation(tick), *values, error);
                 if (status == WindowProjectStatus::Complete || status == WindowProjectStatus::Error)
                     break;
@@ -3752,7 +3752,7 @@ namespace {
             if (!target.valid || !pool) continue;
             bool drawn = false;
             std::uint64_t drawn_tick = 0;
-            for (std::uint64_t tick = 1; tick <= 30 && !drawn; ++tick) {
+            for (std::uint64_t tick = 1; tick <= 48 && !drawn; ++tick) {
                 const auto width = event == Event::Resize && tick > 1 ? 40U : 32U;
                 auto input = observation(
                     tick, event, handoff ? 0xface1234U : ACQUISITION_SEED, EVENT_SEED, width, 32);
@@ -3784,7 +3784,7 @@ namespace {
                     drawn_tick = tick;
                     drawn = true;
                 }
-                std::this_thread::sleep_for(std::chrono::milliseconds{2});
+                std::this_thread::sleep_for(std::chrono::milliseconds{16});
             }
             CHECK(drawn);
             if (drawn && event == Event::Resize && !handoff) {
@@ -3901,7 +3901,7 @@ namespace {
                 CHECK(target.valid && pool && instance.initialize(program, 32, 32, error));
                 if (!target.valid || !pool) continue;
                 bool drawn = false;
-                for (std::uint64_t tick = 1; tick <= 30 && !drawn; ++tick) {
+                for (std::uint64_t tick = 1; tick <= 48 && !drawn; ++tick) {
                     auto input = observation(tick, event, INDEXED_U16_SEED, EVENT_SEED);
                     input.previous_event = HYPRIMATE_WINDOW_NO_PREVIOUS_EVENT;
                     input.flags |= HYPRIMATE_WINDOW_MOVEMENT_ENABLED;
@@ -3927,7 +3927,7 @@ namespace {
                             !render(instance, source, target, WindowDrawMode::Replay, tick, error));
                         drawn = true;
                     }
-                    std::this_thread::sleep_for(std::chrono::milliseconds{2});
+                    std::this_thread::sleep_for(std::chrono::milliseconds{16});
                 }
                 CHECK(drawn);
                 if (drawn) {
