@@ -40,26 +40,8 @@ namespace hyprimate::shader {
         bool rebind_window_lifecycle(
             const Box &capture, double scale, std::uint64_t first_valid_tick, std::string &error);
         bool set_window_obstacles(const HyprimateWindowWorkerObstaclesV3 &obstacles);
-        bool observe_window(const HyprimateWindowObservationV1 &observation,
-            const Values &values,
-            HyprimateWindowStepResultV1 &result,
-            std::string &error,
-            std::uint32_t edge_sides,
-            const HyprimateWindowOutputLayoutV1 *layout = nullptr);
-        bool observe_window_with_continuations(const HyprimateWindowObservationV1 &observation,
-            const Values &values,
-            HyprimateWindowStepResultV1 &result,
-            ContinuationIngress &ingress,
-            std::string &error,
-            std::uint32_t edge_sides,
-            const HyprimateWindowOutputLayoutV1 *layout = nullptr);
-        bool project_window(const HyprimateWindowObservationV1 &observation,
-            const Frame &frame,
-            std::string &error);
-        bool project_window_with_continuations(const HyprimateWindowObservationV1 &observation,
-            const Frame &frame,
-            ContinuationIngress &ingress,
-            std::string &error);
+        bool observe_window(const WindowObserveRequest &request);
+        bool project_window(const WindowProjectRequest &request);
         WindowProjectStatus project_worker_window(const HyprimateWindowObservationV1 &observation,
             const Frame &frame,
             std::string &error);

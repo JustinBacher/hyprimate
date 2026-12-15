@@ -210,9 +210,8 @@ namespace {
         return 0;
     }
 
-    bool configure_worker_obstacles(SPackageWindowState &state,
-        const Place &place,
-        const shader::WindowLifecycle &profile) {
+    bool configure_worker_obstacles(
+        SPackageWindowState &state, const Place &place, const shader::WindowLifecycle &profile) {
         if (!profile.worker_obstacles) return true;
         if (place.near.obstacles.size() > HYPRIMATE_WINDOW_WORKER_MAX_OBSTACLES) return false;
         state.worker_obstacles = {};
@@ -1177,21 +1176,21 @@ namespace {
                 true,
                 reservation->declarations,
                 geometry};
-            observed = state.renderer->observe_window_with_continuations(wire,
-                state.banks[static_cast<std::size_t>(state.event)].values,
-                result,
-                ingress,
-                error,
-                step.workspace_bypass ? 0 : state.edge_sides,
-                layout_snapshot);
+            observed = state.renderer->observe_window({.input = wire,
+                .event_values = state.banks[static_cast<std::size_t>(state.event)].values,
+                .result = result,
+                .error = error,
+                .layout = layout_snapshot,
+                .ingress = &ingress,
+                .edge_sides = step.workspace_bypass ? 0 : state.edge_sides});
             staged_count = ingress.count;
         } else {
-            observed = state.renderer->observe_window(wire,
-                state.banks[static_cast<std::size_t>(state.event)].values,
-                result,
-                error,
-                step.workspace_bypass ? 0 : state.edge_sides,
-                layout_snapshot);
+            observed = state.renderer->observe_window({.input = wire,
+                .event_values = state.banks[static_cast<std::size_t>(state.event)].values,
+                .result = result,
+                .error = error,
+                .layout = layout_snapshot,
+                .edge_sides = step.workspace_bypass ? 0 : state.edge_sides});
         }
 #ifdef HYPRIMATE_DIAGNOSTICS
         if (!observed)
@@ -1592,10 +1591,10 @@ hyprimate::animation::Frame SPackageWindowBackend::project_mapped(
             true,
             reservation->declarations,
             continuation_geometry(actual)};
-        projected = state.renderer->project_window_with_continuations(wire, frame, ingress, error);
+        projected = state.renderer->project_window({wire, frame, error, &ingress});
         staged_count = ingress.count;
     } else
-        projected = state.renderer->project_window(wire, frame, error);
+        projected = state.renderer->project_window({wire, frame, error});
     if (!projected) {
         trace_failure(state, state.event, error);
         return {.interrupted = true};

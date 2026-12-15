@@ -309,41 +309,12 @@ namespace hyprimate::shader {
         return m_impl->size && m_impl->instance.set_window_obstacles(obstacles);
     }
 
-    bool WindowRenderer::observe_window(const HyprimateWindowObservationV1 &observation,
-        const Values &values,
-        HyprimateWindowStepResultV1 &result,
-        std::string &error,
-        std::uint32_t edge_sides,
-        const HyprimateWindowOutputLayoutV1 *layout) {
-        return m_impl->size &&
-               m_impl->instance.observe(WindowObserveRequest{
-                   observation, values, result, error, layout, nullptr, edge_sides});
-    }
-    bool WindowRenderer::observe_window_with_continuations(
-        const HyprimateWindowObservationV1 &observation,
-        const Values &values,
-        HyprimateWindowStepResultV1 &result,
-        ContinuationIngress &ingress,
-        std::string &error,
-        std::uint32_t edge_sides,
-        const HyprimateWindowOutputLayoutV1 *layout) {
-        return m_impl->size &&
-               m_impl->instance.observe(WindowObserveRequest{
-                   observation, values, result, error, layout, &ingress, edge_sides});
+    bool WindowRenderer::observe_window(const WindowObserveRequest &request) {
+        return m_impl->size && m_impl->instance.observe(request);
     }
 
-    bool WindowRenderer::project_window(
-        const HyprimateWindowObservationV1 &observation, const Frame &frame, std::string &error) {
-        return m_impl->size &&
-               m_impl->instance.project(WindowProjectRequest{observation, frame, error, nullptr});
-    }
-    bool WindowRenderer::project_window_with_continuations(
-        const HyprimateWindowObservationV1 &observation,
-        const Frame &frame,
-        ContinuationIngress &ingress,
-        std::string &error) {
-        return m_impl->size &&
-               m_impl->instance.project(WindowProjectRequest{observation, frame, error, &ingress});
+    bool WindowRenderer::project_window(const WindowProjectRequest &request) {
+        return m_impl->size && m_impl->instance.project(request);
     }
 
     WindowProjectStatus WindowRenderer::project_worker_window(
