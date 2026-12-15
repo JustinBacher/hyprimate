@@ -453,16 +453,7 @@ void CHyprFenceContinuationOutput::Fence::event(const Event &event) {
                     : decltype(shared.port.monitors_overlapping(item.geometry.footprint)){};
             if (current_only &&
                 !current_output_footprint(item.geometry.footprint, witness, overlaps)) {
-#ifdef HYPRIMATE_DIAGNOSTICS
-                if (std::ranges::any_of(
-                        overlaps, [&](auto id) { return id != witness.output.monitor; }))
-                    SCOPED_RECEIPT("scoped observation denied reason=overlap");
-                else if (!current_output_footprint(
-                             item.geometry.footprint, witness, std::array{witness.output.monitor}))
-                    SCOPED_RECEIPT("scoped observation denied reason=containment");
-                else
-                    SCOPED_RECEIPT("scoped observation denied reason=output");
-#endif
+                shared.scoped_footprint_denied(item.geometry.footprint, witness, overlaps);
                 shared.broker.discard_staged(item.staged);
                 if (item.geometry.completed) shared.broker.revoke_producer(item.staged.producer);
                 item = {};

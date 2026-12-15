@@ -9,6 +9,7 @@
 #include <functional>
 #include <limits>
 #include <optional>
+#include <span>
 
 #include <hyprland/src/desktop/view/window/Window.hpp>
 #include <hyprland/src/output/Monitor.hpp>
@@ -173,6 +174,28 @@ struct CHyprContinuationBase::Shared {
             matched = true;
         }
         return matched;
+    }
+    // Footprint already denied for the current output: overlap takes
+    // precedence over containment, then the output itself.
+    void scoped_footprint_denied(const hyprimate::Box &footprint,
+        const SubmissionWitness &witness,
+        std::span<const MonitorId> overlaps) const noexcept {
+#ifdef HYPRIMATE_DIAGNOSTICS
+        bool overlap = false;
+        for (const MonitorId id : overlaps)
+            overlap |= id != witness.output.monitor;
+        if (overlap)
+            SCOPED_RECEIPT("scoped observation denied reason=overlap");
+        else if (!current_output_footprint(
+                     footprint, witness, std::array{witness.output.monitor}))
+            SCOPED_RECEIPT("scoped observation denied reason=containment");
+        else
+            SCOPED_RECEIPT("scoped observation denied reason=output");
+#else
+        (void)footprint;
+        (void)witness;
+        (void)overlaps;
+#endif
     }
     std::uint64_t next_generation = 0, next_producer = 0;
     const Generation *generation(std::uint64_t id) const noexcept {

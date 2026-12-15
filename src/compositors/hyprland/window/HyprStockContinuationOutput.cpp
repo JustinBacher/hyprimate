@@ -714,16 +714,7 @@ void CHyprStockContinuationOutput::process_observations(
         if (valid) {
             const auto overlaps = m->port.monitors_overlapping(item.geometry.footprint);
             valid = current_output_footprint(item.geometry.footprint, w, overlaps);
-#ifdef HYPRIMATE_DIAGNOSTICS
-            if (!valid &&
-                std::ranges::any_of(overlaps, [&](auto id) { return id != w.output.monitor; }))
-                SCOPED_RECEIPT("scoped observation denied reason=overlap");
-            else if (!valid && !current_output_footprint(
-                                   item.geometry.footprint, w, std::array{w.output.monitor}))
-                SCOPED_RECEIPT("scoped observation denied reason=containment");
-            else if (!valid)
-                SCOPED_RECEIPT("scoped observation denied reason=output");
-#endif
+            if (!valid) m->scoped_footprint_denied(item.geometry.footprint, w, overlaps);
         }
         bool security_revoked = !m->port.session_unlocked();
         ScopeKey scope{};
