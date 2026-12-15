@@ -73,6 +73,7 @@
 #include "compositors/hyprland/workspace/WorkspaceCaptureBank.hpp"
 #include "compositors/hyprland/workspace/WorkspaceFrame.hpp"
 #include "compositors/hyprland/workspace/WorkspaceHookBridge.hpp"
+#include "compositors/hyprland/workspace/WorkspaceInputMethodWatcher.hpp"
 #include "compositors/hyprland/workspace/WorkspaceNativeTiming.hpp"
 #include "compositors/hyprland/workspace/WorkspaceSafetyOracle.hpp"
 #include "compositors/hyprland/workspace/WorkspaceStyleList.hpp"
@@ -147,34 +148,6 @@ class CWorkspaceAnimation::Impl : public std::enable_shared_from_this<Impl> {
     using RenderFn = workspace_animation_detail::RenderFn;
     using DragFn = workspace_animation_detail::DragFn;
     using HookBridge = hyprimate::workspace::WorkspaceHookBridge;
-
-    // An input method only collides with a captured-and-replayed scene while it shows
-    // on-screen UI: a live preedit or a mapped popup. A connected idle IME (e.g. a
-    // passthrough engine) exposes no surfaces. Popups are tracked by weak reference and
-    // their public m_mapped is read at check time, so destroyed popups self-heal.
-    class InputMethodWatcher {
-      public:
-        bool composing();
-        void install();
-        void clear();
-
-      private:
-        struct WatchedIme {
-            WP<CInputMethodV2> ime;
-            CHyprSignalListener new_popup;
-        };
-
-        static SP<CInputMethodV2> relay_ime();
-        void watch_relay_ime();
-        void prune_watched_imes();
-        void watch_ime(const SP<CInputMethodV2> &ime);
-        bool popup_mapped();
-
-        CHyprSignalListener m_new_ime;
-        std::vector<WatchedIme> m_watched_imes;
-        std::vector<WP<CInputMethodPopupV2>> m_popups;
-        bool m_installed = false;
-    };
 
     // The renderer reuses its context and work buffers. A serial, reset at each
     // normal RENDER_BEGIN, distinguishes their use in this output submission.
@@ -709,7 +682,7 @@ class CWorkspaceAnimation::Impl : public std::enable_shared_from_this<Impl> {
     std::optional<hyprimate::workspace::WorkspaceSceneCapturer> m_scene_capturer;
     hyprimate::workspace::WorkspaceCaptureBank m_capture_bank;
     hyprimate::workspace::WorkspaceSafetyOracle m_safety;
-    InputMethodWatcher m_input_method_watcher;
+    hyprimate::workspace::WorkspaceInputMethodWatcher m_input_method_watcher;
     OutputSubmission m_output_submission;
     std::uint64_t m_output_serial = 0;
 };
