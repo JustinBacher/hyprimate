@@ -73,12 +73,43 @@ namespace hyprimate::workspace::planet_hop {
                 image.height > 4096) {
                 return std::unexpected("depthSource dimensions must be between 1 and 4096 pixels");
             }
+            const std::size_t COUNT = static_cast<std::size_t>(image.width) * image.height;
+            // For plain 8-bit grayscale without alpha or a palette, decode
+            // directly into the result through the simplified API's gray format;
+            // this keeps the gray sample (which is the red sample) without an
+            // RGBA round trip. Every other format keeps the RGBA/red fallback.
+            // png_image has no bit-depth member: capture the input format
+            // before it is reassigned below. In that format
+            // PNG_FORMAT_FLAG_LINEAR marks 16-bit samples, while COLOR, ALPHA
+            // and COLORMAP mark color, alpha and palette images, all of which
+            // keep the RGBA fallback. Those flags alone cannot separate 8-bit
+            // from 1/2/4-bit grayscale, so also require the IHDR bit-depth
+            // byte (offset 24: signature, chunk header, width, height) in the
+            // bytes png_image_begin_read_from_memory has just validated to
+            // be 8; sub-8-bit grayscale keeps the RGBA fallback as before.
+            const png_uint_32 input_format = image.format;
+            constexpr std::size_t IHDR_BIT_DEPTH_OFFSET = 24;
+            const bool plain_eight_bit_gray =
+                (input_format &
+                    (PNG_FORMAT_FLAG_COLOR | PNG_FORMAT_FLAG_ALPHA |
+                        PNG_FORMAT_FLAG_COLORMAP | PNG_FORMAT_FLAG_LINEAR)) == 0 &&
+                bytes.size() > IHDR_BIT_DEPTH_OFFSET &&
+                static_cast<unsigned char>(bytes[IHDR_BIT_DEPTH_OFFSET]) == 8;
+            if (plain_eight_bit_gray) {
+                image.format = PNG_FORMAT_GRAY;
+                DepthImage depth{.pixels = std::vector<unsigned char>(COUNT),
+                    .width = image.width,
+                    .height = image.height};
+                if (png_image_finish_read(&image, nullptr, depth.pixels.data(), 0, nullptr) == 0) {
+                    return std::unexpected(decode_error());
+                }
+                return depth;
+            }
             // Decode through RGBA so the red channel is preserved exactly:
             // grayscale and palette inputs expand to RGBA with red equal to the
             // gray/palette red sample, while color inputs keep their red sample
             // instead of a luminance mix. Only the one-byte red samples are kept.
             image.format = PNG_FORMAT_RGBA;
-            const std::size_t COUNT = static_cast<std::size_t>(image.width) * image.height;
             std::vector<unsigned char> rgba(COUNT * 4);
             if (png_image_finish_read(&image, nullptr, rgba.data(), 0, nullptr) == 0) {
                 return std::unexpected(decode_error());

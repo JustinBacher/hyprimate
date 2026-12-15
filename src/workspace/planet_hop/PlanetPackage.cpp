@@ -14,7 +14,7 @@ namespace hyprimate::workspace::planet_hop {
             try {
                 auto image = read_depth_image(path);
                 if (!image) return std::unexpected(std::move(image.error()));
-                texture.image.assign(image->pixels.begin(), image->pixels.end());
+                texture.image = std::move(image->pixels);
                 texture.image_width = image->width;
                 texture.image_height = image->height;
                 texture.image_depth = 0;
