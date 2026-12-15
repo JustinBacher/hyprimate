@@ -4,7 +4,9 @@
 #include <cstdint>
 #include <cstdio>
 
+#ifdef HYPRIMATE_DIAGNOSTICS
 #include <EGL/egl.h>
+#endif
 #include <time.h>
 
 #include "diagnostics/SmokeEvidence.hpp"
@@ -31,10 +33,18 @@ namespace hyprimate::construction::gpu_diagnostics {
     }
 
     inline std::uintptr_t display_token() noexcept {
+#ifdef HYPRIMATE_DIAGNOSTICS
         return reinterpret_cast<std::uintptr_t>(eglGetCurrentDisplay());
+#else
+        return 0;
+#endif
     }
     inline std::uintptr_t context_token() noexcept {
+#ifdef HYPRIMATE_DIAGNOSTICS
         return reinterpret_cast<std::uintptr_t>(eglGetCurrentContext());
+#else
+        return 0;
+#endif
     }
 
     inline std::atomic<std::uint64_t> &objects(const char *backend) noexcept {
@@ -343,6 +353,7 @@ namespace hyprimate::construction::gpu_diagnostics {
         std::uint64_t seed,
         std::uint64_t owner,
         const char *context_relation = "borrowed") noexcept {
+        if (!enabled()) return;
         emit(backend,
             scope,
             "snapshot",
