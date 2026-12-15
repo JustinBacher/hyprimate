@@ -263,7 +263,7 @@ namespace hyprimate {
         }
         m_close_motion_frozen = false;
         m_close_from_opening = false;
-        m_formation = {};
+        m_formation.reset();
         m_size = {};
         m_duration = m_elapsed = m_seed = 0;
         m_rupture = {};

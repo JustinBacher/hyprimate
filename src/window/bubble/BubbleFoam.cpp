@@ -67,8 +67,9 @@ namespace hyprimate {
     template <std::size_t Slots>
     void BubbleFoamImpl<Slots>::reset(
         std::uint64_t seed, const BubbleFoamParams &params, std::size_t budget) {
-        *this = BubbleFoamImpl{};
-        this->params = params;
+        const BubbleFoamParams COPIED_PARAMS = params;
+        this->reset();
+        this->params = COPIED_PARAMS;
         this->budget = std::min(budget, films.size());
         random = seed ^ 0xA0761D6478BD642FULL;
     }

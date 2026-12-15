@@ -45,6 +45,7 @@ namespace hyprimate {
     // projected areas use the current short side as their unit; time is transition progress.
     class BubbleFormation {
       public:
+        void reset() noexcept;
         void begin(Vec2 size, std::uint64_t seed, const BubbleFormationParams &params = {});
         void advance(double progress, Vec2 size);
         void writeFrame(BubbleFrame &frame) const;

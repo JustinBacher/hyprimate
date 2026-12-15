@@ -84,10 +84,63 @@ namespace hyprimate {
         }
     }  // namespace
 
+    void BubbleFormation::reset() noexcept {
+        m_params = {};
+        m_foam.reset();
+        m_size = {};
+        m_position = {};
+        m_velocity = {};
+        m_inlet = {};
+        for (auto &wander : m_wander) {
+            wander = {};
+        }
+        for (auto &centre : m_eddy_centre) {
+            centre = {};
+        }
+        for (double &spin : m_eddy_spin) {
+            spin = 0;
+        }
+        m_gas = 0;
+        m_reservoir = 0;
+        m_progress = 0;
+        m_birth_hazard = 0;
+        m_birth_threshold = 1;
+        m_feed_clock = 0;
+        m_feed_target = 1.5;
+        m_pump_rate = 0;
+        m_inlet_rate = 0;
+        m_wall_pressure = 0;
+        m_corner = 0;
+        m_pace = 1;
+        m_tau_start = .05;
+        m_plumes.fill({});
+        for (double &core : m_core) {
+            core = 0;
+        }
+        for (double &core_velocity : m_core_velocity) {
+            core_velocity = 0;
+        }
+        for (double &wave : m_wave) {
+            wave = 0;
+        }
+        for (double &wave_velocity : m_wave_velocity) {
+            wave_velocity = 0;
+        }
+        m_exists = false;
+        m_expired = false;
+        m_emerged = 0;
+        m_fed = -1;
+        m_origin = {};
+        m_random = 0;
+        m_seed = 0;
+        m_ticks = 0;
+        m_landed = false;
+    }
+
     void BubbleFormation::begin(
         Vec2 size, std::uint64_t seed, const BubbleFormationParams &params) {
         const BubbleFormationParams REQUESTED = params;
-        *this = BubbleFormation{};
+        reset();
         const auto BOUNDED = [](double value, double fallback, double low, double high) {
             return std::isfinite(value) ? std::clamp(value, low, high) : fallback;
         };

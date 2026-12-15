@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -105,6 +106,15 @@ namespace hyprimate {
         static constexpr int INTO_BODY = -2;
 
         void reset(std::uint64_t seed, const BubbleFoamParams &params, std::size_t budget);
+        // Clears every film and the rest of the state back to their default-constructed
+        // values, in place. Afterwards the foam is as if freshly constructed, with no
+        // budget until reset(seed, params, budget) is called again.
+        void reset() noexcept {
+            std::fill_n(films.begin(), films.size(), Film{});
+            params = {};
+            budget = 0;
+            random = 0;
+        }
         // A new film rising at a position; -1 when the budget is full.
         int spawn(Vec2 position,
             Vec2 velocity,
