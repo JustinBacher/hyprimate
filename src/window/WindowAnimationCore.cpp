@@ -482,4 +482,32 @@ namespace hyprimate::animation {
         mark_close_presented(*entry, now);
         return true;
     }
+
+    bool WindowAnimationCore::screen_frame_seen(MonitorId monitor, FrameId frame) {
+        const auto item = std::ranges::find(m_screen_frames, monitor, &ScreenFrame::monitor);
+        if (item != m_screen_frames.end()) {
+            if (item->frame == frame) return true;
+            item->frame = frame;
+            return false;
+        }
+        m_screen_frames.push_back({monitor, frame});
+        return false;
+    }
+    std::size_t WindowAnimationCore::screen_frame_count() const {
+        return m_screen_frames.size();
+    }
+    MonitorId WindowAnimationCore::screen_monitor_at(std::size_t index) const {
+        return m_screen_frames[index].monitor;
+    }
+    bool WindowAnimationCore::screen_active(std::function_ref<bool(MonitorId)> needs_frame) const {
+        return std::ranges::any_of(
+            m_screen_frames, [&](const ScreenFrame &item) { return needs_frame(item.monitor); });
+    }
+    void WindowAnimationCore::clear_screen_frame(MonitorId monitor) {
+        std::erase_if(m_screen_frames,
+            [monitor](const ScreenFrame &item) { return item.monitor == monitor; });
+    }
+    void WindowAnimationCore::clear_screen_frames() {
+        m_screen_frames.clear();
+    }
 }  // namespace hyprimate::animation

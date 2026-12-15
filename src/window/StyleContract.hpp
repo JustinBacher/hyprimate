@@ -51,4 +51,37 @@ namespace hyprimate::animation {
         }
         return false;
     }
+
+    // Optional hooks remain independent and preserve the exact broad
+    // expression-validity semantics used by the controller before extraction.
+    template <class Style, class Resources>
+    concept ScreenNeedsFrame = requires(const Resources &resources, MonitorId monitor) {
+        Style::Screen::needs_frame(resources, monitor);
+    };
+    template <class Style, class Resources>
+    concept ScreenTicks = requires(
+        Resources &resources, const ScreenFacts &facts) { Style::Screen::tick(resources, facts); };
+    template <class Style, class Resources>
+    concept ScreenClears = requires(Resources &resources, std::optional<MonitorId> monitor) {
+        Style::Screen::clear(resources, monitor);
+    };
+    template <class Style, class Resources, class Draw>
+    concept ScreenUnderWindow = requires(
+        Resources &resources, const Draw &draw) { Style::Screen::under_window(resources, draw); };
+    template <class Style, class Resources, class Draw>
+    concept ScreenBeforeWindows = requires(
+        Resources &resources, const Draw &draw) { Style::Screen::before_windows(resources, draw); };
+    template <class Style, class Resources, class Draw>
+    concept ScreenAfterWindows = requires(
+        Resources &resources, const Draw &draw) { Style::Screen::after_windows(resources, draw); };
+    template <class Port, class Handle>
+    concept InterruptsContinuation =
+        requires(Port &port, Handle handle) { port.interrupt_continuation(handle); };
+    template <class Port>
+    concept SupportsDrawnWorkerClose = requires(Port &port) { port.supports_drawn_worker_close(); };
+    template <class Port, class Handle, class Window, class Canvas>
+    concept CapturesBackdropWithLifecycle =
+        requires(Port &port, Handle handle, const Window &window, Canvas &canvas, FrameId frame) {
+            port.capture_backdrop(handle, window, canvas, true, frame);
+        };
 }  // namespace hyprimate::animation

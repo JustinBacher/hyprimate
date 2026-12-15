@@ -240,6 +240,14 @@ namespace hyprimate::animation {
             Clock::time_point now,
             const ClosePresentationHooks &hooks);
 
+        // Screen-frame admission preserves stable monitor iteration order.
+        bool screen_frame_seen(MonitorId monitor, FrameId frame);
+        std::size_t screen_frame_count() const;
+        MonitorId screen_monitor_at(std::size_t index) const;
+        bool screen_active(std::function_ref<bool(MonitorId)> needs_frame) const;
+        void clear_screen_frame(MonitorId monitor);
+        void clear_screen_frames();
+
       private:
         using RecordPool = CSlotPool<Record>;
         struct OrderedRecord {
@@ -251,6 +259,10 @@ namespace hyprimate::animation {
             std::uint64_t fadeout;
             bool blank_open;
         };
+        struct ScreenFrame {
+            MonitorId monitor;
+            FrameId frame;
+        };
         Record *suppress_for_receipt(Record &entry, SuppressNative suppress_native);
 
         RecordPool m_records;
@@ -259,5 +271,6 @@ namespace hyprimate::animation {
         std::vector<FadeoutTombstone> m_tombstones;
         std::uint64_t m_next_record = 0;
         DrawFlight *m_draws = nullptr;
+        std::vector<ScreenFrame> m_screen_frames;
     };
 }  // namespace hyprimate::animation

@@ -295,6 +295,10 @@ if(BUILD_TESTING)
     target_link_libraries(window-tracker-tests PRIVATE hyprimate-core)
     add_test(NAME window-tracker-tests COMMAND window-tracker-tests)
 
+    add_executable(window-animation-core-tests tests/WindowAnimationCoreTests.cpp)
+    target_link_libraries(window-animation-core-tests PRIVATE hyprimate-core)
+    add_test(NAME window-animation-core-tests COMMAND window-animation-core-tests)
+
     add_executable(presentation-tracker-tests tests/PresentationTrackerTests.cpp)
     target_include_directories(presentation-tracker-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src ${CMAKE_CURRENT_SOURCE_DIR}/tests)
     add_test(NAME presentation-tracker-tests COMMAND presentation-tracker-tests)

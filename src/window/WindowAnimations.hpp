@@ -291,7 +291,6 @@ namespace hyprimate::animation {
         Policy m_policy{};
         std::vector<Tracked> m_tracked;
         WindowAnimationCore m_core;
-        std::vector<std::pair<MonitorId, FrameId>> m_screen_frames;
         std::uint64_t m_configure_revision = 0;
         // Continuation authority is revoked even when reload preserves a
         // pinned animation and its general callback ticket remains valid.
