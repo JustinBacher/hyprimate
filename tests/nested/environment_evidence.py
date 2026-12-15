@@ -20,7 +20,7 @@ from PIL import Image, ImageChops, ImageStat
 
 from burn_evidence import ROOT, until
 from construction_motion_evidence import HeldPointer, peer
-from hyprland_session import find_owned_instance, run_hyprctl
+from hyprland_session import find_owned_instance, run_hyprctl, wayland_output_ready
 
 NAMESPACE = 'environment-evidence-pattern'
 PRIMARY_SIZE = (1280, 960)
@@ -232,14 +232,7 @@ def run(out, plugin, runtime, processes, profile=False, size=PRIMARY_SIZE):
                               '--no-global-shortcuts', '--socket', 'environment-parent'])
     until(lambda: (runtime / 'environment-parent').is_socket(), parent)
     env.update(WAYLAND_DISPLAY='environment-parent', AQ_BACKENDS='wayland')
-    def parent_ready():
-        try:
-            info = sp.run(['wayland-info'], env=env, text=True, capture_output=True, timeout=2)
-        except sp.TimeoutExpired:
-            return False
-        return 'wl_output' in info.stdout
-
-    until(parent_ready, parent)
+    until(lambda: wayland_output_ready(env), parent)
 
     config = runtime / 'hyprland.lua'
     base_config = (ROOT / 'tests/nested/hyprland.lua').read_text() + SCENE_CONFIG.replace(

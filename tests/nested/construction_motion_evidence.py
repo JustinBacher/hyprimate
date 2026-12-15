@@ -30,6 +30,7 @@ import numpy as np
 from PIL import Image, ImageDraw
 
 import construction_evidence as evidence
+from hyprland_session import wayland_output_ready
 
 CLOCK = time.monotonic_ns
 STOCK_HOST = '948ac1abcd398f30460a5fb6951c7d46ba16bac7'
@@ -155,8 +156,7 @@ class MotionSession(evidence.Session):
                             '--no-lockscreen', '--no-global-shortcuts', '--socket', 'construction-parent'])
         evidence.until(lambda: (self.runtime/'construction-parent').is_socket(), parent)
         self.env.update(WAYLAND_DISPLAY='construction-parent', AQ_BACKENDS='wayland')
-        evidence.until(lambda: 'wl_output' in sp.run(['wayland-info'], env=self.env, capture_output=True,
-                                            text=True, timeout=5).stdout, parent)
+        evidence.until(lambda: wayland_output_ready(self.env, timeout=5), parent)
         config = self.runtime/'motion.lua'
         dispatch = 'resize' if kind == 'resize' else 'drag'
         closing = str(kind == 'regional-close').lower()

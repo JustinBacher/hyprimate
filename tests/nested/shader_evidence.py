@@ -21,7 +21,7 @@ import time
 
 from PIL import Image, ImageChops, ImageStat
 import burn_evidence as evidence
-from hyprland_session import find_owned_instance, run_hyprctl
+from hyprland_session import find_owned_instance, run_hyprctl, wayland_output_ready
 
 ROOT = Path(__file__).resolve().parents[2]
 WIDTH, HEIGHT = 440, 300
@@ -153,14 +153,7 @@ def run(out, plugin, runtime, processes, profile_only=False, size=(1280, 960), p
                               '--no-global-shortcuts', '--socket', 'shader-parent'])
     evidence.until(lambda: (runtime / 'shader-parent').is_socket(), parent)
     env.update(WAYLAND_DISPLAY='shader-parent', AQ_BACKENDS='wayland')
-    def parent_ready():
-        try:
-            info = sp.run(['wayland-info'], env=env, text=True, capture_output=True, timeout=2)
-        except sp.TimeoutExpired:
-            return False
-        return 'wl_output' in info.stdout
-
-    evidence.until(parent_ready, parent)
+    evidence.until(lambda: wayland_output_ready(env), parent)
     config = runtime / 'hyprland.lua'
     base_config = (ROOT / 'tests/nested/hyprland.lua').read_text() + SCENE_CONFIG.replace(
         '1280x960@60', f'{size[0]}x{size[1]}@60')

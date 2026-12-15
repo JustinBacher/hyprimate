@@ -36,7 +36,7 @@ import numpy as np
 from PIL import Image, ImageChops, ImageDraw
 
 from burn_evidence import ROOT, until
-from hyprland_session import find_owned_instance, run_hyprctl
+from hyprland_session import find_owned_instance, run_hyprctl, wayland_output_ready
 
 HERE = Path(__file__).resolve().parent
 CLOCK = time.monotonic_ns
@@ -183,17 +183,7 @@ class Session:
         )
         until(lambda: (self.runtime / "construction-parent").is_socket(), parent)
         self.env.update(WAYLAND_DISPLAY="construction-parent", AQ_BACKENDS="wayland")
-        until(
-            lambda: "wl_output"
-            in sp.run(
-                ["wayland-info"],
-                env=self.env,
-                capture_output=True,
-                text=True,
-                timeout=5,
-            ).stdout,
-            parent,
-        )
+        until(lambda: wayland_output_ready(self.env, timeout=5), parent)
 
     def start_hyprland(self, config):
         # This child has a Wayland parent; it must not acquire a physical logind seat.

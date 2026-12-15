@@ -20,7 +20,7 @@ import sys
 import tempfile
 import time
 
-from hyprland_session import wait_for_private_process
+from hyprland_session import wait_for_private_process, wayland_output_ready
 
 HYPRLAND = Path('/usr/bin/Hyprland')
 CASES = ('keyboard', 'forward', 'reverse', 'cancel', 'interrupt', 'continuous')
@@ -147,8 +147,7 @@ def boot(self, mode, probe, gdb, *, drm=False):
                             '--no-global-shortcuts', '--socket', 'workspace-swipe-parent'])
         evidence.until(lambda: (self.runtime/'workspace-swipe-parent').is_socket(), parent)
         self.env.update(WAYLAND_DISPLAY='workspace-swipe-parent', AQ_BACKENDS='wayland')
-        evidence.until(lambda: 'wl_output' in sp.run(['wayland-info'], env=self.env,
-                       capture_output=True, text=True, timeout=5).stdout, parent)
+        evidence.until(lambda: wayland_output_ready(self.env, timeout=5), parent)
     config = self.runtime/'workspace-swipe.lua'
     config.write_text(configuration())
     shutil.copyfile(config, self.out/'hyprland.lua')
