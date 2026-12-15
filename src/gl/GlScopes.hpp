@@ -253,16 +253,61 @@ namespace hyprimate::gl {
         GLint m_buffer = 0;
     };
 
+    // Disables scissor testing for a scoped operation and restores the prior
+    // indexed slot when indexed entry points are supplied (or the GLES 3.0
+    // global enable otherwise).
+    class ScissorDisabledScope {
+      public:
+        using IsEnabled = GLboolean(GL_APIENTRYP)(GLenum, GLuint);
+        using SetEnabled = void(GL_APIENTRYP)(GLenum, GLuint);
+
+        explicit ScissorDisabledScope(IsEnabled indexed_is_enabled = nullptr,
+            SetEnabled indexed_enable = nullptr,
+            SetEnabled indexed_disable = nullptr,
+            GLuint index = 0)
+            : m_is_enabled(indexed_is_enabled),
+              m_enable(indexed_enable),
+              m_disable(indexed_disable),
+              m_index(index),
+              m_indexed(indexed_is_enabled && indexed_enable && indexed_disable),
+              m_enabled(m_indexed ? m_is_enabled(GL_SCISSOR_TEST, m_index) != GL_FALSE
+                                  : glIsEnabled(GL_SCISSOR_TEST) != GL_FALSE) {
+            if (m_enabled) set(false);
+        }
+        ~ScissorDisabledScope() {
+            if (m_enabled) set(true);
+        }
+        ScissorDisabledScope(const ScissorDisabledScope &) = delete;
+        ScissorDisabledScope &operator=(const ScissorDisabledScope &) = delete;
+        ScissorDisabledScope(ScissorDisabledScope &&) = delete;
+        ScissorDisabledScope &operator=(ScissorDisabledScope &&) = delete;
+
+      private:
+        void set(bool enabled) const {
+            if (m_indexed) {
+                (enabled ? m_enable : m_disable)(GL_SCISSOR_TEST, m_index);
+            } else {
+                detail::set_enabled(GL_SCISSOR_TEST, enabled);
+            }
+        }
+        IsEnabled m_is_enabled = nullptr;
+        SetEnabled m_enable = nullptr;
+        SetEnabled m_disable = nullptr;
+        GLuint m_index = 0;
+        bool m_indexed = false;
+        bool m_enabled = false;
+    };
+
     // Disables rasterizer discard (buffer clears honor it; the broad bracket
     // disabled it), restoring the prior enable on exit. Raw-only.
     class RasterizerDiscardDisabledScope {
       public:
         RasterizerDiscardDisabledScope()
             : m_enabled(glIsEnabled(GL_RASTERIZER_DISCARD) != GL_FALSE) {
-            detail::set_enabled(GL_RASTERIZER_DISCARD, false);
+            if (m_enabled) detail::set_enabled(GL_RASTERIZER_DISCARD, false);
         }
         ~RasterizerDiscardDisabledScope() {
-            detail::set_enabled(GL_RASTERIZER_DISCARD, m_enabled);
+            if (m_enabled) detail::set_enabled(GL_RASTERIZER_DISCARD, true);
         }
         RasterizerDiscardDisabledScope(const RasterizerDiscardDisabledScope &) = delete;
         RasterizerDiscardDisabledScope &operator=(const RasterizerDiscardDisabledScope &) = delete;
@@ -279,21 +324,31 @@ namespace hyprimate::gl {
     // restore; indexed masks beyond draw buffer 0 are not touched.
     class ColorMaskScope {
       public:
+        // Exact route for callers that resolved the indexed-mask entry point
+        // through their own resolver. Passing this tag (even with a null
+        // function) selects exactly that route: the supplied indexed function
+        // when present, otherwise the GLES 3.0 global color mask. The cached
+        // raw-capability route is never consulted.
+        struct SExactRoute {
+            SIndexedEntryPoints::Mask indexed = nullptr;
+        };
+
         explicit ColorMaskScope(std::array<GLboolean, 4> mask = std::array<GLboolean, 4>{
                                     GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE}) {
             const auto &caps = current_raw_gl_capabilities();
             if (caps.indexed.any()) {
-                m_indexed = caps.entry_points.mask_slot;
-                if (!m_indexed) return;
-                std::array<GLint, 4> saved{};
-                glGetIntegeri_v(GL_COLOR_WRITEMASK, 0, saved.data());
-                for (std::size_t i = 0; i < saved.size(); ++i) m_mask[i] = saved[i] != 0;
+                const auto indexed = caps.entry_points.mask_slot;
+                if (!indexed) return;
+                activate(mask, indexed);
             } else {
-                glGetBooleanv(GL_COLOR_WRITEMASK, m_mask.data());
+                activate(mask, nullptr);
             }
-            set(mask[0], mask[1], mask[2], mask[3]);
-            m_active = true;
         }
+
+        ColorMaskScope(std::array<GLboolean, 4> mask, SExactRoute route) {
+            activate(mask, route.indexed);
+        }
+
         ~ColorMaskScope() {
             if (m_active) set(m_mask[0], m_mask[1], m_mask[2], m_mask[3]);
         }
@@ -306,6 +361,18 @@ namespace hyprimate::gl {
         ColorMaskScope &operator=(ColorMaskScope &&) = delete;
 
       private:
+        void activate(const std::array<GLboolean, 4> &mask, SIndexedEntryPoints::Mask indexed) {
+            m_indexed = indexed;
+            if (indexed) {
+                std::array<GLint, 4> saved{};
+                glGetIntegeri_v(GL_COLOR_WRITEMASK, 0, saved.data());
+                for (std::size_t i = 0; i < saved.size(); ++i) m_mask[i] = saved[i] != 0;
+            } else {
+                glGetBooleanv(GL_COLOR_WRITEMASK, m_mask.data());
+            }
+            set(mask[0], mask[1], mask[2], mask[3]);
+            m_active = true;
+        }
         void set(GLboolean r, GLboolean g, GLboolean b, GLboolean a) const {
             if (m_indexed)
                 m_indexed(0, r, g, b, a);

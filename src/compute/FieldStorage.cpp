@@ -3,6 +3,7 @@
 #include <new>
 
 #include "DevicePrivate.hpp"
+#include "gl/GlScopes.hpp"
 #include "gl/PixelPack.hpp"
 #include "gl/Storage.hpp"
 
@@ -42,55 +43,6 @@ namespace hyprimate::compute {
             }
             [[nodiscard]] bool complete() const {
                 return glCheckFramebufferStatus(target) == GL_FRAMEBUFFER_COMPLETE;
-            }
-        };
-        struct ScissorState {
-            State::SetIndexed enable;
-            GLboolean enabled;
-            explicit ScissorState(const State &state)
-                : enable(state.enable_scissor),
-                  enabled(state.scissor_enabled ? state.scissor_enabled(GL_SCISSOR_TEST, 0)
-                                                : glIsEnabled(GL_SCISSOR_TEST)) {
-                if (!enabled) return;
-                if (state.disable_scissor)
-                    state.disable_scissor(GL_SCISSOR_TEST, 0);
-                else
-                    glDisable(GL_SCISSOR_TEST);
-            }
-            ~ScissorState() {
-                if (!enabled) return;
-                if (enable)
-                    enable(GL_SCISSOR_TEST, 0);
-                else
-                    glEnable(GL_SCISSOR_TEST);
-            }
-        };
-        struct ClearState {
-            State::ColorMask mask;
-            std::array<GLboolean, 4> saved_mask{};
-            ScissorState scissor;
-            GLboolean discard = glIsEnabled(GL_RASTERIZER_DISCARD);
-            explicit ClearState(const State &state) : mask(state.indexed_mask), scissor(state) {
-                if (discard) glDisable(GL_RASTERIZER_DISCARD);
-                if (mask) {
-                    std::array<GLint, 4> flags{};
-                    glGetIntegeri_v(GL_COLOR_WRITEMASK, 0, flags.data());
-                    std::ranges::transform(flags, saved_mask.begin(), [](GLint flag) {
-                        return static_cast<GLboolean>(flag != 0);
-                    });
-                    mask(0, GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
-                } else {
-                    glGetBooleanv(GL_COLOR_WRITEMASK, saved_mask.data());
-                    glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
-                }
-            }
-            ~ClearState() {
-                const auto [r, g, b, a] = saved_mask;
-                if (mask)
-                    mask(0, r, g, b, a);
-                else
-                    glColorMask(r, g, b, a);
-                if (discard) glEnable(GL_RASTERIZER_DISCARD);
             }
         };
         Result<GLuint> texture_2d(GLenum format, unsigned width, unsigned height) {
@@ -323,7 +275,10 @@ namespace hyprimate::compute {
     Result<void> State::scrub(Storage &storage) {
         const Attachment target(GL_DRAW_FRAMEBUFFER, draw_fb, storage.name);
         if (!target.complete()) return std::unexpected("compute clear framebuffer is not complete");
-        const ClearState clear(*this);
+        const gl::ScissorDisabledScope scissor{scissor_enabled, enable_scissor, disable_scissor, 0};
+        const gl::RasterizerDiscardDisabledScope discard;
+        const gl::ColorMaskScope mask{std::array<GLboolean, 4>{GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE},
+            gl::ColorMaskScope::SExactRoute{indexed_mask}};
         synchronize(write_hazard(storage, FRAMEBUFFER_BARRIER));
         if (signed_format(storage.format)) {
             constexpr std::array<GLint, 4> zero{};
@@ -417,7 +372,7 @@ namespace hyprimate::compute {
         const Attachment draw(GL_DRAW_FRAMEBUFFER, draw_fb, target.name);
         if (!read.complete() || !draw.complete())
             return std::unexpected("compute blit framebuffer is not complete");
-        const ScissorState scissor(*this);
+        const gl::ScissorDisabledScope scissor{scissor_enabled, enable_scissor, disable_scissor, 0};
         synchronize(
             write_hazard(source, FRAMEBUFFER_BARRIER) | write_hazard(target, FRAMEBUFFER_BARRIER));
         const GLint w = static_cast<GLint>(source.width), h = static_cast<GLint>(source.height);
