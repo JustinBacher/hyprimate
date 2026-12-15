@@ -97,19 +97,22 @@ namespace hyprimate::paper {
         }
 
       private:
-        struct EdgeState {
-            std::uint64_t a = 0, b = 0;
-            double rest = 0, memory = 0;
-        };
         struct EdgeRecord {
             std::uint32_t a = 0, b = 0, opposite = 0;
             std::size_t face = 0;
             unsigned side = 0;
             bool forward = false;
         };
-        struct StoredState {
-            EdgeState state{};
-            std::size_t order = 0;
+        // Canonical compact-endpoint crease state of one hinge edge.
+        struct CreaseState {
+            std::uint32_t a = 0, b = 0;
+            double rest = 0, memory = 0;
+        };
+        // Sorted canonical snapshot plus at most two caller overrides; overrides
+        // win the crease lookup exactly like the old last-write-wins states.
+        struct CreaseStream {
+            std::span<const CreaseState> states;
+            std::span<const CreaseState> overrides;
         };
         struct Split {
             std::uint64_t a = 0, b = 0, midpoint = 0, tick = 0;
@@ -126,7 +129,7 @@ namespace hyprimate::paper {
         // Canonical (a,b,face) incidence of the last published topology. Internal
         // edits compact survivors in place and merge regenerated records into it.
         std::vector<EdgeRecord> edge_scratch_;
-        std::vector<StoredState> state_scratch_;
+        std::vector<CreaseState> crease_scratch_;
         std::vector<double> area_scratch_;
         std::vector<std::array<std::size_t, 2>> edge_faces_;
         std::vector<std::array<std::size_t, 3>> face_edges_;
@@ -154,21 +157,26 @@ namespace hyprimate::paper {
                 hinge_offsets_[vertex + 1] - hinge_offsets_[vertex]};
         }
         [[nodiscard]] double rest_length(std::uint32_t a, std::uint32_t b) const;
-        [[nodiscard]] std::vector<EdgeState> edge_states() const;
-        void rebuild(const std::vector<EdgeState> &states, double total_mass);
+        void rebuild(double total_mass);
         void check_storage_limits() const;
         // Phase 1, full: validate faces and collect every face edge into the
         // canonical (a,b,face) cache. Public rebuild always collects from all faces.
         void collect_edges();
-        // Phase 2 preparation: identity index, areas and vertex-face CSR.
-        void prepare_publish();
+        // Phase 2 preparation: storage limits, areas and vertex-face CSR; the
+        // identity index is rebuilt only for public rebuilds (rebuild_ids).
+        void prepare_publish(bool rebuild_ids);
         // Phase 2: hinges, hinge CSR, mass and schedule from the canonical cache.
-        void publish_edges(double total_mass, std::uint64_t generation);
-        // Sorted-state cache preparation shared with publish_edges.
-        void sort_states(const std::vector<EdgeState> &states);
-        // Phase 2 entry for internal edits, whose cache is already canonical.
+        // The crease stream supplies rest angles and memories; a public rebuild
+        // passes an empty range, resetting all creases.
+        void publish_edges(
+            double total_mass, std::uint64_t generation, const CreaseStream &creases);
+        // Snapshot prior hinge creases in canonical compact order, remapped
+        // around removed (UINT32_MAX drops nothing and maps nothing).
+        void snapshot_creases(std::uint32_t removed);
+        // Phase 2 entry for internal edits: incidence and ids_ are already
+        // canonical and maintained, and creases stream from the snapshot.
         void publish_cached_edges(
-            const std::vector<EdgeState> &states, double total_mass, std::uint64_t generation);
+            double total_mass, std::uint64_t generation, const CreaseStream &creases);
         [[nodiscard]] static bool edge_record_before(
             const EdgeRecord &left, const EdgeRecord &right);
         static void append_face_edge_records(

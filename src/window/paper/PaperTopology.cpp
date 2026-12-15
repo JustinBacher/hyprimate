@@ -241,17 +241,7 @@ namespace hyprimate::paper {
                     faces.push_back({{b, d, c}});
                 }
             }
-        rebuild({}, 1);
-    }
-
-    std::vector<Topology::EdgeState> Topology::edge_states() const {
-        std::vector<EdgeState> result;
-        result.reserve(hinges.size());
-        for (const auto &h : hinges) {
-            const auto [a, b] = key(nodes[h.a].id, nodes[h.b].id);
-            result.push_back({a, b, h.rest_angle, h.memory});
-        }
-        return result;
+        rebuild(1);
     }
 
     std::uint32_t Topology::node_index(std::uint64_t id) const {
@@ -263,7 +253,7 @@ namespace hyprimate::paper {
     }
 
     void Topology::rebuild() {
-        rebuild({}, mass(nodes));
+        rebuild(mass(nodes));
         splits_.clear();
         // UINT64_MAX marks exhausted generated identities; do not wrap to zero.
         const auto maximum_id = ids_.empty() ? 0 : ids_.back().first;
@@ -427,43 +417,39 @@ namespace hyprimate::paper {
         }
     }
 
-    void Topology::sort_states(const std::vector<EdgeState> &states) {
-        // Flat retained storage replaces one tree node per material/mesh edge.
-        // The order field preserves the old map's last-write-wins override rule.
-        state_scratch_.clear();
-        if (state_scratch_.capacity() < states.size())
-            state_scratch_.reserve(std::max(states.size(), state_scratch_.capacity() * 2));
-        for (std::size_t i = 0; i < states.size(); ++i) {
-            auto state = states[i];
-            const auto endpoints = key(state.a, state.b);
-            state.a = endpoints.first;
-            state.b = endpoints.second;
-            state_scratch_.push_back({state, i});
+    void Topology::snapshot_creases(std::uint32_t removed) {
+        // Hinges are published in compact (a,b) order, so the snapshot stays
+        // sorted by canonical compact endpoints; remapping around a removal is
+        // monotone and preserves that order.
+        crease_scratch_.clear();
+        if (crease_scratch_.capacity() < hinges.size())
+            crease_scratch_.reserve(std::max(hinges.size(), crease_scratch_.capacity() * 2));
+        for (const auto &h : hinges) {
+            const auto endpoints = std::minmax(h.a, h.b);
+            if (endpoints.first == removed || endpoints.second == removed) continue;
+            const auto map_node = [removed](std::uint32_t v) { return v > removed ? v - 1 : v; };
+            crease_scratch_.push_back(
+                {map_node(endpoints.first), map_node(endpoints.second), h.rest_angle, h.memory});
         }
-        std::sort(state_scratch_.begin(),
-            state_scratch_.end(),
-            [](const StoredState &left, const StoredState &right) {
-                const auto lhs = key(left.state.a, left.state.b),
-                           rhs = key(right.state.a, right.state.b);
-                return lhs != rhs ? lhs < rhs : left.order > right.order;
-            });
     }
 
-    void Topology::prepare_publish() {
+    void Topology::prepare_publish(bool rebuild_ids) {
         check_storage_limits();
         auto &areas = area_scratch_;
         if (areas.capacity() < nodes.size())
             areas.reserve(std::max(nodes.size(), areas.capacity() * 2));
         areas.assign(nodes.size(), 0);
-        ids_.clear();
-        if (ids_.capacity() < nodes.size())
-            ids_.reserve(std::max(nodes.size(), ids_.capacity() * 2));
-        for (std::uint32_t i = 0; i < nodes.size(); ++i) ids_.emplace_back(nodes[i].id, i);
-        std::sort(ids_.begin(), ids_.end());
-        for (std::size_t i = 1; i < ids_.size(); ++i)
-            if (ids_[i - 1].first == ids_[i].first)
-                topology_error<std::invalid_argument>(
-                    "Paper topology has duplicate node identities");
+        if (rebuild_ids) {
+            ids_.clear();
+            if (ids_.capacity() < nodes.size())
+                ids_.reserve(std::max(nodes.size(), ids_.capacity() * 2));
+            for (std::uint32_t i = 0; i < nodes.size(); ++i) ids_.emplace_back(nodes[i].id, i);
+            std::sort(ids_.begin(), ids_.end());
+            for (std::size_t i = 1; i < ids_.size(); ++i)
+                if (ids_[i - 1].first == ids_[i].first)
+                    topology_error<std::invalid_argument>(
+                        "Paper topology has duplicate node identities");
+        }
         face_offsets_.assign(nodes.size() + 1, 0);
         for (const auto &f : faces) {
             const auto &a = nodes[f.v[0]].uv, &b = nodes[f.v[1]].uv, &c = nodes[f.v[2]].uv;
@@ -480,7 +466,8 @@ namespace hyprimate::paper {
             for (const auto vertex : faces[i].v) vertex_faces_[incidence_cursor_[vertex]++] = i;
     }
 
-    void Topology::publish_edges(double total_mass, std::uint64_t generation) {
+    void Topology::publish_edges(
+        double total_mass, std::uint64_t generation, const CreaseStream &creases) {
         // Check all groups before replacing hinges or exposing adjacency:
         // later invalid edge must not leave a prefix.
         std::size_t hinge_count = 0, hinge_incidence = 0;
@@ -505,6 +492,7 @@ namespace hyprimate::paper {
         hinges.clear();
         edge_faces_.clear();
         face_edges_.assign(faces.size(), {SIZE_MAX, SIZE_MAX, SIZE_MAX});
+        std::size_t crease_cursor = 0, override_cursor = 0;
         for (std::size_t first = 0; first < edge_scratch_.size();) {
             const auto &edge = edge_scratch_[first];
             Hinge hinge{edge.a, edge.b, UINT32_MAX, UINT32_MAX};
@@ -528,16 +516,35 @@ namespace hyprimate::paper {
                 std::swap(hinge.c, hinge.d);
             }
             hinge.length = rest_length(hinge.a, hinge.b);
-            const auto endpoints = key(nodes[hinge.a].id, nodes[hinge.b].id);
-            const auto found = std::lower_bound(state_scratch_.begin(),
-                state_scratch_.end(),
-                endpoints,
-                [](const StoredState &entry, const Key &value) {
-                    return key(entry.state.a, entry.state.b) < value;
-                });
-            if (found != state_scratch_.end() && key(found->state.a, found->state.b) == endpoints) {
-                hinge.rest_angle = found->state.rest;
-                hinge.memory = found->state.memory;
+            // Both streams are sorted by canonical compact endpoints, and
+            // published hinges visit that order monotonically (a boundary swap
+            // only flips the two already-ordered endpoints), so cursors advance
+            // once per hinge and each key is unique.
+            const auto before = [](const CreaseState &state, std::uint32_t a, std::uint32_t b) {
+                return state.a != a ? state.a < a : state.b < b;
+            };
+            const auto equal = [](const CreaseState &state, std::uint32_t a, std::uint32_t b) {
+                return state.a == a && state.b == b;
+            };
+            // Overrides are the bounded caller-supplied edges and win the
+            // lookup, reproducing the old last-write-wins state rule.
+            while (override_cursor < creases.overrides.size() &&
+                   before(creases.overrides[override_cursor], edge.a, edge.b))
+                ++override_cursor;
+            if (override_cursor < creases.overrides.size() &&
+                equal(creases.overrides[override_cursor], edge.a, edge.b)) {
+                hinge.rest_angle = creases.overrides[override_cursor].rest;
+                hinge.memory = creases.overrides[override_cursor].memory;
+            } else {
+                while (crease_cursor < creases.states.size() &&
+                       before(creases.states[crease_cursor], edge.a, edge.b))
+                    ++crease_cursor;
+                if (crease_cursor < creases.states.size() &&
+                    equal(creases.states[crease_cursor], edge.a, edge.b)) {
+                    hinge.rest_angle = creases.states[crease_cursor].rest;
+                    hinge.memory = creases.states[crease_cursor].memory;
+                    ++crease_cursor;
+                }
             }
             hinges.push_back(hinge);
             edge_faces_.push_back(adjacent);
@@ -570,21 +577,21 @@ namespace hyprimate::paper {
     }
 
     void Topology::publish_cached_edges(
-        const std::vector<EdgeState> &states, double total_mass, std::uint64_t generation) {
-        sort_states(states);
-        prepare_publish();
-        publish_edges(total_mass, generation);
+        double total_mass, std::uint64_t generation, const CreaseStream &creases) {
+        prepare_publish(false);
+        publish_edges(total_mass, generation, creases);
     }
 
-    void Topology::rebuild(const std::vector<EdgeState> &states, double total_mass) {
+    void Topology::rebuild(double total_mass) {
         const std::uint64_t generation = ++adjacency_generation_;
         adjacency_valid_ = false;
         scheduled_hinges_ = SIZE_MAX;
         check_storage_limits();
         collect_edges();
-        sort_states(states);
-        prepare_publish();
-        publish_edges(total_mass, generation);
+        prepare_publish(true);
+        // A public rebuild resets all crease state: an empty stream leaves
+        // every hinge at the default zero rest angle and memory.
+        publish_edges(total_mass, generation, CreaseStream{});
     }
 
     void Topology::schedule_hinges() {
@@ -667,7 +674,7 @@ namespace hyprimate::paper {
             faces.size() > vertex_faces_.max_size() / 3 - incident.size() ||
             incident.size() > face_edges_.max_size() - faces.size())
             return false;
-        auto states = edge_states();
+        snapshot_creases(UINT32_MAX);
         const double total_mass = mass(nodes);
         std::vector<std::uint32_t> patch;
         for (const auto face : incident)
@@ -690,8 +697,6 @@ namespace hyprimate::paper {
         record.b = b.id;
         record.midpoint = n.id;
         record.tick = tick;
-        states.push_back({a.id, n.id, edge.rest_angle, edge.memory});
-        states.push_back({b.id, n.id, edge.rest_angle, edge.memory});
         nodes.push_back(n);
         for (const auto i : incident) {
             const Face original = faces[i];
@@ -715,8 +720,15 @@ namespace hyprimate::paper {
         adjacency_valid_ = false;
         scheduled_hinges_ = SIZE_MAX;
         check_storage_limits();
+        // The fresh identity is the largest; appending keeps ids_ sorted.
+        ids_.push_back({n.id, mid});
         update_split_edges(incident);
-        publish_cached_edges(states, total_mass, generation);
+        // The two child edges inherit the split hinge's crease; overrides win
+        // the lookup exactly like the old appended states.
+        const std::array<CreaseState, 2> overrides{
+            {{std::min(edge.a, edge.b), mid, edge.rest_angle, edge.memory},
+                {std::max(edge.a, edge.b), mid, edge.rest_angle, edge.memory}}};
+        publish_cached_edges(total_mass, generation, CreaseStream{crease_scratch_, overrides});
         patch.push_back(mid);
         conserve_momentum(nodes, patch, old_linear, old_angular);
         return true;
@@ -727,6 +739,7 @@ namespace hyprimate::paper {
         const auto a = node_index(record.a), b = node_index(record.b),
                    m = node_index(record.midpoint);
         if (a == UINT32_MAX || b == UINT32_MAX || m == UINT32_MAX) return false;
+        const std::uint64_t midpoint_id = record.midpoint;
         for (const auto &parent : record.parents)
             for (const auto id : parent)
                 if (node_index(id) == UINT32_MAX) return false;
@@ -778,9 +791,7 @@ namespace hyprimate::paper {
                 return false;
             }
         }
-        auto states = edge_states();
-        states.push_back(
-            {record.a, record.b, weight > 0 ? rest / weight : 0, weight > 0 ? memory / weight : 0});
+        snapshot_creases(m);
         const double total_mass = mass(nodes);
         std::vector<std::uint32_t> patch;
         for (const auto face : children)
@@ -806,8 +817,26 @@ namespace hyprimate::paper {
         adjacency_valid_ = false;
         scheduled_hinges_ = SIZE_MAX;
         check_storage_limits();
+        // Remove the midpoint identity and compact higher indices in place.
+        {
+            const auto entry = std::lower_bound(
+                ids_.begin(), ids_.end(), midpoint_id, [](const auto &item, std::uint64_t value) {
+                    return item.first < value;
+                });
+            ids_.erase(entry);
+            for (auto &item : ids_)
+                if (item.second > m) --item.second;
+        }
         update_collapse_edges(children, m, parents);
-        publish_cached_edges(states, total_mass, generation);
+        // The recreated parent edge receives the length-weighted aggregate; the
+        // override wins the lookup exactly like the old appended state.
+        const auto mapped_a = a > m ? a - 1 : a;
+        const auto mapped_b = b > m ? b - 1 : b;
+        const std::array<CreaseState, 1> overrides{{{std::min(mapped_a, mapped_b),
+            std::max(mapped_a, mapped_b),
+            weight > 0 ? rest / weight : 0,
+            weight > 0 ? memory / weight : 0}}};
+        publish_cached_edges(total_mass, generation, CreaseStream{crease_scratch_, overrides});
         patch.erase(std::remove(patch.begin(), patch.end(), m), patch.end());
         for (auto &vertex : patch)
             if (vertex > m) --vertex;
