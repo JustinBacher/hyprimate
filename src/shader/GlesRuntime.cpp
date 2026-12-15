@@ -1684,8 +1684,13 @@ namespace hyprimate::shader {
     }
     bool Instance::fits_window_output(
         unsigned width, unsigned height, std::uint64_t ancillary) const noexcept {
-        if (!m_impl || !m_impl->owner->package.window_lifecycle) return false;
-        const auto &instance = *m_impl;
+        return m_impl && m_impl->fits_window_output(width, height, ancillary);
+    }
+
+    bool Instance::Impl::fits_window_output(
+        unsigned width, unsigned height, std::uint64_t ancillary) const noexcept {
+        if (!owner->package.window_lifecycle) return false;
+        const auto &instance = *this;
         const Extent size{width, height};
         if (!size.bounded()) return false;
         auto owned = instance.gpu.owned_budget_bytes(instance.stats.allocated_bytes);
@@ -2117,19 +2122,20 @@ namespace hyprimate::shader {
 
     bool Instance::render_capture(const Source &source, const Target &target, std::string &error) {
         error.clear();
-        if (!m_impl || !m_impl->capture_lane || !m_impl->capture_lane->guest.window() ||
-            !m_impl->capture_lane->guest.window()->has_stage) {
+        const auto parent = m_impl;
+        if (!parent || !parent->capture_lane || !parent->capture_lane->guest.window() ||
+            !parent->capture_lane->guest.window()->has_stage) {
             discard_capture();
             return fail(error, "no staged capture projection");
         }
         struct CaptureGuard {
-            Instance &parent;
+            Impl &parent;
             bool committed = false;
             ~CaptureGuard() {
-                if (!committed) parent.discard_capture();
+                if (!committed) parent.capture_lane.reset();
             }
-        } capture_guard{*this};
-        auto &lane = *m_impl->capture_lane;
+        } capture_guard{*parent};
+        auto &lane = *parent->capture_lane;
         if (!lane.gpu.capture_storage_allocated) {
             const auto &pixels = lane.guest.window()->staged_capture_pixels;
             const double width = std::ceil(pixels[0]), height = std::ceil(pixels[1]);
@@ -2150,10 +2156,7 @@ namespace hyprimate::shader {
             }
             lane.gpu.capture_storage_allocated = true;
         }
-        Instance draw;
-        draw.m_impl = std::shared_ptr<Impl>(m_impl, &lane);
-        const bool result = draw.render_impl(source, target, gles_detail::CaptureRequest{}, error);
-        draw.m_impl.reset();
+        const bool result = lane.execute_render(source, target, gles_detail::CaptureRequest{}, error);
         capture_guard.committed = result;
         return result;
     }
@@ -2624,6 +2627,17 @@ namespace hyprimate::shader {
         const Target &target,
         const gles_detail::RenderRequest &request,
         std::string &error) {
+        if (!m_impl) {
+            error.clear();
+            return fail(error, "no usable shader instance");
+        }
+        return m_impl->execute_render(source, target, request, error);
+    }
+
+    bool Instance::Impl::execute_render(const Source &source,
+        const Target &target,
+        const gles_detail::RenderRequest &request,
+        std::string &error) {
         error.clear();
         auto default_execution = gles_detail::RenderExecutionContext::normal();
         gles_detail::RenderMode render_mode;
@@ -2639,10 +2653,10 @@ namespace hyprimate::shader {
         const WindowDrawMode mode = render_mode.mode;
         const std::uint64_t expected_tick = render_mode.expected_tick;
         auto &execution = *render_mode.execution;
-        if (!m_impl || !m_impl->owner->armed || m_impl->transaction.faulted) {
+        if (!owner->armed || transaction.faulted) {
             return fail(error, "no usable shader instance");
         }
-        auto &instance = *m_impl;
+        auto &instance = *this;
         const auto &program = *instance.owner;
         if (window && program.package.environment.original &&
             std::ranges::any_of(program.package.continuations,

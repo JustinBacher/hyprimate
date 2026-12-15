@@ -993,6 +993,8 @@ namespace hyprimate::shader {
 
         ~Impl();
         std::optional<std::uint64_t> storage_limit() const noexcept;
+        bool fits_window_output(unsigned width, unsigned height, std::uint64_t ancillary) const noexcept;
+        bool execute_render(const Source &source, const Target &target, const gles_detail::RenderRequest &request, std::string &error);
         bool allocate_first_owner(gles_detail::Extent extent, std::string &error);
         bool owns_texture(GLuint name) const;
         bool validate_target(const Source &source, const Target &target, std::string &error) const;
