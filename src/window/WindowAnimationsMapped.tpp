@@ -279,16 +279,6 @@ namespace hyprimate::animation {
             window = tracked(WINDOW_ID);
             return window && window->incarnation == INCARNATION;
         };
-        const bool OPENING = !observation.floating && observation.animating_in && !window->opening_seen;
-        if (OPENING) {
-            window->opening_edge.reset();
-            window->native_open_goal = observation.goal_body;
-        }
-        if (!observation.animating_in) window->native_open_goal.reset();
-        window->opening_seen = observation.animating_in;
-        bool open_override = OPENING && m_policy.opening && m_policy.enabled && !m_policy.inert &&
-                             m_policy.open_style.has_value();
-        const auto OPEN_KIND = m_policy.open_style.value_or(m_policy.style);
         const auto mapped_allowed = [&](config::Style kind, const Record *entry,
                                         std::optional<MotionKind> starting_motion = {}) {
             bool allowed = true;
@@ -345,128 +335,204 @@ namespace hyprimate::animation {
                 (!observation.layout_animated &&
                     !(window->previous && window->previous->layout_animated)));
         };
-        auto *current = window->handle ? mapped_record(*window->handle) : nullptr;
-        if (window->handle && !current) return;
-        const auto policy_motion_style = [&](MotionKind kind) -> std::optional<config::Style> {
-            if (kind == MotionKind::Resize) return m_policy.resize_style;
-            if (kind == MotionKind::ConfiguredMove) return m_policy.style;
-            return m_policy.move_style;
+        std::optional<Handle> admission_expected = window->handle;
+        MappedAdmissionFacts admission_facts{
+            .floating = observation.floating,
+            .animating_in = observation.animating_in,
+            .no_screen_share = observation.no_screen_share,
+            .driven = window->driven,
+            .goal_body = observation.goal_body,
+            .policy_style = m_policy.style,
+            .open_style = m_policy.open_style,
+            .move_style = m_policy.move_style,
+            .resize_style = m_policy.resize_style,
+            .policy_opening = m_policy.opening,
+            .policy_enabled = m_policy.enabled,
+            .policy_inert = m_policy.inert,
+            .active_motion = active_motion,
+            .motion_style_override = motion_style_override,
+            .current_handle = window->handle,
         };
-        bool retain_open_motion = false;
-        if (current && current->window_lifecycle && active_motion &&
-            current->mapped().mapped_motion != active_motion) {
-            const auto latched_motion = current->mapped().mapped_motion;
-            auto retained_kind = *active_motion;
-            auto retained_style = motion_style_override ? motion_style_override : policy_motion_style(retained_kind);
-            if (!latched_motion && retained_kind == MotionKind::Resize && !retained_style) {
-                // A pure Resize can keep Open alive without starting a Move.
-                retained_kind = MotionKind::Move;
-                retained_style = m_policy.move_style;
-                selected(m_policy.style, [&]<class Style>(const auto &resources) {
-                    if (const auto fallback = detail::translated_resize_motion<Style>(resources)) {
-                        retained_kind = *fallback;
-                        retained_style = m_policy.style;
-                    }
-                });
-            }
-            // Do not retain one motion route across a switch to or from the split Move.
-            const bool split_move_switch = latched_motion &&
-                (latched_motion == MotionKind::ConfiguredMove || retained_kind == MotionKind::ConfiguredMove);
-            if (!split_move_switch && retained_style == current->handle.style) {
-                visit(current->handle, [&]<class Style>(auto &slot, auto &resources) {
-                    if constexpr (requires { Style::retain_during_motion(slot.state, resources, retained_kind); }) {
-                        retain_open_motion = Style::retain_during_motion(slot.state, resources, retained_kind);
-                    }
-                });
-            }
-            if (retain_open_motion && current->mapped().mapped_motion) {
-                active_motion = current->mapped().mapped_motion;
-                retain_open_motion = false;
-            }
-            if (retain_open_motion) active_motion.reset();
-        }
-        if (!active_motion && current && current->window_lifecycle && !window->driven) {
-            active_motion = current->mapped().pending_lifecycle_motion;
-        }
-        auto motion_style = active_motion ? policy_motion_style(*active_motion) : std::nullopt;
-        if (active_motion && motion_style_override) motion_style = motion_style_override;
-        if (active_motion && current && current->mapped().mapped_motion == active_motion) {
-            motion_style = current->handle.style;  // Keep the acquired generation through reload.
-        }
-        if (current && current->window_lifecycle && active_motion &&
-            current->mapped().pending_lifecycle_motion != active_motion) {
-            current->mapped().pending_lifecycle_motion.reset();
-        }
-        const bool PENDING_HANDOFF = current && current->window_lifecycle && active_motion &&
-            current->mapped().pending_lifecycle_motion == active_motion;
-        bool eligible_motion = true;
-        bool profile_motion_selection = false;
-        if (active_motion && motion_style && !PENDING_HANDOFF &&
-            (!current || current->mapped().mapped_motion != active_motion)) {
-            selected(*motion_style, [&]<class Style>(auto &resources) {
-                if constexpr (requires { Style::is_window_lifecycle_selection(resources, *active_motion); }) {
-                    profile_motion_selection =
-                        Style::is_window_lifecycle_selection(resources, *active_motion);
-                }
-                if constexpr (requires { Style::accepts_motion_sample(resources, *active_motion, motion); }) {
-                    eligible_motion = Style::accepts_motion_sample(resources, *active_motion, motion);
-                }
+        const auto admission_public_only = [&](config::Style kind) {
+            bool value = false;
+            selected(kind, [&]<class Style>(auto &) {
+                if constexpr (requires { Style::PUBLIC_MAPPED_ONLY; })
+                    value = Style::PUBLIC_MAPPED_ONLY;
             });
-        }
-        bool compatible_handoff = false;
-        if (current && current->window_lifecycle && active_motion && motion_style &&
-            current->mapped().mapped_motion != active_motion && eligible_motion &&
-            *motion_style == current->handle.style) {
-            visit(current->handle, [&]<class Style>(auto &slot, auto &resources) {
+            return value;
+        };
+        const auto admission_public_source = [&] {
+            return reborrow() && public_mapped_source_allowed(*window, observation);
+        };
+        const auto admission_native_protected = [&](config::Style kind) {
+            bool value = false;
+            selected(kind, [&]<class Style>(auto &) {
+                if constexpr (requires { Style::NATIVE_PROTECTED_MAPPED; })
+                    value = Style::NATIVE_PROTECTED_MAPPED;
+            });
+            return value;
+        };
+        const auto admission_blur_required = [&] { return m_port.mapped_blur_required(WINDOW); };
+        const auto admission_draws_under_blur = [&](config::Style kind) -> std::optional<bool> {
+            std::optional<bool> value;
+            selected(kind, [&]<class Style>(auto &) {
+                if constexpr (requires { Style::DRAWS_MAPPED_UNDER_BLUR; })
+                    value = Style::DRAWS_MAPPED_UNDER_BLUR;
+            });
+            return value;
+        };
+        const auto admission_supports_blur = [&](config::Style kind) -> std::optional<bool> {
+            std::optional<bool> value;
+            selected(kind, [&]<class Style>(auto &resources) {
+                if constexpr (requires { Style::supports_open_blur(resources); })
+                    value = Style::supports_open_blur(resources);
+            });
+            return value;
+        };
+        const auto admission_can_begin = [&](config::Style kind, MotionKind starting,
+                                             std::function_ref<bool()> blur_required)
+            -> std::optional<bool> {
+            std::optional<bool> value;
+            selected(kind, [&]<class Style>(auto &resources) {
+                if constexpr (requires { Style::can_begin_motion(resources, starting, false); })
+                    value = Style::can_begin_motion(resources, starting, blur_required());
+            });
+            return value;
+        };
+        const auto admission_exclusive = [&](config::Style kind) -> std::optional<bool> {
+            std::optional<bool> value;
+            selected(kind, [&]<class Style>(auto &) {
+                if constexpr (requires { Style::EXCLUSIVE_OPEN; })
+                    value = Style::EXCLUSIVE_OPEN;
+            });
+            return value;
+        };
+        const auto admission_base_moves = [&] { return base_moves(); };
+        const auto admission_independent = [&](Box opening_goal) {
+            return reborrow() && independent_motion(opening_goal);
+        };
+        const auto admission_previous_goal = [&]() -> std::optional<Box> {
+            if (!reborrow() || !window->previous) return std::nullopt;
+            return window->previous->goal_body;
+        };
+        const auto admission_resize_fallback =
+            [&](config::Style kind) -> std::optional<MotionKind> {
+            std::optional<MotionKind> value;
+            selected(kind, [&]<class Style>(const auto &resources) {
+                value = detail::translated_resize_motion<Style>(resources);
+            });
+            return value;
+        };
+        const auto admission_retain = [&](Handle handle, MotionKind kind) {
+            bool value = false;
+            visit(handle, [&]<class Style>(auto &slot, auto &resources) {
+                if constexpr (requires { Style::retain_during_motion(slot.state, resources, kind); })
+                    value = Style::retain_during_motion(slot.state, resources, kind);
+            });
+            return value;
+        };
+        const auto admission_selection = [&](config::Style kind, MotionKind motion_kind) {
+            MappedMotionSelectionProbe probe;
+            selected(kind, [&]<class Style>(auto &resources) {
+                if constexpr (requires { Style::is_window_lifecycle_selection(resources, motion_kind); })
+                    probe.lifecycle_selection =
+                        Style::is_window_lifecycle_selection(resources, motion_kind);
+                if constexpr (requires { Style::accepts_motion_sample(resources, motion_kind, motion); })
+                    probe.accepts_sample =
+                        Style::accepts_motion_sample(resources, motion_kind, motion);
+            });
+            return probe;
+        };
+        const auto admission_handoff = [&](Handle handle, MotionKind motion_kind,
+                                           bool require_sample) -> std::optional<bool> {
+            std::optional<bool> value;
+            visit(handle, [&]<class Style>(auto &slot, auto &resources) {
                 if constexpr (requires {
-                    Style::can_handoff_motion(slot.state, *active_motion, motion, resources, true);
-                }) {
-                    compatible_handoff = Style::can_handoff_motion(
-                        slot.state, *active_motion, motion, resources, !PENDING_HANDOFF);
-                }
+                    Style::can_handoff_motion(slot.state, motion_kind, motion, resources, true);
+                })
+                    value = Style::can_handoff_motion(
+                        slot.state, motion_kind, motion, resources, require_sample);
             });
-        }
-        if (window->rejected_motion != active_motion) window->rejected_motion.reset();
-        const auto before_open_check = window->handle;
-        open_override = open_override && mapped_allowed(OPEN_KIND, nullptr);
+            return value;
+        };
+        const auto admission_borrow = [&]() -> TrackedAdmissionState * {
+            if (!reborrow() || window->handle != admission_expected) return nullptr;
+            return &window->admission;
+        };
+        const auto admission_phase = [&]() -> WindowAnimationCore::MappedPhase * {
+            if (!reborrow() || !window->handle || *window->handle != admission_expected)
+                return nullptr;
+            auto *entry = mapped_record(*window->handle);
+            return entry ? &entry->mapped() : nullptr;
+        };
+        const auto admission_current_handle = [&]() -> std::optional<Handle> {
+            return reborrow() ? window->handle : std::nullopt;
+        };
+        const auto admission_lifecycle = [&]() -> std::optional<bool> {
+            if (!reborrow() || !window->handle || *window->handle != admission_expected)
+                return std::nullopt;
+            auto *entry = mapped_record(*window->handle);
+            return entry ? std::optional{entry->window_lifecycle} : std::nullopt;
+        };
+        const auto admission_still_current = [&] {
+            if (!reborrow() || window->handle != admission_expected) return false;
+            if (!window->handle) return true;
+            const auto *entry = record(*window->handle);
+            return entry != nullptr && entry->is_mapped();
+        };
+        MappedAdmissionHooks admission_hooks{
+            .public_mapped_only = admission_public_only,
+            .public_source_allowed = admission_public_source,
+            .native_protected_mapped = admission_native_protected,
+            .blur_required = admission_blur_required,
+            .draws_mapped_under_blur = admission_draws_under_blur,
+            .supports_open_blur = admission_supports_blur,
+            .can_begin_motion = admission_can_begin,
+            .exclusive_open = admission_exclusive,
+            .base_moves = admission_base_moves,
+            .independent_motion = admission_independent,
+            .previous_goal = admission_previous_goal,
+            .translated_resize_fallback = admission_resize_fallback,
+            .retain_during_motion = admission_retain,
+            .motion_selection = admission_selection,
+            .can_handoff_motion = admission_handoff,
+            .admission = admission_borrow,
+            .mapped_phase = admission_phase,
+            .current_handle = admission_current_handle,
+            .current_is_lifecycle = admission_lifecycle,
+            .still_current = admission_still_current,
+        };
+        auto plan = WindowMappedAdmission::prepare(admission_facts, admission_hooks);
+        if (plan.aborted) return;
+        const auto before_open_check = admission_expected;
         if (!reborrow() || window->handle != before_open_check) return;
-        current = before_open_check ? record(*before_open_check) : nullptr;
+        auto *current = before_open_check ? record(*before_open_check) : nullptr;
         if (before_open_check && (!current || !current->is_mapped())) return;
-        bool exclusive_open = false;
-        if (open_override) {
-            selected(OPEN_KIND, [&]<class Style>(auto &) {
-                if constexpr (requires { Style::EXCLUSIVE_OPEN; }) {
-                    exclusive_open = Style::EXCLUSIVE_OPEN;
-                }
-            });
-            if (exclusive_open && !((!eligible_motion && profile_motion_selection &&
-                    motion_style == OPEN_KIND) ||
-                    (current && current->window_lifecycle && compatible_handoff)) && (motion_style ||
-                (window->previous && independent_motion(window->previous->goal_body) && base_moves()))) {
-                open_override = false;
-            }
-        }
+        MappedAdmissionFacts current_facts = admission_facts;
+        current_facts.driven = window->driven;
+        current_facts.current_handle = window->handle;
+        current_facts.no_screen_share = observation.no_screen_share;
+        admission_expected = window->handle;
+        if (!WindowMappedAdmission::resolve_current(plan, current_facts, admission_hooks)) return;
+        const bool OPENING = plan.opening;
+        const auto OPEN_KIND = plan.open_kind;
+        const bool open_override = plan.open_override;
+        auto motion_style = plan.motion_style;
+        active_motion = plan.active_motion;
+        bool eligible_motion = plan.eligible_motion;
+        bool exclusive_open = plan.exclusive_open;
+        bool retain_open_motion = plan.retain_open_motion;
+        current = window->handle ? record(*window->handle) : nullptr;
+        if (window->handle && (!current || !current->is_mapped())) return;
         if (current) {
-            const bool PROFILE = current->window_lifecycle;
-            const bool MOTION_HANDOFF = active_motion && eligible_motion &&
-                ((current->mapped().mapped_motion && current->mapped().mapped_motion != active_motion) ||
-                    (motion_style && current->mapped().mapped_motion != active_motion));
-            const bool KEEP_OPEN = PROFILE && compatible_handoff && !current->mapped().mapped_motion && window->driven;
-            const bool HANDOFF = PROFILE && compatible_handoff && !KEEP_OPEN;
-            if (KEEP_OPEN) current->mapped().pending_lifecycle_motion = active_motion;
+            const bool PROFILE = plan.profile;
+            const bool KEEP_OPEN = plan.keep_open;
+            const bool HANDOFF = plan.handoff;
             const auto handle = current->handle;
-            const bool allowed = mapped_allowed(handle.style, current);
             if (!reborrow() || window->handle != handle) return;
             current = record(handle);
             if (!current || !current->is_mapped()) return;
-            if (!allowed || (motion_style && current->handle.style != *motion_style) ||
-                (OPENING && m_policy.open_style && !active_motion &&
-                    current->handle.style != *m_policy.open_style) ||
-                (MOTION_HANDOFF && !KEEP_OPEN && !HANDOFF) ||
-                (open_override && (current->handle.style != OPEN_KIND || current->mapped().mapped_motion)) ||
-                (window->exclusive_open_goal && independent_motion(*window->exclusive_open_goal) &&
-                    base_moves() && !retain_open_motion &&
-                    !(PROFILE && (!eligible_motion || compatible_handoff)))) {
+            if (plan.interrupt_current) {
 #ifdef HYPRIMATE_DIAGNOSTICS
                 if (PROFILE && observation.no_screen_share && smoke_evidence::enabled())
                     std::fprintf(stderr, "[hyprimate] smoke-evidence denied window=%llu handle=%u:%u reason=protected\n",
@@ -514,7 +580,7 @@ namespace hyprimate::animation {
                     continued.continuation_event_seed = handoff_seed;
                     continued.mapped().mapped_motion = active_motion;
                     continued.mapped().pending_lifecycle_motion.reset();
-                    window->exclusive_open_goal.reset();
+                    window->admission.exclusive_open_goal.reset();
                 }
             }
         }
@@ -571,21 +637,21 @@ namespace hyprimate::animation {
                 if (!reborrow()) return;
                 if (const auto *entry = record(CURRENT_HANDLE);
                     entry != nullptr && !entry->is_mapped()) return;
-                if (strict_open && !(window->native_open_goal && independent_motion(*window->native_open_goal))) return;
+                if (strict_open && !(window->admission.native_open_goal && independent_motion(*window->admission.native_open_goal))) return;
             } else if (accepted) {
                 if (!reborrow() || window->handle != CURRENT_HANDLE) return;
                 if (auto *entry = record(CURRENT_HANDLE)) entry->continuation_event_seed = INITIAL.seed;
                 if (exclusive_open) {
-                    window->exclusive_open_goal = observation.goal_body;
+                    window->admission.exclusive_open_goal = observation.goal_body;
                 }
-                window->opening_edge = effects.opening_edge;
+                window->admission.opening_edge = effects.opening_edge;
                 sample = m_port.observe(WINDOW);
                 if (!sample) return;
                 return;
             }
         }
         if (!window->handle && motion_style) {
-            if (window->rejected_motion || !eligible_motion ||
+            if (window->admission.rejected_motion || !eligible_motion ||
                 !mapped_allowed(*motion_style, nullptr, active_motion)) {
                 return;  // A selected but unavailable event presents natively.
             }
@@ -617,7 +683,7 @@ namespace hyprimate::animation {
                 });
                 if (!reborrow() || window->handle != handle || !mapped_record(*handle)) return;
                 if (!accepted) {
-                    window->rejected_motion = active_motion;
+                    window->admission.rejected_motion = active_motion;
                     end(*handle, End::Interrupted);
                 }
             }
@@ -663,7 +729,7 @@ namespace hyprimate::animation {
         if (current == nullptr || recorded == nullptr || !recorded->is_mapped()) return;
         if (!recorded->current.running) {
             if (recorded->mapped().mapped_motion && recorded->current.interrupted) {
-                current->rejected_motion = recorded->mapped().mapped_motion;
+                current->admission.rejected_motion = recorded->mapped().mapped_motion;
             }
             end(CURRENT_HANDLE, recorded->current.interrupted ? End::Interrupted : End::Completed);
             return;
@@ -723,7 +789,7 @@ namespace hyprimate::animation {
 #endif
                     const auto INTERRUPTED_HANDLE = active->handle;
                     const auto WINDOW = window->window;
-                    if (active->mapped().mapped_motion) window->rejected_motion = active->mapped().mapped_motion;
+                    if (active->mapped().mapped_motion) window->admission.rejected_motion = active->mapped().mapped_motion;
                     if (observation->no_screen_share || !m_port.session_unlocked()) {
                         if constexpr (requires { m_port.revoke_continuation(INTERRUPTED_HANDLE); })
                             m_port.revoke_continuation(INTERRUPTED_HANDLE);
@@ -961,7 +1027,7 @@ namespace hyprimate::animation {
         };
         const auto retire = [&](const Box &attempted) {
             if (!refresh_frame()) return;
-            if (entry->mapped().mapped_motion) current_window->rejected_motion = entry->mapped().mapped_motion;
+            if (entry->mapped().mapped_motion) current_window->admission.rejected_motion = entry->mapped().mapped_motion;
             if (detail::raster_safe(attempted, STEP.scale)) {
                 detail::damage_box(m_port, attempted, true);
                 if (!refresh_frame()) return;

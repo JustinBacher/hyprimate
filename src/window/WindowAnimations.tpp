@@ -153,8 +153,7 @@ namespace hyprimate::animation {
             .id = WINDOW_ID,
             .incarnation = ++m_next_incarnation,
             .previous = std::nullopt,
-            .handle = std::nullopt,
-            .opening_edge = std::nullopt});
+            .handle = std::nullopt});
     }
     template <class Port, class... Styles>
     std::optional<Handle> CWindowAnimations<Port, StyleList<Styles...>>::acquire(
@@ -305,7 +304,7 @@ namespace hyprimate::animation {
             const auto WINDOW = window->window;
             const auto INCARNATION = window->incarnation;
             window->handle.reset();
-            window->exclusive_open_goal.reset();
+            window->admission.clear_exclusive();
             release_drive(*window);
             // A nested callback may have installed a new generation.
             window = tracked(ORIGIN);
@@ -582,7 +581,7 @@ namespace hyprimate::animation {
             if (!observation) {
                 if (entry->monitor == stamp.monitor) {
                     if (entry->mapped().mapped_motion)
-                        window->rejected_motion = entry->mapped().mapped_motion;
+                        window->admission.reject(entry->mapped().mapped_motion);
                     end(entry->handle, End::Interrupted);
                     if (reborrow()) (void)usable_observation(*window, observation);
                 }
@@ -642,15 +641,7 @@ namespace hyprimate::animation {
         const Tracked &window, const Observation &observation, const Motion &motion) const {
         // Native open interpolation is not a move/resize request. A grab,
         // workspace shift, or retarget can still take over in this very sample.
-        const Box *open_goal =
-            window.exclusive_open_goal ? &*window.exclusive_open_goal
-            : window.native_open_goal && (observation.animating_in || window.opening_seen)
-                ? &*window.native_open_goal
-                : nullptr;
-        return open_goal && !motion.workspace_shifted &&
-               detail::same_box(observation.goal_body, *open_goal) &&
-               (observation.layout_animated ||
-                   (window.previous && window.previous->layout_animated));
+        return WindowMappedAdmission::open_interpolation(window.admission.exclusive_open_goal, window.admission.native_open_goal, observation.animating_in, window.admission.opening_seen, observation.goal_body, observation.layout_animated, window.previous.has_value(), window.previous && window.previous->layout_animated, motion.workspace_shifted);
     }
     template <class Port, class... Styles>
     std::optional<MotionKind> CWindowAnimations<Port, StyleList<Styles...>>::motion_kind(
@@ -919,10 +910,7 @@ namespace hyprimate::animation {
             }
             window.previous = m_port.observe(window.window);
             window.previous_sample = {};
-            window.opening_seen = window.previous && window.previous->animating_in;
-            window.native_open_goal =
-                window.opening_seen ? std::optional{window.previous->goal_body} : std::nullopt;
-            window.rejected_motion.reset();
+            window.admission.reset_for_reload(window.previous);
             window.workspace_movement =
                 m_policy.workspace_movement && window.previous && !window.previous->pinned;
         }

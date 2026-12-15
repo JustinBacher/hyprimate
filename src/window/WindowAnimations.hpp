@@ -17,6 +17,7 @@
 #include "StyleContract.hpp"
 #include "WindowAnimationCore.hpp"
 #include "WindowAnimationPort.hpp"
+#include "WindowMappedAdmission.hpp"
 #include "WindowStyle.hpp"
 #include "shared/WindowStyleList.hpp"
 
@@ -142,11 +143,7 @@ namespace hyprimate::animation {
             std::optional<Observation> previous;
             Clock::time_point previous_sample{};
             std::optional<Handle> handle;
-            std::optional<Edge> opening_edge;
-            std::optional<Box> exclusive_open_goal{};
-            std::optional<Box> native_open_goal{};
-            std::optional<MotionKind> rejected_motion{};
-            bool opening_seen = false;
+            TrackedAdmissionState admission;
             bool expired = false;
             bool driven = false;
             std::optional<config::Style> interrupted_drawn_open;

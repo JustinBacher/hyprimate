@@ -41,7 +41,7 @@ namespace hyprimate::animation {
             const auto *pending = record_including_ending(*window->handle);
             if (pending && pending->ending) {
                 window->handle.reset();
-                window->exclusive_open_goal.reset();
+                window->admission.clear_exclusive();
             }
         };
         abandon_ending();
@@ -261,7 +261,7 @@ namespace hyprimate::animation {
         if (!current_owner()) return;
         auto event_place = detail::place(*observation, m_port.neighbourhood(WINDOW), next_seed());
         if (!current_owner()) return;
-        event_place.opening_edge = window->opening_edge;
+        event_place.opening_edge = window->admission.opening_edge;
         if (window->driven) {
             if (m_warps == nullptr && is_usable(observation->goal_body) &&
                 !detail::same_box(observation->goal_body, window->last_warp)) {

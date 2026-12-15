@@ -112,6 +112,7 @@ add_library(hyprimate-core STATIC
     src/window/WindowCloseDraw.cpp
     src/window/WindowDyingFrame.cpp
     src/window/WindowMappedLifecycle.cpp
+    src/window/WindowMappedAdmission.cpp
     src/window/WindowMappedPublication.cpp
     src/window/WindowAnimationGeometry.cpp
     src/window/shared/EdgeFrame.cpp
@@ -312,6 +313,10 @@ if(BUILD_TESTING)
     add_executable(window-close-draw-tests tests/WindowCloseDrawTests.cpp)
     target_link_libraries(window-close-draw-tests PRIVATE hyprimate-core)
     add_test(NAME window-close-draw-tests COMMAND window-close-draw-tests)
+
+    add_executable(window-mapped-admission-tests tests/WindowMappedAdmissionTests.cpp)
+    target_link_libraries(window-mapped-admission-tests PRIVATE hyprimate-core)
+    add_test(NAME window-mapped-admission-tests COMMAND window-mapped-admission-tests)
 
     add_executable(window-dying-frame-tests tests/WindowDyingFrameTests.cpp)
     target_link_libraries(window-dying-frame-tests PRIVATE hyprimate-core)
