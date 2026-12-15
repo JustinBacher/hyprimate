@@ -14,17 +14,17 @@ namespace hyprimate::swarm_detail {
     inline constexpr double SPLIT_TIME = 0.14;  // s to shrink from tile to creature
     inline constexpr double CORNER_TIME = 0.18;  // s for the global surface rounding to change
 
-    inline Vec2 operator+(Vec2 lhs, Vec2 rhs) noexcept {
-        return {.x = lhs.x + rhs.x, .y = lhs.y + rhs.y};
+    inline constexpr Vec2 operator+(Vec2 lhs, Vec2 rhs) noexcept {
+        return hyprimate::vec_add(lhs, rhs);
     }
-    inline Vec2 operator-(Vec2 lhs, Vec2 rhs) noexcept {
-        return {.x = lhs.x - rhs.x, .y = lhs.y - rhs.y};
+    inline constexpr Vec2 operator-(Vec2 lhs, Vec2 rhs) noexcept {
+        return hyprimate::vec_subtract(lhs, rhs);
     }
-    inline Vec2 operator*(Vec2 vector, double scale) noexcept {
-        return {.x = vector.x * scale, .y = vector.y * scale};
+    inline constexpr Vec2 operator*(Vec2 vector, double factor) noexcept {
+        return hyprimate::vec_scale(vector, factor);
     }
     inline double length(Vec2 vector) noexcept {
-        return std::hypot(vector.x, vector.y);
+        return hyprimate::vec_length(vector);
     }
     inline double lerp(double start, double end, double fraction) noexcept {
         return start + ((end - start) * fraction);
