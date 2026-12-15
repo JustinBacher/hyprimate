@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <string>
 #include <string_view>
 
@@ -39,10 +40,8 @@ namespace hyprimate::gl {
         }
     };
 
-    // Per-draw-buffer indexed blend/color-mask entry points. One table serves
-    // every state guard (raw-GL brackets and the shader runtime); the compute
-    // raster consumer shares the same suffix-driven loading so it can adopt
-    // this table later without duplicating resolution logic.
+    // Per-draw-buffer indexed blend/color-mask entry points. One table is
+    // shared by raw GL, the shader runtime, and compute raster.
     struct SIndexedEntryPoints {
         using Enable = void(GL_APIENTRYP)(GLenum, GLuint);
         using IsEnabled = GLboolean(GL_APIENTRYP)(GLenum, GLuint);
@@ -72,6 +71,30 @@ namespace hyprimate::gl {
             *this = SIndexedEntryPoints{};
         }
     };
+
+    using ColorMask = std::array<GLboolean, 4>;
+    inline constexpr ColorMask FULL_COLOR_MASK{GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE};
+
+    inline ColorMask read_color_mask() {
+        ColorMask mask{};
+        glGetBooleanv(GL_COLOR_WRITEMASK, mask.data());
+        return mask;
+    }
+
+    inline ColorMask read_color_mask(GLuint slot) {
+        std::array<GLint, 4> bits{};
+        glGetIntegeri_v(GL_COLOR_WRITEMASK, slot, bits.data());
+        return {bits[0] != 0, bits[1] != 0, bits[2] != 0, bits[3] != 0};
+    }
+
+    inline void write_color_mask(const ColorMask &mask) {
+        glColorMask(mask[0], mask[1], mask[2], mask[3]);
+    }
+
+    inline void write_color_mask(
+        SIndexedEntryPoints::Mask indexed, GLuint slot, const ColorMask &mask) {
+        indexed(slot, mask[0], mask[1], mask[2], mask[3]);
+    }
 
     // Per-draw-buffer indexed viewport/scissor/depth entry points.
     struct SViewportEntryPoints {

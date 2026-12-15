@@ -333,8 +333,7 @@ namespace hyprimate::gl {
             SIndexedEntryPoints::Mask indexed = nullptr;
         };
 
-        explicit ColorMaskScope(std::array<GLboolean, 4> mask = std::array<GLboolean, 4>{
-                                    GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE}) {
+        explicit ColorMaskScope(ColorMask mask = FULL_COLOR_MASK) {
             const auto &caps = current_raw_gl_capabilities();
             if (caps.indexed.any()) {
                 const auto indexed = caps.entry_points.mask_slot;
@@ -345,12 +344,12 @@ namespace hyprimate::gl {
             }
         }
 
-        ColorMaskScope(std::array<GLboolean, 4> mask, SExactRoute route) {
+        ColorMaskScope(ColorMask mask, SExactRoute route) {
             activate(mask, route.indexed);
         }
 
         ~ColorMaskScope() {
-            if (m_active) set(m_mask[0], m_mask[1], m_mask[2], m_mask[3]);
+            if (m_active) set(m_mask);
         }
         [[nodiscard]] explicit operator bool() const noexcept {
             return m_active;
@@ -361,26 +360,20 @@ namespace hyprimate::gl {
         ColorMaskScope &operator=(ColorMaskScope &&) = delete;
 
       private:
-        void activate(const std::array<GLboolean, 4> &mask, SIndexedEntryPoints::Mask indexed) {
+        void activate(const ColorMask &mask, SIndexedEntryPoints::Mask indexed) {
             m_indexed = indexed;
-            if (indexed) {
-                std::array<GLint, 4> saved{};
-                glGetIntegeri_v(GL_COLOR_WRITEMASK, 0, saved.data());
-                for (std::size_t i = 0; i < saved.size(); ++i) m_mask[i] = saved[i] != 0;
-            } else {
-                glGetBooleanv(GL_COLOR_WRITEMASK, m_mask.data());
-            }
-            set(mask[0], mask[1], mask[2], mask[3]);
+            m_mask = indexed ? read_color_mask(0) : read_color_mask();
+            set(mask);
             m_active = true;
         }
-        void set(GLboolean r, GLboolean g, GLboolean b, GLboolean a) const {
+        void set(const ColorMask &mask) const {
             if (m_indexed)
-                m_indexed(0, r, g, b, a);
+                write_color_mask(m_indexed, 0, mask);
             else
-                glColorMask(r, g, b, a);
+                write_color_mask(mask);
         }
         SIndexedEntryPoints::Mask m_indexed = nullptr;
-        std::array<GLboolean, 4> m_mask{};
+        ColorMask m_mask{};
         bool m_active = false;
     };
 }  // namespace hyprimate::gl

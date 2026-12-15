@@ -43,7 +43,7 @@ namespace hyprimate::compute::detail {
                 glDisable(cap);
         }
         struct ColorState {
-            std::array<GLboolean, 4> mask{};
+            gl::ColorMask mask{};
             bool blend{};
         };
         constexpr std::string_view VERTEX_SOURCE = R"glsl(#version 300 es
@@ -227,18 +227,16 @@ void main() {
         if (backend.indexed.state_valid()) {
             for (unsigned i = 0; i < backend.touched; ++i) {
                 auto &color = backend.colors[i];
-                std::array<GLint, 4> mask{};
-                glGetIntegeri_v(GL_COLOR_WRITEMASK, i, mask.data());
-                for (std::size_t c = 0; c < mask.size(); ++c) color.mask[c] = mask[c] != 0;
+                color.mask = gl::read_color_mask(i);
                 color.blend = backend.indexed.enabled_slot(GL_BLEND, i) != GL_FALSE;
-                backend.indexed.mask_slot(i, GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+                gl::write_color_mask(backend.indexed.mask_slot, i, gl::FULL_COLOR_MASK);
                 backend.indexed.disable_slot(GL_BLEND, i);
             }
         } else if (backend.touched) {
             auto &color = backend.colors[0];
-            glGetBooleanv(GL_COLOR_WRITEMASK, color.mask.data());
+            color.mask = gl::read_color_mask();
             color.blend = glIsEnabled(GL_BLEND) != GL_FALSE;
-            glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+            gl::write_color_mask(gl::FULL_COLOR_MASK);
             glDisable(GL_BLEND);
         }
     }
@@ -248,14 +246,13 @@ void main() {
         if (backend.indexed.state_valid()) {
             for (unsigned i = 0; i < backend.touched; ++i) {
                 const auto &color = backend.colors[i];
-                backend.indexed.mask_slot(
-                    i, color.mask[0], color.mask[1], color.mask[2], color.mask[3]);
+                gl::write_color_mask(backend.indexed.mask_slot, i, color.mask);
                 (color.blend ? backend.indexed.enable_slot : backend.indexed.disable_slot)(
                     GL_BLEND, i);
             }
         } else if (backend.touched) {
             const auto &color = backend.colors[0];
-            glColorMask(color.mask[0], color.mask[1], color.mask[2], color.mask[3]);
+            gl::write_color_mask(color.mask);
             set_enabled(GL_BLEND, color.blend);
         }
         for (std::size_t i = 0; i < RASTER_CAPS.size(); ++i)

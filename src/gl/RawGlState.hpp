@@ -130,7 +130,7 @@ namespace hyprimate::gl {
             }
             glGetIntegerv(GL_VERTEX_ARRAY_BINDING, &m_vertex_array);
             glGetIntegerv(GL_SCISSOR_BOX, m_scissor_box.data());
-            glGetBooleanv(GL_COLOR_WRITEMASK, m_mask.data());
+            m_mask = read_color_mask();
             glGetIntegerv(GL_BLEND_EQUATION_RGB, &m_equation_rgb);
             glGetIntegerv(GL_BLEND_EQUATION_ALPHA, &m_equation_alpha);
             glGetFloatv(GL_DEPTH_RANGE, m_depth_range.data());
@@ -155,11 +155,7 @@ namespace hyprimate::gl {
                 for (GLint index = 0; index < m_indexed_count; ++index) {
                     auto &saved = indexed_state(static_cast<std::size_t>(index));
                     const auto DRAW_BUFFER = static_cast<GLuint>(index);
-                    std::array<GLint, 4> mask{};
-                    glGetIntegeri_v(GL_COLOR_WRITEMASK, DRAW_BUFFER, mask.data());
-                    for (std::size_t channel = 0; channel < mask.size(); ++channel) {
-                        saved.color_mask[channel] = mask[channel] != 0;
-                    }
+                    saved.color_mask = read_color_mask(DRAW_BUFFER);
                     saved.blend = m_indexed_api.enabled_slot(GL_BLEND, DRAW_BUFFER) != GL_FALSE;
                     glGetIntegeri_v(GL_BLEND_SRC_RGB, DRAW_BUFFER, &saved.src_rgb);
                     glGetIntegeri_v(GL_BLEND_DST_RGB, DRAW_BUFFER, &saved.dst_rgb);
@@ -169,7 +165,7 @@ namespace hyprimate::gl {
                     glGetIntegeri_v(GL_BLEND_EQUATION_ALPHA, DRAW_BUFFER, &saved.equation_alpha);
                 }
             }
-            glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+            write_color_mask(FULL_COLOR_MASK);
             glBlendEquation(GL_FUNC_ADD);
             glDepthRangef(0, 1);
             const SRawGlShadowState BASELINE{
@@ -245,15 +241,11 @@ namespace hyprimate::gl {
                 set_enabled(SAMPLE_MASK, m_sample_mask);
             }
             glDepthRangef(m_depth_range[0], m_depth_range[1]);
-            glColorMask(m_mask[0], m_mask[1], m_mask[2], m_mask[3]);
+            write_color_mask(m_mask);
             for (GLint index = 0; index < m_indexed_count; ++index) {
                 const auto &saved = indexed_state(static_cast<std::size_t>(index));
                 const auto DRAW_BUFFER = static_cast<GLuint>(index);
-                m_indexed_api.mask_slot(DRAW_BUFFER,
-                    saved.color_mask[0],
-                    saved.color_mask[1],
-                    saved.color_mask[2],
-                    saved.color_mask[3]);
+                write_color_mask(m_indexed_api.mask_slot, DRAW_BUFFER, saved.color_mask);
                 m_indexed_api.factors_slot(DRAW_BUFFER,
                     static_cast<GLenum>(saved.src_rgb),
                     static_cast<GLenum>(saved.dst_rgb),
@@ -377,7 +369,7 @@ namespace hyprimate::gl {
             GLint sampler = 0;
         };
         struct SIndexedState {
-            std::array<GLboolean, 4> color_mask{};
+            ColorMask color_mask{};
             GLint src_rgb = GL_ONE;
             GLint dst_rgb = GL_ZERO;
             GLint src_alpha = GL_ONE;
@@ -410,7 +402,7 @@ namespace hyprimate::gl {
         std::array<GLint, 4> m_scissor_box{};
         GLint m_equation_rgb = GL_FUNC_ADD;
         GLint m_equation_alpha = GL_FUNC_ADD;
-        std::array<GLboolean, 4> m_mask{};
+        ColorMask m_mask{};
         std::array<GLfloat, 2> m_depth_range{};
         std::array<bool, CAPS.size()> m_caps{};
         bool m_has_sample_mask = false;

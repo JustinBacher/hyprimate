@@ -2,7 +2,6 @@
 
 #include <algorithm>
 #include <cstdint>
-#include <ranges>
 #include <string_view>
 #include <vector>
 
@@ -95,7 +94,7 @@ namespace hyprimate::shader::gles_detail {
     // Entry points live in the shared extension table; resolve only when
     // advertised, and core ES 3.2 needs no suffixed names.
     struct IndexedColor : gl::SIndexedEntryPoints, gl::SViewportEntryPoints {
-        using ColorMask = std::array<GLboolean, 4>;
+        using ColorMask = gl::ColorMask;
         bool sample_mask = false;
         unsigned clip_count = 0;
 
@@ -202,22 +201,14 @@ namespace hyprimate::shader::gles_detail {
         }
 
         ColorMask mask(unsigned i) const {
-            ColorMask value{};
-            if (indexed()) {
-                std::array<GLint, 4> bits{};
-                glGetIntegeri_v(GL_COLOR_WRITEMASK, i, bits.data());
-                std::ranges::transform(bits, value.begin(), [](GLint bit) { return bit != 0; });
-            } else {
-                glGetBooleanv(GL_COLOR_WRITEMASK, value.data());
-            }
-            return value;
+            return indexed() ? gl::read_color_mask(i) : gl::read_color_mask();
         }
 
         void color_mask(unsigned i, const ColorMask &m) const {
             if (indexed()) {
-                mask_slot(i, m[0], m[1], m[2], m[3]);
+                gl::write_color_mask(mask_slot, i, m);
             } else {
-                glColorMask(m[0], m[1], m[2], m[3]);
+                gl::write_color_mask(m);
             }
         }
 
@@ -296,7 +287,6 @@ namespace hyprimate::shader::gles_detail {
             }
         }
     };
-    constexpr IndexedColor::ColorMask FULL_MASK{GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE};
     struct UploadState {
         const gl::ClientPixelUnpack unpack;
         GLint texture = integer(GL_TEXTURE_BINDING_2D);
@@ -334,7 +324,7 @@ namespace hyprimate::shader::gles_detail {
                     api.get(GL_BLEND_EQUATION_ALPHA, i),
                     (api.indexed() ? api.enabled_slot(GL_BLEND, i) : glIsEnabled(GL_BLEND)) !=
                         GL_FALSE};
-                api.color_mask(i, FULL_MASK);
+                api.color_mask(i, gl::FULL_COLOR_MASK);
                 api.equation(i, GL_FUNC_ADD, GL_FUNC_ADD);
                 api.factors(i, GL_ONE, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
             }
@@ -526,7 +516,7 @@ namespace hyprimate::shader::gles_detail {
             : scissor(api.scissor_test()), color(api), mask(api.mask(0)) {
             color.scissor_test(false);
             glDisable(GL_RASTERIZER_DISCARD);
-            color.color_mask(0, FULL_MASK);
+            color.color_mask(0, gl::FULL_COLOR_MASK);
         }
 
         ~PrepareState() {
