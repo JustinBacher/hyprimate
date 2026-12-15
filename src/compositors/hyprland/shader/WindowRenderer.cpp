@@ -146,6 +146,33 @@ namespace hyprimate::shader {
         g_alpha_matte_owner.reset();
     }
 
+    void WindowCloseSnapshot::reset(
+        bool context_current, std::uint64_t seed, std::uint64_t owner) noexcept {
+        if (!context_current) {
+            gpu_diagnostics::unavailable("package",
+                "window-owned-close-snapshot",
+                "texture",
+                copy,
+                allocation,
+                seed,
+                owner,
+                bytes,
+                true);
+        } else if (copy) {
+            glDeleteTextures(1, &copy);
+            gpu_diagnostics::deleted("package",
+                "window-owned-close-snapshot",
+                "texture",
+                copy,
+                allocation,
+                seed,
+                owner,
+                bytes,
+                true);
+        }
+        *this = {};
+    }
+
     WindowRenderer::Impl::Impl(
         std::shared_ptr<WindowProgram> prepared, std::uint64_t seed, ShaderWallpaper *wallpaper)
         : program(std::move(prepared)),
@@ -185,32 +212,12 @@ namespace hyprimate::shader {
 #endif
         const auto &owner = *m_impl->program->owner;
         const gl::ScopedCompositorContext context{owner};
-        if (context) {
+        if (context)
             m_impl->instance.release();
-            if (m_impl->close_copy) {
-                glDeleteTextures(1, &m_impl->close_copy);
-                gpu_diagnostics::deleted("package",
-                    "window-owned-close-snapshot",
-                    "texture",
-                    m_impl->close_copy,
-                    m_impl->close_copy_allocation,
-                    m_impl->diagnostic_seed,
-                    m_impl->diagnostic_owner,
-                    m_impl->close_copy_bytes,
-                    true);
-            }
-        } else {
+        else
             m_impl->instance.abandon();
-            gpu_diagnostics::unavailable("package",
-                "window-owned-close-snapshot",
-                "texture",
-                m_impl->close_copy,
-                m_impl->close_copy_allocation,
-                m_impl->diagnostic_seed,
-                m_impl->diagnostic_owner,
-                m_impl->close_copy_bytes,
-                true);
-        }
+        m_impl->close_snapshot.reset(
+            static_cast<bool>(context), m_impl->diagnostic_seed, m_impl->diagnostic_owner);
         if (m_impl->diagnostic_tracked) {
             ownership_diagnostics::released(
                 "package", "animation", m_impl->diagnostic_seed, m_impl->diagnostic_owner);
@@ -292,27 +299,7 @@ namespace hyprimate::shader {
         const gl::ScopedCompositorContext context{*m_impl->program->owner};
         if (!context) return fail(error, "compositor GLES context changed");
 
-        if (m_impl->close_copy) {
-            glDeleteTextures(1, &m_impl->close_copy);
-            gpu_diagnostics::deleted("package",
-                "window-owned-close-snapshot",
-                "texture",
-                m_impl->close_copy,
-                m_impl->close_copy_allocation,
-                m_impl->diagnostic_seed,
-                m_impl->diagnostic_owner,
-                m_impl->close_copy_bytes,
-                true);
-        }
-        m_impl->close_copy = 0;
-        m_impl->close_copy_allocation = 0;
-        m_impl->close_copy_bytes = 0;
-        m_impl->close_image = nullptr;
-        m_impl->close_image_name = 0;
-        m_impl->close_backing_size.reset();
-        m_impl->close_box = {};
-        m_impl->close_source = {};
-        m_impl->close_interior_only = false;
+        m_impl->close_snapshot.reset(true, m_impl->diagnostic_seed, m_impl->diagnostic_owner);
         m_impl->initial_scale = scale;
         m_impl->minimum_pose_tick = first_valid_tick;
         return true;
@@ -551,7 +538,7 @@ namespace hyprimate::shader {
                 size->width,
                 size->height,
                 error,
-                m_impl->close_copy_bytes)) {
+                m_impl->close_snapshot.bytes)) {
             return false;
         }
         if (!m_impl->pending_handoff.bytes.empty()) {
@@ -592,7 +579,7 @@ namespace hyprimate::shader {
         const auto size = extent(backing.w, backing.h, MAX_EDGE * MAX_EDGE);
         if (!size || image->m_size != texture->m_size)
             return fail(error, "invalid snapshot dimensions");
-        if (m_impl->close_image) return fail(error, "native close snapshot already bound");
+        if (m_impl->close_snapshot.image) return fail(error, "native close snapshot already bound");
         const auto output = bounds(source);
         const double visible_width = std::min(backing.w, std::ceil(output.x + output.w)) -
                                      std::max(0.0, std::floor(output.x));
@@ -618,7 +605,7 @@ namespace hyprimate::shader {
             if (!cropped || !plan) return fail(error, "close crop exceeds native shader limits");
             const auto copy_storage_bytes =
                 image_bytes(cropped->width, cropped->height, fp16 ? 8U : 4U);
-            if (!m_impl->instance.fits_ancillary(m_impl->close_copy_bytes, copy_storage_bytes))
+            if (!m_impl->instance.fits_ancillary(m_impl->close_snapshot.bytes, copy_storage_bytes))
                 return fail(error, "close crop exceeds native shader storage budget");
 
             if (!gl::clear_preexisting_gl_errors()) {
@@ -708,9 +695,9 @@ namespace hyprimate::shader {
                     true);
                 return fail(error, "could not isolate the native close snapshot");
             }
-            m_impl->close_copy = copy;
-            m_impl->close_copy_bytes = copy_storage_bytes;
-            m_impl->close_copy_allocation = copy_allocation;
+            m_impl->close_snapshot.copy = copy;
+            m_impl->close_snapshot.bytes = copy_storage_bytes;
+            m_impl->close_snapshot.allocation = copy_allocation;
             copy_bytes = static_cast<std::size_t>(plan->source_right - plan->source_left) *
                          static_cast<std::size_t>(plan->source_bottom - plan->source_top) *
                          (fp16 ? 8U : 4U);
@@ -719,15 +706,15 @@ namespace hyprimate::shader {
         try {
             LOG(Log::DEBUG,
                 "[hyprimate] shader close source copies={} copy_bytes={}",
-                m_impl->close_copy ? 1 : 0,
+                m_impl->close_snapshot.copy ? 1 : 0,
                 copy_bytes);
         } catch (const std::bad_alloc &) {
         }
-        m_impl->close_image = image.get();
-        m_impl->close_image_name = texture->m_texID;
-        m_impl->close_backing_size = size;
-        m_impl->close_box = source;
-        m_impl->close_source = isolated;
+        m_impl->close_snapshot.image = image.get();
+        m_impl->close_snapshot.texture = texture->m_texID;
+        m_impl->close_snapshot.backing_size = size;
+        m_impl->close_snapshot.box = source;
+        m_impl->close_snapshot.source = isolated;
         return true;
     }
 
@@ -751,7 +738,7 @@ namespace hyprimate::shader {
             image->m_size.x != backing_size.x || image->m_size.y != backing_size.y)
             return fail(error, "snapshot paint is not proven inside isolated crop");
         if (!bind_close_source(source, image, error)) return false;
-        m_impl->close_source.snapshot_sampling =
+        m_impl->close_snapshot.source.snapshot_sampling =
             IsolatedSnapshotSampling{.backing_size = {static_cast<GLint>(backing_size.x),
                                          static_cast<GLint>(backing_size.y)},
                 .crop_origin = {static_cast<GLint>(x), static_cast<GLint>(y)},
@@ -777,7 +764,7 @@ namespace hyprimate::shader {
             x, y, std::ceil(source.x + source.w) - x, std::ceil(source.y + source.h) - y};
         if (!encloses(backing, crop)) return fail(error, "snapshot crop is outside backing");
         if (!bind_close_source(source, image, error)) return false;
-        m_impl->close_source.snapshot_sampling =
+        m_impl->close_snapshot.source.snapshot_sampling =
             IsolatedSnapshotSampling{.backing_size = {static_cast<GLint>(backing_size.x),
                                          static_cast<GLint>(backing_size.y)},
                 .crop_origin = {static_cast<GLint>(x), static_cast<GLint>(y)},
@@ -785,7 +772,7 @@ namespace hyprimate::shader {
                     static_cast<float>(source.y),
                     static_cast<float>(source.w),
                     static_cast<float>(source.h)}};
-        m_impl->close_interior_only = true;
+        m_impl->close_snapshot.interior_only = true;
         return true;
     }
 
@@ -876,17 +863,18 @@ namespace hyprimate::shader {
                                                 WindowBlurSource::Shape) != WindowBlurSource::Shape)
                            : closing)))
             return fail(error, "window blur requires a physical shape owner");
-        if (mapped_pair && closing && close_source.snapshot_sampling)
+        if (mapped_pair && closing && close_snapshot.source.snapshot_sampling)
             return fail(error, "posed Close requires an isolated fixed source");
         // Discards the staged capture unless the route clears the flag; the guard
         // spans the whole draw, exactly as the monolithic draw's local guard did.
         request.capture_guard.emplace(instance);
-        if (bridge &&
-            (!closing || !draw.close_bridge_serial || !physical_owner ||
-                draw.includes_desktop_pixels || draw.scale != 1 || close_source.snapshot_sampling ||
-                !same_box(draw.source, close_box) || !request.predecessor->bridge_eligible() ||
-                std::floor(draw.source.w) != draw.source.w ||
-                std::floor(draw.source.h) != draw.source.h))
+        if (bridge && (!closing || !draw.close_bridge_serial || !physical_owner ||
+                          draw.includes_desktop_pixels || draw.scale != 1 ||
+                          close_snapshot.source.snapshot_sampling ||
+                          !same_box(draw.source, close_snapshot.box) ||
+                          !request.predecessor->bridge_eligible() ||
+                          std::floor(draw.source.w) != draw.source.w ||
+                          std::floor(draw.source.h) != draw.source.h))
             return fail(error, "invalid retired window bridge presentation");
         const WindowPose *&pose = request.pose;
         bool &staged = request.staged;
@@ -924,23 +912,26 @@ namespace hyprimate::shader {
 
         Source &source = request.source;
         if (closing) {
-            if (input.get() != close_image || image->m_texID != close_image_name ||
-                (profile && (!close_backing_size || image->m_size.x != close_backing_size->width ||
-                                image->m_size.y != close_backing_size->height ||
+            if (input.get() != close_snapshot.image || image->m_texID != close_snapshot.texture ||
+                (profile && (!close_snapshot.backing_size ||
+                                image->m_size.x != close_snapshot.backing_size->width ||
+                                image->m_size.y != close_snapshot.backing_size->height ||
                                 input->m_size != image->m_size)) ||
-                (!close_source.snapshot_sampling && !same_box(draw.source, close_box) &&
+                (!close_snapshot.source.snapshot_sampling &&
+                    !same_box(draw.source, close_snapshot.box) &&
                     !(request.renderer->requests_retained_close_recenter() &&
-                        draw.source.w == close_box.w && draw.source.h == close_box.h))) {
+                        draw.source.w == close_snapshot.box.w &&
+                        draw.source.h == close_snapshot.box.h))) {
                 return fail(error, "native close snapshot identity or placement changed");
             }
-            source = close_source;
+            source = close_snapshot.source;
             if (profile && source.snapshot_sampling) {
                 auto &sampling = *source.snapshot_sampling;
                 sampling.presentation = {static_cast<float>(draw.source.x),
                     static_cast<float>(draw.source.y),
                     static_cast<float>(draw.source.w),
                     static_cast<float>(draw.source.h)};
-                if (close_interior_only) {
+                if (close_snapshot.interior_only) {
                     const auto inside = [&](unsigned axis, unsigned size) {
                         const double first = sampling.presentation[axis];
                         const double last = first + sampling.presentation[axis + 2];
@@ -1123,14 +1114,14 @@ namespace hyprimate::shader {
         const auto matte_estimate =
             mapped_pair ? target_bytes + image_bytes(source.width, source.height, bytes_per_pixel)
                         : 0;
-        const auto ancillary = close_copy_bytes + target_bytes + matte_estimate;
+        const auto ancillary = close_snapshot.bytes + target_bytes + matte_estimate;
         if (profile
                 ? !instance.fits_window_output(output_size->width, output_size->height, ancillary)
                 : !instance.fits_ancillary(ancillary))
             return fail(error, "window output and simulation exceed the shader storage budget");
         if (mapped_pair) {
-            const auto close_crop = closing ? std::optional{CBox{std::floor(close_box.x),
-                                                  std::floor(close_box.y),
+            const auto close_crop = closing ? std::optional{CBox{std::floor(close_snapshot.box.x),
+                                                  std::floor(close_snapshot.box.y),
                                                   double(source.width),
                                                   double(source.height)}}
                                             : std::nullopt;
@@ -1236,7 +1227,7 @@ namespace hyprimate::shader {
             const auto matte_bytes =
                 mapped_pair ? allocation_bytes(matte_layer) + allocation_bytes(mapped_shape) : 0;
             const auto actual_ancillary =
-                close_copy_bytes + scene_bytes + allocation_bytes(layer) + matte_bytes;
+                close_snapshot.bytes + scene_bytes + allocation_bytes(layer) + matte_bytes;
             if (!instance.fits_window_output(
                     output_size->width, output_size->height, actual_ancillary))
                 return fail(error, "window work buffer and depth exceed the shader storage budget");

@@ -88,6 +88,20 @@ namespace hyprimate::shader {
         std::uint64_t receipt_tick = 0;
     };
 
+    // Ties the borrowed backing identity, optional owned crop, and the
+    // sampling proof to one lifetime. Clear them together on mapped rebind.
+    struct WindowCloseSnapshot {
+        void reset(bool context_current, std::uint64_t seed, std::uint64_t owner) noexcept;
+
+        const Render::IFramebuffer *image = nullptr;
+        GLuint texture = 0, copy = 0;
+        std::optional<hyprland::Extent> backing_size;
+        Box box{};
+        Source source{};
+        bool interior_only = false;
+        std::uint64_t bytes = 0, allocation = 0;
+    };
+
     struct WindowRenderer::Impl {
         explicit Impl(std::shared_ptr<WindowProgram> prepared,
             std::uint64_t seed,
@@ -114,14 +128,7 @@ namespace hyprimate::shader {
         double worker_capture_width = 0, worker_capture_height = 0;
         double worker_capture_x = 0, worker_capture_y = 0;
         Event worker_event = Event::Open;
-        const Render::IFramebuffer *close_image = nullptr;
-        GLuint close_image_name = 0, close_copy = 0;
-        std::optional<hyprland::Extent> close_backing_size;
-        Box close_box{};
-        Source close_source{};
-        bool close_interior_only = false;
-        std::uint64_t close_copy_bytes = 0;
-        std::uint64_t close_copy_allocation = 0;
+        WindowCloseSnapshot close_snapshot;
         WindowHandoff pending_handoff;
         bool direct_reported = false;
     };
