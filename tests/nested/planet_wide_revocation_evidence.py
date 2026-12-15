@@ -150,7 +150,7 @@ def verify(session, probe, manifest, layout, windows):
 
         def running_shader_turn():
             report = profile(session, 'report')
-            frames = stack.presented(session)
+            frames = stack.presented(session.instance_log)
             if (stack.shader_frames(report) > 0 and frames and
                     0.0 < frames[-1]['progress'] < 1.0):
                 return dict(report=report, presentation=frames[-1])

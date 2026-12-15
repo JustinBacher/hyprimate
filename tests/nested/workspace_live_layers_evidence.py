@@ -167,7 +167,7 @@ def configure_rotation(session, manifest, enabled):
 
 def interior(session, after=0):
     def find():
-        frames = stack.presented(session)
+        frames = stack.presented(session.instance_log)
         if len(frames) <= after:
             return None
         frame = frames[-1]
@@ -208,18 +208,18 @@ def verify(session, probe, manifest):
                            'late-revocation probe did not load')
         configure_rotation(session, manifest, True)
         session.hc('hyprimate:profile', 'start')
-        start_count = len(stack.presented(session))
+        start_count = len(stack.presented(session.instance_log))
         revocation.switch(session, 2)
         first = interior(session, start_count)
-        before_count = len(stack.presented(session))
+        before_count = len(stack.presented(session.instance_log))
         before = session.snap('live-before-repaint')
         before_capture = interior(session, before_count)
         before_panel = patch(before, 900, 500)
-        repaint_count = len(stack.presented(session))
+        repaint_count = len(stack.presented(session.instance_log))
         stack.set_layers(session, bottom=NEW_BOTTOM, top=NEW_TOP)
         second = interior(session, repaint_count)
         after = session.snap('live-after-repaint')
-        after_count = len(stack.presented(session))
+        after_count = len(stack.presented(session.instance_log))
         third = interior(session, after_count)
         after_panel = patch(after, 900, 500)
         receipts = (first, before_capture, second, third)
@@ -251,7 +251,7 @@ def verify(session, probe, manifest):
                            ('native recovery baseline lacks the green probe panel', baseline_panel))
         revocation.switch(session, 1)
         time.sleep(DURATION / 1000 + .5)
-        prior = len(stack.presented(session))
+        prior = len(stack.presented(session.instance_log))
         revocation.switch(session, 2)
         receipt = interior(session, prior)
         session.hc('eval', 'assert(hl.plugin.workspace_revocation_test.arm())')
