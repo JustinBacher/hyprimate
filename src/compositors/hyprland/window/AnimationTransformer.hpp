@@ -91,40 +91,34 @@ class CAnimationTransformer final : public Render::IWindowTransformer {
         std::optional<BlurShape> shape;
         std::uint64_t serial = 0;
     };
-    ContentSource m_content_source;
-    struct MappedPresentationState {
-        struct MappedSceneCandidate {
-            WP<Render::IFramebuffer> input, output;
-            Render::CRenderContext *context = nullptr;
-            hyprimate::Box source, output_box, canvas_box;
-            hyprimate::Vec2 image_origin, image_size;
-            hyprimate::animation::MonitorId monitor = 0;
-            double scale = 0;
-            hyprimate::animation::MappedWorkerRaster raster;
-            std::uint32_t transform = 0;
-            hyprimate::Vec2 output_extent{};
-            std::uint32_t input_texture = 0, output_texture = 0;
+    struct MappedSceneCandidate {
+        WP<Render::IFramebuffer> input, output;
+        Render::CRenderContext *context = nullptr;
+        hyprimate::Box source, output_box, canvas_box;
+        hyprimate::Vec2 image_origin, image_size;
+        hyprimate::animation::MonitorId monitor = 0;
+        double scale = 0;
+        hyprimate::animation::MappedWorkerRaster raster;
+        std::uint32_t transform = 0;
+        hyprimate::Vec2 output_extent{};
+        std::uint32_t input_texture = 0, output_texture = 0;
 #ifdef HYPRIMATE_WORKER_RECEIPT_MARKER
-            hyprimate::diagnostics::worker_receipt::Receipt marker;
+        hyprimate::diagnostics::worker_receipt::Receipt marker;
 #endif
-        };
-        struct MappedBlurPair {
-            Render::CRenderContext *context = nullptr;
-            CContentSourcePass *receipt = nullptr;
-            std::uint64_t serial = 0, tick = 0, worker_serial = 0;
-            unsigned event = 0;
-            Render::SWindowTransformContext placement;
-            CBox input_box, output_box;
-            SP<Render::IFramebuffer> native_color, native_shape, color, matte;
-            double scale = 0;
-            std::uint32_t transform = 0;
-            std::optional<MappedSceneCandidate> candidate;
-            bool drawn_eligible = false, owner_drew = false;
-        };
-        std::optional<MappedSceneCandidate> scene_candidate;
-        std::optional<MappedBlurPair> blur_pair;
     };
-    MappedPresentationState m_mapped_presentation_state;
+    struct MappedBlurPair {
+        Render::CRenderContext *context = nullptr;
+        CContentSourcePass *receipt = nullptr;
+        std::uint64_t serial = 0, tick = 0, worker_serial = 0;
+        unsigned event = 0;
+        Render::SWindowTransformContext placement;
+        CBox input_box, output_box;
+        SP<Render::IFramebuffer> native_color, native_shape, color, matte;
+        double scale = 0;
+        std::uint32_t transform = 0;
+        std::optional<MappedSceneCandidate> candidate;
+        bool drawn_eligible = false, owner_drew = false;
+    };
     // Pose resolved by validate_source and consumed by publish. Source and
     // privacy are revalidated there; publication consumes only this snapshot.
     struct SourcePose {
@@ -133,53 +127,165 @@ class CAnimationTransformer final : public Render::IWindowTransformer {
         bool paired_blur = false;
     };
     enum class SourceVerdict { PassThrough, Reject, Proceed };
-    [[nodiscard]] std::optional<Render::SWindowTransformBuffer> complete_blur_pair(
-        Render::CRenderContext &ctx,
-        const Render::SWindowTransformBuffer &input,
-        const Render::SWindowTransformContext &context,
-        bool shader_matte);
-    void discard_blur_pair(Render::CRenderContext &ctx);
-    const BlurShape &content_shape() const noexcept {
-        return m_content_source.shape.value();
-    }
-    void fail_owned_source(Render::CRenderContext &ctx,
-        const Render::SWindowTransformContext &context,
-        bool shader,
-        const CHyprAnimationCanvas &eligibility);
-    [[nodiscard]] SourceVerdict validate_source(Render::CRenderContext &ctx,
-        const Render::SWindowTransformBuffer &input,
-        const Render::SWindowTransformContext &context,
-        bool shader,
-        const CHyprAnimationCanvas &eligibility,
-        SourcePose &pose);
+
+    // Phase controllers. Each owns one cohesive slice of the transform:
+    // source validation, blur-pair completion, the scene-composite
+    // candidate, and (stock ABI) best-effort present registration. State
+    // that a callback may reenter (the staged candidate and blur pair) is
+    // moved out before any animation/port callback runs, exactly as the
+    // former flat members were.
+    class CSceneCandidateController {
+      public:
+        CSceneCandidateController(HyprWindowAnimations &animations,
+            CHyprWindowPort &port,
+            hyprimate::animation::Handle handle);
+        void reset();
+        void stage(std::optional<MappedSceneCandidate> candidate);
+        void on_composite(
+            Render::CRenderContext &ctx, const Render::SWindowTransformBuffer &result) noexcept;
+
+      private:
+        [[nodiscard]] bool matches(const MappedSceneCandidate &candidate,
+            Render::CRenderContext &ctx,
+            const Render::SWindowTransformBuffer &result,
+            const PHLMONITOR &monitor) const;
+        HyprWindowAnimations &m_animations;
+        CHyprWindowPort &m_port;
+        hyprimate::animation::Handle m_handle;
+        std::optional<MappedSceneCandidate> m_candidate;
+    };
+#ifndef HYPRLAND_TRANSFORM_SCENE_RECEIPT_ABI
+    class CPresentController {
+      public:
+        CPresentController(HyprWindowAnimations &animations,
+            CHyprWindowPort &port,
+            hyprimate::animation::Handle handle,
+            const bool &detached);
+        ~CPresentController();
+        CPresentController(const CPresentController &) = delete;
+        CPresentController &operator=(const CPresentController &) = delete;
+        CPresentController(CPresentController &&) = delete;
+        CPresentController &operator=(CPresentController &&) = delete;
+        void invalidate() noexcept;
+        void draw(const PHLMONITOR &monitor, std::uint64_t serial, std::uint64_t frame);
+
+      private:
+        struct PendingPresent {
+            std::uint64_t serial = 0, monitor = 0, frame = 0;
+#ifdef HYPRIMATE_WORKER_RECEIPT_MARKER
+            hyprimate::diagnostics::worker_receipt::Receipt marker{};
+#endif
+        };
+        std::array<PendingPresent, 8> m_pending_present{};
+        PHLMONITORREF m_present_monitor;
+        hyprimate::animation::CallbackLifetime m_present_lifetime;
+        CHyprSignalListener m_present_listener;
+        HyprWindowAnimations &m_animations;
+        CHyprWindowPort &m_port;
+        hyprimate::animation::Handle m_handle;
+        const bool &m_detached;
+    };
+#endif
+    class CBlurPairController {
+      public:
+        CBlurPairController(PHLWINDOWREF &window,
+            HyprWindowAnimations &animations,
+            CHyprWindowPort &port,
+            hyprimate::animation::Handle handle,
+            ContentSource &content_source,
+            CSceneCandidateController &scene
+#ifndef HYPRLAND_TRANSFORM_SCENE_RECEIPT_ABI
+            ,
+            CPresentController &present
+#endif
+        );
+        [[nodiscard]] bool has_pair() const noexcept {
+            return m_pair.has_value();
+        }
+        void stage(MappedBlurPair pair);
+        [[nodiscard]] std::optional<Render::SWindowTransformBuffer> complete(
+            Render::CRenderContext &ctx,
+            const Render::SWindowTransformBuffer &input,
+            const Render::SWindowTransformContext &context,
+            bool shader_matte);
+        void discard(Render::CRenderContext &ctx);
+
+      private:
+        MappedBlurPair take();
+        [[nodiscard]] bool matches(const MappedBlurPair &pair,
+            Render::CRenderContext &ctx,
+            const Render::SWindowTransformBuffer &input,
+            const Render::SWindowTransformContext &context,
+            const PHLMONITOR &monitor) const;
+        void restore_native(Render::CRenderContext &ctx, const MappedBlurPair &pair);
+        void promote(Render::CRenderContext &ctx, MappedBlurPair &pair, const PHLMONITOR &monitor);
+        PHLWINDOWREF &m_window;
+        HyprWindowAnimations &m_animations;
+        CHyprWindowPort &m_port;
+        hyprimate::animation::Handle m_handle;
+        ContentSource &m_content_source;
+        CSceneCandidateController &m_scene;
+#ifndef HYPRLAND_TRANSFORM_SCENE_RECEIPT_ABI
+        CPresentController &m_present;
+#endif
+        std::optional<MappedBlurPair> m_pair;
+    };
+    class CSourceController {
+      public:
+        CSourceController(PHLWINDOWREF &window,
+            HyprWindowAnimations &animations,
+            CHyprWindowPort &port,
+            hyprimate::animation::Handle handle,
+            ContentSource &content_source);
+        void fail_owned(Render::CRenderContext &ctx,
+            const Render::SWindowTransformContext &context,
+            bool shader,
+            const CHyprAnimationCanvas &eligibility);
+        [[nodiscard]] SourceVerdict validate(Render::CRenderContext &ctx,
+            const Render::SWindowTransformBuffer &input,
+            const Render::SWindowTransformContext &context,
+            bool shader,
+            const CHyprAnimationCanvas &eligibility,
+            SourcePose &pose);
+
+      private:
+        [[nodiscard]] bool paired_blur_rejected(Render::CRenderContext &ctx,
+            const Render::SWindowTransformBuffer &input,
+            const Render::SWindowTransformContext &context,
+            bool shader,
+            const CHyprAnimationCanvas &eligibility,
+            const SourcePose &pose);
+        PHLWINDOWREF &m_window;
+        HyprWindowAnimations &m_animations;
+        CHyprWindowPort &m_port;
+        hyprimate::animation::Handle m_handle;
+        ContentSource &m_content_source;
+    };
+    // Defined in the .cpp: the publish phases carry canvas-typed frames
+    // that are only complete there. Instantiated per publish call.
+    class CPublishController;
     Render::SWindowTransformBuffer publish(Render::CRenderContext &ctx,
         const Render::SWindowTransformBuffer &input,
         const Render::SWindowTransformContext &context,
         bool shader,
         const CHyprAnimationCanvas &eligibility,
         const SourcePose &pose);
-#ifndef HYPRLAND_TRANSFORM_SCENE_RECEIPT_ABI
-    struct PendingPresent {
-        std::uint64_t serial = 0, monitor = 0, frame = 0;
-#ifdef HYPRIMATE_WORKER_RECEIPT_MARKER
-        hyprimate::diagnostics::worker_receipt::Receipt marker{};
-#endif
-    };
-    std::array<PendingPresent, 8> m_pending_present{};
-    PHLMONITORREF m_present_monitor;
-    hyprimate::animation::CallbackLifetime m_present_lifetime;
-    CHyprSignalListener m_present_listener;
-    void stock_best_effort_draw(
-        const PHLMONITOR &monitor, std::uint64_t serial, std::uint64_t frame);
-#endif
-#ifdef HYPRIMATE_DIAGNOSTICS
-    // Shared with the inert diagnostics stage (weakly) so its active()
-    // never borrows this object after detach/destruction.
-    std::shared_ptr<std::atomic<bool>> m_second_stage_state;
-#endif
+
+    ContentSource m_content_source;
     PHLWINDOWREF m_window;
     HyprWindowAnimations &m_animations;
     CHyprWindowPort &m_port;
     hyprimate::animation::Handle m_handle;
     bool m_detached = false;
+#ifdef HYPRIMATE_DIAGNOSTICS
+    // Shared with the inert diagnostics stage (weakly) so its active()
+    // never borrows this object after detach/destruction.
+    std::shared_ptr<std::atomic<bool>> m_second_stage_state;
+#endif
+    CSceneCandidateController m_scene;
+#ifndef HYPRLAND_TRANSFORM_SCENE_RECEIPT_ABI
+    CPresentController m_present;
+#endif
+    CBlurPairController m_blur_pair;
+    CSourceController m_source;
 };
