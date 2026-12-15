@@ -13,9 +13,9 @@ namespace hyprimate::workspace {
     // rollback), the active-owner lookup consulted by every trampoline, the
     // original-function accessors, and release in reverse install order.
     //
-    // The trampoline bodies themselves stay with the capture/turn logic in
-    // WorkspaceAnimation.cpp (a later wave owns that split); this bridge owns
-    // their registration, originals, and teardown. Deferred teardown is
+    // The trampoline bodies live in WorkspaceHookTrampolines.{hpp,cpp}; this
+    // bridge owns their registration, originals, and teardown. Deferred
+    // teardown is
     // unchanged: callers pin the owner with WorkspaceHookLifetime::Scope
     // around a trampoline and route shutdown through that lifetime, so
     // release() here only runs once no callback is in flight.
