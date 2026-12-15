@@ -6,6 +6,7 @@
 #include <optional>
 
 #include "StyleContract.hpp"
+#include "WindowDyingFrame.hpp"
 
 #include "diagnostics/SmokeEvidence.hpp"
 
@@ -877,29 +878,13 @@ namespace hyprimate::animation {
     }
     template <class Port, class... Styles>
     bool CWindowAnimations<Port, StyleList<Styles...>>::public_close_revoked(Record &entry) {
-        const auto handle = entry.handle;
-        const auto ticket = callback_ticket();
-        const auto still_current = [&] {
-            const auto *current = ticket.valid() ? record(handle) : nullptr;
-            return current && current->is_owned();
-        };
-        if constexpr (requires { m_port.owner_privacy(entry.origin); }) {
-            if (entry.dying().continuation_close_owner) {
-                const auto privacy = m_port.owner_privacy(entry.origin);
-                if (!still_current()) return true;
-                if (privacy.state == OwnerPrivacyState::Unknown || privacy.protected_owner)
-                    entry.no_screen_share = true;
-            }
-        }
-        const auto facts = m_port.fadeout_facts(entry.fadeout());
-        if (!still_current()) return true;
-        if (facts) {
-            entry.no_screen_share |= facts->no_screen_share;
-            if (!WindowAnimationCore::close_blur_allowed(entry, *facts)) return true;
-        } else if (entry.closing().requires_posed_close_blur) {
-            return true;
-        }
-        return entry.no_screen_share || !m_port.session_unlocked() || !still_current();
+        return WindowDyingFrame::revoked(m_core, entry.handle, callback_ticket(), {
+            [&](WindowId origin) -> std::optional<OwnerPrivacy> {
+                if constexpr (requires { m_port.owner_privacy(origin); }) return m_port.owner_privacy(origin);
+                else return std::nullopt;
+            },
+            [&](std::uint64_t fadeout) { return m_port.fadeout_facts(fadeout); },
+            [&] { return m_port.session_unlocked(); }});
     }
     template <class Port, class... Styles>
     void CWindowAnimations<Port, StyleList<Styles...>>::frame_dying(
@@ -925,16 +910,16 @@ namespace hyprimate::animation {
                 static_cast<unsigned long long>(stamp.frame));
         };
 #endif
-        if (entry.is_pending()) {
-            if (std::chrono::duration<double>(stamp.now - entry.pending().since).count() > 1.0) {
+        const auto PENDING_PHASE = WindowDyingFrame::pending_phase(m_core, CURRENT_HANDLE, frame_ticket, stamp.now);
+        if (PENDING_PHASE == DyingPendingPhase::PendingTimeout) {
 #ifdef HYPRIMATE_DIAGNOSTICS
-                lifecycle_terminal("pending-capture-timeout");
+            lifecycle_terminal("pending-capture-timeout");
 #endif
-                abort_capture(CURRENT_HANDLE);
-            }
+            abort_capture(CURRENT_HANDLE);
             return;
         }
-        if (entry.stepped && entry.last_frame == stamp.frame) {
+        if (PENDING_PHASE == DyingPendingPhase::Pending || PENDING_PHASE == DyingPendingPhase::Stale) return;
+        if (PENDING_PHASE == DyingPendingPhase::NotPending && entry.stepped && entry.last_frame == stamp.frame) {
             return;
         }
         const auto fadeout = entry.fadeout() ? m_port.fadeout_facts(entry.fadeout()) : std::nullopt;
@@ -986,22 +971,17 @@ namespace hyprimate::animation {
             damage_native_close_blur(entry, fadeout && fadeout->alive ? &entry.dying().fadeout_info : nullptr);
             if (!still_current()) return;
         }
-        if (entry.dying().awaiting_close_presentation) {
-            const bool workspace_switch = !m_policy.during_workspace_switch && m_port.workspace_switch(stamp.monitor);
-            if (!still_current()) return;
-            if (workspace_switch) {
-                // The physical close plane is deliberately absent during the switch.
-                // Preserve the first-frame receipt deadline until it can be displayed.
-                entry.last_step = stamp.now;
-            }
-            if (std::chrono::duration<double>(stamp.now - entry.last_step).count() >
-                STALL_WINDOW_SECONDS) {
+        const auto AWAITING_PHASE = WindowDyingFrame::awaiting_phase(m_core, CURRENT_HANDLE, frame_ticket, stamp,
+            [&](MonitorId monitor) { return !m_policy.during_workspace_switch && m_port.workspace_switch(monitor); });
+        if (AWAITING_PHASE == DyingAwaitingPhase::PresentationTimeout) {
 #ifdef HYPRIMATE_DIAGNOSTICS
-                lifecycle_terminal("presentation-timeout");
+            lifecycle_terminal("presentation-timeout");
 #endif
-                interrupt_public_close(CURRENT_HANDLE);
-                return;
-            }
+            interrupt_public_close(CURRENT_HANDLE);
+            return;
+        }
+        if (AWAITING_PHASE == DyingAwaitingPhase::Stale) return;
+        if (AWAITING_PHASE == DyingAwaitingPhase::Awaiting) {
             if constexpr (requires {
                               m_port.approve_continuation_close_observation(
                                   CURRENT_HANDLE, FadeoutFacts{}, stamp, ContinuationObservationGeometry{});
