@@ -412,7 +412,6 @@ namespace hyprimate::shader::gles_detail {
         bool update_only = false;
         bool retired = false;
         bool diagnostic_solver = false;
-        unsigned retired_width = 0, retired_height = 0;
         WindowDrawMode mode = WindowDrawMode::Replay;
         std::uint64_t expected_tick = 0;
         RenderExecutionContext fallback;
@@ -426,8 +425,6 @@ namespace hyprimate::shader::gles_detail {
             update_only = false;
             retired = false;
             diagnostic_solver = false;
-            retired_width = 0;
-            retired_height = 0;
             mode = WindowDrawMode::Replay;
             expected_tick = 0;
             fallback = fallback_context;
@@ -452,8 +449,6 @@ namespace hyprimate::shader::gles_detail {
             } else if (const auto *typed = std::get_if<RetiredRequest>(&request)) {
                 window = true;
                 retired = true;
-                retired_width = typed->presentation_width;
-                retired_height = typed->presentation_height;
                 expected_tick = typed->serial;
             } else if (const auto *typed = std::get_if<DiagnosticSolverRequest>(&request)) {
                 window = true;
@@ -994,7 +989,14 @@ namespace hyprimate::shader {
         ~Impl();
         std::optional<std::uint64_t> storage_limit() const noexcept;
         bool fits_window_output(unsigned width, unsigned height, std::uint64_t ancillary) const noexcept;
-        bool execute_render(const Source &source, const Target &target, const gles_detail::RenderRequest &request, std::string &error);
+        bool validate_retired_raster(const gles_detail::RetiredRequest &route,
+            const Source &source,
+            const Target &target,
+            std::string &error) const;
+        bool execute_render(const Source &source,
+            const Target &target,
+            const gles_detail::RenderRequest &request,
+            std::string &error);
         bool allocate_first_owner(gles_detail::Extent extent, std::string &error);
         bool owns_texture(GLuint name) const;
         bool validate_target(const Source &source, const Target &target, std::string &error) const;

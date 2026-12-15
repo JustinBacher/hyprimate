@@ -2634,6 +2634,41 @@ namespace hyprimate::shader {
         return m_impl->execute_render(source, target, request, error);
     }
 
+    bool Instance::Impl::validate_retired_raster(const gles_detail::RetiredRequest &route,
+        const Source &source,
+        const Target &target,
+        std::string &error) const {
+        const auto &saved = *retired_window;
+        const auto &receipt = saved.pose;
+        const Extent presentation{route.presentation_width, route.presentation_height};
+        if (route.serial != saved.serial || !presentation.bounded() ||
+            (!owner->package.window_lifecycle->normalized_worker() &&
+                (receipt.frame.scale != 1.F ||
+                    receipt.frame.width != static_cast<float>(presentation.width) ||
+                    receipt.frame.height != static_cast<float>(presentation.height))) ||
+            target.blur_mask || !target.private_output || !target.clear_before_render ||
+            target.private_output->ancillary_bytes <
+                std::uint64_t{target.private_output->width} * target.private_output->height * 4 ||
+            std::uint64_t{target.origin_x < 0 ? 0U : static_cast<unsigned>(target.origin_x)} +
+                    target.width >
+                target.private_output->width ||
+            std::uint64_t{target.origin_y < 0 ? 0U : static_cast<unsigned>(target.origin_y)} +
+                    target.height >
+                target.private_output->height ||
+            !fits_window_output(target.private_output->width,
+                target.private_output->height,
+                target.private_output->ancillary_bytes) ||
+            source.destination_texture || source.environment.original ||
+            source.environment.processed || source.environment.state ||
+            source.environment.disturbances || !source.environment.interactions.empty() ||
+            !source.workspace_views.empty() || source.workspace_scene)
+            return fail(error, "invalid retired window presentation or scratch lease");
+        if (target.private_clip.has_value() !=
+            ((receipt.pose.flags & HYPRIMATE_WINDOW_CLIP_PRESENT) != 0))
+            return fail(error, "retired window target clip does not match its receipt");
+        return true;
+    }
+
     bool Instance::Impl::execute_render(const Source &source,
         const Target &target,
         const gles_detail::RenderRequest &request,
@@ -2646,10 +2681,8 @@ namespace hyprimate::shader {
         const bool window = render_mode.window;
         const bool source_free = render_mode.source_free;
         const bool update_only = render_mode.update_only;
-        const bool retired = render_mode.retired;
+        const auto *retired = std::get_if<gles_detail::RetiredRequest>(&request);
         const bool diagnostic_solver = render_mode.diagnostic_solver;
-        const unsigned retired_width = render_mode.retired_width;
-        const unsigned retired_height = render_mode.retired_height;
         const WindowDrawMode mode = render_mode.mode;
         const std::uint64_t expected_tick = render_mode.expected_tick;
         auto &execution = *render_mode.execution;
@@ -2668,7 +2701,7 @@ namespace hyprimate::shader {
                 !source.environment.interactions.empty()))
             return fail(
                 error, "window lifecycle cannot borrow continuation wallpaper environment inputs");
-        if (instance.is_retired_window() != retired)
+        if (instance.is_retired_window() != (retired != nullptr))
             return fail(error, "retired window requires its dedicated draw route");
         if (instance.continuation ? (window || !source_free)
                                   : program.package.window_lifecycle.has_value() != window)
@@ -2707,37 +2740,7 @@ namespace hyprimate::shader {
                     !execution.pair_replay_active())))
             return fail(error, "window blur mask requires a declared, read-only private replay");
         WindowState *window_state = window ? instance.guest.window() : nullptr;
-        if (retired) {
-            const auto &saved = *instance.retired_window;
-            const auto &receipt = saved.pose;
-            if (!window || expected_tick != saved.serial ||
-                !Extent{retired_width, retired_height}.bounded() ||
-                (!program.package.window_lifecycle->normalized_worker() &&
-                    (receipt.frame.scale != 1.F ||
-                        receipt.frame.width != static_cast<float>(retired_width) ||
-                        receipt.frame.height != static_cast<float>(retired_height))) ||
-                target.blur_mask || !target.private_output || !target.clear_before_render ||
-                target.private_output->ancillary_bytes <
-                    std::uint64_t{target.private_output->width} * target.private_output->height *
-                        4 ||
-                std::uint64_t{target.origin_x < 0 ? 0U : static_cast<unsigned>(target.origin_x)} +
-                        target.width >
-                    target.private_output->width ||
-                std::uint64_t{target.origin_y < 0 ? 0U : static_cast<unsigned>(target.origin_y)} +
-                        target.height >
-                    target.private_output->height ||
-                !fits_window_output(target.private_output->width,
-                    target.private_output->height,
-                    target.private_output->ancillary_bytes) ||
-                source.destination_texture || source.environment.original ||
-                source.environment.processed || source.environment.state ||
-                source.environment.disturbances || !source.environment.interactions.empty() ||
-                !source.workspace_views.empty() || source.workspace_scene)
-                return fail(error, "invalid retired window presentation or scratch lease");
-            if (target.private_clip.has_value() !=
-                ((receipt.pose.flags & HYPRIMATE_WINDOW_CLIP_PRESENT) != 0))
-                return fail(error, "retired window target clip does not match its receipt");
-        }
+        if (retired && !validate_retired_raster(*retired, source, target, error)) return false;
         const bool capture_intent = execution.capture_lane();
 #ifdef HYPRIMATE_SMOKE_DIAGNOSTICS
         const bool solver_execution = window && diagnostic_solver;
@@ -3198,8 +3201,8 @@ namespace hyprimate::shader {
             Timing timing{saved.pose.frame, seed_values(saved.pose.frame.seed)};
             timing.raster_values = &saved.values;
             if (program.package.window_lifecycle->normalized_worker()) {
-                timing.frame.width = static_cast<float>(retired_width);
-                timing.frame.height = static_cast<float>(retired_height);
+                timing.frame.width = static_cast<float>(retired->presentation_width);
+                timing.frame.height = static_cast<float>(retired->presentation_height);
                 timing.frame.scale = 1.F;
             }
             const bool drawn = instance.draw(program.package.window_lifecycle->raster_begin(),
