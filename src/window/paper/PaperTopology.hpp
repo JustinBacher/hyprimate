@@ -123,6 +123,8 @@ namespace hyprimate::paper {
         std::vector<std::pair<std::uint64_t, std::uint32_t>> ids_;
         std::vector<std::size_t> face_offsets_, hinge_offsets_, vertex_faces_, vertex_hinges_;
         std::vector<std::size_t> incidence_cursor_;
+        // Canonical (a,b,face) incidence of the last published topology. Internal
+        // edits compact survivors in place and merge regenerated records into it.
         std::vector<EdgeRecord> edge_scratch_;
         std::vector<StoredState> state_scratch_;
         std::vector<double> area_scratch_;
@@ -154,6 +156,34 @@ namespace hyprimate::paper {
         [[nodiscard]] double rest_length(std::uint32_t a, std::uint32_t b) const;
         [[nodiscard]] std::vector<EdgeState> edge_states() const;
         void rebuild(const std::vector<EdgeState> &states, double total_mass);
+        void check_storage_limits() const;
+        // Phase 1, full: validate faces and collect every face edge into the
+        // canonical (a,b,face) cache. Public rebuild always collects from all faces.
+        void collect_edges();
+        // Phase 2 preparation: identity index, areas and vertex-face CSR.
+        void prepare_publish();
+        // Phase 2: hinges, hinge CSR, mass and schedule from the canonical cache.
+        void publish_edges(double total_mass, std::uint64_t generation);
+        // Sorted-state cache preparation shared with publish_edges.
+        void sort_states(const std::vector<EdgeState> &states);
+        // Phase 2 entry for internal edits, whose cache is already canonical.
+        void publish_cached_edges(
+            const std::vector<EdgeState> &states, double total_mass, std::uint64_t generation);
+        [[nodiscard]] static bool edge_record_before(
+            const EdgeRecord &left, const EdgeRecord &right);
+        static void append_face_edge_records(
+            const Face &face, std::size_t index, EdgeRecord *records);
+        // Backward merge of two (a,b,face)-sorted runs into the resized cache.
+        void merge_edge_records(
+            std::size_t survivors, const EdgeRecord *records, std::size_t count);
+        // Phase 1, split: faces/nodes are final, cache still holds pre-split
+        // incidence; only incident-face records regenerate, appended children
+        // included.
+        void update_split_edges(const std::vector<std::size_t> &incident);
+        // Phase 1, collapse: faces/nodes are final, cache still holds pre-collapse
+        // incidence; survivors remap monotonically, only parent records regenerate.
+        void update_collapse_edges(
+            const std::vector<std::size_t> &children, std::uint32_t removed, std::size_t parents);
         [[nodiscard]] std::size_t refinement_edge(std::size_t index, unsigned depth = 0) const;
         [[nodiscard]] bool split_edge(std::size_t index, std::uint64_t tick);
         [[nodiscard]] bool collapse_split(std::size_t index);

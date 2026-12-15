@@ -270,10 +270,7 @@ namespace hyprimate::paper {
         next_id_ = maximum_id == UINT64_MAX ? UINT64_MAX : maximum_id + 1;
     }
 
-    void Topology::rebuild(const std::vector<EdgeState> &states, double total_mass) {
-        const std::uint64_t generation = ++adjacency_generation_;
-        adjacency_valid_ = false;
-        scheduled_hinges_ = SIZE_MAX;
+    void Topology::check_storage_limits() const {
         // Check the destinations before multiplying incidence counts or narrowing
         // a node index. UINT32_MAX is reserved for an absent hinge opposite.
         if (nodes.size() > UINT32_MAX || nodes.size() >= face_offsets_.max_size() ||
@@ -282,46 +279,116 @@ namespace hyprimate::paper {
             faces.size() > edge_scratch_.max_size() / 3 ||
             faces.size() > vertex_faces_.max_size() / 3 || faces.size() > face_edges_.max_size())
             topology_error<std::length_error>("Paper topology incidence count exceeds storage");
+    }
+
+    bool Topology::edge_record_before(const EdgeRecord &left, const EdgeRecord &right) {
+        if (left.a != right.a) return left.a < right.a;
+        if (left.b != right.b) return left.b < right.b;
+        return left.face < right.face;
+    }
+
+    void Topology::append_face_edge_records(
+        const Face &face, std::size_t index, EdgeRecord *records) {
+        for (unsigned side = 0; side < 3; ++side) {
+            const auto aidx = face.v[side], bidx = face.v[(side + 1) % 3];
+            const auto endpoints = std::minmax(aidx, bidx);
+            records[side] = {endpoints.first,
+                endpoints.second,
+                face.v[(side + 2) % 3],
+                index,
+                side,
+                aidx < bidx};
+        }
+    }
+
+    void Topology::merge_edge_records(
+        std::size_t survivors, const EdgeRecord *records, std::size_t count) {
+        // Backward merge: edge_scratch_[0, survivors) is the (a,b,face)-sorted
+        // survivor prefix and records[0, count) the sorted new run. Filling
+        // from the back of the resized scratch never overwrites unconsumed data.
+        edge_scratch_.resize(survivors + count);
+        std::size_t kept = survivors;
+        std::size_t added = count;
+        std::size_t out = survivors + count;
+        while (added > 0) {
+            if (kept > 0 && edge_record_before(records[added - 1], edge_scratch_[kept - 1]))
+                edge_scratch_[--out] = edge_scratch_[--kept];
+            else
+                edge_scratch_[--out] = records[--added];
+        }
+    }
+
+    void Topology::update_split_edges(const std::vector<std::size_t> &incident) {
+        // Faces and nodes are final; edge_scratch_ still holds pre-split
+        // incidence. Incident faces keep their indices and every child appends
+        // in incident order. Drop every record of an incident face, regenerate
+        // the replaced faces plus their children, sort the bounded patch (at
+        // most two incident faces, so twelve records) and merge. Survivor
+        // order is unchanged because no survivor moved.
+        const std::size_t first_child = faces.size() - incident.size();
+        auto &records = edge_scratch_;
+        const std::size_t previous = records.size();
+        std::size_t kept = 0;
+        for (std::size_t i = 0; i < previous; ++i) {
+            auto &record = records[i];
+            if (std::binary_search(incident.begin(), incident.end(), record.face)) continue;
+            records[kept++] = record;
+        }
+        std::array<EdgeRecord, 12> patch{};
+        std::size_t count = 0;
+        for (std::size_t k = 0; k < incident.size(); ++k) {
+            append_face_edge_records(faces[incident[k]], incident[k], patch.data() + count);
+            count += 3;
+            const auto child = first_child + k;
+            append_face_edge_records(faces[child], child, patch.data() + count);
+            count += 3;
+        }
+        std::sort(patch.begin(), patch.begin() + count, edge_record_before);
+        merge_edge_records(kept, patch.data(), count);
+    }
+
+    void Topology::update_collapse_edges(
+        const std::vector<std::size_t> &children, std::uint32_t removed, std::size_t parents) {
+        // Faces and nodes are final; edge_scratch_ still holds pre-collapse
+        // incidence. Drop every record of a child face, remap each surviving
+        // face and endpoint by the monotone removal, append regenerated parent
+        // records, sort the bounded patch (parents only, at most six records)
+        // and merge. Survivor order is preserved: both maps are monotone.
+        const auto removed_child = [&](const EdgeRecord &record) {
+            return std::binary_search(children.begin(), children.end(), record.face);
+        };
+        auto &records = edge_scratch_;
+        const std::size_t previous = records.size();
+        std::size_t kept = 0;
+        for (std::size_t i = 0; i < previous; ++i) {
+            auto &record = records[i];
+            if (removed_child(record)) continue;
+            record.face -=
+                std::lower_bound(children.begin(), children.end(), record.face) - children.begin();
+            const auto map_node = [removed](std::uint32_t v) { return v > removed ? v - 1 : v; };
+            record.a = map_node(record.a);
+            record.b = map_node(record.b);
+            record.opposite = map_node(record.opposite);
+            records[kept++] = record;
+        }
+        std::array<EdgeRecord, 6> patch{};
+        std::size_t count = 0;
+        for (std::size_t i = 0; i < parents; ++i) {
+            const auto index = faces.size() - parents + i;
+            append_face_edge_records(faces[index], index, patch.data() + count);
+            count += 3;
+        }
+        std::sort(patch.begin(), patch.begin() + count, edge_record_before);
+        merge_edge_records(kept, patch.data(), count);
+    }
+
+    void Topology::collect_edges() {
         for (const auto &face : faces) {
             const auto [a, b, c] = face.v;
             if (a >= nodes.size() || b >= nodes.size() || c >= nodes.size() || a == b || b == c ||
                 c == a)
                 topology_error<std::invalid_argument>("Paper topology has an invalid face");
         }
-        // Flat retained storage replaces one tree node per material/mesh edge.
-        // The order field preserves the old map's last-write-wins override rule.
-        state_scratch_.clear();
-        if (state_scratch_.capacity() < states.size())
-            state_scratch_.reserve(std::max(states.size(), state_scratch_.capacity() * 2));
-        for (std::size_t i = 0; i < states.size(); ++i) {
-            auto state = states[i];
-            const auto endpoints = key(state.a, state.b);
-            state.a = endpoints.first;
-            state.b = endpoints.second;
-            state_scratch_.push_back({state, i});
-        }
-        std::sort(state_scratch_.begin(),
-            state_scratch_.end(),
-            [](const StoredState &left, const StoredState &right) {
-                const auto lhs = key(left.state.a, left.state.b),
-                           rhs = key(right.state.a, right.state.b);
-                return lhs != rhs ? lhs < rhs : left.order > right.order;
-            });
-        auto &areas = area_scratch_;
-        if (areas.capacity() < nodes.size())
-            areas.reserve(std::max(nodes.size(), areas.capacity() * 2));
-        areas.assign(nodes.size(), 0);
-        ids_.clear();
-        if (ids_.capacity() < nodes.size())
-            ids_.reserve(std::max(nodes.size(), ids_.capacity() * 2));
-        for (std::uint32_t i = 0; i < nodes.size(); ++i) ids_.emplace_back(nodes[i].id, i);
-        std::sort(ids_.begin(), ids_.end());
-        for (std::size_t i = 1; i < ids_.size(); ++i)
-            if (ids_[i - 1].first == ids_[i].first)
-                topology_error<std::invalid_argument>(
-                    "Paper topology has duplicate node identities");
-
-        face_offsets_.assign(nodes.size() + 1, 0);
         // Reuse the unpublished hinge offsets as half-edge bucket counts and cursors.
         hinge_offsets_.assign(nodes.size() + 1, 0);
         const auto edge_count = faces.size() * 3;
@@ -330,23 +397,13 @@ namespace hyprimate::paper {
             edge_scratch_.reserve(std::max(edge_count, edge_scratch_.capacity() * 2));
         }
         for (const auto &f : faces) {
-            const auto &a = nodes[f.v[0]].uv, &b = nodes[f.v[1]].uv, &c = nodes[f.v[2]].uv;
-            const double area = std::abs((b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x)) / 6;
-            for (const auto vertex : f.v) {
-                areas[vertex] += area;
-                ++face_offsets_[vertex + 1];
-            }
             for (unsigned side = 0; side < 3; ++side)
                 ++hinge_offsets_[std::min(f.v[side], f.v[(side + 1) % 3]) + 1];
         }
         std::partial_sum(hinge_offsets_.begin(), hinge_offsets_.end(), hinge_offsets_.begin());
-        std::partial_sum(face_offsets_.begin(), face_offsets_.end(), face_offsets_.begin());
         edge_scratch_.resize(edge_count);
-        vertex_faces_.resize(edge_count);
-        incidence_cursor_.assign(face_offsets_.begin(), face_offsets_.end() - 1);
         for (std::size_t i = 0; i < faces.size(); ++i) {
             const auto &f = faces[i];
-            for (const auto vertex : f.v) vertex_faces_[incidence_cursor_[vertex]++] = i;
             for (unsigned side = 0; side < 3; ++side) {
                 const auto aidx = f.v[side], bidx = f.v[(side + 1) % 3];
                 const auto endpoints = std::minmax(aidx, bidx);
@@ -368,7 +425,62 @@ namespace hyprimate::paper {
                     });
             bucket_begin = bucket_end;
         }
+    }
 
+    void Topology::sort_states(const std::vector<EdgeState> &states) {
+        // Flat retained storage replaces one tree node per material/mesh edge.
+        // The order field preserves the old map's last-write-wins override rule.
+        state_scratch_.clear();
+        if (state_scratch_.capacity() < states.size())
+            state_scratch_.reserve(std::max(states.size(), state_scratch_.capacity() * 2));
+        for (std::size_t i = 0; i < states.size(); ++i) {
+            auto state = states[i];
+            const auto endpoints = key(state.a, state.b);
+            state.a = endpoints.first;
+            state.b = endpoints.second;
+            state_scratch_.push_back({state, i});
+        }
+        std::sort(state_scratch_.begin(),
+            state_scratch_.end(),
+            [](const StoredState &left, const StoredState &right) {
+                const auto lhs = key(left.state.a, left.state.b),
+                           rhs = key(right.state.a, right.state.b);
+                return lhs != rhs ? lhs < rhs : left.order > right.order;
+            });
+    }
+
+    void Topology::prepare_publish() {
+        check_storage_limits();
+        auto &areas = area_scratch_;
+        if (areas.capacity() < nodes.size())
+            areas.reserve(std::max(nodes.size(), areas.capacity() * 2));
+        areas.assign(nodes.size(), 0);
+        ids_.clear();
+        if (ids_.capacity() < nodes.size())
+            ids_.reserve(std::max(nodes.size(), ids_.capacity() * 2));
+        for (std::uint32_t i = 0; i < nodes.size(); ++i) ids_.emplace_back(nodes[i].id, i);
+        std::sort(ids_.begin(), ids_.end());
+        for (std::size_t i = 1; i < ids_.size(); ++i)
+            if (ids_[i - 1].first == ids_[i].first)
+                topology_error<std::invalid_argument>(
+                    "Paper topology has duplicate node identities");
+        face_offsets_.assign(nodes.size() + 1, 0);
+        for (const auto &f : faces) {
+            const auto &a = nodes[f.v[0]].uv, &b = nodes[f.v[1]].uv, &c = nodes[f.v[2]].uv;
+            const double area = std::abs((b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x)) / 6;
+            for (const auto vertex : f.v) {
+                areas[vertex] += area;
+                ++face_offsets_[vertex + 1];
+            }
+        }
+        std::partial_sum(face_offsets_.begin(), face_offsets_.end(), face_offsets_.begin());
+        vertex_faces_.resize(faces.size() * 3);
+        incidence_cursor_.assign(face_offsets_.begin(), face_offsets_.end() - 1);
+        for (std::size_t i = 0; i < faces.size(); ++i)
+            for (const auto vertex : faces[i].v) vertex_faces_[incidence_cursor_[vertex]++] = i;
+    }
+
+    void Topology::publish_edges(double total_mass, std::uint64_t generation) {
         // Check all groups before replacing hinges or exposing adjacency:
         // later invalid edge must not leave a prefix.
         std::size_t hinge_count = 0, hinge_incidence = 0;
@@ -444,16 +556,35 @@ namespace hyprimate::paper {
                 if (vertex != UINT32_MAX) vertex_hinges_[incidence_cursor_[vertex]++] = i;
         }
         double area = 0;
-        for (std::size_t i = 0; i < areas.size(); ++i)
-            if (nodes[i].inv_mass > 0) area += areas[i];
+        for (std::size_t i = 0; i < area_scratch_.size(); ++i)
+            if (nodes[i].inv_mass > 0) area += area_scratch_[i];
         const double density = total_mass / std::max(area, 1e-18);
         for (std::size_t i = 0; i < nodes.size(); ++i)
-            if (nodes[i].inv_mass > 0) nodes[i].inv_mass = 1 / std::max(areas[i] * density, 1e-18);
+            if (nodes[i].inv_mass > 0)
+                nodes[i].inv_mass = 1 / std::max(area_scratch_[i] * density, 1e-18);
         adjacency_nodes_ = nodes.size();
         schedule_hinges();
         // A failed or reentrant rebuild leaves adjacency invalid; the generation
         // bump at entry also keeps pre-rebuild snapshots from matching again.
         if (adjacency_generation_ == generation) adjacency_valid_ = true;
+    }
+
+    void Topology::publish_cached_edges(
+        const std::vector<EdgeState> &states, double total_mass, std::uint64_t generation) {
+        sort_states(states);
+        prepare_publish();
+        publish_edges(total_mass, generation);
+    }
+
+    void Topology::rebuild(const std::vector<EdgeState> &states, double total_mass) {
+        const std::uint64_t generation = ++adjacency_generation_;
+        adjacency_valid_ = false;
+        scheduled_hinges_ = SIZE_MAX;
+        check_storage_limits();
+        collect_edges();
+        sort_states(states);
+        prepare_publish();
+        publish_edges(total_mass, generation);
     }
 
     void Topology::schedule_hinges() {
@@ -580,7 +711,12 @@ namespace hyprimate::paper {
             }
         }
         splits_.push_back(std::move(record));
-        rebuild(states, total_mass);
+        const std::uint64_t generation = ++adjacency_generation_;
+        adjacency_valid_ = false;
+        scheduled_hinges_ = SIZE_MAX;
+        check_storage_limits();
+        update_split_edges(incident);
+        publish_cached_edges(states, total_mass, generation);
         patch.push_back(mid);
         conserve_momentum(nodes, patch, old_linear, old_angular);
         return true;
@@ -664,8 +800,14 @@ namespace hyprimate::paper {
         for (auto &f : faces)
             for (auto &v : f.v)
                 if (v > m) --v;
+        const std::size_t parents = record.parents.size();
         splits_.erase(splits_.begin() + static_cast<std::ptrdiff_t>(index));
-        rebuild(states, total_mass);
+        const std::uint64_t generation = ++adjacency_generation_;
+        adjacency_valid_ = false;
+        scheduled_hinges_ = SIZE_MAX;
+        check_storage_limits();
+        update_collapse_edges(children, m, parents);
+        publish_cached_edges(states, total_mass, generation);
         patch.erase(std::remove(patch.begin(), patch.end(), m), patch.end());
         for (auto &vertex : patch)
             if (vertex > m) --vertex;
