@@ -13,6 +13,7 @@
 #include "parameter_indices.hpp"
 #include "hyprimate_window_worker_v3.h"
 #include "hyprimate_wasm_v1.h"
+#include "shared/CheckpointRing.hpp"
 #include "window/cloth/ClothHandoff.hpp"
 
 namespace {
@@ -34,8 +35,7 @@ struct State {
     Transition kind = Transition::Open;
     std::uint64_t serial = 0, candidate_serial = 0, drawn_serial = 0;
     handoff::Buffer candidate{}, incoming{};
-    std::array<handoff::Buffer, 8> drawn{};
-    std::array<std::uint64_t, 8> drawn_serials{};
+    CheckpointRing<handoff::Buffer, 8> drawn{};
     NormalizedSheet sheet{};
     bool ready = false;
 };
@@ -208,21 +208,10 @@ extern "C" HYPRIMATE_ENTRY("simulate") std::int32_t simulate() {
     if (state && state->kind == Transition::Open && publication.last_drawn_serial &&
         publication.last_drawn_serial != state->drawn_serial) {
         if (publication.last_drawn_serial != state->candidate_serial) return -1;
-        std::size_t slot = state->drawn_serials.size();
-        for (std::size_t i = 0; i < state->drawn_serials.size(); ++i) {
-            if (!state->drawn_serials[i]) { slot = i; break; }
-            if (publication.retain_from_serial &&
-                state->drawn_serials[i] < publication.retain_from_serial &&
-                (slot == state->drawn_serials.size() ||
-                 state->drawn_serials[i] < state->drawn_serials[slot])) slot = i;
-        }
-        if (slot == state->drawn_serials.size()) {
-            slot = 0;
-            for (std::size_t i = 1; i < state->drawn_serials.size(); ++i)
-                if (state->drawn_serials[i] < state->drawn_serials[slot]) slot = i;
-        }
-        state->drawn[slot].swap(state->candidate);
-        state->drawn_serials[slot] = state->candidate_serial;
+        // A fence protecting every slot refuses the record instead of evicting a
+        // protected rollback target; the drawn serial still commits below.
+        state->drawn.record(state->candidate_serial, publication.retain_from_serial,
+            [&](handoff::Buffer &entry) { entry.swap(state->candidate); });
         state->drawn_serial = std::exchange(state->candidate_serial, 0);
     }
     if (job.op == HYPRIMATE_WINDOW_WORKER_BEGIN) {
@@ -240,11 +229,9 @@ extern "C" HYPRIMATE_ENTRY("simulate") std::int32_t simulate() {
         const auto serial = publication.rollback_serial;
         if (!state || state->kind != Transition::Open || o.event != HYPRIMATE_CLOSE ||
             job.serial <= state->serial || job.advance_s != 0 || !serial) return -1;
-        std::size_t slot = state->drawn_serials.size();
-        for (std::size_t i = 0; i < state->drawn_serials.size(); ++i)
-            if (state->drawn_serials[i] == serial) { slot = i; break; }
-        if (slot == state->drawn_serials.size()) return -1;
-        state->incoming.swap(state->drawn[slot]);
+        auto *checkpoint = state->drawn.find(serial);
+        if (!checkpoint) return -1;
+        state->incoming.swap(*checkpoint);
         state->candidate_serial = state->drawn_serial = 0;
         state->serial = job.serial;
         if (!begin(o, params, words, true, serial)) return -1;
