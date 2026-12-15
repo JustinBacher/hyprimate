@@ -15,6 +15,7 @@
 #include "CloseBatch.hpp"
 #include "SlotPool.hpp"
 #include "StyleContract.hpp"
+#include "TrackedWindows.hpp"
 #include "WindowAnimationCore.hpp"
 #include "WindowAnimationPort.hpp"
 #include "WindowMappedAdmission.hpp"
@@ -278,14 +279,13 @@ namespace hyprimate::animation {
         Port &m_port;
         Resources &m_resources;
         Policy m_policy{};
-        std::vector<Tracked> m_tracked;
+        TrackedWindows<Tracked> m_tracked;
         WindowAnimationCore m_core;
         std::uint64_t m_configure_revision = 0;
         // Continuation authority is revoked even when reload preserves a
         // pinned animation and its general callback ticket remains valid.
         std::uint64_t m_continuation_revision = 0;
         std::uint64_t m_seed = 0;
-        std::uint64_t m_next_incarnation = 0;
         CallbackLifetime m_callbacks;
         InFlightWarp *m_warps = nullptr;
     };

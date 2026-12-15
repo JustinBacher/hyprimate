@@ -44,17 +44,20 @@ namespace hyprimate::animation {
     template <class Port, class... Styles>
     bool CWindowAnimations<Port, StyleList<Styles...>>::tail_allowed(
         Handle handle, const Canvas &canvas, bool retained_no_screen_share) const {
+        const auto ticket = callback_ticket();
+        if (!allows_draw(canvas) || !ticket.valid()) return false;
         const auto *entry = record(handle);
-        if (!allows_draw(canvas) || !m_policy.enabled || m_policy.inert || entry == nullptr ||
+        if (!m_policy.enabled || m_policy.inert || entry == nullptr ||
             !entry->is_mapped() || !entry->current.running || !entry->current.tail) {
             return false;
         }
-        const auto ticket = callback_ticket();
-        const auto *window = tracked(entry->origin);
+        const auto origin = entry->origin;
+        const auto *window = tracked(origin);
         if (!window || window->handle != handle) return false;
         const auto WINDOW = window->window;
         const bool capture = canvas.captures_pixels();
-        if (!m_port.tail_source_allowed(WINDOW, entry->origin, capture) || !ticket.valid())
+        if (!ticket.valid() || !mapped_record(handle) ||
+            !m_port.tail_source_allowed(WINDOW, origin, capture) || !ticket.valid())
             return false;
         entry = mapped_record(handle);
         return entry && entry->current.running && entry->current.tail &&
@@ -722,17 +725,17 @@ namespace hyprimate::animation {
     void CWindowAnimations<Port, StyleList<Styles...>>::profile_frame_presented(MonitorId monitor) {
         if (!perf::enabled() || monitor == 0) return;
         const auto SESSION = perf::generation();
-        for (const auto &window : m_tracked) {
-            if (!window.handle) continue;
+        m_tracked.for_each_existing(callback_ticket(), [&](const Tracked &window) {
+            if (!window.handle) return;
             auto *entry = record(*window.handle);
             if (!entry || !entry->is_mapped() || entry->mapped().profile_monitor != monitor)
-                continue;
+                return;
             entry->mapped().profile_monitor = 0;
             if (entry->mapped().profile_generation != SESSION || !entry->current.running ||
                 entry->current.native_presentation)
-                continue;
+                return;
             perf::touch(profile_key(window.handle->style), monitor);
-        }
+        });
     }
 
     template <class Port, class... Styles>
@@ -869,29 +872,34 @@ namespace hyprimate::animation {
     template <class Port, class... Styles>
     void CWindowAnimations<Port, StyleList<Styles...>>::after_windows(
         MonitorId monitor, Canvas &canvas) {
-        if (!allows_draw(canvas)) {
-            return;
-        }
+        const auto ticket = callback_ticket();
+        if (!allows_draw(canvas) || !ticket.valid()) return;
         auto facts = m_port.monitor_facts(monitor);
-        if (!facts) {
-            return;
-        }
-        for (auto &window : m_tracked) {
-            if (!window.handle || !window.previous || window.previous->monitor != monitor ||
-                window.previous->workspace_visible) {
-                continue;
-            }
-            const auto *entry = record(*window.handle);
-            if (!entry || !entry->is_mapped() ||
-                !tail_allowed(entry->handle, canvas, entry->mapped().retained_no_screen_share)) {
-                continue;
-            }
-            auto retained = m_port.retained_mapped_image(entry->handle);
-            if (!retained || retained->image == nullptr) {
-                continue;
-            }
+        if (!facts || !ticket.valid()) return;
+        const auto on_departing_workspace = [&](const Tracked &window) {
+            return window.handle && window.previous && window.previous->monitor == monitor &&
+                   !window.previous->workspace_visible;
+        };
+        m_tracked.for_each_existing(ticket, [&](const Tracked &window) {
+            if (!on_departing_workspace(window)) return;
+            const auto id = window.id;
+            const auto incarnation = window.incarnation;
+            const auto handle = *window.handle;
+            const auto reborrow = [&]() -> const Tracked * {
+                const auto *current = ticket.valid() ? m_tracked.find(id, incarnation) : nullptr;
+                return current && current->handle == handle && on_departing_workspace(*current)
+                           ? current : nullptr;
+            };
+            const auto *entry = mapped_record(handle);
+            if (!entry || !tail_allowed(handle, canvas, entry->mapped().retained_no_screen_share) ||
+                !reborrow()) return;
+            auto retained = m_port.retained_mapped_image(handle);
+            const auto *current = reborrow();
+            if (!current || !retained || !retained->image) return;
+            entry = mapped_record(handle);
+            if (!entry || !entry->current.running || !entry->current.tail) return;
             const auto &capture =
-                window.tail_capture_valid ? window.tail_capture : retained->capture;
+                current->tail_capture_valid ? current->tail_capture : retained->capture;
             const auto &bounds = entry->current.bounds;
             const Box OUTPUT{(capture.x + bounds.x - facts->screen.x) * facts->scale,
                 (capture.y + bounds.y - facts->screen.y) * facts->scale,
@@ -907,18 +915,19 @@ namespace hyprimate::animation {
                 retained->image_origin,
                 retained->image_size,
                 facts->scale,
-                window.previous->window_rounding,
-                window.previous->window_rounding_power,
+                current->previous->window_rounding,
+                current->previous->window_rounding_power,
                 1,
                 monitor,
                 facts->frame,
                 entry->mapped().retained_no_screen_share};
             if (is_usable(OUTPUT)) {
-                m_port.queue_tail(entry->handle, canvas, *retained->image, INFO);
+                m_port.queue_tail(handle, canvas, *retained->image, INFO);
             }
-        }
+        });
         (
             [&] {
+                if (!ticket.valid()) return;
                 if constexpr (ScreenAfterWindows<Styles,
                                   typename Styles::Resources,
                                   ScreenDraw<Canvas>>) {

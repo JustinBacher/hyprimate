@@ -165,36 +165,24 @@ namespace hyprimate::animation {
         if (m_policy.during_workspace_switch) {
             return true;
         }
-        const auto LIMIT = m_next_incarnation;
-        std::size_t index = 0;
-        while (index < m_tracked.size() && m_tracked[index].incarnation <= LIMIT) {
-            const auto ID = m_tracked[index].id;
-            const auto SERIAL = m_tracked[index].incarnation;
-            const auto WINDOW = m_tracked[index].window;
-            if (m_tracked[index].driven) {
-                const auto observation = m_port.observe(WINDOW);
-                auto *current = tracked(ID);
-                if (observation && observation->monitor == monitor && current != nullptr &&
-                    current->incarnation == SERIAL && current->driven) {
-                    release_drive(*current);
-                    current = tracked(ID);
-                    if (current != nullptr && current->incarnation == SERIAL) {
-                        const auto after = m_port.observe(WINDOW);
-                        current = tracked(ID);
-                        if (current != nullptr && current->incarnation == SERIAL) current->previous = after;
-                    }
-                }
-            }
-            if (index < m_tracked.size() && m_tracked[index].incarnation == SERIAL) {
-                ++index;
-            } else {
-                index = static_cast<std::size_t>(std::upper_bound(m_tracked.begin(), m_tracked.end(),
-                    SERIAL, [](std::uint64_t serial, const auto &window) {
-                        return serial < window.incarnation;
-                    }) - m_tracked.begin());
-            }
-        }
-        return m_warps == nullptr;
+        const auto ticket = callback_ticket();
+        m_tracked.for_each_existing(ticket, [&](Tracked &window) {
+            if (!window.driven) return;
+            const auto id = window.id;
+            const auto incarnation = window.incarnation;
+            const auto ref = window.window;
+            const auto reborrow = [&] {
+                return ticket.valid() ? m_tracked.find(id, incarnation) : nullptr;
+            };
+            const auto observation = m_port.observe(ref);
+            auto *current = reborrow();
+            if (!observation || observation->monitor != monitor || !current || !current->driven) return;
+            release_drive(*current);
+            if (!reborrow()) return;
+            auto after = m_port.observe(ref);
+            if (auto *refreshed = reborrow()) refreshed->previous = std::move(after);
+        });
+        return ticket.valid() && m_warps == nullptr;
     }
     template <class Port, class... Styles>
     bool CWindowAnimations<Port, StyleList<Styles...>>::apply(

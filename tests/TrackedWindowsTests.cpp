@@ -1,0 +1,55 @@
+#include <vector>
+
+#include "Check.hpp"
+#include "window/TrackedWindows.hpp"
+#include "window/WindowAnimationEntry.hpp"
+
+using namespace hyprimate::animation;
+
+namespace {
+    struct Entry {
+        WindowId id;
+        std::uint64_t incarnation = 0;
+        bool expired = false;
+        std::optional<Handle> handle{};
+    };
+}
+
+int main() {
+    TrackedWindows<Entry> windows;
+    CallbackLifetime callbacks;
+    windows.admit({.id = 1});
+    windows.admit({.id = 2});
+    windows.admit({.id = 3, .expired = true, .handle = Handle{}});
+    const auto first = windows.find(1)->incarnation;
+    const auto second = windows.find(2)->incarnation;
+    const auto *third = windows.find(3);
+    windows.forget(3, third->incarnation);
+    CHECK(windows.find(3) == third);
+    CHECK(!windows.take_expired());
+
+    std::vector<WindowId> visited;
+    windows.for_each_existing(callbacks.ticket(), [&](const Entry &entry) {
+        visited.push_back(entry.id);
+        if (entry.id != 1) return;
+        windows.forget(1, first);
+        windows.forget(2, second);
+        windows.admit({.id = 1});
+        for (WindowId id = 4; id <= 1000; ++id) windows.admit({.id = id});
+    });
+    CHECK((visited == std::vector<WindowId>{1, 3}));
+    CHECK(windows.find(3) == third);
+    CHECK(windows.find(1)->incarnation > first);
+    windows.forget(1, first);
+    CHECK(windows.find(1));
+    windows.find(3)->handle.reset();
+    CHECK(windows.take_expired() == 3);
+    CHECK(!windows.find(3));
+
+    visited.clear();
+    std::as_const(windows).for_each_existing(callbacks.ticket(), [&](const Entry &entry) {
+        visited.push_back(entry.id);
+        callbacks.invalidate();
+    });
+    CHECK((visited == std::vector<WindowId>{1}));
+}

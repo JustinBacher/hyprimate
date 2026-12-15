@@ -306,6 +306,10 @@ if(BUILD_TESTING)
     target_link_libraries(window-tracker-tests PRIVATE hyprimate-core)
     add_test(NAME window-tracker-tests COMMAND window-tracker-tests)
 
+    add_executable(tracked-windows-tests tests/TrackedWindowsTests.cpp)
+    target_link_libraries(tracked-windows-tests PRIVATE hyprimate-core)
+    add_test(NAME tracked-windows-tests COMMAND tracked-windows-tests)
+
     add_executable(window-animation-core-tests tests/WindowAnimationCoreTests.cpp)
     target_link_libraries(window-animation-core-tests PRIVATE hyprimate-core)
     add_test(NAME window-animation-core-tests COMMAND window-animation-core-tests)

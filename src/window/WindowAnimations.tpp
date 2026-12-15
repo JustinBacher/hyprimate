@@ -125,18 +125,12 @@ namespace hyprimate::animation {
     }
     template <class Port, class... Styles>
     auto CWindowAnimations<Port, StyleList<Styles...>>::tracked(WindowId window_id) -> Tracked * {
-        const auto ITER = std::find_if(m_tracked.begin(),
-            m_tracked.end(),
-            [window_id](const auto &item) { return item.id == window_id; });
-        return ITER == m_tracked.end() ? nullptr : &*ITER;
+        return m_tracked.find(window_id);
     }
     template <class Port, class... Styles>
     auto CWindowAnimations<Port, StyleList<Styles...>>::tracked(WindowId window_id) const
         -> const Tracked * {
-        const auto ITER = std::find_if(m_tracked.begin(),
-            m_tracked.end(),
-            [window_id](const auto &item) { return item.id == window_id; });
-        return ITER == m_tracked.end() ? nullptr : &*ITER;
+        return m_tracked.find(window_id);
     }
     template <class Port, class... Styles>
     void CWindowAnimations<Port, StyleList<Styles...>>::abort_capture(Handle handle) {
@@ -145,13 +139,11 @@ namespace hyprimate::animation {
     }
     template <class Port, class... Styles>
     void CWindowAnimations<Port, StyleList<Styles...>>::track(Port::WindowRef window) {
+        const auto ticket = callback_ticket();
         const auto WINDOW_ID = m_port.identity(window);
-        if (WINDOW_ID == 0 || tracked(WINDOW_ID) != nullptr) {
-            return;
-        }
-        m_tracked.push_back(Tracked{.window = std::move(window),
+        if (!ticket.valid()) return;
+        m_tracked.admit(Tracked{.window = std::move(window),
             .id = WINDOW_ID,
-            .incarnation = ++m_next_incarnation,
             .previous = std::nullopt,
             .handle = std::nullopt});
     }
@@ -450,24 +442,24 @@ namespace hyprimate::animation {
     template <class Port, class... Styles>
     void CWindowAnimations<Port, StyleList<Styles...>>::unmap(WindowId window_id) {
         auto *window = tracked(window_id);
-        if (window == nullptr) {
-            return;
-        }
+        if (!window) return;
+        const auto ticket = callback_ticket();
+        const auto incarnation = window->incarnation;
         if (window->handle) {
             const auto *entry = record(*window->handle);
             if (entry != nullptr && entry->is_mapped()) {
                 end(entry->handle, End::Interrupted);
             }
         }
-        window = tracked(window_id);
-        if (m_warps != nullptr && window != nullptr && window->handle &&
-            record(*window->handle) == nullptr)
+        if (!ticket.valid()) return;
+        window = m_tracked.find(window_id, incarnation);
+        if (!window) return;
+        if (m_warps != nullptr && window->handle && !record(*window->handle))
             window->expired = true;
-        if (window == nullptr || window->handle) {
-            return;
-        }
+        if (window->handle) return;
         m_port.forget_window_reference(window_id);
-        std::erase_if(m_tracked, [window_id](const auto &item) { return item.id == window_id; });
+        if (!ticket.valid()) return;
+        m_tracked.forget(window_id, incarnation);
     }
     template <class Port, class... Styles>
     void CWindowAnimations<Port, StyleList<Styles...>>::destroyed(WindowId window_id) {
@@ -661,35 +653,16 @@ namespace hyprimate::animation {
         // A render callback reached from a native geometry update must not
         // drive another window while the native animation manager is in use.
         if (m_warps != nullptr) return;
+        const auto ticket = callback_ticket();
         tick_screens(stamp);
-        // Visit only the generations present at entry. A callback may erase or
-        // append windows, but must not skip an unrelated original generation.
-        const auto LIMIT = m_next_incarnation;
-        std::size_t index = 0;
-        while (index < m_tracked.size() && m_tracked[index].incarnation <= LIMIT) {
-            const auto SERIAL = m_tracked[index].incarnation;
-            frame_mapped(m_tracked[index], stamp);
-            if (index < m_tracked.size() && m_tracked[index].incarnation == SERIAL) {
-                ++index;
-            } else {
-                index = static_cast<std::size_t>(std::upper_bound(m_tracked.begin(),
-                                                     m_tracked.end(),
-                                                     SERIAL,
-                                                     [](std::uint64_t serial, const auto &window) {
-                                                         return serial < window.incarnation;
-                                                     }) -
-                                                 m_tracked.begin());
-            }
-        }
+        if (!ticket.valid()) return;
+        m_tracked.for_each_existing(ticket, [&](Tracked &window) { frame_mapped(window, stamp); });
+        if (!ticket.valid()) return;
         for_each_entry_reverse([&](Record &entry) { frame_dying(entry, stamp); });
-        for (;;) {
-            const auto expired = std::find_if(m_tracked.begin(),
-                m_tracked.end(),
-                [](const auto &window) { return window.expired && !window.handle; });
-            if (expired == m_tracked.end()) break;
-            const auto ID = expired->id;
-            m_tracked.erase(expired);
-            m_port.forget_window_reference(ID);
+        while (ticket.valid()) {
+            const auto expired = m_tracked.take_expired();
+            if (!expired) break;
+            m_port.forget_window_reference(*expired);
         }
     }
 
@@ -812,26 +785,12 @@ namespace hyprimate::animation {
     }
     template <class Port, class... Styles>
     void CWindowAnimations<Port, StyleList<Styles...>>::detach_transformers() {
-        const auto LIMIT = m_next_incarnation;
-        std::size_t index = 0;
-        while (index < m_tracked.size() && m_tracked[index].incarnation <= LIMIT) {
-            const auto SERIAL = m_tracked[index].incarnation;
-            if (m_tracked[index].handle) {
-                const auto WINDOW = m_tracked[index].window;
-                detach_transformer(WINDOW, *m_tracked[index].handle);
+        m_tracked.for_each_existing(callback_ticket(), [&](const Tracked &window) {
+            if (window.handle) {
+                const auto ref = window.window;
+                detach_transformer(ref, *window.handle);
             }
-            if (index < m_tracked.size() && m_tracked[index].incarnation == SERIAL) {
-                ++index;
-            } else {
-                index = static_cast<std::size_t>(std::upper_bound(m_tracked.begin(),
-                                                     m_tracked.end(),
-                                                     SERIAL,
-                                                     [](std::uint64_t serial, const auto &window) {
-                                                         return serial < window.incarnation;
-                                                     }) -
-                                                 m_tracked.begin());
-            }
-        }
+        });
     }
     template <class Port, class... Styles>
     void CWindowAnimations<Port, StyleList<Styles...>>::end_all() {
@@ -901,18 +860,25 @@ namespace hyprimate::animation {
             if ((screen_needs_frame<Styles>(monitor) || ...)) outputs.push_back(monitor);
         }
         reset(true);
+        const auto ticket = callback_ticket();
         for (const auto MONITOR : outputs) {
             m_port.recheck_scanout(MONITOR);
+            if (!ticket.valid()) return;
         }
-        for (auto &window : m_tracked) {
-            if (window.handle) {
-                continue;
-            }
-            window.previous = m_port.observe(window.window);
-            window.previous_sample = {};
-            window.admission.reset_for_reload(window.previous);
-            window.workspace_movement =
-                m_policy.workspace_movement && window.previous && !window.previous->pinned;
-        }
+        m_tracked.for_each_existing(ticket, [&](const Tracked &window) {
+            if (window.handle) return;
+            const auto id = window.id;
+            const auto incarnation = window.incarnation;
+            const auto ref = window.window;
+            auto previous = m_port.observe(ref);
+            if (!ticket.valid()) return;
+            auto *current = m_tracked.find(id, incarnation);
+            if (!current || current->handle) return;
+            current->previous = std::move(previous);
+            current->previous_sample = {};
+            current->admission.reset_for_reload(current->previous);
+            current->workspace_movement = m_policy.workspace_movement && current->previous &&
+                                          !current->previous->pinned;
+        });
     }
 }  // namespace hyprimate::animation

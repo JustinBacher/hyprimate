@@ -764,9 +764,7 @@ namespace hyprimate::animation {
             window->handle.reset();
             m_port.forget_window_reference(window_id);
             if (!CALLBACK.alive()) return;
-            std::erase_if(m_tracked, [window_id, INCARNATION](const auto &item) {
-                return item.id == window_id && item.incarnation == INCARNATION && !item.handle;
-            });
+            m_tracked.forget(window_id, INCARNATION);
         }
         entry = bound_record();
         if (entry == nullptr) return;
