@@ -12,28 +12,50 @@ namespace hyprimate::detail {
     // NOLINTNEXTLINE(readability-function-cognitive-complexity): Preserve cache and merge-event
     // evaluation order.
     const CollapseCache &collapse(const BubbleSurface &surface) {
-        static thread_local std::array<CollapseCache, 2> cache;
-        auto &entry = surface.spherical ? cache.back() : cache.front();
+        // Fully-associative bounded pool: the former two slots held one key per membrane
+        // kind, so alternating flat windows (or windows plus their shells) evicted each
+        // other every frame. Round-robin replacement needs no hit promotion; any working
+        // set that fits stays resident. Fixed thread-local storage, no allocation.
+        static thread_local std::array<CollapseCache, K_BUBBLE_COLLAPSE_CACHE_ENTRIES> cache;
+        static thread_local std::size_t next_victim = 0;
         const auto HOLE_COUNT = std::min(surface.hole_count, K_BUBBLE_HOLES);
-        bool same = entry.valid && entry.key.speed == surface.speed &&
-                    entry.key.hole_count == surface.hole_count &&
-                    entry.key.half_size.x == surface.half_size.x &&
-                    entry.key.half_size.y == surface.half_size.y;
-        const auto *cached = entry.key.holes.data();
-        const auto *current = surface.holes.data();
-        for (std::size_t i = 0; same && i < HOLE_COUNT; ++i) {
-            const auto &cached_hole = *cached++;
-            const auto &current_hole = *current++;
-            same = cached_hole.start == current_hole.start &&
-                   cached_hole.centre.x == current_hole.centre.x &&
-                   cached_hole.centre.y == current_hole.centre.y &&
-                   cached_hole.centre.z == current_hole.centre.z &&
-                   cached_hole.phase == current_hole.phase;
+        for (auto &entry : cache) {
+            bool same = entry.valid && entry.key.spherical == surface.spherical &&
+                        entry.key.speed == surface.speed &&
+                        entry.key.hole_count == surface.hole_count &&
+                        entry.key.half_size.x == surface.half_size.x &&
+                        entry.key.half_size.y == surface.half_size.y;
+            const auto *cached = entry.key.holes.data();
+            const auto *current = surface.holes.data();
+            for (std::size_t i = 0; same && i < HOLE_COUNT; ++i) {
+                const auto &cached_hole = *cached++;
+                const auto &current_hole = *current++;
+                same = cached_hole.start == current_hole.start &&
+                       cached_hole.centre.x == current_hole.centre.x &&
+                       cached_hole.centre.y == current_hole.centre.y &&
+                       cached_hole.centre.z == current_hole.centre.z &&
+                       cached_hole.phase == current_hole.phase;
+            }
+            if (same) {
+                return entry;
+            }
         }
-        if (same) {
-            return entry;
+        auto &entry = cache[next_victim];
+        next_victim = (next_victim + 1) % cache.size();
+        entry.key = {
+            .half_size = surface.half_size,
+            .speed = surface.speed,
+            .hole_count = surface.hole_count,
+            .spherical = surface.spherical,
+        };
+        const auto *key_hole = surface.holes.data();
+        for (std::size_t i = 0; i < HOLE_COUNT; ++i, ++key_hole) {
+            entry.key.holes[i] = {
+                .centre = key_hole->centre,
+                .start = key_hole->start,
+                .phase = key_hole->phase,
+            };
         }
-        entry.key = surface;
         entry.position = {};
         entry.time = 0;
         entry.merge_count = 0;

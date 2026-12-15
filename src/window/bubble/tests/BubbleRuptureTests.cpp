@@ -485,6 +485,61 @@ namespace {
             std::ranges::any_of(ACTUAL, [](const BubbleSheet &sheet) { return sheet.id == 1200; }));
     }
 
+    void collapse_cache_retains_alternating_surfaces() {
+        // Regression for the former two-slot collapse cache: one key per membrane kind, so
+        // alternating flat surfaces evicted each other every frame. Retention is visible
+        // through the returned references: A/B/A must hand back A's original entry with
+        // identical results while B's entry still yields B's results.
+        BubbleSurface flat;
+        flat.half_size = {.x = 200, .y = 150};
+        flat.speed = 300;
+        flat.hole_count = K_BUBBLE_HOLES;
+        flat.holes[0].centre = {.x = 0, .y = -70, .z = 0};
+        flat.holes[1].centre = {.x = 70, .y = 0, .z = 0};
+        flat.holes[2].centre = {.x = 0, .y = 70, .z = 0};
+        flat.holes[3].centre = {.x = -70, .y = 0, .z = 0};
+
+        const auto &first_flat = detail::collapse(flat);
+        const auto flat_snapshot = first_flat;
+        BubbleSurface other = flat;
+        other.speed = 150;
+        const auto &first_other = detail::collapse(other);
+        const auto other_snapshot = first_other;
+        CHECK(&first_other != &first_flat);
+        CHECK(other_snapshot.time != flat_snapshot.time);
+
+        const auto &again_flat = detail::collapse(flat);
+        CHECK(&again_flat == &first_flat);
+        CHECK(again_flat.time == flat_snapshot.time && again_flat.position == flat_snapshot.position &&
+              again_flat.merge_count == flat_snapshot.merge_count);
+        CHECK(first_other.time == other_snapshot.time &&
+              first_other.position == other_snapshot.position);
+
+        // `spherical` is part of the key: a twin differing only there neither false-hits
+        // the flat entry nor evicts it.
+        BubbleSurface spherical_twin = flat;
+        spherical_twin.spherical = true;
+        const auto &spherical = detail::collapse(spherical_twin);
+        CHECK(&spherical != &first_flat);
+        CHECK(spherical.time != flat_snapshot.time || spherical.position.x != flat_snapshot.position.x ||
+              spherical.position.y != flat_snapshot.position.y);
+        CHECK(&detail::collapse(flat) == &first_flat);
+
+        // Frame-advancing fields collapse never reads must not defeat reuse.
+        BubbleSurface advanced = flat;
+        advanced.clock = 1;
+        advanced.holes[0].radius = 123;
+        advanced.holes[0].amplitude.fill(1);
+        advanced.holes[1].precursor = .5;
+        CHECK(&detail::collapse(advanced) == &first_flat);
+
+        // A keyed generation field (rim phase) must miss to a different retained entry.
+        BubbleSurface phased = flat;
+        phased.holes[0].phase[0] += 1;
+        CHECK(&detail::collapse(phased) != &first_flat);
+        CHECK(&detail::collapse(flat) == &first_flat);
+    }
+
     void sheets_contract() {
         Bubble bubble;
         bubble.begin(Transition::Close, BubbleDuration{2.0}, 19, SIZE);
@@ -647,6 +702,7 @@ int main() {
     curled_geometry_and_attachments();
     spherical_peel_azimuth_round_trip();
     all_pairwise_merges_fit();
+    collapse_cache_retains_alternating_surfaces();
     sheets_contract();
     pinch_birth_is_continuous();
     sheets_keep_their_source_material();
