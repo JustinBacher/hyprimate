@@ -29,7 +29,7 @@ Windows flow like liquid, drape like silk, crumple like paper, scatter into crea
     <source media="(prefers-color-scheme: light)" srcset="docs/media/perf/hyprimate-idle-light.svg">
     <img src="docs/media/perf/hyprimate-idle-light.svg" width="660" height="56" alt="Hyprimate at rest: CPU +0% frame budget (+15 MB RAM), GPU &lt;1% frame budget (+0 MB VRAM).">
   </picture>
-  <p><sub>Avg. increase over base compositor at rest. Click an effect below to see its impact when animating. · <a href="https://github.com/JustinBacher/hyprimate/wiki/Performance-Methodology">Methodology</a></sub></p>
+  <p><sub>Click an effect below to see its impact when animating. · <a href="https://github.com/JustinBacher/hyprimate/wiki/Performance-Methodology">Methodology</a></sub></p>
 </div>
 
 ## 🪟 Window Animations
