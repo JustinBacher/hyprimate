@@ -22,6 +22,42 @@ namespace {
         int value;
     };
 
+    void construction_reserves_only_its_own_slot() {
+        struct Constructed {
+            int value;
+            explicit Constructed(int value_, const std::function<void()> &during = {})
+                : value(value_) {
+                if (during) during();
+            }
+        };
+        using Pool = hyprimate::CSlotPool<Constructed>;
+        for (bool fail : {false, true}) {
+            Pool pool;
+            auto nested = Pool::INVALID_HANDLE;
+            auto outer = Pool::INVALID_HANDLE;
+            try {
+                outer = pool.emplace(11, [&] {
+                    CHECK(pool.size() == 0);
+                    nested = pool.emplace(22);
+                    if (fail) throw std::runtime_error("outer constructor");
+                });
+            } catch (const std::runtime_error &) {
+                CHECK(fail);
+            }
+            const auto *kept = pool.get(nested);
+            CHECK(kept && kept->value == 22);
+            if (fail) {
+                CHECK(pool.size() == 1);
+                CHECK(pool.emplace(33).index == 0);
+                CHECK(pool.get(nested) == kept && kept && kept->value == 22);
+            } else {
+                CHECK(pool.size() == 2 && outer != nested);
+                const auto *built = pool.get(outer);
+                CHECK(built && built->value == 11);
+            }
+        }
+    }
+
     struct ReentrantState {
         std::function<void()> on_destroy;
         ~ReentrantState() {
@@ -254,6 +290,7 @@ namespace {
 }  // namespace
 
 int main() try {
+    construction_reserves_only_its_own_slot();
     hide_slot_until_destruction_finishes();
     sparse_traversal_across_blocks();
     throwing_emplacement_that_grows();

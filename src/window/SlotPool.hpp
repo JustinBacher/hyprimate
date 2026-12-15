@@ -56,9 +56,16 @@ namespace hyprimate {
             }
             const auto INDEX = m_free;
             auto &slot = slot_at(INDEX);
-            // Leave the free list untouched if T's constructor throws.
-            slot.value.emplace(std::forward<Args>(args)...);
+            // Constructors may enter this pool synchronously. Reserve this slot
+            // before invoking user code, but do not expose it until it is built.
             m_free = slot.next;
+            try {
+                slot.value.emplace(std::forward<Args>(args)...);
+            } catch (...) {
+                slot.next = m_free;
+                m_free = INDEX;
+                throw;
+            }
             slot.occupied = true;
             mark_occupied(INDEX);
             ++m_size;
