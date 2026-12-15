@@ -9,8 +9,10 @@ if ! command -v bwrap >/dev/null; then
     echo 'Skipping standalone SDK proof: bubblewrap is not installed' >&2
     exit 77
 fi
-if ! bwrap --unshare-all --ro-bind /usr /usr /usr/bin/true 2>/dev/null; then
-    echo 'Skipping standalone SDK proof: cannot create a bubblewrap namespace in this environment' >&2
+runtime_mounts=(--ro-bind /usr /usr --ro-bind-try /bin /bin --ro-bind-try /lib /lib
+    --ro-bind-try /lib64 /lib64)
+if ! sandbox_error=$(bwrap --unshare-all "${runtime_mounts[@]}" /usr/bin/true 2>&1); then
+    echo "Skipping standalone SDK proof: bubblewrap runtime unavailable: $sandbox_error" >&2
     exit 77
 fi
 if [[ $# -eq 0 ]]; then
@@ -93,8 +95,7 @@ echo 'keep me' > "$work/out/nonempty/sentinel.txt"
 export EGL_PLATFORM=surfaceless LIBGL_ALWAYS_SOFTWARE=true
 unset MESA_GLES_VERSION_OVERRIDE
 # No /home or repository mount exists in the private mount namespace.
-bwrap --unshare-all --ro-bind /usr /usr --ro-bind-try /bin /bin --ro-bind-try /lib /lib \
-    --ro-bind-try /lib64 /lib64 --proc /proc --dev /dev --tmpfs /tmp \
+bwrap --unshare-all "${runtime_mounts[@]}" --proc /proc --dev /dev --tmpfs /tmp \
     --ro-bind "$work/relocated-sdk" /sdk --ro-bind "$WASI_SDK_PATH" /wasi \
     --bind "$work/src" /work/src --bind "$work/out" /work/out --unsetenv LD_LIBRARY_PATH \
     --setenv WASI_SDK_PATH /wasi --setenv TMPDIR /tmp --chdir /work /bin/sh -ec '
