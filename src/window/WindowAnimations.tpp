@@ -7,6 +7,7 @@
 #include "Profiling.hpp"
 #include "WindowAnimationClock.hpp"
 #include "WindowAnimationGeometry.hpp"
+#include "WindowMappedLifecycle.hpp"
 #include "WindowTracker.hpp"
 #include "diagnostics/SmokeEvidence.hpp"
 #include "perf/Diagnostics.hpp"

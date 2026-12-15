@@ -4,6 +4,8 @@
 #include <optional>
 #include <utility>
 
+#include "WindowMappedPublication.hpp"
+
 namespace hyprimate::animation {
     template <class Port, class... Styles>
     bool CWindowAnimations<Port, StyleList<Styles...>>::mapped_blur_safe(Handle handle) const {
@@ -526,61 +528,84 @@ namespace hyprimate::animation {
     template <class Port, class... Styles>
     std::optional<Observation> CWindowAnimations<Port, StyleList<Styles...>>::mapped_worker_source(
         Handle handle) const {
-        const auto *entry = mapped_record(handle);
-        if (!entry) return std::nullopt;
-        const auto ORIGIN = entry->origin;
-        const auto *window = tracked(ORIGIN);
-        if (!window || window->handle != handle) return std::nullopt;
-        const auto INCARNATION = window->incarnation;
-        const auto WINDOW = window->window;
-        const auto ticket = callback_ticket();
-        const auto still_mapped = [&] {
-            if (!ticket.valid() || !mapped_record(handle)) return false;
-            window = tracked(ORIGIN);
-            return window && window->incarnation == INCARNATION && window->handle == handle;
-        };
-        auto observation = m_port.observe(WINDOW);
-        if (!observation || !still_mapped() || !window->previous ||
-            !public_mapped_source_allowed(*window, *observation) || !still_mapped() ||
-            m_port.mapped_blur_required(WINDOW) || !still_mapped())
-            return std::nullopt;
-        return observation;
+        std::optional<typename Port::WindowRef> window_ref;
+        CallbackLifetime::Ticket ticket;
+        const Tracked *current_window = nullptr;
+        return WindowMappedPublication::worker_source({
+            .origin = [&]() -> std::optional<WindowId> {
+                const auto *entry = mapped_record(handle);
+                if (!entry) return std::nullopt;
+                return entry->origin;
+            },
+            .borrow = [&](WindowId origin) -> std::optional<MappedWorkerSourceBorrow> {
+                const auto *window = tracked(origin);
+                if (!window || window->handle != handle) return std::nullopt;
+                window_ref = window->window;
+                ticket = callback_ticket();
+                return MappedWorkerSourceBorrow{origin, window->incarnation};
+            },
+            .observe =
+                [&](const MappedWorkerSourceBorrow &) { return m_port.observe(*window_ref); },
+            .still_mapped =
+                [&](const MappedWorkerSourceBorrow &borrow) {
+                    if (!ticket.valid() || !mapped_record(handle)) return false;
+                    current_window = tracked(borrow.origin);
+                    return current_window && current_window->incarnation == borrow.incarnation &&
+                           current_window->handle == handle;
+                },
+            .has_previous =
+                [&](const MappedWorkerSourceBorrow &) {
+                    return current_window && current_window->previous.has_value();
+                },
+            .source_allowed =
+                [&](const MappedWorkerSourceBorrow &, const Observation &observation) {
+                    return current_window &&
+                           public_mapped_source_allowed(*current_window, observation);
+                },
+            .blur_required =
+                [&](const MappedWorkerSourceBorrow &) {
+                    return m_port.mapped_blur_required(*window_ref);
+                },
+        });
     }
     template <class Port, class... Styles>
     bool CWindowAnimations<Port, StyleList<Styles...>>::mapped_worker_draw_valid(
         Handle handle, const Draw<Canvas> &draw_info, Observation *validated) const {
-        const auto *entry = record(handle);
-        if (!entry || !entry->is_mapped() || !entry->window_lifecycle ||
-            entry->mapped().mapped_failed || !entry->current.running ||
-            entry->current.owner_pending || entry->current.native_presentation ||
-            !draw_info.canvas || !draw_info.image || !draw_info.real_pass ||
-            draw_info.canvas->pass() != PassKind::Live || draw_info.canvas->captures_pixels() ||
-            !allows_draw(*draw_info.canvas) || draw_info.includes_desktop_pixels ||
-            draw_info.close_bridge_serial || !draw_info.monitor ||
-            draw_info.monitor != entry->monitor || !draw_info.frame ||
-            draw_info.frame != entry->last_frame || !draw_info.window ||
-            draw_info.window != entry->origin || !draw_info.worker_raster_serial)
-            return false;
-        if constexpr (requires { draw_info.canvas->blur_mask(); })
-            if (draw_info.canvas->blur_mask()) return false;
-        const auto observation = mapped_worker_source(handle);
-        if (!observation) return false;
-        entry = mapped_record(handle);
-        const auto *window = entry ? tracked(entry->origin) : nullptr;
-        if (!window || !window->previous || entry->mapped().mapped_failed ||
-            !entry->current.running || entry->current.owner_pending ||
-            entry->current.native_presentation || draw_info.monitor != entry->monitor ||
-            draw_info.frame != entry->last_frame || observation->monitor != entry->monitor ||
-            observation->scale != entry->captured_scale || observation->scale != draw_info.scale ||
-            window->previous->scale != draw_info.scale ||
-            observation->output_transform != draw_info.output_transform ||
-            window->previous->output_transform != draw_info.output_transform ||
-            observation->workspace != window->previous->workspace ||
-            !detail::same_box(draw_info.source, detail::source_device(*observation)) ||
-            !detail::same_box(draw_info.source, detail::source_device(*window->previous)))
-            return false;
-        if (validated) *validated = *observation;
-        return true;
+        const MappedWorkerDrawFacts facts{
+            .has_canvas = draw_info.canvas != nullptr,
+            .has_image = draw_info.image != nullptr,
+            .real_pass = draw_info.real_pass,
+            .includes_desktop_pixels = draw_info.includes_desktop_pixels,
+            .source = draw_info.source,
+            .scale = draw_info.scale,
+            .output_transform = draw_info.output_transform,
+            .monitor = draw_info.monitor,
+            .window = draw_info.window,
+            .frame = draw_info.frame,
+            .close_bridge_serial = draw_info.close_bridge_serial,
+            .worker_raster_serial = draw_info.worker_raster_serial,
+        };
+        return WindowMappedPublication::draw_valid(facts,
+            {
+                .canvas_is_live = [&] { return draw_info.canvas->pass() == PassKind::Live; },
+                .canvas_captures_pixels = [&] { return draw_info.canvas->captures_pixels(); },
+                .draw_allowed = [&] { return allows_draw(*draw_info.canvas); },
+                .canvas_blur_mask =
+                    [&] {
+                        if constexpr (requires { draw_info.canvas->blur_mask(); })
+                            return draw_info.canvas->blur_mask();
+                        else
+                            return false;
+                    },
+                .worker_source = [&] { return mapped_worker_source(handle); },
+                .recorded_previous = [&](WindowId origin) -> const Observation * {
+                    const auto *window = tracked(origin);
+                    return window && window->previous ? &*window->previous : nullptr;
+                },
+            },
+            validated,
+            m_core,
+            handle);
     }
     template <class Port, class... Styles>
     bool CWindowAnimations<Port, StyleList<Styles...>>::confirm_mapped_worker_presented(
@@ -601,65 +626,62 @@ namespace hyprimate::animation {
         if constexpr (!requires { m_port.supports_drawn_worker_close(); })
             return false;
         else {
-            if (!m_port.supports_drawn_worker_close() || m_port.workspace_switch(draw_info.monitor))
-                return false;
-            Observation observation;
-            if (!mapped_worker_draw_valid(handle, draw_info, &observation)) return false;
-            const auto *window = tracked(observation.window);
-            if (!window || !window->previous || observation.workspace_moving ||
-                observation.monitor != window->previous->monitor ||
-                observation.pinned != window->previous->pinned ||
-                !detail::same_box(observation.body, window->previous->body) ||
-                !detail::same_box(observation.capture, window->previous->capture) ||
-                !detail::same_box(observation.screen, window->previous->screen))
-                return false;
-            bool eligible = false;
-            visit(handle, [&]<class Style>(auto &slot, auto &) {
-                if constexpr (requires {
-                                  Style::confirm_mapped_worker_drawn(slot.state, draw_info);
-                              })
-                    eligible = Style::confirm_mapped_worker_drawn(slot.state, draw_info);
-            });
-            if (!eligible) return false;
-            auto *entry = record(handle);
-            if (!entry || !entry->is_mapped()) return false;
-            entry->mapped().drawn_worker_place = observation;
-            return true;
+            return WindowMappedPublication::confirm_drawn(
+                {
+                    .drawn_close_supported = [&] { return m_port.supports_drawn_worker_close(); },
+                    .workspace_switch = [&] { return m_port.workspace_switch(draw_info.monitor); },
+                    .draw_valid =
+                        [&](Observation &observation) {
+                            return mapped_worker_draw_valid(handle, draw_info, &observation);
+                        },
+                    .recorded_previous = [&](WindowId window_id) -> const Observation * {
+                        const auto *window = tracked(window_id);
+                        return window && window->previous ? &*window->previous : nullptr;
+                    },
+                    .confirm_by_style =
+                        [&] {
+                            bool eligible = false;
+                            visit(handle, [&]<class Style>(auto &slot, auto &) {
+                                if constexpr (requires {
+                                                  Style::confirm_mapped_worker_drawn(
+                                                      slot.state, draw_info);
+                                              })
+                                    eligible =
+                                        Style::confirm_mapped_worker_drawn(slot.state, draw_info);
+                            });
+                            return eligible;
+                        },
+                },
+                m_core,
+                handle);
         }
     }
     template <class Port, class... Styles>
     bool CWindowAnimations<Port, StyleList<Styles...>>::confirm_mapped_worker_best_effort(
         Handle handle, std::uint64_t serial, MonitorId monitor, FrameId frame) {
-        const auto *entry = record(handle);
-        if (!entry || !entry->is_mapped() || entry->mapped().mapped_failed ||
-            !entry->current.running || entry->current.owner_pending ||
-            entry->current.native_presentation || entry->monitor != monitor || !serial || !frame ||
-            !entry->mapped().drawn_worker_place || m_port.workspace_switch(monitor) ||
-            !m_port.session_unlocked())
-            return false;
-        const auto observation = mapped_worker_source(handle);
-        if (!observation) return false;
-        entry = mapped_record(handle);
-        if (!entry || entry->monitor != monitor || !entry->mapped().drawn_worker_place ||
-            entry->mapped().mapped_failed || !entry->current.running ||
-            entry->current.owner_pending || entry->current.native_presentation ||
-            observation->monitor != monitor || observation->workspace_moving ||
-            observation->workspace != entry->mapped().drawn_worker_place->workspace ||
-            observation->scale != entry->mapped().drawn_worker_place->scale ||
-            observation->output_transform != entry->mapped().drawn_worker_place->output_transform ||
-            !detail::same_box(observation->body, entry->mapped().drawn_worker_place->body) ||
-            !detail::same_box(observation->capture, entry->mapped().drawn_worker_place->capture))
-            return false;
-        bool confirmed = false;
-        visit(handle, [&]<class Style>(auto &slot, auto &) {
-            if constexpr (requires {
-                              Style::confirm_mapped_worker_best_effort(
-                                  slot.state, serial, monitor, frame);
-                          })
-                confirmed =
-                    Style::confirm_mapped_worker_best_effort(slot.state, serial, monitor, frame);
-        });
-        return confirmed;
+        return WindowMappedPublication::confirm_best_effort(serial,
+            monitor,
+            frame,
+            {
+                .workspace_switch = [&] { return m_port.workspace_switch(monitor); },
+                .session_unlocked = [&] { return m_port.session_unlocked(); },
+                .worker_source = [&] { return mapped_worker_source(handle); },
+                .confirm_by_style =
+                    [&] {
+                        bool confirmed = false;
+                        visit(handle, [&]<class Style>(auto &slot, auto &) {
+                            if constexpr (requires {
+                                              Style::confirm_mapped_worker_best_effort(
+                                                  slot.state, serial, monitor, frame);
+                                          })
+                                confirmed = Style::confirm_mapped_worker_best_effort(
+                                    slot.state, serial, monitor, frame);
+                        });
+                        return confirmed;
+                    },
+            },
+            m_core,
+            handle);
     }
     template <class Port, class... Styles>
     void CWindowAnimations<Port, StyleList<Styles...>>::discard_mapped_worker_presentation(

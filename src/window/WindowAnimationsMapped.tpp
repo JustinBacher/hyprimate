@@ -707,14 +707,15 @@ namespace hyprimate::animation {
                 const bool geometry_changed = observation->monitor != active->monitor ||
                     observation->scale != active->captured_scale;
                 const bool allows_blur = active->mapped().allows_mapped_blur;
-                const bool denied = active->mapped().mapped_failed || (!dynamic_geometry && geometry_changed) ||
-                    !public_mapped_source_allowed(*window, *observation) ||
-                    (dynamic_geometry && !detail::current_output_matches(m_port, *observation)) ||
-                    (!allows_blur && m_port.mapped_blur_required(ref));
+                const auto decision = WindowMappedLifecycle::decide(MappedPreRebindRequest{
+                    *active, geometry_changed, dynamic_geometry, allows_blur,
+                    [&] { return public_mapped_source_allowed(*window, *observation); },
+                    [&] { return detail::current_output_matches(m_port, *observation); },
+                    [&] { return m_port.mapped_blur_required(ref); }});
                 if (!reborrow() || window->handle != active_handle) return;
                 active = record(active_handle);
                 if (!active || !active->is_mapped()) return;
-                if (denied) {
+                if (decision == MappedLifecycleDecision::Interrupt) {
 #ifdef HYPRIMATE_DIAGNOSTICS
                     if (observation->no_screen_share && smoke_evidence::enabled())
                         std::fprintf(stderr, "[hyprimate] smoke-evidence denied window=%llu handle=%u:%u reason=protected\n",
@@ -739,16 +740,10 @@ namespace hyprimate::animation {
                         current->previous = restored;
                     return;
                 }
-                if (geometry_changed) {
+                if (decision == MappedLifecycleDecision::Rebind) {
                     const auto handle = active->handle;
-                    const auto old_monitor = active->monitor;
-                    const auto old_footprint = active->footprint;
-                    const Step rebound_step{.body = observation->body, .capture = observation->capture,
-                        .goal_body = observation->goal_body,
-                        .rest_capture = detail::rest_capture(*observation, observation->goal_body),
-                        .screen = observation->screen, .work_area = observation->work_area,
-                        .monitor = observation->monitor, .workspace = observation->workspace,
-                        .window = window->id, .scale = observation->scale, .model_frame = stamp.frame};
+                    const auto rebound_step =
+                        WindowMappedLifecycle::rebind_step(window->id, *observation, stamp.frame);
                     bool rebound = false;
                     visit(handle, [&]<class Style>(auto &slot, auto &) {
                         if constexpr (requires { Style::rebind_window_lifecycle(slot.state, rebound_step); })
@@ -766,21 +761,12 @@ namespace hyprimate::animation {
                         }
                         return;
                     }
-                    active->monitor = observation->monitor;
-                    active->workspace = observation->workspace;
-                    active->captured_scale = observation->scale;
-                    active->mapped().publication_frame = 0;
-                    active->source_device = {};
-                    active->current.publish_projected_work = false;
-                    if (old_monitor != observation->monitor) {
-                        active->stepped = false;
-                        active->stall_count = 0;
-                    }
+                    const auto rebind = WindowMappedLifecycle::apply_rebind(*active, *observation);
                     m_port.release_mapped_image(handle);
-                    if (is_usable(old_footprint)) detail::damage_box(m_port, old_footprint, true);
-                    m_port.schedule(old_monitor);
+                    if (is_usable(rebind.old_footprint)) detail::damage_box(m_port, rebind.old_footprint, true);
+                    m_port.schedule(rebind.old_monitor);
                     m_port.schedule(observation->monitor);
-                    m_port.recheck_scanout(old_monitor);
+                    m_port.recheck_scanout(rebind.old_monitor);
                     m_port.recheck_scanout(observation->monitor);
                     if (!reborrow() || !mapped_record(handle)) return;
                 }
@@ -816,19 +802,11 @@ namespace hyprimate::animation {
         std::optional<Motion> motion;
         const bool WORKSPACE_MOVEMENT = m_policy.workspace_movement && !observation->pinned;
         if (window->previous) {
-            bool SWEEP = ([&] {
-                if constexpr (requires { Styles::SWEEPS_LARGE_MOVES; }) {
-                    return Styles::SWEEPS_LARGE_MOVES && m_policy.style == Styles::KIND &&
-                           m_policy.movement;
-                }
-                return false;
-            }() || ...);
+            bool SWEEP = false;
             if constexpr (requires { m_port.continuation_host(); }) {
                 if (m_policy.movement && m_port.continuation_host()) {
                     const auto &sample = bypass_sample ? *bypass_sample : *observation;
-                    const auto kind = sample.resize_held ? MotionKind::Resize : sample.held ? MotionKind::Move :
-                        (sample.body.w != window->previous->body.w || sample.body.h != window->previous->body.h) ?
-                            MotionKind::Resize : MotionKind::Move;
+                    const auto kind = WindowMappedLifecycle::sampled_motion_kind(sample, window->previous->body);
                     const auto style = kind == MotionKind::Move ? m_policy.move_style.value_or(m_policy.style) :
                         m_policy.resize_style.value_or(m_policy.style);
                     selected(style, [&]<class Style>(auto &resources) {
@@ -895,11 +873,13 @@ namespace hyprimate::animation {
         const auto ref = window->window;
         const bool allows_blur = entry->mapped().allows_mapped_blur;
         const bool denied = entry->window_lifecycle &&
-            (entry->mapped().mapped_failed || observation->monitor != entry->monitor ||
-                observation->scale != entry->captured_scale ||
-                !owner_output_allowed(*observation) ||
-                !reborrow() || !public_mapped_source_allowed(*window, *observation) ||
-                (!allows_blur && m_port.mapped_blur_required(ref)));
+            WindowMappedLifecycle::decide(MappedPostBeginRequest{*entry,
+                observation->monitor != entry->monitor || observation->scale != entry->captured_scale,
+                allows_blur,
+                [&] { return owner_output_allowed(*observation); },
+                [&] { return reborrow(); },
+                [&] { return public_mapped_source_allowed(*window, *observation); },
+                [&] { return m_port.mapped_blur_required(ref); }}) == MappedLifecycleDecision::Interrupt;
         if (!reborrow() || window->handle != CURRENT_HANDLE) return;
         entry = record(CURRENT_HANDLE);
         if (!entry || !entry->is_mapped()) return;
@@ -927,32 +907,9 @@ namespace hyprimate::animation {
         const auto &GOAL = window->driven && detail::same_box(observation->goal_body, window->last_warp)
                                ? window->goal
                                : observation->goal_body;
-        Step STEP{.elapsed = *ELAPSED,
-            .stalled = *ELAPSED > STALL_SECONDS,
-            .body = observation->body,
-            .capture = observation->capture,
-            .goal_body = GOAL,
-            .rest_capture = detail::rest_capture(*observation, GOAL),
-            .screen = observation->screen,
-            .work_area = observation->work_area,
-            .motion = motion,
-            .movement_enabled = m_policy.movement,
-            .open_enabled = m_policy.opening,
-            .held = observation->held,
-            .workspace_visible = observation->workspace_visible,
-            .workspace_moving = observation->workspace_moving,
-            .monitor = observation->monitor,
-            .workspace = observation->workspace,
-            .pinned = observation->pinned,
-            .window = window->id,
-            .resize_held = observation->resize_held,
-            .scale = observation->scale,
-            .fullscreen = observation->fullscreen,
-            .workspace_bypass = WORKSPACE_BYPASS,
-            .model_frame = stamp.frame,
-            .event_seed = entry->continuation_event_seed,
-            .presentation_offset = {observation->workspace_offset.x + observation->floating_offset.x,
-                observation->workspace_offset.y + observation->floating_offset.y}};
+        const MappedStepFacts facts = MappedStepFacts{GOAL, motion, *ELAPSED, window->id, m_policy.movement,
+            m_policy.opening, WORKSPACE_BYPASS, stamp.frame, entry->continuation_event_seed};
+        Step STEP = WindowMappedLifecycle::prepare_step(*observation, facts);
         if (entry->mapped().mapped_motion) {
             const auto CURRENT_BODY = detail::presented_body(*observation);
             const bool ACTIVE = entry->mapped().mapped_motion == ACTIVE_MOTION;
