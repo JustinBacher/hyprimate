@@ -83,6 +83,7 @@
 #include "workspace/WorkspaceCallbackScope.hpp"
 #include "workspace/WorkspaceCapturePlan.hpp"
 #include "workspace/WorkspaceHookLifetime.hpp"
+#include "workspace/WorkspaceCaptureActivity.hpp"
 #include "workspace/WorkspaceIdentity.hpp"
 #include "workspace/WorkspacePackageScene.hpp"
 #include "workspace/WorkspaceProfiling.hpp"
@@ -106,23 +107,6 @@ namespace workspace_animation_detail {
     struct PreviewDrawAccess : Render::IHyprRenderer {
         static constexpr auto BACKGROUND = &PreviewDrawAccess::renderBackground;
         static constexpr auto LAYER = &PreviewDrawAccess::renderLayer;
-    };
-    // Native draw callbacks can synchronously dispatch another workspace request.
-    // Never capture recursively or stage a new turn from an offscreen pass.
-    struct ScopedCapture {
-        explicit ScopedCapture(int &depth) : m_depth(depth) {
-            ++m_depth;
-        }
-        ~ScopedCapture() {
-            --m_depth;
-        }
-        ScopedCapture(const ScopedCapture &) = delete;
-        ScopedCapture &operator=(const ScopedCapture &) = delete;
-        ScopedCapture(ScopedCapture &&) = delete;
-        ScopedCapture &operator=(ScopedCapture &&) = delete;
-
-      private:
-        int &m_depth;
     };
     std::optional<std::uint32_t> numbered(const PHLWORKSPACE &workspace);
     enum class Coverage { Preserve, OpaqueTarget, ResetSource };
@@ -273,7 +257,6 @@ class CWorkspaceAnimation::Impl : public std::enable_shared_from_this<Impl> {
         bool wallpaper_captured = false;
         hyprimate::workspace::WorkspaceCapture source_frame;
         hyprimate::workspace::WorkspaceCapture destination_frame;
-        hyprimate::workspace::WorkspaceCapture *capturing_frame = nullptr;
         hyprimate::workspace::CaptureSession capture_policy;
         bool capture_failed = false;
         std::uint64_t capture_serial = 0;
@@ -656,10 +639,7 @@ class CWorkspaceAnimation::Impl : public std::enable_shared_from_this<Impl> {
     std::optional<std::string> m_invalid_curve;
     CHyprSignalListener m_lock_listener;
     CHyprSignalListener m_wallpaper_listener;
-    MonitorState *m_capturing = nullptr;
-    SP<Render::IFramebuffer> m_capture_wallpaper;
-    int m_capture_depth = 0;
-    bool m_leasing_workspace_views = false;
+    hyprimate::workspace::CaptureActivity<MonitorState, SP<Render::IFramebuffer>, hyprimate::workspace::WorkspaceCapture> m_capture_activity;
     MutationSession *m_mutation_session = nullptr;
     PHLMONITORREF m_gesture_monitor;
     std::vector<std::shared_ptr<MonitorState>> m_states;

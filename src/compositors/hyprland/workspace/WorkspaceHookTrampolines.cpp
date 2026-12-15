@@ -110,23 +110,22 @@ namespace workspace_animation_detail {
         if (function == nullptr) {
             return nullptr;
         }
-        if (manager != nullptr && manager->m_capturing != nullptr &&
-            manager->m_capturing->wallpaper_captured && source &&
-            source->m_size == manager->m_capturing->source->m_size) {
-            const auto BACKDROP = manager->m_capturing->opaque_backdrop;
+        if (manager != nullptr && manager->m_capture_activity.active_entry() &&
+            manager->m_capture_activity.entry()->wallpaper_captured && source &&
+            source->m_size == manager->m_capture_activity.entry()->source->m_size) {
+            const auto BACKDROP = manager->m_capture_activity.entry()->opaque_backdrop;
             if (!copy_capture(source,
                     BACKDROP,
                     Coverage::OpaqueTarget,
                     false,
                     std::nullopt,
                     CopySource::BorrowedNative)) {
-                manager->m_capturing->wallpaper_captured = false;
-                manager->m_capturing->capture_failed = true;
+                manager->m_capture_activity.fail_active(true);
                 return nullptr;
             }
             const auto RESULT = function(renderer, ctx, BACKDROP, strength, damage, context);
             if (!RESULT) {
-                manager->m_capturing->capture_failed = true;
+                manager->m_capture_activity.fail_active();
             }
             return RESULT;
         }
@@ -152,7 +151,7 @@ namespace workspace_animation_detail {
         // Capture only the world. Native layer drawing bakes blur RGB into the
         // target before coverage alpha is recorded; subtracting wallpaper later
         // cannot make that old blur sample the animated planetary scene.
-        if (manager != nullptr && manager->m_capture_depth > 0 && layer != nullptr &&
+        if (manager != nullptr && manager->m_capture_activity.busy() && layer != nullptr &&
             !hyprimate::workspace::CaptureSession{manager->capture_features()}.include_layer(
                 {.background = layer->m_layer == ZWLR_LAYER_SHELL_V1_LAYER_BACKGROUND,
                     .popup = popups})) {
@@ -391,7 +390,7 @@ namespace workspace_animation_detail {
         }
         const bool SUPPRESSED = staged != nullptr;
         if (manager != nullptr && manager->m_turns.enabled() && !SUPPRESSED && !instant &&
-            manager->mutation_depth() == 0 && manager->m_capture_depth == 0 && workspace) {
+            manager->mutation_depth() == 0 && !manager->m_capture_activity.busy() && workspace) {
             LOG(Log::DEBUG,
                 "[hyprimate] workspace native-animation-unintercepted workspace={} type={}",
                 workspace->addressableName(),
@@ -415,7 +414,7 @@ namespace workspace_animation_detail {
             return;
         }
         if (manager != nullptr && mode == Render::eSceneMode::MONITOR &&
-            manager->m_capture_depth == 0 && !ctx.m_renderingCapture && !ctx.m_renderingSnapshot &&
+            !manager->m_capture_activity.busy() && !ctx.m_renderingCapture && !ctx.m_renderingSnapshot &&
             !ctx.readOnlyEffects() &&
             same_output_submission(manager, ctx, monitor, manager->m_output_submission.serial)) {
             const auto serial = manager->m_output_submission.serial;
@@ -476,7 +475,7 @@ namespace workspace_animation_detail {
         auto *manager = active();
         const hyprimate::workspace::WorkspaceHookLifetime::Scope scope{manager};
         auto function = manager != nullptr ? manager->drag_original() : nullptr;
-        if (function == nullptr || (manager != nullptr && manager->m_capture_depth > 0)) {
+        if (function == nullptr || (manager != nullptr && manager->m_capture_activity.busy())) {
             return;
         }
         function(renderer, ctx, monitor, now);
@@ -703,8 +702,8 @@ namespace workspace_animation_detail {
         if (ORIGINAL == nullptr) {
             return;
         }
-        auto *entry = manager != nullptr ? manager->m_capturing : nullptr;
-        auto *frame = entry != nullptr ? entry->capturing_frame : nullptr;
+        auto *entry = manager != nullptr && manager->m_capture_activity.active_entry() ? manager->m_capture_activity.entry() : nullptr;
+        auto *frame = entry != nullptr ? manager->m_capture_activity.active_frame() : nullptr;
         hyprimate::workspace::CaptureWindowFacts facts;
         facts.present = window != nullptr;
         facts.mapped = window != nullptr && window->mapped();
@@ -734,7 +733,7 @@ namespace workspace_animation_detail {
                                       ? WorkspaceCaptureScope::current_session(ctx)
                                       : nullptr;
             if (manager->m_effect_config.policy.item_scene && !capture) {
-                entry->capture_failed = true;
+                manager->m_capture_activity.fail_active();
                 return;
             }
             Render::IHyprRenderer::addPassElement(ctx,
@@ -753,16 +752,18 @@ namespace workspace_animation_detail {
                 frame->floating =
                     std::make_shared<std::vector<hyprimate::workspace::WorkspaceFloating>>();
             }
-            if (frame->floating->size() <= entry->floating_used) {
+            const auto SLOT = manager->m_capture_activity.take_floating_slot();
+            if (SLOT) {
+            if (frame->floating->size() <= *SLOT) {
                 frame->floating->emplace_back();
             }
-            auto &item = (*frame->floating)[entry->floating_used++];
+            auto &item = (*frame->floating)[*SLOT];
             const Vector2D EXTENT{crop->width, crop->height};
             prepare_window_capture_target(*manager, *entry, monitor, item.layer.backdrop, EXTENT);
             prepare_window_capture_target(
                 *manager, *entry, monitor, item.layer.accumulated, EXTENT);
             if (item.layer.accumulated == nullptr || item.layer.backdrop == nullptr) {
-                entry->capture_failed = true;
+                manager->m_capture_activity.fail_active();
             } else {
                 accumulated = item.layer.accumulated;
                 // Retain the framebuffer, not a vector element across native callbacks.
@@ -772,8 +773,9 @@ namespace workspace_animation_detail {
                     crop->y / SIZE.y,
                     crop->width / SIZE.x,
                     crop->height / SIZE.y};
-                item.order = static_cast<double>(entry->floating_used - 1);
+                item.order = static_cast<double>(*SLOT);
                 BOUNDARY(item.layer.backdrop, crop);
+            }
             }
         }
         ORIGINAL(renderer,

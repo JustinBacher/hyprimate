@@ -30,7 +30,7 @@ CWorkspaceAnimation::Impl::Impl(HANDLE handle, CHyprWindowPort &port)
 
 bool CWorkspaceAnimation::Impl::request_enabled() {
     if (m_style_capabilities.planes.native_direction && m_last_settings &&
-        m_last_settings->enabled && m_capture_depth == 0 && mutation_depth() == 0) {
+        m_last_settings->enabled && !m_capture_activity.busy() && mutation_depth() == 0) {
         // Native animation settings can change without a plugin config callback.
         // Refresh once at request admission, never in the output-frame loop.
         const auto KEEP_ALIVE = shared_from_this();
@@ -74,7 +74,7 @@ void CWorkspaceAnimation::Impl::configure(
     auto lifecycle = m_lifecycle;
     if (native_changed) {
         lifecycle = ++m_lifecycle;
-        if (m_capture_depth) {
+        if (m_capture_activity.busy()) {
             m_turns.clear();
         }
     }

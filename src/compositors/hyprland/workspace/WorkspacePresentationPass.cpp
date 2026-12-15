@@ -193,7 +193,7 @@ namespace {
                 turn->revision() != m_revision || !turn->active() || !owner_pin->scene_safe() ||
                 !owner_pin->hud_safe(m_monitor) || ctx.m_data.pMonitor.lock() != m_monitor ||
                 !Turn::queue_context({.monitor = true,
-                    .capture_depth = owner_pin->m_capture_depth,
+                    .capture_depth = owner_pin->m_capture_activity.depth(),
                     .capture = ctx.m_renderingCapture,
                     .snapshot = ctx.m_renderingSnapshot,
                     .read_only = ctx.readOnlyEffects()})) {
@@ -283,9 +283,8 @@ namespace {
             if (m_profile == Profile::Legacy) return true;
             const auto owner = pin_owner();
             const auto entry = m_entry.lock();
-            if (!owner || !entry || owner->m_leasing_workspace_views) return false;
-            const hyprimate::workspace::ScopedRestore lease_scope{owner->m_leasing_workspace_views};
-            owner->m_leasing_workspace_views = true;
+            if (!owner || !entry || owner->m_capture_activity.leased()) return false;
+            const auto LEASE = owner->m_capture_activity.lease();
             const auto turn = m_turn.lock();
             const auto authorized = [&] {
                 return turn && current_turn(ctx, *owner, true) == turn.get() &&
@@ -450,7 +449,7 @@ namespace {
                 (staging ? submission.replacement.ticket != 0
                          : !same_ticket(submission.replacement, m_ticket)) ||
                 !Turn::queue_context({.monitor = ctx.m_data.pMonitor.lock() == m_monitor,
-                    .capture_depth = owner.m_capture_depth,
+                    .capture_depth = owner.m_capture_activity.depth(),
                     .capture = ctx.m_renderingCapture,
                     .snapshot = ctx.m_renderingSnapshot,
                     .read_only = ctx.readOnlyEffects()})) {
@@ -792,7 +791,7 @@ namespace {
                        entry->destination_frame.shader_receipt ==
                            m_frame.destination.shader_receipt &&
                        Turn::queue_context({.monitor = ctx.m_data.pMonitor.lock() == m_monitor,
-                           .capture_depth = owner->m_capture_depth,
+                           .capture_depth = owner->m_capture_activity.depth(),
                            .capture = ctx.m_renderingCapture,
                            .snapshot = ctx.m_renderingSnapshot,
                            .read_only = ctx.readOnlyEffects()});

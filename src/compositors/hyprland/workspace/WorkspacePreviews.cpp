@@ -5,7 +5,6 @@
 using workspace_animation_detail::capture_format;
 using workspace_animation_detail::copy_opaque;
 using workspace_animation_detail::numbered;
-using workspace_animation_detail::ScopedCapture;
 
 namespace {
     // The preview service borrows only the animation's format/copy and
@@ -149,7 +148,7 @@ std::shared_ptr<void> CWorkspaceAnimation::Impl::InventoryPort::local_wallpaper(
     if (!allowed()) {
         return {};
     }
-    const ScopedCapture CAPTURE_SCOPE{owner->m_capture_depth};
+    auto CAPTURE_SCOPE = owner->m_capture_activity.preview_depth();
     const auto WALLPAPER = entry->destination_frame.wallpaper;
     const auto IMAGE = preview_target(owner, monitor, side);
     if (!write_thumbnail(owner, WALLPAPER, IMAGE, [&] { return allowed(); })) {
@@ -204,6 +203,6 @@ SP<Render::IFramebuffer> CWorkspaceAnimation::Impl::capture_preview(const Invent
         .scene_capturer = m_scene_capturer ? &*m_scene_capturer : nullptr,
         .original = render_original(),
         .profile_key = profile_key(),
-        .capture_depth = &m_capture_depth,
+        .capture_scope = [&] { return m_capture_activity.preview_depth(); },
         .profile_previews = port.entry ? &port.entry->profile_previews : nullptr});
 }

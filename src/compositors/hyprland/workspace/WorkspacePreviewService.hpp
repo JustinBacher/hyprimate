@@ -46,6 +46,7 @@
 #include "gl/FramebufferAllocationState.hpp"
 #include "gl/GlScopes.hpp"
 #include "perf/LiveProfiler.hpp"
+#include "workspace/WorkspaceCaptureActivity.hpp"
 #include "workspace/WorkspaceInventory.hpp"
 #include "workspace/WorkspaceProfiling.hpp"
 
@@ -83,8 +84,8 @@ namespace hyprimate::workspace {
         // Per-capture borrows and typed facts. Nothing is owned beyond the
         // call: the gate callbacks, monitor/workspace handles, scratch and
         // resources, capture depth and profile list all belong to the caller.
-        // capture_depth must be non-null; profile_previews may be null when
-        // no entry list is to be tracked.
+        // capture_scope supplies the typed depth guard; profile_previews may be
+        // null when no entry list is to be tracked.
         struct CaptureRequest {
             PHLWORKSPACE workspace;
             SP<Render::IFramebuffer> wallpaper;
@@ -99,7 +100,7 @@ namespace hyprimate::workspace {
             WorkspacePreviewRenderFn original = nullptr;
             perf::Key profile_key{
                 .domain = perf::Domain::Workspace, .style = {}, .operation = "transition"};
-            int *capture_depth = nullptr;
+            std::function_ref<CaptureDepthTracker::Scope()> capture_scope;
             std::vector<WP<Render::IFramebuffer>> *profile_previews = nullptr;
         };
 
@@ -243,7 +244,7 @@ namespace hyprimate::workspace {
                 return {};
             }
             const auto OWNER = data.monitor;
-            const CaptureDepthScope CAPTURE_SCOPE{*request.capture_depth};
+            const auto CAPTURE_SCOPE = request.capture_scope();
             // The presentation target is scratch only before the ordinary output pass.
             auto scratch = request.presentation;
             auto resources = request.source_resources;
@@ -338,24 +339,6 @@ namespace hyprimate::workspace {
         }
 
       private:
-        // Native draw callbacks can synchronously dispatch another workspace
-        // request. Never capture recursively from an offscreen pass.
-        struct CaptureDepthScope {
-            explicit CaptureDepthScope(int &depth) : m_depth(depth) {
-                ++m_depth;
-            }
-            ~CaptureDepthScope() {
-                --m_depth;
-            }
-            CaptureDepthScope(const CaptureDepthScope &) = delete;
-            CaptureDepthScope &operator=(const CaptureDepthScope &) = delete;
-            CaptureDepthScope(CaptureDepthScope &&) = delete;
-            CaptureDepthScope &operator=(CaptureDepthScope &&) = delete;
-
-          private:
-            int &m_depth;
-        };
-
         WorkspacePreviewBorrows m_borrows;
     };
 

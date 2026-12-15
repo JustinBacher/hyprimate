@@ -290,6 +290,11 @@ if(BUILD_TESTING)
     target_include_directories(workspace-hook-lifetime-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
     add_test(NAME workspace-hook-lifetime-tests COMMAND workspace-hook-lifetime-tests)
 
+    add_executable(workspace-capture-activity-tests src/workspace/tests/WorkspaceCaptureActivityTests.cpp)
+    target_link_libraries(workspace-capture-activity-tests PRIVATE hyprimate-core)
+    target_include_directories(workspace-capture-activity-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
+    add_test(NAME workspace-capture-activity-tests COMMAND workspace-capture-activity-tests)
+
     add_executable(workspace-inventory-tests src/workspace/tests/WorkspaceInventoryTests.cpp)
     target_link_libraries(workspace-inventory-tests PRIVATE hyprimate-core)
     target_include_directories(workspace-inventory-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
