@@ -188,6 +188,16 @@ namespace hyprimate::gl {
         unsigned error_line() const noexcept {
             return error_line_;
         }
+        // Description of error_; empty when valid().
+        constexpr std::string_view error_text() const noexcept {
+            switch (error_) {
+                case Error::None:
+                    return {};
+                case Error::UnterminatedComment:
+                    return "unterminated comment";
+            }
+            return {};
+        }
         bool has_comment_splice() const noexcept {
             return comment_splice_line_ != 0;
         }

@@ -317,6 +317,21 @@ namespace hyprimate::shader::package_detail {
                 "reserved resource name or side suffix");
         }
         constexpr gl::Lexer::Options kShaderOptions{true, true};
+        // Fully scan one stage (including any prepended helpers) so a lexer
+        // error is reported with its stage and line even when the source
+        // contains none of the identifiers, directives or uniforms the
+        // targeted scans below look for; those scans stop at the error.
+        // `source` is the assembled shader source for this stage: any configured
+        // helpers are prepended before the authored body, so reported line
+        // numbers count from the start of that assembled text.
+        void require_lexically_valid(std::string_view source, std::string_view stage) {
+            gl::Lexer lex(source, kShaderOptions);
+            for (auto tok = lex.next(); !tok.empty(); tok = lex.next()) {
+            }
+            if (!lex.valid())
+                fail(std::string(stage) + ": line " + std::to_string(lex.error_line()) + ": " +
+                    std::string(lex.error_text()));
+        }
         bool contains_legacy_image_tokens(std::string_view source) {
             constexpr std::array<std::string_view, 7> legacy{"hypr_source",
                 "hypr_destination",
@@ -398,6 +413,9 @@ namespace hyprimate::shader::package_detail {
                 if (!end) break;
                 handler(std::string_view{begin, static_cast<std::size_t>(end - begin)});
             }
+            require(lex.valid(),
+                "shader source: line " + std::to_string(lex.error_line()) + ": " +
+                    std::string(lex.error_text()));
         }
         void forbid_parameter_uniforms(std::string_view source, const Package &package) {
             for_each_uniform_declaration(source, [&](std::string_view declaration) {
@@ -1873,6 +1891,12 @@ namespace hyprimate::shader::package_detail {
     void validate(const Package &p) {
         ValidationContext context(p);
         validate_events(context);
+        // Lexically reject malformed stages before capture/continuation
+        // classifiers scan them for borrowed images.
+        for (const auto &pass : p.passes) {
+            require_lexically_valid(pass.vertex, "vertex shader");
+            require_lexically_valid(pass.fragment, "fragment shader");
+        }
         validate_capture_environment(context);
         validate_continuations(context);
         validate_gpu_update_extents(context);

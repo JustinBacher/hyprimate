@@ -141,6 +141,23 @@ namespace {
         f.file("simple.frag",
             "#exten\\\nsion GL_EXT_shader_framebuffer_fetch : require\nvoid main() {}\n");
         check(!f.load(minimal()), "continued directives remain outside the GLES 3.0 interface");
+        f.file("simple.frag", "void main() {}\n/* unterminated comment\n");
+        auto fragment_error = f.load(minimal());
+        check(!fragment_error && fragment_error.error().find("fragment shader") != std::string::npos && fragment_error.error().find("line 3") != std::string::npos && fragment_error.error().find("unterminated comment") != std::string::npos, "unterminated fragment comment reports stage and line");
+        f.file("simple.frag", "layout(location=0) out vec4 color; void main() { color=hypr_sample_source(hypr_uv); }\n");
+        f.file("custom.vert", "void main() { gl_Position=vec4(0.0); }\n/* unterminated comment\n");
+        auto vertex_package = Json{{"version", 1}, {"passes", Json::array({raster("draw", "render", "output")})}};
+        vertex_package["passes"][0]["vertex"] = "custom.vert";
+        auto vertex_error = f.load(vertex_package);
+        check(!vertex_error && vertex_error.error().find("vertex shader") != std::string::npos && vertex_error.error().find("line 3") != std::string::npos && vertex_error.error().find("unterminated comment") != std::string::npos, "unterminated vertex comment reports stage and line");
+        f.file("bad-helper.glsl", "/* unterminated helper\n");
+        auto helper_package = minimal();
+        helper_package["helpers"] = {"bad-helper.glsl"};
+        auto helper_error = f.load(helper_package);
+        check(!helper_error && helper_error.error().find("line 1") != std::string::npos && helper_error.error().find("unterminated comment") != std::string::npos, "unterminated helper comment reports line");
+        f.file("simple.frag", "#define GAIN 1.0\n/* uniform float gain; #version 300 es */\n// hypr_sample_source\nlayout(location=0) out vec4 color; void main() { color=vec4(GAIN); }\n");
+        check(bool(f.load(minimal())), "terminated comments and macros remain valid");
+        f.file("simple.frag", "layout(location=0) out vec4 color; void main() { color=hypr_sample_source(hypr_uv); }\n");
         f.file("simple.frag", std::string(1024 * 1024 + 1, ' '));
         check(!f.load(minimal()), "stage size bound");
         std::string nested = "0";
