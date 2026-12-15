@@ -5,6 +5,12 @@
 #include "WindowAnimationPort.hpp"
 
 namespace hyprimate::animation::detail {
+    constexpr Box translated(Box box, Vec2 offset) noexcept {
+        box.x += offset.x;
+        box.y += offset.y;
+        return box;
+    }
+
     inline constexpr bool same_box(const Box &lhs, const Box &rhs) noexcept {
         return lhs.x == rhs.x && lhs.y == rhs.y && lhs.w == rhs.w && lhs.h == rhs.h;
     }

@@ -19,12 +19,6 @@ namespace hyprimate::animation {
             return is_usable(box) && std::isfinite(box.x + box.w) && std::isfinite(box.y + box.h);
         }
 
-        inline Box translated(Box box, Vec2 offset) {
-            box.x += offset.x;
-            box.y += offset.y;
-            return box;
-        }
-
         template <class Port>
         bool current_output_matches(Port &port, const Observation &observation) {
             const auto facts = port.monitor_facts(observation.monitor);

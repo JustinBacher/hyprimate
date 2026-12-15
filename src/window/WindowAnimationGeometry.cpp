@@ -7,14 +7,6 @@
 #include "WindowAnimationGeometry.hpp"
 
 namespace hyprimate::animation::detail {
-    namespace {
-        Box translated(Box box, Vec2 offset) {
-            box.x += offset.x;
-            box.y += offset.y;
-            return box;
-        }
-    }  // namespace
-
     bool same_observation(const Observation &lhs, const Observation &rhs) noexcept {
         return lhs.window == rhs.window && lhs.monitor == rhs.monitor &&
                lhs.workspace == rhs.workspace && same_box(lhs.body, rhs.body) &&

@@ -1,4 +1,5 @@
 #pragma once
+#include "WindowMappedPresentation.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -685,61 +686,51 @@ namespace hyprimate::animation {
         Tracked &window, Record &entry, const Observation &observation) {
         const auto native = m_tracked.borrow(window, callback_ticket());
         const auto CURRENT_HANDLE = entry.handle;
+        const auto FRAME = entry.last_frame;
+        const auto MONITOR = entry.monitor;
+        const bool STEPPED = entry.stepped;
         const auto &WINDOW = native.reference();
         const auto current_window = [&] {
             return native.reborrow_owner(m_tracked, CURRENT_HANDLE);
         };
+        const auto same_frame = [&](const Record *recorded) {
+            return recorded && recorded->is_mapped() && recorded->last_frame == FRAME &&
+                recorded->monitor == MONITOR && recorded->stepped == STEPPED;
+        };
         // Effects may change body and capture; presentation and the next baseline use the reread.
-        auto after = entry.window_lifecycle ? std::optional<Observation>{observation}
-                                            : m_port.observe(WINDOW);
+        auto after = entry.window_lifecycle ? std::nullopt : m_port.observe(WINDOW);
         auto *current = current_window();
+        if (!current) return;
         auto *recorded = record(CURRENT_HANDLE);
-        if (current == nullptr || recorded == nullptr || !recorded->is_mapped()) return;
-        if (after) current->previous = *after;
+        if (!same_frame(recorded)) return;
+        if (after || recorded->window_lifecycle)
+            current->previous = after ? *after : observation;
         const auto &presented = after ? *after : observation;
-        const Vec2 OFFSET{presented.workspace_offset.x + presented.floating_offset.x,
-            presented.workspace_offset.y + presented.floating_offset.y};
-        const auto CAPTURE = detail::translated(presented.capture, OFFSET);
+        const auto geometry = WindowMappedPresentation::geometry(presented, recorded->current.bounds);
         if (presented.workspace_visible) {
-            current->tail_capture = CAPTURE;
+            current->tail_capture = geometry.capture;
             current->tail_capture_valid = true;
         }
-        recorded->footprint = detail::translated(recorded->current.bounds, {CAPTURE.x, CAPTURE.y});
-        const auto FOOTPRINT = recorded->footprint;
-        if (is_usable(FOOTPRINT)) detail::damage_box(m_port, FOOTPRINT, recorded->window_lifecycle);
-        current = current_window();
-        if (!current) return;
-        recorded = record(CURRENT_HANDLE);
-        if (current == nullptr || recorded == nullptr || !recorded->is_mapped()) return;
-        if (!recorded->current.running) {
-            if (recorded->mapped().mapped_motion && recorded->current.interrupted) {
-                current->admission.rejected_motion = recorded->mapped().mapped_motion;
-            }
-            end(CURRENT_HANDLE, recorded->current.interrupted ? End::Interrupted : End::Completed);
-            return;
-        }
-        if (recorded->current.native_presentation) {
-            detach_transformer(WINDOW, CURRENT_HANDLE);
-        } else {
-            m_port.ensure_transformer(WINDOW, CURRENT_HANDLE);
-        }
-        if (!current_window()) return;
-        recorded = record(CURRENT_HANDLE);
-        if (!recorded || !recorded->is_mapped()) return;
-        if (!recorded->window_lifecycle) m_port.damage_window(WINDOW);
-        if (!current_window() || !mapped_record(CURRENT_HANDLE)) return;
-        const auto monitors = m_port.monitors_overlapping(FOOTPRINT);
-        if (monitors.size() <= 1) {
-            if (!monitors.empty() && current_window() && mapped_record(CURRENT_HANDLE))
-                m_port.schedule(monitors.front());
-            return;
-        }
-        // The port lends its scratch list; scheduling may reenter that query.
-        const std::vector<MonitorId> pending(monitors.begin(), monitors.end());
-        for (const auto MONITOR : pending) {
-            if (!current_window() || !mapped_record(CURRENT_HANDLE)) return;
-            m_port.schedule(MONITOR);
-        }
+        recorded->footprint = geometry.footprint;
+        WindowMappedPresentation::present(geometry.footprint, {
+            .current = [&]() -> const Record * {
+                if (!(current = current_window())) return nullptr;
+                const auto *fresh = record(CURRENT_HANDLE);
+                return same_frame(fresh) ? fresh : nullptr;
+            },
+            .damage_footprint = [&](const Box &box, bool profile) { detail::damage_box(m_port, box, profile); },
+            .retire = [&](std::optional<MotionKind> rejected, End why) {
+                if (rejected) current->admission.rejected_motion = rejected;
+                end(CURRENT_HANDLE, why);
+            },
+            .set_transformer = [&](bool native_presentation) {
+                if (native_presentation) detach_transformer(WINDOW, CURRENT_HANDLE);
+                else m_port.ensure_transformer(WINDOW, CURRENT_HANDLE);
+            },
+            .damage_window = [&] { m_port.damage_window(WINDOW); },
+            .monitors_overlapping = [&](const Box &box) { return m_port.monitors_overlapping(box); },
+            .schedule = [&](MonitorId monitor) { m_port.schedule(monitor); },
+        });
     }
     template <class Port, class... Styles>
     void CWindowAnimations<Port, StyleList<Styles...>>::frame_mapped(
