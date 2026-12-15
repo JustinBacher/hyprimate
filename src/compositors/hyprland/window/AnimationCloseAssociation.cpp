@@ -73,12 +73,12 @@ void CAnimationCloseRenderer::note_monitor_snapshot(
     if (!EXPECTED) {
         return;
     }
-    std::erase_if(m_snapshots, [&](const Snapshot &receipt) {
+    std::erase_if(m_state.snapshots, [&](const Snapshot &receipt) {
         return receipt.pending == *PENDING || receipt.producer.expired() ||
                !m_animations.pending_public_close(receipt.pending);
     });
     if (EXPECTED->drawn_worker_close && m_port.mapped_blur_required(PHLWINDOWREF{window})) return;
-    if (m_snapshots.size() >= 16) {
+    if (m_state.snapshots.size() >= 16) {
         return;
     }
 
@@ -102,7 +102,7 @@ void CAnimationCloseRenderer::note_monitor_snapshot(
         !same_extent(ctx.m_data.outFB->m_size, EXTENT)) {
         return;
     }
-    m_snapshots.push_back({.pending = *PENDING,
+    m_state.snapshots.push_back({.pending = *PENDING,
         .producer = WP<Render::IFramebuffer>{ctx.m_data.outFB},
         .monitor = monitor,
         .screen = OBSERVED->screen,
@@ -139,10 +139,10 @@ void CAnimationCloseRenderer::on_fadeout_created(const PHLWINDOW &window,
     const auto FADEOUT = created ? m_port.register_fadeout(created) : 0;
 #ifdef HYPRIMATE_DIAGNOSTICS
     if (FADEOUT && hyprimate::smoke_evidence::lifecycle_enabled() &&
-        std::ranges::none_of(m_fadeout_receipts,
+        std::ranges::none_of(m_state.fadeout_receipts,
             [&](const FadeoutReceipt &receipt) { return receipt.fadeout == FADEOUT; })) {
         try {
-            m_fadeout_receipts.push_back({.owner = WINDOW_ID,
+            m_state.fadeout_receipts.push_back({.owner = WINDOW_ID,
                 .fadeout = FADEOUT,
                 .address = created.get(),
                 .owner_address = window.get(),
@@ -171,11 +171,11 @@ void CAnimationCloseRenderer::on_fadeout_created(const PHLWINDOW &window,
     WP<Render::IFramebuffer> verified_producer;
     std::uint32_t verified_transform = 0;
     if (const auto EXPECTED = m_animations.pending_public_close(pending)) {
-        const auto FOUND = std::ranges::find(m_snapshots, pending, &Snapshot::pending);
+        const auto FOUND = std::ranges::find(m_state.snapshots, pending, &Snapshot::pending);
         const auto SNAPSHOT =
-            FOUND == m_snapshots.end() ? std::optional<Snapshot>{} : std::optional{*FOUND};
-        if (FOUND != m_snapshots.end()) {
-            m_snapshots.erase(FOUND);
+            FOUND == m_state.snapshots.end() ? std::optional<Snapshot>{} : std::optional{*FOUND};
+        if (FOUND != m_state.snapshots.end()) {
+            m_state.snapshots.erase(FOUND);
         }
         const auto MONITOR = created ? created->monitor().lock() : PHLMONITOR{};
         if (!SNAPSHOT || !MONITOR || SNAPSHOT->monitor.lock() != MONITOR ||
@@ -251,12 +251,12 @@ void CAnimationCloseRenderer::on_fadeout_created(const PHLWINDOW &window,
     // Publish before binding can suppress native drawing or call back into this renderer.
     // No vector reference or iterator survives bind_fadeout; nested creation may grow it.
     const bool INSERTED = created && FADEOUT != 0 &&
-                          std::ranges::none_of(m_records,
+                          std::ranges::none_of(m_state.records,
                               [&](const Record &record) { return record.fadeout == FADEOUT; });
     if (INSERTED) {
         const SP<Desktop::IFadeout> BASE = created;
         const auto WORKSPACE = created->workspace();
-        m_records.push_back(Record{.fadeout = FADEOUT,
+        m_state.records.push_back(Record{.fadeout = FADEOUT,
             .monitor = created->monitor(),
             .native = WP<Desktop::IFadeout>{BASE},
             .workspace = WORKSPACE,
@@ -274,15 +274,15 @@ void CAnimationCloseRenderer::on_fadeout_created(const PHLWINDOW &window,
         if (!INSERTED || !CALLBACK.valid() || !MODEL.valid()) {
             return;
         }
-        const auto FOUND = std::ranges::find(m_records, FADEOUT, &Record::fadeout);
-        if (FOUND == m_records.end()) {
+        const auto FOUND = std::ranges::find(m_state.records, FADEOUT, &Record::fadeout);
+        if (FOUND == m_state.records.end()) {
             return;
         }
         FOUND->binding_renderer = {};
         FOUND->binding_model = {};
         // A failed association must not make this plane eligible or leak its provisional record.
         if (!m_animations.dying_view_for(FADEOUT) && !m_animations.suppresses(FADEOUT)) {
-            m_records.erase(FOUND);
+            m_state.records.erase(FOUND);
         }
     };
     try {

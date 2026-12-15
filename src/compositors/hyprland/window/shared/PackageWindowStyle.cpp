@@ -210,27 +210,28 @@ namespace {
         return 0;
     }
 
-    bool configure_event(
-        SPackageWindowState &state, const Place &place, shader::Event event, bool retained) {
-        const auto &selection = state.banks[static_cast<std::size_t>(event)];
-        const auto &profile = *selection.program->program.package().window_lifecycle;
-        const auto epoch = selection.program->program.package().continuations.empty()
-                               ? 0
-                               : next_continuation_epoch();
-        if (!selection.program->program.package().continuations.empty() && !epoch) return false;
-        if (profile.worker_obstacles) {
-            if (place.near.obstacles.size() > HYPRIMATE_WINDOW_WORKER_MAX_OBSTACLES) return false;
-            state.worker_obstacles = {};
-            state.worker_obstacles.count = static_cast<std::uint32_t>(place.near.obstacles.size());
-            for (std::size_t i = 0; i < place.near.obstacles.size(); ++i) {
-                const auto &box = place.near.obstacles[i];
-                state.worker_obstacles.boxes[i][0] = box.x;
-                state.worker_obstacles.boxes[i][1] = box.y;
-                state.worker_obstacles.boxes[i][2] = box.w;
-                state.worker_obstacles.boxes[i][3] = box.h;
-            }
-            if (!wasm::valid_worker_obstacles(state.worker_obstacles)) return false;
+    bool configure_worker_obstacles(SPackageWindowState &state,
+        const Place &place,
+        const shader::WindowLifecycle &profile) {
+        if (!profile.worker_obstacles) return true;
+        if (place.near.obstacles.size() > HYPRIMATE_WINDOW_WORKER_MAX_OBSTACLES) return false;
+        state.worker_obstacles = {};
+        state.worker_obstacles.count = static_cast<std::uint32_t>(place.near.obstacles.size());
+        for (std::size_t i = 0; i < place.near.obstacles.size(); ++i) {
+            const auto &box = place.near.obstacles[i];
+            state.worker_obstacles.boxes[i][0] = box.x;
+            state.worker_obstacles.boxes[i][1] = box.y;
+            state.worker_obstacles.boxes[i][2] = box.w;
+            state.worker_obstacles.boxes[i][3] = box.h;
         }
+        return wasm::valid_worker_obstacles(state.worker_obstacles);
+    }
+
+    bool configure_edge_frame(SPackageWindowState &state,
+        const Place &place,
+        shader::Event event,
+        const shader::WindowLifecycle &profile,
+        const SPackageWindowSelection &selection) {
         if (profile.edge_sides && (event == shader::Event::Open || event == shader::Event::Close)) {
             const auto &body = event == shader::Event::Open ? place.goal_body : place.body;
             if (place.near.alone) {
@@ -268,6 +269,19 @@ namespace {
                 if (!state.edge_frame) return false;
             }
         }
+        return true;
+    }
+
+    bool configure_event(
+        SPackageWindowState &state, const Place &place, shader::Event event, bool retained) {
+        const auto &selection = state.banks[static_cast<std::size_t>(event)];
+        const auto &profile = *selection.program->program.package().window_lifecycle;
+        const auto epoch = selection.program->program.package().continuations.empty()
+                               ? 0
+                               : next_continuation_epoch();
+        if (!selection.program->program.package().continuations.empty() && !epoch) return false;
+        if (!configure_worker_obstacles(state, place, profile)) return false;
+        if (!configure_edge_frame(state, place, event, profile, selection)) return false;
         state.previous_event =
             retained ? static_cast<std::uint32_t>(state.event) : HYPRIMATE_WINDOW_NO_PREVIOUS_EVENT;
         state.event = event;
@@ -794,20 +808,46 @@ bool SPackageWindowBackend::requests_drawn_open_close(const ResourceData &resour
     return profile && profile->presentation_checkpoints && profile->continue_open_to_close;
 }
 
+namespace {
+    bool worker_close_admissible(const SPackageWindowState &state, const Place &place) {
+        return !state.renderer->uses_window_worker() ||
+               ((state.worker_handoff.accepted.serial ||
+                    (state.worker_handoff.worker_close_continuation &&
+                        state.worker_handoff.drawn_worker_serial)) &&
+                   (!state.worker_handoff.accepted.serial ||
+                       (state.worker_handoff.accepted.monitor == place.monitor &&
+                           state.worker_handoff.accepted.workspace == place.workspace &&
+                           state.worker_handoff.accepted.scale == place.scale &&
+                           state.worker_handoff.accepted.transform == place.output_transform)));
+    }
+
+    struct RetainedClosePredecessor {
+        shader::WindowHandoff handoff;
+        std::unique_ptr<shader::WindowRenderer> renderer;
+        WorkerHandoffState::Accepted accepted;
+    };
+
+    RetainedClosePredecessor take_retained_close_predecessor(SPackageWindowState &state) {
+        RetainedClosePredecessor predecessor;
+        predecessor.handoff = std::move(state.worker_handoff.close_handoff);
+        predecessor.renderer =
+            state.worker_handoff.accepted.serial ? std::move(state.renderer) : nullptr;
+        predecessor.accepted = std::move(state.worker_handoff.accepted);
+        return predecessor;
+    }
+
+    void restore_retained_close_predecessor(
+        SPackageWindowState &state, RetainedClosePredecessor &&predecessor) {
+        state.worker_handoff.close_bridge = std::move(predecessor.renderer);
+        state.worker_handoff.accepted = std::move(predecessor.accepted);
+    }
+}  // namespace
+
 CloseStart SPackageWindowBackend::close(State &state, const Place &place, ResourceData &resources) {
     if (uses_window_lifecycle(state) && can_retain_close(state, resources)) {
         const auto previous = state.event;
         const auto &target = state.banks[CLOSE];
-        if (state.renderer->uses_window_worker() &&
-            ((!state.worker_handoff.accepted.serial &&
-                 !(state.worker_handoff.worker_close_continuation &&
-                     state.worker_handoff.drawn_worker_serial)) ||
-                (state.worker_handoff.accepted.serial &&
-                    (state.worker_handoff.accepted.monitor != place.monitor ||
-                        state.worker_handoff.accepted.workspace != place.workspace ||
-                        state.worker_handoff.accepted.scale != place.scale ||
-                        state.worker_handoff.accepted.transform != place.output_transform))))
-            return CloseStart::Declined;
+        if (!worker_close_admissible(state, place)) return CloseStart::Declined;
         // Synchronous motion and Close share one Store; no worker handoff is needed.
         if (target.program == state.banks[static_cast<std::size_t>(previous)].program &&
             (!state.renderer->uses_window_worker() || previous == shader::Event::Open)) {
@@ -818,21 +858,17 @@ CloseStart SPackageWindowBackend::close(State &state, const Place &place, Resour
             return configure_event(state, place, EVENTS[CLOSE], true) ? CloseStart::Owned
                                                                       : CloseStart::Declined;
         }
-        auto handoff = std::move(state.worker_handoff.close_handoff);
         // The predecessor must survive begin() below either way: as a retired
         // raster when retirement verified, or as its still-committed pose
         // when only the handoff verified. Dropping it here is what presented
         // the flat native snapshot while Close was pending. The accepted
         // receipt moves across the reset as one typed value.
-        auto predecessor =
-            state.worker_handoff.accepted.serial ? std::move(state.renderer) : nullptr;
-        auto accepted = std::move(state.worker_handoff.accepted);
-        if (handoff.bytes.empty()) return CloseStart::Declined;
+        auto predecessor = take_retained_close_predecessor(state);
+        if (predecessor.handoff.bytes.empty()) return CloseStart::Declined;
         if (!begin(state, place, resources.prepared, EVENTS[CLOSE]) ||
-            !state.renderer->set_window_handoff(std::move(handoff)))
+            !state.renderer->set_window_handoff(std::move(predecessor.handoff)))
             return CloseStart::Declined;
-        state.worker_handoff.close_bridge = std::move(predecessor);
-        state.worker_handoff.accepted = std::move(accepted);
+        restore_retained_close_predecessor(state, std::move(predecessor));
         state.previous_event = static_cast<std::uint32_t>(previous);
         return CloseStart::Owned;
     }
@@ -1341,6 +1377,109 @@ namespace {
         }
         return frame;
     }
+
+    std::optional<hyprimate::animation::Frame> retired_close_bridge_frame(
+        SPackageWindowState &state, const Step &actual, const Box &source) {
+        const auto &accepted = state.worker_handoff.accepted.source;
+        const bool same_anchor = source.x == accepted.x && source.y == accepted.y;
+        const bool same_extent = source.w == accepted.w && source.h == accepted.h;
+        const bool compatible =
+            state.worker_handoff.close_bridge && state.worker_handoff.bridge_source_bound &&
+            state.worker_handoff.accepted.serial &&
+            state.worker_handoff.accepted.monitor == actual.monitor &&
+            state.worker_handoff.accepted.workspace == actual.workspace &&
+            !actual.workspace_bypass && state.worker_handoff.accepted.scale == 1 &&
+            actual.scale == 1 && same_anchor &&
+            (state.worker_handoff.close_bridge->uses_normalized_worker() || same_extent) &&
+            std::floor(source.w) == source.w && std::floor(source.h) == source.h;
+        if (compatible) {
+            const auto *pose = state.worker_handoff.close_bridge->retired_window_pose(
+                state.worker_handoff.accepted.serial);
+            const bool fixed_geometry =
+                pose && (state.worker_handoff.close_bridge->uses_normalized_worker() ||
+                            (pose->frame.width == accepted.w && pose->frame.height == accepted.h));
+            const auto bounds = fixed_geometry
+                                    ? state.worker_handoff.close_bridge->retired_window_bounds(
+                                          state.worker_handoff.accepted.serial, actual.capture)
+                                    : Box{};
+            if (is_usable(bounds))
+                return hyprimate::animation::Frame{.running = true,
+                    .bounds = bounds,
+                    .owner_pending = true,
+                    .publish_projected_work = true,
+                    .close_bridge_serial = state.worker_handoff.accepted.serial};
+            // Retirement can lag best-effort acceptance while the
+            // handoff verifies. The predecessor's committed pose
+            // for the same accepted serial is the same exact pose;
+            // publish it (committed only, never a staged scratch
+            // pose) until the first Close raster replaces it.
+            if (!state.worker_handoff.close_bridge->retired_window_pose(
+                    state.worker_handoff.accepted.serial) &&
+                state.worker_handoff.close_bridge->committed_worker_serial() ==
+                    state.worker_handoff.accepted.serial) {
+                const auto *committed = state.worker_handoff.close_bridge->window_pose(
+                    shader::WindowPoseSelection::Committed);
+                const bool motion_pose =
+                    committed && (committed->frame.event == shader::Event::Move ||
+                                     committed->frame.event == shader::Event::Resize);
+                const bool fixed =
+                    motion_pose && (state.worker_handoff.close_bridge->uses_normalized_worker() ||
+                                       (committed->frame.width == accepted.w &&
+                                           committed->frame.height == accepted.h));
+                if (fixed) {
+                    const auto &v = committed->pose.bounds;
+                    const Box committed_bounds =
+                        state.worker_handoff.close_bridge->uses_normalized_worker()
+                            ? Box{actual.capture.w * (0.5 + v[0]) - 4,
+                                  actual.capture.h * (0.5 + v[1]) - 4,
+                                  std::max(1.0, actual.capture.w * v[2]) + 8,
+                                  std::max(1.0, actual.capture.h * v[3]) + 8}
+                            : Box{v[0], v[1], v[2], v[3]};
+                    if (is_usable(committed_bounds))
+                        return hyprimate::animation::Frame{.running = true,
+                            .bounds = committed_bounds,
+                            .owner_pending = true,
+                            .publish_projected_work = true,
+                            .close_bridge_serial = state.worker_handoff.accepted.serial};
+                }
+            }
+        }
+        return std::nullopt;
+    }
+
+    std::optional<hyprimate::animation::Frame> committed_open_close_bridge_frame(
+        SPackageWindowState &state, const Step &actual, const Box &source) {
+        const auto &accepted = state.worker_handoff.accepted.source;
+        const bool same_anchor = source.x == accepted.x && source.y == accepted.y;
+        const bool same_extent = source.w == accepted.w && source.h == accepted.h;
+        // Same-package Open->Close: the suspended worker's committed
+        // Open pose is the authorized predecessor. Publish it as the
+        // bridge only while it is still the accepted serial, on the
+        // accepted monitor/workspace, and over the bound close source.
+        if (!state.worker_handoff.close_bridge && state.worker_handoff.worker_close_continuation &&
+            state.worker_handoff.bridge_source_bound && state.worker_handoff.accepted.serial &&
+            state.worker_handoff.accepted.serial == state.renderer->committed_worker_serial() &&
+            state.worker_handoff.accepted.monitor == actual.monitor &&
+            state.worker_handoff.accepted.workspace == actual.workspace &&
+            !actual.workspace_bypass && state.worker_handoff.accepted.scale == actual.scale &&
+            same_anchor && same_extent && std::floor(source.w) == source.w &&
+            std::floor(source.h) == source.h) {
+            const auto *pose = state.renderer->window_pose(shader::WindowPoseSelection::Committed);
+            const bool fixed_geometry = pose && pose->frame.event == shader::Event::Open &&
+                                        pose->frame.scale == static_cast<float>(actual.scale) &&
+                                        pose->frame.width == static_cast<float>(actual.capture.w) &&
+                                        pose->frame.height == static_cast<float>(actual.capture.h);
+            const auto bounds =
+                fixed_geometry ? state.renderer->window_bounds(actual.capture) : Box{};
+            if (is_usable(bounds))
+                return hyprimate::animation::Frame{.running = true,
+                    .bounds = bounds,
+                    .owner_pending = true,
+                    .publish_projected_work = true,
+                    .close_bridge_serial = state.worker_handoff.accepted.serial};
+        }
+        return std::nullopt;
+    }
 }  // namespace
 
 hyprimate::animation::Frame SPackageWindowBackend::project_mapped(
@@ -1385,108 +1524,10 @@ hyprimate::animation::Frame SPackageWindowBackend::project_mapped(
                             actual.scale,
                         actual.capture.w * actual.scale,
                         actual.capture.h * actual.scale};
-                    const auto &accepted = state.worker_handoff.accepted.source;
-                    const bool same_anchor = source.x == accepted.x && source.y == accepted.y;
-                    const bool same_extent = source.w == accepted.w && source.h == accepted.h;
-                    const bool compatible =
-                        state.worker_handoff.close_bridge &&
-                        state.worker_handoff.bridge_source_bound &&
-                        state.worker_handoff.accepted.serial &&
-                        state.worker_handoff.accepted.monitor == actual.monitor &&
-                        state.worker_handoff.accepted.workspace == actual.workspace &&
-                        !actual.workspace_bypass && state.worker_handoff.accepted.scale == 1 &&
-                        actual.scale == 1 && same_anchor &&
-                        (state.worker_handoff.close_bridge->uses_normalized_worker() ||
-                            same_extent) &&
-                        std::floor(source.w) == source.w && std::floor(source.h) == source.h;
-                    if (compatible) {
-                        const auto *pose = state.worker_handoff.close_bridge->retired_window_pose(
-                            state.worker_handoff.accepted.serial);
-                        const bool fixed_geometry =
-                            pose && (state.worker_handoff.close_bridge->uses_normalized_worker() ||
-                                        (pose->frame.width == accepted.w &&
-                                            pose->frame.height == accepted.h));
-                        const auto bounds =
-                            fixed_geometry
-                                ? state.worker_handoff.close_bridge->retired_window_bounds(
-                                      state.worker_handoff.accepted.serial, actual.capture)
-                                : Box{};
-                        if (is_usable(bounds))
-                            return {.running = true,
-                                .bounds = bounds,
-                                .owner_pending = true,
-                                .publish_projected_work = true,
-                                .close_bridge_serial = state.worker_handoff.accepted.serial};
-                        // Retirement can lag best-effort acceptance while the
-                        // handoff verifies. The predecessor's committed pose
-                        // for the same accepted serial is the same exact pose;
-                        // publish it (committed only, never a staged scratch
-                        // pose) until the first Close raster replaces it.
-                        if (!state.worker_handoff.close_bridge->retired_window_pose(
-                                state.worker_handoff.accepted.serial) &&
-                            state.worker_handoff.close_bridge->committed_worker_serial() ==
-                                state.worker_handoff.accepted.serial) {
-                            const auto *committed = state.worker_handoff.close_bridge->window_pose(
-                                shader::WindowPoseSelection::Committed);
-                            const bool motion_pose =
-                                committed && (committed->frame.event == shader::Event::Move ||
-                                                 committed->frame.event == shader::Event::Resize);
-                            const bool fixed =
-                                motion_pose &&
-                                (state.worker_handoff.close_bridge->uses_normalized_worker() ||
-                                    (committed->frame.width == accepted.w &&
-                                        committed->frame.height == accepted.h));
-                            if (fixed) {
-                                const auto &v = committed->pose.bounds;
-                                const Box committed_bounds =
-                                    state.worker_handoff.close_bridge->uses_normalized_worker()
-                                        ? Box{actual.capture.w * (0.5 + v[0]) - 4,
-                                              actual.capture.h * (0.5 + v[1]) - 4,
-                                              std::max(1.0, actual.capture.w * v[2]) + 8,
-                                              std::max(1.0, actual.capture.h * v[3]) + 8}
-                                        : Box{v[0], v[1], v[2], v[3]};
-                                if (is_usable(committed_bounds))
-                                    return {.running = true,
-                                        .bounds = committed_bounds,
-                                        .owner_pending = true,
-                                        .publish_projected_work = true,
-                                        .close_bridge_serial =
-                                            state.worker_handoff.accepted.serial};
-                            }
-                        }
-                    }
-                    // Same-package Open->Close: the suspended worker's committed
-                    // Open pose is the authorized predecessor. Publish it as the
-                    // bridge only while it is still the accepted serial, on the
-                    // accepted monitor/workspace, and over the bound close source.
-                    if (!state.worker_handoff.close_bridge &&
-                        state.worker_handoff.worker_close_continuation &&
-                        state.worker_handoff.bridge_source_bound &&
-                        state.worker_handoff.accepted.serial &&
-                        state.worker_handoff.accepted.serial ==
-                            state.renderer->committed_worker_serial() &&
-                        state.worker_handoff.accepted.monitor == actual.monitor &&
-                        state.worker_handoff.accepted.workspace == actual.workspace &&
-                        !actual.workspace_bypass &&
-                        state.worker_handoff.accepted.scale == actual.scale && same_anchor &&
-                        same_extent && std::floor(source.w) == source.w &&
-                        std::floor(source.h) == source.h) {
-                        const auto *pose =
-                            state.renderer->window_pose(shader::WindowPoseSelection::Committed);
-                        const bool fixed_geometry =
-                            pose && pose->frame.event == shader::Event::Open &&
-                            pose->frame.scale == static_cast<float>(actual.scale) &&
-                            pose->frame.width == static_cast<float>(actual.capture.w) &&
-                            pose->frame.height == static_cast<float>(actual.capture.h);
-                        const auto bounds =
-                            fixed_geometry ? state.renderer->window_bounds(actual.capture) : Box{};
-                        if (is_usable(bounds))
-                            return {.running = true,
-                                .bounds = bounds,
-                                .owner_pending = true,
-                                .publish_projected_work = true,
-                                .close_bridge_serial = state.worker_handoff.accepted.serial};
-                    }
+                    if (auto frame = retired_close_bridge_frame(state, actual, source))
+                        return *frame;
+                    if (auto frame = committed_open_close_bridge_frame(state, actual, source))
+                        return *frame;
                     // Without a compatible accepted predecessor, keep the owner
                     // pending until the worker publishes a Close pose; never
                     // submit a draw without an authorized pose.

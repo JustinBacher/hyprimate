@@ -92,36 +92,39 @@ class CAnimationTransformer final : public Render::IWindowTransformer {
         std::uint64_t serial = 0;
     };
     ContentSource m_content_source;
-    struct MappedSceneCandidate {
-        WP<Render::IFramebuffer> input, output;
-        Render::CRenderContext *context = nullptr;
-        hyprimate::Box source, output_box, canvas_box;
-        hyprimate::Vec2 image_origin, image_size;
-        hyprimate::animation::MonitorId monitor = 0;
-        double scale = 0;
-        hyprimate::animation::MappedWorkerRaster raster;
-        std::uint32_t transform = 0;
-        hyprimate::Vec2 output_extent{};
-        std::uint32_t input_texture = 0, output_texture = 0;
+    struct MappedPresentationState {
+        struct MappedSceneCandidate {
+            WP<Render::IFramebuffer> input, output;
+            Render::CRenderContext *context = nullptr;
+            hyprimate::Box source, output_box, canvas_box;
+            hyprimate::Vec2 image_origin, image_size;
+            hyprimate::animation::MonitorId monitor = 0;
+            double scale = 0;
+            hyprimate::animation::MappedWorkerRaster raster;
+            std::uint32_t transform = 0;
+            hyprimate::Vec2 output_extent{};
+            std::uint32_t input_texture = 0, output_texture = 0;
 #ifdef HYPRIMATE_WORKER_RECEIPT_MARKER
-        hyprimate::diagnostics::worker_receipt::Receipt marker;
+            hyprimate::diagnostics::worker_receipt::Receipt marker;
 #endif
+        };
+        struct MappedBlurPair {
+            Render::CRenderContext *context = nullptr;
+            CContentSourcePass *receipt = nullptr;
+            std::uint64_t serial = 0, tick = 0, worker_serial = 0;
+            unsigned event = 0;
+            Render::SWindowTransformContext placement;
+            CBox input_box, output_box;
+            SP<Render::IFramebuffer> native_color, native_shape, color, matte;
+            double scale = 0;
+            std::uint32_t transform = 0;
+            std::optional<MappedSceneCandidate> candidate;
+            bool drawn_eligible = false, owner_drew = false;
+        };
+        std::optional<MappedSceneCandidate> scene_candidate;
+        std::optional<MappedBlurPair> blur_pair;
     };
-    std::optional<MappedSceneCandidate> m_scene_candidate;
-    struct MappedBlurPair {
-        Render::CRenderContext *context = nullptr;
-        CContentSourcePass *receipt = nullptr;
-        std::uint64_t serial = 0, tick = 0, worker_serial = 0;
-        unsigned event = 0;
-        Render::SWindowTransformContext placement;
-        CBox input_box, output_box;
-        SP<Render::IFramebuffer> native_color, native_shape, color, matte;
-        double scale = 0;
-        std::uint32_t transform = 0;
-        std::optional<MappedSceneCandidate> candidate;
-        bool drawn_eligible = false, owner_drew = false;
-    };
-    std::optional<MappedBlurPair> m_blur_pair;
+    MappedPresentationState m_mapped_presentation_state;
     // Pose resolved by validate_source and consumed by publish. Source and
     // privacy are revalidated there; publication consumes only this snapshot.
     struct SourcePose {
@@ -136,6 +139,9 @@ class CAnimationTransformer final : public Render::IWindowTransformer {
         const Render::SWindowTransformContext &context,
         bool shader_matte);
     void discard_blur_pair(Render::CRenderContext &ctx);
+    const BlurShape &content_shape() const noexcept {
+        return m_content_source.shape.value();
+    }
     void fail_owned_source(Render::CRenderContext &ctx,
         const Render::SWindowTransformContext &context,
         bool shader,

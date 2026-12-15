@@ -173,8 +173,8 @@ bool CAnimationCloseRenderer::install(std::string &error) {
         return false;
     }
 
-    m_records.reserve(16);
-    m_snapshots.reserve(16);
+    m_state.records.reserve(16);
+    m_state.snapshots.reserve(16);
     s_active = this;
     m_create_hook = HyprlandAPI::createFunctionHook(
         // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): Hook SDK requires a void*
@@ -204,7 +204,7 @@ bool CAnimationCloseRenderer::install(std::string &error) {
 
 void CAnimationCloseRenderer::unhook() {
     m_callbacks.invalidate();
-    m_snapshots.clear();
+    m_state.snapshots.clear();
     if (s_active == this) {
         s_active = nullptr;
     }

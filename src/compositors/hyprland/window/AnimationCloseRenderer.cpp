@@ -133,13 +133,13 @@ CAnimationCloseRenderer::~CAnimationCloseRenderer() {
 #ifdef HYPRIMATE_DIAGNOSTICS
     m_fadeout_tick.reset();
     drain_expired_fadeouts();
-    m_fadeout_receipts.clear();
+    m_state.fadeout_receipts.clear();
 #endif
     unhook();
 }
 #ifdef HYPRIMATE_DIAGNOSTICS
 void CAnimationCloseRenderer::drain_expired_fadeouts() {
-    std::erase_if(m_fadeout_receipts, [](FadeoutReceipt &receipt) {
+    std::erase_if(m_state.fadeout_receipts, [](FadeoutReceipt &receipt) {
         if (!receipt.fadeout_expired && receipt.native.expired()) {
             std::fprintf(stderr,
                 "[hyprimate] native fadeout expired owner=%llu fadeout=%llu address=%p\n",
@@ -169,7 +169,7 @@ void CAnimationCloseRenderer::prune_records() {
     std::optional<std::uint64_t> before;
     for (;;) {
         std::optional<Record> selected;
-        for (const auto &record : m_records) {
+        for (const auto &record : m_state.records) {
             if ((!before || record.fadeout < *before) &&
                 (!selected || record.fadeout > selected->fadeout)) {
                 selected = record;
@@ -192,9 +192,16 @@ void CAnimationCloseRenderer::prune_records() {
         }
         if (!m_animations.dying_view_for(RECORD.fadeout) &&
             !m_animations.suppresses(RECORD.fadeout)) {
-            std::erase_if(
-                m_records, [&](const Record &value) { return value.fadeout == RECORD.fadeout; });
+            std::erase_if(m_state.records,
+                [&](const Record &value) { return value.fadeout == RECORD.fadeout; });
         }
+    }
+}
+
+void CAnimationCloseRenderer::clear_awaiting_physical_queue(std::uint64_t id) {
+    const auto RECORD = std::ranges::find(m_state.records, id, &Record::fadeout);
+    if (RECORD != m_state.records.end()) {
+        RECORD->awaiting_physical_queue = false;
     }
 }
 
@@ -208,7 +215,7 @@ void CAnimationCloseRenderer::begin_monitor_frame(
     if (!bridge_physical_monitor(ctx, monitor)) {
         return;
     }
-    for (auto &record : m_records) {
+    for (auto &record : m_state.records) {
         if (record.monitor.lock() != monitor) {
             continue;
         }
@@ -227,10 +234,10 @@ void CAnimationCloseRenderer::finish_monitor_frame(
     const auto CALLBACK = callback_ticket();
     const auto MODEL = m_animations.callback_ticket();
     while (CALLBACK.valid() && MODEL.valid()) {
-        const auto FOUND = std::ranges::find_if(m_records, [&](const Record &record) {
+        const auto FOUND = std::ranges::find_if(m_state.records, [&](const Record &record) {
             return record.awaiting_physical_queue && record.monitor.lock() == monitor;
         });
-        if (FOUND == m_records.end()) {
+        if (FOUND == m_state.records.end()) {
             return;
         }
         FOUND->awaiting_physical_queue = false;
@@ -247,7 +254,7 @@ void CAnimationCloseRenderer::finish_monitor_frame(
 bool CAnimationCloseRenderer::has_record_for(
     const PHLMONITOR &monitor, Desktop::eFadeoutPlane plane, const PHLWORKSPACE &workspace) const {
     // Lookup returns a value without touching shared view scratch or allocating.
-    return std::ranges::any_of(m_records, [&](const Record &record) {
+    return std::ranges::any_of(m_state.records, [&](const Record &record) {
         const auto VIEW = m_animations.dying_view_for(record.fadeout);
         if (!VIEW && !m_animations.suppresses(record.fadeout)) {
             return false;
@@ -337,8 +344,9 @@ void CAnimationCloseRenderer::collect_batch(Render::CRenderContext &ctx,
             continue;
         }
         const auto FADEOUT_ID = m_port.fadeout_identity(fadeout);
-        const auto FOUND = std::ranges::find(m_records, FADEOUT_ID, &Record::fadeout);
-        const bool ASSOCIATED = FADEOUT_ID != 0 && FOUND != m_records.end() && MATCHES(*FOUND);
+        const auto FOUND = std::ranges::find(m_state.records, FADEOUT_ID, &Record::fadeout);
+        const bool ASSOCIATED =
+            FADEOUT_ID != 0 && FOUND != m_state.records.end() && MATCHES(*FOUND);
         const bool SUPPRESSED = FADEOUT_ID != 0 && m_animations.suppresses(FADEOUT_ID);
         if (fadeout->done()) {
             continue;
@@ -353,7 +361,7 @@ void CAnimationCloseRenderer::collect_batch(Render::CRenderContext &ctx,
                 .retained = false,
                 .identity = reinterpret_cast<std::uintptr_t>(fadeout.get())}});
     }
-    for (const auto &record : m_records) {
+    for (const auto &record : m_state.records) {
         const auto VIEW = m_animations.dying_view_for(record.fadeout);
         if (!VIEW || VIEW->ownership != CloseStart::Owned || !MATCHES(record) ||
             !ctx.shouldRenderContent(record.no_screen_share)) {
@@ -456,11 +464,11 @@ void CAnimationCloseRenderer::draw_item(
             return true;
         }
         // The bridge is a physical-only predecessor, never a replay or native fallback.
-        const auto RECORD = std::ranges::find(m_records, item.fadeout_id, &Record::fadeout);
+        const auto RECORD = std::ranges::find(m_state.records, item.fadeout_id, &Record::fadeout);
         const auto IMAGE = m_port.fadeout_image(FOUND->handle);
         guard.route = CloseRenderGuard::BridgeRoute{*FOUND->bridge};
         const auto &bridge = std::get<CloseRenderGuard::BridgeRoute>(guard.route).receipt;
-        if (RECORD == m_records.end() || RECORD->producer.lock() != IMAGE ||
+        if (RECORD == m_state.records.end() || RECORD->producer.lock() != IMAGE ||
             RECORD->transform != static_cast<std::uint32_t>(monitor->m_transform) ||
             !item.fadeout || !usable_monitor_image(IMAGE, FOUND->image_size)) {
             guard.physical_failure(ctx);
@@ -485,8 +493,7 @@ void CAnimationCloseRenderer::draw_item(
                 guard.physical_failure(ctx);
                 return true;
             }
-            const auto record = std::ranges::find(m_records, item.fadeout_id, &Record::fadeout);
-            if (record != m_records.end()) record->awaiting_physical_queue = false;
+            clear_awaiting_physical_queue(item.fadeout_id);
             return true;
         }
         bool queued = false;
@@ -522,8 +529,7 @@ void CAnimationCloseRenderer::draw_item(
         }
         if (!queued) guard.physical_failure(ctx);
         if (queued && guard.renderer.valid() && guard.model.valid()) {
-            const auto record = std::ranges::find(m_records, item.fadeout_id, &Record::fadeout);
-            if (record != m_records.end()) record->awaiting_physical_queue = false;
+            clear_awaiting_physical_queue(item.fadeout_id);
         }
         return true;
     };
@@ -560,8 +566,9 @@ void CAnimationCloseRenderer::draw_item(
 #endif
             if (QUEUED && guard.renderer.valid() && guard.model.valid() &&
                 physical_monitor(ctx, monitor)) {
-                const auto record = std::ranges::find(m_records, item.fadeout_id, &Record::fadeout);
-                if (record != m_records.end()) {
+                const auto record =
+                    std::ranges::find(m_state.records, item.fadeout_id, &Record::fadeout);
+                if (record != m_state.records.end()) {
                     record->awaiting_physical_queue = false;
                 }
             }
@@ -571,9 +578,9 @@ void CAnimationCloseRenderer::draw_item(
     if (try_workspace_fallback()) return;
     if (FOUND) {
         const auto IMAGE = m_port.fadeout_image(FOUND->handle);
-        const auto RECORD = std::ranges::find(m_records, item.fadeout_id, &Record::fadeout);
+        const auto RECORD = std::ranges::find(m_state.records, item.fadeout_id, &Record::fadeout);
         if ((FOUND->public_close_only || FOUND->staged || FOUND->retained_close_recenter) &&
-            (RECORD == m_records.end() || RECORD->producer.lock() != IMAGE ||
+            (RECORD == m_state.records.end() || RECORD->producer.lock() != IMAGE ||
                 RECORD->transform != static_cast<std::uint32_t>(monitor->m_transform))) {
             guard.physical_failure(ctx);
             queue_native_fallback(false);
@@ -649,8 +656,7 @@ void CAnimationCloseRenderer::draw_item(
                 return;
             }
             guard.physical_presented(ctx, true);
-            const auto record = std::ranges::find(m_records, item.fadeout_id, &Record::fadeout);
-            if (record != m_records.end()) record->awaiting_physical_queue = false;
+            clear_awaiting_physical_queue(item.fadeout_id);
             return;
         }
         if (IMAGE && IMAGE->getTexture()) {
@@ -725,8 +731,9 @@ void CAnimationCloseRenderer::draw_item(
 #ifdef HYPRIMATE_DIAGNOSTICS
             if (QUEUED && guard.renderer.valid() && guard.model.valid() &&
                 physical_monitor(ctx, monitor) && liquid_timing_trace_enabled()) {
-                const auto RECORD = std::ranges::find(m_records, item.fadeout_id, &Record::fadeout);
-                if (RECORD != m_records.end() && !RECORD->liquid_bench_close_reported) {
+                const auto RECORD =
+                    std::ranges::find(m_state.records, item.fadeout_id, &Record::fadeout);
+                if (RECORD != m_state.records.end() && !RECORD->liquid_bench_close_reported) {
                     RECORD->liquid_bench_close_reported = true;
                     const auto PRESENTATION = guard.pose_receipt()
                                                   ? guard.pose_receipt()->presentation
@@ -764,8 +771,9 @@ void CAnimationCloseRenderer::draw_item(
 #endif
             if (FOUND->public_close_only && QUEUED && guard.renderer.valid() &&
                 guard.model.valid() && bridge_physical_monitor(ctx, monitor)) {
-                const auto RECORD = std::ranges::find(m_records, item.fadeout_id, &Record::fadeout);
-                if (RECORD != m_records.end()) {
+                const auto RECORD =
+                    std::ranges::find(m_state.records, item.fadeout_id, &Record::fadeout);
+                if (RECORD != m_state.records.end()) {
                     RECORD->awaiting_physical_queue = false;
                     if (!RECORD->close_blur_reported && EFFECTS.preBlur.has_value()) {
                         RECORD->close_blur_reported = true;

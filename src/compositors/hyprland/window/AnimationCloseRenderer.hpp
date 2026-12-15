@@ -120,7 +120,15 @@ class CAnimationCloseRenderer {
     };
     void drain_expired_fadeouts();
 #endif
+    struct CloseRendererState {
+        std::vector<Record> records;
+        std::vector<Snapshot> snapshots;
+#ifdef HYPRIMATE_DIAGNOSTICS
+        std::vector<FadeoutReceipt> fadeout_receipts;
+#endif
+    };
     void prune_records();
+    void clear_awaiting_physical_queue(std::uint64_t fadeout_id);
     template <class Emit>
     void collect_batch(Render::CRenderContext &ctx,
         const PHLMONITOR &monitor,
@@ -134,10 +142,8 @@ class CAnimationCloseRenderer {
     CHyprWindowPort &m_port;
     CFunctionHook *m_create_hook = nullptr;
     CFunctionHook *m_render_hook = nullptr;
-    std::vector<Record> m_records;
-    std::vector<Snapshot> m_snapshots;
+    CloseRendererState m_state;
 #ifdef HYPRIMATE_DIAGNOSTICS
-    std::vector<FadeoutReceipt> m_fadeout_receipts;
     CHyprSignalListener m_fadeout_tick;
 #endif
     hyprimate::animation::CallbackLifetime m_callbacks;

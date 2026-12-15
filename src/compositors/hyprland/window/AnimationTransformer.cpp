@@ -336,7 +336,7 @@ void CAnimationTransformer::preWindowRender(
 }
 
 bool CAnimationTransformer::active() const {
-    if (m_blur_pair) return true;
+    if (m_mapped_presentation_state.blur_pair) return true;
     if (m_detached) {
         return false;
     }
@@ -374,7 +374,7 @@ CBox CAnimationTransformer::sourceBoxForOutput(
 }
 void CAnimationTransformer::onSceneComposite(
     CRenderContext &ctx, const SWindowTransformBuffer &result) noexcept {
-    const auto candidate = std::exchange(m_scene_candidate, std::nullopt);
+    const auto candidate = std::exchange(m_mapped_presentation_state.scene_candidate, std::nullopt);
     const auto monitor = ctx.m_data.pMonitor.lock();
     if (!candidate || !monitor || candidate->context != &ctx || !result.success ||
         !result.framebuffer || !result.framebuffer->getTexture() ||
@@ -427,9 +427,11 @@ std::optional<SWindowTransformBuffer> CAnimationTransformer::complete_blur_pair(
     const SWindowTransformBuffer &input,
     const SWindowTransformContext &context,
     bool shader_matte) {
-    if (!shader_matte || !m_blur_pair || m_blur_pair->context != &ctx) return std::nullopt;
-    auto pair = std::move(*m_blur_pair);
-    m_blur_pair.reset();
+    if (!shader_matte || !m_mapped_presentation_state.blur_pair ||
+        m_mapped_presentation_state.blur_pair->context != &ctx)
+        return std::nullopt;
+    auto pair = std::move(*m_mapped_presentation_state.blur_pair);
+    m_mapped_presentation_state.blur_pair.reset();
     const auto window = m_window.lock();
     const auto monitor = context.monitor.lock();
     bool matched =
@@ -495,7 +497,7 @@ std::optional<SWindowTransformBuffer> CAnimationTransformer::complete_blur_pair(
                 } catch (...) {
                 }
             }
-            m_scene_candidate = std::move(pair.candidate);
+            m_mapped_presentation_state.scene_candidate = std::move(pair.candidate);
         }
     }
 #ifdef HYPRIMATE_DIAGNOSTICS
@@ -515,9 +517,9 @@ std::optional<SWindowTransformBuffer> CAnimationTransformer::complete_blur_pair(
 }
 
 void CAnimationTransformer::discard_blur_pair(CRenderContext &ctx) {
-    if (!m_blur_pair) return;
-    auto pair = std::move(*m_blur_pair);
-    m_blur_pair.reset();
+    if (!m_mapped_presentation_state.blur_pair) return;
+    auto pair = std::move(*m_mapped_presentation_state.blur_pair);
+    m_mapped_presentation_state.blur_pair.reset();
     if (pair.candidate)
         m_animations.discard_mapped_worker_presentation(
             m_handle, pair.worker_serial, pair.candidate->monitor, pair.candidate->raster.frame);
@@ -649,13 +651,13 @@ Render::SWindowTransformBuffer CAnimationTransformer::publish(CRenderContext &ct
     const CBox OUTPUT = pose.output;
     const bool PAIRED_BLUR = pose.paired_blur;
     const auto SIZE = input.framebuffer->getTexture()->m_size;
-    m_scene_candidate.reset();
+    m_mapped_presentation_state.scene_candidate.reset();
 #ifdef HYPRIMATE_WORKER_RECEIPT_MARKER
     if (shader) hyprimate::diagnostics::worker_receipt::staged = {};
 #endif
     CHyprAnimationCanvas canvas{ctx, m_port.canvas_resources()};
     if (PAIRED_BLUR) {
-        const auto &shape = *m_content_source.shape;
+        const auto &shape = content_shape();
         canvas.request_mapped_blur(
             input.box, shape.box, SIZE, shape.rounding, shape.rounding_power);
     }
@@ -773,11 +775,11 @@ Render::SWindowTransformBuffer CAnimationTransformer::publish(CRenderContext &ct
     }
     // This is only a candidate. Native Hyprland must report the final color
     // composite; a successful transformed work buffer is not scene acceptance.
-    std::optional<MappedSceneCandidate> candidate;
+    std::optional<MappedPresentationState::MappedSceneCandidate> candidate;
     if (shader && TRANSFORMED && worker_raster.serial &&
         hyprimate::animation::close_detail::physical_monitor(ctx, context.monitor.lock()) &&
         m_port.session_unlocked()) {
-        candidate = MappedSceneCandidate{.input = input.framebuffer,
+        candidate = MappedPresentationState::MappedSceneCandidate{.input = input.framebuffer,
             .output = canvas.layer(),
             .context = &ctx,
             .source = DRAW.source,
@@ -799,7 +801,7 @@ Render::SWindowTransformBuffer CAnimationTransformer::publish(CRenderContext &ct
 #endif
         };
     }
-    if (!PAIRED_BLUR) m_scene_candidate = candidate;
+    if (!PAIRED_BLUR) m_mapped_presentation_state.scene_candidate = candidate;
     if (TRANSFORMED && !canvas.captures_pixels()) {
         m_animations.profile_transformed(m_handle, DRAW.monitor);
 #ifdef HYPRIMATE_DIAGNOSTICS
@@ -848,24 +850,25 @@ Render::SWindowTransformBuffer CAnimationTransformer::publish(CRenderContext &ct
             fail_owned_source(ctx, context, shader, eligibility);
             return {.framebuffer = input.framebuffer, .box = input.box, .success = false};
         }
-        m_blur_pair = MappedBlurPair{.context = &ctx,
-            .receipt = m_content_source.receipt,
-            .serial = m_content_source.serial,
-            .tick = canvas.paired_tick(),
-            .worker_serial = worker_raster.serial,
-            .event = canvas.paired_event(),
-            .placement = context,
-            .input_box = input.box,
-            .output_box = CANVAS,
-            .native_color = input.framebuffer,
-            .native_shape = canvas.mapped_blur_shape(),
-            .color = canvas.layer(),
-            .matte = canvas.matte_layer(),
-            .scale = SCALE,
-            .transform = static_cast<std::uint32_t>(context.monitor->m_transform),
-            .candidate = std::move(candidate),
-            .drawn_eligible = drawn_eligible,
-            .owner_drew = owner_drew};
+        m_mapped_presentation_state.blur_pair =
+            MappedPresentationState::MappedBlurPair{.context = &ctx,
+                .receipt = m_content_source.receipt,
+                .serial = m_content_source.serial,
+                .tick = canvas.paired_tick(),
+                .worker_serial = worker_raster.serial,
+                .event = canvas.paired_event(),
+                .placement = context,
+                .input_box = input.box,
+                .output_box = CANVAS,
+                .native_color = input.framebuffer,
+                .native_shape = canvas.mapped_blur_shape(),
+                .color = canvas.layer(),
+                .matte = canvas.matte_layer(),
+                .scale = SCALE,
+                .transform = static_cast<std::uint32_t>(context.monitor->m_transform),
+                .candidate = std::move(candidate),
+                .drawn_eligible = drawn_eligible,
+                .owner_drew = owner_drew};
 #ifdef HYPRIMATE_DIAGNOSTICS
         if (std::getenv("HYPRIMATE_MAPPED_BLUR_TRACE"))
             LOG(Log::INFO,
