@@ -1866,28 +1866,8 @@ namespace hyprimate::shader {
             bytes += input.records.size();
         }
         if (records > 1024) return fail(error, "too many continuation records");
-        state.screen = screen;
-        state.output = output;
-        state.inputs = inputs;
-        state.records = static_cast<std::uint32_t>(records);
-        state.notices = notices;
-        state.record_read.fill(false);
-        state.notice_read.fill(false);
-        state.unread_records = records;
-        state.unread_notices = notices.size();
-        state.result = {};
-        state.result_written = false;
-        state.clear_prefixes();
-        state.accounted.fill(false);
-        state.updating = true;
-        struct ClearInput {
-            Impl::ContinuationState &state;
-            ~ClearInput() {
-                state.inputs = {};
-                state.notices = {};
-                state.updating = false;
-            }
-        } clear{state};
+        state.begin(screen, output, inputs, notices, records);
+        const Impl::ContinuationState::BorrowGuard clear{state};
         Frame frame{};
         frame.tick = screen.tick;
         frame.elapsed = static_cast<float>(screen.elapsed_s);
@@ -1930,9 +1910,7 @@ namespace hyprimate::shader {
             if (error.empty()) error = "continuation update omitted frame result";
             return false;
         }
-        state.candidate = true;
-        result = state.result;
-        std::copy_n(state.draws.begin(), result.draw_count, draws.begin());
+        state.publish_candidate(result, draws);
         return true;
     }
 
@@ -1942,9 +1920,7 @@ namespace hyprimate::shader {
         std::string &error) {
         error.clear();
         if (!m_impl || !m_impl->continuation_state || m_impl->transaction.faulted ||
-            !m_impl->continuation_state->candidate ||
-            draw >= m_impl->continuation_state->result.draw_count ||
-            m_impl->continuation_state->accounted[draw])
+            !m_impl->continuation_state->has_unaccounted_draw(draw))
             return fail(error, "invalid continuation candidate draw");
         auto &state = *m_impl->continuation_state;
         state.selected = draw;
@@ -1990,35 +1966,19 @@ namespace hyprimate::shader {
             state.clear_prefixes();
             return false;
         }
-        state.accounted[draw] = true;
-        return true;
+        return state.account_draw(draw);
     }
     bool Instance::skip_continuation_draw(unsigned draw) noexcept {
-        if (!m_impl || m_impl->transaction.faulted || !m_impl->continuation_state ||
-            !m_impl->continuation_state->candidate ||
-            draw >= m_impl->continuation_state->result.draw_count ||
-            m_impl->continuation_state->accounted[draw])
-            return false;
-        m_impl->continuation_state->accounted[draw] = true;
-        return true;
+        return m_impl && !m_impl->transaction.faulted && m_impl->continuation_state &&
+               m_impl->continuation_state->account_draw(draw);
     }
     bool Instance::accept_continuation(std::uint64_t tick) noexcept {
-        if (!m_impl || m_impl->transaction.faulted || !m_impl->continuation_state ||
-            !m_impl->continuation_state->candidate ||
-            tick != m_impl->continuation_state->screen.tick)
-            return false;
-        auto &state = *m_impl->continuation_state;
-        if (!std::all_of(state.accounted.begin(),
-                state.accounted.begin() + state.result.draw_count,
-                [](bool value) { return value; }))
-            return false;
-        state.candidate = false;
-        state.clear_prefixes();
-        return true;
+        return m_impl && !m_impl->transaction.faulted && m_impl->continuation_state &&
+               m_impl->continuation_state->accept(tick);
     }
     void Instance::reject_continuation() noexcept {
         if (m_impl && m_impl->continuation_state && m_impl->continuation_state->candidate) {
-            m_impl->continuation_state->clear_prefixes();
+            m_impl->continuation_state->reject();
             m_impl->transaction.faulted = true;
         }
     }
@@ -2271,7 +2231,7 @@ namespace hyprimate::shader {
             return false;
         }
         if (mode == WindowDrawMode::Owner) {
-            m_impl->promote_window_owner();
+            m_impl->guest.promote_window(*m_impl->owner, m_impl->gpu);
 #ifdef HYPRIMATE_WORKER_RECEIPT_MARKER
             if (profile.worker_version)
                 diagnostics::worker_receipt::stage(static_cast<std::uint32_t>(pose->frame.event),
@@ -2507,39 +2467,6 @@ namespace hyprimate::shader {
 
     std::shared_ptr<wasm::WindowWorkerPool> make_window_worker_pool() {
         return std::make_shared<wasm::WindowWorkerPool>();
-    }
-
-    void Instance::Impl::promote_window_owner() {
-        if (!guest.window() || !guest.window()->has_stage) return;
-        auto &w = *guest.window();
-        if (w.worker) {
-            for (std::size_t i = 0; i < owner->package.meshes.size(); ++i)
-                if (owner->package.meshes[i].index_stream)
-                    gpu.vaos[i].index_count = w.staged_index_counts[i];
-        }
-        w.committed = w.staged;
-        w.committed_values = w.staged_values;
-        w.has_commit = true;
-        w.has_stage = false;
-        if (w.worker && w.worker->pin) {
-            const auto handoff = w.worker->pin.handoff();
-            try {
-                if (w.committed_handoff.serial > w.worker->accepted_serial) {
-                    w.handoff_receipts[w.next_handoff_receipt].handoff =
-                        std::move(w.committed_handoff);
-                    w.next_handoff_receipt =
-                        (w.next_handoff_receipt + 1) % w.handoff_receipts.size();
-                } else
-                    w.committed_handoff = {};
-                w.committed_handoff.bytes.assign(handoff.begin(), handoff.end());
-                w.committed_handoff.serial = handoff.empty() ? 0 : w.worker->pin.serial();
-            } catch (...) {
-                w.committed_handoff = {};
-            }
-        } else {
-            std::swap(w.committed_handoff, w.staged_handoff);
-        }
-        guest.commit_window_worker(*owner->package.window_lifecycle);
     }
 
     bool Instance::Impl::resolve_window_route(
@@ -3472,14 +3399,11 @@ namespace hyprimate::shader {
             }
 #endif
             if (capture_intent) {
-                w.committed = w.staged;
-                w.committed_values = w.staged_values;
-                w.has_commit = true;
-                w.has_stage = false;
+                w.promote_staged();
                 instance.transaction.primed = true;
             }
             if (promote && !execution.defer_pair_promotion()) {
-                instance.promote_window_owner();
+                instance.guest.promote_window(*instance.owner, instance.gpu);
             }
             return true;
         }

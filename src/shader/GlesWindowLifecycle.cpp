@@ -1725,6 +1725,37 @@ namespace hyprimate::shader {
         worker.lease.cancel();
     }
 
+    void Instance::Impl::WasmExecutionUnit::promote_window(const Program::Impl &program,
+        GpuResourceStore &gpu) {
+        if (!window() || !window()->has_stage) return;
+        auto &w = *window();
+        if (w.worker) {
+            for (std::size_t i = 0; i < program.package.meshes.size(); ++i)
+                if (program.package.meshes[i].index_stream)
+                    gpu.vaos[i].index_count = w.staged_index_counts[i];
+        }
+        w.promote_staged();
+        if (w.worker && w.worker->pin) {
+            const auto handoff = w.worker->pin.handoff();
+            try {
+                if (w.committed_handoff.serial > w.worker->accepted_serial) {
+                    w.handoff_receipts[w.next_handoff_receipt].handoff =
+                        std::move(w.committed_handoff);
+                    w.next_handoff_receipt =
+                        (w.next_handoff_receipt + 1) % w.handoff_receipts.size();
+                } else
+                    w.committed_handoff = {};
+                w.committed_handoff.bytes.assign(handoff.begin(), handoff.end());
+                w.committed_handoff.serial = handoff.empty() ? 0 : w.worker->pin.serial();
+            } catch (...) {
+                w.committed_handoff = {};
+            }
+        } else {
+            std::swap(w.committed_handoff, w.staged_handoff);
+        }
+        commit_window_worker(*program.package.window_lifecycle);
+    }
+
     WindowHandoff Instance::retire_window_worker_for_close(std::uint64_t accepted_serial) noexcept {
         // A retained Impl can be executing a host continuation callback with
         // live borrows into the CPU state that retirement would destroy.
@@ -1906,12 +1937,14 @@ namespace hyprimate::shader {
                 }
             }
         }
-        if (worker) w.staged_index_counts = index_counts;
-        w.staged_capture_pixels = {input.capture[2] * input.scale, input.capture[3] * input.scale};
-        w.staged = {input.tick, pose, frame};
-        w.staged.frame.progress = pose.progress;
-        w.staged_values = self.guest.state->values;
-        w.has_stage = true;
+        w.publish_staged(
+            input.tick,
+            pose,
+            frame,
+            {input.capture[2] * input.scale, input.capture[3] * input.scale},
+            self.guest.state->values,
+            index_counts,
+            worker);
         ++self.stats.update_passes;
         return true;
     }

@@ -617,6 +617,34 @@ namespace hyprimate::shader {
         std::uint32_t edge_sides = 0;
         bool initialized = false, projected = false, has_stage = false, has_commit = false;
         bool have_bank = false;
+
+        // WindowState owns the staged pose transaction: publish_staged() stores a validated
+        // stage, promote_staged() moves it to committed exactly once. Validation and faulting
+        // stay with the caller.
+        void publish_staged(std::uint64_t tick,
+            const HyprimateWindowPoseResultV1 &pose,
+            const Frame &frame,
+            const std::array<double, 2> &capture_pixels,
+            const Values &values,
+            const std::array<unsigned, MAX_MESHES> &index_counts,
+            bool worker_index_counts) {
+            if (worker_index_counts)
+                staged_index_counts = index_counts;
+            staged_capture_pixels = capture_pixels;
+            staged = {tick, pose, frame};
+            staged.frame.progress = pose.progress;
+            staged_values = values;
+            has_stage = true;
+        }
+        bool promote_staged() {
+            if (!has_stage)
+                return false;
+            committed = staged;
+            committed_values = staged_values;
+            has_commit = true;
+            has_stage = false;
+            return true;
+        }
     };
     struct CpuState {
         wasm::Instance instance;
@@ -628,7 +656,6 @@ namespace hyprimate::shader {
         std::unique_ptr<Impl> capture_lane;
         Impl *capture_parent = nullptr;
         bool capture_lane_role = false;
-        void promote_window_owner();
         struct WindowRoute {
             bool promote = false;
             bool step_window_update = false;
@@ -683,6 +710,70 @@ namespace hyprimate::shader {
             void clear_prefixes() noexcept {
                 vertex_prefixes.fill(std::nullopt);
                 instance_prefixes.fill(std::nullopt);
+            }
+
+            // ContinuationState owns the candidate-tick transaction: begin() stages the
+            // borrowed intake for one update, BorrowGuard/end_borrow() releases it on every
+            // exit, publish_candidate() exposes the guest result, and each draw is accounted
+            // exactly once before accept() retires the candidate. Rejecting drops the upload
+            // prefixes; the caller faults the frame transaction.
+            void begin(const HyprimateContinuationScreenV1 &screen_in,
+                const HyprimateContinuationOutputV1 &output_in,
+                std::span<const ContinuationInput> inputs_in,
+                std::span<const HyprimateContinuationNoticeV1> notices_in,
+                std::size_t record_count) noexcept {
+                screen = screen_in;
+                output = output_in;
+                inputs = inputs_in;
+                records = static_cast<std::uint32_t>(record_count);
+                notices = notices_in;
+                record_read.fill(false);
+                notice_read.fill(false);
+                unread_records = record_count;
+                unread_notices = notices_in.size();
+                result = {};
+                result_written = false;
+                clear_prefixes();
+                accounted.fill(false);
+                updating = true;
+            }
+            void end_borrow() noexcept {
+                inputs = {};
+                notices = {};
+                updating = false;
+            }
+            struct BorrowGuard {
+                ContinuationState &state;
+                ~BorrowGuard() {
+                    state.end_borrow();
+                }
+            };
+            void publish_candidate(HyprimateContinuationFrameResultV1 &result_out,
+                std::span<HyprimateContinuationDrawV1> draws_out) noexcept {
+                candidate = true;
+                result_out = result;
+                std::copy_n(draws.begin(), result_out.draw_count, draws_out.begin());
+            }
+            bool has_unaccounted_draw(std::uint32_t draw) const noexcept {
+                return candidate && draw < result.draw_count && !accounted[draw];
+            }
+            bool account_draw(std::uint32_t draw) noexcept {
+                if (!has_unaccounted_draw(draw))
+                    return false;
+                accounted[draw] = true;
+                return true;
+            }
+            bool accept(std::uint64_t tick) noexcept {
+                if (!candidate || tick != screen.tick ||
+                    !std::all_of(accounted.begin(), accounted.begin() + result.draw_count,
+                        [](bool value) { return value; }))
+                    return false;
+                candidate = false;
+                clear_prefixes();
+                return true;
+            }
+            void reject() noexcept {
+                clear_prefixes();
             }
             bool updating = false, result_written = false, candidate = false,
                  selected_has_mesh_output = false;
@@ -845,6 +936,10 @@ namespace hyprimate::shader {
                 const WindowLifecycle &profile, std::uint64_t expected_tick) const noexcept;
             void commit_window_worker(const WindowLifecycle &profile) noexcept;
             void cancel_window_worker() noexcept;
+            // Staged-to-committed owner promotion: publishes the staged pose, rotates the
+            // handoff receipt, then consumes the worker packet via commit_window_worker().
+            // The GPU store supplies index-stream counts, as in upload_window().
+            void promote_window(const Program::Impl &program, GpuResourceStore &gpu);
         } guest;
         Statistics stats;
 #ifdef HYPRIMATE_SMOKE_DIAGNOSTICS
