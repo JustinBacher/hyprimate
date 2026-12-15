@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -18,6 +19,7 @@
 #include "window/WindowAnimationEntry.hpp"
 #include "window/WindowAnimationPort.hpp"
 
+struct CloseRenderGuard;
 class CHyprWindowPort;
 
 // Associates native fadeouts with module-owned animations and preserves native batch ordering.
@@ -107,6 +109,42 @@ class CAnimationCloseRenderer {
         Desktop::eFadeoutPlane plane = Desktop::FADEOUT_PLANE_WINDOW_TILED;
         hyprimate::animation::CloseBatchKey key;
     };
+    // Source/pose/geometry/effect policy for one retained close, decided before
+    // any pass is appended. draw_item only submits the plan (or runs the
+    // already-decided fallback/empty receipt), so validation callbacks
+    // (physical_failure / bridge confirmation) happen during preparation, in
+    // the original order, before guard.valid() is consulted at submission.
+    struct RetainedClosePlan {
+        enum class Kind {
+            NotApplicable,
+            Fallthrough,
+            SubmitBridge,
+            SubmitRetained,
+            CenteredNative,
+            NativeFallbackPending,
+            NativeFallbackDenied,
+            BridgeEmptyPresented,
+            EmptyPresented,
+            HandledNoop,
+        };
+        Kind kind = Kind::NotApplicable;
+        SP<Render::IFramebuffer> image;
+        hyprimate::Box source{};
+        hyprimate::Box output{};
+        hyprimate::Box canvas_box{};
+        hyprimate::Vec2 image_size{};
+        double scale = 1;
+        hyprimate::CornerRadii window_rounding{};
+        float window_rounding_power = 2;
+        float alpha = 1;
+        hyprimate::animation::FrameId frame = 0;
+        hyprimate::animation::MonitorId monitor = 0;
+        Desktop::SFadeoutRenderEffects effects{};
+        bool posed_blur = false;
+        bool draw_backdrop = false;
+        bool recenter_after_submit = false;
+        bool public_close_only = false;
+    };
 #ifdef HYPRIMATE_DIAGNOSTICS
     struct FadeoutReceipt {
         hyprimate::animation::WindowId owner;
@@ -136,6 +174,12 @@ class CAnimationCloseRenderer {
         const PHLWORKSPACE &workspace,
         Emit &&emit);
     void draw_item(Render::CRenderContext &ctx, const PHLMONITOR &monitor, const BatchItem &item);
+    [[nodiscard]] RetainedClosePlan prepare_owner_pending_bridge(Render::CRenderContext &ctx,
+        const PHLMONITOR &monitor, const BatchItem &item,
+        const std::optional<hyprimate::animation::DyingView> &view, CloseRenderGuard &guard);
+    [[nodiscard]] RetainedClosePlan prepare_retained_close(Render::CRenderContext &ctx,
+        const PHLMONITOR &monitor, const BatchItem &item,
+        const hyprimate::animation::DyingView &view, CloseRenderGuard &guard);
 
     HANDLE m_handle;
     HyprWindowAnimations &m_animations;
