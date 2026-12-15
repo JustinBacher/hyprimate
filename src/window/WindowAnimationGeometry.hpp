@@ -5,6 +5,9 @@
 #include "WindowAnimationPort.hpp"
 
 namespace hyprimate::animation::detail {
+    inline constexpr bool same_box(const Box &lhs, const Box &rhs) noexcept {
+        return lhs.x == rhs.x && lhs.y == rhs.y && lhs.w == rhs.w && lhs.h == rhs.h;
+    }
     Place place(const Observation &observation, Neighbourhood near, std::uint64_t seed);
     Box presented_body(const Observation &observation);
     Box source_device(const Observation &observation);

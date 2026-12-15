@@ -263,7 +263,6 @@ namespace hyprimate::animation {
             bool open_interpolation);
         void present_mapped(Tracked &window, Record &entry, const Observation &observation);
         void frame_mapped(Tracked &window, const FrameStamp &stamp);
-        bool refresh_fadeout(Record &entry, const std::optional<FadeoutFacts> &fadeout);
         bool lifecycle_close_geometry_allowed(const Record &entry, const DyingView &view) const;
         void damage_dying(Record &entry, const DyingView &view);
         void damage_native_close_blur(Record &entry, const FadeoutFacts *fadeout);

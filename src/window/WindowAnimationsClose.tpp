@@ -836,72 +836,6 @@ namespace hyprimate::animation {
     }
 
     template <class Port, class... Styles>
-    bool CWindowAnimations<Port, StyleList<Styles...>>::refresh_fadeout(
-        Record &entry, const std::optional<FadeoutFacts> &fadeout) {
-        // The restriction belongs to the retained pixels, not the lifetime of the native fadeout.
-        if (fadeout && fadeout->no_screen_share) {
-            entry.no_screen_share = true;
-        }
-        if (entry.dying().centered_close) {
-            const auto handle = entry.handle;
-            const auto ticket = callback_ticket();
-            const auto output = m_port.monitor_facts(entry.monitor);
-            if (!ticket.valid() || !record(handle)) return false;
-            if (!output || output->scale != entry.captured_scale ||
-                !detail::same_box(output->screen, entry.closing().place.screen)) return false;
-            // Native fadeout expiry is not revocation of the retained snapshot.
-            // Recheck mutable native facts while that producer still exists.
-            if (fadeout && (fadeout->no_screen_share || (fadeout->alive &&
-                (!fadeout->image_available || fadeout->fadeout != entry.fadeout() ||
-                    fadeout->monitor != entry.monitor || fadeout->scale != entry.captured_scale ||
-                    fadeout->blurred || fadeout->pre_blur ||
-                    fadeout->workspace_bound != entry.dying().fadeout_info.workspace_bound ||
-                    (fadeout->workspace_bound && fadeout->workspace != entry.workspace) ||
-                    fadeout->image_size.x != entry.dying().fadeout_info.image_size.x ||
-                    fadeout->image_size.y != entry.dying().fadeout_info.image_size.y)))) return false;
-        }
-        if (fadeout && fadeout->alive) {
-            auto refreshed = *fadeout;
-            refreshed.window_rounding = entry.dying().fadeout_info.window_rounding;
-            refreshed.window_rounding_power = entry.dying().fadeout_info.window_rounding_power;
-            if (entry.window_lifecycle) {
-                const auto &old_proof = entry.dying().fadeout_info.snapshot_paint;
-                const auto &new_proof = fadeout->snapshot_paint;
-                if (fadeout->fadeout != entry.fadeout() || fadeout->monitor != entry.monitor ||
-                    fadeout->scale != entry.captured_scale ||
-                    fadeout->workspace_bound != entry.dying().fadeout_info.workspace_bound ||
-                    (fadeout->workspace_bound && fadeout->workspace != entry.workspace) ||
-                    fadeout->image_size.x != entry.dying().fadeout_info.image_size.x ||
-                    fadeout->image_size.y != entry.dying().fadeout_info.image_size.y ||
-                    !fadeout->image_available || !is_usable(fadeout->native_box) ||
-                    (entry.current.owner_pending && entry.current.close_bridge_serial &&
-                        (bool(old_proof) != bool(new_proof) ||
-                            (old_proof && (!detail::same_box(old_proof->source_device, new_proof->source_device) ||
-                                !detail::same_box(old_proof->bounds_device, new_proof->bounds_device))))) ||
-                    !WindowAnimationCore::close_blur_allowed(entry, *fadeout) || fadeout->no_screen_share) {
-                    return false;
-                }
-                if (!entry.dying().awaiting_close_presentation) {
-                    entry.dying().fadeout_info = refreshed;
-                } else {
-                    // Track only the pre-blur facts while awaiting the first presentation:
-                    // the native rectangle is read live, and a posed source stays frozen
-                    // via close_blur_source (close_pose_blur still selects live xray and
-                    // honours a pre-blur disable), while snapshot/presentation stay frozen.
-                    entry.dying().fadeout_info.pre_blur = refreshed.pre_blur;
-                    entry.dying().fadeout_info.pre_blur_info = refreshed.pre_blur_info;
-                }
-            } else if (!entry.closing().public_close_only || !entry.is_owned()) {
-                entry.dying().fadeout_info = refreshed;
-            }
-        } else if (entry.is_native() || entry.closing().requires_posed_close_blur) {
-            return false;
-        } else {
-            m_port.suppress_native(entry.fadeout(), false);
-        }
-        return true;
-    }
-    template <class Port, class... Styles>
     bool CWindowAnimations<Port, StyleList<Styles...>>::lifecycle_close_geometry_allowed(
         const Record &entry, const DyingView &view) const {
         const auto canvas = WindowAnimationCore::lifecycle_close_canvas(entry, view);
@@ -1005,7 +939,12 @@ namespace hyprimate::animation {
         }
         const auto fadeout = entry.fadeout() ? m_port.fadeout_facts(entry.fadeout()) : std::nullopt;
         if (!still_current()) return;
-        const bool refreshed = refresh_fadeout(entry, fadeout);
+        const bool refreshed = m_core.refresh_fadeout(
+            CURRENT_HANDLE,
+            fadeout,
+            frame_ticket,
+            [&](MonitorId monitor) { return m_port.monitor_facts(monitor); },
+            [&](std::uint64_t id, bool suppress) { m_port.suppress_native(id, suppress); });
         if (!still_current()) return;
         if (!refreshed) {
 #ifdef HYPRIMATE_DIAGNOSTICS

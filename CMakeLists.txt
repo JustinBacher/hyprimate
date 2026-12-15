@@ -108,6 +108,7 @@ add_library(hyprimate-core STATIC
     src/window/ContinuationBroker.cpp
     src/window/WindowAnimationClock.cpp
     src/window/WindowAnimationCore.cpp
+    src/window/WindowRetainedClose.cpp
     src/window/WindowAnimationGeometry.cpp
     src/window/shared/EdgeFrame.cpp
     src/workspace/WorkspaceTransition.cpp

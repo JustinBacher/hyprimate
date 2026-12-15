@@ -13,9 +13,6 @@
 
 namespace hyprimate::animation {
     namespace detail {
-        inline bool same_box(const Box &lhs, const Box &rhs) {
-            return lhs.x == rhs.x && lhs.y == rhs.y && lhs.w == rhs.w && lhs.h == rhs.h;
-        }
         inline bool finite_box(const Box &box) noexcept {
             return is_usable(box) && std::isfinite(box.x + box.w) && std::isfinite(box.y + box.h);
         }

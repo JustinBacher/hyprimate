@@ -176,6 +176,11 @@ namespace hyprimate::animation {
         };
         enum class MappedSample { Skip, Ready, Migrated };
         using SuppressNative = std::function_ref<void(std::uint64_t, bool)>;
+        bool refresh_fadeout(Handle handle,
+            const std::optional<FadeoutFacts> &fadeout,
+            const CallbackLifetime::Ticket &ticket,
+            std::function_ref<std::optional<ScreenFacts>(MonitorId)> read_output,
+            SuppressNative suppress_native);
         struct ClosePresentationHooks {
             std::function_ref<bool(Record &)> revoked;
             SuppressNative suppress_native;
