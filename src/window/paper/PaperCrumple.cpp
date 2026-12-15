@@ -725,35 +725,65 @@ namespace hyprimate {
             m_phase == Phase::Closing && m_previous_fraction >= CLOSE_FADE_START
                 ? paper::ContactSolver::Quality::Compact
                 : paper::ContactSolver::Quality::Standard);
-        for (std::size_t index = 0; index < m_topology.hinges.size(); ++index) {
-            auto &h = m_topology.hinges[index];
-            if (h.d == BOUNDARY) continue;
-            const double theta = wrap(angle(m_topology, h) - h.rest_angle);
-            const double elastic = wrap(theta - h.memory);
-            const double yield = 0.12 + 0.35 * m_params.paper_stiffness;
-            if (closing && std::abs(elastic) > yield) {
-                h.memory = std::clamp(h.memory + (elastic - std::copysign(yield, elastic)) * 0.25,
-                    -PI + 0.01,
-                    PI - 0.01);
-            } else if (!closing && std::abs(h.memory) > 1e-8) {
-                const double previous = wrap(previous_hinge_angle(index) - h.rest_angle);
-                const auto &a = m_topology.nodes[h.a], &b = m_topology.nodes[h.b];
-                const auto &c = m_topology.nodes[h.c], &d = m_topology.nodes[h.d];
-                // Sustained counterpressure can creep a stationary crease too.
-                // Buried/untouched folds retain their signed plastic preference.
-                const bool held_pressure =
-                    !(a.contact || b.contact || c.contact || d.contact) &&
-                    std::max({std::abs(a.x.z), std::abs(b.x.z), std::abs(c.x.z), std::abs(d.x.z)}) >
-                        gap &&
-                    std::abs(wrap(theta - previous)) * m_params.duration / m_step < 0.1;
-                if ((std::abs(theta) + 1e-7 < std::abs(previous) || held_pressure) &&
-                    std::abs(theta) < std::abs(h.memory)) {
-                    const double target = theta * h.memory > 0 ? theta : 0;
-                    const double rate = (4 + 18 * m_params.unfold_tension) *
-                                        (1 - 0.9 * m_params.crease_persistence) *
-                                        (held_pressure ? 4 : 1);
-                    const double flow = -paper::math::expm1(-m_step * time_scale * rate);
-                    h.memory += flow * (target - h.memory);
+        // Contact has finished moving the nodes; hinge memory updates do not move
+        // them or affect another hinge's angles. Bound scratch to one chunk.
+        std::array<double, 256> packed{};
+        std::array<double, 128> angles{}, previous_angles{};
+        for (std::size_t begin = 0; begin < m_topology.hinges.size(); begin += 128) {
+            const std::size_t chunk = std::min<std::size_t>(128, m_topology.hinges.size() - begin);
+            for (std::size_t j = 0; j < chunk; ++j) {
+                const auto &h = m_topology.hinges[begin + j];
+                const auto input = h.d == BOUNDARY ? AngleInput{} : angle_input(m_topology, h);
+                packed[2 * j] = input.y;
+                packed[2 * j + 1] = input.x;
+            }
+            paper::math::atan2_batch(std::span<const double>{packed.data(), chunk * 2},
+                std::span<double>{angles.data(), chunk});
+            if (!closing) {
+                for (std::size_t j = 0; j < chunk; ++j) {
+                    const auto &h = m_topology.hinges[begin + j];
+                    const bool needed = h.d != BOUNDARY && std::abs(h.memory) > 1e-8 &&
+                                        std::isnan(m_previous_angles[begin + j]);
+                    const auto input = needed ? angle_input(m_topology, h, true) : AngleInput{};
+                    packed[2 * j] = input.y;
+                    packed[2 * j + 1] = input.x;
+                }
+                paper::math::atan2_batch(std::span<const double>{packed.data(), chunk * 2},
+                    std::span<double>{previous_angles.data(), chunk});
+            }
+            for (std::size_t j = 0; j < chunk; ++j) {
+                const std::size_t index = begin + j;
+                auto &h = m_topology.hinges[index];
+                if (h.d == BOUNDARY) continue;
+                const double theta = wrap(angles[j] - h.rest_angle);
+                const double elastic = wrap(theta - h.memory);
+                const double yield = 0.12 + 0.35 * m_params.paper_stiffness;
+                if (closing && std::abs(elastic) > yield) {
+                    h.memory = std::clamp(h.memory + (elastic - std::copysign(yield, elastic)) * 0.25,
+                        -PI + 0.01,
+                        PI - 0.01);
+                } else if (!closing && std::abs(h.memory) > 1e-8) {
+                    auto &cached = m_previous_angles[index];
+                    if (std::isnan(cached)) cached = previous_angles[j];
+                    const double previous = wrap(cached - h.rest_angle);
+                    const auto &a = m_topology.nodes[h.a], &b = m_topology.nodes[h.b];
+                    const auto &c = m_topology.nodes[h.c], &d = m_topology.nodes[h.d];
+                    // Sustained counterpressure can creep a stationary crease too.
+                    // Buried/untouched folds retain their signed plastic preference.
+                    const bool held_pressure =
+                        !(a.contact || b.contact || c.contact || d.contact) &&
+                        std::max({std::abs(a.x.z), std::abs(b.x.z), std::abs(c.x.z), std::abs(d.x.z)}) >
+                            gap &&
+                        std::abs(wrap(theta - previous)) * m_params.duration / m_step < 0.1;
+                    if ((std::abs(theta) + 1e-7 < std::abs(previous) || held_pressure) &&
+                        std::abs(theta) < std::abs(h.memory)) {
+                        const double target = theta * h.memory > 0 ? theta : 0;
+                        const double rate = (4 + 18 * m_params.unfold_tension) *
+                                            (1 - 0.9 * m_params.crease_persistence) *
+                                            (held_pressure ? 4 : 1);
+                        const double flow = -paper::math::expm1(-m_step * time_scale * rate);
+                        h.memory += flow * (target - h.memory);
+                    }
                 }
             }
         }
