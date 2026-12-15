@@ -1318,37 +1318,18 @@ namespace hyprimate::animation {
     template <class Port, class... Styles>
     bool CWindowAnimations<Port, StyleList<Styles...>>::close_bridge_receipt_valid(
         Handle handle, std::uint64_t fadeout, const CloseBridgeReceipt &bridge) {
-        auto *entry = record(handle);
-        if (!entry || !entry->window_lifecycle || !entry->is_owned() ||
-            entry->fadeout() != fadeout ||
-            !entry->current.running || !entry->current.owner_pending || public_close_revoked(*entry) ||
-            (!m_policy.during_workspace_switch && m_port.workspace_switch(entry->monitor))) return false;
-        entry = record(handle);
-        if (!entry) return false;
-        const auto view = dying_view(*entry);
-        if (!view.bridge || !bridge.serial || !bridge.frame ||
-            view.bridge->serial != bridge.serial || view.bridge->frame != bridge.frame ||
-            !detail::same_box(view.bridge->presentation, bridge.presentation) ||
-            !detail::same_box(view.bridge->bounds_device, bridge.bounds_device) ||
-            !lifecycle_close_geometry_allowed(*entry, view) ||
-            (entry->dying().close_interior_only && !close_sampling_interior(entry->source_device, bridge.presentation)))
-            return false;
-        const auto facts = m_port.fadeout_facts(fadeout);
-        entry = record(handle);
-        if (!entry || !facts || !facts->alive || !facts->image_available || facts->fadeout != fadeout ||
-            facts->no_screen_share || facts->blurred || facts->pre_blur ||
-            facts->monitor != entry->monitor || facts->scale != entry->captured_scale ||
-            facts->workspace_bound != entry->dying().fadeout_info.workspace_bound ||
-            (facts->workspace_bound && facts->workspace != entry->workspace) ||
-            facts->image_size.x != entry->dying().fadeout_info.image_size.x ||
-            facts->image_size.y != entry->dying().fadeout_info.image_size.y ||
-            !detail::same_box(facts->native_box, entry->dying().fadeout_info.native_box) ||
-            !WindowAnimationCore::close_blur_allowed(*entry, *facts)) return false;
-        const auto &old_proof = entry->dying().fadeout_info.snapshot_paint;
-        const auto &new_proof = facts->snapshot_paint;
-        return bool(old_proof) == bool(new_proof) &&
-            (!old_proof || (detail::same_box(old_proof->source_device, new_proof->source_device) &&
-                detail::same_box(old_proof->bounds_device, new_proof->bounds_device)));
+        return m_core.close_bridge_receipt_valid(
+            handle, fadeout, bridge, callback_ticket(),
+            WindowAnimationCore::RetainedCloseReceiptHooks{
+                .revoked = [&](Record &entry) { return public_close_revoked(entry); },
+                .allowed_workspace = [&](MonitorId monitor) {
+                    return m_policy.during_workspace_switch || !m_port.workspace_switch(monitor);
+                },
+                .geometry_supported = [&](const Record &entry, const DyingView &view) {
+                    return lifecycle_close_geometry_allowed(entry, view);
+                },
+                .read_fadeout = [&](std::uint64_t id) { return m_port.fadeout_facts(id); }
+            });
     }
     template <class Port, class... Styles>
     bool CWindowAnimations<Port, StyleList<Styles...>>::confirm_close_bridge_presented(
@@ -1360,43 +1341,18 @@ namespace hyprimate::animation {
     template <class Port, class... Styles>
     bool CWindowAnimations<Port, StyleList<Styles...>>::lifecycle_close_receipt_valid(
         Handle handle, std::uint64_t fadeout, const ClosePoseReceipt &pose, bool owner) {
-        auto *entry = record(handle);
-        if (entry == nullptr || !entry->window_lifecycle || !entry->is_owned() ||
-            entry->fadeout() != fadeout || public_close_revoked(*entry)) {
-            return false;
-        }
-        const auto view = dying_view(*entry);
-        const auto &expected = owner ? view.staged : view.committed;
-        if (!expected || expected->revision != pose.revision ||
-            !detail::same_box(expected->presentation, pose.presentation) ||
-            !detail::same_box(expected->bounds_device, pose.bounds_device) ||
-            expected->pre_blur != pose.pre_blur ||
-            (entry->dying().close_interior_only && !close_sampling_interior(entry->source_device, pose.presentation))) {
-            return false;
-        }
-        const auto facts = m_port.fadeout_facts(fadeout);
-        entry = record(handle);
-        if (!entry) return false;
-        if (facts && facts->alive) {
-            if (facts->fadeout != fadeout || facts->monitor != entry->monitor ||
-                facts->scale != entry->captured_scale ||
-                facts->workspace_bound != entry->dying().fadeout_info.workspace_bound ||
-                (facts->workspace_bound && facts->workspace != entry->workspace) ||
-                facts->image_size.x != entry->dying().fadeout_info.image_size.x ||
-                facts->image_size.y != entry->dying().fadeout_info.image_size.y ||
-                !facts->image_available || !is_usable(facts->native_box) ||
-                !WindowAnimationCore::close_blur_allowed(*entry, *facts) || facts->no_screen_share ||
-                pose.pre_blur != WindowAnimationCore::close_pose_blur(*entry, *facts)) {
-                return false;
-            }
-            if (owner && entry->closing().recenter_close && !entry->dying().awaiting_close_presentation) {
-                Box latest = entry->source_device;
-                latest.x = facts->native_box.x + (facts->native_box.w - latest.w) / 2;
-                latest.y = facts->native_box.y + (facts->native_box.h - latest.h) / 2;
-                if (!detail::same_box(latest, pose.presentation)) return false;
-            }
-        }
-        return true;
+        return m_core.lifecycle_close_receipt_valid(
+            handle, fadeout, pose, owner, callback_ticket(),
+            WindowAnimationCore::RetainedCloseReceiptHooks{
+                .revoked = [&](Record &entry) { return public_close_revoked(entry); },
+                .allowed_workspace = [&](MonitorId monitor) {
+                    return m_policy.during_workspace_switch || !m_port.workspace_switch(monitor);
+                },
+                .geometry_supported = [&](const Record &entry, const DyingView &view) {
+                    return lifecycle_close_geometry_allowed(entry, view);
+                },
+                .read_fadeout = [&](std::uint64_t id) { return m_port.fadeout_facts(id); }
+            });
     }
     template <class Port, class... Styles>
     bool CWindowAnimations<Port, StyleList<Styles...>>::confirm_lifecycle_close_presented(

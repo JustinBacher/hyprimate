@@ -186,6 +186,26 @@ namespace hyprimate::animation {
             SuppressNative suppress_native;
             std::function_ref<void(Handle)> release_bridge;
         };
+        // Borrowed retained-close receipt hooks: revoked consulted first;
+        // allowed_workspace and geometry_supported are bridge-only, never invoked by pose check;
+        // every hook followed by ticket/record revalidation in compiled core.
+        struct RetainedCloseReceiptHooks {
+            std::function_ref<bool(Record &)> revoked;
+            std::function_ref<bool(MonitorId)> allowed_workspace;
+            std::function_ref<bool(const Record &, const DyingView &)> geometry_supported;
+            std::function_ref<std::optional<FadeoutFacts>(std::uint64_t)> read_fadeout;
+        };
+        bool close_bridge_receipt_valid(Handle handle,
+            std::uint64_t fadeout,
+            const CloseBridgeReceipt &bridge,
+            const CallbackLifetime::Ticket &ticket,
+            const RetainedCloseReceiptHooks &hooks);
+        bool lifecycle_close_receipt_valid(Handle handle,
+            std::uint64_t fadeout,
+            const ClosePoseReceipt &pose,
+            bool owner,
+            const CallbackLifetime::Ticket &ticket,
+            const RetainedCloseReceiptHooks &hooks);
 
         ~WindowAnimationCore();
         void admit(Record &&record);

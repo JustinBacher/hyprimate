@@ -78,4 +78,104 @@ namespace hyprimate::animation {
         dying.fadeout_info = refreshed;
         return true;
     }
+
+    bool WindowAnimationCore::close_bridge_receipt_valid(Handle handle,
+        std::uint64_t fadeout,
+        const CloseBridgeReceipt &bridge,
+        const CallbackLifetime::Ticket &ticket,
+        const RetainedCloseReceiptHooks &hooks) {
+        // Revocation and workspace hooks run only after the bridge's running/owner-pending
+        // identity holds, in that order; every hook is followed by re-resolution so a hook
+        // that retires the record or invalidates the ticket fails closed.
+        const auto still_bridge_entry = [&]() -> Record * {
+            auto *current_entry = ticket.valid() ? record(handle) : nullptr;
+            return current_entry && current_entry->window_lifecycle && current_entry->is_owned() &&
+                   current_entry->fadeout() == fadeout && current_entry->current.running &&
+                   current_entry->current.owner_pending
+                ? current_entry
+                : nullptr;
+        };
+        auto *entry = record(handle);
+        if (!entry || !entry->window_lifecycle || !entry->is_owned() ||
+            entry->fadeout() != fadeout || !entry->current.running || !entry->current.owner_pending)
+            return false;
+        if (hooks.revoked(*entry)) return false;
+        entry = still_bridge_entry();
+        if (!entry) return false;
+        if (!hooks.allowed_workspace(entry->monitor)) return false;
+        entry = still_bridge_entry();
+        if (!entry) return false;
+        const auto view = dying_view(*entry);
+        if (!view.bridge || !bridge.serial || !bridge.frame ||
+            view.bridge->serial != bridge.serial || view.bridge->frame != bridge.frame ||
+            !detail::same_box(view.bridge->presentation, bridge.presentation) ||
+            !detail::same_box(view.bridge->bounds_device, bridge.bounds_device))
+            return false;
+        if (!hooks.geometry_supported(*entry, view)) return false;
+        entry = still_bridge_entry();
+        if (!entry) return false;
+        if (entry->dying().close_interior_only &&
+            !close_sampling_interior(entry->source_device, bridge.presentation))
+            return false;
+        const auto facts = hooks.read_fadeout(fadeout);
+        entry = still_bridge_entry();
+        if (!entry || !facts || !facts->alive || facts->no_screen_share || facts->blurred ||
+            facts->pre_blur || !same_retained_source(*entry, *facts) ||
+            !detail::same_box(facts->native_box, entry->dying().fadeout_info.native_box) ||
+            !close_blur_allowed(*entry, *facts))
+            return false;
+        return same_snapshot_paint(entry->dying().fadeout_info, *facts);
+    }
+
+    bool WindowAnimationCore::lifecycle_close_receipt_valid(Handle handle,
+        std::uint64_t fadeout,
+        const ClosePoseReceipt &pose,
+        bool owner,
+        const CallbackLifetime::Ticket &ticket,
+        const RetainedCloseReceiptHooks &hooks) {
+        // Unlike the bridge, the pose check has no running/owner-pending, workspace, or
+        // geometry gate, and absent/native-dead fadeout facts do not by themselves revoke
+        // it. Revocation still precedes the receipt comparison, and the record is
+        // re-resolved after both borrowed hooks before any live fact is trusted.
+        const auto still_owner_entry = [&]() -> Record * {
+            auto *current_entry = ticket.valid() ? record(handle) : nullptr;
+            return current_entry && current_entry->window_lifecycle && current_entry->is_owned() &&
+                   current_entry->fadeout() == fadeout
+                ? current_entry
+                : nullptr;
+        };
+        auto *entry = record(handle);
+        if (!entry || !entry->window_lifecycle || !entry->is_owned() ||
+            entry->fadeout() != fadeout)
+            return false;
+        if (hooks.revoked(*entry)) return false;
+        entry = still_owner_entry();
+        if (!entry) return false;
+        const auto view = dying_view(*entry);
+        const auto &expected = owner ? view.staged : view.committed;
+        if (!expected || expected->revision != pose.revision ||
+            !detail::same_box(expected->presentation, pose.presentation) ||
+            !detail::same_box(expected->bounds_device, pose.bounds_device) ||
+            expected->pre_blur != pose.pre_blur ||
+            (entry->dying().close_interior_only &&
+                !close_sampling_interior(entry->source_device, pose.presentation)))
+            return false;
+        const auto facts = hooks.read_fadeout(fadeout);
+        entry = still_owner_entry();
+        if (!entry) return false;
+        if (facts && facts->alive) {
+            if (!same_retained_source(*entry, *facts) || !is_usable(facts->native_box) ||
+                !close_blur_allowed(*entry, *facts) || facts->no_screen_share ||
+                pose.pre_blur != close_pose_blur(*entry, *facts))
+                return false;
+            if (owner && entry->closing().recenter_close &&
+                !entry->dying().awaiting_close_presentation) {
+                Box latest = entry->source_device;
+                latest.x = facts->native_box.x + (facts->native_box.w - latest.w) / 2;
+                latest.y = facts->native_box.y + (facts->native_box.h - latest.h) / 2;
+                if (!detail::same_box(latest, pose.presentation)) return false;
+            }
+        }
+        return true;
+    }
 }  // namespace hyprimate::animation
