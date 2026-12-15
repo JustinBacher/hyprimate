@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <functional>
+#include <list>
 #include <map>
 #include <optional>
 #include <set>
@@ -96,7 +97,7 @@ namespace hyprimate::animation::test {
         }
         std::map<std::uint64_t, FadeoutFacts> fadeouts;
         std::map<WindowId, Handle> transformers;
-        std::vector<Visual> visuals;
+        std::list<Visual> visuals;
         std::vector<Box> damage_log;
         std::vector<MonitorId> scheduled, scanout;
         std::vector<Box> visible_output_boxes;
@@ -156,6 +157,7 @@ namespace hyprimate::animation::test {
         std::vector<MonitorId> overlapping;
         Clock::time_point now;
         bool fail_acquire = false;
+        std::function<void(Handle)> after_acquire_visuals;
         bool fail_bind = false;
         bool refuse_retention = false;
         bool session_available = true, unlocked = true;
@@ -261,7 +263,9 @@ namespace hyprimate::animation::test {
                 throw std::runtime_error("fake visual allocation failure");
             }
             visuals.push_back({.handle = handle, .cache = {}});
-            return visuals.back().cache;
+            auto &cache = visuals.back().cache;
+            if (after_acquire_visuals) after_acquire_visuals(handle);
+            return cache;
         }
         VisualCache &visual_cache(Handle handle) {
             return std::ranges::find_if(visuals, [handle](const auto &visual) {

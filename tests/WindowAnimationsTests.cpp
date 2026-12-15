@@ -95,7 +95,7 @@ namespace {
         Publication next_publication = Publication::Partial;
         Publication closed_publication = Publication::Unknown;
         std::optional<CropProof> reject_crop{};
-        std::function<void()> during_draw, during_end;
+        std::function<void()> during_start, during_draw, during_end;
         std::function<void(WindowId)> during_advance;
         double drawn_speed = 0;
         bool accepts_resize = false;
@@ -127,9 +127,11 @@ namespace {
             return settings;
         }
         static State start(const Resources &resources, std::uint64_t seed) {
-            return {.seed = seed,
+            State state{.seed = seed,
                 .pinned_speed = resources.prepared.speed,
                 .blur_safe = resources.log.blur_safe};
+            if (resources.log.during_start) resources.log.during_start();
+            return state;
         }
         static bool moves(const Motion &motion, const Resources &resources) noexcept {
             return motion.translated || (resources.log.accepts_resize && motion.resized);
@@ -3052,6 +3054,47 @@ namespace {
         CHECK(failing.port.visuals.empty());
         CHECK(failing.log().ends == 1);
         CHECK(failing.log().last_end == End::Interrupted);
+    }
+    void unpublished_style_and_visuals_are_rolled_back_on_reentry() {
+        {
+            Fixture fixture;
+            fixture.window(1);
+            int visual_acquires = 0;
+            fixture.port.after_acquire_visuals = [&](Handle) { ++visual_acquires; };
+            fixture.log().during_start = [&] {
+                fixture.module.unmap(1);
+                fixture.module.track(1);
+            };
+            fixture.frame(1);
+            CHECK(visual_acquires == 0);
+            CHECK(fixture.log().ends == 1);
+            CHECK(fixture.resources.get<Style>().animations.size() == 0);
+            CHECK(fixture.port.transformers.empty());
+            fixture.log().during_start = {};
+            fixture.frame(1);
+            CHECK(visual_acquires == 1);
+            CHECK(fixture.module.active(fixture.handle()));
+        }
+        {
+            Fixture fixture;
+            fixture.window(1);
+            fixture.port.after_acquire_visuals = [&](Handle handle) {
+                CHECK(fixture.port.find_visuals(handle) != nullptr);
+                fixture.module.unmap(1);
+                throw std::runtime_error("fake visual failure after allocation");
+            };
+            bool threw = false;
+            try {
+                fixture.frame(1);
+            } catch (const std::runtime_error &) {
+                threw = true;
+            }
+            CHECK(threw);
+            CHECK(fixture.port.visuals.empty());
+            CHECK(fixture.port.transformers.empty());
+            CHECK(fixture.log().ends == 1);
+            CHECK(fixture.resources.get<Style>().animations.size() == 0);
+        }
     }
     void pass_kind_retention_and_backdrop() {
         Fixture fixture;
@@ -10404,6 +10447,7 @@ int main() try {
     pending_invalidation();
     screen_order_and_shutdown();
     screen_survives_window_and_allocation_failure();
+    unpublished_style_and_visuals_are_rolled_back_on_reentry();
     screen_damages_its_final_frame();
     bubble_disable_repaints_each_active_output_before_global_clear();
     nested_configure_supersedes_bubble_disable();

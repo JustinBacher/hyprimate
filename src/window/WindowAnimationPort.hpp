@@ -253,6 +253,9 @@ namespace hyprimate::animation {
         { port.damage_window(window) } -> std::same_as<void>;
         { port.schedule(monitor) } -> std::same_as<void>;
         { port.recheck_scanout(monitor) } -> std::same_as<void>;
+        // Visual lifetime is keyed by the complete handle (including generation).
+        // Other handles may acquire or release visuals without moving a borrowed
+        // cache. Release must tolerate an acquisition that threw before completion.
         { port.release_visuals(handle) } -> std::same_as<void>;
         { port.acquire_visuals(handle) } -> std::same_as<typename P::VisualCache &>;
         { port.visual_cache(handle) } -> std::same_as<typename P::VisualCache &>;

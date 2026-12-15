@@ -8,6 +8,7 @@
 #include "WindowAnimationClock.hpp"
 #include "WindowAnimationGeometry.hpp"
 #include "WindowMappedLifecycle.hpp"
+#include "WindowStylePreparation.hpp"
 #include "WindowTracker.hpp"
 #include "diagnostics/SmokeEvidence.hpp"
 #include "perf/Diagnostics.hpp"
@@ -137,70 +138,53 @@ namespace hyprimate::animation {
         config::Style kind) {
         const auto origin = tracked_window.id;
         const auto incarnation = tracked_window.incarnation;
+        const auto monitor = observation.monitor;
+        const auto workspace = observation.workspace;
+        const auto revision = m_configure_revision;
         const auto ticket = callback_ticket();
+        const auto available_owner = [&]() -> Tracked * {
+            if (!ticket.valid() || m_configure_revision != revision) return nullptr;
+            auto *owner = m_tracked.find(origin, incarnation);
+            return owner && !owner->handle ? owner : nullptr;
+        };
         std::optional<Handle> result;
         selected(kind, [&]<class Style>(auto &resources) {
             const perf::CpuScope PROFILE{profile_key(Style::KIND), perf::Phase::Setup};
-            const auto POOL_HANDLE = resources.animations.emplace(
-                std::in_place, [&] { return Style::start(resources, seed); });
-            const Handle ENTRY_HANDLE{Style::KIND, POOL_HANDLE.index, POOL_HANDLE.generation};
-            const auto release = [&] {
-                m_port.release_visuals(ENTRY_HANDLE);
-                auto *slot = resources.animations.get(POOL_HANDLE);
-                Style::end(slot->state, resources, End::Interrupted);
-                resources.animations.erase(POOL_HANDLE);
+            WindowStylePreparation<Style, Port, std::remove_reference_t<decltype(resources)>>
+                prepared{m_port, resources, ticket, seed};
+            if (!available_owner()) return;
+            prepared.acquire_visuals();
+            auto *owner = available_owner();
+            if (!owner) return;
+            constexpr bool TRACKS_PUBLICATION = requires(typename Style::State &state) {
+                Style::invalidate_mapped_publication(state, resources);
             };
-            Tracked *owner = nullptr;
-            try {
-                m_port.acquire_visuals(ENTRY_HANDLE);
-                owner = ticket.valid() ? tracked(origin) : nullptr;
-            } catch (...) {
-                release();
-                throw;
-            }
-            if (!owner || owner->incarnation != incarnation || owner->handle) {
-                release();
-                return;
-            }
-            try {
-                constexpr bool TRACKS_PUBLICATION = requires(typename Style::State &state) {
-                    Style::invalidate_mapped_publication(state, resources);
-                };
-                constexpr bool PUBLIC_MAPPED_ONLY = [] {
-                    if constexpr (requires { Style::PUBLIC_MAPPED_ONLY; }) {
-                        return Style::PUBLIC_MAPPED_ONLY;
-                    }
-                    return false;
-                }();
-                constexpr bool ALLOWS_MAPPED_BLUR = [] {
-                    if constexpr (requires { Style::DRAWS_MAPPED_UNDER_BLUR; }) {
-                        return Style::DRAWS_MAPPED_UNDER_BLUR;
-                    }
-                    return true;
-                }();
-                constexpr bool PRESERVE_ON_RELOAD = [] {
-                    if constexpr (requires { Style::PRESERVE_ON_RELOAD; }) {
-                        return Style::PRESERVE_ON_RELOAD;
-                    }
-                    return false;
-                }();
-                m_core.admit(Record{.origin = origin,
-                    .monitor = observation.monitor,
-                    .workspace = observation.workspace,
-                    .continuation_event_seed = seed,
-                    .handle = ENTRY_HANDLE,
-                    .phase = MappedPhase{.tracks_mapped_publication = TRACKS_PUBLICATION,
-                        .public_mapped_only = PUBLIC_MAPPED_ONLY,
-                        .allows_mapped_blur = ALLOWS_MAPPED_BLUR},
-                    .preserve_on_reload = PRESERVE_ON_RELOAD,
-                    .fixed_close_placement = static_cast<bool>(Style::FIXED_CLOSE_PLACEMENT)});
-            } catch (...) {
-                release();
-                throw;
-            }
-            owner->handle = ENTRY_HANDLE;
+            constexpr bool PUBLIC_MAPPED_ONLY = [] {
+                if constexpr (requires { Style::PUBLIC_MAPPED_ONLY; }) return Style::PUBLIC_MAPPED_ONLY;
+                return false;
+            }();
+            constexpr bool ALLOWS_MAPPED_BLUR = [] {
+                if constexpr (requires { Style::DRAWS_MAPPED_UNDER_BLUR; })
+                    return Style::DRAWS_MAPPED_UNDER_BLUR;
+                return true;
+            }();
+            constexpr bool PRESERVE_ON_RELOAD = [] {
+                if constexpr (requires { Style::PRESERVE_ON_RELOAD; }) return Style::PRESERVE_ON_RELOAD;
+                return false;
+            }();
+            const auto handle = prepared.handle();
+            m_core.admit(Record{.origin = origin,
+                .monitor = monitor, .workspace = workspace,
+                .continuation_event_seed = seed, .handle = handle,
+                .phase = MappedPhase{.tracks_mapped_publication = TRACKS_PUBLICATION,
+                    .public_mapped_only = PUBLIC_MAPPED_ONLY,
+                    .allows_mapped_blur = ALLOWS_MAPPED_BLUR},
+                .preserve_on_reload = PRESERVE_ON_RELOAD,
+                .fixed_close_placement = static_cast<bool>(Style::FIXED_CLOSE_PLACEMENT)});
+            owner->handle = handle;
             owner->interrupted_drawn_open.reset();
-            result = ENTRY_HANDLE;
+            prepared.publish();
+            result = handle;
         });
         return result;
     }
