@@ -47,7 +47,6 @@ namespace hyprimate::shader {
         PHLMONITOR monitor;
         hyprland::Image input;
         SP<Render::ITexture> image;
-        hyprland::Image mapped_shape;
 
         // Engaged by the preparation step at the historical lending points.
         std::optional<CaptureGuard> capture_guard;

@@ -800,8 +800,6 @@ namespace hyprimate::shader {
         }
         request.input = input;
         request.image = image;
-        const auto &mapped_shape = draw.canvas->mapped_blur_shape();
-        request.mapped_shape = mapped_shape;
         const bool mapped_pair = draw.canvas->mapped_blur_requested();
         const auto &lifecycle = program->program.package().window_lifecycle;
         const auto worker_version = lifecycle ? lifecycle->worker_version.value_or(0) : 0;
@@ -1057,7 +1055,8 @@ namespace hyprimate::shader {
         const WindowPose *pose = request.pose;
         const auto &input = request.input;
         const auto &image = request.image;
-        const auto &mapped_shape = request.mapped_shape;
+        // Read the live handle only after prepare_mapped_blur() populates it.
+        const auto &mapped_shape = draw.canvas->mapped_blur_shape();
         const auto &monitor = request.monitor;
         auto &ctx = *request.ctx;
         Source &source = request.source;
