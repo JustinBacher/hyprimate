@@ -137,9 +137,42 @@ class CWorkspaceAnimation::Impl : public std::enable_shared_from_this<Impl> {
     // The renderer reuses its context and work buffers. A serial, reset at each
     // normal RENDER_BEGIN, distinguishes their use in this output submission.
     struct OutputSubmission {
-        enum class State : std::uint8_t { Unclaimed, Native, Replacement };
+        // Who may draw this submission: nobody yet, the native fallback, or the
+        // replacement turn holding the ticket. The state and ticket stay private
+        // so consumers go through the claim/owns checks rather than the raw
+        // ticket; the serial and output resources stay with the submission.
+        struct Authority {
+            enum class State : std::uint8_t { Unclaimed, Native, Replacement };
+
+            bool unclaimed() const { return m_state == State::Unclaimed; }
+            bool native() const { return m_state == State::Native; }
+            bool has_replacement() const { return m_state == State::Replacement; }
+            bool owns(const hyprimate::workspace::TurnTicket &ticket) const {
+                return m_state == State::Replacement && m_ticket.ticket == ticket.ticket &&
+                       m_ticket.revision == ticket.revision;
+            }
+            bool claim_native() {
+                // A revalidated fallback submission lets native win, clearing any
+                // replacement an inner/reentrant path may have claimed.
+                if (m_state == State::Native) return true;
+                m_state = State::Native;
+                m_ticket = {};
+                return true;
+            }
+            bool claim_replacement(const hyprimate::workspace::TurnTicket &ticket) {
+                if (m_state != State::Unclaimed) return false;
+                m_state = State::Replacement;
+                m_ticket = ticket;
+                return true;
+            }
+
+          private:
+            State m_state = State::Unclaimed;
+            hyprimate::workspace::TurnTicket m_ticket{};
+        };
+
         std::uint64_t serial = 0;
-        hyprimate::workspace::TurnTicket replacement{};
+        Authority authority;
         Render::CRenderContext *context = nullptr;
         PHLMONITORREF monitor;
         WP<Aquamarine::IOutput> output;
@@ -147,24 +180,6 @@ class CWorkspaceAnimation::Impl : public std::enable_shared_from_this<Impl> {
         WP<Render::IRenderbuffer> renderbuffer;
         WP<Render::IFramebuffer> work;
         WP<Render::IFramebuffer> out;
-        State state = State::Unclaimed;
-        bool native() const { return state == State::Native; }
-        bool has_replacement() const { return state == State::Replacement; }
-        bool claim_native() {
-            // A revalidated fallback submission lets native win, clearing any
-            // replacement an inner/reentrant path may have claimed.
-            if (state == State::Native) return true;
-            if (state != State::Unclaimed && state != State::Replacement) return false;
-            state = State::Native;
-            replacement = {};
-            return true;
-        }
-        bool claim_replacement(const hyprimate::workspace::TurnTicket &ticket) {
-            if (state != State::Unclaimed) return false;
-            state = State::Replacement;
-            replacement = ticket;
-            return true;
-        }
     };
 
     explicit Impl(HANDLE handle, CHyprWindowPort &port);

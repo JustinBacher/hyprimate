@@ -426,9 +426,8 @@ namespace workspace_animation_detail {
             const auto ticket =
                 replaceable ? manager->queue(ctx, monitor, now, serial) : std::nullopt;
             if (ticket && same_output_submission(manager, ctx, monitor, serial) &&
-                !manager->m_output_submission.native() &&
-                !manager->m_output_submission.has_replacement()) {
-                if (manager->m_output_submission.claim_replacement(*ticket)) {
+                manager->m_output_submission.authority.unclaimed()) {
+                if (manager->m_output_submission.authority.claim_replacement(*ticket)) {
                     if (auto drag = manager->drag_original(); drag != nullptr) {
                         drag(renderer, ctx, monitor, now);
                     }
@@ -436,7 +435,7 @@ namespace workspace_animation_detail {
                 }
             }
             if (same_output_submission(manager, ctx, monitor, serial)) {
-                manager->m_output_submission.claim_native();
+                manager->m_output_submission.authority.claim_native();
             }
         }
         function(renderer, ctx, monitor, workspace, now, mode, translate, scale);

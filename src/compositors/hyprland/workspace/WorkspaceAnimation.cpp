@@ -382,7 +382,7 @@ void CWorkspaceAnimation::Impl::on_render_stage(const Event::SRenderStageEvent &
         m_output_submission.monitor.lock() == event.monitor) {
         if (m_effect_config.policy.capture_profile ==
                 hyprimate::shader::WorkspaceCaptureProfile::SceneStack &&
-            m_output_submission.replacement.ticket) {
+            m_output_submission.authority.has_replacement()) {
             if (auto *entry = state(event.monitor)) {
                 entry->completed_render_time =
                     std::chrono::duration<double>(Clock::now() - entry->last).count();
@@ -1373,7 +1373,7 @@ std::optional<hyprimate::workspace::TurnTicket> CWorkspaceAnimation::Impl::queue
     const Time::steady_tp &now,
     std::uint64_t output_serial) {
     if (!same_output_submission(this, ctx, monitor, output_serial) ||
-        m_output_submission.native() || m_output_submission.replacement.ticket)
+        !m_output_submission.authority.unclaimed())
         return std::nullopt;
     if (!hyprimate::workspace::WorkspaceTurn::queue_context({.monitor = monitor != nullptr,
             .capture_depth = m_capture_activity.depth(),
@@ -1478,7 +1478,7 @@ std::optional<hyprimate::workspace::TurnTicket> CWorkspaceAnimation::Impl::queue
                turn(monitor) == active_turn.get() && state(monitor) == entry.get() &&
                active_turn->revision() == ticket->revision &&
                same_output_submission(this, ctx, monitor, output_serial) &&
-               !m_output_submission.native() && !m_output_submission.replacement.ticket;
+               m_output_submission.authority.unclaimed();
     };
     if (!ticket || !owns_candidate()) return std::nullopt;
     auto pass = hyprimate::workspace::make_workspace_presentation_pass(
@@ -1549,7 +1549,7 @@ std::optional<hyprimate::workspace::TurnTicket> CWorkspaceAnimation::Impl::queue
                    active_turn->active() && scene_safe() &&
                    (!replays_layers() || hud_safe(monitor)) &&
                    same_output_submission(this, ctx, monitor, output_serial) &&
-                   !m_output_submission.native() && !m_output_submission.replacement.ticket
+                   m_output_submission.authority.unclaimed()
                ? ticket
                : std::nullopt;
 }

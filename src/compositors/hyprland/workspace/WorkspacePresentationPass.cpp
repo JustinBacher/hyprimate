@@ -20,7 +20,6 @@ using workspace_animation_detail::debug_pass_enabled;
 using workspace_animation_detail::Direction;
 using workspace_animation_detail::PreviewDrawAccess;
 using workspace_animation_detail::same_output_submission;
-using workspace_animation_detail::same_ticket;
 using workspace_animation_detail::stack_view_capture;
 using workspace_animation_detail::TurnKind;
 using workspace_animation_detail::view_generation;
@@ -381,8 +380,7 @@ namespace {
                 // only while this pass owns the replacement.
                 if (owner_pin &&
                     same_output_submission(owner_pin.get(), ctx, m_monitor, m_output_serial) &&
-                    !owner_pin->m_output_submission.native() &&
-                    same_ticket(owner_pin->m_output_submission.replacement, m_ticket))
+                    owner_pin->m_output_submission.authority.owns(m_ticket))
                     g_pHyprRenderer->draw(ctx,
                         CClearPassElement::SClearData{CHyprColor(0, 0, 0, 1)},
                         ctx.m_data.damage);
@@ -408,15 +406,13 @@ namespace {
             const auto owner_pin = pin_owner();
             return owner_pin && m_live_layers &&
                    same_output_submission(owner_pin.get(), ctx, m_monitor, m_output_serial) &&
-                   !owner_pin->m_output_submission.native() &&
-                   same_ticket(owner_pin->m_output_submission.replacement, m_ticket);
+                   owner_pin->m_output_submission.authority.owns(m_ticket);
         }
         bool requiresFullDamage(Render::CRenderContext &ctx) override {
             const auto owner_pin = pin_owner();
             return owner_pin &&
                    same_output_submission(owner_pin.get(), ctx, m_monitor, m_output_serial) &&
-                   !owner_pin->m_output_submission.native() &&
-                   same_ticket(owner_pin->m_output_submission.replacement, m_ticket);
+                   owner_pin->m_output_submission.authority.owns(m_ticket);
         }
         const char *passName() override {
             return hyprimate::workspace::WORKSPACE_PRESENTATION_PASS_NAME;
@@ -445,9 +441,8 @@ namespace {
             if (active() != &owner || owner.m_lifecycle != m_lifecycle || !turn ||
                 m_turn.lock().get() != turn || turn->revision() != m_revision ||
                 !same_output_submission(&owner, ctx, m_monitor, m_output_serial) ||
-                submission.native() ||
-                (staging ? submission.replacement.ticket != 0
-                         : !same_ticket(submission.replacement, m_ticket)) ||
+                submission.authority.native() ||
+                (staging ? submission.authority.has_replacement() : !submission.authority.owns(m_ticket)) ||
                 !Turn::queue_context({.monitor = ctx.m_data.pMonitor.lock() == m_monitor,
                     .capture_depth = owner.m_capture_activity.depth(),
                     .capture = ctx.m_renderingCapture,
@@ -777,8 +772,7 @@ namespace {
                        turn->active() && owner->composition_id(m_monitor) == m_composition &&
                        !debug_pass_enabled() &&
                        same_output_submission(owner, ctx, m_monitor, m_output_serial, pass) &&
-                       !owner->m_output_submission.native() &&
-                       same_ticket(owner->m_output_submission.replacement, m_ticket) &&
+                       owner->m_output_submission.authority.owns(m_ticket) &&
                        &ctx == m_context && m_monitor->m_output == m_output &&
                        owner->capture_signature_matches(*entry, m_monitor) &&
                        owner->burn_window_planes_allowed(m_monitor) && owner->scene_safe() &&
