@@ -563,7 +563,7 @@ namespace hyprimate::shader {
     }
 
     bool Instance::set_window_obstacles(const HyprimateWindowWorkerObstaclesV3 &obstacles) {
-        if (!m_impl || m_impl->faulted || !m_impl->guest.window() ||
+        if (!m_impl || m_impl->transaction.faulted || !m_impl->guest.window() ||
             !m_impl->owner->package.window_lifecycle ||
             !m_impl->owner->package.window_lifecycle->worker_obstacles ||
             !wasm::valid_worker_obstacles(obstacles))
@@ -578,7 +578,8 @@ namespace hyprimate::shader {
         std::string &error,
         std::uint32_t edge_sides) {
         error.clear();
-        if (!m_impl || !m_impl->owner->armed || m_impl->faulted || !m_impl->guest.window())
+        if (!m_impl || !m_impl->owner->armed || m_impl->transaction.faulted ||
+            !m_impl->guest.window())
             return fail(error, "no usable window lifecycle instance");
         auto &self = *m_impl;
 #ifdef HYPRIMATE_SMOKE_DIAGNOSTICS
@@ -631,7 +632,7 @@ namespace hyprimate::shader {
                 : w.worker->completed ? "worker already completed"
                                       : nullptr;
             if (invalid) {
-                self.faulted = true;
+                self.transaction.faulted = true;
                 self.guest.cancel_window_worker();
                 return fail(error,
                     std::string{"invalid or incompatible worker window observation: "} + invalid);
@@ -691,7 +692,7 @@ namespace hyprimate::shader {
         if (auto started = self.guest.state->instance.begin_tick(
                 profile.fuel_per_quantum.value_or(wasm::FuelPerTick));
             !started) {
-            self.faulted = true;
+            self.transaction.faulted = true;
             return fail(error, "WASM window tick: " + started.error());
         }
         w.edge_sides = edge_sides;
@@ -699,7 +700,7 @@ namespace hyprimate::shader {
         if (!w.initialized) {
             wire.phase = HYPRIMATE_WINDOW_INITIALIZE;
             if (!self.guest.run_window_cpu(*self.owner, 0, wire, nullptr, nullptr, error)) {
-                self.faulted = true;
+                self.transaction.faulted = true;
                 return false;
             }
             w.initialized = true;
@@ -722,7 +723,7 @@ namespace hyprimate::shader {
             (profile.capture_projection && !error.empty()) ||
             !step_ok(step, input.event, self.owner->package.window_lifecycle->drive_body)) {
             if (profile.capture_projection) self.guest.state->values = before_observe;
-            self.faulted = true;
+            self.transaction.faulted = true;
             if (error.empty()) error = "invalid window step result";
             return false;
         }
@@ -775,7 +776,8 @@ namespace hyprimate::shader {
     bool Instance::project_window(
         const HyprimateWindowObservationV1 &input, const Frame &frame, std::string &error) {
         error.clear();
-        if (!m_impl || !m_impl->owner->armed || m_impl->faulted || !m_impl->guest.window())
+        if (!m_impl || !m_impl->owner->armed || m_impl->transaction.faulted ||
+            !m_impl->guest.window())
             return fail(error, "no usable window lifecycle instance");
         auto &self = *m_impl;
 #ifdef HYPRIMATE_SMOKE_DIAGNOSTICS
@@ -823,14 +825,14 @@ namespace hyprimate::shader {
         if (!self.guest.run_window_cpu(
                 *self.owner, 2, input, nullptr, &pose, error, required_parameter_writes) ||
             !pose_ok(pose)) {
-            self.faulted = true;
+            self.transaction.faulted = true;
             if (error.empty()) error = "invalid window pose result";
             return false;
         }
         if (self.owner->package.window_lifecycle->handoff_bytes &&
             (input.event == HYPRIMATE_MOVE || input.event == HYPRIMATE_RESIZE) &&
             w.staged_handoff.bytes.empty()) {
-            self.faulted = true;
+            self.transaction.faulted = true;
             return fail(error, "missing window handoff");
         }
         return self.stage_window_pose(input, projected_frame, pose, error);
@@ -857,8 +859,8 @@ namespace hyprimate::shader {
             discard_capture();
             return fail(error, message);
         };
-        if (!m_impl || !m_impl->owner->armed || m_impl->faulted || !m_impl->guest.window() ||
-            !m_impl->owner->package.window_lifecycle ||
+        if (!m_impl || !m_impl->owner->armed || m_impl->transaction.faulted ||
+            !m_impl->guest.window() || !m_impl->owner->package.window_lifecycle ||
             !m_impl->owner->package.window_lifecycle->capture_projection ||
             !m_impl->owner->capture_export_index)
             return reject("no usable capture projection");
@@ -1047,7 +1049,8 @@ namespace hyprimate::shader {
                 return (layout ? observe_window_with_output_layout(
                                      input, values, result, error, *layout, edge_sides)
                                : observe_window(input, values, result, error, edge_sides)) &&
-                       m_impl == retained && retained->owner->armed && !retained->faulted;
+                       m_impl == retained && retained->owner->armed &&
+                       !retained->transaction.faulted;
             },
             error);
     }
@@ -1067,7 +1070,7 @@ namespace hyprimate::shader {
             animation::PublicationKind::AcceptedOwnerDraw,
             [&] {
                 return project_window(input, frame, error) && m_impl == retained &&
-                       retained->owner->armed && !retained->faulted;
+                       retained->owner->armed && !retained->transaction.faulted;
             },
             error);
     }
@@ -1075,8 +1078,8 @@ namespace hyprimate::shader {
     WindowProjectStatus Instance::project_worker_window(
         const HyprimateWindowObservationV1 &input, const Frame &frame, std::string &error) {
         error.clear();
-        if (!m_impl || !m_impl->owner->armed || m_impl->faulted || !m_impl->guest.window() ||
-            !m_impl->owner->package.window_lifecycle->worker_version) {
+        if (!m_impl || !m_impl->owner->armed || m_impl->transaction.faulted ||
+            !m_impl->guest.window() || !m_impl->owner->package.window_lifecycle->worker_version) {
             fail(error, "no usable worker window lifecycle instance");
             return WindowProjectStatus::Error;
         }
@@ -1084,7 +1087,7 @@ namespace hyprimate::shader {
         auto &w = *self.guest.window();
         auto &worker = *w.worker;
         const auto reject = [&](const char *message) {
-            self.faulted = true;
+            self.transaction.faulted = true;
             self.guest.cancel_window_worker();
             fail(error, message);
             return WindowProjectStatus::Error;
@@ -1242,14 +1245,14 @@ namespace hyprimate::shader {
         bool *source_queued) {
         error.clear();
         if (source_queued) *source_queued = false;
-        if (!m_impl || !m_impl->owner->armed || m_impl->faulted || !m_impl->guest.window() ||
-            !m_impl->owner->package.window_lifecycle->worker_version)
+        if (!m_impl || !m_impl->owner->armed || m_impl->transaction.faulted ||
+            !m_impl->guest.window() || !m_impl->owner->package.window_lifecycle->worker_version)
             return fail(error, "no usable worker window lifecycle instance");
         auto &self = *m_impl;
         auto &w = *self.guest.window();
         auto &worker = *w.worker;
         const auto reject = [&](const char *message) {
-            self.faulted = true;
+            self.transaction.faulted = true;
             self.guest.cancel_window_worker();
             return fail(error, message);
         };
@@ -1312,7 +1315,7 @@ namespace hyprimate::shader {
                 profile.worker_obstacles ? &w.obstacles : nullptr,
                 {continuation_specs.data(), continuations.size()});
             if (!lease) {
-                self.faulted = true;
+                self.transaction.faulted = true;
                 return fail(error, "worker admission: " + std::string(lease.error()));
             }
             worker.lease = std::move(*lease);
@@ -1574,10 +1577,11 @@ namespace hyprimate::shader {
     }
     bool Instance::stage_worker_continuations(ContinuationIngress &ingress, std::string &error) {
         error.clear();
-        if (!m_impl || m_impl->faulted || !m_impl->owner->armed || !m_impl->guest.window() ||
-            !m_impl->guest.window()->worker || m_impl->owner->package.continuations.empty() ||
-            ingress.count || !ingress.window || !ingress.sample.model_frame ||
-            !std::isfinite(ingress.progress) || ingress.progress < 0 || ingress.progress > 1)
+        if (!m_impl || m_impl->transaction.faulted || !m_impl->owner->armed ||
+            !m_impl->guest.window() || !m_impl->guest.window()->worker ||
+            m_impl->owner->package.continuations.empty() || ingress.count || !ingress.window ||
+            !ingress.sample.model_frame || !std::isfinite(ingress.progress) ||
+            ingress.progress < 0 || ingress.progress > 1)
             return fail(error, "invalid worker continuation ingress");
         const auto retained = m_impl;
         auto &self = *retained;
@@ -1661,7 +1665,7 @@ namespace hyprimate::shader {
                 worker.pin.packet().continuations[i].correlation,
                 i < 8 && bool(ingress.reserved_declarations & (1U << i))};
             if (!worker.lease.exchange_continuation(worker.pin, i, adopt, &call) ||
-                m_impl != retained || !self.owner->armed || self.faulted) {
+                m_impl != retained || !self.owner->armed || self.transaction.faulted) {
                 error = "worker continuation exchange rejected";
                 break;
             }
@@ -1669,7 +1673,7 @@ namespace hyprimate::shader {
         if (token) ingress.host.cancel_worker_sample(ingress.handle, token);
         if (!error.empty()) {
             while (ingress.count) ingress.host.discard_staged(ingress.staged[--ingress.count]);
-            self.faulted = true;
+            self.transaction.faulted = true;
             self.guest.cancel_window_worker();
             return false;
         }
@@ -1725,7 +1729,7 @@ namespace hyprimate::shader {
         // A retained Impl can be executing a host continuation callback with
         // live borrows into the CPU state that retirement would destroy.
         if (!accepted_serial || !m_impl || m_impl.use_count() != 1 || !m_impl->gpu.armed ||
-            !m_impl->owner->armed || m_impl->faulted || !m_impl->guest.window())
+            !m_impl->owner->armed || m_impl->transaction.faulted || !m_impl->guest.window())
             return {};
         auto &instance = *m_impl;
         const auto &program = *instance.owner;
@@ -1778,13 +1782,13 @@ namespace hyprimate::shader {
         const auto &profile = *package.window_lifecycle;
         const auto &outputs = package.passes[profile.project_pass()].outputs;
         if (profile.normalized_worker() && pose.flags) {
-            self.faulted = true;
+            self.transaction.faulted = true;
             return fail(error, "normalized worker cannot clip its pose");
         }
         const bool worker = profile.worker_version.has_value();
         if (!pose_ok(pose) ||
             (worker && (!w.worker->pin || w.worker->pin.packet().output_count != outputs.size()))) {
-            self.faulted = true;
+            self.transaction.faulted = true;
             return fail(error, "invalid window pose result");
         }
         if (worker && (pose.flags & HYPRIMATE_WINDOW_CLIP_PRESENT))
@@ -1803,7 +1807,7 @@ namespace hyprimate::shader {
                 const auto width = mesh.index_stream->element_bytes();
                 if (bytes > mesh.index_stream->bytes() || bytes % width ||
                     (bytes && packet.outputs[slot].max_index >= mesh.count)) {
-                    self.faulted = true;
+                    self.transaction.faulted = true;
                     return fail(error, "invalid staged mesh index output");
                 }
                 index_counts[ref.index] = static_cast<unsigned>(bytes / width);
@@ -1836,7 +1840,7 @@ namespace hyprimate::shader {
                                 ? mesh->primitive != Primitive::Triangles || count % 3 != 0
                                 : count != capacity && (mesh->primitive != Primitive::Triangles ||
                                                            count % 3 != 0)))) {
-                    self.faulted = true;
+                    self.transaction.faulted = true;
                     return fail(error, "invalid window mesh draw count");
                 }
                 const bool has_draw = count && instances;
@@ -1890,14 +1894,14 @@ namespace hyprimate::shader {
             if ((excess_coverage ? size < required[outputs[slot].index]
                                  : required[outputs[slot].index] != size) ||
                 (!worker && !range.bytes && range.offset)) {
-                self.faulted = true;
+                self.transaction.faulted = true;
                 return fail(error, "staged output does not match active mesh and block coverage");
             }
             if (!worker) {
                 if (const auto checked = self.guest.state->instance.with_read_range(
                         range.offset, range.bytes, finite, nullptr);
                     !checked) {
-                    self.faulted = true;
+                    self.transaction.faulted = true;
                     return fail(error, "invalid staged output: " + checked.error());
                 }
             }

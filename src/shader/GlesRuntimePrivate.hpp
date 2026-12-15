@@ -396,6 +396,72 @@ namespace hyprimate::shader::gles_detail {
         std::array<compute::Field, 2> sides;
         unsigned read = 0;
     };
+
+    // Resolved render mode: RenderRequest unpacked once at the render_impl
+    // seam into the routing flags the draw body consumes, grouped behind
+    // one typed input instead of loose locals assigned by a visit.
+    // `fallback` owns the normal/capture execution context; `execution`
+    // points at it except for LifecycleRequest, which aliases the caller's
+    // context so a PairFirst draw can report pair_stateful_update back.
+    // resolve() fills a caller-owned object in place, so `execution` never
+    // points into a moved-from temporary.
+    struct RenderMode {
+        bool advance_simulation = false;
+        bool window = false;
+        bool source_free = false;
+        bool update_only = false;
+        bool retired = false;
+        bool diagnostic_solver = false;
+        unsigned retired_width = 0, retired_height = 0;
+        WindowDrawMode mode = WindowDrawMode::Replay;
+        std::uint64_t expected_tick = 0;
+        RenderExecutionContext fallback;
+        RenderExecutionContext *execution = nullptr;
+
+        void resolve(
+            const RenderRequest &request, RenderExecutionContext fallback_context) noexcept {
+            advance_simulation = false;
+            window = false;
+            source_free = false;
+            update_only = false;
+            retired = false;
+            diagnostic_solver = false;
+            retired_width = 0;
+            retired_height = 0;
+            mode = WindowDrawMode::Replay;
+            expected_tick = 0;
+            fallback = fallback_context;
+            execution = &fallback;
+            if (const auto *typed = std::get_if<OrdinaryRequest>(&request)) {
+                advance_simulation = typed->advance_simulation;
+            } else if (const auto *typed = std::get_if<SourceFreeRequest>(&request)) {
+                advance_simulation = typed->advance_simulation;
+                source_free = true;
+            } else if (std::get_if<ContinuationUpdateRequest>(&request)) {
+                advance_simulation = source_free = update_only = true;
+            } else if (std::get_if<ContinuationDrawRequest>(&request)) {
+                source_free = true;
+            } else if (const auto *typed = std::get_if<LifecycleRequest>(&request)) {
+                window = true;
+                mode = typed->mode;
+                expected_tick = typed->expected_tick;
+                execution = &typed->execution;
+            } else if (const auto *typed = std::get_if<CaptureRequest>(&request)) {
+                window = true;
+                fallback = typed->execution;
+            } else if (const auto *typed = std::get_if<RetiredRequest>(&request)) {
+                window = true;
+                retired = true;
+                retired_width = typed->presentation_width;
+                retired_height = typed->presentation_height;
+                expected_tick = typed->serial;
+            } else if (const auto *typed = std::get_if<DiagnosticSolverRequest>(&request)) {
+                window = true;
+                diagnostic_solver = true;
+                expected_tick = typed->expected_tick;
+            }
+        }
+    };
 }  // namespace hyprimate::shader::gles_detail
 
 namespace hyprimate::shader {
@@ -568,25 +634,30 @@ namespace hyprimate::shader {
             bool step_window_update = false;
             bool uses_staged_pose = false;
         };
-        bool resolve_window_route(WindowState *window_state,
-            WindowDrawMode mode,
-            std::uint64_t expected_tick,
-            const Target &target,
-            bool window,
-            bool retired,
-            bool diagnostic_solver,
-            const gles_detail::RenderExecutionContext &execution,
-            WindowRoute &route,
-            std::string &error);
+        // Inputs to resolve_window_route, grouped behind the resolved
+        // render mode so contradictory flag combinations (e.g. a window
+        // mode with window=false) cannot be passed.
+        struct WindowRouteInput {
+            WindowState *window_state = nullptr;
+            const gles_detail::RenderMode &mode;
+            const Target &target;
+        };
+        bool resolve_window_route(
+            const WindowRouteInput &input, WindowRoute &route, std::string &error);
+        // Live-simulation advance flags, grouped so the four-way
+        // combination is named at the advance_live_simulation call site.
+        struct LiveSimulationAdvance {
+            bool live_cpu_update = false;
+            bool advance_pending = false;
+            bool pending_source_free = false;
+            bool source_free = false;
+        };
         bool advance_live_simulation(const Source &source,
             const Target &target,
             gles_detail::DrawState *guard,
             unsigned &active_blocks,
             bool &clear_final,
-            bool live_cpu_update,
-            bool advance_pending,
-            bool pending_source_free,
-            bool source_free,
+            const LiveSimulationAdvance &advance,
             std::string &error);
         bool budget_fits(
             std::uint64_t owned, std::uint64_t assets, std::uint64_t ancillary) const noexcept;
@@ -810,8 +881,16 @@ namespace hyprimate::shader {
 #ifdef HYPRIMATE_COMPUTE_BENCH_ADAPTER
         std::unique_ptr<compute::fixture::NestedCpuAdapter> benchmark_cpu;
 #endif
-        gles_detail::Timing pending_frame, committed_frame;
-        bool have_tick = false, pending = false, primed = false, faulted = false;
+        // Ordinary frame transaction, grouped behind one owner: a pending
+        // tick is committed (and the instance primed) only after a
+        // successful live advance. Window and continuation draws carry
+        // their own tick state in WindowState/ContinuationState. Member
+        // order and types match the former flat fields, preserving layout.
+        struct FrameTransaction {
+            gles_detail::Timing pending_frame, committed_frame;
+            bool have_tick = false, pending = false, primed = false, faulted = false;
+        };
+        FrameTransaction transaction;
 
         bool is_retired_window() const noexcept {
             return retired_window.has_value();
