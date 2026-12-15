@@ -135,7 +135,7 @@ def verify(session, probe, manifest):
 
         def running_shader_turn():
             report = profile(session, 'report')
-            frames = stack.presented(session)
+            frames = stack.presented(session.instance_log)
             if (stack.shader_frames(report) > 0 and frames and
                     0.0 < frames[-1]['progress'] < 1.0):
                 return dict(report=report, presentation=frames[-1])
@@ -186,21 +186,31 @@ def main():
     parser.add_argument('output', type=Path)
     parser.add_argument('--plugin', required=True, type=lambda path: Path(path).resolve(strict=True))
     parser.add_argument('--probe', required=True, type=lambda path: Path(path).resolve(strict=True))
-    parser.add_argument('--render-node', type=lambda path: Path(path).resolve(strict=True))
+    backend = parser.add_mutually_exclusive_group()
+    backend.add_argument('--render-node', type=lambda path: Path(path).resolve(strict=True))
+    backend.add_argument('--gpu-private-libs', type=lambda path: Path(path).resolve(strict=True),
+                         help='use the isolated NVIDIA headless fixture with a fixed output size')
     parser.add_argument('--package', type=lambda path: Path(path).resolve(strict=True), default=PACKAGE)
     args = parser.parse_args()
     output = args.output.resolve()
-    args.render_node = evidence.resolve_render_node(args.render_node)
-    if not args.render_node.is_char_device():
-        parser.error('render-node must be a DRM character device')
     if not args.package.is_file():
         parser.error('package must be a SceneStack manifest')
     if output.exists():
         parser.error(f'evidence directory already exists: {output}')
     output.parent.mkdir(parents=True, exist_ok=True)
-    result = evidence.session_run(output, args.plugin, args.render_node, 'native',
-                                  lambda session: verify(session, args.probe, args.package),
-                                  compute=False)
+
+    def run(session):
+        return verify(session, args.probe, args.package)
+
+    if args.gpu_private_libs:
+        import smoke_gpu_session as gpu
+        result = gpu.session_run(output, args.plugin, run,
+                                 private_lib=args.gpu_private_libs, child_env={})
+    else:
+        node = evidence.resolve_render_node(args.render_node)
+        if not node.is_char_device():
+            parser.error('render-node must be a DRM character device')
+        result = evidence.session_run(output, args.plugin, node, 'native', run, compute=False)
     result.update(finalized_trace(output / 'private-hyprland.log'))
     result['plugin_sha256'] = evidence.construction.digest(args.plugin)
     result['probe_sha256'] = evidence.construction.digest(args.probe)
