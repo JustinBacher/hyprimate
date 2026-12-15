@@ -382,6 +382,14 @@ void CHyprWindowPort::forget_workspace_switch(const PHLMONITOR &monitor) {
     });
 }
 
+std::optional<hyprimate::Box> CHyprWindowPort::drive_restore_goal(const WindowRef &ref) const {
+    const auto WINDOW = ref.lock();
+    if (!WINDOW || !WINDOW->m_ruleApplicator || !WINDOW->m_monitor.lock()) {
+        return std::nullopt;
+    }
+    return box_of(WINDOW->geometricBox(Desktop::View::IGeometric::GEOMETRIC_GOAL));
+}
+
 std::optional<Observation> CHyprWindowPort::observe(const WindowRef &ref) const {
     // Hyprutils weak locking retains the control block; the analyzer cannot model its counters.
     const auto WINDOW = ref.lock();  // NOLINT(clang-analyzer-cplusplus.NewDelete)

@@ -96,6 +96,7 @@ class CHyprWindowPort {
         const hyprimate::Box &native_paint,
         const hyprimate::animation::FadeoutFacts &);
 #endif
+    [[nodiscard]] std::optional<hyprimate::Box> drive_restore_goal(const WindowRef &ref) const;
     [[nodiscard]] std::optional<hyprimate::animation::Observation> observe(
         const WindowRef &ref) const;
     [[nodiscard]] std::optional<hyprimate::animation::Observation> observe_id(

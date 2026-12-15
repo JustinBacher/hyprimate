@@ -197,6 +197,10 @@ namespace hyprimate::animation::test {
             const auto ITER = windows.find(window);
             return ITER == windows.end() ? std::nullopt : std::optional<Observation>{ITER->second};
         }
+        [[nodiscard]] std::optional<Box> drive_restore_goal(WindowRef window) const {
+            const auto observation = observe(window);
+            return observation ? std::optional<Box>{observation->goal_body} : std::nullopt;
+        }
         static Neighbourhood neighbourhood(WindowRef /*window*/) {
             return {};
         }

@@ -134,14 +134,14 @@ namespace hyprimate::animation {
         auto goal = tracked_window.goal;
         // A warp can synchronously re-enter release through unmap or close.
         tracked_window.driven = false;
-        const auto OBSERVED = m_port.observe(WINDOW);
+        const auto OBSERVED = m_port.drive_restore_goal(WINDOW);
         if (!ticket.alive()) return;
         if ((!OBSERVED && !m_port.window_alive(WINDOW)) || !ticket.alive()) {
             return;
         }
-        if (!m_warps.active() && OBSERVED && is_usable(OBSERVED->goal_body) &&
-            !detail::same_box(OBSERVED->goal_body, LAST_WARP)) {
-            goal = OBSERVED->goal_body;
+        if (!m_warps.active() && OBSERVED && is_usable(*OBSERVED) &&
+            !detail::same_box(*OBSERVED, LAST_WARP)) {
+            goal = *OBSERVED;
         }
         if (auto *current = tracked(ID); current != nullptr) {
             if (current->incarnation != INCARNATION || current->driven ||
