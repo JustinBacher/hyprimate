@@ -509,5 +509,19 @@ namespace hyprimate::shader {
             const Target &target,
             const gles_detail::RenderRequest &request,
             std::string &error);
+        bool render_impl(const Source &source,
+            const Target &target,
+            const gles_detail::LifecycleRequest &request,
+            std::string &error);
+        bool render_impl(const Source &source,
+            const Target &target,
+            const gles_detail::RetiredRequest &request,
+            std::string &error);
+#ifdef HYPRIMATE_SMOKE_DIAGNOSTICS
+        bool render_impl(const Source &source,
+            const Target &target,
+            const gles_detail::DiagnosticSolverRequest &request,
+            std::string &error);
+#endif
     };
 }  // namespace hyprimate::shader

@@ -121,9 +121,5 @@ namespace hyprimate::shader::gles_detail {
     using RenderRequest = std::variant<OrdinaryRequest,
         SourceFreeRequest,
         ContinuationUpdateRequest,
-        ContinuationDrawRequest,
-        LifecycleRequest,
-        CaptureRequest,
-        RetiredRequest,
-        DiagnosticSolverRequest>;
+        ContinuationDrawRequest>;
 }  // namespace hyprimate::shader::gles_detail

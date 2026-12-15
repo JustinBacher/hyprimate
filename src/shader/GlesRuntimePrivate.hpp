@@ -402,63 +402,6 @@ namespace hyprimate::shader::gles_detail {
         unsigned read = 0;
     };
 
-    // Borrow the typed route instead of copying it into independently mutable flags.
-    // Only a lifecycle draw can report a stateful pair update to its caller.
-    struct RasterRequestView {
-        bool advance_simulation() const noexcept {
-            if (const auto *typed = std::get_if<OrdinaryRequest>(&request))
-                return typed->advance_simulation;
-            if (const auto *typed = std::get_if<SourceFreeRequest>(&request))
-                return typed->advance_simulation;
-            return update_only();
-        }
-        bool source_free() const noexcept {
-            return std::holds_alternative<SourceFreeRequest>(request) || update_only() ||
-                   std::holds_alternative<ContinuationDrawRequest>(request);
-        }
-        bool update_only() const noexcept {
-            return std::holds_alternative<ContinuationUpdateRequest>(request);
-        }
-        bool window() const noexcept {
-            return !std::holds_alternative<OrdinaryRequest>(request) && !source_free();
-        }
-        bool retired() const noexcept {
-            return std::holds_alternative<RetiredRequest>(request);
-        }
-        bool diagnostic_solver() const noexcept {
-            return std::holds_alternative<DiagnosticSolverRequest>(request);
-        }
-        WindowDrawMode mode() const noexcept {
-            if (const auto *typed = std::get_if<LifecycleRequest>(&request))
-                return typed->mode;
-            return WindowDrawMode::Replay;
-        }
-        std::uint64_t expected_tick() const noexcept {
-            if (const auto *typed = std::get_if<LifecycleRequest>(&request))
-                return typed->expected_tick;
-            if (const auto *typed = std::get_if<DiagnosticSolverRequest>(&request))
-                return typed->expected_tick;
-            return 0;
-        }
-        RenderExecutionContext &execution() noexcept {
-            if (const auto *typed = std::get_if<LifecycleRequest>(&request))
-                return typed->execution;
-            return fallback;
-        }
-        const RenderExecutionContext &execution() const noexcept {
-            if (const auto *typed = std::get_if<LifecycleRequest>(&request))
-                return typed->execution;
-            return fallback;
-        }
-        explicit RasterRequestView(const RenderRequest &typed) noexcept : request(typed) {
-            if (const auto *capture = std::get_if<CaptureRequest>(&request))
-                fallback = capture->execution;
-        }
-
-      private:
-        const RenderRequest &request;
-        RenderExecutionContext fallback{};
-    };
 }  // namespace hyprimate::shader::gles_detail
 
 namespace hyprimate::shader {
@@ -662,26 +605,26 @@ namespace hyprimate::shader {
             // the draw; null exactly when pose_source is None.
             const WindowPose *pose = nullptr;
         };
-        // Inputs to resolve_window_route, borrowing the typed
-        // request/context for this draw.
-        struct WindowRouteInput {
-            WindowState *window_state = nullptr;
-            const gles_detail::RasterRequestView &mode;
-            const Target &target;
-        };
-        bool resolve_window_route(
-            const WindowRouteInput &input, WindowRoute &route, std::string &error);
-        // Typed planner behind resolve_window_route (defined in
-        // GlesWindowLifecycle.cpp): owns worker-pose selection and
-        // owner/replay/capture/retired admission against mandatory typed
-        // references to the live lifecycle state.
+        // Typed planner (defined in GlesWindowLifecycle.cpp): owns
+        // worker-pose selection and owner/replay/capture/retired admission.
+        // Each plan overload is called directly for its typed request; there
+        // is no dispatch on other routes and no request view.
         struct WindowRoutePlanner {
             Impl &impl;
-            const WindowRouteInput &input;
+            const Target &target;
             WindowRoute &route;
             std::string &error;
 
-            bool plan();
+            bool plan(const gles_detail::LifecycleRequest &request,
+                WindowState *window_state);
+            bool plan(const gles_detail::CaptureRequest &request,
+                WindowState *window_state);
+            bool plan(const gles_detail::RetiredRequest &request,
+                WindowState *window_state);
+#ifdef HYPRIMATE_SMOKE_DIAGNOSTICS
+            bool plan(const gles_detail::DiagnosticSolverRequest &request,
+                WindowState *window_state);
+#endif
 
           private:
             bool admit_diagnostic_solver(WindowState &window,
@@ -1148,18 +1091,88 @@ namespace hyprimate::shader {
             bool use_feedback;
             bool output_depth;
         };
+        // Concrete route facts for the shared preflight: each caller derives
+        // these from its typed request; no variant or view crosses this boundary.
+        struct RasterRouteRequirements {
+            bool window = false;
+            bool source_free = false;
+            bool update_only = false;
+            bool advance_simulation = false;
+            bool retired_pass = false;
+            bool capture_intent = false;
+            bool pair_replay_active = false;
+            WindowDrawMode mode = WindowDrawMode::Replay;
+            const gles_detail::RetiredRequest *retired = nullptr;
+        };
+        struct RasterEntryFacts {
+            bool output_depth = false;
+            std::uint32_t output_depth_groups = 0;
+            bool capture_intent = false;
+            WindowState *window_state = nullptr;
+        };
+        struct RasterPreflight {
+            RasterScopeInput scope{0, false, false};
+            std::uint32_t output_depth_groups = 0;
+            bool step_window_update = false;
+            bool step_window_compute = false;
+            bool separate_simulation = false;
+        };
+        // Only window execution/promotion facts reach window sequencing.
+        struct WindowExecutionFacts {
+            const gles_detail::RetiredRequest *retired = nullptr;
+            gles_detail::RenderExecutionContext *execution = nullptr;
+            WindowDrawMode mode = WindowDrawMode::Replay;
+            std::uint64_t expected_tick = 0;
+            bool diagnostic_solver = false;
+        };
+        bool preflight_render_entry(const Source &source,
+            const Target &target,
+            const RasterRouteRequirements &requirements,
+            RasterEntryFacts &entry,
+            std::string &error);
+        bool preflight_render_resources(const Source &source,
+            const Target &target,
+            const RasterRouteRequirements &requirements,
+            const RasterEntryFacts &entry,
+            const WindowRoute *resolved_route,
+            RasterPreflight &preflight,
+            std::string &error);
         bool submit_window_raster(const Source &source,
             const Target &target,
-            gles_detail::RasterRequestView &mode_input,
-            const gles_detail::RetiredRequest *retired,
-            WindowState *window_state,
             const WindowRoute &route,
+            const WindowExecutionFacts &execution_facts,
+            WindowState *window_state,
             const RasterScopeInput &raster,
+            std::string &error);
+        bool execute_window_render(const Source &source,
+            const Target &target,
+            const RasterRouteRequirements &requirements,
+            const RasterEntryFacts &entry,
+            const WindowRoute &route,
+            const WindowExecutionFacts &execution_facts,
             std::string &error);
         bool execute_render(const Source &source,
             const Target &target,
             const gles_detail::RenderRequest &request,
             std::string &error);
+        bool execute_render(const Source &source,
+            const Target &target,
+            const gles_detail::LifecycleRequest &request,
+            std::string &error);
+        bool execute_render(const Source &source,
+            const Target &target,
+            const gles_detail::CaptureRequest &request,
+            std::string &error);
+        bool execute_render(const Source &source,
+            const Target &target,
+            const gles_detail::RetiredRequest &request,
+            std::string &error);
+#ifdef HYPRIMATE_SMOKE_DIAGNOSTICS
+        bool execute_render(const Source &source,
+            const Target &target,
+            const gles_detail::DiagnosticSolverRequest &request,
+            std::string &error);
+#endif
         bool allocate_first_owner(gles_detail::Extent extent, std::string &error);
         bool owns_texture(GLuint name) const;
         bool validate_target(const Source &source, const Target &target, std::string &error) const;

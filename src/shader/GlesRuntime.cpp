@@ -2347,6 +2347,41 @@ namespace hyprimate::shader {
         return m_impl->execute_render(source, target, request, error);
     }
 
+    bool Instance::render_impl(const Source &source,
+        const Target &target,
+        const gles_detail::LifecycleRequest &request,
+        std::string &error) {
+        if (!m_impl) {
+            error.clear();
+            return fail(error, "no usable shader instance");
+        }
+        return m_impl->execute_render(source, target, request, error);
+    }
+
+    bool Instance::render_impl(const Source &source,
+        const Target &target,
+        const gles_detail::RetiredRequest &request,
+        std::string &error) {
+        if (!m_impl) {
+            error.clear();
+            return fail(error, "no usable shader instance");
+        }
+        return m_impl->execute_render(source, target, request, error);
+    }
+#ifdef HYPRIMATE_SMOKE_DIAGNOSTICS
+
+    bool Instance::render_impl(const Source &source,
+        const Target &target,
+        const gles_detail::DiagnosticSolverRequest &request,
+        std::string &error) {
+        if (!m_impl) {
+            error.clear();
+            return fail(error, "no usable shader instance");
+        }
+        return m_impl->execute_render(source, target, request, error);
+    }
+#endif
+
     bool Instance::Impl::validate_retired_raster(const gles_detail::RetiredRequest &route,
         const Source &source,
         const Target &target,
@@ -2386,21 +2421,21 @@ namespace hyprimate::shader {
     // The shared executor admits borrowed resources before handing off the draw.
     bool Instance::Impl::submit_window_raster(const Source &source,
         const Target &target,
-        gles_detail::RasterRequestView &mode_input,
-        const gles_detail::RetiredRequest *retired,
-        WindowState *window_state,
         const WindowRoute &route,
+        const WindowExecutionFacts &execution_facts,
+        WindowState *window_state,
         const RasterScopeInput &raster,
         std::string &error) {
         auto &instance = *this;
         const auto &program = *owner;
-        auto &execution = mode_input.execution();
-        const auto mode = mode_input.mode();
+        auto &execution = *execution_facts.execution;
+        const auto *retired = execution_facts.retired;
+        const auto mode = execution_facts.mode;
 #ifdef HYPRIMATE_WORKER_RECEIPT_MARKER
-        const auto expected_tick = mode_input.expected_tick();
+        const auto expected_tick = execution_facts.expected_tick;
 #endif
 #ifdef HYPRIMATE_SMOKE_DIAGNOSTICS
-        const bool solver_execution = mode_input.diagnostic_solver();
+        const bool solver_execution = execution_facts.diagnostic_solver;
 #endif
         const bool promote = route.promote;
         const bool staged_pose = route.pose_source == WindowRoute::PoseSource::Staged;
@@ -2710,19 +2745,16 @@ namespace hyprimate::shader {
         }
     }
 
-    bool Instance::Impl::execute_render(const Source &source,
+    bool Instance::Impl::preflight_render_entry(const Source &source,
         const Target &target,
-        const gles_detail::RenderRequest &request,
+        const RasterRouteRequirements &requirements,
+        RasterEntryFacts &entry,
         std::string &error) {
-        error.clear();
-        gles_detail::RasterRequestView render_mode{request};
-        const bool advance_simulation = render_mode.advance_simulation();
-        const bool window = render_mode.window();
-        const bool source_free = render_mode.source_free();
-        const bool update_only = render_mode.update_only();
-        const auto *retired = std::get_if<gles_detail::RetiredRequest>(&request);
-        const WindowDrawMode mode = render_mode.mode();
-        auto &execution = render_mode.execution();
+        const bool window = requirements.window;
+        const bool source_free = requirements.source_free;
+        const bool update_only = requirements.update_only;
+        const auto *retired = requirements.retired;
+        const WindowDrawMode mode = requirements.mode;
         if (!owner->armed || transaction.faulted) {
             return fail(error, "no usable shader instance");
         }
@@ -2749,7 +2781,7 @@ namespace hyprimate::shader {
             const auto range = instance.phase_range(Phase::Render);
             if (!range) return fail(error, "undeclared continuation placement");
             auto [begin, end] = *range;
-            if (retired) {
+            if (requirements.retired_pass) {
                 begin = program.package.window_lifecycle->raster_begin();
                 end = begin + 1;
             }
@@ -2774,15 +2806,32 @@ namespace hyprimate::shader {
             (!program.package.blur_mask || mode != WindowDrawMode::Replay ||
                 ((program.package.window_lifecycle->normalized_worker() ||
                      source.snapshot_sampling) &&
-                    !execution.pair_replay_active())))
+                    !requirements.pair_replay_active)))
             return fail(error, "window blur mask requires a declared, read-only private replay");
-        WindowState *window_state = window ? instance.guest.window() : nullptr;
+        entry.window_state = window ? instance.guest.window() : nullptr;
+        entry.capture_intent = requirements.capture_intent;
+        entry.output_depth = output_depth;
+        entry.output_depth_groups = output_depth_groups;
         if (retired && !validate_retired_raster(*retired, source, target, error)) return false;
-        const bool capture_intent = execution.capture_lane();
-        Impl::WindowRoute window_route;
-        if (!instance.resolve_window_route(
-                {window_state, render_mode, target}, window_route, error))
-            return false;
+        return true;
+    }
+
+    bool Instance::Impl::preflight_render_resources(const Source &source,
+        const Target &target,
+        const RasterRouteRequirements &requirements,
+        const RasterEntryFacts &entry,
+        const WindowRoute *resolved_route,
+        RasterPreflight &preflight,
+        std::string &error) {
+        auto &instance = *this;
+        const auto &program = *instance.owner;
+        const bool window = requirements.window;
+        const bool source_free = requirements.source_free;
+        const bool advance_simulation = requirements.advance_simulation;
+        const bool capture_intent = entry.capture_intent;
+        const bool output_depth = entry.output_depth;
+        const WindowRoute empty_route{};
+        const WindowRoute &window_route = resolved_route ? *resolved_route : empty_route;
         const bool step_window_update = window_route.step_window_update;
         const bool step_window_compute = step_window_update && !program.compute_kernels.empty();
         const auto profile = program.package.workspace_capture.profile;
@@ -3106,15 +3155,71 @@ namespace hyprimate::shader {
                 return false;
             }
         }
-        if (window)
-            return submit_window_raster(source,
-                target,
-                render_mode,
-                retired,
-                window_state,
-                window_route,
-                {current, use_feedback, output_depth},
-                error);
+        preflight.scope = {current, use_feedback, output_depth};
+        preflight.output_depth_groups = entry.output_depth_groups;
+        preflight.step_window_update = step_window_update;
+        preflight.step_window_compute = step_window_compute;
+        preflight.separate_simulation = separate_simulation;
+        return true;
+    }
+
+    bool Instance::Impl::execute_window_render(const Source &source,
+        const Target &target,
+        const RasterRouteRequirements &requirements,
+        const RasterEntryFacts &entry,
+        const WindowRoute &route,
+        const WindowExecutionFacts &execution_facts,
+        std::string &error) {
+        RasterPreflight preflight;
+        if (!preflight_render_resources(
+                source, target, requirements, entry, &route, preflight, error))
+            return false;
+        return submit_window_raster(source,
+            target,
+            route,
+            execution_facts,
+            entry.window_state,
+            preflight.scope,
+            error);
+    }
+
+    bool Instance::Impl::execute_render(const Source &source,
+        const Target &target,
+        const gles_detail::RenderRequest &request,
+        std::string &error) {
+        error.clear();
+        // Temporary non-window dispatcher: only Ordinary/SourceFree/
+        // Continuation alternatives exist, so no window request can enter.
+        RasterRouteRequirements requirements;
+        requirements.source_free =
+            std::holds_alternative<gles_detail::SourceFreeRequest>(request) ||
+            std::holds_alternative<gles_detail::ContinuationUpdateRequest>(request) ||
+            std::holds_alternative<gles_detail::ContinuationDrawRequest>(request);
+        requirements.update_only =
+            std::holds_alternative<gles_detail::ContinuationUpdateRequest>(request);
+        if (const auto *typed = std::get_if<gles_detail::OrdinaryRequest>(&request))
+            requirements.advance_simulation = typed->advance_simulation;
+        else if (const auto *typed = std::get_if<gles_detail::SourceFreeRequest>(&request))
+            requirements.advance_simulation = typed->advance_simulation;
+        else
+            requirements.advance_simulation = requirements.update_only;
+        RasterEntryFacts entry;
+        if (!preflight_render_entry(source, target, requirements, entry, error))
+            return false;
+        RasterPreflight preflight;
+        if (!preflight_render_resources(
+                source, target, requirements, entry, nullptr, preflight, error))
+            return false;
+        auto &instance = *this;
+        const auto &program = *instance.owner;
+        const bool source_free = requirements.source_free;
+        const bool advance_simulation = requirements.advance_simulation;
+        const bool update_only = requirements.update_only;
+        const bool output_depth = preflight.scope.output_depth;
+        const std::uint32_t output_depth_groups = preflight.output_depth_groups;
+        const bool separate_simulation = preflight.separate_simulation;
+        const auto current = preflight.scope.current;
+        const bool use_feedback = preflight.scope.use_feedback;
         std::optional<Target> depth_target;
         std::optional<WindowDepthLease> window_depth_lease;
         if (output_depth &&
@@ -3204,6 +3309,98 @@ namespace hyprimate::shader {
         if (!drawn && live_cpu_update) instance.transaction.faulted = true;
         return drawn;
     }
+
+    bool Instance::Impl::execute_render(const Source &source,
+        const Target &target,
+        const gles_detail::LifecycleRequest &request,
+        std::string &error) {
+        error.clear();
+        RasterRouteRequirements requirements;
+        requirements.window = true;
+        requirements.mode = request.mode;
+        requirements.capture_intent = request.execution.capture_lane();
+        requirements.pair_replay_active = request.execution.pair_replay_active();
+        RasterEntryFacts entry;
+        if (!preflight_render_entry(source, target, requirements, entry, error))
+            return false;
+        WindowRoute route;
+        WindowRoutePlanner planner{*this, target, route, error};
+        if (!planner.plan(request, entry.window_state))
+            return false;
+        WindowExecutionFacts facts;
+        facts.execution = &request.execution;
+        facts.mode = request.mode;
+        facts.expected_tick = request.expected_tick;
+        return execute_window_render(source, target, requirements, entry, route, facts, error);
+    }
+
+    bool Instance::Impl::execute_render(const Source &source,
+        const Target &target,
+        const gles_detail::CaptureRequest &request,
+        std::string &error) {
+        error.clear();
+        RasterRouteRequirements requirements;
+        requirements.window = true;
+        requirements.capture_intent = request.execution.capture_lane();
+        RasterEntryFacts entry;
+        if (!preflight_render_entry(source, target, requirements, entry, error))
+            return false;
+        WindowRoute route;
+        WindowRoutePlanner planner{*this, target, route, error};
+        if (!planner.plan(request, entry.window_state))
+            return false;
+        auto execution = request.execution;
+        WindowExecutionFacts facts;
+        facts.execution = &execution;
+        return execute_window_render(source, target, requirements, entry, route, facts, error);
+    }
+
+    bool Instance::Impl::execute_render(const Source &source,
+        const Target &target,
+        const gles_detail::RetiredRequest &request,
+        std::string &error) {
+        error.clear();
+        RasterRouteRequirements requirements;
+        requirements.window = true;
+        requirements.retired_pass = true;
+        requirements.retired = &request;
+        RasterEntryFacts entry;
+        if (!preflight_render_entry(source, target, requirements, entry, error))
+            return false;
+        WindowRoute route;
+        WindowRoutePlanner planner{*this, target, route, error};
+        if (!planner.plan(request, entry.window_state))
+            return false;
+        WindowExecutionFacts facts;
+        facts.retired = &request;
+        auto execution = RenderExecutionContext::normal();
+        facts.execution = &execution;
+        return execute_window_render(source, target, requirements, entry, route, facts, error);
+    }
+#ifdef HYPRIMATE_SMOKE_DIAGNOSTICS
+
+    bool Instance::Impl::execute_render(const Source &source,
+        const Target &target,
+        const gles_detail::DiagnosticSolverRequest &request,
+        std::string &error) {
+        error.clear();
+        RasterRouteRequirements requirements;
+        requirements.window = true;
+        RasterEntryFacts entry;
+        if (!preflight_render_entry(source, target, requirements, entry, error))
+            return false;
+        WindowRoute route;
+        WindowRoutePlanner planner{*this, target, route, error};
+        if (!planner.plan(request, entry.window_state))
+            return false;
+        auto execution = RenderExecutionContext::normal();
+        WindowExecutionFacts facts;
+        facts.execution = &execution;
+        facts.expected_tick = request.expected_tick;
+        facts.diagnostic_solver = true;
+        return execute_window_render(source, target, requirements, entry, route, facts, error);
+    }
+#endif
 
     void Instance::release() noexcept {
         m_impl.reset();

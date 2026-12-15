@@ -1757,31 +1757,43 @@ namespace hyprimate::shader {
         commit_window_worker(*program.package.window_lifecycle);
     }
 
-    bool Instance::Impl::WindowRoutePlanner::plan() {
-        const auto &render_mode = input.mode;
-        if (!render_mode.window() || render_mode.retired()) return true;
-        const auto &execution = render_mode.execution();
-        auto *window_state = input.window_state;
-#ifdef HYPRIMATE_SMOKE_DIAGNOSTICS
-        if (render_mode.diagnostic_solver()) {
-            if (!window_state)
-                return fail(error, "invalid diagnostic staged draw");
-            return admit_diagnostic_solver(*window_state, input.target, render_mode.expected_tick());
-        }
-#endif
-        if (execution.capture_lane()) {
-            if (!window_state)
-                return fail(error, "invalid staged capture draw");
-            return admit_capture(*window_state, input.target);
-        }
+    // Direct planner overloads: each typed window request calls exactly its
+    // own admission function. No dispatch on other routes, no request view.
+    bool Instance::Impl::WindowRoutePlanner::plan(const gles_detail::LifecycleRequest &request,
+        WindowState *window_state) {
         if (!window_state)
             return fail(error, "invalid window draw mode or receipt");
         return admit_owner_replay(*window_state,
-            input.target,
-            execution,
-            render_mode.mode(),
-            render_mode.expected_tick());
+            target,
+            request.execution,
+            request.mode,
+            request.expected_tick);
     }
+
+    bool Instance::Impl::WindowRoutePlanner::plan(const gles_detail::CaptureRequest &request,
+        WindowState *window_state) {
+        (void)request;
+        if (!window_state)
+            return fail(error, "invalid staged capture draw");
+        return admit_capture(*window_state, target);
+    }
+
+    bool Instance::Impl::WindowRoutePlanner::plan(const gles_detail::RetiredRequest &request,
+        WindowState *window_state) {
+        (void)request;
+        (void)window_state;
+        // Retired admission is validate_retired_raster in the entry preflight;
+        // the pose comes from the retired receipt, never from planner selection.
+        return true;
+    }
+#ifdef HYPRIMATE_SMOKE_DIAGNOSTICS
+    bool Instance::Impl::WindowRoutePlanner::plan(
+        const gles_detail::DiagnosticSolverRequest &request, WindowState *window_state) {
+        if (!window_state)
+            return fail(error, "invalid diagnostic staged draw");
+        return admit_diagnostic_solver(*window_state, target, request.expected_tick);
+    }
+#endif
 
     bool Instance::Impl::WindowRoutePlanner::admit_diagnostic_solver(WindowState &window,
         const Target &target,
@@ -1866,11 +1878,6 @@ namespace hyprimate::shader {
         return true;
     }
 
-    bool Instance::Impl::resolve_window_route(
-        const WindowRouteInput &input, WindowRoute &route, std::string &error) {
-        WindowRoutePlanner planner{*this, input, route, error};
-        return planner.plan();
-    }
 
     namespace {
         // Typed preparation for one window pair: the pose pinned across the
