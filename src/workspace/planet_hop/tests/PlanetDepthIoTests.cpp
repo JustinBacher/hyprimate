@@ -39,7 +39,7 @@ namespace {
 
     bool write_png(const std::string &path, png_uint_32 width, png_uint_32 height,
         int color_type, int bit_depth, const std::vector<Pixels> &rows,
-        const std::vector<png_color> &palette, bool interlaced) {
+        const std::vector<png_color> &palette, bool interlaced, bool transparent_color = false) {
         FILE *file = std::fopen(path.c_str(), "wb");
         if (file == nullptr) {
             return false;
@@ -71,6 +71,13 @@ namespace {
         if (!palette.empty()) {
             png_set_PLTE(png_ptr, info_ptr, const_cast<png_colorp>(palette.data()),
                 static_cast<int>(palette.size()));
+        }
+        if (transparent_color) {
+            png_color_16 transparent{};
+            transparent.red = 10;
+            transparent.green = 200;
+            transparent.blue = 30;
+            png_set_tRNS(png_ptr, info_ptr, nullptr, 0, &transparent);
         }
         png_write_info(png_ptr, info_ptr);
         std::vector<png_bytep> row_ptrs(height);
@@ -244,6 +251,39 @@ int main() {
         std::vector<Pixels>{{0x12, 0xFF, 0, 0, 0, 0, 0xAB, 0x34, 0, 0, 0, 0}}, {}, false));
     CHECK(expect_depth(rgb16_path, 2, 1, reference_red_pixels(rgb16_path)));
 
+    // Interlaced 8-bit RGB takes the opaque fast path only if its red
+    // bytes match the RGBA reference in every interlace pass.
+    const std::string rgb_interlaced_path = path_of("rgb-interlaced.png");
+    std::vector<Pixels> rgb_interlaced_rows;
+    Pixels rgb_interlaced_expected;
+    for (unsigned y = 0; y < 4; ++y) {
+        Pixels row;
+        for (unsigned x = 0; x < 5; ++x) {
+            const auto red = static_cast<unsigned char>(y * 10 + x);
+            row.push_back(red);
+            row.push_back(200);
+            row.push_back(50);
+            rgb_interlaced_expected.push_back(red);
+        }
+        rgb_interlaced_rows.push_back(row);
+    }
+    CHECK(write_png(rgb_interlaced_path, 5, 4, PNG_COLOR_TYPE_RGB, 8, rgb_interlaced_rows, {},
+        true));
+    CHECK(expect_depth(rgb_interlaced_path, 5, 4, rgb_interlaced_expected));
+    CHECK(expect_depth(rgb_interlaced_path, 5, 4, reference_red_pixels(rgb_interlaced_path)));
+
+    const std::string rgb16_interlaced_path = path_of("rgb16-interlaced.png");
+    CHECK(write_png(rgb16_interlaced_path, 2, 2, PNG_COLOR_TYPE_RGB, 16,
+        std::vector<Pixels>{{0x12, 0xFF, 0, 0, 0, 0, 0xAB, 0x34, 0, 0, 0, 0},
+                            {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12}},
+        {}, true));
+    CHECK(expect_depth(rgb16_interlaced_path, 2, 2, reference_red_pixels(rgb16_interlaced_path)));
+
+    // tRNS makes RGB non-opaque: red keeps the RGBA reference value.
+    const std::string rgb_transparent_path = path_of("rgb-trns.png");
+    CHECK(write_png(rgb_transparent_path, 2, 1, PNG_COLOR_TYPE_RGB, 8,
+        std::vector<Pixels>{{10, 200, 30, 99, 0, 128}}, {}, false, true));
+    CHECK(expect_depth(rgb_transparent_path, 2, 1, reference_red_pixels(rgb_transparent_path)));
     // Interlaced color: every pass lands in its final pixel position.
     std::vector<Pixels> interlaced_rows;
     Pixels interlaced_expected;
