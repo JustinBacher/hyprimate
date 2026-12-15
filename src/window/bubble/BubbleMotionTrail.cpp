@@ -53,10 +53,15 @@ namespace hyprimate {
                     bubble_round_half({.x = m_size.x * .5, .y = m_size.y * .5}, m_shape);
                 const double ACROSS =
                     std::abs(EXTENT.x * DIRECTION.y) + std::abs(EXTENT.y * DIRECTION.x);
+                // Sequence draws explicitly in the shipping (WASI) order, half-width before
+                // reach: unsequenced argument draws can swap fields between compilers.
+                const double HALF_WIDTH_DRAW = draw01();
+                const double REACH_DRAW = draw01();
                 start_strand(trailing_angle(),
-                    std::max(6.0, ACROSS * (.03 + (.07 * DENSITY)) * (.7 + (.6 * draw01()))),
+                    std::max(
+                        6.0, ACROSS * (.03 + (.07 * DENSITY)) * (.7 + (.6 * HALF_WIDTH_DRAW))),
                     480 + (380 * DENSITY),
-                    (260 + (420 * draw01())) * (.6 + (.8 * DENSITY)));
+                    (260 + (420 * REACH_DRAW)) * (.6 + (.8 * DENSITY)));
             }
             m_thread_hazard += m_params.trail * 2.4 * TRAVEL * (1 + TURN) * elapsed;
             if (draw01() < m_thread_hazard * elapsed * 8) {
@@ -70,10 +75,15 @@ namespace hyprimate {
                 const double PICK = draw01() < .5 ? 1 : -1;
                 const double CORNER_X = FLIP ? SIGN_X : PICK;
                 const double CORNER_Y = FLIP ? PICK : SIGN_Y;
+                // Sequence draws explicitly in the shipping (WASI) order: half-width, thickness,
+                // then reach.
+                const double HALF_WIDTH_DRAW = draw01();
+                const double THICKNESS_DRAW = draw01();
+                const double REACH_DRAW = draw01();
                 start_strand(std::atan2(CORNER_Y, CORNER_X),
-                    1.2 + (2.5 * draw01()),
-                    350 + (400 * draw01()),
-                    50 + (200 * draw01()));
+                    1.2 + (2.5 * HALF_WIDTH_DRAW),
+                    350 + (400 * THICKNESS_DRAW),
+                    50 + (200 * REACH_DRAW));
             }
         }
         const double TRAILING = trailing_angle();

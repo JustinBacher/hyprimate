@@ -172,10 +172,9 @@ namespace hyprimate {
             ++rate;
             ++index;
         }
-        start_strand(attached.angle,
-            std::max(1.0, .22 * attached.radius),
-            380 + (200 * draw01()),
-            20 + (40 * draw01()));
+        const double THICKNESS = 380 + (200 * draw01());
+        const double REACH = 20 + (40 * draw01());
+        start_strand(attached.angle, std::max(1.0, .22 * attached.radius), THICKNESS, REACH);
     }
 
     void BubbleMotion::migrate(double elapsed, Vec2 acceleration) {

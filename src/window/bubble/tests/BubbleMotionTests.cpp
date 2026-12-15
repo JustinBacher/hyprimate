@@ -690,6 +690,26 @@ namespace {
         CHECK(std::abs(micro.front().seed - .9295340685764947) < 1e-12);
     }
 
+    void seeded_strand_draws_follow_shipped_order() {
+        BubbleMotion motion;
+        // Microbubbles off, so the strand draws are the first after seeding. This seed passes
+        // both strand gates on the first advance, and the pinned values lock the shipping WASI
+        // draw-to-field assignment (sheet half-width before reach; thread half-width, thickness,
+        // then reach) so a native build cannot swap the fields.
+        motion.seed(63670);
+        motion.drive({.x = 100, .y = 0});
+        motion.advance(TIME_STEP, SIZE, BODY, {.strength = .65, .microbubbles = 0, .trail = 1});
+        const auto trail = motion.trail();
+        CHECK(trail.size() == 2);
+        if (trail.size() == 2) {
+            CHECK(std::abs(trail[0].half_width - 28.155751426580675) < 1e-6);
+            CHECK(std::abs(trail[0].thickness - 770.6767949954532) < 1e-6);
+            CHECK(std::abs(trail[1].half_width - 3.402129454007005) < 1e-6);
+            CHECK(std::abs(trail[1].thickness - 530.4757464738022) < 1e-6);
+            CHECK(trail[0].strand != trail[1].strand);
+        }
+    }
+
     void deterministic_motion() {
         Bubble first_bubble;
         Bubble bubble;
@@ -851,6 +871,7 @@ int main() {
     opening_hands_over_to_movement();
     wake_dries_and_ends();
     seeded_motion_sets_first_microbubble_size();
+    seeded_strand_draws_follow_shipped_order();
     deterministic_motion();
     rounds_up_while_moving_and_spreads_back();
     pillow_and_ellipse_keep_the_windows_proportions();
