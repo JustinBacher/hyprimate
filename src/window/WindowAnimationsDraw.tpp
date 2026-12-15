@@ -4,6 +4,7 @@
 #include <optional>
 #include <utility>
 
+#include "WindowCloseDraw.hpp"
 #include "WindowMappedPublication.hpp"
 
 namespace hyprimate::animation {
@@ -171,9 +172,6 @@ namespace hyprimate::animation {
 #endif
             return false;
         }
-        if (entry->is_pending() && entry->pending().close.public_close_only) {
-            return false;
-        }
         const auto PHASE = entry->phase.index();
         const bool MAPPED = entry->is_mapped();
         const auto ORIGIN = entry->origin;
@@ -182,38 +180,40 @@ namespace hyprimate::animation {
             entry = record(handle);
             return entry && entry->phase.index() == PHASE;
         };
-        const bool PUBLIC_OWNED = entry->is_owned() && entry->closing().public_close_only;
-        const bool BRIDGE_REQUEST = PUBLIC_OWNED && entry->current.owner_pending;
-        const auto bridge = BRIDGE_REQUEST ? dying_view(*entry).bridge : std::nullopt;
-        if (BRIDGE_REQUEST) {
-            // Replays and stale queued passes cannot revoke the physical owner.
-            if (!bridge || !draw_info.close_bridge_serial ||
-                draw_info.close_bridge_serial != bridge->serial ||
-                draw_info.frame != bridge->frame || !draw_info.real_pass ||
-                draw_info.canvas->pass() != PassKind::Live || draw_info.canvas->captures_pixels() ||
-                draw_info.includes_desktop_pixels || draw_info.monitor == 0 ||
-                draw_info.monitor != entry->monitor)
-                return false;
+        const auto pass_kind = [&] { return draw_info.canvas->pass(); };
+        const auto captures = [&] { return draw_info.canvas->captures_pixels(); };
+        const auto blur_mask = [&] {
             if constexpr (requires { draw_info.canvas->blur_mask(); })
-                if (draw_info.canvas->blur_mask()) return false;
-            if (!detail::same_box(draw_info.source, bridge->presentation) ||
-                !close_bridge_receipt_valid(handle, entry->fadeout(), *bridge)) {
-                interrupt_public_close(handle);
+                return bool(draw_info.canvas->blur_mask());
+            else
+                return false;
+        };
+        const auto validate_bridge = [&](std::uint64_t fadeout, const CloseBridgeReceipt &bridge) {
+            return close_bridge_receipt_valid(handle, fadeout, bridge);
+        };
+        const auto revoked = [&](Record &owner) { return public_close_revoked(owner); };
+        const WindowCloseDraw::ReceiptHooks close_hooks{validate_bridge, revoked};
+        const WindowCloseDraw::Facts close_facts{draw_info.source,
+            draw_info.monitor,
+            draw_info.frame,
+            draw_info.close_bridge_serial,
+            draw_info.real_pass,
+            draw_info.includes_desktop_pixels};
+        using CloseDrawResult = WindowCloseDraw::Result;
+        std::optional<WindowCloseDraw> close_draw;
+        bool REAL_PASS;
+        if (MAPPED) {
+            if (draw_info.close_bridge_serial) return false;
+            REAL_PASS = draw_info.real_pass && pass_kind() == PassKind::Live;
+        } else {
+            close_draw.emplace(m_core, handle, CALLBACK);
+            const auto admission =
+                close_draw->admit(close_facts, {pass_kind, captures, blur_mask}, close_hooks);
+            if (admission != CloseDrawResult::Allow) {
+                if (admission == CloseDrawResult::InterruptPublic) interrupt_public_close(handle);
                 return false;
             }
-        } else if (draw_info.close_bridge_serial) {
-            return false;
-        }
-        const auto qualifies_real_pass = [&] {
-            return draw_info.real_pass && draw_info.canvas->pass() == PassKind::Live &&
-                   (!PUBLIC_OWNED || !draw_info.canvas->captures_pixels());
-        };
-        const bool REAL_PASS = qualifies_real_pass();
-        if (PUBLIC_OWNED && public_close_revoked(*entry)) {
-            if (REAL_PASS) {
-                interrupt_public_close(handle);
-            }
-            return false;
+            REAL_PASS = close_draw->real_pass();
         }
         if (!entry_current()) return false;
         const bool PUBLIC_MAPPED = entry->is_mapped() && entry->mapped().public_mapped_only;
@@ -349,7 +349,8 @@ namespace hyprimate::animation {
                     capture_pending = Style::supports_mapped_capture(slot.state, resources);
             });
         }
-        if (entry->current.owner_pending && !BRIDGE_REQUEST && !capture_pending) {
+        if (entry->current.owner_pending && !(close_draw && close_draw->has_bridge()) &&
+            !capture_pending) {
             if (!MAPPED_OWNER || draw_info.includes_desktop_pixels) {
 #ifdef HYPRIMATE_DIAGNOSTICS
                 refuse(!MAPPED_OWNER ? "pending-not-owner" : "pending-desktop-pixels");
@@ -503,27 +504,11 @@ namespace hyprimate::animation {
             fail_mapped_lifecycle(handle, isolated_draw.monitor);
             return false;
         }
-        if (BRIDGE_REQUEST) {
-            const auto latest = dying_view(*current).bridge;
-            if (!latest || latest->serial != bridge->serial || latest->frame != bridge->frame)
-                return false;
-            if (!close_bridge_receipt_valid(handle, current->fadeout(), *bridge)) {
-                interrupt_public_close(handle);
-                return false;
-            }
-        }
-        if (!entry_current()) return false;
-        if (PUBLIC_OWNED) {
-            const bool REVOKED = public_close_revoked(*current);
-            if (REAL_PASS && (!drawn || REVOKED)) {
-                interrupt_public_close(handle);
-            }
-            return drawn && !REVOKED;
-        }
-        if (!drawn && REAL_PASS && current->is_owned()) {
-            end(handle, End::Interrupted);
-        }
-        return drawn;
+        if (!close_draw) return drawn;
+        const auto settlement = close_draw->settle(drawn, close_hooks);
+        if (settlement == CloseDrawResult::InterruptPublic) interrupt_public_close(handle);
+        if (settlement == CloseDrawResult::EndInterrupted) end(handle, End::Interrupted);
+        return settlement == CloseDrawResult::Allow;
     }
     template <class Port, class... Styles>
     std::optional<Observation> CWindowAnimations<Port, StyleList<Styles...>>::mapped_worker_source(

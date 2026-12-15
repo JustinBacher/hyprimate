@@ -109,6 +109,7 @@ add_library(hyprimate-core STATIC
     src/window/WindowAnimationClock.cpp
     src/window/WindowAnimationCore.cpp
     src/window/WindowRetainedClose.cpp
+    src/window/WindowCloseDraw.cpp
     src/window/WindowMappedLifecycle.cpp
     src/window/WindowMappedPublication.cpp
     src/window/WindowAnimationGeometry.cpp
@@ -301,6 +302,10 @@ if(BUILD_TESTING)
     add_executable(window-animation-core-tests tests/WindowAnimationCoreTests.cpp)
     target_link_libraries(window-animation-core-tests PRIVATE hyprimate-core)
     add_test(NAME window-animation-core-tests COMMAND window-animation-core-tests)
+
+    add_executable(window-close-draw-tests tests/WindowCloseDrawTests.cpp)
+    target_link_libraries(window-close-draw-tests PRIVATE hyprimate-core)
+    add_test(NAME window-close-draw-tests COMMAND window-close-draw-tests)
 
     add_executable(presentation-tracker-tests tests/PresentationTrackerTests.cpp)
     target_include_directories(presentation-tracker-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src ${CMAKE_CURRENT_SOURCE_DIR}/tests)
