@@ -1,7 +1,6 @@
 #pragma once
 
 #include <cstdint>
-#include <variant>
 
 #include "WindowLifecycle.hpp"
 
@@ -92,7 +91,10 @@ namespace hyprimate::shader::gles_detail {
     struct ContinuationUpdateRequest {};
     // ContinuationDrawRequest replaces the legacy continuation-draw flag
     // alone (no continuation-update or other mode flag set).
-    struct ContinuationDrawRequest {};
+    struct ContinuationDrawRequest {
+        std::size_t begin;
+        std::size_t end;
+    };
     // LifecycleRequest replaces the legacy lifecycle mode, expected-tick and
     // execution-context flag combination. execution is a reference because a
     // PairFirst draw reports pair_stateful_update back to the caller.
@@ -118,8 +120,4 @@ namespace hyprimate::shader::gles_detail {
     struct DiagnosticSolverRequest {
         std::uint64_t expected_tick;
     };
-    using RenderRequest = std::variant<OrdinaryRequest,
-        SourceFreeRequest,
-        ContinuationUpdateRequest,
-        ContinuationDrawRequest>;
 }  // namespace hyprimate::shader::gles_detail

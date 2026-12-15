@@ -619,8 +619,6 @@ namespace hyprimate::shader {
                 WindowState *window_state);
             bool plan(const gles_detail::CaptureRequest &request,
                 WindowState *window_state);
-            bool plan(const gles_detail::RetiredRequest &request,
-                WindowState *window_state);
 #ifdef HYPRIMATE_SMOKE_DIAGNOSTICS
             bool plan(const gles_detail::DiagnosticSolverRequest &request,
                 WindowState *window_state);
@@ -777,6 +775,7 @@ namespace hyprimate::shader {
             struct DrawPreparation {
                 DrawPreflight status = DrawPreflight::InvalidDraw;
                 bool wallpaper = false;
+                std::size_t begin = 0, end = 0;
             };
             DrawPreparation prepare_draw(unsigned draw_in,
                 const ContinuationDeclaration &decl,
@@ -800,7 +799,7 @@ namespace hyprimate::shader {
                 const bool wallpaper = decl.wallpaper == ContinuationWallpaper::Original;
                 if (!wallpaper && has_borrowed_environment)
                     return {DrawPreflight::WallpaperNotDeclared, wallpaper};
-                return {DrawPreflight::Ready, wallpaper};
+                return {DrawPreflight::Ready, wallpaper, slice->begin, slice->end};
             }
 
             // ContinuationState owns the candidate-tick transaction: begin() stages the
@@ -1091,31 +1090,30 @@ namespace hyprimate::shader {
             bool use_feedback;
             bool output_depth;
         };
-        // Concrete route facts for the shared preflight: each caller derives
-        // these from its typed request; no variant or view crosses this boundary.
-        struct RasterRouteRequirements {
-            bool window = false;
-            bool source_free = false;
-            bool update_only = false;
+        // Concrete physical capabilities for the shared raster preflight,
+        // derived once by each typed entry. No window state, route, pair,
+        // retired receipt or tick crosses this boundary.
+        struct RasterNeeds {
             bool advance_simulation = false;
-            bool retired_pass = false;
-            bool capture_intent = false;
-            bool pair_replay_active = false;
-            WindowDrawMode mode = WindowDrawMode::Replay;
-            const gles_detail::RetiredRequest *retired = nullptr;
-        };
-        struct RasterEntryFacts {
-            bool output_depth = false;
-            std::uint32_t output_depth_groups = 0;
-            bool capture_intent = false;
-            WindowState *window_state = nullptr;
-        };
-        struct RasterPreflight {
-            RasterScopeInput scope{0, false, false};
-            std::uint32_t output_depth_groups = 0;
+            bool sample_source = true;
+            bool require_alpha = false;
+            bool update_only = false;
+            bool capture_feedback = false;
             bool step_window_update = false;
             bool step_window_compute = false;
+            bool externally_seeded = false;
+            bool allow_private_clip = false;
+            bool allow_final_viewport = false;
+            bool sample_snapshot = false;
+            bool sample_lower_scene = false;
+            const char *rectangles_error = nullptr;
+            std::optional<std::pair<std::size_t, std::size_t>> render_range;
+        };
+        struct RasterFacts {
+            bool output_depth = false;
+            std::uint32_t output_depth_groups = 0;
             bool separate_simulation = false;
+            RasterScopeInput scope{0, false, false};
         };
         // Only window execution/promotion facts reach window sequencing.
         struct WindowExecutionFacts {
@@ -1125,17 +1123,26 @@ namespace hyprimate::shader {
             std::uint64_t expected_tick = 0;
             bool diagnostic_solver = false;
         };
+        bool admit_nonwindow_raster(bool source_free, std::string &error) const;
+        bool admit_window_raster_entry(const Source &source,
+            const Target &target,
+            WindowDrawMode mode,
+            bool pair_replay_active,
+            bool retired_route,
+            std::string &error) const;
+        bool admit_window_raster_target(const Source &source,
+            const Target &target,
+            const RasterFacts &facts,
+            std::string &error) const;
         bool preflight_render_entry(const Source &source,
             const Target &target,
-            const RasterRouteRequirements &requirements,
-            RasterEntryFacts &entry,
+            const RasterNeeds &needs,
+            RasterFacts &facts,
             std::string &error);
         bool preflight_render_resources(const Source &source,
             const Target &target,
-            const RasterRouteRequirements &requirements,
-            const RasterEntryFacts &entry,
-            const WindowRoute *resolved_route,
-            RasterPreflight &preflight,
+            const RasterNeeds &needs,
+            RasterFacts &facts,
             std::string &error);
         bool submit_window_raster(const Source &source,
             const Target &target,
@@ -1146,14 +1153,31 @@ namespace hyprimate::shader {
             std::string &error);
         bool execute_window_render(const Source &source,
             const Target &target,
-            const RasterRouteRequirements &requirements,
-            const RasterEntryFacts &entry,
+            const RasterNeeds &needs,
+            RasterFacts &facts,
             const WindowRoute &route,
             const WindowExecutionFacts &execution_facts,
+            WindowState *window_state,
+            std::string &error);
+        // Physical non-window raster scope, defined with its GL lease
+        // types in GlesRuntime.cpp; the typed execute_render overloads
+        // own fault and frame-commit policy.
+        struct NonwindowRasterScope;
+        bool execute_render(const Source &source,
+            const Target &target,
+            const gles_detail::OrdinaryRequest &request,
             std::string &error);
         bool execute_render(const Source &source,
             const Target &target,
-            const gles_detail::RenderRequest &request,
+            const gles_detail::SourceFreeRequest &request,
+            std::string &error);
+        bool execute_render(const Source &source,
+            const Target &target,
+            const gles_detail::ContinuationUpdateRequest &request,
+            std::string &error);
+        bool execute_render(const Source &source,
+            const Target &target,
+            const gles_detail::ContinuationDrawRequest &request,
             std::string &error);
         bool execute_render(const Source &source,
             const Target &target,
@@ -1204,6 +1228,7 @@ namespace hyprimate::shader {
             unsigned &active_blocks,
             bool &clear_final,
             std::string &error,
-            std::size_t start_index = 0);
+            std::size_t start_index = 0,
+            std::optional<std::pair<std::size_t, std::size_t>> render_range = std::nullopt);
     };
 }  // namespace hyprimate::shader

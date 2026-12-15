@@ -507,7 +507,19 @@ namespace hyprimate::shader {
             std::string &error);
         bool render_impl(const Source &source,
             const Target &target,
-            const gles_detail::RenderRequest &request,
+            const gles_detail::OrdinaryRequest &request,
+            std::string &error);
+        bool render_impl(const Source &source,
+            const Target &target,
+            const gles_detail::SourceFreeRequest &request,
+            std::string &error);
+        bool render_impl(const Source &source,
+            const Target &target,
+            const gles_detail::ContinuationUpdateRequest &request,
+            std::string &error);
+        bool render_impl(const Source &source,
+            const Target &target,
+            const gles_detail::ContinuationDrawRequest &request,
             std::string &error);
         bool render_impl(const Source &source,
             const Target &target,

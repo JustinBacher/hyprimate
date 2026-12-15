@@ -1055,16 +1055,7 @@ namespace hyprimate::shader {
                           : package.continuations.empty() ? package.passes.size()
                                                           : package.continuations.front().begin;
         if (continuation && phase == Phase::Render) {
-            const auto &decl = package.continuations[*continuation];
-            const auto placement =
-                continuation_state->draws[continuation_state->selected].placement;
-            const auto found =
-                std::find_if(decl.slices.begin(), decl.slices.end(), [&](const auto &slice) {
-                    return static_cast<unsigned>(slice.placement) == placement;
-                });
-            if (found == decl.slices.end()) return std::nullopt;
-            begin = found->begin;
-            end = found->end;
+            return std::nullopt;
         }
         return std::pair{begin, end};
     }
@@ -1077,12 +1068,18 @@ namespace hyprimate::shader {
         unsigned &active_blocks,
         bool &clear_final,
         std::string &error,
-        std::size_t start_index) {
+        std::size_t start_index,
+        std::optional<std::pair<std::size_t, std::size_t>> render_range) {
         const auto &passes = owner->package.passes;
 #ifdef HYPRIMATE_SMOKE_DIAGNOSTICS
         const bool profile_render = diagnostics::smoke_raster::raster_pass_profile_enabled();
 #endif
-        const auto range = phase_range(phase);
+        std::optional<std::pair<std::size_t, std::size_t>> range;
+        if (render_range) {
+            range = render_range;
+        } else {
+            range = phase_range(phase);
+        }
         if (!range) return fail(error, "undeclared continuation placement");
         const auto [begin, end_index] = *range;
         for (std::size_t i = std::max<std::size_t>(start_index, begin); i < end_index;) {
@@ -1849,7 +1846,8 @@ namespace hyprimate::shader {
                 return fail(error, "invalid or aliased borrowed wallpaper input");
             source.environment = env;
         }
-        if (!render_impl(source, target, gles_detail::ContinuationDrawRequest{}, error)) {
+        gles_detail::ContinuationDrawRequest request{preparation.begin, preparation.end};
+        if (!render_impl(source, target, request, error)) {
             m_impl->transaction.faulted = true;
             state.clear_prefixes();
             return false;
@@ -2338,7 +2336,37 @@ namespace hyprimate::shader {
 
     bool Instance::render_impl(const Source &source,
         const Target &target,
-        const gles_detail::RenderRequest &request,
+        const gles_detail::OrdinaryRequest &request,
+        std::string &error) {
+        if (!m_impl) {
+            error.clear();
+            return fail(error, "no usable shader instance");
+        }
+        return m_impl->execute_render(source, target, request, error);
+    }
+    bool Instance::render_impl(const Source &source,
+        const Target &target,
+        const gles_detail::SourceFreeRequest &request,
+        std::string &error) {
+        if (!m_impl) {
+            error.clear();
+            return fail(error, "no usable shader instance");
+        }
+        return m_impl->execute_render(source, target, request, error);
+    }
+    bool Instance::render_impl(const Source &source,
+        const Target &target,
+        const gles_detail::ContinuationUpdateRequest &request,
+        std::string &error) {
+        if (!m_impl) {
+            error.clear();
+            return fail(error, "no usable shader instance");
+        }
+        return m_impl->execute_render(source, target, request, error);
+    }
+    bool Instance::render_impl(const Source &source,
+        const Target &target,
+        const gles_detail::ContinuationDrawRequest &request,
         std::string &error) {
         if (!m_impl) {
             error.clear();
@@ -2745,22 +2773,26 @@ namespace hyprimate::shader {
         }
     }
 
-    bool Instance::Impl::preflight_render_entry(const Source &source,
-        const Target &target,
-        const RasterRouteRequirements &requirements,
-        RasterEntryFacts &entry,
-        std::string &error) {
-        const bool window = requirements.window;
-        const bool source_free = requirements.source_free;
-        const bool update_only = requirements.update_only;
-        const auto *retired = requirements.retired;
-        const WindowDrawMode mode = requirements.mode;
-        if (!owner->armed || transaction.faulted) {
+    bool Instance::Impl::admit_nonwindow_raster(bool source_free, std::string &error) const {
+        if (!owner->armed || transaction.faulted)
             return fail(error, "no usable shader instance");
-        }
-        auto &instance = *this;
-        const auto &program = *instance.owner;
-        if (window && program.package.environment.original &&
+        if (is_retired_window())
+            return fail(error, "retired window requires its dedicated draw route");
+        if (continuation ? !source_free : owner->package.window_lifecycle.has_value())
+            return fail(error, "incompatible shader render route");
+        return true;
+    }
+
+    bool Instance::Impl::admit_window_raster_entry(const Source &source,
+        const Target &target,
+        WindowDrawMode mode,
+        bool pair_replay_active,
+        bool retired_route,
+        std::string &error) const {
+        if (!owner->armed || transaction.faulted)
+            return fail(error, "no usable shader instance");
+        const auto &program = *owner;
+        if (program.package.environment.original &&
             std::ranges::any_of(program.package.continuations,
                 [](const ContinuationDeclaration &decl) {
                     return decl.wallpaper == ContinuationWallpaper::Original;
@@ -2770,70 +2802,114 @@ namespace hyprimate::shader {
                 !source.environment.interactions.empty()))
             return fail(
                 error, "window lifecycle cannot borrow continuation wallpaper environment inputs");
-        if (instance.is_retired_window() != (retired != nullptr))
+        if (is_retired_window() != retired_route)
             return fail(error, "retired window requires its dedicated draw route");
-        if (instance.continuation ? (window || !source_free)
-                                  : program.package.window_lifecycle.has_value() != window)
+        if (continuation || !program.package.window_lifecycle.has_value())
             return fail(error, "incompatible shader render route");
-        bool output_depth = false;
-        std::uint32_t output_depth_groups = 0;
-        if (!update_only) {
-            const auto range = instance.phase_range(Phase::Render);
-            if (!range) return fail(error, "undeclared continuation placement");
-            auto [begin, end] = *range;
-            if (requirements.retired_pass) {
-                begin = program.package.window_lifecycle->raster_begin();
-                end = begin + 1;
-            }
-            for (auto i = begin; i < end; ++i) {
-                const auto &pass = program.package.passes[i];
-                if (pass.phase != Phase::Render || pass.depth_test == DepthTest::Disabled ||
-                    pass.outputs.empty() || pass.outputs.front().kind != ResourceKind::Output)
-                    continue;
-                output_depth = true;
-                const auto group = instance.gpu.framebuffers[i].depth_index;
-                if (group != MAX_PASSES) output_depth_groups |= std::uint32_t{1} << group;
-            }
-        }
-        if (source_free &&
-            ((!instance.continuation && !program.source_free) || !target.framebuffer ||
-                !target.texture || target.composite || target.blur_mask || !target.clips.empty()))
-            return fail(error,
-                "source-free rendering requires an eligible package and private color target");
-        if (!window && target.private_clip)
-            return fail(error, "private clip requires window lifecycle rendering");
-        if (window && target.blur_mask &&
+        if (target.blur_mask &&
             (!program.package.blur_mask || mode != WindowDrawMode::Replay ||
                 ((program.package.window_lifecycle->normalized_worker() ||
                      source.snapshot_sampling) &&
-                    !requirements.pair_replay_active)))
+                    !pair_replay_active)))
             return fail(error, "window blur mask requires a declared, read-only private replay");
-        entry.window_state = window ? instance.guest.window() : nullptr;
-        entry.capture_intent = requirements.capture_intent;
-        entry.output_depth = output_depth;
-        entry.output_depth_groups = output_depth_groups;
-        if (retired && !validate_retired_raster(*retired, source, target, error)) return false;
+        return true;
+    }
+
+    // Window-only target admission, after route planning and before the common
+    // resource preflight. The common preflight rechecks the borrowed lower
+    // scene texture itself; only its window allowance is decided here.
+    bool Instance::Impl::admit_window_raster_target(const Source &source,
+        const Target &target,
+        const RasterFacts &facts,
+        std::string &error) const {
+        const auto &program = *owner;
+        if (!target.framebuffer || !target.texture || target.composite || !target.clips.empty() ||
+            (target.private_clip &&
+                (target.private_clip->x < target.origin_x ||
+                    target.private_clip->y < target.origin_y ||
+                    target.private_clip->width < (target.final_viewport ? 0 : 1) ||
+                    target.private_clip->height < (target.final_viewport ? 0 : 1) ||
+                    std::int64_t{target.private_clip->x} + target.private_clip->width >
+                        std::int64_t{target.origin_x} + target.width ||
+                    std::int64_t{target.private_clip->y} + target.private_clip->height >
+                        std::int64_t{target.origin_y} + target.height)))
+            return fail(error, "window lifecycle requires a valid private target and clip");
+        if (facts.output_depth && target.private_output &&
+            !fits_window_output(target.private_output->width,
+                target.private_output->height,
+                target.private_output->ancillary_bytes))
+            return fail(error, "output depth requires a bounded private color lease within budget");
+        if (source.snapshot_sampling) {
+            const auto &snapshot = *source.snapshot_sampling;
+            const auto &backing = snapshot.backing_size;
+            const auto &origin = snapshot.crop_origin;
+            const auto &rect = snapshot.presentation;
+            if (backing[0] <= 0 || backing[1] <= 0 ||
+                backing[0] > program.limits.texture || backing[1] > program.limits.texture ||
+                origin[0] < 0 || origin[1] < 0 ||
+                std::int64_t{origin[0]} + source.width > backing[0] ||
+                std::int64_t{origin[1]} + source.height > backing[1] ||
+                !std::ranges::all_of(rect, [](float value) { return std::isfinite(value); }) ||
+                rect[2] <= 0 || rect[3] <= 0 || !std::isfinite(rect[0] + rect[2]) ||
+                !std::isfinite(rect[1] + rect[3]))
+                return fail(error, "invalid isolated snapshot sampling");
+        }
+        if (source.lower_scene && target.blur_mask)
+            return fail(error, "invalid or aliased lower-scene crop");
+        return true;
+    }
+
+    bool Instance::Impl::preflight_render_entry(const Source &source,
+        const Target &target,
+        const RasterNeeds &needs,
+        RasterFacts &facts,
+        std::string &error) {
+        if (!owner->armed || transaction.faulted)
+            return fail(error, "no usable shader instance");
+        auto &instance = *this;
+        if (!needs.update_only) {
+            std::pair<std::size_t, std::size_t> range;
+            if (needs.render_range) {
+                range = *needs.render_range;
+            } else {
+                const auto found = instance.phase_range(Phase::Render);
+                if (!found) return fail(error, "undeclared continuation placement");
+                range = *found;
+            }
+            const auto [begin, end] = range;
+            for (auto i = begin; i < end; ++i) {
+                const auto &pass = instance.owner->package.passes[i];
+                if (pass.phase != Phase::Render || pass.depth_test == DepthTest::Disabled ||
+                    pass.outputs.empty() || pass.outputs.front().kind != ResourceKind::Output)
+                    continue;
+                facts.output_depth = true;
+                const auto group = instance.gpu.framebuffers[i].depth_index;
+                if (group != MAX_PASSES)
+                    facts.output_depth_groups |= std::uint32_t{1} << group;
+            }
+        }
+        if (needs.require_alpha &&
+            (!target.framebuffer || !target.texture || target.composite || target.blur_mask ||
+                !target.clips.empty()))
+            return fail(error,
+                "source-free rendering requires an eligible package and private color target");
+        if (!needs.allow_private_clip && target.private_clip)
+            return fail(error, "private clip requires window lifecycle rendering");
         return true;
     }
 
     bool Instance::Impl::preflight_render_resources(const Source &source,
         const Target &target,
-        const RasterRouteRequirements &requirements,
-        const RasterEntryFacts &entry,
-        const WindowRoute *resolved_route,
-        RasterPreflight &preflight,
+        const RasterNeeds &needs,
+        RasterFacts &facts,
         std::string &error) {
         auto &instance = *this;
         const auto &program = *instance.owner;
-        const bool window = requirements.window;
-        const bool source_free = requirements.source_free;
-        const bool advance_simulation = requirements.advance_simulation;
-        const bool capture_intent = entry.capture_intent;
-        const bool output_depth = entry.output_depth;
-        const WindowRoute empty_route{};
-        const WindowRoute &window_route = resolved_route ? *resolved_route : empty_route;
-        const bool step_window_update = window_route.step_window_update;
-        const bool step_window_compute = step_window_update && !program.compute_kernels.empty();
+        const bool advance_simulation = needs.advance_simulation;
+        const bool capture_intent = needs.capture_feedback;
+        const bool output_depth = facts.output_depth;
+        const bool step_window_update = needs.step_window_update;
+        const bool step_window_compute = needs.step_window_compute;
         const auto profile = program.package.workspace_capture.profile;
         const bool workspace = profile != WorkspaceCaptureProfile::Legacy;
         const bool needs_scene =
@@ -2916,15 +2992,11 @@ namespace hyprimate::shader {
                 }
             }
         }
-        if ((window || source_free || program.compute_device || instance.gpu.depth_count != 0 ||
-                program.has_custom_blend) &&
+        if ((needs.rectangles_error || program.compute_device ||
+                instance.gpu.depth_count != 0 || program.has_custom_blend) &&
             !window_rectangles_allow_compute(program.limits)) {
-            if (window)
-                return fail(
-                    error, "window lifecycle cannot run with active EXT_window_rectangles state");
-            if (source_free)
-                return fail(error,
-                    "source-free rendering cannot run with active EXT_window_rectangles state");
+            if (needs.rectangles_error)
+                return fail(error, needs.rectangles_error);
             if (program.has_custom_blend)
                 return fail(error,
                     "custom blend package cannot run with active EXT_window_rectangles state");
@@ -2936,7 +3008,7 @@ namespace hyprimate::shader {
         if ((instance.gpu.depth_count != 0 || output_depth) &&
             !validate_depth_state(program.limits, error))
             return false;
-        if (!window && !advance_simulation && !instance.transaction.primed) {
+        if (!needs.externally_seeded && !advance_simulation && !instance.transaction.primed) {
             return fail(error, "read-only shader draw requires a live initialization");
         }
         if (advance_simulation && !instance.transaction.primed && !instance.transaction.pending &&
@@ -2954,25 +3026,13 @@ namespace hyprimate::shader {
         }
         if (const auto &view = target.final_viewport;
             view &&
-            ((!window && !instance.continuation) || view->width <= 0 || view->height <= 0 ||
+            (!needs.allow_final_viewport || view->width <= 0 || view->height <= 0 ||
                 !Extent{static_cast<unsigned>(view->width), static_cast<unsigned>(view->height)}
                     .bounded() ||
                 !program.limits.viewport_fits(view->width, view->height) ||
                 std::int64_t{view->x} + view->width > MAX_COORDINATE ||
                 std::int64_t{view->y} + view->height > MAX_COORDINATE))
             return fail(error, "invalid window receipt viewport");
-        if (window &&
-            (!target.framebuffer || !target.texture || target.composite || !target.clips.empty() ||
-                (target.private_clip &&
-                    (target.private_clip->x < target.origin_x ||
-                        target.private_clip->y < target.origin_y ||
-                        target.private_clip->width < (target.final_viewport ? 0 : 1) ||
-                        target.private_clip->height < (target.final_viewport ? 0 : 1) ||
-                        std::int64_t{target.private_clip->x} + target.private_clip->width >
-                            std::int64_t{target.origin_x} + extent.width ||
-                        std::int64_t{target.private_clip->y} + target.private_clip->height >
-                            std::int64_t{target.origin_y} + extent.height))))
-            return fail(error, "window lifecycle requires a valid private target and clip");
         if (output_depth) {
             if (!target.private_output || !target.framebuffer || !target.texture ||
                 target.composite || !target.clips.empty() || !target.clear_before_render ||
@@ -2983,28 +3043,12 @@ namespace hyprimate::shader {
                 static_cast<std::uint64_t>(target.origin_x) + target.width >
                     target.private_output->width ||
                 static_cast<std::uint64_t>(target.origin_y) + target.height >
-                    target.private_output->height ||
-                (window && !fits_window_output(target.private_output->width,
-                               target.private_output->height,
-                               target.private_output->ancillary_bytes)))
+                    target.private_output->height)
                 return fail(
                     error, "output depth requires a bounded private color lease within budget");
         }
-        if (source.snapshot_sampling) {
-            const auto &snapshot = *source.snapshot_sampling;
-            const auto &backing = snapshot.backing_size;
-            const auto &origin = snapshot.crop_origin;
-            const auto &rect = snapshot.presentation;
-            if (!window || backing[0] <= 0 || backing[1] <= 0 ||
-                backing[0] > program.limits.texture || backing[1] > program.limits.texture ||
-                origin[0] < 0 || origin[1] < 0 ||
-                std::int64_t{origin[0]} + source.width > backing[0] ||
-                std::int64_t{origin[1]} + source.height > backing[1] ||
-                !std::ranges::all_of(rect, [](float value) { return std::isfinite(value); }) ||
-                rect[2] <= 0 || rect[3] <= 0 || !std::isfinite(rect[0] + rect[2]) ||
-                !std::isfinite(rect[1] + rect[3]))
-                return fail(error, "invalid isolated snapshot sampling");
-        }
+        if (source.snapshot_sampling && !needs.sample_snapshot)
+            return fail(error, "invalid isolated snapshot sampling");
         if (target.composite && (!program.direct() || target.clear_before_render ||
                                     !std::ranges::all_of(target.clips, [&](const Clip &clip) {
                                         return clip.x >= target.origin_x &&
@@ -3020,7 +3064,7 @@ namespace hyprimate::shader {
         if (workspace && (target.framebuffer == 0 || target.blur_mask))
             return fail(
                 error, "workspace capture requires a private framebuffer without a blur mask");
-        if ((!source_free &&
+        if ((needs.sample_source &&
                 ((!workspace && (source.texture == 0 || source.texture == target.texture ||
                                     instance.owns_texture(source.texture) ||
                                     !valid_source_uv(source.uv) || !glIsTexture(source.texture))) ||
@@ -3042,7 +3086,7 @@ namespace hyprimate::shader {
             return fail(error, "invalid or aliased borrowed destination texture");
         }
         if (source.lower_scene &&
-            (!window || target.blur_mask || source.lower_scene == target.texture ||
+            (!needs.sample_lower_scene || target.blur_mask || source.lower_scene == target.texture ||
                 source.lower_scene == source.texture || instance.owns_texture(source.lower_scene) ||
                 !glIsTexture(source.lower_scene) || !valid_source_uv(source.lower_scene_uv)))
             return fail(error, "invalid or aliased lower-scene crop");
@@ -3119,7 +3163,7 @@ namespace hyprimate::shader {
                     static_cast<GLuint>(integer(GL_TEXTURE_BINDING_2D)) != target.texture)
                     return fail(error, "private output must be a 2D texture");
             }
-            if (source_free &&
+            if (needs.require_alpha &&
                 attachment(GL_COLOR_ATTACHMENT0, GL_FRAMEBUFFER_ATTACHMENT_ALPHA_SIZE) <= 0)
                 return fail(error, "source-free rendering requires a color attachment with alpha");
             if (program.source_sampler != 0 ||
@@ -3155,159 +3199,280 @@ namespace hyprimate::shader {
                 return false;
             }
         }
-        preflight.scope = {current, use_feedback, output_depth};
-        preflight.output_depth_groups = entry.output_depth_groups;
-        preflight.step_window_update = step_window_update;
-        preflight.step_window_compute = step_window_compute;
-        preflight.separate_simulation = separate_simulation;
+        facts.scope = {current, use_feedback, output_depth};
+        facts.separate_simulation = separate_simulation;
         return true;
     }
 
     bool Instance::Impl::execute_window_render(const Source &source,
         const Target &target,
-        const RasterRouteRequirements &requirements,
-        const RasterEntryFacts &entry,
+        const RasterNeeds &needs,
+        RasterFacts &facts,
         const WindowRoute &route,
         const WindowExecutionFacts &execution_facts,
+        WindowState *window_state,
         std::string &error) {
-        RasterPreflight preflight;
-        if (!preflight_render_resources(
-                source, target, requirements, entry, &route, preflight, error))
+        if (!admit_window_raster_target(source, target, facts, error) ||
+            !preflight_render_resources(source, target, needs, facts, error))
             return false;
-        return submit_window_raster(source,
-            target,
-            route,
-            execution_facts,
-            entry.window_state,
-            preflight.scope,
-            error);
+        return submit_window_raster(
+            source, target, route, execution_facts, window_state, facts.scope, error);
+    }
+
+    // Physical state shared by the non-window draws: the private depth
+    // lease is prepared first, then the draw/target guard. restore()
+    // returns the borrowed draw state while the depth lease stays alive
+    // until the scope ends. Route policy (faulting, committing a frame)
+    // stays with the typed execute_render overloads below.
+    struct Instance::Impl::NonwindowRasterScope {
+        Impl &instance;
+        const Target &target;
+        GLint current;
+        bool use_feedback;
+        bool output_depth;
+        std::uint32_t output_depth_groups;
+        bool separate_simulation;
+        std::optional<Target> depth_target;
+        std::optional<WindowDepthLease> window_depth_lease;
+        std::optional<DrawState> guard;
+        std::optional<TargetScope> scoped_target;
+        unsigned active_blocks = 0;
+        bool clear_final;
+
+        NonwindowRasterScope(Impl &owner_instance,
+            const Target &borrowed,
+            const RasterFacts &facts,
+            bool clear)
+            : instance(owner_instance),
+              target(borrowed),
+              current(facts.scope.current),
+              use_feedback(facts.scope.use_feedback),
+              output_depth(facts.scope.output_depth),
+              output_depth_groups(facts.output_depth_groups),
+              separate_simulation(facts.separate_simulation),
+              clear_final(clear) {}
+
+        bool begin(std::string &error) {
+            if (output_depth &&
+                !prepare_private_depth_target(instance,
+                    target,
+                    output_depth_groups,
+                    depth_target,
+                    window_depth_lease,
+                    error))
+                return false;
+            if (!separate_simulation) ensure(use_feedback);
+            return true;
+        }
+
+        void ensure(bool feedback) {
+            if (guard) return;
+            const auto &program = *instance.owner;
+            guard.emplace(current,
+                program.sampler_count,
+                program.block_count,
+                program.volume_units,
+                feedback,
+                program.color,
+                program.max_outputs);
+            scoped_target.emplace(target, instance.gpu.saved_draw_buffers);
+            scoped_target->select();
+        }
+
+        void restore() {
+            scoped_target.reset();
+            guard.reset();
+        }
+
+        DrawState *draw_state() {
+            return guard ? &*guard : nullptr;
+        }
+
+        bool draw_render(const Source &source,
+            const Timing &timing,
+            std::string &error,
+            std::optional<std::pair<std::size_t, std::size_t>> render_range =
+                std::nullopt) {
+            // A guard deferred past simulation captures no feedback state.
+            ensure(false);
+            return instance.phase(Phase::Render,
+                timing,
+                source,
+                depth_target ? *depth_target : target,
+                &*guard,
+                active_blocks,
+                clear_final,
+                error,
+                0,
+                render_range);
+        }
+    };
+
+    bool Instance::Impl::execute_render(const Source &source,
+        const Target &target,
+        const gles_detail::OrdinaryRequest &request,
+        std::string &error) {
+        error.clear();
+        RasterNeeds needs;
+        needs.advance_simulation = request.advance_simulation;
+        RasterFacts facts;
+        if (!admit_nonwindow_raster(false, error) ||
+            !preflight_render_entry(source, target, needs, facts, error) ||
+            !preflight_render_resources(source, target, needs, facts, error))
+            return false;
+        NonwindowRasterScope scope(*this, target, facts, target.clear_before_render);
+        if (!scope.begin(error)) return false;
+        const bool advance_pending =
+            request.advance_simulation && (!transaction.primed || transaction.pending);
+        const bool live_cpu_update = guest.state && advance_pending;
+        if (request.advance_simulation &&
+            !advance_live_simulation(source,
+                target,
+                scope.draw_state(),
+                scope.active_blocks,
+                scope.clear_final,
+                {.live_cpu_update = live_cpu_update,
+                    .advance_pending = advance_pending,
+                    .pending_source_free = false,
+                    .source_free = false},
+                error))
+            return false;
+        const bool drawn = scope.draw_render(source, transaction.committed_frame, error);
+        // There is no second copy of guest or GPU state; never replay a tick
+        // whose simulation advanced but whose render failed.
+        if (!drawn && live_cpu_update) transaction.faulted = true;
+        return drawn;
     }
 
     bool Instance::Impl::execute_render(const Source &source,
         const Target &target,
-        const gles_detail::RenderRequest &request,
+        const gles_detail::SourceFreeRequest &request,
         std::string &error) {
         error.clear();
-        // Temporary non-window dispatcher: only Ordinary/SourceFree/
-        // Continuation alternatives exist, so no window request can enter.
-        RasterRouteRequirements requirements;
-        requirements.source_free =
-            std::holds_alternative<gles_detail::SourceFreeRequest>(request) ||
-            std::holds_alternative<gles_detail::ContinuationUpdateRequest>(request) ||
-            std::holds_alternative<gles_detail::ContinuationDrawRequest>(request);
-        requirements.update_only =
-            std::holds_alternative<gles_detail::ContinuationUpdateRequest>(request);
-        if (const auto *typed = std::get_if<gles_detail::OrdinaryRequest>(&request))
-            requirements.advance_simulation = typed->advance_simulation;
-        else if (const auto *typed = std::get_if<gles_detail::SourceFreeRequest>(&request))
-            requirements.advance_simulation = typed->advance_simulation;
-        else
-            requirements.advance_simulation = requirements.update_only;
-        RasterEntryFacts entry;
-        if (!preflight_render_entry(source, target, requirements, entry, error))
+        RasterNeeds needs;
+        needs.sample_source = false;
+        needs.require_alpha = true;
+        needs.rectangles_error =
+            "source-free rendering cannot run with active EXT_window_rectangles state";
+        needs.advance_simulation = request.advance_simulation;
+        needs.allow_final_viewport = continuation.has_value();
+        RasterFacts facts;
+        if (!admit_nonwindow_raster(true, error))
             return false;
-        RasterPreflight preflight;
-        if (!preflight_render_resources(
-                source, target, requirements, entry, nullptr, preflight, error))
+        if (!owner->source_free)
+            return fail(error,
+                "source-free rendering requires an eligible package and private color target");
+        if (!preflight_render_entry(source, target, needs, facts, error) ||
+            !preflight_render_resources(source, target, needs, facts, error))
             return false;
-        auto &instance = *this;
-        const auto &program = *instance.owner;
-        const bool source_free = requirements.source_free;
-        const bool advance_simulation = requirements.advance_simulation;
-        const bool update_only = requirements.update_only;
-        const bool output_depth = preflight.scope.output_depth;
-        const std::uint32_t output_depth_groups = preflight.output_depth_groups;
-        const bool separate_simulation = preflight.separate_simulation;
-        const auto current = preflight.scope.current;
-        const bool use_feedback = preflight.scope.use_feedback;
-        std::optional<Target> depth_target;
-        std::optional<WindowDepthLease> window_depth_lease;
-        if (output_depth &&
-            !prepare_private_depth_target(
-                instance, target, output_depth_groups, depth_target, window_depth_lease, error))
-            return false;
-        std::optional<DrawState> guard;
-        std::optional<TargetScope> scoped_target;
-        if (!separate_simulation) {
-            guard.emplace(current,
-                program.sampler_count,
-                program.block_count,
-                program.volume_units,
-                use_feedback,
-                program.color,
-                program.max_outputs);
-            scoped_target.emplace(target, instance.gpu.saved_draw_buffers);
-            scoped_target->select();
-        }
-
-        unsigned active_blocks = 0;
-        bool clear_final = source_free || target.clear_before_render;
+        NonwindowRasterScope scope(*this, target, facts, true);
+        if (!scope.begin(error)) return false;
         const bool advance_pending =
-            advance_simulation && (!instance.transaction.primed || instance.transaction.pending);
-        const bool pending_source_free = source_free && advance_pending;
-        const auto commit_frame = [&] {
-            instance.transaction.committed_frame = instance.transaction.pending_frame;
-            instance.transaction.pending = false;
-            instance.transaction.primed = true;
-        };
-        const bool live_cpu_update = instance.guest.state && advance_pending;
-        if (advance_simulation && !instance.advance_live_simulation(source,
-                                      target,
-                                      guard ? &*guard : nullptr,
-                                      active_blocks,
-                                      clear_final,
-                                      {.live_cpu_update = live_cpu_update,
-                                          .advance_pending = advance_pending,
-                                          .pending_source_free = pending_source_free,
-                                          .source_free = source_free},
-                                      error))
+            request.advance_simulation && (!transaction.primed || transaction.pending);
+        const bool live_cpu_update = guest.state && advance_pending;
+        if (request.advance_simulation &&
+            !advance_live_simulation(source,
+                target,
+                scope.draw_state(),
+                scope.active_blocks,
+                scope.clear_final,
+                {.live_cpu_update = live_cpu_update,
+                    .advance_pending = advance_pending,
+                    .pending_source_free = advance_pending,
+                    .source_free = true},
+                error))
             return false;
-        if (update_only) {
-            scoped_target.reset();
-            guard.reset();
-            if (!gl_ok(error, "restoring caller state after continuation update")) {
-                instance.transaction.faulted = true;
-                return false;
-            }
-            if (pending_source_free) commit_frame();
-            return true;
+        const auto &timing =
+            advance_pending ? transaction.pending_frame : transaction.committed_frame;
+        const bool drawn = scope.draw_render(source, timing, error);
+        scope.restore();
+        if (!drawn || !gl_ok(error, "restoring caller state after source-free draw")) {
+            // A failed live draw has no rollback for guest or GPU writes.
+            if (advance_pending) transaction.faulted = true;
+            return false;
         }
-        if (!guard) {
-            guard.emplace(current,
-                program.sampler_count,
-                program.block_count,
-                program.volume_units,
-                false,
-                program.color,
-                program.max_outputs);
-            scoped_target.emplace(target, instance.gpu.saved_draw_buffers);
-            scoped_target->select();
+        if (advance_pending) {
+            transaction.committed_frame = transaction.pending_frame;
+            transaction.pending = false;
+            transaction.primed = true;
         }
-        const auto &timing = pending_source_free ? instance.transaction.pending_frame
-                                                 : instance.transaction.committed_frame;
-        const bool drawn = instance.phase(Phase::Render,
-            timing,
-            source,
-            depth_target ? *depth_target : target,
-            &*guard,
-            active_blocks,
-            clear_final,
-            error);
-        if (source_free) {
-            scoped_target.reset();
-            guard.reset();
-            if (!drawn || !gl_ok(error, "restoring caller state after source-free draw")) {
-                // A failed live draw has no rollback for guest or GPU writes.
-                if (pending_source_free) instance.transaction.faulted = true;
-                return false;
-            }
-            if (pending_source_free) commit_frame();
-            return true;
+        return true;
+    }
+
+    bool Instance::Impl::execute_render(const Source &source,
+        const Target &target,
+        const gles_detail::ContinuationUpdateRequest &request,
+        std::string &error) {
+        (void)request;
+        error.clear();
+        RasterNeeds needs;
+        needs.sample_source = false;
+        needs.require_alpha = true;
+        needs.rectangles_error =
+            "source-free rendering cannot run with active EXT_window_rectangles state";
+        needs.advance_simulation = true;
+        needs.update_only = true;
+        needs.allow_final_viewport = continuation.has_value();
+        RasterFacts facts;
+        if (!admit_nonwindow_raster(true, error) ||
+            !preflight_render_entry(source, target, needs, facts, error) ||
+            !preflight_render_resources(source, target, needs, facts, error))
+            return false;
+        NonwindowRasterScope scope(*this, target, facts, true);
+        if (!scope.begin(error)) return false;
+        const bool advance_pending = !transaction.primed || transaction.pending;
+        const bool live_cpu_update = guest.state && advance_pending;
+        if (!advance_live_simulation(source,
+                target,
+                scope.draw_state(),
+                scope.active_blocks,
+                scope.clear_final,
+                {.live_cpu_update = live_cpu_update,
+                    .advance_pending = advance_pending,
+                    .pending_source_free = advance_pending,
+                    .source_free = true},
+                error))
+            return false;
+        scope.restore();
+        if (!gl_ok(error, "restoring caller state after continuation update")) {
+            transaction.faulted = true;
+            return false;
         }
-        // There is no second copy of guest or GPU state; never replay a tick
-        // whose simulation advanced but whose render failed.
-        if (!drawn && live_cpu_update) instance.transaction.faulted = true;
-        return drawn;
+        if (advance_pending) {
+            transaction.committed_frame = transaction.pending_frame;
+            transaction.pending = false;
+            transaction.primed = true;
+        }
+        return true;
+    }
+
+    bool Instance::Impl::execute_render(const Source &source,
+        const Target &target,
+        const gles_detail::ContinuationDrawRequest &request,
+        std::string &error) {
+        error.clear();
+        RasterNeeds needs;
+        needs.sample_source = false;
+        needs.require_alpha = true;
+        needs.rectangles_error =
+            "source-free rendering cannot run with active EXT_window_rectangles state";
+        needs.allow_final_viewport = continuation.has_value();
+        needs.render_range = std::pair{request.begin, request.end};
+        RasterFacts facts;
+        if (!admit_nonwindow_raster(true, error) ||
+            !preflight_render_entry(source, target, needs, facts, error) ||
+            !preflight_render_resources(source, target, needs, facts, error))
+            return false;
+        NonwindowRasterScope scope(*this, target, facts, true);
+        if (!scope.begin(error)) return false;
+        const bool drawn = scope.draw_render(source,
+            transaction.committed_frame,
+            error,
+            std::pair{request.begin, request.end});
+        scope.restore();
+        if (!drawn || !gl_ok(error, "restoring caller state after source-free draw"))
+            return false;
+        return true;
     }
 
     bool Instance::Impl::execute_render(const Source &source,
@@ -3315,23 +3480,38 @@ namespace hyprimate::shader {
         const gles_detail::LifecycleRequest &request,
         std::string &error) {
         error.clear();
-        RasterRouteRequirements requirements;
-        requirements.window = true;
-        requirements.mode = request.mode;
-        requirements.capture_intent = request.execution.capture_lane();
-        requirements.pair_replay_active = request.execution.pair_replay_active();
-        RasterEntryFacts entry;
-        if (!preflight_render_entry(source, target, requirements, entry, error))
+        RasterNeeds needs;
+        needs.capture_feedback = request.execution.capture_lane();
+        needs.externally_seeded = true;
+        needs.allow_private_clip = true;
+        needs.allow_final_viewport = true;
+        needs.sample_snapshot = true;
+        needs.sample_lower_scene = true;
+        needs.rectangles_error =
+            "window lifecycle cannot run with active EXT_window_rectangles state";
+        RasterFacts facts;
+        if (!admit_window_raster_entry(source,
+                target,
+                request.mode,
+                request.execution.pair_replay_active(),
+                false,
+                error) ||
+            !preflight_render_entry(source, target, needs, facts, error))
             return false;
+        WindowState *window_state = guest.window();
         WindowRoute route;
         WindowRoutePlanner planner{*this, target, route, error};
-        if (!planner.plan(request, entry.window_state))
+        if (!planner.plan(request, window_state))
             return false;
-        WindowExecutionFacts facts;
-        facts.execution = &request.execution;
-        facts.mode = request.mode;
-        facts.expected_tick = request.expected_tick;
-        return execute_window_render(source, target, requirements, entry, route, facts, error);
+        needs.step_window_update = route.step_window_update;
+        needs.step_window_compute =
+            route.step_window_update && !owner->compute_kernels.empty();
+        WindowExecutionFacts execution_facts;
+        execution_facts.execution = &request.execution;
+        execution_facts.mode = request.mode;
+        execution_facts.expected_tick = request.expected_tick;
+        return execute_window_render(
+            source, target, needs, facts, route, execution_facts, window_state, error);
     }
 
     bool Instance::Impl::execute_render(const Source &source,
@@ -3339,20 +3519,33 @@ namespace hyprimate::shader {
         const gles_detail::CaptureRequest &request,
         std::string &error) {
         error.clear();
-        RasterRouteRequirements requirements;
-        requirements.window = true;
-        requirements.capture_intent = request.execution.capture_lane();
-        RasterEntryFacts entry;
-        if (!preflight_render_entry(source, target, requirements, entry, error))
+        RasterNeeds needs;
+        needs.capture_feedback = request.execution.capture_lane();
+        needs.externally_seeded = true;
+        needs.allow_private_clip = true;
+        needs.allow_final_viewport = true;
+        needs.sample_snapshot = true;
+        needs.sample_lower_scene = true;
+        needs.rectangles_error =
+            "window lifecycle cannot run with active EXT_window_rectangles state";
+        RasterFacts facts;
+        if (!admit_window_raster_entry(
+                source, target, WindowDrawMode::Replay, false, false, error) ||
+            !preflight_render_entry(source, target, needs, facts, error))
             return false;
+        WindowState *window_state = guest.window();
         WindowRoute route;
         WindowRoutePlanner planner{*this, target, route, error};
-        if (!planner.plan(request, entry.window_state))
+        if (!planner.plan(request, window_state))
             return false;
+        needs.step_window_update = route.step_window_update;
+        needs.step_window_compute =
+            route.step_window_update && !owner->compute_kernels.empty();
         auto execution = request.execution;
-        WindowExecutionFacts facts;
-        facts.execution = &execution;
-        return execute_window_render(source, target, requirements, entry, route, facts, error);
+        WindowExecutionFacts execution_facts;
+        execution_facts.execution = &execution;
+        return execute_window_render(
+            source, target, needs, facts, route, execution_facts, window_state, error);
     }
 
     bool Instance::Impl::execute_render(const Source &source,
@@ -3360,22 +3553,30 @@ namespace hyprimate::shader {
         const gles_detail::RetiredRequest &request,
         std::string &error) {
         error.clear();
-        RasterRouteRequirements requirements;
-        requirements.window = true;
-        requirements.retired_pass = true;
-        requirements.retired = &request;
-        RasterEntryFacts entry;
-        if (!preflight_render_entry(source, target, requirements, entry, error))
+        RasterNeeds needs;
+        needs.externally_seeded = true;
+        needs.allow_private_clip = true;
+        needs.allow_final_viewport = true;
+        needs.sample_snapshot = true;
+        needs.sample_lower_scene = true;
+        needs.rectangles_error =
+            "window lifecycle cannot run with active EXT_window_rectangles state";
+        RasterFacts facts;
+        if (!admit_window_raster_entry(
+                source, target, WindowDrawMode::Replay, false, true, error))
+            return false;
+        const auto raster_begin = owner->package.window_lifecycle->raster_begin();
+        needs.render_range = std::pair<std::size_t, std::size_t>{raster_begin, raster_begin + 1};
+        if (!preflight_render_entry(source, target, needs, facts, error) ||
+            !validate_retired_raster(request, source, target, error))
             return false;
         WindowRoute route;
-        WindowRoutePlanner planner{*this, target, route, error};
-        if (!planner.plan(request, entry.window_state))
-            return false;
-        WindowExecutionFacts facts;
-        facts.retired = &request;
+        WindowExecutionFacts execution_facts;
+        execution_facts.retired = &request;
         auto execution = RenderExecutionContext::normal();
-        facts.execution = &execution;
-        return execute_window_render(source, target, requirements, entry, route, facts, error);
+        execution_facts.execution = &execution;
+        return execute_window_render(
+            source, target, needs, facts, route, execution_facts, nullptr, error);
     }
 #ifdef HYPRIMATE_SMOKE_DIAGNOSTICS
 
@@ -3384,21 +3585,34 @@ namespace hyprimate::shader {
         const gles_detail::DiagnosticSolverRequest &request,
         std::string &error) {
         error.clear();
-        RasterRouteRequirements requirements;
-        requirements.window = true;
-        RasterEntryFacts entry;
-        if (!preflight_render_entry(source, target, requirements, entry, error))
+        RasterNeeds needs;
+        needs.externally_seeded = true;
+        needs.allow_private_clip = true;
+        needs.allow_final_viewport = true;
+        needs.sample_snapshot = true;
+        needs.sample_lower_scene = true;
+        needs.rectangles_error =
+            "window lifecycle cannot run with active EXT_window_rectangles state";
+        RasterFacts facts;
+        if (!admit_window_raster_entry(
+                source, target, WindowDrawMode::Replay, false, false, error) ||
+            !preflight_render_entry(source, target, needs, facts, error))
             return false;
+        WindowState *window_state = guest.window();
         WindowRoute route;
         WindowRoutePlanner planner{*this, target, route, error};
-        if (!planner.plan(request, entry.window_state))
+        if (!planner.plan(request, window_state))
             return false;
+        needs.step_window_update = route.step_window_update;
+        needs.step_window_compute =
+            route.step_window_update && !owner->compute_kernels.empty();
         auto execution = RenderExecutionContext::normal();
-        WindowExecutionFacts facts;
-        facts.execution = &execution;
-        facts.expected_tick = request.expected_tick;
-        facts.diagnostic_solver = true;
-        return execute_window_render(source, target, requirements, entry, route, facts, error);
+        WindowExecutionFacts execution_facts;
+        execution_facts.execution = &execution;
+        execution_facts.expected_tick = request.expected_tick;
+        execution_facts.diagnostic_solver = true;
+        return execute_window_render(
+            source, target, needs, facts, route, execution_facts, window_state, error);
     }
 #endif
 

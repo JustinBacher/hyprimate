@@ -134,6 +134,7 @@ namespace {
         unsigned updates = 0, composites = 0, promotions = 0, rejections = 0;
         bool deny_after_paint = false, revoke_on_release = false;
         mutable bool revoke_on_token = false;
+        bool buffer_update = false, revoke_on_buffer_update = false;
         mutable unsigned loans = 0;
         ContinuationConsumer *consumer_to_revoke = nullptr;
         bool deny_paint = false, deny_target = false, body_authorized = false;
@@ -387,6 +388,19 @@ namespace {
             ++updates;
             return render(
                 context, {it->second->framebuffer, it->second->texture, layer.width, layer.height});
+        }
+        bool supports_buffer_update() const noexcept override { return buffer_update; }
+        bool with_buffer_update(const SubmissionWitness &w,
+            const animation::ScreenTick &,
+            ContinuationBufferUpdate update,
+            void *context) noexcept override {
+            if (!buffer_update || w != active || !update) return false;
+            const bool updated = update(context);
+            if (revoke_on_buffer_update && consumer_to_revoke) {
+                revoke_on_buffer_update = false;
+                consumer_to_revoke->retire();
+            }
+            return updated;
         }
         bool promote_layer(
             const SubmissionWitness &w, const ContinuationLayer &layer) noexcept override {
@@ -797,6 +811,46 @@ void main() {
             CHECK(consumer.composed({w, serial, {}}));
             CHECK(host.broker.commit_result(receipt));
             CHECK(consumer.result(receipt, host.broker.committed_revision(host.scope, receipt)));
+        }
+        // Warm buffer-only begin: the guest update runs inside the host
+        // callback, but revocation right after that callback must stop the
+        // begin before staging, drawing, or any scratch-target use.
+        {
+            Host host;
+            host.buffer_update = true;
+            ContinuationConsumer consumer(host, host.scope);
+            const auto first = host.witness(1);
+            CHECK(host.acquire(first));
+            CHECK(host.reserve_scope(host.scope));
+            CHECK(consumer.begin(program, first, true, error));
+            CHECK(consumer.draw(ContinuationConsumer::Paint::Candidate,
+                first,
+                ContinuationPlacement::PostWindows,
+                42));
+            CHECK(host.broker.seal_collection(first));
+            const CommitReceipt receipt{first, 1, true};
+            CHECK(host.broker.composed({first, 1, {}}));
+            CHECK(consumer.composed({first, 1, {}}));
+            CHECK(host.broker.commit_result(receipt));
+            CHECK(consumer.result(receipt, host.broker.committed_revision(host.scope, receipt)));
+            const auto second = host.witness(2);
+            CHECK(host.acquire(second));
+            glBindFramebuffer(GL_FRAMEBUFFER, host.output.framebuffer);
+            const GLfloat clear[4] = {};
+            glClearBufferfv(GL_COLOR, 0, clear);
+            const auto updates = host.updates;
+            const auto composites = host.composites;
+            host.consumer_to_revoke = &consumer;
+            host.revoke_on_buffer_update = true;
+            CHECK(!consumer.begin(program, second, true, error));
+            CHECK(consumer.retired());
+            CHECK(host.updates == updates && host.composites == composites && host.images.empty());
+            CHECK(!consumer.draw(ContinuationConsumer::Paint::Candidate,
+                second,
+                ContinuationPlacement::PostWindows,
+                42));
+            CHECK(host.composites == composites && host.output.pixel()[0] == 0 &&
+                  host.images.empty());
         }
     }
 

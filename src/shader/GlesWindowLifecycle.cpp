@@ -1778,14 +1778,6 @@ namespace hyprimate::shader {
         return admit_capture(*window_state, target);
     }
 
-    bool Instance::Impl::WindowRoutePlanner::plan(const gles_detail::RetiredRequest &request,
-        WindowState *window_state) {
-        (void)request;
-        (void)window_state;
-        // Retired admission is validate_retired_raster in the entry preflight;
-        // the pose comes from the retired receipt, never from planner selection.
-        return true;
-    }
 #ifdef HYPRIMATE_SMOKE_DIAGNOSTICS
     bool Instance::Impl::WindowRoutePlanner::plan(
         const gles_detail::DiagnosticSolverRequest &request, WindowState *window_state) {
