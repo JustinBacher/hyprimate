@@ -561,7 +561,7 @@ void CAnimationTransformer::CBlurPairController::restore_native(
 }
 
 void CAnimationTransformer::CBlurPairController::promote(
-    CRenderContext &ctx, MappedBlurPair &pair, const PHLMONITOR &monitor) {
+    CRenderContext &ctx, MappedBlurPair &pair, [[maybe_unused]] const PHLMONITOR &monitor) {
     if (pair.owner_drew) m_port.continuation_owner_drew(m_handle, m_window, ctx);
     if (pair.candidate) {
         const auto &c = *pair.candidate;
