@@ -368,7 +368,7 @@ namespace hyprimate::workspace {
             }
             return result;
         }
-        if ((turn = CURRENT())) {
+        if ((turn = ALLOWED(CURRENT()))) {
             turn->m_drawing = 0;
             result = turn->presented_once() ? Presentation::Displayed : Presentation::FirstDisplay;
             turn->presented(true);

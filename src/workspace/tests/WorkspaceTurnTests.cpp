@@ -707,6 +707,30 @@ namespace {
         CHECK(fixture.displays == 1);
     }
 
+    void policy_revoked_inside_successful_draw_is_not_presented() {
+        Fixture fixture;
+        fixture.start();
+        fixture.frame(fixture.b, 0.0);
+        const auto ticket = fixture.turn.queue(true, [] { return true; });
+        CHECK(ticket);
+        int draws = 0;
+        const auto current = [&] { return &fixture.turn; };
+        const auto draw = [&](const auto &, const auto &may_present) {
+            CHECK(may_present());
+            ++draws;
+            fixture.port.safety_facts.protected_content = true;
+            return true;  // The renderer completed, but the output can no longer be published.
+        };
+        CHECK(WorkspaceTurn::draw_queued(ticket, current, draw) ==
+              WorkspaceTurn::Presentation::Cancelled);
+        CHECK(draws == 1);
+        CHECK(!fixture.turn.presented_once());
+        CHECK(!fixture.turn.active());
+        CHECK(WorkspaceTurn::draw_queued(ticket, current, draw) ==
+              WorkspaceTurn::Presentation::Skipped);
+        CHECK(draws == 1);
+    }
+
     void replacement_during_package_draw_cannot_present_the_old_frame() {
         Fixture fixture;
         WorkspaceTurns turns;
@@ -1575,6 +1599,7 @@ int main() {
     wallpaper_identity_matching();
     drawing_and_fallback();
     queued_presentation_obeys_current_policy();
+    policy_revoked_inside_successful_draw_is_not_presented();
     replacement_during_package_draw_cannot_present_the_old_frame();
     callback_invalidation_does_not_resurrect_work();
     capture_and_curve_callbacks_cannot_revive_cancelled_turns();
