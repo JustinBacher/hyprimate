@@ -9,14 +9,55 @@
 
 #include "CloseBatch.hpp"
 #include "SlotPool.hpp"
-#include "WindowAnimationFacts.hpp"
+#include "WindowAnimationEntry.hpp"
 
 namespace hyprimate::animation {
+    // Copy the port's native reference (weak on the compositor) before calling
+    // it. The copy survives registry erasure but grants no authority itself:
+    // observation and publication must reborrow the exact tracked incarnation.
+    // The port may pin the underlying native object only within its own call.
+    template <class Ref>
+    class NativeWindowBorrow {
+      public:
+        NativeWindowBorrow(const Ref &ref, WindowId id, std::uint64_t incarnation,
+            CallbackLifetime::Ticket ticket)
+            : m_ref(ref), m_id(id), m_incarnation(incarnation), m_ticket(std::move(ticket)) {}
+
+        [[nodiscard]] const Ref &reference() const { return m_ref; }
+        [[nodiscard]] WindowId id() const { return m_id; }
+        [[nodiscard]] std::uint64_t incarnation() const { return m_incarnation; }
+        [[nodiscard]] const CallbackLifetime::Ticket &ticket() const { return m_ticket; }
+
+        [[nodiscard]] auto *reborrow(auto &registry) const {
+            return m_ticket.valid() ? registry.find(m_id, m_incarnation) : nullptr;
+        }
+        [[nodiscard]] auto *reborrow_owner(auto &registry, std::optional<Handle> handle) const {
+            auto *entry = reborrow(registry);
+            return entry && entry->handle == handle ? entry : nullptr;
+        }
+        // Teardown still owes cleanup after logical invalidation; it never
+        // uses this path to publish work or borrows a replacement incarnation.
+        [[nodiscard]] auto *reborrow_for_cleanup(auto &registry, Handle handle) const {
+            auto *entry = m_ticket.alive() ? registry.find(m_id, m_incarnation) : nullptr;
+            return entry && entry->handle == handle ? entry : nullptr;
+        }
+
+      private:
+        Ref m_ref;
+        WindowId m_id;
+        std::uint64_t m_incarnation;
+        CallbackLifetime::Ticket m_ticket;
+    };
+
     // Tracked entries carry the port's native reference type, but identity, lifetime
     // and admission order must not depend on the port or effect backend.
     template <class Entry>
     class TrackedWindows {
       public:
+        [[nodiscard]] auto borrow(const Entry &entry, CallbackLifetime::Ticket ticket) const {
+            return NativeWindowBorrow{entry.window, entry.id, entry.incarnation, std::move(ticket)};
+        }
+
         void admit(Entry &&entry) {
             if (!entry.id || find(entry.id)) return;
             entry.incarnation = ++m_next_incarnation;

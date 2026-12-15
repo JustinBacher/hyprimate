@@ -247,27 +247,29 @@ namespace hyprimate::animation {
             }
         }
         if (auto *window = tracked(ORIGIN); window != nullptr && window->handle == handle) {
+            const auto native = m_tracked.borrow(*window, callback_ticket());
+            bool drawn_open = false;
             if constexpr (SupportsDrawnWorkerClose<Port>) {
-                if (MAPPED && m_port.supports_drawn_worker_close()) {
+                if (MAPPED && m_port.supports_drawn_worker_close() &&
+                    native.reborrow_for_cleanup(m_tracked, handle)) {
                     visit(handle, [&]<class Style>(auto &slot, auto &) {
-                        if constexpr (requires { Style::uses_drawn_open_close(slot.state); }) {
-                            if (Style::uses_drawn_open_close(slot.state))
-                                window->interrupted_drawn_open = why == End::Interrupted
-                                                                     ? std::optional{handle.style}
-                                                                     : std::nullopt;
-                        }
+                        if constexpr (requires { Style::uses_drawn_open_close(slot.state); })
+                            drawn_open = Style::uses_drawn_open_close(slot.state);
                     });
                 }
             }
-            const auto WINDOW = window->window;
-            const auto INCARNATION = window->incarnation;
-            window->handle.reset();
-            window->admission.clear_exclusive();
-            release_drive(*window);
-            // A nested callback may have installed a new generation.
-            window = tracked(ORIGIN);
-            if (window == nullptr || (window->incarnation == INCARNATION && !window->handle)) {
-                detach_transformer(WINDOW, handle);
+            if (auto *owner = native.reborrow_for_cleanup(m_tracked, handle)) {
+                if (drawn_open)
+                    owner->interrupted_drawn_open = why == End::Interrupted
+                        ? std::optional{handle.style} : std::nullopt;
+                owner->handle.reset();
+                owner->admission.clear_exclusive();
+                release_drive(*owner);
+                if (!native.ticket().alive()) return;
+                // A nested callback may have installed a new generation.
+                const auto *current = tracked(ORIGIN);
+                if (!current || (current->incarnation == native.incarnation() && !current->handle))
+                    detach_transformer(native.reference(), handle);
             }
         }
         const bool deferred = m_core.defer_draw_retirement(handle, why);
@@ -522,15 +524,12 @@ namespace hyprimate::animation {
     std::optional<Observation> CWindowAnimations<Port, StyleList<Styles...>>::sample_window(
         Tracked &initial_window, const FrameStamp &stamp) {
         auto *window = &initial_window;
-        const auto ID = window->id;
-        const auto INCARNATION = window->incarnation;
-        const auto WINDOW = window->window;
-        const auto ticket = callback_ticket();
+        const auto native = m_tracked.borrow(initial_window, callback_ticket());
+        const auto &WINDOW = native.reference();
         const auto expected_handle = window->handle;
         const auto reborrow = [&] {
-            if (!ticket.valid()) return false;
-            window = tracked(ID);
-            return window && window->incarnation == INCARNATION;
+            window = native.reborrow(m_tracked);
+            return window != nullptr;
         };
         auto observation = m_port.observe(WINDOW);
         if (!reborrow() || window->handle != expected_handle) return std::nullopt;

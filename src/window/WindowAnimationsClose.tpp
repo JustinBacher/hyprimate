@@ -25,18 +25,17 @@ namespace hyprimate::animation {
         if (window == nullptr) {
             return;
         }
-        const auto ticket = callback_ticket();
-        const auto INCARNATION = window->incarnation;
-        const auto WINDOW = window->window;
+        const auto native = m_tracked.borrow(*window, callback_ticket());
+        const auto &ticket = native.ticket();
+        const auto &WINDOW = native.reference();
         const auto KIND = m_policy.close_style.value_or(m_policy.style);
         bool paper_close_request = true;
         selected(KIND, [&]<class Style>(auto &resources) {
             if constexpr (requires { Style::requests_drawn_open_close(resources); })
                 paper_close_request = Style::requests_drawn_open_close(resources);
         });
-        if (!ticket.valid()) return;
-        window = tracked(window_id);
-        if (!window || window->incarnation != INCARNATION) return;
+        window = native.reborrow(m_tracked);
+        if (!window) return;
         if (!window->handle && window->interrupted_drawn_open == KIND && paper_close_request) return;
         const auto abandon_ending = [&] {
             if (!window->handle) return;
@@ -55,10 +54,8 @@ namespace hyprimate::animation {
             }
         }
         const auto original_owner = [&] {
-            if (!ticket.valid()) return false;
-            window = tracked(window_id);
-            return window && window->incarnation == INCARNATION && window->handle == ORIGINAL_HANDLE &&
-                (!ORIGINAL_HANDLE || mapped_record(*ORIGINAL_HANDLE));
+            window = native.reborrow_owner(m_tracked, ORIGINAL_HANDLE);
+            return window && (!ORIGINAL_HANDLE || mapped_record(*ORIGINAL_HANDLE));
         };
         auto observation = m_port.observe(WINDOW);
         if (!original_owner()) return;
@@ -84,9 +81,8 @@ namespace hyprimate::animation {
         admission_facts.drawn_handoff = drawn_handoff;
         admission_facts.original_style_matches_kind = window->handle && window->handle->style == KIND;
         const auto still_mapped_handle = [&](Handle handle) {
-            if (!ticket.valid()) return false;
-            window = tracked(window_id);
-            return window && window->incarnation == INCARNATION && window->handle == handle && mapped_record(handle);
+            window = native.reborrow_owner(m_tracked, handle);
+            return window && mapped_record(handle);
         };
         const auto detach = [&](Handle handle) { detach_transformer(WINDOW, handle); };
         const auto finish = [&](Handle handle, End why) { end(handle, why); };
@@ -95,12 +91,12 @@ namespace hyprimate::animation {
             .still_mapped_handle = still_mapped_handle,
             .observe = [&] { return m_port.observe(WINDOW); },
             .previous = [&]() -> std::optional<Observation> {
-                auto *live = tracked(window_id);
+                const auto *live = native.reborrow_owner(m_tracked, ORIGINAL_HANDLE);
                 return live ? live->previous : std::nullopt;
             },
             .public_source_allowed = [&](const Observation &candidate) {
-                auto *live = tracked(window_id);
-                return live && live->incarnation == INCARNATION && public_mapped_source_allowed(*live, candidate);
+                const auto *live = native.reborrow_owner(m_tracked, ORIGINAL_HANDLE);
+                return live && public_mapped_source_allowed(*live, candidate);
             },
             .mapped_blur_required = [&] { return m_port.mapped_blur_required(WINDOW); },
             .workspace_switch = [&](MonitorId monitor) { return m_port.workspace_switch(monitor); },
@@ -137,7 +133,10 @@ namespace hyprimate::animation {
                         Style::revoke_mapped_worker(slot.state, resources);
                 });
             },
-            .release_drive = [&] { auto *live = tracked(window_id); if (live) release_drive(*live); },
+            .release_drive = [&] {
+                if (auto *live = native.reborrow_owner(m_tracked, ORIGINAL_HANDLE))
+                    release_drive(*live);
+            },
             .can_retain = [&] {
                 bool retain = true;
                 if (ORIGINAL_HANDLE) visit(*ORIGINAL_HANDLE, [&]<class Style>(auto &slot, auto &resources) {
@@ -149,19 +148,19 @@ namespace hyprimate::animation {
                 return retain;
             },
             .acquire = [&](const Observation &candidate) -> std::optional<Handle> {
-                auto *live = tracked(window_id);
-                if (!live || live->incarnation != INCARNATION) return std::nullopt;
+                auto *live = native.reborrow_owner(m_tracked, std::nullopt);
+                if (!live) return std::nullopt;
                 return acquire(*live, candidate, 0, KIND);
             },
             .neighbourhood = [&] { return m_port.neighbourhood(WINDOW); },
             .next_seed = [&] { return next_seed(); },
             .abandon_ending = [&] {
-                window = tracked(window_id);
-                if (window && window->incarnation == INCARNATION) abandon_ending();
+                window = native.reborrow(m_tracked);
+                if (window) abandon_ending();
             },
             .tracked_without_handle = [&] {
-                window = tracked(window_id);
-                return window && window->incarnation == INCARNATION && !window->handle;
+                window = native.reborrow_owner(m_tracked, std::nullopt);
+                return window != nullptr;
             },
             .report_rejected = [&](const CloseRejectionFacts &rejected) {
 #ifdef HYPRIMATE_DIAGNOSTICS
@@ -275,8 +274,9 @@ namespace hyprimate::animation {
             return;
         }
         const auto CURRENT_HANDLE = *window->handle;
-        const auto INCARNATION = window->incarnation;
-        const auto CALLBACK = callback_ticket();
+        const auto native = m_tracked.borrow(*window, callback_ticket());
+        const auto INCARNATION = native.incarnation();
+        const auto &CALLBACK = native.ticket();
         auto *entry = record(CURRENT_HANDLE);
 #ifdef HYPRIMATE_DIAGNOSTICS
         if (hyprimate::smoke_evidence::enabled())
@@ -286,13 +286,12 @@ namespace hyprimate::animation {
         if (entry == nullptr || !entry->is_pending()) {
             return;
         }
-        const auto WINDOW = window->window;
+        const auto &WINDOW = native.reference();
         const auto still_pending = [&] {
-            if (!CALLBACK.valid()) return false;
-            window = tracked(window_id);
+            window = native.reborrow_owner(m_tracked, CURRENT_HANDLE);
+            if (!window) return false;
             entry = record(CURRENT_HANDLE);
-            return window && window->incarnation == INCARNATION && window->handle == CURRENT_HANDLE &&
-                entry && entry->is_pending();
+            return entry && entry->is_pending();
         };
         auto observation = m_port.observe(WINDOW);
         if (!still_pending()) return;

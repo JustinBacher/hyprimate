@@ -259,14 +259,11 @@ namespace hyprimate::animation {
         std::optional<config::Style> motion_style_override, bool open_interpolation) {
         const auto &observation = *sample;
         auto *window = &initial_window;
-        const auto WINDOW_ID = window->id;
-        const auto INCARNATION = window->incarnation;
-        const auto WINDOW = window->window;
-        const auto ticket = callback_ticket();
+        const auto native = m_tracked.borrow(initial_window, callback_ticket());
+        const auto &WINDOW = native.reference();
         const auto reborrow = [&] {
-            if (!ticket.valid()) return false;
-            window = tracked(WINDOW_ID);
-            return window && window->incarnation == INCARNATION;
+            window = native.reborrow(m_tracked);
+            return window != nullptr;
         };
         const auto mapped_allowed = [&](config::Style kind, const Record *entry,
                                         std::optional<MotionKind> starting_motion = {}) {
@@ -686,14 +683,11 @@ namespace hyprimate::animation {
     template <class Port, class... Styles>
     void CWindowAnimations<Port, StyleList<Styles...>>::present_mapped(
         Tracked &window, Record &entry, const Observation &observation) {
-        const auto ID = window.id;
-        const auto INCARNATION = window.incarnation;
+        const auto native = m_tracked.borrow(window, callback_ticket());
         const auto CURRENT_HANDLE = entry.handle;
-        const auto WINDOW = window.window;
-        const auto current_window = [&]() -> Tracked * {
-            auto *current = tracked(ID);
-            return current != nullptr && current->incarnation == INCARNATION &&
-                           current->handle == CURRENT_HANDLE ? current : nullptr;
+        const auto &WINDOW = native.reference();
+        const auto current_window = [&] {
+            return native.reborrow_owner(m_tracked, CURRENT_HANDLE);
         };
         // Effects may change body and capture; presentation and the next baseline use the reread.
         auto after = entry.window_lifecycle ? std::optional<Observation>{observation}
@@ -714,6 +708,7 @@ namespace hyprimate::animation {
         const auto FOOTPRINT = recorded->footprint;
         if (is_usable(FOOTPRINT)) detail::damage_box(m_port, FOOTPRINT, recorded->window_lifecycle);
         current = current_window();
+        if (!current) return;
         recorded = record(CURRENT_HANDLE);
         if (current == nullptr || recorded == nullptr || !recorded->is_mapped()) return;
         if (!recorded->current.running) {
@@ -728,12 +723,21 @@ namespace hyprimate::animation {
         } else {
             m_port.ensure_transformer(WINDOW, CURRENT_HANDLE);
         }
+        if (!current_window()) return;
         recorded = record(CURRENT_HANDLE);
-        if (current_window() == nullptr || recorded == nullptr || !recorded->is_mapped()) return;
+        if (!recorded || !recorded->is_mapped()) return;
         if (!recorded->window_lifecycle) m_port.damage_window(WINDOW);
-        recorded = record(CURRENT_HANDLE);
-        if (current_window() == nullptr || recorded == nullptr || !recorded->is_mapped()) return;
-        for (const auto MONITOR : m_port.monitors_overlapping(FOOTPRINT)) {
+        if (!current_window() || !mapped_record(CURRENT_HANDLE)) return;
+        const auto monitors = m_port.monitors_overlapping(FOOTPRINT);
+        if (monitors.size() <= 1) {
+            if (!monitors.empty() && current_window() && mapped_record(CURRENT_HANDLE))
+                m_port.schedule(monitors.front());
+            return;
+        }
+        // The port lends its scratch list; scheduling may reenter that query.
+        const std::vector<MonitorId> pending(monitors.begin(), monitors.end());
+        for (const auto MONITOR : pending) {
+            if (!current_window() || !mapped_record(CURRENT_HANDLE)) return;
             m_port.schedule(MONITOR);
         }
     }
@@ -741,13 +745,12 @@ namespace hyprimate::animation {
     void CWindowAnimations<Port, StyleList<Styles...>>::frame_mapped(
         Tracked &initial_window, const FrameStamp &stamp) {
         auto *window = &initial_window;
-        const auto WINDOW_ID = window->id;
-        const auto INCARNATION = window->incarnation;
-        const auto ticket = callback_ticket();
+        const auto native = m_tracked.borrow(initial_window, callback_ticket());
+        const auto WINDOW_ID = native.id();
+        const auto INCARNATION = native.incarnation();
         const auto reborrow = [&] {
-            if (!ticket.valid()) return false;
-            window = tracked(WINDOW_ID);
-            return window && window->incarnation == INCARNATION;
+            window = native.reborrow(m_tracked);
+            return window != nullptr;
         };
         auto observation = sample_window(*window, stamp);
         if (!observation || !reborrow()) {
@@ -759,6 +762,8 @@ namespace hyprimate::animation {
                 const auto active_handle = active->handle;
                 const auto ref = window->window;
                 const bool dynamic_geometry = supports_output_geometry_changes(active_handle);
+                if (!(window = native.reborrow_owner(m_tracked, active_handle)) ||
+                    !(active = mapped_record(active_handle))) return;
                 const bool geometry_changed = observation->monitor != active->monitor ||
                     observation->scale != active->captured_scale;
                 const bool allows_blur = active->mapped().allows_mapped_blur;
@@ -979,7 +984,7 @@ namespace hyprimate::animation {
         }
         Effects effects;
         const bool LIFECYCLE = entry->window_lifecycle;
-        const auto WINDOW = window->window;
+        const auto &WINDOW = native.reference();
         auto *current_window = window;
         const auto TICKET = callback_ticket();
         const auto CONFIGURE_REVISION = m_configure_revision;
@@ -990,11 +995,10 @@ namespace hyprimate::animation {
                 (LIFECYCLE && (m_configure_revision != CONFIGURE_REVISION ||
                                   m_continuation_revision != CONTINUATION_REVISION)))
                 return false;
-            current_window = tracked(WINDOW_ID);
+            current_window = native.reborrow_owner(m_tracked, CURRENT_HANDLE);
+            if (!current_window) return false;
             entry = record(CURRENT_HANDLE);
-            return current_window != nullptr && current_window->incarnation == INCARNATION &&
-                   current_window->handle == CURRENT_HANDLE && entry != nullptr &&
-                   entry->is_mapped() &&
+            return entry != nullptr && entry->is_mapped() &&
                    (!LIFECYCLE ||
                        (!entry->mapped().mapped_failed && entry->stepped &&
                            entry->monitor == stamp.monitor && entry->last_frame == stamp.frame));

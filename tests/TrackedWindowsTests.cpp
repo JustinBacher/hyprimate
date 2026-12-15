@@ -1,3 +1,4 @@
+#include <memory>
 #include <vector>
 
 #include "Check.hpp"
@@ -9,6 +10,7 @@ using namespace hyprimate::animation;
 namespace {
     struct Entry {
         WindowId id;
+        std::weak_ptr<int> window{};
         std::uint64_t incarnation = 0;
         bool expired = false;
         std::optional<Handle> handle{};
@@ -52,4 +54,24 @@ int main() {
         callbacks.invalidate();
     });
     CHECK((visited == std::vector<WindowId>{1}));
+
+    auto object = std::make_shared<int>(7);
+    windows.admit({.id = 1001, .window = object, .handle = Handle{.generation = 1}});
+    const auto old = windows.borrow(*windows.find(1001), callbacks.ticket());
+    constexpr Handle original{.generation = 1}, replacement{.generation = 2};
+    CHECK(old.reborrow_owner(windows, original));
+    CHECK(!old.reborrow_owner(windows, replacement));
+    CHECK(object.use_count() == 1);
+
+    callbacks.invalidate();
+    CHECK(!old.reborrow(windows));
+    CHECK(old.reborrow_for_cleanup(windows, original));
+    auto *retiring = old.reborrow_for_cleanup(windows, original);
+    if (!retiring) return 1;
+    retiring->handle.reset();
+    windows.forget(old.id(), old.incarnation());
+    object.reset();
+    CHECK(old.reference().expired());
+    windows.admit({.id = old.id(), .handle = original});
+    CHECK(!old.reborrow_for_cleanup(windows, original));
 }
