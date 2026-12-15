@@ -31,14 +31,6 @@ namespace hyprimate::shader::gles_detail {
         return false;
     }
 
-    void enable(GLenum cap, bool enabled) {
-        if (enabled) {
-            glEnable(cap);
-        } else {
-            glDisable(cap);
-        }
-    }
-
     void count_storage(Statistics &stats, std::size_t bytes) {
         ++stats.allocations;
         stats.allocated_bytes += bytes;

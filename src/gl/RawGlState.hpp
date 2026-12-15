@@ -9,6 +9,7 @@
 #include <GLES3/gl3.h>
 
 #include "GlExtensionTable.hpp"
+#include "RasterCapabilities.hpp"
 
 namespace hyprimate::gl {
     // Requested starting state for raw material work, not the caller's saved state.
@@ -134,10 +135,7 @@ namespace hyprimate::gl {
             glGetIntegerv(GL_BLEND_EQUATION_RGB, &m_equation_rgb);
             glGetIntegerv(GL_BLEND_EQUATION_ALPHA, &m_equation_alpha);
             glGetFloatv(GL_DEPTH_RANGE, m_depth_range.data());
-            for (std::size_t i = 0; i < CAPS.size(); ++i) {
-                m_caps[i] = glIsEnabled(CAPS[i]) != GL_FALSE;
-                glDisable(CAPS[i]);
-            }
+            m_caps = suspend_capabilities(CAPS);
             // The compositor also supports GLES 3.0; sample masks were added in 3.1.
             if (m_has_sample_mask) {
                 m_sample_mask = glIsEnabled(SAMPLE_MASK) != GL_FALSE;
@@ -234,11 +232,9 @@ namespace hyprimate::gl {
             } else {
                 glBlendEquation(static_cast<GLenum>(global_equation));
             }
-            for (std::size_t i = 0; i < CAPS.size(); ++i) {
-                set_enabled(CAPS[i], m_caps[i]);
-            }
+            restore_capabilities(CAPS, m_caps);
             if (m_has_sample_mask) {
-                set_enabled(SAMPLE_MASK, m_sample_mask);
+                set_capability(SAMPLE_MASK, m_sample_mask);
             }
             glDepthRangef(m_depth_range[0], m_depth_range[1]);
             write_color_mask(m_mask);
@@ -302,14 +298,6 @@ namespace hyprimate::gl {
             GL_POLYGON_OFFSET_FILL,
             GL_PRIMITIVE_RESTART_FIXED_INDEX};
 
-        static void set_enabled(GLenum capability, bool enabled) {
-            if (enabled) {
-                glEnable(capability);
-            } else {
-                glDisable(capability);
-            }
-        }
-
         static void invalidate_saved_framebuffer(void *owner, GLuint framebuffer) {
             auto &state = *static_cast<CRawGlState *>(owner);
             if (state.m_prior.draw_framebuffer == static_cast<GLint>(framebuffer)) {
@@ -322,7 +310,7 @@ namespace hyprimate::gl {
         }
         void set_blend_enabled(bool enabled) {
             if (!m_has_indexed_state) {
-                set_enabled(GL_BLEND, enabled);
+                set_capability(GL_BLEND, enabled);
                 return;
             }
             for (GLint index = 0; index < m_indexed_count; ++index) {
@@ -347,8 +335,8 @@ namespace hyprimate::gl {
             glBindFramebuffer(GL_DRAW_FRAMEBUFFER, static_cast<GLuint>(state.draw_framebuffer));
             glBindFramebuffer(GL_READ_FRAMEBUFFER, static_cast<GLuint>(state.read_framebuffer));
             glViewport(state.viewport[0], state.viewport[1], state.viewport[2], state.viewport[3]);
-            set_enabled(GL_SCISSOR_TEST, state.scissor);
-            set_enabled(GL_STENCIL_TEST, state.stencil);
+            set_capability(GL_SCISSOR_TEST, state.scissor);
+            set_capability(GL_STENCIL_TEST, state.stencil);
             set_blend_enabled(state.blend);
             glBlendFunc(static_cast<GLenum>(state.src), static_cast<GLenum>(state.dst));
             // Raw work may also have used host setters. Synchronize to the actual target,

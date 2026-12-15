@@ -57,14 +57,6 @@ namespace hyprimate::gl {
                        : 0;
         }
 
-        inline void set_enabled(GLenum capability, bool enabled) {
-            if (enabled) {
-                glEnable(capability);
-            } else {
-                glDisable(capability);
-            }
-        }
-
         // Shared snapshot/registration/synchronization for the minimal scopes.
         // Unlike CRawGlState, this saves only the host-shadowed fields and lets
         // each derived scope raw-bind just the fields its operation touches.
@@ -185,7 +177,7 @@ namespace hyprimate::gl {
             glBindFramebuffer(GL_READ_FRAMEBUFFER, read_framebuffer);
             installed.draw_framebuffer = static_cast<GLint>(draw_framebuffer);
             glBindFramebuffer(GL_DRAW_FRAMEBUFFER, draw_framebuffer);
-            detail::set_enabled(GL_SCISSOR_TEST, false);
+            set_capability(GL_SCISSOR_TEST, false);
             installed.scissor = false;
             this->publish(installed);
         }
@@ -195,7 +187,7 @@ namespace hyprimate::gl {
                 GL_READ_FRAMEBUFFER, static_cast<GLuint>(this->m_prior.read_framebuffer));
             glBindFramebuffer(
                 GL_DRAW_FRAMEBUFFER, static_cast<GLuint>(this->m_prior.draw_framebuffer));
-            detail::set_enabled(GL_SCISSOR_TEST, this->m_prior.scissor);
+            set_capability(GL_SCISSOR_TEST, this->m_prior.scissor);
         }
         FramebufferScissorScope(const FramebufferScissorScope &) = delete;
         FramebufferScissorScope &operator=(const FramebufferScissorScope &) = delete;
@@ -287,7 +279,7 @@ namespace hyprimate::gl {
             if (m_indexed) {
                 (enabled ? m_enable : m_disable)(GL_SCISSOR_TEST, m_index);
             } else {
-                detail::set_enabled(GL_SCISSOR_TEST, enabled);
+                set_capability(GL_SCISSOR_TEST, enabled);
             }
         }
         IsEnabled m_is_enabled = nullptr;
@@ -304,10 +296,10 @@ namespace hyprimate::gl {
       public:
         RasterizerDiscardDisabledScope()
             : m_enabled(glIsEnabled(GL_RASTERIZER_DISCARD) != GL_FALSE) {
-            if (m_enabled) detail::set_enabled(GL_RASTERIZER_DISCARD, false);
+            if (m_enabled) set_capability(GL_RASTERIZER_DISCARD, false);
         }
         ~RasterizerDiscardDisabledScope() {
-            if (m_enabled) detail::set_enabled(GL_RASTERIZER_DISCARD, true);
+            if (m_enabled) set_capability(GL_RASTERIZER_DISCARD, true);
         }
         RasterizerDiscardDisabledScope(const RasterizerDiscardDisabledScope &) = delete;
         RasterizerDiscardDisabledScope &operator=(const RasterizerDiscardDisabledScope &) = delete;

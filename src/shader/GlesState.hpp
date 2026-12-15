@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "../gl/GlExtensionTable.hpp"
+#include "../gl/RasterCapabilities.hpp"
 #include "../gl/Storage.hpp"
 #include "GlesRuntime.hpp"
 
@@ -15,21 +16,11 @@ namespace hyprimate::shader::gles_detail {
     constexpr GLenum SAMPLE_MASK = gl::SAMPLE_MASK;
     constexpr GLenum MAX_CLIP_DISTANCES = 0x0D32;
     constexpr GLenum CLIP_DISTANCE0 = 0x3000;
-    constexpr std::array<GLenum, 9> DRAW_CAPS{GL_STENCIL_TEST,
-        GL_DEPTH_TEST,
-        GL_CULL_FACE,
-        GL_RASTERIZER_DISCARD,
-        GL_SAMPLE_ALPHA_TO_COVERAGE,
-        GL_SAMPLE_COVERAGE,
-        GL_POLYGON_OFFSET_FILL,
-        GL_PRIMITIVE_RESTART_FIXED_INDEX,
-        GL_DITHER};
 
     GLint integer(GLenum name);
     bool fail(std::string &error, std::string_view message);
     void discard_errors();
     bool gl_ok(std::string &error, std::string_view operation);
-    void enable(GLenum cap, bool enabled);
     bool can_use_program(GLuint current, std::string &error);
     void count_storage(Statistics &stats, std::size_t bytes);
     struct Limits {
@@ -177,7 +168,7 @@ namespace hyprimate::shader::gles_detail {
             if (scissor_enabled)
                 (enabled ? scissor_enable : scissor_disable)(GL_SCISSOR_TEST, 0);
             else
-                enable(GL_SCISSOR_TEST, enabled);
+                gl::set_capability(GL_SCISSOR_TEST, enabled);
         }
 
         void depth_range(GLfloat near_value, GLfloat far_value) const {
@@ -275,7 +266,7 @@ namespace hyprimate::shader::gles_detail {
                     set(GL_BLEND, i);
                 }
             } else {
-                enable(GL_BLEND, enabled);
+                gl::set_capability(GL_BLEND, enabled);
             }
         }
 
@@ -283,7 +274,7 @@ namespace hyprimate::shader::gles_detail {
             if (indexed()) {
                 (enabled ? enable_slot : disable_slot)(GL_BLEND, i);
             } else {
-                enable(GL_BLEND, enabled);
+                gl::set_capability(GL_BLEND, enabled);
             }
         }
     };
@@ -349,7 +340,7 @@ namespace hyprimate::shader::gles_detail {
             GLint64 start = 0, bytes = 0;
         };
         std::array<Unit, MAX_SHADER_SAMPLERS> units{};
-        std::array<GLboolean, DRAW_CAPS.size()> enabled{};
+        std::array<bool, gl::RASTER_CAPABILITIES.size()> enabled{};
         std::array<BlockRange, MAX_BLOCK_BINDINGS> blocks{};
         const IndexedColor &state;
         const DrawColorState color;
@@ -426,13 +417,11 @@ namespace hyprimate::shader::gles_detail {
                 feedback = integer(GL_TRANSFORM_FEEDBACK_BINDING);
                 feedback_buffer = integer(GL_TRANSFORM_FEEDBACK_BUFFER_BINDING);
             }
-            for (std::size_t i = 0; i < DRAW_CAPS.size(); ++i) {
-                enabled[i] = glIsEnabled(DRAW_CAPS[i]);
-                if (enabled[i]) glDisable(DRAW_CAPS[i]);
-            }
+            enabled = gl::suspend_capabilities(gl::RASTER_CAPABILITIES);
             colors.scissor_test(false);
-            if (colors.sample_mask) enable(SAMPLE_MASK, false);
-            for (unsigned i = 0; i < colors.clip_count; ++i) enable(CLIP_DISTANCE0 + i, false);
+            if (colors.sample_mask) gl::set_capability(SAMPLE_MASK, false);
+            for (unsigned i = 0; i < colors.clip_count; ++i)
+                gl::set_capability(CLIP_DISTANCE0 + i, false);
             colors.depth_range(0, 1);
             glLineWidth(1);
         }
@@ -451,9 +440,9 @@ namespace hyprimate::shader::gles_detail {
         }
 
         ~DrawState() {
-            for (std::size_t i = 0; i < DRAW_CAPS.size(); ++i) {
-                const auto cap = DRAW_CAPS[i];
-                if (enabled[i] || cap == GL_RASTERIZER_DISCARD) enable(cap, enabled[i]);
+            for (std::size_t i = 0; i < gl::RASTER_CAPABILITIES.size(); ++i) {
+                const auto cap = gl::RASTER_CAPABILITIES[i];
+                if (enabled[i] || cap == GL_RASTERIZER_DISCARD) gl::set_capability(cap, enabled[i]);
             }
             state.scissor_test(indexed_scissor_enabled);
             state.depth_range(state.viewport_indexed ? indexed_depth_range[0] : depth_range[0],
@@ -467,9 +456,9 @@ namespace hyprimate::shader::gles_detail {
                 glViewport(viewport[0], viewport[1], viewport[2], viewport[3]);
                 glScissor(scissor[0], scissor[1], scissor[2], scissor[3]);
             }
-            if (state.sample_mask) enable(SAMPLE_MASK, sample_mask_enabled);
+            if (state.sample_mask) gl::set_capability(SAMPLE_MASK, sample_mask_enabled);
             for (unsigned i = 0; i < state.clip_count; ++i)
-                enable(CLIP_DISTANCE0 + i, clips[i] != GL_FALSE);
+                gl::set_capability(CLIP_DISTANCE0 + i, clips[i] != GL_FALSE);
             for (unsigned i = 0; i < unit_count; ++i) {
                 glActiveTexture(GL_TEXTURE0 + i);
                 glBindTexture(GL_TEXTURE_2D, units[i].texture);
@@ -527,7 +516,7 @@ namespace hyprimate::shader::gles_detail {
             glBindVertexArray(vao);
             glBindBuffer(GL_ARRAY_BUFFER, array_buffer);
             color.scissor_test(scissor);
-            enable(GL_RASTERIZER_DISCARD, discard);
+            gl::set_capability(GL_RASTERIZER_DISCARD, discard);
             color.color_mask(0, mask);
         }
     };

@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "../gl/GlExtensionTable.hpp"
+#include "../gl/RasterCapabilities.hpp"
 #include "../gl/ShaderCompile.hpp"
 #include "Backend.hpp"
 #include "KernelSource.hpp"
@@ -20,27 +21,12 @@ namespace hyprimate::compute::detail {
         constexpr GLenum SAMPLE_MASK = gl::SAMPLE_MASK;  // GLES 3.1
         constexpr GLenum MAX_CLIP_DISTANCES = 0x0D32;
         constexpr GLenum CLIP_DISTANCE0 = 0x3000;
-        constexpr std::array<GLenum, 9> RASTER_CAPS{GL_STENCIL_TEST,
-            GL_DEPTH_TEST,
-            GL_CULL_FACE,
-            GL_RASTERIZER_DISCARD,
-            GL_SAMPLE_ALPHA_TO_COVERAGE,
-            GL_SAMPLE_COVERAGE,
-            GL_POLYGON_OFFSET_FILL,
-            GL_PRIMITIVE_RESTART_FIXED_INDEX,
-            GL_DITHER};
 
         bool has_extension(std::span<const std::string_view> extensions, std::string_view name) {
             return std::find(extensions.begin(), extensions.end(), name) != extensions.end();
         }
         unsigned limit(GLenum name) {
             return static_cast<unsigned>(std::max(integer(name), 0));
-        }
-        void set_enabled(GLenum cap, bool enabled) {
-            if (enabled)
-                glEnable(cap);
-            else
-                glDisable(cap);
         }
         struct ColorState {
             gl::ColorMask mask{};
@@ -63,7 +49,7 @@ void main() {
         gl::SViewportEntryPoints viewport_api;
         bool sample_mask_supported{}, sample_mask{}, scissor{}, active{};
         std::vector<ColorState> colors;
-        std::array<GLboolean, RASTER_CAPS.size()> caps{};
+        std::array<bool, gl::RASTER_CAPABILITIES.size()> caps{};
         std::vector<GLboolean> clips;
         std::vector<GLenum> draw_buffers;
         std::array<GLint, 4> viewport{};
@@ -211,10 +197,7 @@ void main() {
             backend.scissor = glIsEnabled(GL_SCISSOR_TEST) != GL_FALSE;
             glDisable(GL_SCISSOR_TEST);
         }
-        for (std::size_t i = 0; i < RASTER_CAPS.size(); ++i) {
-            backend.caps[i] = glIsEnabled(RASTER_CAPS[i]);
-            glDisable(RASTER_CAPS[i]);
-        }
+        backend.caps = gl::suspend_capabilities(gl::RASTER_CAPABILITIES);
         if (backend.sample_mask_supported) {
             backend.sample_mask = glIsEnabled(SAMPLE_MASK) != GL_FALSE;
             glDisable(SAMPLE_MASK);
@@ -253,18 +236,17 @@ void main() {
         } else if (backend.touched) {
             const auto &color = backend.colors[0];
             gl::write_color_mask(color.mask);
-            set_enabled(GL_BLEND, color.blend);
+            gl::set_capability(GL_BLEND, color.blend);
         }
-        for (std::size_t i = 0; i < RASTER_CAPS.size(); ++i)
-            set_enabled(RASTER_CAPS[i], backend.caps[i] != GL_FALSE);
+        gl::restore_capabilities(gl::RASTER_CAPABILITIES, backend.caps);
         if (backend.viewport_api.get_float_indexed)
             (backend.scissor ? backend.viewport_api.scissor_enable
                              : backend.viewport_api.scissor_disable)(GL_SCISSOR_TEST, 0);
         else
-            set_enabled(GL_SCISSOR_TEST, backend.scissor);
-        if (backend.sample_mask_supported) set_enabled(SAMPLE_MASK, backend.sample_mask);
+            gl::set_capability(GL_SCISSOR_TEST, backend.scissor);
+        if (backend.sample_mask_supported) gl::set_capability(SAMPLE_MASK, backend.sample_mask);
         for (std::size_t i = 0; i < backend.clips.size(); ++i)
-            set_enabled(CLIP_DISTANCE0 + static_cast<GLenum>(i), backend.clips[i] != GL_FALSE);
+            gl::set_capability(CLIP_DISTANCE0 + static_cast<GLenum>(i), backend.clips[i] != GL_FALSE);
         if (backend.viewport_api.get_float_indexed)
             backend.viewport_api.viewport_indexed(0, backend.indexed_viewport.data());
         else
