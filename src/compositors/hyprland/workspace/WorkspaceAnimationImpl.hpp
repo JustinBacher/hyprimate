@@ -137,6 +137,7 @@ class CWorkspaceAnimation::Impl : public std::enable_shared_from_this<Impl> {
     // The renderer reuses its context and work buffers. A serial, reset at each
     // normal RENDER_BEGIN, distinguishes their use in this output submission.
     struct OutputSubmission {
+        enum class State : std::uint8_t { Unclaimed, Native, Replacement };
         std::uint64_t serial = 0;
         hyprimate::workspace::TurnTicket replacement{};
         Render::CRenderContext *context = nullptr;
@@ -146,7 +147,24 @@ class CWorkspaceAnimation::Impl : public std::enable_shared_from_this<Impl> {
         WP<Render::IRenderbuffer> renderbuffer;
         WP<Render::IFramebuffer> work;
         WP<Render::IFramebuffer> out;
-        bool native_queued = false;
+        State state = State::Unclaimed;
+        bool native() const { return state == State::Native; }
+        bool has_replacement() const { return state == State::Replacement; }
+        bool claim_native() {
+            // A revalidated fallback submission lets native win, clearing any
+            // replacement an inner/reentrant path may have claimed.
+            if (state == State::Native) return true;
+            if (state != State::Unclaimed && state != State::Replacement) return false;
+            state = State::Native;
+            replacement = {};
+            return true;
+        }
+        bool claim_replacement(const hyprimate::workspace::TurnTicket &ticket) {
+            if (state != State::Unclaimed) return false;
+            state = State::Replacement;
+            replacement = ticket;
+            return true;
+        }
     };
 
     explicit Impl(HANDLE handle, CHyprWindowPort &port);

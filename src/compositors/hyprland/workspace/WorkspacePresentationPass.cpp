@@ -381,7 +381,7 @@ namespace {
                 // only while this pass owns the replacement.
                 if (owner_pin &&
                     same_output_submission(owner_pin.get(), ctx, m_monitor, m_output_serial) &&
-                    !owner_pin->m_output_submission.native_queued &&
+                    !owner_pin->m_output_submission.native() &&
                     same_ticket(owner_pin->m_output_submission.replacement, m_ticket))
                     g_pHyprRenderer->draw(ctx,
                         CClearPassElement::SClearData{CHyprColor(0, 0, 0, 1)},
@@ -408,14 +408,14 @@ namespace {
             const auto owner_pin = pin_owner();
             return owner_pin && m_live_layers &&
                    same_output_submission(owner_pin.get(), ctx, m_monitor, m_output_serial) &&
-                   !owner_pin->m_output_submission.native_queued &&
+                   !owner_pin->m_output_submission.native() &&
                    same_ticket(owner_pin->m_output_submission.replacement, m_ticket);
         }
         bool requiresFullDamage(Render::CRenderContext &ctx) override {
             const auto owner_pin = pin_owner();
             return owner_pin &&
                    same_output_submission(owner_pin.get(), ctx, m_monitor, m_output_serial) &&
-                   !owner_pin->m_output_submission.native_queued &&
+                   !owner_pin->m_output_submission.native() &&
                    same_ticket(owner_pin->m_output_submission.replacement, m_ticket);
         }
         const char *passName() override {
@@ -445,7 +445,7 @@ namespace {
             if (active() != &owner || owner.m_lifecycle != m_lifecycle || !turn ||
                 m_turn.lock().get() != turn || turn->revision() != m_revision ||
                 !same_output_submission(&owner, ctx, m_monitor, m_output_serial) ||
-                submission.native_queued ||
+                submission.native() ||
                 (staging ? submission.replacement.ticket != 0
                          : !same_ticket(submission.replacement, m_ticket)) ||
                 !Turn::queue_context({.monitor = ctx.m_data.pMonitor.lock() == m_monitor,
@@ -777,7 +777,7 @@ namespace {
                        turn->active() && owner->composition_id(m_monitor) == m_composition &&
                        !debug_pass_enabled() &&
                        same_output_submission(owner, ctx, m_monitor, m_output_serial, pass) &&
-                       !owner->m_output_submission.native_queued &&
+                       !owner->m_output_submission.native() &&
                        same_ticket(owner->m_output_submission.replacement, m_ticket) &&
                        &ctx == m_context && m_monitor->m_output == m_output &&
                        owner->capture_signature_matches(*entry, m_monitor) &&
