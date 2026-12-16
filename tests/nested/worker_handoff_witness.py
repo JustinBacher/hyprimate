@@ -351,7 +351,7 @@ def setup(session):
                f'}},move="{ORIGIN[0]} {ORIGIN[1]}"}})')
     # The inherited construction boot rule floats EVERY PaperEvidence
     # title (construction_evidence.py:226), and the runtime intentionally
-    # excludes floating windows from Open (WindowAnimationsMapped.tpp) -
+    # excludes floating windows from Open (WindowAnimationsMapped.cpp) -
     # that produced styles=[] in the profile, not a guest failure. The
     # open-close specimen therefore gets a later targeted float=false
     # rule (cloth_transition_evidence tiled_open pattern); Move/Resize

@@ -1,36 +1,36 @@
-#pragma once
-
+#include <algorithm>
 #include <cmath>
+
+#include "WindowAnimationRuntime.hpp"
+#ifdef HYPRIMATE_DIAGNOSTICS
+#include <cstdio>
+#endif
 #include <optional>
 #include <utility>
 
+#include "Profiling.hpp"
+#include "WindowAnimationGeometry.hpp"
 #include "WindowCloseDraw.hpp"
-#include "WindowDrawVisualBorrow.hpp"
 #include "WindowMappedDrawAdmission.hpp"
 #include "WindowMappedPublication.hpp"
+#include "diagnostics/SmokeEvidence.hpp"
 
 namespace hyprimate::animation {
-    template <class Port, class... Styles>
-    bool CWindowAnimations<Port, StyleList<Styles...>>::mapped_blur_safe(Handle handle) const {
+    bool WindowAnimationRuntime::mapped_blur_safe(Handle handle) const {
         bool safe = false;
-        visit(handle, [&]<class Style>(const auto &slot, const auto &) {
-            if constexpr (requires { Style::mapped_blur_safe(slot.state); })
-                safe = Style::mapped_blur_safe(slot.state);
+        visit(handle, [&](const IWindowEffectBackend &backend) {
+            safe = backend.mapped_blur_safe(handle).value_or(false);
         });
         return safe;
     }
-    template <class Port, class... Styles>
-    Box CWindowAnimations<Port, StyleList<Styles...>>::extents(
-        Handle handle, const Box &capture) const {
+    Box WindowAnimationRuntime::extents(Handle handle, const Box &capture) const {
         const auto STATE = view(handle);
         if (!STATE || !STATE->running) {
             return {};
         }
         return detail::translated(STATE->bounds, {capture.x, capture.y});
     }
-    template <class Port, class... Styles>
-    Box CWindowAnimations<Port, StyleList<Styles...>>::planned_extents(
-        Handle handle, const Box &capture) const {
+    Box WindowAnimationRuntime::planned_extents(Handle handle, const Box &capture) const {
         auto bounds = extents(handle, capture);
         if (!m_core.policy().during_workspace_switch) {
             // Planning has no render context. Include native input even when a
@@ -43,8 +43,7 @@ namespace hyprimate::animation {
         }
         return bounds;
     }
-    template <class Port, class... Styles>
-    bool CWindowAnimations<Port, StyleList<Styles...>>::tail_allowed(
+    bool WindowAnimationRuntime::tail_allowed(
         Handle handle, const Canvas &canvas, bool retained_no_screen_share) const {
         const auto ticket = callback_ticket();
         if (!allows_draw(canvas) || !ticket.valid()) return false;
@@ -66,22 +65,20 @@ namespace hyprimate::animation {
                (!capture ||
                    (!entry->mapped().retained_no_screen_share && !retained_no_screen_share));
     }
-    template <class Port, class... Styles>
-    bool CWindowAnimations<Port, StyleList<Styles...>>::draw_tail(
+    bool WindowAnimationRuntime::draw_tail(
         Handle handle, const Draw<Canvas> &draw_info, bool retained_no_screen_share) {
         if (draw_info.canvas == nullptr ||
             !tail_allowed(handle, *draw_info.canvas, retained_no_screen_share)) {
             return false;
         }
         const auto retained = m_port.retained_mapped_image(handle);
-        if (!retained || retained->image == nullptr || draw_info.image == nullptr ||
-            !Canvas::same_image(*retained->image, *draw_info.image)) {
+        if (!retained || !retained->image || draw_info.image == nullptr ||
+            !draw_info.canvas->same_image(retained->image, *draw_info.image)) {
             return false;
         }
         return draw(handle, draw_info);
     }
-    template <class Port, class... Styles>
-    bool CWindowAnimations<Port, StyleList<Styles...>>::display_tail(Handle handle,
+    bool WindowAnimationRuntime::display_tail(Handle handle,
         const Draw<Canvas> &draw_info,
         bool retained_no_screen_share,
         std::function_ref<void()> display) {
@@ -89,17 +86,15 @@ namespace hyprimate::animation {
             return false;
         }
         const auto retained = m_port.retained_mapped_image(handle);
-        if (!retained || retained->image == nullptr ||
-            !Canvas::same_image(*retained->image, *draw_info.image) ||
+        if (!retained || !retained->image ||
+            !draw_info.canvas->same_image(retained->image, *draw_info.image) ||
             !tail_allowed(handle, *draw_info.canvas, retained_no_screen_share)) {
             return false;
         }
         display();
         return true;
     }
-    template <class Port, class... Styles>
-    bool CWindowAnimations<Port, StyleList<Styles...>>::draw(
-        Handle handle, const Draw<Canvas> &draw_info) {
+    bool WindowAnimationRuntime::draw(Handle handle, const Draw<Canvas> &draw_info) {
         // A recursive draw cannot overwrite a mesh still borrowed by its caller.
         if (m_core.mesh_busy(handle)) return false;
         const auto CALLBACK = callback_ticket();
@@ -189,12 +184,7 @@ namespace hyprimate::animation {
         };
         const auto pass_kind = [&] { return draw_info.canvas->pass(); };
         const auto captures = [&] { return draw_info.canvas->captures_pixels(); };
-        const auto blur_mask = [&] {
-            if constexpr (requires { draw_info.canvas->blur_mask(); })
-                return bool(draw_info.canvas->blur_mask());
-            else
-                return false;
-        };
+        const auto blur_mask = [&] { return draw_info.canvas->blur_mask(); };
         const auto validate_bridge = [&](std::uint64_t fadeout, const CloseBridgeReceipt &bridge) {
             return close_bridge_receipt_valid(handle, fadeout, bridge);
         };
@@ -228,11 +218,12 @@ namespace hyprimate::animation {
         using MappedDenial = WindowMappedDrawAdmission::Denial;
         auto source_denial = MappedDenial::None;
         const auto can_interrupt_source = [&] {
-            return source_denial != MappedDenial::StaleOwner && source_denial != MappedDenial::NoBorrow;
+            return source_denial != MappedDenial::StaleOwner &&
+                   source_denial != MappedDenial::NoBorrow;
         };
         const auto mapped_source_allowed = [&] {
             const Tracked *borrowed = nullptr;
-            std::optional<typename Port::WindowRef> source_window;
+            std::optional<NativeWindowRef> source_window;
             const auto borrow = [&]() -> std::optional<MappedWorkerSourceBorrow> {
                 if (!entry_current()) return std::nullopt;
                 borrowed = tracked(ORIGIN);
@@ -245,35 +236,36 @@ namespace hyprimate::animation {
                 borrowed = m_tracked.find(source.origin, source.incarnation);
                 return borrowed && borrowed->handle == handle;
             };
-            const auto observe = [&](const MappedWorkerSourceBorrow &) { return m_port.observe(*source_window); };
-            const WindowMappedDrawAdmission::Facts facts{
-                .source = draw_info.source,
+            const auto observe = [&](const MappedWorkerSourceBorrow &) {
+                return m_port.observe(*source_window);
+            };
+            const WindowMappedDrawAdmission::Facts facts{.source = draw_info.source,
                 .monitor = draw_info.monitor,
                 .window = draw_info.window,
                 .scale = draw_info.scale,
                 .output_transform = draw_info.output_transform,
                 .includes_desktop_pixels = draw_info.includes_desktop_pixels,
                 .real_pass = REAL_PASS,
-                .queued_source =
-                    draw_info.queued_source ? std::optional<Observation>{*draw_info.queued_source}
-                                            : std::nullopt};
+                .queued_source = draw_info.queued_source
+                                     ? std::optional<Observation>{*draw_info.queued_source}
+                                     : std::nullopt};
             WindowMappedDrawAdmission admission{m_core, handle, CALLBACK, PHASE};
             auto admitted = admission.admit(facts,
                 {borrow,
-                 observe,
-                 still_current,
-                 [&](const MappedWorkerSourceBorrow &, const Observation &candidate) {
-                     return public_mapped_source_allowed(*borrowed, candidate);
-                 },
-                 [&](const MappedWorkerSourceBorrow &) {
-                     return m_port.mapped_blur_required(*source_window);
-                 },
-                 [&](const MappedWorkerSourceBorrow &) -> std::optional<Observation> {
-                     return borrowed->previous;
-                 },
-                 pass_kind,
-                 captures,
-                 [&](MonitorId monitor) { return m_port.monitor_facts(monitor); }});
+                    observe,
+                    still_current,
+                    [&](const MappedWorkerSourceBorrow &, const Observation &candidate) {
+                        return public_mapped_source_allowed(*borrowed, candidate);
+                    },
+                    [&](const MappedWorkerSourceBorrow &) {
+                        return m_port.mapped_blur_required(*source_window);
+                    },
+                    [&](const MappedWorkerSourceBorrow &) -> std::optional<Observation> {
+                        return borrowed->previous;
+                    },
+                    pass_kind,
+                    captures,
+                    [&](MonitorId monitor) { return m_port.monitor_facts(monitor); }});
             capture_observation = std::move(admitted.capture_observation);
             source_denial = admitted.denial;
 #ifdef HYPRIMATE_DIAGNOSTICS
@@ -336,10 +328,11 @@ namespace hyprimate::animation {
             (!entry->window_lifecycle || draw_info.monitor != 0);
         bool capture_pending = false;
         if (entry->current.owner_pending && capture_observation) {
-            visit(handle, [&]<class Style>(auto &slot, auto &resources) {
-                if constexpr (requires { Style::supports_mapped_capture(slot.state, resources); })
-                    capture_pending = Style::supports_mapped_capture(slot.state, resources);
+            InFlightDraw capture_flight{*this, handle};
+            visit(handle, [&](IWindowEffectBackend &backend) {
+                capture_pending = backend.supports_mapped_capture(handle);
             });
+            if (!entry_current()) return false;
         }
         if (entry->current.owner_pending && !(close_draw && close_draw->has_bridge()) &&
             !capture_pending) {
@@ -349,20 +342,21 @@ namespace hyprimate::animation {
 #endif
                 return false;
             }
-            if constexpr (requires { draw_info.canvas->blur_mask(); })
-                if (draw_info.canvas->blur_mask()) {
+            if (draw_info.canvas->blur_mask()) {
 #ifdef HYPRIMATE_DIAGNOSTICS
-                    refuse("pending-blur-mask");
+                refuse("pending-blur-mask");
 #endif
-                    return false;
-                }
+                return false;
+            }
             entry->mapped().claim_open();
             return true;  // Transformer clears an independent work buffer.
         }
         // Style code and render hooks may retire the instance while still using its visuals.
         InFlightDraw flight{*this, handle};
-        isolated_draw.backdrop =
-            entry->current.backdrop ? m_port.backdrop(handle, draw_info.canvas->pass()) : nullptr;
+        const auto backdrop = entry->current.backdrop
+                                  ? m_port.backdrop(handle, draw_info.canvas->pass())
+                                  : WindowBackdropView{};
+        isolated_draw.backdrop = backdrop ? &backdrop : nullptr;
         if (!entry_current()) return false;
         if (MAPPED && entry->current.tail && REAL_PASS && !draw_info.canvas->captures_pixels() &&
             draw_info.image && m_port.session_unlocked()) {
@@ -406,31 +400,26 @@ namespace hyprimate::animation {
                                    isolated_draw.monitor == entry->monitor)) &&
             (!entry->window_lifecycle || !entry->is_mapped() || MAPPED_OWNER);
         bool drawn = false;
-        visit(handle, [&]<class Style>(auto &slot, auto &resources) {
+        visit(handle, [&](IWindowEffectBackend &backend) {
             const auto PROFILE_KEY =
-                profile_key(Style::KIND, entry->is_mapped() ? "shared" : "close");
+                profile_key(backend.kind(), entry->is_mapped() ? "shared" : "close");
             const perf::CpuScope PROFILE{PROFILE_KEY, perf::Phase::Draw};
             const auto prepare = [&] {
-                if constexpr (requires { Style::warm(resources); }) Style::warm(resources);
+                backend.warm();
                 if (!entry_current()) return false;
-                if constexpr (requires { Style::invalidate_mapped_publication(slot.state, resources); }) {
-                    if (MAPPED_OWNER) {
-                        Style::invalidate_mapped_publication(slot.state, resources);
-                        return entry_current();
-                    }
+                if (MAPPED_OWNER && backend.traits().tracks_mapped_publication) {
+                    backend.invalidate_mapped_publication(handle);
+                    return entry_current();
                 }
                 return true;
             };
-            if constexpr (SelfDrawn<Style, Canvas>) {
-                if (prepare()) drawn = Style::draw(slot.state, isolated_draw, resources);
-            } else if constexpr (MeshWindowPort<Port>) {
+            if (backend.self_drawn()) {
+                if (prepare()) drawn = backend.draw_self(handle, isolated_draw);
+            } else {
                 const InFlightDraw mesh{*this, handle, WindowAnimationCore::DrawUse::Mesh};
                 if (mesh.lease.mesh_access(handle) && prepare())
-                    drawn = submit_borrowed_window_mesh<Style>(m_port, handle, mesh.lease,
-                        slot.state, resources, isolated_draw, PROFILE_KEY, entry_current);
-            } else {
-                static_assert(
-                    MeshWindowPort<Port>, "Mesh-drawn window styles require a mesh window port");
+                    drawn = backend.draw_mesh(
+                        handle, mesh.lease, isolated_draw, PROFILE_KEY, entry_current);
             }
         });
         // Stable storage preserves the address on append, not the instance on retirement.
@@ -447,7 +436,8 @@ namespace hyprimate::animation {
             const auto admitted_capture = capture_observation;
             entry = current;
             if (!mapped_source_allowed()) {
-                if (can_interrupt_source() && entry_current() && MAPPED_OWNER && entry->window_lifecycle) {
+                if (can_interrupt_source() && entry_current() && MAPPED_OWNER &&
+                    entry->window_lifecycle) {
                     fail_mapped_lifecycle(handle, isolated_draw.monitor);
                 }
                 return false;
@@ -476,10 +466,8 @@ namespace hyprimate::animation {
         if (settlement == CloseDrawResult::EndInterrupted) end(handle, End::Interrupted);
         return settlement == CloseDrawResult::Allow;
     }
-    template <class Port, class... Styles>
-    std::optional<Observation> CWindowAnimations<Port, StyleList<Styles...>>::mapped_worker_source(
-        Handle handle) const {
-        std::optional<typename Port::WindowRef> window_ref;
+    std::optional<Observation> WindowAnimationRuntime::mapped_worker_source(Handle handle) const {
+        std::optional<NativeWindowRef> window_ref;
         CallbackLifetime::Ticket ticket;
         const Tracked *current_window = nullptr;
         return WindowMappedPublication::worker_source({
@@ -519,8 +507,7 @@ namespace hyprimate::animation {
                 },
         });
     }
-    template <class Port, class... Styles>
-    bool CWindowAnimations<Port, StyleList<Styles...>>::mapped_worker_draw_valid(
+    bool WindowAnimationRuntime::mapped_worker_draw_valid(
         Handle handle, const Draw<Canvas> &draw_info, Observation *validated) const {
         const MappedWorkerDrawFacts facts{
             .has_canvas = draw_info.canvas != nullptr,
@@ -541,13 +528,7 @@ namespace hyprimate::animation {
                 .canvas_is_live = [&] { return draw_info.canvas->pass() == PassKind::Live; },
                 .canvas_captures_pixels = [&] { return draw_info.canvas->captures_pixels(); },
                 .draw_allowed = [&] { return allows_draw(*draw_info.canvas); },
-                .canvas_blur_mask =
-                    [&] {
-                        if constexpr (requires { draw_info.canvas->blur_mask(); })
-                            return draw_info.canvas->blur_mask();
-                        else
-                            return false;
-                    },
+                .canvas_blur_mask = [&] { return draw_info.canvas->blur_mask(); },
                 .worker_source = [&] { return mapped_worker_source(handle); },
                 .recorded_previous = [&](WindowId origin) -> const Observation * {
                     const auto *window = tracked(origin);
@@ -558,57 +539,42 @@ namespace hyprimate::animation {
             m_core,
             handle);
     }
-    template <class Port, class... Styles>
-    bool CWindowAnimations<Port, StyleList<Styles...>>::confirm_mapped_worker_presented(
+    bool WindowAnimationRuntime::confirm_mapped_worker_presented(
         Handle handle, const Draw<Canvas> &draw_info) {
         if (!mapped_worker_draw_valid(handle, draw_info)) return false;
         bool promoted = false;
-        visit(handle, [&]<class Style>(auto &slot, auto &) {
-            if constexpr (requires {
-                              Style::confirm_mapped_worker_presented(slot.state, draw_info);
-                          })
-                promoted = Style::confirm_mapped_worker_presented(slot.state, draw_info);
+        visit(handle, [&](IWindowEffectBackend &backend) {
+            promoted = backend.confirm_worker_presented(handle, draw_info);
         });
         return promoted;
     }
-    template <class Port, class... Styles>
-    bool CWindowAnimations<Port, StyleList<Styles...>>::confirm_mapped_worker_drawn(
+    bool WindowAnimationRuntime::confirm_mapped_worker_drawn(
         Handle handle, const Draw<Canvas> &draw_info) {
-        if constexpr (!requires { m_port.supports_drawn_worker_close(); })
-            return false;
-        else {
-            return WindowMappedPublication::confirm_drawn(
-                {
-                    .drawn_close_supported = [&] { return m_port.supports_drawn_worker_close(); },
-                    .workspace_switch = [&] { return m_port.workspace_switch(draw_info.monitor); },
-                    .draw_valid =
-                        [&](Observation &observation) {
-                            return mapped_worker_draw_valid(handle, draw_info, &observation);
-                        },
-                    .recorded_previous = [&](WindowId window_id) -> const Observation * {
-                        const auto *window = tracked(window_id);
-                        return window && window->previous ? &*window->previous : nullptr;
+        return WindowMappedPublication::confirm_drawn(
+            {
+                .drawn_close_supported = [&] { return m_port.supports_drawn_worker_close(); },
+                .workspace_switch = [&] { return m_port.workspace_switch(draw_info.monitor); },
+                .draw_valid =
+                    [&](Observation &observation) {
+                        return mapped_worker_draw_valid(handle, draw_info, &observation);
                     },
-                    .confirm_by_style =
-                        [&] {
-                            bool eligible = false;
-                            visit(handle, [&]<class Style>(auto &slot, auto &) {
-                                if constexpr (requires {
-                                                  Style::confirm_mapped_worker_drawn(
-                                                      slot.state, draw_info);
-                                              })
-                                    eligible =
-                                        Style::confirm_mapped_worker_drawn(slot.state, draw_info);
-                            });
-                            return eligible;
-                        },
+                .recorded_previous = [&](WindowId window_id) -> const Observation * {
+                    const auto *window = tracked(window_id);
+                    return window && window->previous ? &*window->previous : nullptr;
                 },
-                m_core,
-                handle);
-        }
+                .confirm_by_style =
+                    [&] {
+                        bool eligible = false;
+                        visit(handle, [&](IWindowEffectBackend &backend) {
+                            eligible = backend.confirm_worker_drawn(handle, draw_info);
+                        });
+                        return eligible;
+                    },
+            },
+            m_core,
+            handle);
     }
-    template <class Port, class... Styles>
-    bool CWindowAnimations<Port, StyleList<Styles...>>::confirm_mapped_worker_best_effort(
+    bool WindowAnimationRuntime::confirm_mapped_worker_best_effort(
         Handle handle, std::uint64_t serial, MonitorId monitor, FrameId frame) {
         return WindowMappedPublication::confirm_best_effort(serial,
             monitor,
@@ -620,13 +586,9 @@ namespace hyprimate::animation {
                 .confirm_by_style =
                     [&] {
                         bool confirmed = false;
-                        visit(handle, [&]<class Style>(auto &slot, auto &) {
-                            if constexpr (requires {
-                                              Style::confirm_mapped_worker_best_effort(
-                                                  slot.state, serial, monitor, frame);
-                                          })
-                                confirmed = Style::confirm_mapped_worker_best_effort(
-                                    slot.state, serial, monitor, frame);
+                        visit(handle, [&](IWindowEffectBackend &backend) {
+                            confirmed =
+                                backend.confirm_worker_best_effort(handle, serial, monitor, frame);
                         });
                         return confirmed;
                     },
@@ -634,20 +596,13 @@ namespace hyprimate::animation {
             m_core,
             handle);
     }
-    template <class Port, class... Styles>
-    void CWindowAnimations<Port, StyleList<Styles...>>::discard_mapped_worker_presentation(
+    void WindowAnimationRuntime::discard_mapped_worker_presentation(
         Handle handle, std::uint64_t serial, MonitorId monitor, FrameId frame) {
-        visit(handle, [&]<class Style>(auto &slot, auto &) {
-            if constexpr (requires {
-                              Style::discard_mapped_worker_presentation(
-                                  slot.state, serial, monitor, frame);
-                          })
-                Style::discard_mapped_worker_presentation(slot.state, serial, monitor, frame);
+        visit(handle, [&](IWindowEffectBackend &backend) {
+            backend.discard_worker_presentation(handle, serial, monitor, frame);
         });
     }
-    template <class Port, class... Styles>
-    void CWindowAnimations<Port, StyleList<Styles...>>::fail_mapped_lifecycle(
-        Handle handle, MonitorId owner_monitor) {
+    void WindowAnimationRuntime::fail_mapped_lifecycle(Handle handle, MonitorId owner_monitor) {
         auto *entry = record(handle);
         if (entry == nullptr || !entry->is_mapped() || !entry->window_lifecycle ||
             entry->monitor != owner_monitor || entry->mapped().mapped_failed) {
@@ -658,11 +613,7 @@ namespace hyprimate::animation {
         const auto FOOTPRINT = entry->footprint;
         // Revoke CPU work now, including when the transformer rejected the
         // source before entering draw(). Destruction stays on the next tick.
-        visit(handle, []<class Style>(auto &slot, auto &resources) {
-            if constexpr (requires { Style::revoke_mapped_worker(slot.state, resources); }) {
-                Style::revoke_mapped_worker(slot.state, resources);
-            }
-        });
+        visit(handle, [&](IWindowEffectBackend &backend) { backend.revoke_mapped_worker(handle); });
         Box native{};
         if (const auto *window = tracked(ORIGIN); window && window->previous) {
             // Source denial may mean even the capture's current location changed.
@@ -673,9 +624,7 @@ namespace hyprimate::animation {
         if (is_usable(native)) detail::damage_box(m_port, native, true);
         m_port.schedule(owner_monitor);
     }
-    template <class Port, class... Styles>
-    void CWindowAnimations<Port, StyleList<Styles...>>::profile_transformed(
-        Handle handle, MonitorId monitor) {
+    void WindowAnimationRuntime::profile_transformed(Handle handle, MonitorId monitor) {
         if (!perf::enabled() || monitor == 0) return;
         auto *entry = record(handle);
         if (entry == nullptr || !entry->is_mapped() || !entry->current.running ||
@@ -684,15 +633,13 @@ namespace hyprimate::animation {
         entry->mapped().profile_monitor = monitor;
         entry->mapped().profile_generation = perf::generation();
     }
-    template <class Port, class... Styles>
-    void CWindowAnimations<Port, StyleList<Styles...>>::profile_frame_presented(MonitorId monitor) {
+    void WindowAnimationRuntime::profile_frame_presented(MonitorId monitor) {
         if (!perf::enabled() || monitor == 0) return;
         const auto SESSION = perf::generation();
         m_tracked.for_each_existing(callback_ticket(), [&](const Tracked &window) {
             if (!window.handle) return;
             auto *entry = record(*window.handle);
-            if (!entry || !entry->is_mapped() || entry->mapped().profile_monitor != monitor)
-                return;
+            if (!entry || !entry->is_mapped() || entry->mapped().profile_monitor != monitor) return;
             entry->mapped().profile_monitor = 0;
             if (entry->mapped().profile_generation != SESSION || !entry->current.running ||
                 entry->current.native_presentation)
@@ -701,8 +648,7 @@ namespace hyprimate::animation {
         });
     }
 
-    template <class Port, class... Styles>
-    void CWindowAnimations<Port, StyleList<Styles...>>::before_window(
+    void WindowAnimationRuntime::before_window(
         WindowId window_id, Canvas &canvas, MonitorId render_monitor, FrameId render_frame) {
         if (!allows_draw(canvas)) {
             return;
@@ -729,15 +675,8 @@ namespace hyprimate::animation {
                 }
                 if (entry && !entry->current.native_presentation && entry->current.backdrop &&
                     canvas.pass() != PassKind::Inert) {
-                    if constexpr (CapturesBackdropWithLifecycle<Port,
-                                      Handle,
-                                      typename Port::WindowRef,
-                                      Canvas>) {
-                        m_port.capture_backdrop(
-                            *owner_handle, WINDOW, canvas, entry->window_lifecycle, render_frame);
-                    } else {
-                        m_port.capture_backdrop(*owner_handle, WINDOW, canvas);
-                    }
+                    m_port.capture_backdrop(
+                        *owner_handle, WINDOW, canvas, entry->window_lifecycle, render_frame);
                     if (!current_owner()) return;
                 }
             }
@@ -754,39 +693,22 @@ namespace hyprimate::animation {
                 // receipt opportunity per owner frame. A bypass leaves it unknown.
                 entry->mapped().publication_frame = render_frame;
                 InFlightDraw flight{*this, *owner_handle};
-                visit(*owner_handle, [&]<class Style>(auto &slot, auto &resources) {
-                    if constexpr (requires {
-                                      Style::invalidate_mapped_publication(slot.state, resources);
-                                  }) {
-                        static_assert(
-                            noexcept(Style::invalidate_mapped_publication(slot.state, resources)));
-                        Style::invalidate_mapped_publication(slot.state, resources);
-                        if (!current_owner() || !(entry = mapped_record(*owner_handle))) return;
-                        if constexpr (requires {
-                                          Style::mapped_native_publication(
-                                              slot.state, Box{}, Box{}, Box{}, 1.0, resources);
-                                      }) {
-                            if (entry->current.native_presentation && observation &&
-                                observation->mapped && observation->monitor == render_monitor &&
-                                is_usable(observation->body) && is_usable(observation->capture) &&
-                                std::isfinite(observation->scale) && observation->scale > 0) {
-                                const auto SOURCE = detail::source_device(*observation);
-                                if (is_usable(SOURCE)) {
-                                    static_assert(
-                                        noexcept(Style::mapped_native_publication(slot.state,
-                                            observation->body,
-                                            observation->capture,
-                                            SOURCE,
-                                            observation->scale,
-                                            resources)));
-                                    Style::mapped_native_publication(slot.state,
-                                        observation->body,
-                                        observation->capture,
-                                        SOURCE,
-                                        observation->scale,
-                                        resources);
-                                }
-                            }
+                visit(*owner_handle, [&](IWindowEffectBackend &backend) {
+                    if (!backend.traits().tracks_mapped_publication) return;
+                    backend.invalidate_mapped_publication(*owner_handle);
+                    if (!current_owner() || !(entry = mapped_record(*owner_handle))) return;
+                    if (backend.supports_native_publication() &&
+                        entry->current.native_presentation && observation && observation->mapped &&
+                        observation->monitor == render_monitor && is_usable(observation->body) &&
+                        is_usable(observation->capture) && std::isfinite(observation->scale) &&
+                        observation->scale > 0) {
+                        const auto SOURCE = detail::source_device(*observation);
+                        if (is_usable(SOURCE)) {
+                            backend.publish_native_mapped(*owner_handle,
+                                observation->body,
+                                observation->capture,
+                                SOURCE,
+                                observation->scale);
                         }
                     }
                 });
@@ -797,22 +719,15 @@ namespace hyprimate::animation {
         if (!facts) {
             return;
         }
-        (
-            [&] {
-                if constexpr (ScreenUnderWindow<Styles,
-                                  typename Styles::Resources,
-                                  ScreenDraw<Canvas>>) {
-                    const ScreenDraw<Canvas> INFO{
-                        &canvas, *facts, window_id, canvas.pass() == PassKind::Live};
-                    const perf::CpuScope PROFILE{profile_key(Styles::KIND), perf::Phase::Draw};
-                    Styles::Screen::under_window(m_resources.template get<Styles>(), INFO);
-                }
-            }(),
-            ...);
+        for (auto *backend : m_backends) {
+            if (!backend->traits().screen_under_window) continue;
+            const ScreenDraw<Canvas> INFO{
+                &canvas, *facts, window_id, canvas.pass() == PassKind::Live};
+            const perf::CpuScope PROFILE{profile_key(backend->kind()), perf::Phase::Draw};
+            backend->screen_under_window(INFO);
+        }
     }
-    template <class Port, class... Styles>
-    void CWindowAnimations<Port, StyleList<Styles...>>::before_windows(
-        MonitorId monitor, Canvas &canvas) {
+    void WindowAnimationRuntime::before_windows(MonitorId monitor, Canvas &canvas) {
         if (!allows_draw(canvas) || canvas.pass() != PassKind::Live) {
             return;
         }
@@ -820,21 +735,14 @@ namespace hyprimate::animation {
         if (!facts) {
             return;
         }
-        (
-            [&] {
-                if constexpr (ScreenBeforeWindows<Styles,
-                                  typename Styles::Resources,
-                                  ScreenDraw<Canvas>>) {
-                    const ScreenDraw<Canvas> INFO{&canvas, *facts, 0, true};
-                    const perf::CpuScope PROFILE{profile_key(Styles::KIND), perf::Phase::Draw};
-                    Styles::Screen::before_windows(m_resources.template get<Styles>(), INFO);
-                }
-            }(),
-            ...);
+        for (auto *backend : m_backends) {
+            if (!backend->traits().screen_before_windows) continue;
+            const ScreenDraw<Canvas> INFO{&canvas, *facts, 0, true};
+            const perf::CpuScope PROFILE{profile_key(backend->kind()), perf::Phase::Draw};
+            backend->screen_before_windows(INFO);
+        }
     }
-    template <class Port, class... Styles>
-    void CWindowAnimations<Port, StyleList<Styles...>>::after_windows(
-        MonitorId monitor, Canvas &canvas) {
+    void WindowAnimationRuntime::after_windows(MonitorId monitor, Canvas &canvas) {
         const auto ticket = callback_ticket();
         if (!allows_draw(canvas) || !ticket.valid()) return;
         auto facts = m_port.monitor_facts(monitor);
@@ -851,11 +759,13 @@ namespace hyprimate::animation {
             const auto reborrow = [&]() -> const Tracked * {
                 const auto *current = ticket.valid() ? m_tracked.find(id, incarnation) : nullptr;
                 return current && current->handle == handle && on_departing_workspace(*current)
-                           ? current : nullptr;
+                           ? current
+                           : nullptr;
             };
             const auto *entry = mapped_record(handle);
             if (!entry || !tail_allowed(handle, canvas, entry->mapped().retained_no_screen_share) ||
-                !reborrow()) return;
+                !reborrow())
+                return;
             auto retained = m_port.retained_mapped_image(handle);
             const auto *current = reborrow();
             if (!current || !retained || !retained->image) return;
@@ -885,21 +795,15 @@ namespace hyprimate::animation {
                 facts->frame,
                 entry->mapped().retained_no_screen_share};
             if (is_usable(OUTPUT)) {
-                m_port.queue_tail(handle, canvas, *retained->image, INFO);
+                m_port.queue_tail(handle, canvas, retained->image, INFO);
             }
         });
-        (
-            [&] {
-                if (!ticket.valid()) return;
-                if constexpr (ScreenAfterWindows<Styles,
-                                  typename Styles::Resources,
-                                  ScreenDraw<Canvas>>) {
-                    const ScreenDraw<Canvas> INFO{
-                        &canvas, *facts, 0, canvas.pass() == PassKind::Live};
-                    const perf::CpuScope PROFILE{profile_key(Styles::KIND), perf::Phase::Draw};
-                    Styles::Screen::after_windows(m_resources.template get<Styles>(), INFO);
-                }
-            }(),
-            ...);
+        for (auto *backend : m_backends) {
+            if (!ticket.valid()) return;
+            if (!backend->traits().screen_after_windows) continue;
+            const ScreenDraw<Canvas> INFO{&canvas, *facts, 0, canvas.pass() == PassKind::Live};
+            const perf::CpuScope PROFILE{profile_key(backend->kind()), perf::Phase::Draw};
+            backend->screen_after_windows(INFO);
+        }
     }
 }  // namespace hyprimate::animation

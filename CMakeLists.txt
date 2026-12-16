@@ -103,8 +103,22 @@ endif()
 add_library(hyprimate-plugin-options INTERFACE)
 target_compile_options(hyprimate-plugin-options INTERFACE -frtti $<$<CXX_COMPILER_ID:GNU>:-fno-gnu-unique>)
 
+set(WINDOW_ANIMATION_RUNTIME_SOURCES
+    src/window/WindowAnimationRuntime.cpp
+    src/window/WindowAnimationsMapped.cpp
+    src/window/WindowAnimationsClose.cpp
+    src/window/WindowAnimationsDraw.cpp
+)
+set_property(SOURCE ${WINDOW_ANIMATION_RUNTIME_SOURCES}
+    APPEND PROPERTY INCLUDE_DIRECTORIES ${CONFIG_SNAPSHOT_DIR})
+if(HYPRIMATE_DIAGNOSTICS)
+    set_property(SOURCE ${WINDOW_ANIMATION_RUNTIME_SOURCES}
+        APPEND PROPERTY COMPILE_DEFINITIONS HYPRIMATE_DIAGNOSTICS=1)
+endif()
+
 # Compositor-independent host runtime shared by the plugin and development targets.
 add_library(hyprimate-core STATIC
+    ${WINDOW_ANIMATION_RUNTIME_SOURCES}
     src/window/ContinuationBroker.cpp
     src/window/WindowAnimationClock.cpp
     src/window/WindowAnimationCore.cpp

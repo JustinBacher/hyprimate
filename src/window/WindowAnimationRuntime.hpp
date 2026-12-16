@@ -1,70 +1,54 @@
 #pragma once
 
-#include <cassert>
-#ifdef HYPRIMATE_DIAGNOSTICS
-#include <cstdlib>
-#include <cstring>
-#endif
+#include <cstdint>
 #include <functional>
 #include <optional>
-#include <ranges>
 #include <span>
 #include <utility>
-#include <vector>
 
 #include "CloseBatch.hpp"
-#include "SlotPool.hpp"
-#include "StyleContract.hpp"
+#include "IWindowEffectBackend.hpp"
+#include "IWindowPort.hpp"
 #include "TrackedWindows.hpp"
 #include "WindowAnimationCore.hpp"
+#include "WindowAnimationFacts.hpp"
 #include "WindowAnimationPort.hpp"
 #include "WindowMappedAdmission.hpp"
-#include "WindowStyle.hpp"
+#include "WindowNativeValues.hpp"
 #include "WindowWarpLifetime.hpp"
-#include "shared/WindowStyleList.hpp"
 
 namespace hyprimate::animation {
-    template <class Port, class List>
-    class CWindowAnimations;
+    namespace detail {
+        bool finite_box(const Box &box) noexcept;
+        bool current_output_matches(IWindowPort &port, const Observation &observation);
+    }  // namespace detail
 
-    template <class Port, class... Styles>
-    class CWindowAnimations<Port, StyleList<Styles...>> {
-        static_assert(WindowPort<Port>);
-        static_assert((WindowStyle<Styles, typename Port::Canvas> && ...));
-        static consteval bool unique_kinds() {
-            constexpr std::array<config::Style, sizeof...(Styles)> KINDS{Styles::KIND...};
-            for (std::size_t left = 0; left < KINDS.size(); ++left) {
-                for (std::size_t right = left + 1; right < KINDS.size(); ++right) {
-                    if (KINDS[left] == KINDS[right]) {
-                        return false;
-                    }
-                }
-            }
-            return true;
-        }
-        static_assert(unique_kinds(), "Window Styles must have distinct IDs");
-
+    // Compiled (non-template) animation orchestrator. Style behavior arrives
+    // through IWindowEffectBackend instances (one per style, in admission
+    // order); native host services arrive through IWindowPort. The portable
+    // core, callback tickets, and tracked-window registry are unchanged from
+    // the former templated facade. Per-style settings forwarding stays with
+    // the adapters that own the concrete backends.
+    class WindowAnimationRuntime {
       public:
-        using Canvas = Port::Canvas;
-        using Resources = StyleResources<StyleList<Styles...>>;
-        CWindowAnimations(Port &port, Resources &resources, std::uint64_t initial_seed = 0)
-            : m_port(port), m_resources(resources), m_seed(initial_seed) {
+        using Canvas = WindowCanvas;
+        WindowAnimationRuntime(IWindowPort &port,
+            std::span<IWindowEffectBackend *const> backends,
+            std::uint64_t initial_seed = 0)
+            : m_port(port), m_backends(backends), m_seed(initial_seed) {
         }
-        ~CWindowAnimations() = default;
-        CWindowAnimations(const CWindowAnimations &) = delete;
-        CWindowAnimations &operator=(const CWindowAnimations &) = delete;
-        CWindowAnimations(CWindowAnimations &&) = delete;
-        CWindowAnimations &operator=(CWindowAnimations &&) = delete;
+        ~WindowAnimationRuntime() = default;
+        WindowAnimationRuntime(const WindowAnimationRuntime &) = delete;
+        WindowAnimationRuntime &operator=(const WindowAnimationRuntime &) = delete;
+        WindowAnimationRuntime(WindowAnimationRuntime &&) = delete;
+        WindowAnimationRuntime &operator=(WindowAnimationRuntime &&) = delete;
 
         void configure(const Policy &policy);
-        template <class Style>
-        void update_settings(const Style::Settings &settings);
-        void track(Port::WindowRef window);
+        void track(NativeWindowRef window);
         void unmap(WindowId window_id);
         void destroyed(WindowId window_id);
         void close(WindowId window_id, Clock::time_point now);
-        void bind_fadeout(
-            WindowId window_id, const FadeoutFacts &fadeout, Port::RetainedImage image);
+        void bind_fadeout(WindowId window_id, const FadeoutFacts &fadeout, OwnedWindowImage image);
         void frame(const FrameStamp &stamp);
         // Restore plugin-driven bodies before capturing either endpoint of a turn.
         bool prepare_workspace_capture(MonitorId monitor);
@@ -106,11 +90,7 @@ namespace hyprimate::animation {
         void discard_mapped_worker_presentation(
             Handle handle, std::uint64_t serial, MonitorId monitor, FrameId frame);
         // Pass each view by value. Nested callbacks may retire or admit closes.
-        template <class Function>
-        void for_each_dying_view(Function &&function) const {
-            m_core.for_each_dying_view(
-                callback_ticket(), [&](DyingView &&view) { function(std::move(view)); });
-        }
+        void for_each_dying_view(std::function_ref<void(DyingView)> function) const;
         // Allocation-free value lookup for reentrant close-renderer collection.
         std::optional<DyingView> dying_view_for(std::uint64_t fadeout) const;
         bool suppresses(std::uint64_t fadeout) const;
@@ -139,16 +119,16 @@ namespace hyprimate::animation {
 
       private:
         struct Tracked {
-            Port::WindowRef window;
+            NativeWindowRef window;
             WindowId id = 0;
             std::uint64_t incarnation = 0;
             std::optional<Observation> previous;
             Clock::time_point previous_sample{};
             std::optional<Handle> handle;
-            TrackedAdmissionState admission;
+            TrackedAdmissionState admission{};
             bool expired = false;
             bool driven = false;
-            std::optional<config::Style> interrupted_drawn_open;
+            std::optional<config::Style> interrupted_drawn_open{};
             bool workspace_movement = false;
             bool tail_capture_valid = false;
             Box tail_capture{};
@@ -159,12 +139,12 @@ namespace hyprimate::animation {
         using OpenPresentation = WindowAnimationCore::OpenPresentation;
         using CaptureTarget = WindowAnimationCore::CaptureTarget;
         using DyingState = WindowAnimationCore::DyingState;
-        template <class Function>
-        bool visit(Handle handle, Function &&function);
-        template <class Function>
-        bool visit(Handle handle, Function &&function) const;
-        template <class Function>
-        bool selected(config::Style kind, Function &&function);
+        // Backend lookup by handle style; invokes only when the backend owns
+        // the slot. selected() invokes for the backend registered under kind.
+        bool visit(Handle handle, std::function_ref<void(IWindowEffectBackend &)> function);
+        bool visit(
+            Handle handle, std::function_ref<void(const IWindowEffectBackend &)> function) const;
+        bool selected(config::Style kind, std::function_ref<void(IWindowEffectBackend &)> function);
         Tracked *tracked(WindowId window_id);
         const Tracked *tracked(WindowId window_id) const;
         void for_each_entry_reverse(std::function_ref<void(Record &)> function) {
@@ -186,13 +166,13 @@ namespace hyprimate::animation {
             return m_core.mapped_record(handle);
         }
         void abort_capture(Handle handle);
-        template <class Style>
+        // True when any registered backend reports a needed screen frame.
         bool screen_needs_frame(MonitorId monitor) const;
         DyingView dying_view(const Record &entry) const {
             return WindowAnimationCore::dying_view(entry);
         }
         struct InFlightDraw {
-            InFlightDraw(CWindowAnimations &module,
+            InFlightDraw(WindowAnimationRuntime &module,
                 Handle draw_handle,
                 WindowAnimationCore::DrawUse use = WindowAnimationCore::DrawUse::Pin)
                 : lease(module.m_core.borrow_draw(draw_handle,
@@ -202,7 +182,7 @@ namespace hyprimate::animation {
                               Handle handle,
                               End why,
                               const CallbackLifetime::Ticket &ticket) {
-                              auto &owner = *static_cast<CWindowAnimations *>(context);
+                              auto &owner = *static_cast<WindowAnimationRuntime *>(context);
                               owner.end_style(handle, why);
                               if (ticket.alive()) owner.m_port.release_visuals(handle);
                           }},
@@ -212,8 +192,8 @@ namespace hyprimate::animation {
         };
         void end_style(Handle handle, End why);
         void warp_body(
-            const Port::WindowRef &window, WindowId id, std::uint64_t incarnation, const Box &box);
-        void detach_transformer(const Port::WindowRef &window, Handle handle);
+            const NativeWindowRef &window, WindowId id, std::uint64_t incarnation, const Box &box);
+        void detach_transformer(const NativeWindowRef &window, Handle handle);
         std::optional<Handle> acquire(Tracked &tracked,
             const Observation &observation,
             std::uint64_t seed,
@@ -231,8 +211,7 @@ namespace hyprimate::animation {
         void interrupt_mapped(Handle handle);
         bool apply(Tracked &tracked, const Observation &observation, const Effects &effects);
         void tick_screens(const FrameStamp &stamp);
-        template <class Style>
-        void tick_screen(ScreenFacts &facts, MonitorId monitor);
+        void tick_screen(IWindowEffectBackend &backend, ScreenFacts &facts, MonitorId monitor);
         bool usable_observation(Tracked &window, const std::optional<Observation> &observation);
         std::optional<Observation> sample_window(Tracked &window, const FrameStamp &stamp);
         // Native or exclusive Open interpolation toward the opening goal; not a move/resize
@@ -255,18 +234,9 @@ namespace hyprimate::animation {
         void damage_native_close_blur(Record &entry, const FadeoutFacts *fadeout);
         bool public_close_revoked(Record &entry);
         void frame_dying(Record &entry, const FrameStamp &stamp);
-        std::uint64_t next_seed() noexcept {
-#ifdef HYPRIMATE_DIAGNOSTICS
-            static const bool FIXED = [] {
-                const auto *value = std::getenv("HYPRIMATE_BENCHMARK_FIXED_SEED");
-                return value && std::strcmp(value, "1") == 0;
-            }();
-            if (FIXED) return m_seed = 0x1177ULL;
-#endif
-            return ++m_seed;
-        }
-        Port &m_port;
-        Resources &m_resources;
+        std::uint64_t next_seed() noexcept;
+        IWindowPort &m_port;
+        std::span<IWindowEffectBackend *const> m_backends;
         TrackedWindows<Tracked> m_tracked;
         WindowAnimationCore m_core;
         // Continuation authority is revoked even when reload preserves a
@@ -274,7 +244,7 @@ namespace hyprimate::animation {
         std::uint64_t m_continuation_revision = 0;
         std::uint64_t m_seed = 0;
         CallbackLifetime m_callbacks;
-        using NativeWarp = WindowWarpLifetime<typename Port::WindowRef>;
+        using NativeWarp = WindowWarpLifetime<NativeWindowRef>;
         NativeWarp m_warps;
     };
 }  // namespace hyprimate::animation

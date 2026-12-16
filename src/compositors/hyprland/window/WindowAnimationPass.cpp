@@ -17,13 +17,13 @@
 #include "compositors/hyprland/CaptureScope.hpp"
 #include "compositors/hyprland/RenderPassCleanup.hpp"
 #include "compositors/hyprland/gl/NativeResource.hpp"
+#include "compositors/hyprland/window/HyprWindowAnimationBinding.hpp"
 #include "diagnostics/SmokeEvidence.hpp"
 #include "gl/CloseSourceCrop.hpp"
 #include "gl/Storage.hpp"
 #include "perf/Diagnostics.hpp"
 #include "perf/GpuTimer.hpp"
 #include "window/Profiling.hpp"
-#include "window/WindowAnimations.hpp"
 
 #ifdef HYPRIMATE_DIAGNOSTICS
 #include "compositors/hyprland/diagnostics/CloseGuardProbe.hpp"

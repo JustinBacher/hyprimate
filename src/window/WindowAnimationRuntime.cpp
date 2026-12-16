@@ -1,124 +1,97 @@
-#pragma once
-
-#include <algorithm>
-#include <array>
 #include <cmath>
 #include <exception>
-#include <tuple>
 #include <utility>
+#include <vector>
+
+#include "WindowAnimationRuntime.hpp"
+#ifdef HYPRIMATE_DIAGNOSTICS
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#endif
 
 #include "Profiling.hpp"
-#include "WindowAnimationClock.hpp"
 #include "WindowAnimationGeometry.hpp"
-#include "WindowMappedLifecycle.hpp"
-#include "WindowStylePreparation.hpp"
-#include "WindowTracker.hpp"
 #include "diagnostics/SmokeEvidence.hpp"
 #include "perf/Diagnostics.hpp"
 
 namespace hyprimate::animation {
     namespace detail {
-        inline bool finite_box(const Box &box) noexcept {
+        bool finite_box(const Box &box) noexcept {
             return is_usable(box) && std::isfinite(box.x + box.w) && std::isfinite(box.y + box.h);
         }
 
-        template <class Port>
-        bool current_output_matches(Port &port, const Observation &observation) {
+        bool current_output_matches(IWindowPort &port, const Observation &observation) {
             const auto facts = port.monitor_facts(observation.monitor);
             return facts && facts->monitor == observation.monitor &&
                    facts->scale == observation.scale && same_box(facts->screen, observation.screen);
         }
+    }  // namespace detail
+
 #ifdef HYPRIMATE_DIAGNOSTICS
-        inline bool liquid_timing_trace_enabled() {
+    namespace {
+        bool liquid_timing_trace_enabled() {
             static const bool enabled = std::getenv("HYPRIMATE_LIQUID_TIMING_TRACE") != nullptr;
             return enabled;
         }
+    }  // namespace
 #endif
-    }  // namespace detail
 
-    template <class Port, class... Styles>
-    template <class Function>
-    bool CWindowAnimations<Port, StyleList<Styles...>>::visit(Handle handle, Function &&function) {
-        bool found = false;
-        (
-            [&] {
-                if (handle.style != Styles::KIND) {
-                    return;
-                }
-                auto &resources = m_resources.template get<Styles>();
-                auto *slot = resources.animations.get({handle.index, handle.generation});
-                if (slot != nullptr) {
-                    std::forward<Function>(function).template operator()<Styles>(*slot, resources);
-                    found = true;
-                }
-            }(),
-            ...);
-        return found;
+    bool WindowAnimationRuntime::visit(
+        Handle handle, std::function_ref<void(IWindowEffectBackend &)> function) {
+        for (auto *backend : m_backends) {
+            if (backend->kind() != handle.style) continue;
+            if (!backend->contains(handle)) return false;
+            function(*backend);
+            return true;
+        }
+        return false;
     }
 
-    template <class Port, class... Styles>
-    template <class Function>
-    bool CWindowAnimations<Port, StyleList<Styles...>>::visit(
-        Handle handle, Function &&function) const {
-        bool found = false;
-        (
-            [&] {
-                if (handle.style != Styles::KIND) {
-                    return;
-                }
-                const auto &resources = m_resources.template get<Styles>();
-                const auto *slot = resources.animations.get({handle.index, handle.generation});
-                if (slot != nullptr) {
-                    std::forward<Function>(function).template operator()<Styles>(*slot, resources);
-                    found = true;
-                }
-            }(),
-            ...);
-        return found;
-    }
-    template <class Port, class... Styles>
-    template <class Function>
-    bool CWindowAnimations<Port, StyleList<Styles...>>::selected(
-        config::Style kind, Function &&function) {
-        bool found = false;
-        (
-            [&] {
-                if (kind == Styles::KIND) {
-                    std::forward<Function>(function).template operator()<Styles>(
-                        m_resources.template get<Styles>());
-                    found = true;
-                }
-            }(),
-            ...);
-        return found;
+    bool WindowAnimationRuntime::visit(
+        Handle handle, std::function_ref<void(const IWindowEffectBackend &)> function) const {
+        for (auto *backend : m_backends) {
+            if (backend->kind() != handle.style) continue;
+            if (!backend->contains(handle)) return false;
+            function(*backend);
+            return true;
+        }
+        return false;
     }
 
-    template <class Port, class... Styles>
-    bool CWindowAnimations<Port, StyleList<Styles...>>::supports_output_geometry_changes(
-        Handle handle) const {
+    bool WindowAnimationRuntime::selected(
+        config::Style kind, std::function_ref<void(IWindowEffectBackend &)> function) {
+        for (auto *backend : m_backends) {
+            if (backend->kind() == kind) {
+                function(*backend);
+                return true;
+            }
+        }
+        return false;
+    }
+
+    bool WindowAnimationRuntime::supports_output_geometry_changes(Handle handle) const {
         bool result = false;
-        visit(handle, [&]<class Style>(const auto &, const auto &) {
-            if constexpr (requires { Style::SUPPORTS_OUTPUT_GEOMETRY_CHANGES; })
-                result = Style::SUPPORTS_OUTPUT_GEOMETRY_CHANGES;
+        visit(handle, [&](const IWindowEffectBackend &backend) {
+            result = backend.traits().supports_output_geometry_changes;
         });
         return result;
     }
-    template <class Port, class... Styles>
-    auto CWindowAnimations<Port, StyleList<Styles...>>::tracked(WindowId window_id) -> Tracked * {
+
+    auto WindowAnimationRuntime::tracked(WindowId window_id) -> Tracked * {
         return m_tracked.find(window_id);
     }
-    template <class Port, class... Styles>
-    auto CWindowAnimations<Port, StyleList<Styles...>>::tracked(WindowId window_id) const
-        -> const Tracked * {
+
+    auto WindowAnimationRuntime::tracked(WindowId window_id) const -> const Tracked * {
         return m_tracked.find(window_id);
     }
-    template <class Port, class... Styles>
-    void CWindowAnimations<Port, StyleList<Styles...>>::abort_capture(Handle handle) {
+
+    void WindowAnimationRuntime::abort_capture(Handle handle) {
         if (const auto *entry = record(handle); entry && entry->is_pending())
             end(handle, End::Interrupted);
     }
-    template <class Port, class... Styles>
-    void CWindowAnimations<Port, StyleList<Styles...>>::track(Port::WindowRef window) {
+
+    void WindowAnimationRuntime::track(NativeWindowRef window) {
         const auto ticket = callback_ticket();
         const auto WINDOW_ID = m_port.identity(window);
         if (!ticket.valid()) return;
@@ -127,9 +100,8 @@ namespace hyprimate::animation {
             .previous = std::nullopt,
             .handle = std::nullopt});
     }
-    template <class Port, class... Styles>
-    std::optional<Handle> CWindowAnimations<Port, StyleList<Styles...>>::acquire(
-        Tracked &tracked_window,
+
+    std::optional<Handle> WindowAnimationRuntime::acquire(Tracked &tracked_window,
         const Observation &observation,
         std::uint64_t seed,
         config::Style kind) {
@@ -145,39 +117,60 @@ namespace hyprimate::animation {
             return owner && !owner->handle ? owner : nullptr;
         };
         std::optional<Handle> result;
-        selected(kind, [&]<class Style>(auto &resources) {
-            const perf::CpuScope PROFILE{profile_key(Style::KIND), perf::Phase::Setup};
-            WindowStylePreparation<Style, Port, std::remove_reference_t<decltype(resources)>>
-                prepared{m_port, resources, ticket, seed};
+        selected(kind, [&](IWindowEffectBackend &backend) {
+            const perf::CpuScope PROFILE{profile_key(backend.kind()), perf::Phase::Setup};
+            // Portable scoped rollback for the unpublished slot: until
+            // publish(), only this scope owns it. Rollback releases a started
+            // visual acquisition (ticket still alive) and ends/erases the
+            // exact pool generation, in the former pool/end order.
+            struct Preparation {
+                IWindowPort &port;
+                IWindowEffectBackend &backend;
+                CallbackLifetime::Ticket ticket;
+                Handle handle{};
+                bool visuals_started = false;
+                bool published = false;
+                Preparation(IWindowPort &port_,
+                    IWindowEffectBackend &backend_,
+                    const CallbackLifetime::Ticket &ticket_,
+                    std::uint64_t seed)
+                    : port(port_),
+                      backend(backend_),
+                      ticket(ticket_),
+                      handle(backend_.start(seed)) {
+                }
+                ~Preparation() {
+                    if (published) return;
+                    if (visuals_started && ticket.alive()) port.release_visuals(handle);
+                    if (backend.contains(handle)) backend.end(handle, End::Interrupted);
+                }
+                Preparation(const Preparation &) = delete;
+                Preparation &operator=(const Preparation &) = delete;
+                void acquire_visuals() {
+                    visuals_started = true;
+                    port.acquire_visuals(handle);
+                }
+                void publish() noexcept {
+                    published = true;
+                }
+            };
+            Preparation prepared{m_port, backend, ticket, seed};
             if (!available_owner()) return;
             prepared.acquire_visuals();
             auto *owner = available_owner();
             if (!owner) return;
-            constexpr bool TRACKS_PUBLICATION = requires(typename Style::State &state) {
-                Style::invalidate_mapped_publication(state, resources);
-            };
-            constexpr bool PUBLIC_MAPPED_ONLY = [] {
-                if constexpr (requires { Style::PUBLIC_MAPPED_ONLY; }) return Style::PUBLIC_MAPPED_ONLY;
-                return false;
-            }();
-            constexpr bool ALLOWS_MAPPED_BLUR = [] {
-                if constexpr (requires { Style::DRAWS_MAPPED_UNDER_BLUR; })
-                    return Style::DRAWS_MAPPED_UNDER_BLUR;
-                return true;
-            }();
-            constexpr bool PRESERVE_ON_RELOAD = [] {
-                if constexpr (requires { Style::PRESERVE_ON_RELOAD; }) return Style::PRESERVE_ON_RELOAD;
-                return false;
-            }();
-            const auto handle = prepared.handle();
+            const auto traits = backend.traits();
+            const auto handle = prepared.handle;
             m_core.admit(Record{.origin = origin,
-                .monitor = monitor, .workspace = workspace,
-                .continuation_event_seed = seed, .handle = handle,
-                .phase = MappedPhase{.tracks_mapped_publication = TRACKS_PUBLICATION,
-                    .public_mapped_only = PUBLIC_MAPPED_ONLY,
-                    .allows_mapped_blur = ALLOWS_MAPPED_BLUR},
-                .preserve_on_reload = PRESERVE_ON_RELOAD,
-                .fixed_close_placement = static_cast<bool>(Style::FIXED_CLOSE_PLACEMENT)});
+                .monitor = monitor,
+                .workspace = workspace,
+                .continuation_event_seed = seed,
+                .handle = handle,
+                .phase = MappedPhase{.tracks_mapped_publication = traits.tracks_mapped_publication,
+                    .public_mapped_only = traits.public_mapped_only,
+                    .allows_mapped_blur = traits.draws_mapped_under_blur.value_or(true)},
+                .preserve_on_reload = traits.preserve_on_reload,
+                .fixed_close_placement = traits.fixed_close_placement});
             owner->handle = handle;
             owner->interrupted_drawn_open.reset();
             prepared.publish();
@@ -185,15 +178,14 @@ namespace hyprimate::animation {
         });
         return result;
     }
-    template <class Port, class... Styles>
-    void CWindowAnimations<Port, StyleList<Styles...>>::end(Handle handle, End why) {
+
+    void WindowAnimationRuntime::end(Handle handle, End why) {
         m_core.retire(handle, why, m_warps.active(), [&](const Record &item, End reason) {
             finish_retirement(item, reason);
         });
     }
-    template <class Port, class... Styles>
-    void CWindowAnimations<Port, StyleList<Styles...>>::finish_retirement(
-        const Record &ITEM, End why) {
+
+    void WindowAnimationRuntime::finish_retirement(const Record &ITEM, End why) {
         const auto handle = ITEM.handle;
         const auto ORIGIN = ITEM.origin;
         const auto MONITOR = ITEM.monitor;
@@ -214,10 +206,7 @@ namespace hyprimate::animation {
                 if (!retirement_failure) retirement_failure = std::current_exception();
             }
         };
-        if (why == End::Interrupted) {
-            if constexpr (InterruptsContinuation<Port, Handle>)
-                attempt([&] { m_port.interrupt_continuation(handle); });
-        }
+        if (why == End::Interrupted) attempt([&] { m_port.interrupt_continuation(handle); });
 #ifdef HYPRIMATE_DIAGNOSTICS
         if (smoke_evidence::enabled() && ITEM.window_lifecycle) {
             std::fprintf(stderr,
@@ -241,7 +230,8 @@ namespace hyprimate::animation {
         }
         if (ITEM.is_dying() && is_usable(ITEM.dying().native_blur_footprint)) {
             attempt([&] {
-                detail::damage_box(m_port, ITEM.dying().native_blur_footprint, ITEM.window_lifecycle);
+                detail::damage_box(
+                    m_port, ITEM.dying().native_blur_footprint, ITEM.window_lifecycle);
             });
         }
         if (PUBLIC_OWNED && (why == End::Interrupted || !is_usable(ITEM.footprint))) {
@@ -259,21 +249,18 @@ namespace hyprimate::animation {
         if (auto *window = tracked(ORIGIN); window != nullptr && window->handle == handle) {
             const auto native = m_tracked.borrow(*window, callback_ticket());
             bool drawn_open = false;
-            if constexpr (SupportsDrawnWorkerClose<Port>) {
-                attempt([&] {
-                    if (MAPPED && m_port.supports_drawn_worker_close() &&
-                        native.reborrow_for_cleanup(m_tracked, handle)) {
-                        visit(handle, [&]<class Style>(auto &slot, auto &) {
-                            if constexpr (requires { Style::uses_drawn_open_close(slot.state); })
-                                drawn_open = Style::uses_drawn_open_close(slot.state);
-                        });
-                    }
-                });
-            }
+            attempt([&] {
+                if (MAPPED && m_port.supports_drawn_worker_close() &&
+                    native.reborrow_for_cleanup(m_tracked, handle)) {
+                    visit(handle, [&](IWindowEffectBackend &backend) {
+                        drawn_open = backend.uses_drawn_open_close(handle);
+                    });
+                }
+            });
             if (auto *owner = native.reborrow_for_cleanup(m_tracked, handle)) {
                 if (drawn_open)
-                    owner->interrupted_drawn_open = why == End::Interrupted
-                        ? std::optional{handle.style} : std::nullopt;
+                    owner->interrupted_drawn_open =
+                        why == End::Interrupted ? std::optional{handle.style} : std::nullopt;
                 owner->handle.reset();
                 owner->admission.clear_exclusive();
                 attempt([&] { release_drive(*owner); });
@@ -305,7 +292,7 @@ namespace hyprimate::animation {
         }
         attempt([&] { m_port.recheck_scanout(MONITOR); });
 #ifdef HYPRIMATE_DIAGNOSTICS
-        if (detail::liquid_timing_trace_enabled()) {
+        if (liquid_timing_trace_enabled()) {
             const auto MONOTONIC_NS = std::chrono::duration_cast<std::chrono::nanoseconds>(
                 Clock::now().time_since_epoch())
                                           .count();
@@ -321,26 +308,19 @@ namespace hyprimate::animation {
 #endif
         if (retirement_failure) std::rethrow_exception(retirement_failure);
     }
-    template <class Port, class... Styles>
-    void CWindowAnimations<Port, StyleList<Styles...>>::end_style(Handle handle, End why) {
-        visit(handle, [&]<class Style>(auto &slot, auto &resources) {
-            Style::end(slot.state, resources, why);
-            resources.animations.erase({handle.index, handle.generation});
-        });
+
+    void WindowAnimationRuntime::end_style(Handle handle, End why) {
+        visit(handle, [&](IWindowEffectBackend &backend) { backend.end(handle, why); });
     }
-    template <class Port, class... Styles>
-    void CWindowAnimations<Port, StyleList<Styles...>>::configure(const Policy &requested) {
+
+    void WindowAnimationRuntime::configure(const Policy &requested) {
         Policy policy = requested;
         if (policy.movement && !policy.move_style) {
             // Selected styles may opt their default Move event into this policy.
-            (
-                [&] {
-                    if constexpr (requires { Styles::DEFAULT_MAPPED_MOVE; }) {
-                        if (policy.style == Styles::KIND && Styles::DEFAULT_MAPPED_MOVE)
-                            policy.move_style = policy.style;
-                    }
-                }(),
-                ...);
+            for (auto *backend : m_backends) {
+                if (policy.style == backend->kind() && backend->traits().default_mapped_move)
+                    policy.move_style = policy.style;
+            }
         }
         const auto monitor_facts = [this](
                                        MonitorId monitor) { return m_port.monitor_facts(monitor); };
@@ -365,41 +345,56 @@ namespace hyprimate::animation {
 #endif
             end(handle, End::Interrupted);
         };
-        const auto make_screen = [this]<class Style>() {
-            if constexpr (ScreenTicks<Style, typename Style::Resources>) {
-                return std::make_tuple(std::tuple{Style::KIND,
-                    [this](MonitorId monitor) { return screen_needs_frame<Style>(monitor); },
-                    [this](ScreenFacts &facts) {
-                        const perf::CpuScope PROFILE{profile_key(Style::KIND), perf::Phase::Update};
-                        Style::Screen::tick(m_resources.template get<Style>(), facts);
-                    }});
-            } else {
-                return std::tuple<>{};
-            }
+        // Screen bindings iterate the actual backends in registration order.
+        // No heap storage is touched when no backend is screen-capable; when
+        // screens are active, lexical locals keep the borrowed callbacks
+        // stable for the synchronous core configure call.
+        struct ScreenBinding {
+            IWindowEffectBackend *backend;
+            struct NeedsFrame {
+                IWindowEffectBackend *backend;
+                bool operator()(MonitorId monitor) const {
+                    return backend->screen_needs_frame(monitor);
+                }
+            };
+            struct Tick {
+                IWindowEffectBackend *backend;
+                void operator()(ScreenFacts &facts) const {
+                    const perf::CpuScope PROFILE{profile_key(backend->kind()), perf::Phase::Update};
+                    backend->screen_tick(facts);
+                }
+            };
+            NeedsFrame needs_frame;
+            Tick tick;
         };
-        const auto screen_ops = std::tuple_cat(make_screen.template operator()<Styles>()...);
-        const auto screens = [&]<std::size_t... Is>(std::index_sequence<Is...>) {
-            return std::array<WindowAnimationCore::ConfigureScreen,
-                std::tuple_size_v<decltype(screen_ops)>>{
-                WindowAnimationCore::ConfigureScreen{std::get<0>(std::get<Is>(screen_ops)),
-                    std::get<1>(std::get<Is>(screen_ops)),
-                    std::get<2>(std::get<Is>(screen_ops))}...};
-        }(std::make_index_sequence<std::tuple_size_v<decltype(screen_ops)>>{});
-        const std::span<const WindowAnimationCore::ConfigureScreen> screen_list(screens);
+        std::size_t screen_count = 0;
+        for (auto *backend : m_backends) {
+            if (backend->supports_screen()) ++screen_count;
+        }
+        std::vector<ScreenBinding> bindings;
+        std::vector<WindowAnimationCore::ConfigureScreen> screens;
+        std::span<const WindowAnimationCore::ConfigureScreen> screen_list{};
+        if (screen_count != 0) {
+            bindings.reserve(screen_count);
+            for (auto *backend : m_backends) {
+                if (!backend->supports_screen()) continue;
+                bindings.push_back(ScreenBinding{backend, {backend}, {backend}});
+            }
+            screens.reserve(bindings.size());
+            for (auto &binding : bindings) {
+                screens.push_back(WindowAnimationCore::ConfigureScreen{binding.backend->kind(),
+                    std::function_ref<bool(MonitorId)>{binding.needs_frame},
+                    std::function_ref<void(ScreenFacts &)>{binding.tick}});
+            }
+            screen_list = {screens.data(), screens.size()};
+        }
         m_core.configure(policy,
             WindowAnimationCore::ConfigurePort{
                 monitor_facts, damage, schedule, recheck_scanout, suppress_native},
             WindowAnimationCore::ConfigureBackend{screen_list, retire});
     }
-    template <class Port, class... Styles>
-    template <class Style>
-    void CWindowAnimations<Port, StyleList<Styles...>>::update_settings(
-        const Style::Settings &settings) {
-        const perf::CpuScope PROFILE{profile_key(Style::KIND), perf::Phase::Setup};
-        m_resources.template get<Style>().update(settings, Style::prepare_settings);
-    }
-    template <class Port, class... Styles>
-    void CWindowAnimations<Port, StyleList<Styles...>>::unmap(WindowId window_id) {
+
+    void WindowAnimationRuntime::unmap(WindowId window_id) {
         auto *window = tracked(window_id);
         if (!window) return;
         const auto ticket = callback_ticket();
@@ -413,55 +408,51 @@ namespace hyprimate::animation {
         if (!ticket.valid()) return;
         window = m_tracked.find(window_id, incarnation);
         if (!window) return;
-        if (m_warps.active() && window->handle && !record(*window->handle))
-            window->expired = true;
+        if (m_warps.active() && window->handle && !record(*window->handle)) window->expired = true;
         if (window->handle) return;
         m_port.forget_window_reference(window_id);
         if (!ticket.valid()) return;
         m_tracked.forget(window_id, incarnation);
     }
-    template <class Port, class... Styles>
-    void CWindowAnimations<Port, StyleList<Styles...>>::destroyed(WindowId window_id) {
+
+    void WindowAnimationRuntime::destroyed(WindowId window_id) {
         unmap(window_id);
     }
 
-    template <class Port, class... Styles>
-    template <class Style>
-    void CWindowAnimations<Port, StyleList<Styles...>>::tick_screen(
-        ScreenFacts &facts, MonitorId monitor) {
-        if constexpr (ScreenTicks<Style, typename Style::Resources>) {
-            const bool RETAINED = m_core.has_retained_style(Style::KIND);
-            auto &resources = m_resources.template get<Style>();
-            const bool NEEDED_BEFORE = Style::Screen::needs_frame(resources, monitor);
-            facts.enabled =
-                m_core.policy().enabled && !m_core.policy().inert &&
-                (m_core.policy().opening || m_core.policy().movement || m_core.policy().closing) &&
-                (m_core.policy().style == Style::KIND || RETAINED || NEEDED_BEFORE);
-            const perf::CpuScope PROFILE{profile_key(Style::KIND), perf::Phase::Update};
-            Style::Screen::tick(resources, facts);
-            const bool NEEDED_AFTER = Style::Screen::needs_frame(resources, monitor);
-            if (NEEDED_BEFORE || NEEDED_AFTER) {
-                m_port.damage(facts.screen);
-            }
-            if (NEEDED_BEFORE != NEEDED_AFTER) {
-                m_port.recheck_scanout(monitor);
-            }
-            if (NEEDED_AFTER) {
-                m_port.schedule(monitor);
-            }
+    void WindowAnimationRuntime::tick_screen(
+        IWindowEffectBackend &backend, ScreenFacts &facts, MonitorId monitor) {
+        const bool RETAINED = m_core.has_retained_style(backend.kind());
+        const bool NEEDED_BEFORE = backend.screen_needs_frame(monitor);
+        facts.enabled =
+            m_core.policy().enabled && !m_core.policy().inert &&
+            (m_core.policy().opening || m_core.policy().movement || m_core.policy().closing) &&
+            (m_core.policy().style == backend.kind() || RETAINED || NEEDED_BEFORE);
+        const perf::CpuScope PROFILE{profile_key(backend.kind()), perf::Phase::Update};
+        backend.screen_tick(facts);
+        const bool NEEDED_AFTER = backend.screen_needs_frame(monitor);
+        if (NEEDED_BEFORE || NEEDED_AFTER) {
+            m_port.damage(facts.screen);
+        }
+        if (NEEDED_BEFORE != NEEDED_AFTER) {
+            m_port.recheck_scanout(monitor);
+        }
+        if (NEEDED_AFTER) {
+            m_port.schedule(monitor);
         }
     }
-    template <class Port, class... Styles>
-    void CWindowAnimations<Port, StyleList<Styles...>>::tick_screens(const FrameStamp &stamp) {
+
+    void WindowAnimationRuntime::tick_screens(const FrameStamp &stamp) {
         if (m_core.screen_frame_seen(stamp.monitor, stamp.frame)) return;
         if (auto facts = m_port.monitor_facts(stamp.monitor)) {
             facts->now = stamp.now;
             facts->frame = stamp.frame;
-            (tick_screen<Styles>(*facts, stamp.monitor), ...);
+            for (auto *backend : m_backends) {
+                if (backend->supports_screen()) tick_screen(*backend, *facts, stamp.monitor);
+            }
         }
     }
-    template <class Port, class... Styles>
-    bool CWindowAnimations<Port, StyleList<Styles...>>::usable_observation(
+
+    bool WindowAnimationRuntime::usable_observation(
         Tracked &initial_window, const std::optional<Observation> &observation) {
         auto *window = &initial_window;
         if (!observation) {
@@ -512,8 +503,8 @@ namespace hyprimate::animation {
         }
         return true;
     }
-    template <class Port, class... Styles>
-    std::optional<Observation> CWindowAnimations<Port, StyleList<Styles...>>::sample_window(
+
+    std::optional<Observation> WindowAnimationRuntime::sample_window(
         Tracked &initial_window, const FrameStamp &stamp) {
         auto *window = &initial_window;
         const auto native = m_tracked.borrow(initial_window, callback_ticket());
@@ -578,23 +569,30 @@ namespace hyprimate::animation {
         }
         return observation;
     }
-    template <class Port, class... Styles>
-    bool CWindowAnimations<Port, StyleList<Styles...>>::public_mapped_source_allowed(
+
+    bool WindowAnimationRuntime::public_mapped_source_allowed(
         const Tracked &window, const Observation &observation) const {
         return observation.window == window.id && observation.mapped && !observation.hidden &&
                observation.workspace_visible && !observation.no_screen_share &&
                m_port.tail_source_allowed(window.window, window.id, true);
     }
-    template <class Port, class... Styles>
-    bool CWindowAnimations<Port, StyleList<Styles...>>::open_interpolation(
+
+    bool WindowAnimationRuntime::open_interpolation(
         const Tracked &window, const Observation &observation, const Motion &motion) const {
         // Native open interpolation is not a move/resize request. A grab,
         // workspace shift, or retarget can still take over in this very sample.
-        return WindowMappedAdmission::open_interpolation(window.admission.exclusive_open_goal, window.admission.native_open_goal, observation.animating_in, window.admission.opening_seen, observation.goal_body, observation.layout_animated, window.previous.has_value(), window.previous && window.previous->layout_animated, motion.workspace_shifted);
+        return WindowMappedAdmission::open_interpolation(window.admission.exclusive_open_goal,
+            window.admission.native_open_goal,
+            observation.animating_in,
+            window.admission.opening_seen,
+            observation.goal_body,
+            observation.layout_animated,
+            window.previous.has_value(),
+            window.previous && window.previous->layout_animated,
+            motion.workspace_shifted);
     }
-    template <class Port, class... Styles>
-    std::optional<MotionKind> CWindowAnimations<Port, StyleList<Styles...>>::motion_kind(
-        const Tracked &window,
+
+    std::optional<MotionKind> WindowAnimationRuntime::motion_kind(const Tracked &window,
         const Observation &observation,
         const std::optional<Motion> &motion) const {
         if (!m_core.policy().enabled || m_core.policy().inert || !m_core.policy().movement)
@@ -606,8 +604,8 @@ namespace hyprimate::animation {
         if (motion->translated) return MotionKind::Move;
         return std::nullopt;
     }
-    template <class Port, class... Styles>
-    void CWindowAnimations<Port, StyleList<Styles...>>::frame(const FrameStamp &stamp) {
+
+    void WindowAnimationRuntime::frame(const FrameStamp &stamp) {
         const auto ticket = callback_ticket();
         const auto warp_active = [this] { return m_warps.active(); };
         const auto take_expired = [this] { return m_tracked.take_expired(); };
@@ -624,41 +622,36 @@ namespace hyprimate::animation {
             WindowAnimationCore::FrameBackend{tick_screens_op, step_mapped, step_dying});
     }
 
-    template <class Port, class... Styles>
-    bool CWindowAnimations<Port, StyleList<Styles...>>::active(Handle handle) const {
-        return record(handle) != nullptr &&
-               visit(handle, []<class Style>(const auto &, const auto &) {});
+    bool WindowAnimationRuntime::active(Handle handle) const {
+        return record(handle) != nullptr && visit(handle, [](const IWindowEffectBackend &) {});
     }
-    template <class Port, class... Styles>
-    std::optional<Frame> CWindowAnimations<Port, StyleList<Styles...>>::view(Handle handle) const {
+
+    std::optional<Frame> WindowAnimationRuntime::view(Handle handle) const {
         const auto *entry = record(handle);
         if (entry == nullptr || !active(handle)) {
             return std::nullopt;
         }
         return entry->current;
     }
-    template <class Port, class... Styles>
-    std::optional<Frame> CWindowAnimations<Port, StyleList<Styles...>>::mapped_view(
-        Handle handle) const {
+
+    std::optional<Frame> WindowAnimationRuntime::mapped_view(Handle handle) const {
         const auto *entry = record(handle);
         return entry != nullptr && entry->is_mapped() ? view(handle) : std::nullopt;
     }
-    template <class Port, class... Styles>
-    bool CWindowAnimations<Port, StyleList<Styles...>>::needs_frame(MonitorId monitor) const {
+
+    bool WindowAnimationRuntime::needs_frame(MonitorId monitor) const {
         if (m_core.needs_frame(monitor)) return true;
-        return (screen_needs_frame<Styles>(monitor) || ...);
+        return screen_needs_frame(monitor);
     }
-    template <class Port, class... Styles>
-    template <class Style>
-    bool CWindowAnimations<Port, StyleList<Styles...>>::screen_needs_frame(
-        MonitorId monitor) const {
-        if constexpr (ScreenNeedsFrame<Style, typename Style::Resources>) {
-            return Style::Screen::needs_frame(m_resources.template get<Style>(), monitor);
+
+    bool WindowAnimationRuntime::screen_needs_frame(MonitorId monitor) const {
+        for (auto *backend : m_backends) {
+            if (backend->screen_needs_frame(monitor)) return true;
         }
         return false;
     }
-    template <class Port, class... Styles>
-    void CWindowAnimations<Port, StyleList<Styles...>>::monitor_changed(MonitorId monitor) {
+
+    void WindowAnimationRuntime::monitor_changed(MonitorId monitor) {
         ++m_continuation_revision;
         if (needs_frame(monitor)) {
             if (const auto facts = m_port.monitor_facts(monitor)) {
@@ -682,20 +675,12 @@ namespace hyprimate::animation {
                 end(entry.handle, End::Interrupted);
             }
         });
-        (
-            [&] {
-                if constexpr (ScreenClears<Styles, typename Styles::Resources>) {
-                    Styles::Screen::clear(
-                        m_resources.template get<Styles>(), std::optional<MonitorId>{monitor});
-                }
-            }(),
-            ...);
+        for (auto *backend : m_backends) backend->screen_clear(monitor);
         m_core.clear_screen_frame(monitor);
         m_port.recheck_scanout(monitor);
     }
 
-    template <class Port, class... Styles>
-    void CWindowAnimations<Port, StyleList<Styles...>>::monitor_removed(MonitorId monitor) {
+    void WindowAnimationRuntime::monitor_removed(MonitorId monitor) {
         monitor_changed(monitor);
         for_each_entry_reverse([&](const Record &entry) {
             if (!entry.is_mapped() || entry.monitor != monitor ||
@@ -728,8 +713,8 @@ namespace hyprimate::animation {
             }
         });
     }
-    template <class Port, class... Styles>
-    void CWindowAnimations<Port, StyleList<Styles...>>::detach_transformers() {
+
+    void WindowAnimationRuntime::detach_transformers() {
         std::exception_ptr first_failure;
         m_tracked.for_each_existing(callback_ticket(), [&](const Tracked &window) {
             if (window.handle) {
@@ -743,12 +728,12 @@ namespace hyprimate::animation {
         });
         if (first_failure) std::rethrow_exception(first_failure);
     }
-    template <class Port, class... Styles>
-    void CWindowAnimations<Port, StyleList<Styles...>>::end_all() {
+
+    void WindowAnimationRuntime::end_all() {
         reset(false);
     }
-    template <class Port, class... Styles>
-    void CWindowAnimations<Port, StyleList<Styles...>>::reset(bool preserve_pinned) {
+
+    void WindowAnimationRuntime::reset(bool preserve_pinned) {
         ++m_continuation_revision;
         const auto monitor_facts = [this](
                                        MonitorId monitor) { return m_port.monitor_facts(monitor); };
@@ -772,29 +757,42 @@ namespace hyprimate::animation {
 #endif
             end(entry.handle, End::Interrupted);
         };
-        const auto clear_for = [this]<class Style> {
-            return [this] {
-                if constexpr (ScreenClears<Style, typename Style::Resources>)
-                    Style::Screen::clear(m_resources.template get<Style>(), std::nullopt);
-            };
+        // Clear bindings iterate the actual backends; no heap storage when no
+        // backend is screen-capable, lexical stable storage when screens act.
+        struct ClearScreen {
+            IWindowEffectBackend *backend;
+            void operator()() const {
+                backend->screen_clear(std::nullopt);
+            }
         };
-        const auto clear_tuple = std::tuple{clear_for.template operator()<Styles>()...};
-        const auto clear_refs = [&]<std::size_t... Is>(std::index_sequence<Is...>) {
-            return std::array<std::function_ref<void()>, sizeof...(Styles)>{
-                std::function_ref<void()>{std::get<Is>(clear_tuple)}...};
-        }(std::index_sequence_for<Styles...>{});
-        const std::span<const std::function_ref<void()>> clear_screens(clear_refs);
+        std::size_t screen_count = 0;
+        for (auto *backend : m_backends) {
+            if (backend->supports_screen_clear()) ++screen_count;
+        }
+        std::vector<ClearScreen> clear_ops;
+        std::vector<std::function_ref<void()>> clear_refs;
+        std::span<const std::function_ref<void()>> clear_screens{};
+        if (screen_count != 0) {
+            clear_ops.reserve(screen_count);
+            for (auto *backend : m_backends) {
+                if (!backend->supports_screen_clear()) continue;
+                clear_ops.push_back(ClearScreen{backend});
+            }
+            clear_refs.reserve(clear_ops.size());
+            for (auto &op : clear_ops) clear_refs.emplace_back(op);
+            clear_screens = {clear_refs.data(), clear_refs.size()};
+        }
         m_core.reset(preserve_pinned,
             m_callbacks,
             WindowAnimationCore::ResetPort{monitor_facts, damage, schedule, suppress_native},
             WindowAnimationCore::ResetBackend{needs_frame_op, retire, clear_screens});
     }
-    template <class Port, class... Styles>
-    void CWindowAnimations<Port, StyleList<Styles...>>::reload() {
+
+    void WindowAnimationRuntime::reload() {
         std::vector<MonitorId> outputs;
         for (std::size_t index = 0; index < m_core.screen_frame_count(); ++index) {
             const auto monitor = m_core.screen_monitor_at(index);
-            if ((screen_needs_frame<Styles>(monitor) || ...)) outputs.push_back(monitor);
+            if (screen_needs_frame(monitor)) outputs.push_back(monitor);
         }
         reset(true);
         const auto ticket = callback_ticket();
@@ -817,5 +815,20 @@ namespace hyprimate::animation {
             current->workspace_movement = m_core.policy().workspace_movement && current->previous &&
                                           !current->previous->pinned;
         });
+    }
+    void WindowAnimationRuntime::for_each_dying_view(
+        std::function_ref<void(DyingView)> function) const {
+        m_core.for_each_dying_view(callback_ticket(), function);
+    }
+
+    std::uint64_t WindowAnimationRuntime::next_seed() noexcept {
+#ifdef HYPRIMATE_DIAGNOSTICS
+        static const bool FIXED = [] {
+            const auto *value = std::getenv("HYPRIMATE_BENCHMARK_FIXED_SEED");
+            return value && std::strcmp(value, "1") == 0;
+        }();
+        if (FIXED) return m_seed = 0x1177ULL;
+#endif
+        return ++m_seed;
     }
 }  // namespace hyprimate::animation

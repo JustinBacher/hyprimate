@@ -9,7 +9,7 @@
 #include "HyprWindowPortGeometry.hpp"
 #include "WindowAnimationPass.hpp"
 #include "compositors/hyprland/gl/NativeResource.hpp"
-#include "window/WindowAnimations.hpp"
+#include "compositors/hyprland/window/HyprWindowAnimationBinding.hpp"
 
 using namespace hyprimate::animation;
 using namespace hyprimate::window_port_detail;

@@ -93,7 +93,7 @@ def runtime_style_violations(source_root):
 
 
 def generic_window_style_violations(source_root):
-    """Style names belong in the style list, not shared WindowAnimations code."""
+    """Style names belong in the style list, not shared window animation code."""
     window = source_root / 'window'
     if not window.is_dir():
         return []
@@ -111,7 +111,7 @@ def generic_window_style_violations(source_root):
     ]
     forbidden = re.compile('|'.join(f'(?:{pattern})' for pattern in patterns))
     violations = []
-    for source in sorted(window.glob('WindowAnimations*')):
+    for source in sorted(window.glob('WindowAnimation*')):
         if not source.is_file() or source.suffix not in SOURCE_EXTENSIONS | {'.tpp'}:
             continue
         generated_macro = False
@@ -228,25 +228,86 @@ class StyleIndependenceTests(unittest.TestCase):
         violations = generic_window_style_violations(ROOT / 'src')
         self.assertFalse(violations, '\n' + '\n'.join(violations))
 
-    def test_generic_window_animations_rule_detects_tpp_names(self):
+    def test_generic_window_animations_rule_detects_compiled_style_names(self):
         with tempfile.TemporaryDirectory() as tmp:
             source_root = Path(tmp) / 'src'
             window = source_root / 'window'
             for name in ('liquid', 'paper'):
                 (window / name).mkdir(parents=True)
                 (window / name / 'Style.cmake').touch()
-            (window / 'WindowAnimations.hpp').write_text(
-                'auto kind = Style::KIND;\nusing Runtime = CWindowAnimations<>;\n')
-            (window / 'WindowAnimations.tpp').write_text(
+            (window / 'WindowAnimationRuntime.hpp').write_text('auto kind = Style::KIND;\n')
+            (window / 'WindowAnimationRuntime.cpp').write_text(
                 '#include "window/liquid/Liquid.hpp"\n'
                 'auto paper = config::Style::Paper;\n')
-            (window / 'WindowAnimationsClose.tpp').write_text(
+            (window / 'WindowAnimationsClose.cpp').write_text(
                 'using LiquidStyle = SLiquidStyle;\n')
             (window / 'Other.hpp').write_text('auto paper = config::Style::Paper;\n')
             violations = generic_window_style_violations(source_root)
             self.assertEqual(len(violations), 3, violations)
-            self.assertTrue(any('WindowAnimations.tpp' in violation for violation in violations))
-            self.assertTrue(any('WindowAnimationsClose.tpp' in violation for violation in violations))
+            self.assertTrue(any('WindowAnimationRuntime.cpp' in violation for violation in violations))
+            self.assertTrue(any('WindowAnimationsClose.cpp' in violation for violation in violations))
+
+    def test_window_animation_orchestration_is_compiled_in_core(self):
+        cmake = (ROOT / 'CMakeLists.txt').read_text(encoding='utf-8')
+        sources = re.search(r'\bset\(WINDOW_ANIMATION_RUNTIME_SOURCES\s+([^)]*)\)', cmake)
+        core = re.search(r'\badd_library\(hyprimate-core\s+STATIC\s+([^)]*)\)', cmake)
+        self.assertIsNotNone(sources, 'Missing window animation runtime sources')
+        self.assertIsNotNone(core, 'Missing hyprimate-core source list')
+        self.assertIn('${WINDOW_ANIMATION_RUNTIME_SOURCES}', core[1].split())
+        window = ROOT / 'src/window'
+        for name, entry in (
+            ('WindowAnimationRuntime.cpp', 'configure'),
+            ('WindowAnimationsMapped.cpp', 'begin_mapped'),
+            ('WindowAnimationsClose.cpp', 'close'),
+            ('WindowAnimationsDraw.cpp', 'draw'),
+        ):
+            with self.subTest(source=name):
+                self.assertIn(f'src/window/{name}', sources[1].split())
+                self.assertRegex((window / name).read_text(encoding='utf-8'),
+                                 rf'\bWindowAnimationRuntime::\s*{entry}\s*\(')
+
+        runtime = (window / 'WindowAnimationRuntime.hpp').read_text(encoding='utf-8')
+        self.assertRegex(runtime, r'\bclass\s+WindowAnimationRuntime\s*(?:final\s*)?\{')
+        self.assertNotRegex(runtime, r'\btemplate\s*<[^;{}]*>\s*class\s+WindowAnimationRuntime\b')
+        binding = (window / 'WindowAnimationBinding.hpp').read_text(encoding='utf-8')
+        self.assertRegex(binding, r'\bclass\s+WindowAnimationBinding\s*<[^;{}]*\bpublic\s+WindowAnimationRuntime\b')
+
+        native = ROOT / 'src/compositors/hyprland/window/HyprWindowAnimationBinding.hpp'
+        self.assertRegex(native.read_text(encoding='utf-8'),
+                         r'\bclass\s+HyprWindowAnimations\b[^;{}]*'
+                         r'\bWindowAnimationBinding\s*<\s*CHyprWindowPort\s*,\s*ProductionStyles\s*>')
+        full_tests = (ROOT / 'tests/WindowAnimationsTests.cpp').read_text(encoding='utf-8')
+        self.assertRegex(full_tests, r'\bWindowAnimationBinding\s*<\s*FakeWindowPort\s*,')
+        for target, build in (
+            ('hyprimate', (ROOT / 'tools/compositors/hyprland.cmake').read_text(encoding='utf-8')),
+            ('window-animations-tests', cmake),
+        ):
+            with self.subTest(target=target):
+                self.assertRegex(build, rf'\btarget_link_libraries\({target}\s+[^)]*\bhyprimate-core\b')
+
+    def test_retired_window_animation_templates_are_absent(self):
+        retired_file = re.compile(
+            r'WindowAnimations(?:Implementation)?\.hpp|(?:Hypr)?WindowAnimation\w*\.tpp')
+        retired_code = re.compile(
+            r'\bCWindowAnimations\b|\bextern\s+template\b[^;]*\b'
+            r'(?:HyprWindowAnimations|WindowAnimationBinding|WindowAnimationRuntime)\b')
+        violations = []
+        for root in (ROOT / 'src', ROOT / 'tests'):
+            for source in sorted(root.rglob('*')):
+                if not source.is_file() or source.suffix not in SOURCE_EXTENSIONS | {'.tpp'}:
+                    continue
+                path = source.relative_to(ROOT)
+                if retired_file.fullmatch(source.name):
+                    violations.append(f'{path}: retired orchestration file')
+                    continue
+                text = source.read_text(encoding='utf-8')
+                for match in INCLUDE.finditer(text):
+                    if retired_file.fullmatch(Path(match[2]).name):
+                        violations.append(f'{path}: includes {match[2]}')
+                for match in retired_code.finditer(text):
+                    line = text.count('\n', 0, match.start()) + 1
+                    violations.append(f'{path}:{line}: retired orchestration template')
+        self.assertFalse(violations, '\n' + '\n'.join(violations))
 
     def test_runtime_does_not_name_styles(self):
         violations = runtime_style_violations(ROOT / 'src')

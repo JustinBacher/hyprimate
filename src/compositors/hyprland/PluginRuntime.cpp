@@ -42,6 +42,7 @@
 #include "compositors/hyprland/window/HyprContinuationOutput.hpp"
 #include "compositors/hyprland/window/HyprContinuationPresentation.hpp"
 #include "compositors/hyprland/window/HyprStockContinuationOutput.hpp"
+#include "compositors/hyprland/window/HyprWindowAnimationBinding.hpp"
 #include "compositors/hyprland/window/HyprWindowPort.hpp"
 #include "compositors/hyprland/window/StyleTypes.hpp"
 #include "compositors/hyprland/workspace/WorkspaceAnimation.hpp"
@@ -50,7 +51,6 @@
 #include "perf/LiveProfiler.hpp"
 #include "shader/WindowBackendParameters.hpp"
 #include "window/ContinuationBroker.hpp"
-#include "window/WindowAnimations.hpp"
 
 namespace {
     constexpr const char *WOBBLE_MESSAGE =

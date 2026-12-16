@@ -1,11 +1,10 @@
-#include "HyprWindowAnimations.hpp"
-#include "HyprWindowPort.hpp"
-#include "compositors/hyprland/window/shader/ShaderStyle.hpp"
-#include "window/WindowAnimationsImplementation.hpp"
+#include <cstdint>
 
-// Single production instantiation. The matching extern template declaration
-// is in StyleTypes.hpp; this TU avoids it so extern-template and explicit
-// instantiation do not share one TU. Covers non-template members only.
-namespace hyprimate::animation {
-    template class CWindowAnimations<CHyprWindowPort, ProductionStyles>;
+#include "HyprWindowAnimationBinding.hpp"
+
+HyprWindowAnimations::HyprWindowAnimations(CHyprWindowPort &port,
+    hyprimate::animation::StyleResources<ProductionStyles> &resources,
+    std::uint64_t initial_seed)
+    : hyprimate::animation::WindowAnimationBinding<CHyprWindowPort, ProductionStyles>(
+          port, resources, initial_seed) {
 }

@@ -29,6 +29,7 @@
 #include "StyleTypes.hpp"
 #include "compositors/hyprland/CaptureScope.hpp"
 #include "compositors/hyprland/gl/NativeFramebuffer.hpp"
+#include "compositors/hyprland/window/HyprWindowAnimationBinding.hpp"
 #include "diagnostics/ClothResizeTrace.hpp"
 #include "diagnostics/SmokeEvidence.hpp"
 #include "diagnostics/WorkerReceiptMarker.hpp"
@@ -36,7 +37,6 @@
 #include "perf/GpuTimer.hpp"
 #include "shader/PresentationTracker.hpp"
 #include "window/Profiling.hpp"
-#include "window/WindowAnimations.hpp"
 
 using namespace Render;
 using namespace hyprimate::animation;

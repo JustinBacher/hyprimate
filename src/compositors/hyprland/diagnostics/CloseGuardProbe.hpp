@@ -17,8 +17,8 @@
 #include "compositors/hyprland/gl/NativeFramebuffer.hpp"
 #include "compositors/hyprland/window/AnimationCloseRendererPrivate.hpp"
 #include "compositors/hyprland/window/CloseRenderGuard.hpp"
+#include "compositors/hyprland/window/HyprWindowAnimationBinding.hpp"
 #include "diagnostics/SmokeEvidence.hpp"
-#include "window/WindowAnimations.hpp"
 
 namespace hyprimate::diagnostics {
     // Diagnostics only. Forming &Derived::m_framebuffer inside this derived

@@ -6,6 +6,7 @@
 #include <cstring>
 #include <functional>
 #include <limits>
+#include <memory>
 #include <optional>
 #include <set>
 #include <vector>
@@ -15,7 +16,7 @@
 #include "config_settings_generated.hpp"
 #include "window/CloseBatch.hpp"
 #include "window/PublicationReceipt.hpp"
-#include "window/WindowAnimationsImplementation.hpp"
+#include "window/WindowAnimationBinding.hpp"
 
 using namespace hyprimate;
 using namespace hyprimate::animation;
@@ -310,7 +311,7 @@ namespace {
     using Other = TestStyle<config::Style::Paper>;
     using Effect = TestStyle<config::Style::Shader>;
     using List = StyleList<Style, Other, Effect>;
-    using Module = CWindowAnimations<FakeWindowPort, List>;
+    using Module = WindowAnimationBinding<FakeWindowPort, List>;
 
     struct BubbleScreenStyle : TestStyle<config::Style::Bubble> {
         struct Resources : TestStyle::Resources {
@@ -354,7 +355,7 @@ namespace {
 
     struct BubbleScreenFixture {
         using Controller =
-            CWindowAnimations<ScreenCallbackPort, StyleList<BubbleScreenStyle, Other>>;
+            WindowAnimationBinding<ScreenCallbackPort, StyleList<BubbleScreenStyle, Other>>;
         ScreenCallbackPort port;
         Controller::Resources resources;
         Controller module{port, resources};
@@ -701,7 +702,7 @@ namespace {
         }
     };
     using SwarmLifecycleModule =
-        CWindowAnimations<FakeWindowPort, StyleList<SwarmLifecycleStyle, LifecycleStyle>>;
+        WindowAnimationBinding<FakeWindowPort, StyleList<SwarmLifecycleStyle, LifecycleStyle>>;
     struct SwarmLifecycleFixture {
         FakeWindowPort port;
         SwarmLifecycleModule::Resources resources;
@@ -974,7 +975,7 @@ namespace {
     };
     using LifecycleNative = TestStyle<config::Style::Liquid>;
     using LifecycleModule =
-        CWindowAnimations<LifecyclePort, StyleList<LifecycleStyle, LifecycleNative>>;
+        WindowAnimationBinding<LifecyclePort, StyleList<LifecycleStyle, LifecycleNative>>;
 
     // Hides the source-aware authorize_projected_mapped overloads inherited
     // from LifecycleStyle, leaving only the bare (state, resources) form.
@@ -987,7 +988,7 @@ namespace {
         }
     };
     using BareAuthorizationModule =
-        CWindowAnimations<LifecyclePort, StyleList<BareAuthorizationStyle, LifecycleNative>>;
+        WindowAnimationBinding<LifecyclePort, StyleList<BareAuthorizationStyle, LifecycleNative>>;
     struct BareAuthorizationFixture {
         LifecyclePort port;
         BareAuthorizationModule::Resources resources;
@@ -3947,7 +3948,7 @@ namespace {
     }
 
     void isolated_mesh_buffers() {
-        using MeshModule = CWindowAnimations<FakeWindowPort, StyleList<MeshStyle>>;
+        using MeshModule = WindowAnimationBinding<FakeWindowPort, StyleList<MeshStyle>>;
         Fixture fixture;
         fixture.window(1);
         MeshModule::Resources resources;
@@ -10386,8 +10387,29 @@ namespace {
         CHECK(port.detached.size() == 1);
     }
 
+    void native_values_preserve_owned_and_borrowed_lifetimes() {
+        auto native = std::make_shared<int>(17);
+        using Image = decltype(native);
+        const std::weak_ptr<int> observed = native;
+        const auto window = NativeWindowRef::from(observed);
+        auto owned = OwnedWindowImage::from(std::move(native));
+        auto copy = owned;
+        CHECK(observed.use_count() == 2);
+        auto retained = std::move(copy);
+        CHECK(observed.use_count() == 2);
+        const auto borrowed = WindowImageView::from(&retained.get<Image>());
+        CHECK(borrowed.try_get<int>() == nullptr);
+        CHECK(*borrowed.get<Image>() == 17);
+        CHECK(observed.use_count() == 2);
+        owned = {};
+        CHECK(!window.get<std::weak_ptr<int>>().expired());
+        retained = {};
+        CHECK(window.get<std::weak_ptr<int>>().expired());
+    }
+
 }  // namespace
 int main() try {
+    native_values_preserve_owned_and_borrowed_lifetimes();
     pending_close_defers_native_suppression_until_presented();
     required_posed_close_blur_rejects_denial_and_revocation();
     lifecycle_close_clock_interrupts_on_stalls_and_long_gap();

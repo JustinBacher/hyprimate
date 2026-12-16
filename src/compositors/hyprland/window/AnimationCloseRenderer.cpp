@@ -39,9 +39,9 @@
 #include "StyleTypes.hpp"
 #include "WindowAnimationPass.hpp"
 #include "compositors/hyprland/CaptureScope.hpp"
+#include "compositors/hyprland/window/HyprWindowAnimationBinding.hpp"
 #include "diagnostics/SmokeEvidence.hpp"
 #include "window/WindowAnimationGeometry.hpp"
-#include "window/WindowAnimations.hpp"
 
 namespace hyprimate::animation::close_detail {
     bool capture_or_replay(const Render::CRenderContext &ctx) {

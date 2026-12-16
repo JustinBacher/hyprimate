@@ -11,9 +11,9 @@
 #include "HyprAnimationCanvas.hpp"
 #include "HyprWindowPort.hpp"
 #include "StyleTypes.hpp"
+#include "compositors/hyprland/window/HyprWindowAnimationBinding.hpp"
 #include "diagnostics/SmokeEvidence.hpp"
 #include "diagnostics/WorkerReceiptMarker.hpp"
-#include "window/WindowAnimations.hpp"
 
 using namespace hyprimate::animation;
 using namespace hyprimate::animation::close_detail;

@@ -74,14 +74,4 @@ namespace hyprimate::animation {
     template <class Style, class Resources, class Draw>
     concept ScreenAfterWindows = requires(
         Resources &resources, const Draw &draw) { Style::Screen::after_windows(resources, draw); };
-    template <class Port, class Handle>
-    concept InterruptsContinuation =
-        requires(Port &port, Handle handle) { port.interrupt_continuation(handle); };
-    template <class Port>
-    concept SupportsDrawnWorkerClose = requires(Port &port) { port.supports_drawn_worker_close(); };
-    template <class Port, class Handle, class Window, class Canvas>
-    concept CapturesBackdropWithLifecycle =
-        requires(Port &port, Handle handle, const Window &window, Canvas &canvas, FrameId frame) {
-            port.capture_backdrop(handle, window, canvas, true, frame);
-        };
 }  // namespace hyprimate::animation
