@@ -86,6 +86,7 @@ add_library(hyprimate SHARED
     src/compositors/hyprland/shader/HyprWallpaperSource.cpp
     src/compositors/hyprland/shader/ShaderWallpaper.cpp
     src/compositors/hyprland/workspace/WorkspaceCapture.cpp
+    src/compositors/hyprland/workspace/WorkspaceCaptureBank.cpp
     src/compositors/hyprland/workspace/WorkspaceCaptureViews.cpp
     src/compositors/hyprland/workspace/WorkspaceAnimation.cpp
     src/compositors/hyprland/workspace/WorkspaceHookBridge.cpp
@@ -93,7 +94,10 @@ add_library(hyprimate SHARED
     src/compositors/hyprland/workspace/WorkspaceInputMethodWatcher.cpp
     src/compositors/hyprland/workspace/WorkspaceCaptureBuffers.cpp
     src/compositors/hyprland/workspace/WorkspacePreviews.cpp
+    src/compositors/hyprland/workspace/WorkspacePreviewService.cpp
     src/compositors/hyprland/workspace/WorkspacePresentationPass.cpp
+    src/compositors/hyprland/workspace/WorkspaceRenderOutputState.cpp
+    src/compositors/hyprland/workspace/WorkspaceSafetyOracle.cpp
     src/compositors/hyprland/workspace/WorkspaceStyleDispatch.cpp
     src/compositors/hyprland/workspace/WorkspaceSpring.cpp
     src/compositors/hyprland/workspace/planet_hop/PlanetCurves.cpp

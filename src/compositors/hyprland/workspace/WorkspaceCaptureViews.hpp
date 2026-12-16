@@ -9,7 +9,6 @@
 
 #include "compositors/hyprland/gl/NativeResource.hpp"
 #include "compositors/hyprland/workspace/WorkspaceFrame.hpp"
-#include "compositors/hyprland/workspace/WorkspacePreviewService.hpp"
 #include "shader/GlesRuntime.hpp"
 
 namespace hyprimate::workspace {
