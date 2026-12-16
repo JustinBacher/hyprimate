@@ -164,7 +164,7 @@ namespace hyprimate::animation {
         if (m_warps.active()) {
             return false;
         }
-        if (m_policy.during_workspace_switch) {
+        if (m_core.policy().during_workspace_switch) {
             return true;
         }
         const auto ticket = callback_ticket();
@@ -198,10 +198,10 @@ namespace hyprimate::animation {
         const auto INCARNATION = tracked_window.incarnation;
         const auto CURRENT_HANDLE = tracked_window.handle;
         const auto WINDOW = tracked_window.window;
-        const auto CONFIGURE_REVISION = m_configure_revision;
+        const auto CONFIGURE_REVISION = m_core.configure_revision();
         const auto TICKET = callback_ticket();
         const auto unchanged = [&] {
-            return TICKET.valid() && m_configure_revision == CONFIGURE_REVISION;
+            return TICKET.valid() && m_core.configure_revision() == CONFIGURE_REVISION;
         };
         const auto current = [&]() -> Tracked * {
             if (!unchanged()) return nullptr;
@@ -221,8 +221,8 @@ namespace hyprimate::animation {
         }
         auto *window = current();
         if (window == nullptr) return false;
-        const bool SWITCHING =
-            !m_policy.during_workspace_switch && m_port.workspace_switch(observation.monitor);
+        const bool SWITCHING = !m_core.policy().during_workspace_switch &&
+                               m_port.workspace_switch(observation.monitor);
         window = current();
         if (window == nullptr) return false;
         if (SWITCHING) {
@@ -303,8 +303,9 @@ namespace hyprimate::animation {
         };
         const auto base_moves = [&] {
             bool moves = false;
-            if (motion && m_policy.movement && m_policy.enabled && !m_policy.inert) {
-                selected(m_policy.style, [&]<class Style>(auto &resources) {
+            if (motion && m_core.policy().movement && m_core.policy().enabled &&
+                !m_core.policy().inert) {
+                selected(m_core.policy().style, [&]<class Style>(auto &resources) {
                     if constexpr (requires { Style::moves(*motion, resources); }) {
                         moves = Style::moves(*motion, resources);
                     } else {
@@ -329,13 +330,13 @@ namespace hyprimate::animation {
             .no_screen_share = observation.no_screen_share,
             .driven = window->driven,
             .goal_body = observation.goal_body,
-            .policy_style = m_policy.style,
-            .open_style = m_policy.open_style,
-            .move_style = m_policy.move_style,
-            .resize_style = m_policy.resize_style,
-            .policy_opening = m_policy.opening,
-            .policy_enabled = m_policy.enabled,
-            .policy_inert = m_policy.inert,
+            .policy_style = m_core.policy().style,
+            .open_style = m_core.policy().open_style,
+            .move_style = m_core.policy().move_style,
+            .resize_style = m_core.policy().resize_style,
+            .policy_opening = m_core.policy().opening,
+            .policy_enabled = m_core.policy().enabled,
+            .policy_inert = m_core.policy().inert,
             .active_motion = active_motion,
             .motion_style_override = motion_style_override,
             .current_handle = window->handle,
@@ -571,10 +572,11 @@ namespace hyprimate::animation {
                 }
             }
         }
-        const auto KIND = open_override ? OPEN_KIND : m_policy.style;
-        const bool TRY_OPEN = OPENING && m_policy.opening && m_policy.enabled && !m_policy.inert &&
-                              (open_override || (!motion_style && !m_policy.open_style &&
-                                  mapped_allowed(KIND, nullptr)));
+        const auto KIND = open_override ? OPEN_KIND : m_core.policy().style;
+        const bool TRY_OPEN = OPENING && m_core.policy().opening && m_core.policy().enabled &&
+                              !m_core.policy().inert &&
+                              (open_override || (!motion_style && !m_core.policy().open_style &&
+                                                    mapped_allowed(KIND, nullptr)));
         if (!reborrow()) return;
         bool acquired = false;
         if (!window->handle && TRY_OPEN) {
@@ -674,11 +676,12 @@ namespace hyprimate::animation {
                     end(*handle, End::Interrupted);
                 }
             }
-        } else if (!window->handle && !(m_policy.open_style && open_interpolation) &&
-            base_moves() && mapped_allowed(m_policy.style, nullptr)) {
+        } else if (!window->handle && !(m_core.policy().open_style && open_interpolation) &&
+                   base_moves() && mapped_allowed(m_core.policy().style, nullptr)) {
             // An overridden Open's interpolation is not base-style motion, even after
             // the Open instance ended early (e.g. an instance-only package fault).
-            if (reborrow() && !window->handle) acquire(*window, observation, next_seed(), m_policy.style);
+            if (reborrow() && !window->handle)
+                acquire(*window, observation, next_seed(), m_core.policy().style);
         }
     }
     template <class Port, class... Styles>
@@ -808,7 +811,8 @@ namespace hyprimate::animation {
                         if (reborrow()) {
                             window->previous = *observation;
                             window->previous_sample = stamp.now;
-                            window->workspace_movement = m_policy.workspace_movement && !observation->pinned;
+                            window->workspace_movement =
+                                m_core.policy().workspace_movement && !observation->pinned;
                         }
                         return;
                     }
@@ -824,7 +828,7 @@ namespace hyprimate::animation {
             }
         }
         const bool WORKSPACE_BYPASS =
-            !m_policy.during_workspace_switch && m_port.workspace_switch(stamp.monitor);
+            !m_core.policy().during_workspace_switch && m_port.workspace_switch(stamp.monitor);
         if (!reborrow()) return;
         std::optional<Observation> bypass_sample;
         if (WORKSPACE_BYPASS && window->driven && window->handle) {
@@ -851,15 +855,17 @@ namespace hyprimate::animation {
             if (!bypass_sample) window->previous = *observation;
         }
         std::optional<Motion> motion;
-        const bool WORKSPACE_MOVEMENT = m_policy.workspace_movement && !observation->pinned;
+        const bool WORKSPACE_MOVEMENT = m_core.policy().workspace_movement && !observation->pinned;
         if (window->previous) {
             bool SWEEP = false;
             if constexpr (requires { m_port.continuation_host(); }) {
-                if (m_policy.movement && m_port.continuation_host()) {
+                if (m_core.policy().movement && m_port.continuation_host()) {
                     const auto &sample = bypass_sample ? *bypass_sample : *observation;
                     const auto kind = WindowMappedLifecycle::sampled_motion_kind(sample, window->previous->body);
-                    const auto style = kind == MotionKind::Move ? m_policy.move_style.value_or(m_policy.style) :
-                        m_policy.resize_style.value_or(m_policy.style);
+                    const auto style =
+                        kind == MotionKind::Move
+                            ? m_core.policy().move_style.value_or(m_core.policy().style)
+                            : m_core.policy().resize_style.value_or(m_core.policy().style);
                     selected(style, [&]<class Style>(auto &resources) {
                         if constexpr (requires { Style::requests_large_sweep(resources, kind); })
                             SWEEP |= Style::requests_large_sweep(resources, kind);
@@ -882,15 +888,17 @@ namespace hyprimate::animation {
         const bool OPEN_INTERPOLATION = !ACTIVE_MOTION && motion && !CLASSIFIED.held && !CLASSIFIED.resize_held &&
             open_interpolation(*window, CLASSIFIED, *motion);
         std::optional<config::Style> motion_style_override;
-        if (ACTIVE_MOTION == MotionKind::Resize && !m_policy.resize_style && motion && motion->translated) {
-            selected(m_policy.style, [&]<class Style>(const auto &resources) {
+        if (ACTIVE_MOTION == MotionKind::Resize && !m_core.policy().resize_style && motion &&
+            motion->translated) {
+            selected(m_core.policy().style, [&]<class Style>(const auto &resources) {
                 if (const auto fallback = detail::translated_resize_motion<Style>(resources)) {
                     ACTIVE_MOTION = fallback;
-                    motion_style_override = m_policy.style;
+                    motion_style_override = m_core.policy().style;
                 }
             });
         }
-        if (ACTIVE_MOTION == MotionKind::Resize && !m_policy.resize_style && window->handle) {
+        if (ACTIVE_MOTION == MotionKind::Resize && !m_core.policy().resize_style &&
+            window->handle) {
             const auto *entry = mapped_record(*window->handle);
             const auto latched_motion = entry && entry->window_lifecycle
                 ? entry->mapped().mapped_motion : std::nullopt;
@@ -958,8 +966,15 @@ namespace hyprimate::animation {
         const auto &GOAL = window->driven && detail::same_box(observation->goal_body, window->last_warp)
                                ? window->goal
                                : observation->goal_body;
-        const MappedStepFacts facts = MappedStepFacts{GOAL, motion, *ELAPSED, window->id, m_policy.movement,
-            m_policy.opening, WORKSPACE_BYPASS, stamp.frame, entry->continuation_event_seed};
+        const MappedStepFacts facts = MappedStepFacts{GOAL,
+            motion,
+            *ELAPSED,
+            window->id,
+            m_core.policy().movement,
+            m_core.policy().opening,
+            WORKSPACE_BYPASS,
+            stamp.frame,
+            entry->continuation_event_seed};
         Step STEP = WindowMappedLifecycle::prepare_step(*observation, facts);
         if (entry->mapped().mapped_motion) {
             const auto CURRENT_BODY = detail::presented_body(*observation);
@@ -978,12 +993,12 @@ namespace hyprimate::animation {
         const auto &WINDOW = native.reference();
         auto *current_window = window;
         const auto TICKET = callback_ticket();
-        const auto CONFIGURE_REVISION = m_configure_revision;
+        const auto CONFIGURE_REVISION = m_core.configure_revision();
         const auto CONTINUATION_REVISION = m_continuation_revision;
         // Mapped callbacks may retire/rebind the owner or advance the same frame again.
         const auto refresh_frame = [&] {
             if (!TICKET.valid() ||
-                (LIFECYCLE && (m_configure_revision != CONFIGURE_REVISION ||
+                (LIFECYCLE && (m_core.configure_revision() != CONFIGURE_REVISION ||
                                   m_continuation_revision != CONTINUATION_REVISION)))
                 return false;
             current_window = native.reborrow_owner(m_tracked, CURRENT_HANDLE);
@@ -1211,7 +1226,8 @@ namespace hyprimate::animation {
                 }
                 if (!completed) {
                     if (entry->current.owner_pending &&
-                        (!m_policy.close_available || !entry->current.publish_projected_work)) {
+                        (!m_core.policy().close_available ||
+                            !entry->current.publish_projected_work)) {
                         // Without the close snapshot hook an early Close could
                         // reveal an already-owned transparent Open as a flat fadeout.
                         retire(ATTEMPTED);
@@ -1348,7 +1364,7 @@ namespace hyprimate::animation {
                                          owner_output_allowed(*fresh) && refresh_frame() &&
                                          public_mapped_source_allowed(*current_window, *fresh) &&
                                          refresh_frame() &&
-                                         (m_policy.during_workspace_switch ||
+                                         (m_core.policy().during_workspace_switch ||
                                              !m_port.workspace_switch(fresh->monitor));
                     return refresh_frame() && ALLOWED;
                 }
@@ -1361,7 +1377,7 @@ namespace hyprimate::animation {
                 const auto fresh = m_port.observe(WINDOW);
                 if (!refresh_frame()) return;
                 const bool SETTLED = fresh && detail::same_observation(*fresh, *actual) &&
-                                     (m_policy.during_workspace_switch ||
+                                     (m_core.policy().during_workspace_switch ||
                                          !m_port.workspace_switch(fresh->monitor)) &&
                                      refresh_frame() && actual_owner_allowed(*fresh);
                 if (!refresh_frame()) return;

@@ -137,10 +137,10 @@ namespace hyprimate::animation {
         const auto incarnation = tracked_window.incarnation;
         const auto monitor = observation.monitor;
         const auto workspace = observation.workspace;
-        const auto revision = m_configure_revision;
+        const auto revision = m_core.configure_revision();
         const auto ticket = callback_ticket();
         const auto available_owner = [&]() -> Tracked * {
-            if (!ticket.valid() || m_configure_revision != revision) return nullptr;
+            if (!ticket.valid() || m_core.configure_revision() != revision) return nullptr;
             auto *owner = m_tracked.find(origin, incarnation);
             return owner && !owner->handle ? owner : nullptr;
         };
@@ -342,78 +342,54 @@ namespace hyprimate::animation {
                 }(),
                 ...);
         }
-        const auto REVISION = ++m_configure_revision;
-        // Snapshot each screen capability before port callbacks can mutate the frame list.
-        const bool STOP_SCREENS = !policy.enabled || policy.inert ||
-                                  !(policy.opening || policy.movement || policy.closing);
-        const std::array<std::vector<MonitorId>, sizeof...(Styles)> screen_outputs{
-            (STOP_SCREENS ? active_screen_outputs<Styles>() : std::vector<MonitorId>{})...};
-        const bool STOP_CAPTURE = !policy.enabled || policy.inert || !policy.close_available;
-        const bool STOP_CLOSES = STOP_CAPTURE || !policy.closing;
-        const auto ending = m_core.reconfigure_handles(m_policy, policy);
-        m_policy = policy;
-        for (const auto ENDING_HANDLE : ending) {
+        const auto monitor_facts = [this](
+                                       MonitorId monitor) { return m_port.monitor_facts(monitor); };
+        const auto damage = [this](const Box &box) { m_port.damage(box); };
+        const auto schedule = [this](MonitorId monitor) { m_port.schedule(monitor); };
+        const auto recheck_scanout = [this](MonitorId monitor) { m_port.recheck_scanout(monitor); };
+        const auto suppress_native = [this](std::uint64_t fadeout, bool blank_open) {
+            m_port.suppress_native(fadeout, blank_open);
+        };
+        const auto retire = [this](Handle handle) {
 #ifdef HYPRIMATE_DIAGNOSTICS
-            if (const auto *entry = record(ENDING_HANDLE); smoke_evidence::lifecycle_enabled() &&
-                                                           entry && entry->window_lifecycle &&
-                                                           !entry->is_mapped())
+            if (const auto *entry = record(handle); smoke_evidence::lifecycle_enabled() && entry &&
+                                                    entry->window_lifecycle && !entry->is_mapped())
                 std::fprintf(stderr,
                     "[hyprimate] smoke-lifecycle terminal branch=policy-reconfigure window=%llu "
                     "handle=%u:%u monitor=%llu fadeout=%llu frame=0\n",
                     static_cast<unsigned long long>(entry->origin),
-                    ENDING_HANDLE.index,
-                    ENDING_HANDLE.generation,
+                    handle.index,
+                    handle.generation,
                     static_cast<unsigned long long>(entry->monitor),
                     static_cast<unsigned long long>(entry->fadeout()));
 #endif
-            end(ENDING_HANDLE, End::Interrupted);
-        }
-        if (m_configure_revision != REVISION) return;
-        if (STOP_CLOSES) {
-            m_core.clear_tombstones(true, [&](std::uint64_t fadeout) {
-                m_port.suppress_native(fadeout, false);
-                return m_configure_revision == REVISION;
-            });
-            if (m_configure_revision != REVISION) return;
-        }
-        std::size_t screen_index = 0;
-        (
-            [&] {
-                const auto &outputs = screen_outputs[screen_index++];
-                if (m_configure_revision != REVISION) return;
-                if constexpr (ScreenTicks<Styles, typename Styles::Resources>) {
-                    const bool RETAINED = m_core.has_retained_style(Styles::KIND);
-                    auto &resources = m_resources.template get<Styles>();
-                    const bool SCREEN_ACTIVE = m_core.screen_active([&](MonitorId output) {
-                        return Styles::Screen::needs_frame(resources, output);
-                    });
-                    ScreenFacts facts{};
-                    facts.enabled = policy.enabled && !policy.inert &&
-                                    (policy.opening || policy.movement || policy.closing) &&
-                                    (policy.style == Styles::KIND || RETAINED || SCREEN_ACTIVE);
-                    if (!facts.enabled) {
-                        for (const auto MONITOR : outputs) {
-                            const auto monitor_facts = m_port.monitor_facts(MONITOR);
-                            if (m_configure_revision != REVISION) return;
-                            if (monitor_facts) {
-                                m_port.damage(monitor_facts->screen);
-                                if (m_configure_revision != REVISION) return;
-                            }
-                            m_port.schedule(MONITOR);
-                            if (m_configure_revision != REVISION) return;
-                        }
-                    }
-                    const perf::CpuScope PROFILE{profile_key(Styles::KIND), perf::Phase::Update};
-                    Styles::Screen::tick(resources, facts);
-                    if (!facts.enabled) {
-                        for (const auto MONITOR : outputs) {
-                            // Reconcile every cleared output even if scanout reconfigures.
-                            m_port.recheck_scanout(MONITOR);
-                        }
-                    }
-                }
-            }(),
-            ...);
+            end(handle, End::Interrupted);
+        };
+        const auto make_screen = [this]<class Style>() {
+            if constexpr (ScreenTicks<Style, typename Style::Resources>) {
+                return std::make_tuple(std::tuple{Style::KIND,
+                    [this](MonitorId monitor) { return screen_needs_frame<Style>(monitor); },
+                    [this](ScreenFacts &facts) {
+                        const perf::CpuScope PROFILE{profile_key(Style::KIND), perf::Phase::Update};
+                        Style::Screen::tick(m_resources.template get<Style>(), facts);
+                    }});
+            } else {
+                return std::tuple<>{};
+            }
+        };
+        const auto screen_ops = std::tuple_cat(make_screen.template operator()<Styles>()...);
+        const auto screens = [&]<std::size_t... Is>(std::index_sequence<Is...>) {
+            return std::array<WindowAnimationCore::ConfigureScreen,
+                std::tuple_size_v<decltype(screen_ops)>>{
+                WindowAnimationCore::ConfigureScreen{std::get<0>(std::get<Is>(screen_ops)),
+                    std::get<1>(std::get<Is>(screen_ops)),
+                    std::get<2>(std::get<Is>(screen_ops))}...};
+        }(std::make_index_sequence<std::tuple_size_v<decltype(screen_ops)>>{});
+        const std::span<const WindowAnimationCore::ConfigureScreen> screen_list(screens);
+        m_core.configure(policy,
+            WindowAnimationCore::ConfigurePort{
+                monitor_facts, damage, schedule, recheck_scanout, suppress_native},
+            WindowAnimationCore::ConfigureBackend{screen_list, retire});
     }
     template <class Port, class... Styles>
     template <class Style>
@@ -457,9 +433,10 @@ namespace hyprimate::animation {
             const bool RETAINED = m_core.has_retained_style(Style::KIND);
             auto &resources = m_resources.template get<Style>();
             const bool NEEDED_BEFORE = Style::Screen::needs_frame(resources, monitor);
-            facts.enabled = m_policy.enabled && !m_policy.inert &&
-                            (m_policy.opening || m_policy.movement || m_policy.closing) &&
-                            (m_policy.style == Style::KIND || RETAINED || NEEDED_BEFORE);
+            facts.enabled =
+                m_core.policy().enabled && !m_core.policy().inert &&
+                (m_core.policy().opening || m_core.policy().movement || m_core.policy().closing) &&
+                (m_core.policy().style == Style::KIND || RETAINED || NEEDED_BEFORE);
             const perf::CpuScope PROFILE{profile_key(Style::KIND), perf::Phase::Update};
             Style::Screen::tick(resources, facts);
             const bool NEEDED_AFTER = Style::Screen::needs_frame(resources, monitor);
@@ -512,7 +489,7 @@ namespace hyprimate::animation {
         }
         bool hidden_tail = false;
         if (observation && observation->hidden && !observation->workspace_visible &&
-            m_policy.workspace_movement && !observation->pinned && window->handle) {
+            m_core.policy().workspace_movement && !observation->pinned && window->handle) {
             const auto *entry = record(*window->handle);
             hidden_tail = entry != nullptr && entry->is_mapped() && entry->current.tail;
         }
@@ -620,7 +597,8 @@ namespace hyprimate::animation {
         const Tracked &window,
         const Observation &observation,
         const std::optional<Motion> &motion) const {
-        if (!m_policy.enabled || m_policy.inert || !m_policy.movement) return std::nullopt;
+        if (!m_core.policy().enabled || m_core.policy().inert || !m_core.policy().movement)
+            return std::nullopt;
         if (observation.resize_held) return MotionKind::Resize;
         if (observation.held) return MotionKind::Move;
         if (!motion || open_interpolation(window, observation, *motion)) return std::nullopt;
@@ -678,19 +656,6 @@ namespace hyprimate::animation {
             return Style::Screen::needs_frame(m_resources.template get<Style>(), monitor);
         }
         return false;
-    }
-    template <class Port, class... Styles>
-    template <class Style>
-    std::vector<MonitorId> CWindowAnimations<Port, StyleList<Styles...>>::active_screen_outputs()
-        const {
-        std::vector<MonitorId> outputs;
-        if constexpr (ScreenNeedsFrame<Style, typename Style::Resources>) {
-            for (std::size_t index = 0; index < m_core.screen_frame_count(); ++index) {
-                const auto monitor = m_core.screen_monitor_at(index);
-                if (screen_needs_frame<Style>(monitor)) outputs.push_back(monitor);
-            }
-        }
-        return outputs;
     }
     template <class Port, class... Styles>
     void CWindowAnimations<Port, StyleList<Styles...>>::monitor_changed(MonitorId monitor) {
@@ -849,7 +814,7 @@ namespace hyprimate::animation {
             current->previous = std::move(previous);
             current->previous_sample = {};
             current->admission.reset_for_reload(current->previous);
-            current->workspace_movement = m_policy.workspace_movement && current->previous &&
+            current->workspace_movement = m_core.policy().workspace_movement && current->previous &&
                                           !current->previous->pinned;
         });
     }

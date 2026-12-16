@@ -32,7 +32,7 @@ namespace hyprimate::animation {
     Box CWindowAnimations<Port, StyleList<Styles...>>::planned_extents(
         Handle handle, const Box &capture) const {
         auto bounds = extents(handle, capture);
-        if (!m_policy.during_workspace_switch) {
+        if (!m_core.policy().during_workspace_switch) {
             // Planning has no render context. Include native input even when a
             // later workspace pass bypasses the animation transformer.
             const double left = std::min(bounds.x, capture.x);
@@ -49,7 +49,7 @@ namespace hyprimate::animation {
         const auto ticket = callback_ticket();
         if (!allows_draw(canvas) || !ticket.valid()) return false;
         const auto *entry = record(handle);
-        if (!m_policy.enabled || m_policy.inert || entry == nullptr ||
+        if (!m_core.policy().enabled || m_core.policy().inert || entry == nullptr ||
             !entry->is_mapped() || !entry->current.running || !entry->current.tail) {
             return false;
         }

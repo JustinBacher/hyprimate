@@ -28,7 +28,7 @@ namespace hyprimate::animation {
         const auto native = m_tracked.borrow(*window, callback_ticket());
         const auto &ticket = native.ticket();
         const auto &WINDOW = native.reference();
-        const auto KIND = m_policy.close_style.value_or(m_policy.style);
+        const auto KIND = m_core.policy().close_style.value_or(m_core.policy().style);
         bool paper_close_request = true;
         selected(KIND, [&]<class Style>(auto &resources) {
             if constexpr (requires { Style::requests_drawn_open_close(resources); })
@@ -72,7 +72,7 @@ namespace hyprimate::animation {
         const bool drawn_handoff = drawn_open && window->handle &&
             window->handle->style == KIND && paper_close_request;
         CloseAdmissionFacts admission_facts;
-        admission_facts.policy = m_policy;
+        admission_facts.policy = m_core.policy();
         admission_facts.window = window_id;
         admission_facts.handle = ORIGINAL_HANDLE;
         admission_facts.observation = observation;
@@ -776,8 +776,10 @@ namespace hyprimate::animation {
             damage_native_close_blur(entry, fadeout && fadeout->alive ? &entry.dying().fadeout_info : nullptr);
             if (!still_current()) return;
         }
-        const auto AWAITING_PHASE = WindowDyingFrame::awaiting_phase(m_core, CURRENT_HANDLE, frame_ticket, stamp,
-            [&](MonitorId monitor) { return !m_policy.during_workspace_switch && m_port.workspace_switch(monitor); });
+        const auto AWAITING_PHASE = WindowDyingFrame::awaiting_phase(
+            m_core, CURRENT_HANDLE, frame_ticket, stamp, [&](MonitorId monitor) {
+                return !m_core.policy().during_workspace_switch && m_port.workspace_switch(monitor);
+            });
         if (AWAITING_PHASE == DyingAwaitingPhase::PresentationTimeout) {
 #ifdef HYPRIMATE_DIAGNOSTICS
             lifecycle_terminal("presentation-timeout");
@@ -791,29 +793,46 @@ namespace hyprimate::animation {
                               m_port.approve_continuation_close_observation(
                                   CURRENT_HANDLE, FadeoutFacts{}, stamp, ContinuationObservationGeometry{});
                           }) {
-                const DyingFirstCloseFacts first_facts{stamp, entry.fadeout(), m_policy.during_workspace_switch,
+                const DyingFirstCloseFacts first_facts{stamp,
+                    entry.fadeout(),
+                    m_core.policy().during_workspace_switch,
 #ifdef HYPRIMATE_DIAGNOSTICS
                     true
 #else
                     false
 #endif
                 };
-                const auto FIRST_CLOSE = WindowDyingFrame::first_close_approval(m_core, CURRENT_HANDLE, frame_ticket, first_facts, {
-                    [&](std::uint64_t id) -> std::optional<FadeoutFacts> {
-                        if constexpr (requires { m_port.continuation_close_facts(id); }) return m_port.continuation_close_facts(id);
-                        else return fadeout;
-                    },
-                    [&] { return m_port.session_unlocked(); },
-                    [&](MonitorId monitor) { return m_port.workspace_switch(monitor); },
-                    [&](const Record &fresh, const DyingView &view) { return lifecycle_close_geometry_allowed(fresh, view); },
-                    [&](Handle current, const FadeoutFacts &facts, const FrameStamp &frame, const ContinuationObservationGeometry &geometry) {
-                        m_port.approve_continuation_close_observation(current, facts, frame, geometry);
-                    },
-                    [&] { return DyingFrameGeneration{callback_ticket(), m_configure_revision, m_continuation_revision}; },
-                    [&](const DyingFrameGeneration &generation) {
-                        return generation.ticket.valid() && generation.configure_revision == m_configure_revision &&
-                            generation.continuation_revision == m_continuation_revision;
-                    }});
+                const auto FIRST_CLOSE = WindowDyingFrame::first_close_approval(m_core,
+                    CURRENT_HANDLE,
+                    frame_ticket,
+                    first_facts,
+                    {[&](std::uint64_t id) -> std::optional<FadeoutFacts> {
+                         if constexpr (requires { m_port.continuation_close_facts(id); })
+                             return m_port.continuation_close_facts(id);
+                         else return fadeout;
+                     },
+                        [&] { return m_port.session_unlocked(); },
+                        [&](MonitorId monitor) { return m_port.workspace_switch(monitor); },
+                        [&](const Record &fresh, const DyingView &view) {
+                            return lifecycle_close_geometry_allowed(fresh, view);
+                        },
+                        [&](Handle current,
+                            const FadeoutFacts &facts,
+                            const FrameStamp &frame,
+                            const ContinuationObservationGeometry &geometry) {
+                            m_port.approve_continuation_close_observation(
+                                current, facts, frame, geometry);
+                        },
+                        [&] {
+                            return DyingFrameGeneration{callback_ticket(),
+                                m_core.configure_revision(),
+                                m_continuation_revision};
+                        },
+                        [&](const DyingFrameGeneration &generation) {
+                            return generation.ticket.valid() &&
+                                   generation.configure_revision == m_core.configure_revision() &&
+                                   generation.continuation_revision == m_continuation_revision;
+                        }});
                 if (FIRST_CLOSE.outcome == DyingFirstCloseOutcome::Stale) return;
 #ifdef HYPRIMATE_DIAGNOSTICS
                 if (!still_current()) return;
@@ -885,11 +904,13 @@ namespace hyprimate::animation {
         Effects effects;
         const auto SOURCE = entry.source_device;
         const auto ADVANCE_TICKET = callback_ticket();
-        const auto ADVANCE_CONFIGURE_REVISION = m_configure_revision;
+        const auto ADVANCE_CONFIGURE_REVISION = m_core.configure_revision();
         const auto ADVANCE_CONTINUATION_REVISION = m_continuation_revision;
         const auto still_advancing = [&] {
-            return ADVANCE_TICKET.valid() && m_configure_revision == ADVANCE_CONFIGURE_REVISION &&
-                m_continuation_revision == ADVANCE_CONTINUATION_REVISION && record(CURRENT_HANDLE);
+            return ADVANCE_TICKET.valid() &&
+                   m_core.configure_revision() == ADVANCE_CONFIGURE_REVISION &&
+                   m_continuation_revision == ADVANCE_CONTINUATION_REVISION &&
+                   record(CURRENT_HANDLE);
         };
         Frame next;
         {
@@ -912,15 +933,17 @@ namespace hyprimate::animation {
         if (!still_advancing()) return;
         const DyingFrameGeneration POST_GENERATION{ADVANCE_TICKET, ADVANCE_CONFIGURE_REVISION, ADVANCE_CONTINUATION_REVISION};
         const DyingPostAdvanceFacts POST_FACTS{next, stamp.now, POST_GENERATION};
-        const auto POST = WindowDyingFrame::post_advance(m_core, CURRENT_HANDLE, POST_FACTS, {
-            [&](std::uint64_t configure, std::uint64_t continuation) {
-                return configure == m_configure_revision && continuation == m_continuation_revision &&
-                    still_advancing();
-            },
-            [&](const Record &fresh, const DyingView &view) {
-                return lifecycle_close_geometry_allowed(fresh, view);
-            },
-            [&](Record &fresh, const DyingView &view) { damage_dying(fresh, view); }});
+        const auto POST = WindowDyingFrame::post_advance(m_core,
+            CURRENT_HANDLE,
+            POST_FACTS,
+            {[&](std::uint64_t configure, std::uint64_t continuation) {
+                 return configure == m_core.configure_revision() &&
+                        continuation == m_continuation_revision && still_advancing();
+             },
+                [&](const Record &fresh, const DyingView &view) {
+                    return lifecycle_close_geometry_allowed(fresh, view);
+                },
+                [&](Record &fresh, const DyingView &view) { damage_dying(fresh, view); }});
         if (POST.kind == DyingPostAdvanceResult::Kind::Stale) return;
         if (POST.kind == DyingPostAdvanceResult::Kind::PendingGeometryRejected ||
             POST.kind == DyingPostAdvanceResult::Kind::GeometryRejected) {
@@ -948,14 +971,15 @@ namespace hyprimate::animation {
         const auto FADEOUT_ID = TERMINAL.facts.fadeout;
         const auto REVISION = TERMINAL.facts.close_revision;
         const auto CONTINUATION_REVISION = m_continuation_revision;
-        const auto CONFIGURE_REVISION = m_configure_revision;
+        const auto CONFIGURE_REVISION = m_core.configure_revision();
         const auto TICKET = callback_ticket();
         m_port.schedule(stamp.monitor);
         const DyingFrameGeneration TERMINAL_GENERATION{TICKET, CONFIGURE_REVISION, CONTINUATION_REVISION};
-        if (WindowDyingFrame::terminal_availability(OBSERVATION_REQUESTED, TERMINAL_GENERATION,
+        if (WindowDyingFrame::terminal_availability(OBSERVATION_REQUESTED,
+                TERMINAL_GENERATION,
                 [&](const DyingFrameGeneration &generation) {
                     return generation.continuation_revision == m_continuation_revision &&
-                        generation.configure_revision == m_configure_revision;
+                           generation.configure_revision == m_core.configure_revision();
                 }) == DyingTerminalAvailability::Unavailable) {
 #ifdef HYPRIMATE_DIAGNOSTICS
             if (TERMINAL_OBSERVATION && TICKET.valid() && record(CURRENT_HANDLE))
@@ -969,29 +993,44 @@ namespace hyprimate::animation {
                           m_port.approve_continuation_close_observation(
                               CURRENT_HANDLE, FadeoutFacts{}, stamp, ContinuationObservationGeometry{});
                       }) {
-            const DyingTerminalApprovalFacts approval_facts{stamp, FADEOUT_ID, REVISION, TERMINAL_OBSERVATION,
-                m_policy.during_workspace_switch,
+            const DyingTerminalApprovalFacts approval_facts{stamp,
+                FADEOUT_ID,
+                REVISION,
+                TERMINAL_OBSERVATION,
+                m_core.policy().during_workspace_switch,
 #ifdef HYPRIMATE_DIAGNOSTICS
                 true,
 #else
                 false,
 #endif
-                STEP.capture, STEP.body, STEP.event_seed, TERMINAL_GENERATION};
-            const auto approval = WindowDyingFrame::terminal_approval(m_core, CURRENT_HANDLE, approval_facts, {
-                [&](std::uint64_t id) {
-                    if constexpr (requires { m_port.continuation_close_facts(id); }) return m_port.continuation_close_facts(id);
-                    else return m_port.fadeout_facts(id);
-                },
-                [&] { return m_port.session_unlocked(); },
-                [&](MonitorId monitor) { return m_port.workspace_switch(monitor); },
-                [&](const Record &fresh, const DyingView &view) { return lifecycle_close_geometry_allowed(fresh, view); },
-                [&](Handle current, const FadeoutFacts &facts, const FrameStamp &frame, const ContinuationObservationGeometry &geometry) {
-                    m_port.approve_continuation_close_observation(current, facts, frame, geometry);
-                },
-                [&](const DyingFrameGeneration &generation) {
-                    return generation.configure_revision == m_configure_revision &&
-                        generation.continuation_revision == m_continuation_revision;
-                }});
+                STEP.capture,
+                STEP.body,
+                STEP.event_seed,
+                TERMINAL_GENERATION};
+            const auto approval = WindowDyingFrame::terminal_approval(m_core,
+                CURRENT_HANDLE,
+                approval_facts,
+                {[&](std::uint64_t id) {
+                     if constexpr (requires { m_port.continuation_close_facts(id); })
+                         return m_port.continuation_close_facts(id);
+                     else return m_port.fadeout_facts(id);
+                 },
+                    [&] { return m_port.session_unlocked(); },
+                    [&](MonitorId monitor) { return m_port.workspace_switch(monitor); },
+                    [&](const Record &fresh, const DyingView &view) {
+                        return lifecycle_close_geometry_allowed(fresh, view);
+                    },
+                    [&](Handle current,
+                        const FadeoutFacts &facts,
+                        const FrameStamp &frame,
+                        const ContinuationObservationGeometry &geometry) {
+                        m_port.approve_continuation_close_observation(
+                            current, facts, frame, geometry);
+                    },
+                    [&](const DyingFrameGeneration &generation) {
+                        return generation.configure_revision == m_core.configure_revision() &&
+                               generation.continuation_revision == m_continuation_revision;
+                    }});
 #ifdef HYPRIMATE_DIAGNOSTICS
             if (approval.outcome == DyingTerminalApprovalOutcome::Rejected) {
                 static constexpr const char *reasons[] = {"none", "record", "lifecycle", "life", "fadeout_id",
@@ -1056,18 +1095,22 @@ namespace hyprimate::animation {
     template <class Port, class... Styles>
     bool CWindowAnimations<Port, StyleList<Styles...>>::close_bridge_receipt_valid(
         Handle handle, std::uint64_t fadeout, const CloseBridgeReceipt &bridge) {
-        return m_core.close_bridge_receipt_valid(
-            handle, fadeout, bridge, callback_ticket(),
+        return m_core.close_bridge_receipt_valid(handle,
+            fadeout,
+            bridge,
+            callback_ticket(),
             WindowAnimationCore::RetainedCloseReceiptHooks{
                 .revoked = [&](Record &entry) { return public_close_revoked(entry); },
-                .allowed_workspace = [&](MonitorId monitor) {
-                    return m_policy.during_workspace_switch || !m_port.workspace_switch(monitor);
-                },
-                .geometry_supported = [&](const Record &entry, const DyingView &view) {
-                    return lifecycle_close_geometry_allowed(entry, view);
-                },
-                .read_fadeout = [&](std::uint64_t id) { return m_port.fadeout_facts(id); }
-            });
+                .allowed_workspace =
+                    [&](MonitorId monitor) {
+                        return m_core.policy().during_workspace_switch ||
+                               !m_port.workspace_switch(monitor);
+                    },
+                .geometry_supported =
+                    [&](const Record &entry, const DyingView &view) {
+                        return lifecycle_close_geometry_allowed(entry, view);
+                    },
+                .read_fadeout = [&](std::uint64_t id) { return m_port.fadeout_facts(id); }});
     }
     template <class Port, class... Styles>
     bool CWindowAnimations<Port, StyleList<Styles...>>::confirm_close_bridge_presented(
@@ -1079,18 +1122,23 @@ namespace hyprimate::animation {
     template <class Port, class... Styles>
     bool CWindowAnimations<Port, StyleList<Styles...>>::lifecycle_close_receipt_valid(
         Handle handle, std::uint64_t fadeout, const ClosePoseReceipt &pose, bool owner) {
-        return m_core.lifecycle_close_receipt_valid(
-            handle, fadeout, pose, owner, callback_ticket(),
+        return m_core.lifecycle_close_receipt_valid(handle,
+            fadeout,
+            pose,
+            owner,
+            callback_ticket(),
             WindowAnimationCore::RetainedCloseReceiptHooks{
                 .revoked = [&](Record &entry) { return public_close_revoked(entry); },
-                .allowed_workspace = [&](MonitorId monitor) {
-                    return m_policy.during_workspace_switch || !m_port.workspace_switch(monitor);
-                },
-                .geometry_supported = [&](const Record &entry, const DyingView &view) {
-                    return lifecycle_close_geometry_allowed(entry, view);
-                },
-                .read_fadeout = [&](std::uint64_t id) { return m_port.fadeout_facts(id); }
-            });
+                .allowed_workspace =
+                    [&](MonitorId monitor) {
+                        return m_core.policy().during_workspace_switch ||
+                               !m_port.workspace_switch(monitor);
+                    },
+                .geometry_supported =
+                    [&](const Record &entry, const DyingView &view) {
+                        return lifecycle_close_geometry_allowed(entry, view);
+                    },
+                .read_fadeout = [&](std::uint64_t id) { return m_port.fadeout_facts(id); }});
     }
     template <class Port, class... Styles>
     bool CWindowAnimations<Port, StyleList<Styles...>>::confirm_lifecycle_close_presented(

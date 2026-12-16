@@ -620,4 +620,92 @@ namespace hyprimate::animation {
         clear_screen_frames();
         if (first_failure) std::rethrow_exception(first_failure);
     }
+
+    const Policy &WindowAnimationCore::policy() const noexcept {
+        return m_policy;
+    }
+
+    std::uint64_t WindowAnimationCore::configure_revision() const noexcept {
+        return m_configure_revision;
+    }
+
+    void WindowAnimationCore::configure(
+        Policy policy, const ConfigurePort &port, const ConfigureBackend &backend) {
+        const auto REVISION = ++m_configure_revision;
+
+        // Snapshot each screen's active monitors before port callbacks can mutate the frame list.
+        const bool STOP_SCREENS = !policy.enabled || policy.inert ||
+                                  !(policy.opening || policy.movement || policy.closing);
+        const bool STOP_CAPTURE = !policy.enabled || policy.inert || !policy.close_available;
+        const bool STOP_CLOSES = STOP_CAPTURE || !policy.closing;
+
+        std::vector<std::pair<std::size_t, MonitorId>> screen_receipts;
+        if (STOP_SCREENS) {
+            for (std::size_t screen_index = 0; screen_index < backend.screens.size();
+                ++screen_index) {
+                const auto &screen = backend.screens[screen_index];
+                for (std::size_t index = 0; index < screen_frame_count(); ++index) {
+                    const auto monitor = screen_monitor_at(index);
+                    if (screen.needs_frame(monitor)) {
+                        screen_receipts.emplace_back(screen_index, monitor);
+                    }
+                }
+            }
+        }
+
+        const auto ending = reconfigure_handles(m_policy, policy);
+        m_policy = policy;
+
+        for (const auto ENDING_HANDLE : ending) {
+            backend.retire(ENDING_HANDLE);
+        }
+        if (m_configure_revision != REVISION) return;
+
+        if (STOP_CLOSES) {
+            clear_tombstones(true, [&](std::uint64_t fadeout) {
+                port.suppress_native(fadeout, false);
+                return m_configure_revision == REVISION;
+            });
+            if (m_configure_revision != REVISION) return;
+        }
+
+        // Screens are provided in style order.
+        for (std::size_t screen_index = 0; screen_index < backend.screens.size(); ++screen_index) {
+            const auto &screen = backend.screens[screen_index];
+            if (m_configure_revision != REVISION) return;
+
+            const bool RETAINED = has_retained_style(screen.kind);
+            const bool SCREEN_ACTIVE = screen_active(screen.needs_frame);
+
+            ScreenFacts facts{};
+            facts.enabled = policy.enabled && !policy.inert &&
+                            (policy.opening || policy.movement || policy.closing) &&
+                            (policy.style == screen.kind || RETAINED || SCREEN_ACTIVE);
+
+            if (!facts.enabled) {
+                for (const auto &[idx, MONITOR] : screen_receipts) {
+                    if (idx != screen_index) continue;
+                    const auto facts_opt = port.monitor_facts(MONITOR);
+                    if (m_configure_revision != REVISION) return;
+                    if (facts_opt) {
+                        port.damage(facts_opt->screen);
+                        if (m_configure_revision != REVISION) return;
+                    }
+                    port.schedule(MONITOR);
+                    if (m_configure_revision != REVISION) return;
+                }
+            }
+
+            screen.tick(facts);
+
+            if (!facts.enabled) {
+                // Reconcile every cleared output even if scanout reconfigures.
+                for (const auto &[idx, MONITOR] : screen_receipts) {
+                    if (idx != screen_index) continue;
+                    port.recheck_scanout(MONITOR);
+                }
+            }
+        }
+    }
+
 }  // namespace hyprimate::animation

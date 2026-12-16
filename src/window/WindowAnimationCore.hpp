@@ -203,6 +203,25 @@ namespace hyprimate::animation {
         };
         enum class MappedSample { Skip, Ready, Migrated };
         using SuppressNative = std::function_ref<void(std::uint64_t, bool)>;
+
+        struct ConfigureScreen {
+            config::Style kind;
+            std::function_ref<bool(MonitorId)> needs_frame;
+            std::function_ref<void(ScreenFacts &)> tick;
+        };
+
+        struct ConfigurePort {
+            std::function_ref<std::optional<ScreenFacts>(MonitorId)> monitor_facts;
+            std::function_ref<void(const Box &)> damage;
+            std::function_ref<void(MonitorId)> schedule;
+            std::function_ref<void(MonitorId)> recheck_scanout;
+            SuppressNative suppress_native;
+        };
+
+        struct ConfigureBackend {
+            std::span<const ConfigureScreen> screens;
+            std::function_ref<void(Handle)> retire;
+        };
         // Synchronous frame/reset ports: function_refs are borrowed only for
         // the call, so facade aggregates must bind named locals or inline
         // lambdas in the full expression that consumes them.
@@ -311,6 +330,10 @@ namespace hyprimate::animation {
         void for_each_dying_view(
             const CallbackLifetime::Ticket &ticket, std::function_ref<void(DyingView)> visit) const;
         std::optional<DyingView> dying_view_for(std::uint64_t fadeout) const;
+
+        const Policy &policy() const noexcept;
+        std::uint64_t configure_revision() const noexcept;
+        void configure(Policy policy, const ConfigurePort &port, const ConfigureBackend &backend);
         void confirm_public_close_presented(Handle handle,
             Clock::time_point now,
             bool submitted,
@@ -355,5 +378,7 @@ namespace hyprimate::animation {
         std::uint64_t m_next_record = 0;
         DrawLease *m_draws = nullptr;
         std::vector<ScreenFrame> m_screen_frames;
+        Policy m_policy{};
+        std::uint64_t m_configure_revision = 0;
     };
 }  // namespace hyprimate::animation

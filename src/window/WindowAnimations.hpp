@@ -118,7 +118,7 @@ namespace hyprimate::animation {
         Box extents(Handle handle, const Box &capture) const;
         Box planned_extents(Handle handle, const Box &capture) const;
         [[nodiscard]] bool allows_draw(const Canvas &canvas) const {
-            return m_policy.during_workspace_switch || !canvas.workspace_switch();
+            return m_core.policy().during_workspace_switch || !canvas.workspace_switch();
         }
         bool draw(Handle handle, const Draw<Canvas> &draw);
         bool tail_allowed(Handle handle, const Canvas &canvas, bool retained_no_screen_share) const;
@@ -188,8 +188,6 @@ namespace hyprimate::animation {
         void abort_capture(Handle handle);
         template <class Style>
         bool screen_needs_frame(MonitorId monitor) const;
-        template <class Style>
-        std::vector<MonitorId> active_screen_outputs() const;
         DyingView dying_view(const Record &entry) const {
             return WindowAnimationCore::dying_view(entry);
         }
@@ -263,10 +261,8 @@ namespace hyprimate::animation {
         }
         Port &m_port;
         Resources &m_resources;
-        Policy m_policy{};
         TrackedWindows<Tracked> m_tracked;
         WindowAnimationCore m_core;
-        std::uint64_t m_configure_revision = 0;
         // Continuation authority is revoked even when reload preserves a
         // pinned animation and its general callback ticket remains valid.
         std::uint64_t m_continuation_revision = 0;
