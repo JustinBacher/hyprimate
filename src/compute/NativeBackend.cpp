@@ -7,6 +7,7 @@
 #include "../gl/Storage.hpp"
 #include "Backend.hpp"
 #include "KernelSource.hpp"
+#include "shared/ScopeExit.hpp"
 
 namespace hyprimate::compute::detail {
     namespace {
@@ -165,27 +166,22 @@ namespace hyprimate::compute::detail {
 
         // This cold probe alone performs a blocking readback; dispatches do not.
         // The caller has already rejected state in which changing programs is unsafe.
-        struct Restore {
-            NativeBackend &backend;
-            GLint program = 0, texture_binding = 0, read_framebuffer = 0;
-            ImageBinding image{};
-            GLuint texture = 0, probe_program = 0, framebuffer = 0;
-            explicit Restore(NativeBackend &b) : backend(b) {
-                glGetIntegerv(GL_CURRENT_PROGRAM, &program);
-                glGetIntegerv(GL_TEXTURE_BINDING_2D, &texture_binding);
-                glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &read_framebuffer);
-                backend.capture(std::span(&image, 1));
-            }
-            ~Restore() {
-                glBindFramebuffer(GL_READ_FRAMEBUFFER, static_cast<GLuint>(read_framebuffer));
-                backend.restore(std::span<const ImageBinding>(&image, 1));
-                glUseProgram(static_cast<GLuint>(program));
-                glBindTexture(GL_TEXTURE_2D, static_cast<GLuint>(texture_binding));
-                if (framebuffer) glDeleteFramebuffers(1, &framebuffer);
-                if (probe_program) glDeleteProgram(probe_program);
-                if (texture) glDeleteTextures(1, &texture);
-            }
-        } saved(*this);
+        GLint saved_program = 0, saved_texture_binding = 0, saved_read_framebuffer = 0;
+        ImageBinding saved_image{};
+        GLuint probe_texture = 0, probe_program = 0, probe_framebuffer = 0;
+        glGetIntegerv(GL_CURRENT_PROGRAM, &saved_program);
+        glGetIntegerv(GL_TEXTURE_BINDING_2D, &saved_texture_binding);
+        glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &saved_read_framebuffer);
+        capture(std::span(&saved_image, 1));
+        const hyprimate::ScopeExit restore{[&] noexcept {
+            glBindFramebuffer(GL_READ_FRAMEBUFFER, static_cast<GLuint>(saved_read_framebuffer));
+            this->restore(std::span<const ImageBinding>(&saved_image, 1));
+            glUseProgram(static_cast<GLuint>(saved_program));
+            glBindTexture(GL_TEXTURE_2D, static_cast<GLuint>(saved_texture_binding));
+            if (probe_framebuffer) glDeleteFramebuffers(1, &probe_framebuffer);
+            if (probe_program) glDeleteProgram(probe_program);
+            if (probe_texture) glDeleteTextures(1, &probe_texture);
+        }};
 
         KernelDesc desc;
         desc.name = "native probe";
@@ -195,10 +191,10 @@ namespace hyprimate::compute::detail {
         desc.outputs.push_back({"value", {Element::Uint, 4}});
         auto program = prepare(desc);
         if (!program) return std::unexpected(program.error());
-        saved.probe_program = *program;
-        glGenTextures(1, &saved.texture);
-        if (!saved.texture) return std::unexpected("native probe: cannot create texture");
-        glBindTexture(GL_TEXTURE_2D, saved.texture);
+        probe_program = *program;
+        glGenTextures(1, &probe_texture);
+        if (!probe_texture) return std::unexpected("native probe: cannot create texture");
+        glBindTexture(GL_TEXTURE_2D, probe_texture);
         if (!gl::allocate_texture_2d(GL_RGBA32UI, 1, 1))
             return std::unexpected("native probe: immutable RGBA32UI storage allocation failed");
         constexpr std::array<GLuint, 4> initial{0, 0, 0, 0};
@@ -207,34 +203,34 @@ namespace hyprimate::compute::detail {
             glTexSubImage2D(
                 GL_TEXTURE_2D, 0, 0, 0, 1, 1, GL_RGBA_INTEGER, GL_UNSIGNED_INT, initial.data());
         }
-        bind_image(0, saved.texture, 0, GL_FALSE, 0, WRITE_ONLY, GL_RGBA32UI);
+        bind_image(0, probe_texture, 0, GL_FALSE, 0, WRITE_ONLY, GL_RGBA32UI);
         ImageBinding actual{};
         capture(std::span(&actual, 1));
-        if (!matches_output(actual, {saved.texture, GL_RGBA32UI}))
+        if (!matches_output(actual, {probe_texture, GL_RGBA32UI}))
             return std::unexpected("native probe: image binding was not accepted");
-        glUseProgram(saved.probe_program);
-        if (integer(GL_CURRENT_PROGRAM) != static_cast<GLint>(saved.probe_program))
+        glUseProgram(probe_program);
+        if (integer(GL_CURRENT_PROGRAM) != static_cast<GLint>(probe_program))
             return std::unexpected("native probe: cannot use compute program");
-        const GLint domain = glGetUniformLocation(saved.probe_program, "hc_domain");
-        const GLint width = glGetUniformLocation(saved.probe_program, "hc_width");
+        const GLint domain = glGetUniformLocation(probe_program, "hc_domain");
+        const GLint width = glGetUniformLocation(probe_program, "hc_width");
         if (domain < 0 || width < 0)
             return std::unexpected("native probe: generated dispatch uniforms are unavailable");
         glUniform3i(domain, 1, 1, 1);
         glUniform1i(width, 1);
-        glValidateProgram(saved.probe_program);
+        glValidateProgram(probe_program);
         GLint valid = GL_FALSE;
-        glGetProgramiv(saved.probe_program, GL_VALIDATE_STATUS, &valid);
+        glGetProgramiv(probe_program, GL_VALIDATE_STATUS, &valid);
         if (valid != GL_TRUE)
-            return std::unexpected("native probe: compute program validation: " +
-                                   gl::shader_log(saved.probe_program, true));
+            return std::unexpected(
+                "native probe: compute program validation: " + gl::shader_log(probe_program, true));
         dispatch(1, 1, 1);
         barrier(FRAMEBUFFER_BARRIER);
-        glGenFramebuffers(1, &saved.framebuffer);
-        if (!saved.framebuffer)
+        glGenFramebuffers(1, &probe_framebuffer);
+        if (!probe_framebuffer)
             return std::unexpected("native probe: cannot create read framebuffer");
-        glBindFramebuffer(GL_READ_FRAMEBUFFER, saved.framebuffer);
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, probe_framebuffer);
         glFramebufferTexture2D(
-            GL_READ_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, saved.texture, 0);
+            GL_READ_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, probe_texture, 0);
         glReadBuffer(GL_COLOR_ATTACHMENT0);
         if (glCheckFramebufferStatus(GL_READ_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE ||
             integer(GL_READ_BUFFER) != GL_COLOR_ATTACHMENT0)

@@ -24,6 +24,7 @@
 #include "compositors/hyprland/gl/NativeResource.hpp"
 #include "gl/Storage.hpp"
 #include "shared/Core.hpp"
+#include "shared/ScopeExit.hpp"
 #include "window/swarm/Swarm.hpp"
 #include "window/swarm/SwarmGeometry.hpp"
 #include "window/swarm/SwarmSurfaceBody.hpp"
@@ -155,12 +156,7 @@ SP<Render::IFramebuffer> render_swarm_layer(Render::CRenderContext &ctx,
             static_cast<GLenum>(entry_src_alpha),
             static_cast<GLenum>(entry_dst_alpha));
     };
-    struct BlendRestore {
-        const decltype(RESTORE_BLEND) &restore;
-        ~BlendRestore() {
-            restore();
-        }
-    } blend_restore{RESTORE_BLEND};
+    const hyprimate::ScopeExit blend_restore{RESTORE_BLEND};
 
     const Render::GL::CFramebufferBindingGuard BINDINGS{g_pHyprRenderer->glBackend()};
     const auto STATE = ctx.saveDrawState();

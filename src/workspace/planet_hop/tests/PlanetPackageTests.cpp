@@ -28,6 +28,7 @@
 #include "PlanetTestRenderer.hpp"
 #include "config_settings_generated.hpp"
 #include "shader/GlesRuntime.hpp"
+#include "shared/ScopeExit.hpp"
 #include "workspace/planet_hop/PlanetPackage.hpp"
 #include "workspace/planet_hop/PlanetScene.hpp"
 
@@ -1039,13 +1040,10 @@ static bool configured_package_settings(const std::filesystem::path &manifest) {
     auto directory =
         (std::filesystem::temp_directory_path() / "planet-package-depth-XXXXXX").string();
     if (!mkdtemp(directory.data())) return false;
-    struct Cleanup {
-        const std::string &directory;
-        ~Cleanup() {
-            std::error_code error;
-            std::filesystem::remove_all(directory, error);
-        }
-    } cleanup{directory};
+    const hyprimate::ScopeExit cleanup{[&]() noexcept {
+        std::error_code error;
+        std::filesystem::remove_all(directory, error);
+    }};
     const auto root = std::filesystem::path(directory);
     const auto png = root / "custom.png";
     const auto malformed = root / "malformed.png";

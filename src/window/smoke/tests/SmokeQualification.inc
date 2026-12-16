@@ -1,3 +1,5 @@
+#include "shared/ScopeExit.hpp"
+
 // Opt-in same-context native material versus package qualification.
 namespace {
     int run_smoke_qualification(int argc, char **argv, Harness &harness, double native_program_ms, double native_material_ms) try {
@@ -176,10 +178,7 @@ namespace {
                 << visual_frames.str() << "],\"lifecycle_results\":[" << lifecycle_results.str() << "]}\n";
             timings.close();
         };
-        struct FinishJson {
-            const decltype(finish_json) &finish;
-            ~FinishJson() { finish(); }
-        } finish_on_exit{finish_json};
+        const hyprimate::ScopeExit finish_on_exit{[&]() noexcept { finish_json(); }};
         if (!skip_timing) {
             record("process_local_cold_program_initialize", "native", 0, 0, "none", 0, 0, native_program_ms);
             record("process_local_material_initialize", "native", 0, 0, "none", 0, 0, native_material_ms);
@@ -438,7 +437,7 @@ namespace {
                 unsigned paired_frames = 0;
 #endif
                 CSmokeField field;
-                struct Release { CSmokeField &field; ~Release() { field.release(); } } release{field};
+                const hyprimate::ScopeExit release{[&] noexcept { field.release(); }};
                 Smoke native;
                 native.seed(ACQUISITION_SEED);
                 SmokeParams scenario_params = params;
@@ -504,10 +503,8 @@ namespace {
                         << ",\"committed_pose_present\":" << (committed ? "true" : "false")
                         << ",\"natural_native_empty_frame_count\":" << natural_native_empty_frames << '}';
                 };
-                struct ReportLifecycle {
-                    const decltype(report_lifecycle) &report;
-                    ~ReportLifecycle() { report(); }
-                } report_lifecycle_on_exit{report_lifecycle};
+                const hyprimate::ScopeExit report_lifecycle_on_exit{
+                    [&]() noexcept { report_lifecycle(); }};
                 for (unsigned sample = 0; sample < (lifecycle ? 600U : 32U); ++sample) {
                     const Box previous = box;
                     if (event == s::Event::Move) box.x += 2;

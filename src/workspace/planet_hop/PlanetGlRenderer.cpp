@@ -7,6 +7,7 @@
 #include <numbers>
 #include <utility>
 
+#include "shared/ScopeExit.hpp"
 #include "workspace/planet_hop/PlanetDepth.hpp"
 #include "workspace/planet_hop/PlanetGlPrivate.hpp"
 #include "workspace/planet_hop/PlanetGlRenderer.hpp"
@@ -435,26 +436,17 @@ namespace hyprimate::workspace {
         if (m_planet.id == 0 || !valid_draw(CONTEXT, neighbors) || !bind_output(textures)) {
             return false;
         }
-        struct DepthState {
-            GLint function = 0;
-            GLboolean mask = GL_TRUE;
-            GLfloat clear = 1;
-            DepthState() {
-                glGetIntegerv(GL_DEPTH_FUNC, &function);
-                glGetBooleanv(GL_DEPTH_WRITEMASK, &mask);
-                glGetFloatv(GL_DEPTH_CLEAR_VALUE, &clear);
-            }
-            DepthState(const DepthState &) = delete;
-            DepthState &operator=(const DepthState &) = delete;
-            DepthState(DepthState &&) = delete;
-            DepthState &operator=(DepthState &&) = delete;
-            ~DepthState() {
-                glDepthFunc(static_cast<GLenum>(function));
-                glDepthMask(mask);
-                glClearDepthf(clear);
-            }
-        };
-        const DepthState DEPTH_STATE;
+        GLint depth_function = 0;
+        GLboolean depth_mask = GL_TRUE;
+        GLfloat depth_clear = 1;
+        glGetIntegerv(GL_DEPTH_FUNC, &depth_function);
+        glGetBooleanv(GL_DEPTH_WRITEMASK, &depth_mask);
+        glGetFloatv(GL_DEPTH_CLEAR_VALUE, &depth_clear);
+        const hyprimate::ScopeExit restore_depth_state{[&]() noexcept {
+            glDepthFunc(static_cast<GLenum>(depth_function));
+            glDepthMask(depth_mask);
+            glClearDepthf(depth_clear);
+        }};
         glDisable(GL_DEPTH_TEST);
         glDisable(GL_BLEND);
         full_screen[0] = full_screen[5] = 2;

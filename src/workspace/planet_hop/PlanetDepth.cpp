@@ -10,6 +10,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include "shared/ScopeExit.hpp"
 #include "workspace/planet_hop/PlanetDepth.hpp"
 
 namespace hyprimate::workspace::planet_hop {
@@ -22,12 +23,7 @@ namespace hyprimate::workspace::planet_hop {
                 return std::unexpected(
                     "cannot open depthSource: " + std::string(std::strerror(error)));
             }
-            struct FileGuard {
-                int fd;
-                ~FileGuard() {
-                    close(fd);
-                }
-            } file{FD};
+            const hyprimate::ScopeExit close_fd{[&]() noexcept { close(FD); }};
             struct stat info{};
             if (fstat(FD, &info) != 0) {
                 return std::unexpected("cannot inspect depthSource");
@@ -55,12 +51,7 @@ namespace hyprimate::workspace::planet_hop {
             }
             png_image image{};
             image.version = PNG_IMAGE_VERSION;
-            struct ImageGuard {
-                png_image &image;
-                ~ImageGuard() {
-                    png_image_free(&image);
-                }
-            } guard{image};
+            const hyprimate::ScopeExit release_image{[&]() noexcept { png_image_free(&image); }};
             const auto decode_error = [&image]() {
                 const std::string message = std::data(image.message);
                 return message.empty() ? std::string("depthSource: invalid PNG image")

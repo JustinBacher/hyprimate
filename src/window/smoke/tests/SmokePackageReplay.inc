@@ -24,6 +24,7 @@
 #include <GLES3/gl32.h>
 
 #include "shader/GlesRuntime.hpp"
+#include "shared/ScopeExit.hpp"
 #include "window/shared/EdgeFrame.hpp"
 
 namespace {
@@ -1248,10 +1249,8 @@ namespace {
             OutputTarget native_output(CANVAS_WIDTH, CANVAS_HEIGHT);
             OutputTarget candidate_output(CANVAS_WIDTH, CANVAS_HEIGHT);
             CSmokeField native_field;
-            struct ReleaseField {
-                CSmokeField &field;
-                ~ReleaseField() { field.release(); }
-            } release_field{native_field};
+            const hyprimate::ScopeExit release_field{
+                [&]() noexcept { native_field.release(); }};
 
             Smoke native;
             native.seed(ACQUISITION_SEED);
@@ -1302,7 +1301,8 @@ namespace {
                 std::printf("Workspace capture material/runtime diagnostic only: no compositor eligibility, "
                             "protected-content, or wall-clock synchronization claim.\n");
                 CSmokeField capture_field;
-                ReleaseField release_capture{capture_field};
+                const hyprimate::ScopeExit release_capture{
+                    [&]() noexcept { capture_field.release(); }};
                 OutputTarget capture_native_output(CANVAS_WIDTH, CANVAS_HEIGHT);
                 OutputTarget capture_package_output(CANVAS_WIDTH, CANVAS_HEIGHT);
                 Image capture_native, capture_package, previous_native, previous_package;
@@ -1597,10 +1597,8 @@ namespace {
                 Smoke open_native;
                 open_native.seed(ACQUISITION_SEED);
                 CSmokeField open_field;
-                struct ReleaseOpenField {
-                    CSmokeField &field;
-                    ~ReleaseOpenField() { field.release(); }
-                } release_open_field{open_field};
+                const hyprimate::ScopeExit release_open_field{
+                    [&]() noexcept { open_field.release(); }};
                 OutputTarget open_native_output(CANVAS_WIDTH, CANVAS_HEIGHT);
                 OutputTarget open_candidate_output(CANVAS_WIDTH, CANVAS_HEIGHT);
                 const Box open_box = source_box;

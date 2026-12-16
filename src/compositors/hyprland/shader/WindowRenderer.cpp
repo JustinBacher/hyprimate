@@ -36,6 +36,7 @@
 #include "perf/LiveProfiler.hpp"
 #include "shader/GlesRuntime.hpp"
 #include "shader/WindowReceiptViewport.hpp"
+#include "shared/ScopeExit.hpp"
 #include "window/construction/ConstructionOwnershipDiagnostics.hpp"
 
 namespace ownership_diagnostics = hyprimate::construction::ownership_diagnostics;
@@ -116,29 +117,6 @@ namespace hyprimate::shader {
             return std::chrono::duration_cast<std::chrono::microseconds>(end - start).count();
         }
 
-        // Blits ignore blend/color masks. Preserve only the bindings and scissor
-        // that this copy changes; an ordinary drawing bracket would overwrite
-        // indexed host blend/mask state unnecessarily.
-        struct CopyBindings {
-            GLint texture = 0, read = 0, draw = 0;
-            bool scissor = false;
-            CopyBindings() {
-                glGetIntegerv(GL_TEXTURE_BINDING_2D, &texture);
-                glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &read);
-                glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &draw);
-                scissor = glIsEnabled(GL_SCISSOR_TEST);
-                glDisable(GL_SCISSOR_TEST);
-            }
-            ~CopyBindings() {
-                glBindTexture(GL_TEXTURE_2D, static_cast<GLuint>(texture));
-                glBindFramebuffer(GL_READ_FRAMEBUFFER, static_cast<GLuint>(read));
-                glBindFramebuffer(GL_DRAW_FRAMEBUFFER, static_cast<GLuint>(draw));
-                if (scissor)
-                    glEnable(GL_SCISSOR_TEST);
-                else
-                    glDisable(GL_SCISSOR_TEST);
-            }
-        };
     }  // namespace
 
     void release_window_alpha_matte() noexcept {
@@ -594,7 +572,24 @@ namespace hyprimate::shader {
             // its GL state preservation; excludes host capture and GPU completion.
             const perf::CpuScope capture_profile{
                 {perf::Domain::Window, "shader", "close-isolation"}, perf::Phase::Capture};
-            const CopyBindings bindings;
+            // Blits ignore blend/color masks. Preserve only the bindings and scissor
+            // that this copy changes; an ordinary drawing bracket would overwrite
+            // indexed host blend/mask state unnecessarily.
+            GLint copy_texture = 0, copy_read = 0, copy_draw = 0;
+            glGetIntegerv(GL_TEXTURE_BINDING_2D, &copy_texture);
+            glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &copy_read);
+            glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &copy_draw);
+            const bool copy_scissor = glIsEnabled(GL_SCISSOR_TEST);
+            const hyprimate::ScopeExit restore_copy_bindings{[&]() noexcept {
+                glBindTexture(GL_TEXTURE_2D, static_cast<GLuint>(copy_texture));
+                glBindFramebuffer(GL_READ_FRAMEBUFFER, static_cast<GLuint>(copy_read));
+                glBindFramebuffer(GL_DRAW_FRAMEBUFFER, static_cast<GLuint>(copy_draw));
+                if (copy_scissor)
+                    glEnable(GL_SCISSOR_TEST);
+                else
+                    glDisable(GL_SCISSOR_TEST);
+            }};
+            glDisable(GL_SCISSOR_TEST);
             const auto source_fbo = framebuffer->getFBID();
             if (!source_fbo) {
                 return fail(error, "snapshot framebuffer unavailable for isolation");

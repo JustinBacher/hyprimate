@@ -13,6 +13,7 @@
 #include <vector>
 
 #include "diagnostics/WorkerReceiptMarker.hpp"
+#include "shared/ScopeExit.hpp"
 #include "wasm/WindowWorker.hpp"
 #include "wasm/WindowWorkerTiming.hpp"
 #include "window/PublicationReceipt.hpp"
@@ -919,20 +920,16 @@ namespace hyprimate::wasm {
         const auto index = pin.slot_;
         ++slot.pins;
         ++retained->pin_count;
-        struct HeldSlot {
-            std::shared_ptr<Run> run;
-            std::size_t index;
-            ~HeldSlot() {
-                auto &slot = run->slots[index];
-                --slot.pins;
-                --run->pin_count;
-                if (!slot.pins &&
-                    (run->selected != index || run->revoked.load(std::memory_order_acquire))) {
-                    slot.state.store(Run::SlotState::Free, std::memory_order_release);
-                    run->wake->notify();
-                }
+        const hyprimate::ScopeExit held{[&] noexcept {
+            auto &slot = retained->slots[index];
+            --slot.pins;
+            --retained->pin_count;
+            if (!slot.pins && (retained->selected != index ||
+                                  retained->revoked.load(std::memory_order_acquire))) {
+                slot.state.store(Run::SlotState::Free, std::memory_order_release);
+                retained->wake->notify();
             }
-        } held{retained, index};
+        }};
         animation::ReservedBlock input(std::move(storage), record.bytes), recycled;
         const bool accepted = adopt(context, record.records, std::move(input), recycled);
         if (!recycled || recycled.storage_size() != spec.bytes ||

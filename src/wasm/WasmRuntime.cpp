@@ -22,6 +22,7 @@
 #include "WasmModuleScan.hpp"
 #include "WasmRuntime.hpp"
 #include "hyprimate_continuation_v1.h"
+#include "shared/ScopeExit.hpp"
 
 namespace hyprimate::wasm {
     bool valid_worker_output_specs(std::span<const WorkerOutputSpec> specs) noexcept {
@@ -229,19 +230,12 @@ namespace hyprimate::wasm {
                 if (p) wasm_trap_delete(p);
             }
         };
-        struct WasmNameGuard {
-            wasm_name_t *value;
-            ~WasmNameGuard() {
-                wasm_name_delete(value);
-            }
-        };
-
         std::string error_message(wasmtime_error_t *error) {
             std::unique_ptr<wasmtime_error_t, WasmErrorDelete> owned(error);
             wasm_name_t message;
             wasm_name_new_empty(&message);
             wasmtime_error_message(error, &message);
-            WasmNameGuard message_guard{&message};
+            const hyprimate::ScopeExit message_guard{[&] noexcept { wasm_name_delete(&message); }};
             std::string result;
             if (message.size != 0)
                 result.assign(reinterpret_cast<const char *>(message.data), message.size);
@@ -253,7 +247,7 @@ namespace hyprimate::wasm {
             wasm_name_t message;
             wasm_name_new_empty(&message);
             wasm_trap_message(trap, &message);
-            WasmNameGuard message_guard{&message};
+            const hyprimate::ScopeExit message_guard{[&] noexcept { wasm_name_delete(&message); }};
             std::string result;
             if (message.size != 0)
                 result.assign(reinterpret_cast<const char *>(message.data), message.size);
@@ -1628,16 +1622,13 @@ namespace hyprimate::wasm {
             state.window_host = window_host;
             state.host_context = context;
             state.host_ns = profile ? &profile->host_ns : nullptr;
-            struct ClearRunState {
-                InstanceState &state;
-                ~ClearRunState() {
-                    state.host = nullptr;
-                    state.window_host = nullptr;
-                    state.host_context = nullptr;
-                    state.host_ns = nullptr;
-                    state.busy = false;
-                }
-            } clear_run_state{state};
+            const hyprimate::ScopeExit clear_run_state{[&] noexcept {
+                state.host = nullptr;
+                state.window_host = nullptr;
+                state.host_context = nullptr;
+                state.host_ns = nullptr;
+                state.busy = false;
+            }};
             wasmtime_val_t result{};
             wasm_trap_t *trap{};
             const auto start = profile ? SteadyClock::now() : SteadyClock::time_point{};
@@ -1703,12 +1694,7 @@ namespace hyprimate::wasm {
                 [](auto stride) { return !stride || stride > 256 || stride % 4; }))
             return std::unexpected("Invalid continuation invocation");
         state.continuation = &invocation;
-        struct Reset {
-            InstanceState &state;
-            ~Reset() {
-                state.continuation = nullptr;
-            }
-        } reset{state};
+        const hyprimate::ScopeExit reset{[&] noexcept { state.continuation = nullptr; }};
         return invoke(state, export_index, nullptr, host, context, profile);
     }
 
@@ -2287,12 +2273,8 @@ namespace hyprimate::wasm {
         }
         state.tick_active = false;
         state.readable = false;
-        struct ClearContinuation {
-            InstanceState &state;
-            ~ClearContinuation() {
-                state.continuation = nullptr;
-            }
-        } clear_continuation{state};
+        const hyprimate::ScopeExit clear_continuation{
+            [&] noexcept { state.continuation = nullptr; }};
         const bool worker_v3 = worker_v3_profile(state.import_profile);
         if (!call.read_job || !call.wrote_result || (worker_v3 && !call.read_publication))
             return fault("Missing worker job, publication or result");
@@ -2453,12 +2435,7 @@ namespace hyprimate::wasm {
             return std::unexpected(
                 "Read range was not staged by the last successful window export");
         state.busy = true;
-        struct Release {
-            InstanceState &state;
-            ~Release() {
-                state.busy = false;
-            }
-        } release{state};
+        const hyprimate::ScopeExit release{[&] noexcept { state.busy = false; }};
         try {
             const auto *data = size == 0 ? base : base + offset;
             return read(context,

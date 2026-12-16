@@ -35,6 +35,7 @@
 #include "Check.hpp"
 #include "GlHarness.hpp"
 #include "hyprimate_window_v1.h"
+#include "shared/ScopeExit.hpp"
 namespace {
     // Gate only the pools used by scheduling witnesses so queue saturation
     // never depends on guest speed.
@@ -3977,12 +3978,10 @@ namespace {
                         std::move(package), *values, error, eglGetProcAddress));
                     CHECK(target.valid && instance.initialize(program, 32, 32, error));
                     if (g_failures) continue;
-                    struct ReleaseGate {
-                        ~ReleaseGate() {
-                            worker_lane_gate.store(3, std::memory_order_release);
-                            worker_lane_gate.notify_all();
-                        }
-                    } release_gate;
+                    const hyprimate::ScopeExit release_gate{[&]() noexcept {
+                        worker_lane_gate.store(3, std::memory_order_release);
+                        worker_lane_gate.notify_all();
+                    }};
                     const auto held_flag = event == Event::Move ? HYPRIMATE_WINDOW_MOVE_HELD
                                                                 : HYPRIMATE_WINDOW_RESIZE_HELD;
                     const std::uint64_t seed = UINT64_C(0x725192c0) |

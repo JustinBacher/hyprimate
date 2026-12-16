@@ -21,6 +21,7 @@
 
 #include "Package.hpp"
 #include "PackageValidationPrivate.hpp"
+#include "shared/ScopeExit.hpp"
 #include "wasm/WasmRuntime.hpp"
 #include "window/ContinuationBroker.hpp"
 
@@ -159,29 +160,27 @@ namespace hyprimate::shader {
                 require(
                     part != "..", std::string(label) + " path cannot traverse outside the package");
 
-            struct File {
-                int fd;
-                ~File() {
-                    if (fd >= 0) ::close(fd);
-                }
-            } file{::open(base.c_str(), O_RDONLY | O_CLOEXEC | O_DIRECTORY)};
-            require(file.fd >= 0, "cannot open " + std::string(label) + " package directory");
+            int fd = ::open(base.c_str(), O_RDONLY | O_CLOEXEC | O_DIRECTORY);
+            const hyprimate::ScopeExit close_fd{[&]() noexcept {
+                if (fd >= 0) ::close(fd);
+            }};
+            require(fd >= 0, "cannot open " + std::string(label) + " package directory");
             for (auto part = relative.begin(); part != relative.end();) {
                 auto next = part;
                 ++next;
                 const int flags = O_RDONLY | O_CLOEXEC | O_NOFOLLOW |
                                   (next == relative.end() ? O_NONBLOCK : O_DIRECTORY);
-                const int child = ::openat(file.fd, part->c_str(), flags);
+                const int child = ::openat(fd, part->c_str(), flags);
                 if (child < 0)
                     fail("cannot open package-relative " + std::string(label) + " file: " + name);
-                ::close(file.fd);
-                file.fd = child;
+                ::close(fd);
+                fd = child;
                 part = next;
             }
             struct stat info{};
-            require(::fstat(file.fd, &info) == 0 && S_ISREG(info.st_mode),
+            require(::fstat(fd, &info) == 0 && S_ISREG(info.st_mode),
                 std::string(label) + " asset is not a regular file");
-            return read_asset(file.fd, info.st_size);
+            return read_asset(fd, info.st_size);
         }
         std::string read_wasm_asset(const std::filesystem::path &base, const std::string &name) {
             return with_open_asset(base, name, "WASM", [&](int fd, auto size) {
@@ -308,12 +307,7 @@ namespace hyprimate::shader {
             png.version = PNG_IMAGE_VERSION;
             require(png_image_begin_read_from_memory(&png, encoded.data(), encoded.size()) != 0,
                 "invalid PNG asset");
-            struct Cleanup {
-                png_image *image;
-                ~Cleanup() {
-                    png_image_free(image);
-                }
-            } cleanup{&png};
+            const hyprimate::ScopeExit cleanup{[&]() noexcept { png_image_free(&png); }};
             require(png.width && png.height && png.width <= 4096 && png.height <= 4096,
                 "PNG dimensions exceed 4096");
             require(static_cast<std::size_t>(png.width) * png.height * 4 <= remaining,

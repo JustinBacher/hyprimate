@@ -7,6 +7,8 @@
 
 #include <GLES3/gl3.h>
 
+#include "shared/ScopeExit.hpp"
+
 namespace hyprimate::gl {
     inline std::string shader_log(GLuint name, bool program) {
         GLint size = 0;
@@ -79,12 +81,7 @@ namespace hyprimate::gl {
             glDetachShader(program, fs.name);
             return program;
         }
-        struct FailedProgram {
-            GLuint name;
-            ~FailedProgram() {
-                glDeleteProgram(name);
-            }
-        } cleanup{program};
+        const hyprimate::ScopeExit cleanup{[&]() noexcept { glDeleteProgram(program); }};
         error = "link: " + shader_log(program, true);
         return 0;
     }

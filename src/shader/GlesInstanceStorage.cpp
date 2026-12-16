@@ -6,6 +6,7 @@
 
 #include "GlesRuntimePrivate.hpp"
 #include "gl/Storage.hpp"
+#include "shared/ScopeExit.hpp"
 
 namespace hyprimate::shader {
     using namespace gles_detail;
@@ -605,38 +606,30 @@ namespace hyprimate::shader {
             return false;
         if (bound_texture) return fail(error, "cannot resize bound shader texture");
 
-        struct Candidate {
-            std::array<TexturePair, MAX_TEXTURES> textures;
-            std::array<DrawFramebuffer, MAX_PASSES> framebuffers{};
-            std::array<DepthAttachment, MAX_PASSES> &depths;
-            std::array<bool, MAX_PASSES> &created;
-            std::uint32_t changed, outputs;
-            ~Candidate() {
-                for (auto mask = outputs; mask; mask &= mask - 1) {
-                    const auto name = framebuffers[std::countr_zero(mask)].name;
-                    if (name) glDeleteFramebuffers(1, &name);
-                }
-                for (unsigned i = 0; i < MAX_PASSES; ++i)
-                    if (created[i] && depths[i].name) glDeleteRenderbuffers(1, &depths[i].name);
-                for (auto mask = changed; mask; mask &= mask - 1) {
-                    const auto name = textures[std::countr_zero(mask)].names[0];
-                    if (name) glDeleteTextures(1, &name);
-                }
+        auto candidate_textures = textures;
+        std::array<DrawFramebuffer, MAX_PASSES> candidate_framebuffers{};
+        const hyprimate::ScopeExit release_candidates{[&]() noexcept {
+            for (auto mask = outputs; mask; mask &= mask - 1) {
+                const auto name = candidate_framebuffers[std::countr_zero(mask)].name;
+                if (name) glDeleteFramebuffers(1, &name);
             }
-        } candidate{textures, {}, depths, created, changed, outputs};
+            for (unsigned i = 0; i < MAX_PASSES; ++i)
+                if (created[i] && depths[i].name) glDeleteRenderbuffers(1, &depths[i].name);
+            for (auto mask = changed; mask; mask &= mask - 1) {
+                const auto name = candidate_textures[std::countr_zero(mask)].names[0];
+                if (name) glDeleteTextures(1, &name);
+            }
+        }};
         for (auto mask = changed; mask; mask &= mask - 1)
-            candidate.textures[std::countr_zero(mask)] = {};
+            candidate_textures[std::countr_zero(mask)] = {};
         {
             PrepareState saved(program.color);
-            struct RenderbufferBinding {
-                GLint previous = integer(GL_RENDERBUFFER_BINDING);
-                ~RenderbufferBinding() {
-                    glBindRenderbuffer(GL_RENDERBUFFER, previous);
-                }
-            } binding;
+            const auto previous_renderbuffer = integer(GL_RENDERBUFFER_BINDING);
+            const hyprimate::ScopeExit restore_renderbuffer{
+                [&]() noexcept { glBindRenderbuffer(GL_RENDERBUFFER, previous_renderbuffer); }};
             for (auto mask = changed; mask; mask &= mask - 1) {
                 const auto i = std::countr_zero(mask);
-                auto &pair = candidate.textures[i];
+                auto &pair = candidate_textures[i];
                 pair.size = sizes[i];
                 texture_storage(pair.names[0], package.textures[i], pair.size);
                 if (!gl_ok(error, "allocating resized window texture")) return false;
@@ -655,11 +648,11 @@ namespace hyprimate::shader {
             }
             for (auto mask = outputs; mask; mask &= mask - 1) {
                 const auto i = std::countr_zero(mask);
-                auto &fbo = candidate.framebuffers[i];
-                fbo.size = candidate.textures[package.passes[i].outputs.front().index].size;
+                auto &fbo = candidate_framebuffers[i];
+                fbo.size = candidate_textures[package.passes[i].outputs.front().index].size;
                 fbo.depth_index = indices[i];
                 const auto depth = indices[i] == MAX_PASSES ? 0 : depths[indices[i]].name;
-                if (!prepare_framebuffer(fbo, package.passes[i], candidate.textures, depth, error))
+                if (!prepare_framebuffer(fbo, package.passes[i], candidate_textures, depth, error))
                     return false;
             }
             if (!gl_ok(error, "preparing resized window storage")) return false;
@@ -667,20 +660,20 @@ namespace hyprimate::shader {
         if (!gl_ok(error, "restoring caller state after window resize")) return false;
         for (auto mask = outputs; mask; mask &= mask - 1) {
             const auto i = std::countr_zero(mask);
-            std::swap(framebuffers[i], candidate.framebuffers[i]);
+            std::swap(framebuffers[i], candidate_framebuffers[i]);
         }
         for (std::size_t i = 0; i < package.passes.size(); ++i)
             if (indices[i] != MAX_PASSES) framebuffers[i].depth_index = indices[i];
         for (auto mask = changed; mask; mask &= mask - 1) {
             const auto i = std::countr_zero(mask);
-            std::swap(textures[i], candidate.textures[i]);
+            std::swap(textures[i], candidate_textures[i]);
             count_storage(stats,
                 std::size_t{sizes[i].width} * sizes[i].height *
                     pixel_format(package.textures[i].format).bytes);
         }
         // Old FBOs must release their attachments before old depth names are deleted.
         for (auto mask = outputs; mask; mask &= mask - 1) {
-            auto &name = candidate.framebuffers[std::countr_zero(mask)].name;
+            auto &name = candidate_framebuffers[std::countr_zero(mask)].name;
             if (name) glDeleteFramebuffers(1, &name);
             name = 0;
         }
@@ -708,25 +701,22 @@ namespace hyprimate::shader {
         if (bytes > first_owner.reserved_bytes)
             return fail(error, "first-owner texture dimensions exceed the reserved storage budget");
 
-        struct Candidate {
-            std::array<TexturePair, MAX_TEXTURES> textures{};
-            std::array<DrawFramebuffer, MAX_PASSES> framebuffers{};
-            ~Candidate() {
-                for (const auto &fbo : framebuffers)
-                    if (fbo.name) glDeleteFramebuffers(1, &fbo.name);
-                for (const auto &pair : textures)
-                    if (pair.names[0] || pair.names[1])
-                        glDeleteTextures(
-                            static_cast<GLsizei>(pair.names.size()), pair.names.data());
-            }
-        } candidate;
+        std::array<TexturePair, MAX_TEXTURES> candidate_textures{};
+        std::array<DrawFramebuffer, MAX_PASSES> candidate_framebuffers{};
+        const hyprimate::ScopeExit release_candidates{[&]() noexcept {
+            for (const auto &fbo : candidate_framebuffers)
+                if (fbo.name) glDeleteFramebuffers(1, &fbo.name);
+            for (const auto &pair : candidate_textures)
+                if (pair.names[0] || pair.names[1])
+                    glDeleteTextures(static_cast<GLsizei>(pair.names.size()), pair.names.data());
+        }};
         const auto &package = program.package;
         {
             PrepareState saved(program.color);
             for (auto mask = first_owner.textures; mask; mask &= mask - 1) {
                 const auto i = std::countr_zero(mask);
                 const auto &desc = package.textures[i];
-                auto &pair = candidate.textures[i];
+                auto &pair = candidate_textures[i];
                 pair.size = size;
                 const auto format = pixel_format(desc.format);
                 for (unsigned side = 0; side < (desc.ping_pong ? 2U : 1U); ++side) {
@@ -739,11 +729,11 @@ namespace hyprimate::shader {
             }
             for (auto mask = first_owner.framebuffers; mask; mask &= mask - 1) {
                 const auto i = std::countr_zero(mask);
-                auto &fbo = candidate.framebuffers[i];
+                auto &fbo = candidate_framebuffers[i];
                 fbo.size = size;
                 if (!prepare_framebuffer(fbo,
                         package.passes[i],
-                        candidate.textures,
+                        candidate_textures,
                         fbo.depth_index == MAX_PASSES ? 0 : depth_attachments[fbo.depth_index].name,
                         error))
                     return false;
@@ -754,8 +744,8 @@ namespace hyprimate::shader {
         for (auto mask = first_owner.textures; mask; mask &= mask - 1) {
             const auto i = std::countr_zero(mask);
             const auto &desc = package.textures[i];
-            textures[i] = candidate.textures[i];
-            candidate.textures[i].names = {};
+            textures[i] = candidate_textures[i];
+            candidate_textures[i].names = {};
             const auto side_bytes =
                 std::size_t{size.width} * size.height * pixel_format(desc.format).bytes;
             count_storage(stats, side_bytes);
@@ -763,8 +753,8 @@ namespace hyprimate::shader {
         }
         for (auto mask = first_owner.framebuffers; mask; mask &= mask - 1) {
             const auto i = std::countr_zero(mask);
-            framebuffers[i] = candidate.framebuffers[i];
-            candidate.framebuffers[i].name = 0;
+            framebuffers[i] = candidate_framebuffers[i];
+            candidate_framebuffers[i].name = 0;
         }
         first_owner.reserved_bytes = 0;
         first_owner.textures = first_owner.framebuffers = 0;
@@ -793,13 +783,11 @@ namespace hyprimate::shader {
         }
         if (!budget_fits(limit, bytes, asset_budget_bytes, ancillary))
             return fail(error, "private output depth exceeds the shader storage budget");
-        struct Candidates {
-            std::array<GLuint, MAX_PASSES> names{};
-            ~Candidates() {
-                for (const auto name : names)
-                    if (name) glDeleteRenderbuffers(1, &name);
-            }
-        } candidates;
+        std::array<GLuint, MAX_PASSES> candidate_names{};
+        const hyprimate::ScopeExit release_candidates{[&]() noexcept {
+            for (const auto name : candidate_names)
+                if (name) glDeleteRenderbuffers(1, &name);
+        }};
         bool replacing = false;
         for (unsigned i = 0; i < depth_count; ++i) {
             const auto &depth = depth_attachments[i];
@@ -807,7 +795,7 @@ namespace hyprimate::shader {
                 continue;
             if (depth.name && depth.name == static_cast<GLuint>(integer(GL_RENDERBUFFER_BINDING)))
                 return fail(error, "cannot resize bound shader depth renderbuffer");
-            if (!allocate_depth(candidates.names[i], size, error)) return false;
+            if (!allocate_depth(candidate_names[i], size, error)) return false;
             replacing |= depth.name != 0;
         }
         if (!private_output_framebuffer) {
@@ -818,9 +806,9 @@ namespace hyprimate::shader {
         }
         if (replacing && !detach_depth(private_output_framebuffer, error)) return false;
         for (unsigned i = 0; i < depth_count; ++i) {
-            if (!candidates.names[i]) continue;
+            if (!candidate_names[i]) continue;
             auto &depth = depth_attachments[i];
-            std::swap(candidates.names[i], depth.name);
+            std::swap(candidate_names[i], depth.name);
             retired_depth_bytes += WindowOutputDepth::bytes(depth.size);
             depth.size = size;
             count_storage(stats, WindowOutputDepth::bytes(size));
@@ -852,13 +840,11 @@ namespace hyprimate::shader {
         if (window_depth.renderbuffer &&
             window_depth.renderbuffer == static_cast<GLuint>(integer(GL_RENDERBUFFER_BINDING)))
             return fail(error, "cannot resize bound shader depth renderbuffer");
-        struct Candidate {
-            GLuint name = 0;
-            ~Candidate() {
-                if (name) glDeleteRenderbuffers(1, &name);
-            }
-        } candidate;
-        if (!allocate_depth(candidate.name, size, error)) return false;
+        GLuint candidate_name = 0;
+        const hyprimate::ScopeExit release_candidate{[&]() noexcept {
+            if (candidate_name) glDeleteRenderbuffers(1, &candidate_name);
+        }};
+        if (!allocate_depth(candidate_name, size, error)) return false;
         if (!window_depth.framebuffer) {
             glGenFramebuffers(1, &window_depth.framebuffer);
             if (!gl_ok(error, "creating window output framebuffer")) return false;
@@ -867,7 +853,7 @@ namespace hyprimate::shader {
         }
         if (window_depth.renderbuffer && !detach_depth(window_depth.framebuffer, error))
             return false;
-        std::swap(candidate.name, window_depth.renderbuffer);
+        std::swap(candidate_name, window_depth.renderbuffer);
         retired_depth_bytes += WindowOutputDepth::bytes(window_depth.size);
         window_depth.size = size;
         count_storage(stats, WindowOutputDepth::bytes(size));
@@ -994,12 +980,9 @@ namespace hyprimate::shader {
             count_storage(stats, mesh.index_stream->bytes());
         }
         if (depth_count != 0) {
-            struct RenderbufferBinding {
-                GLint previous = integer(GL_RENDERBUFFER_BINDING);
-                ~RenderbufferBinding() {
-                    glBindRenderbuffer(GL_RENDERBUFFER, previous);
-                }
-            } binding;
+            const auto previous_renderbuffer = integer(GL_RENDERBUFFER_BINDING);
+            const hyprimate::ScopeExit restore_renderbuffer{
+                [&]() noexcept { glBindRenderbuffer(GL_RENDERBUFFER, previous_renderbuffer); }};
             for (unsigned i = 0; i < depth_count; ++i) {
                 auto &depth = depth_attachments[i];
                 if (!depth.size.width) continue;

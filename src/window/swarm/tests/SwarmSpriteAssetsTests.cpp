@@ -13,6 +13,7 @@
 #include <vector>
 
 #include "Check.hpp"
+#include "shared/ScopeExit.hpp"
 #include "window/swarm/SwarmAtlas.hpp"
 #include "window/swarm/SwarmEmbeddedSprites.hpp"
 #include "window/swarm/SwarmGeometry.hpp"
@@ -174,15 +175,11 @@ namespace {
         const char *created = ::mkdtemp(buffer.data());
         CHECK(created != nullptr);
         if (!created) return;
-        struct Cleanup {
-            fs::path path;
-            ~Cleanup() {
-                std::error_code error;
-                fs::remove_all(path, error);
-            }
-        };
-        const Cleanup cleanup{created};
         const fs::path directory{created};
+        const hyprimate::ScopeExit cleanup{[&]() noexcept {
+            std::error_code error;
+            fs::remove_all(directory, error);
+        }};
         const auto bird_path = fs::path(SWARM_TEST_SPRITE_DIR) / "bird.png";
         const auto cat = hyprimate::load_swarm_sprite_png("cat", SWARM_TEST_SPRITE_DIR, false);
         const auto bird = hyprimate::load_swarm_sprite_png("bird", SWARM_TEST_SPRITE_DIR, false);

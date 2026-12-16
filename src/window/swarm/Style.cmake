@@ -68,6 +68,7 @@ if(BUILD_TESTING)
     add_executable(swarm-acceptance-stats-tests src/window/swarm/tests/SwarmAcceptanceStatsTests.cpp)
     add_test(NAME swarm-acceptance-stats-tests COMMAND swarm-acceptance-stats-tests)
     add_executable(swarm-offscreen-device-tests src/window/swarm/tests/SwarmOffscreenDeviceTests.cpp)
+    target_include_directories(swarm-offscreen-device-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
     add_test(NAME swarm-offscreen-device-tests COMMAND swarm-offscreen-device-tests)
 
     add_executable(swarm-sprite-assets-tests src/window/swarm/tests/SwarmSpriteAssetsTests.cpp)

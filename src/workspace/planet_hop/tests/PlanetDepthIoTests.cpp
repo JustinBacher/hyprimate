@@ -19,6 +19,7 @@
 #include <unistd.h>
 
 #include "Check.hpp"
+#include "shared/ScopeExit.hpp"
 #include "workspace/planet_hop/PlanetDepth.hpp"
 
 namespace {
@@ -53,17 +54,10 @@ namespace {
         png_structp png_ptr =
             png_create_write_struct(PNG_LIBPNG_VER_STRING, nullptr, nullptr, nullptr);
         png_infop info_ptr = png_ptr != nullptr ? png_create_info_struct(png_ptr) : nullptr;
-        struct PngGuard {
-            png_structp png;
-            png_infop info;
-            FILE *file;
-            ~PngGuard() {
-                if (png != nullptr) {
-                    png_destroy_write_struct(&png, &info);
-                }
-                std::fclose(file);
-            }
-        } guard{png_ptr, info_ptr, file};
+        const hyprimate::ScopeExit release_png{[&]() noexcept {
+            if (png_ptr != nullptr) png_destroy_write_struct(&png_ptr, &info_ptr);
+            std::fclose(file);
+        }};
         if (png_ptr == nullptr || info_ptr == nullptr) {
             return false;
         }

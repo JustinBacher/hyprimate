@@ -8,6 +8,7 @@
 #include "GlesRuntimePrivate.hpp"
 #include "diagnostics/ClothResizeTrace.hpp"
 #include "diagnostics/WorkerReceiptMarker.hpp"
+#include "shared/ScopeExit.hpp"
 #include "window/ContinuationBroker.hpp"
 #include "window/PublicationReceipt.hpp"
 
@@ -764,13 +765,10 @@ namespace hyprimate::shader {
             input.phase == HYPRIMATE_WINDOW_OBSERVE &&
             (input.event == HYPRIMATE_MOVE || input.event == HYPRIMATE_RESIZE) &&
             !(input.flags & HYPRIMATE_WINDOW_WORKSPACE_BYPASS) && output_layout_ok(layout);
-        struct Guard {
-            WindowState &window;
-            ~Guard() {
-                window.output_layout = nullptr;
-                window.output_layout_valid = false;
-            }
-        } guard{window};
+        const hyprimate::ScopeExit guard{[&]() noexcept {
+            window.output_layout = nullptr;
+            window.output_layout_valid = false;
+        }};
         return observe_window(input, values, result, error, edge_sides);
     }
 
@@ -1014,19 +1012,15 @@ namespace hyprimate::shader {
                 return fail(error, "invalid or reentrant continuation ingress");
             window.continuation_ingress = &ingress;
             window.continuation_kind = kind;
-            struct Guard {
-                WindowState &window;
-                ContinuationIngress &ingress;
-                bool success = false;
-                ~Guard() {
-                    window.continuation_ingress = nullptr;
-                    if (!success)
-                        while (ingress.count)
-                            ingress.host.discard_staged(ingress.staged[--ingress.count]);
-                }
-            } guard{window, ingress};
-            guard.success = call();
-            return guard.success;
+            bool success = false;
+            const hyprimate::ScopeExit guard{[&]() noexcept {
+                window.continuation_ingress = nullptr;
+                if (!success)
+                    while (ingress.count)
+                        ingress.host.discard_staged(ingress.staged[--ingress.count]);
+            }};
+            success = call();
+            return success;
         }
     }  // namespace
     bool Instance::observe_window_with_continuations(const HyprimateWindowObservationV1 &input,

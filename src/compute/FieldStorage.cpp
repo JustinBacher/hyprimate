@@ -6,6 +6,7 @@
 #include "gl/GlScopes.hpp"
 #include "gl/PixelPack.hpp"
 #include "gl/Storage.hpp"
+#include "shared/ScopeExit.hpp"
 
 namespace hyprimate::compute {
     using namespace detail;
@@ -172,27 +173,25 @@ namespace hyprimate::compute {
         for (const auto &known : raster_formats)
             if (std::ranges::equal(known, outputs, {}, std::identity{}, slot_format)) return {};
 
-        struct Probe {
-            GLuint previous = static_cast<GLuint>(integer(GL_DRAW_FRAMEBUFFER_BINDING));
-            std::vector<GLuint> names;
-            ~Probe() {
-                for (std::size_t i = 0; i < names.size(); ++i)
-                    if (names[i])
-                        glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER,
-                            COLOR_ATTACHMENT + static_cast<GLenum>(i),
-                            GL_TEXTURE_2D,
-                            0,
-                            0);
-                glBindFramebuffer(GL_DRAW_FRAMEBUFFER, previous);
-                glDeleteTextures(static_cast<GLsizei>(names.size()), names.data());
-            }
-        } probe{.names = std::vector<GLuint>(outputs.size())};
+        GLuint previous = static_cast<GLuint>(integer(GL_DRAW_FRAMEBUFFER_BINDING));
+        std::vector<GLuint> names(outputs.size());
+        const hyprimate::ScopeExit cleanup{[&] noexcept {
+            for (std::size_t i = 0; i < names.size(); ++i)
+                if (names[i])
+                    glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER,
+                        COLOR_ATTACHMENT + static_cast<GLenum>(i),
+                        GL_TEXTURE_2D,
+                        0,
+                        0);
+            glBindFramebuffer(GL_DRAW_FRAMEBUFFER, previous);
+            glDeleteTextures(static_cast<GLsizei>(names.size()), names.data());
+        }};
         std::vector<GLenum> attachments(outputs.size());
         glBindFramebuffer(GL_DRAW_FRAMEBUFFER, draw_fb);
         for (std::size_t i = 0; i < outputs.size(); ++i) {
             auto texture = texture_2d(slot_format(outputs[i]), 1, 1);
             if (!texture) return std::unexpected("SLIBS MRT probe: " + texture.error());
-            probe.names[i] = *texture;
+            names[i] = *texture;
             attachments[i] = COLOR_ATTACHMENT + static_cast<GLenum>(i);
             glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER, attachments[i], GL_TEXTURE_2D, *texture, 0);
         }

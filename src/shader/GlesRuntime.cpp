@@ -15,6 +15,7 @@
 #include "compute/Compute.hpp"
 #include "diagnostics/SmokeRasterObserver.hpp"
 #include "diagnostics/WorkerReceiptMarker.hpp"
+#include "shared/ScopeExit.hpp"
 
 namespace hyprimate::shader {
     using namespace gles_detail;
@@ -84,23 +85,6 @@ namespace hyprimate::shader {
             }
         };
 
-        // Resource validation needs only the draw framebuffer and texture unit zero.
-        // In particular, do not bracket compute-only simulation with two DrawStates.
-        struct ValidationState {
-            GLint framebuffer = integer(GL_DRAW_FRAMEBUFFER_BINDING);
-            GLint active_texture = integer(GL_ACTIVE_TEXTURE);
-            GLint texture;
-
-            ValidationState() {
-                glActiveTexture(GL_TEXTURE0);
-                texture = integer(GL_TEXTURE_BINDING_2D);
-            }
-            ~ValidationState() {
-                glBindTexture(GL_TEXTURE_2D, texture);
-                glActiveTexture(active_texture);
-                glBindFramebuffer(GL_DRAW_FRAMEBUFFER, framebuffer);
-            }
-        };
         // Never attach private depth to the host's framebuffer. This temporary
         // FBO borrows only the already-validated color texture and drops that
         // reference before returning, including on failed draws.
@@ -1766,7 +1750,7 @@ namespace hyprimate::shader {
                 records))
             return fail(error, rejected);
         state.begin(screen, output, inputs, notices, records);
-        const Impl::ContinuationState::BorrowGuard clear{state};
+        const hyprimate::ScopeExit clear{[&] noexcept { state.end_borrow(); }};
         Frame frame{};
         frame.tick = screen.tick;
         frame.elapsed = static_cast<float>(screen.elapsed_s);
@@ -2011,13 +1995,10 @@ namespace hyprimate::shader {
             discard_capture();
             return fail(error, "no staged capture projection");
         }
-        struct CaptureGuard {
-            Impl &parent;
-            bool committed = false;
-            ~CaptureGuard() {
-                if (!committed) parent.capture_lane.reset();
-            }
-        } capture_guard{*parent};
+        bool committed = false;
+        const hyprimate::ScopeExit capture_guard{[&]() noexcept {
+            if (!committed) parent->capture_lane.reset();
+        }};
         auto &lane = *parent->capture_lane;
         if (!lane.gpu.capture_storage_allocated) {
             const auto &pixels = lane.guest.window()->staged_capture_pixels;
@@ -2041,7 +2022,7 @@ namespace hyprimate::shader {
         }
         const bool result =
             lane.execute_render(source, target, gles_detail::CaptureRequest{}, error);
-        capture_guard.committed = result;
+        committed = result;
         return result;
     }
 
@@ -3141,7 +3122,15 @@ namespace hyprimate::shader {
             program.compute_only_simulation && advance_simulation &&
             (!instance.transaction.primed || instance.transaction.pending);
         {
-            ValidationState validation;
+            const GLint validation_framebuffer = integer(GL_DRAW_FRAMEBUFFER_BINDING);
+            const GLint validation_active_texture = integer(GL_ACTIVE_TEXTURE);
+            glActiveTexture(GL_TEXTURE0);
+            const GLint validation_texture = integer(GL_TEXTURE_BINDING_2D);
+            const hyprimate::ScopeExit validation{[&]() noexcept {
+                glBindTexture(GL_TEXTURE_2D, validation_texture);
+                glActiveTexture(validation_active_texture);
+                glBindFramebuffer(GL_DRAW_FRAMEBUFFER, validation_framebuffer);
+            }};
             TargetScope scoped_target(target, instance.gpu.saved_draw_buffers);
             scoped_target.select();
             if (!instance.validate_target(source, target, error)) {

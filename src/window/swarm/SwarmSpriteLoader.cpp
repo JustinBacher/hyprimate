@@ -5,6 +5,7 @@
 
 #include <png.h>
 
+#include "shared/ScopeExit.hpp"
 #include "window/swarm/SwarmEmbeddedSprites.hpp"
 #include "window/swarm/SwarmSprite.hpp"
 #include "window/swarm/SwarmSpriteLoader.hpp"
@@ -20,12 +21,7 @@ namespace hyprimate {
 
         png_image png{};
         png.version = PNG_IMAGE_VERSION;
-        struct Cleanup {
-            png_image &image;
-            ~Cleanup() {
-                png_image_free(&image);
-            }
-        } cleanup{png};
+        const hyprimate::ScopeExit cleanup{[&]() noexcept { png_image_free(&png); }};
         if (file) {
             if (!png_image_begin_read_from_stdio(&png, file.get())) return std::nullopt;
         } else {

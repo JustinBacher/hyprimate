@@ -13,6 +13,7 @@
 #include "construction_atlas_generated.hpp"
 #include "diagnostics/ConstructionGpuDiagnostics.hpp"
 #include "gl/Storage.hpp"
+#include "shared/ScopeExit.hpp"
 #include "window/construction/ConstructionMaterial.hpp"
 
 namespace hyprimate {
@@ -221,12 +222,7 @@ namespace hyprimate {
         using namespace construction_atlas;
         png_image image{};
         image.version = PNG_IMAGE_VERSION;
-        struct ImageGuard {
-            png_image &image;
-            ~ImageGuard() {
-                png_image_free(&image);
-            }
-        } guard{image};
+        const hyprimate::ScopeExit release{[&] noexcept { png_image_free(&image); }};
         if (!png_image_begin_read_from_memory(&image, PNG.data(), PNG.size()) ||
             image.width != WIDTH || image.height != HEIGHT)
             return false;

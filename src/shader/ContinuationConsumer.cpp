@@ -5,6 +5,7 @@
 
 #include "ContinuationConsumer.hpp"
 #include "diagnostics/BurnTailObserver.hpp"
+#include "shared/ScopeExit.hpp"
 
 namespace hyprimate::shader {
     using diagnostics::burn_tail::RasterDetail;
@@ -212,15 +213,11 @@ namespace hyprimate::shader {
                 return false;
         }
         const auto &decl = program.package().continuations[m_scope.key.declaration];
-        struct ScratchGuard {
-            ContinuationConsumer &self;
-            ~ScratchGuard() {
-                self.m_inputs.clear();
-                self.m_packet_sizes.clear();
-                self.m_notices.clear();
-            }
-        };
-        [[maybe_unused]] ScratchGuard scratch_guard{*this};
+        const hyprimate::ScopeExit scratch_guard{[&] noexcept {
+            m_inputs.clear();
+            m_packet_sizes.clear();
+            m_notices.clear();
+        }};
         try {
             m_inputs.clear();
             m_inputs.reserve(tick.packets);

@@ -39,6 +39,7 @@
 #include "compositors/hyprland/window/swarm/tests/NativeSwarmStyle.hpp"
 #include "compositors/hyprland/window/swarm/tests/SwarmHostSelectionProbe.hpp"
 #include "gl/Storage.hpp"
+#include "shared/ScopeExit.hpp"
 #include "window/swarm/tests/SwarmAcceptanceFixture.hpp"
 #include "window/swarm/tests/SwarmAcceptanceStats.hpp"
 
@@ -105,29 +106,6 @@ namespace {
         return pixels;
     }
 
-    // Save exactly the read/pack state touched by the private readback.
-    class ReadState {
-      public:
-        ReadState() {
-            glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &framebuffer);
-            glGetIntegerv(GL_READ_BUFFER, &read_buffer);
-            glGetIntegerv(GL_PIXEL_PACK_BUFFER_BINDING, &pack_buffer);
-            for (std::size_t i = 0; i < names.size(); ++i) glGetIntegerv(names[i], &pack[i]);
-        }
-        ~ReadState() {
-            glBindFramebuffer(GL_READ_FRAMEBUFFER, static_cast<GLuint>(framebuffer));
-            glReadBuffer(static_cast<GLenum>(read_buffer));
-            glBindBuffer(GL_PIXEL_PACK_BUFFER, static_cast<GLuint>(pack_buffer));
-            for (std::size_t i = 0; i < names.size(); ++i) glPixelStorei(names[i], pack[i]);
-        }
-
-      private:
-        static constexpr std::array<GLenum, 4> names{
-            GL_PACK_ALIGNMENT, GL_PACK_ROW_LENGTH, GL_PACK_SKIP_ROWS, GL_PACK_SKIP_PIXELS};
-        GLint framebuffer = 0, read_buffer = 0, pack_buffer = 0;
-        std::array<GLint, 4> pack{};
-    };
-
     GLuint framebuffer_name(const SP<Render::IFramebuffer> &image) {
         auto *framebuffer = dynamic_cast<Render::GL::CGLFramebuffer *>(image.get());
         require(framebuffer && framebuffer->getFBID(), "expected a real native GLES framebuffer");
@@ -135,7 +113,22 @@ namespace {
     }
 
     std::vector<std::uint8_t> read_pixels(GLuint framebuffer, unsigned width, unsigned height) {
-        const ReadState restore;
+        // Save exactly the read/pack state touched by the private readback.
+        constexpr std::array<GLenum, 4> names{
+            GL_PACK_ALIGNMENT, GL_PACK_ROW_LENGTH, GL_PACK_SKIP_ROWS, GL_PACK_SKIP_PIXELS};
+        GLint previous_framebuffer = 0, previous_read_buffer = 0, previous_pack_buffer = 0;
+        std::array<GLint, 4> previous_pack{};
+        glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &previous_framebuffer);
+        glGetIntegerv(GL_READ_BUFFER, &previous_read_buffer);
+        glGetIntegerv(GL_PIXEL_PACK_BUFFER_BINDING, &previous_pack_buffer);
+        for (std::size_t i = 0; i < names.size(); ++i) glGetIntegerv(names[i], &previous_pack[i]);
+        const hyprimate::ScopeExit restore{[&]() noexcept {
+            glBindFramebuffer(GL_READ_FRAMEBUFFER, static_cast<GLuint>(previous_framebuffer));
+            glReadBuffer(static_cast<GLenum>(previous_read_buffer));
+            glBindBuffer(GL_PIXEL_PACK_BUFFER, static_cast<GLuint>(previous_pack_buffer));
+            for (std::size_t i = 0; i < names.size(); ++i)
+                glPixelStorei(names[i], previous_pack[i]);
+        }};
         glBindFramebuffer(GL_READ_FRAMEBUFFER, framebuffer);
         require(glCheckFramebufferStatus(GL_READ_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE,
             "readback framebuffer incomplete");

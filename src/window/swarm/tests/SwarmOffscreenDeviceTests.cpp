@@ -5,6 +5,7 @@
 #include <string_view>
 
 #include "../../../../tests/GlesOffscreenDevice.hpp"
+#include "shared/ScopeExit.hpp"
 
 namespace fs = std::filesystem;
 namespace device = offscreen_device;
@@ -13,14 +14,11 @@ int main() {
     char pattern[] = "/tmp/swarm-device-test-XXXXXX";
     const char *directory = mkdtemp(pattern);
     if (!directory) throw std::runtime_error("cannot create test directory");
-    struct Cleanup {
-        fs::path path;
-        ~Cleanup() {
-            std::error_code error;
-            fs::remove_all(path, error);
-        }
-    } cleanup{directory};
-    const auto root = cleanup.path;
+    const fs::path root{directory};
+    const hyprimate::ScopeExit cleanup{[&]() noexcept {
+        std::error_code error;
+        fs::remove_all(root, error);
+    }};
     const device::Roots roots{root / "fds", root / "drm", root / "nvidia"};
     fs::create_directories(roots.fds);
     fs::create_directories(roots.drm / "renderD129");
