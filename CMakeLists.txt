@@ -252,6 +252,13 @@ if(BUILD_TESTING)
     target_include_directories(gles2-capabilities-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
     add_test(NAME gles2-capabilities-tests COMMAND gles2-capabilities-tests)
 
+    add_executable(gles2-resources-tests tests/Gles2ResourcesTests.cpp src/gl/Gles2Resources.cpp)
+    target_include_directories(gles2-resources-tests PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/src ${CMAKE_CURRENT_SOURCE_DIR}/tests)
+    target_link_libraries(gles2-resources-tests PRIVATE PkgConfig::TEST_EGL)
+    add_test(NAME gles2-resources-tests COMMAND gles2-resources-tests)
+    hyprimate_configure_software_egl_test(2.0 gles2-resources-tests)
+
     add_executable(gl-storage-tests tests/GlStorageTests.cpp)
     target_include_directories(gl-storage-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
     target_link_libraries(gl-storage-tests PRIVATE PkgConfig::TEST_EGL)
