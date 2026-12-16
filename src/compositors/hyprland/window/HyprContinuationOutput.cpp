@@ -221,12 +221,27 @@ struct CHyprFenceContinuationOutput::Fence {
                 api = candidate;
         }
     }
+
+  private:
+    void handle_acquired(const Event &event, const PHLMONITOR &monitor, MonitorId, OutputEpoch);
+#if defined(HYPRIMATE_HAS_SCENE_CAPTURE_FENCE) && defined(HYPRIMATE_CONTINUATION_WITNESS)
+    void handle_pre_owner(const Event &event, Output *output);
+#endif
+#if defined(HYPRLAND_CONTINUATION_OWNER_DETACH)
+    void handle_owner_detached(const Event &event, Output *output);
+#endif
+    void handle_body(const Event &event, Output *output);
+    void handle_draw(const Event &event, Output *output);
+    void handle_owner_accepted(const Event &event, Output *output);
+    void handle_composed(const Event &event, Output *output);
+    void handle_queued(const Event &event, Output *output);
+    void handle_result(const Event &event, Output *output);
+    void handle_revoked(Output *output);
+    void handle_cleanup(const Event &event, Output *output, MonitorId);
 };
 
 void CHyprFenceContinuationOutput::Fence::event(const Event &event) {
     using E = Render::Continuation::eEvent;
-    using R = Render::Continuation::eResult;
-    using Mode = Render::Continuation::eCommitMode;
     const auto monitor = event.monitor.lock();
     if (!monitor) return;
     const auto monitor_id = shared.port.monitor_identity(monitor);
@@ -239,144 +254,190 @@ void CHyprFenceContinuationOutput::Fence::event(const Event &event) {
 #endif
 
     if (event.kind == E::ACQUIRED) {
-        if ((!event.admitted && !event.fullRepair) || !event.submission.incarnation ||
-            !event.submission.serial || !event.submission.epoch || !event.submission.output ||
-            !event.submission.swapchain || !event.submission.buffer ||
-            !event.submission.renderbuffer || !event.submission.resources ||
-            !event.submission.scene || !event.submission.context || !event.submission.backend ||
-            !event.submission.eglDisplay || !event.submission.eglContext ||
-            !event.submission.pass || !event.submission.mainFB || !event.submission.mainColor ||
-            !event.submission.outFB)
+        handle_acquired(event, monitor, monitor_id, epoch);
+        return;
+    }
+
+    auto *output = find_native(event.submission, monitor);
+    if (!output) return;
+    switch (event.kind) {
+#if defined(HYPRIMATE_HAS_SCENE_CAPTURE_FENCE) && defined(HYPRIMATE_CONTINUATION_WITNESS)
+        case E::PRE_OWNER:
+            handle_pre_owner(event, output);
             return;
-        const Shared::Frame *frame = nullptr;
-        for (const auto &item : shared.frames)
-            if (item.monitor.lock() == monitor) {
-                frame = &item;
+#endif
+#if defined(HYPRLAND_CONTINUATION_OWNER_DETACH)
+        case E::OWNER_DETACHED:
+            handle_owner_detached(event, output);
+            return;
+#endif
+        case E::REVOKED:
+            handle_revoked(output);
+            return;
+        case E::BODY:
+            handle_body(event, output);
+            return;
+        case E::DRAW:
+            handle_draw(event, output);
+            return;
+        case E::OWNER_ACCEPTED:
+            handle_owner_accepted(event, output);
+            return;
+        case E::COMPOSED:
+            handle_composed(event, output);
+            return;
+        case E::QUEUED:
+            handle_queued(event, output);
+            return;
+        case E::RESULT:
+            handle_result(event, output);
+            return;
+        case E::CLEANUP_TRANSFERRED:
+        case E::CLEANUP_COMPLETED:
+            handle_cleanup(event, output, monitor_id);
+            return;
+        default:
+            return;
+    }
+}
+
+void CHyprFenceContinuationOutput::Fence::handle_acquired(
+    const Event &event, const PHLMONITOR &monitor, MonitorId monitor_id, OutputEpoch epoch) {
+    using Mode = Render::Continuation::eCommitMode;
+    if ((!event.admitted && !event.fullRepair) || !event.submission.incarnation ||
+        !event.submission.serial || !event.submission.epoch || !event.submission.output ||
+        !event.submission.swapchain || !event.submission.buffer || !event.submission.renderbuffer ||
+        !event.submission.resources || !event.submission.scene || !event.submission.context ||
+        !event.submission.backend || !event.submission.eglDisplay || !event.submission.eglContext ||
+        !event.submission.pass || !event.submission.mainFB || !event.submission.mainColor ||
+        !event.submission.outFB)
+        return;
+    const Shared::Frame *frame = nullptr;
+    for (const auto &item : shared.frames)
+        if (item.monitor.lock() == monitor) {
+            frame = &item;
+            break;
+        }
+    if (!frame || !frame->stamp.frame || frame->stamp.monitor != monitor_id) return;
+    for (auto &old : outputs) {
+        if (!old.used || old.witness.output.monitor != monitor_id ||
+            old.witness.output.incarnation >= epoch.incarnation)
+            continue;
+        shared.broker.revoke_output(old.witness.output);
+        shared.cancel_worker_samples_if(
+            [monitor_id](const auto &sample) { return sample.stamp.monitor == monitor_id; });
+        shared.revoke_pending_if([monitor_id](const auto &item) {
+            return item.owner_proven && item.stamp.monitor == monitor_id;
+        });
+        if (old.active) revoke_admission(old);
+        if (!old.composed && !shared.broker.erase_debt(old.witness.output)) old = {};
+    }
+    auto *output = find_epoch(epoch);
+    bool created = false;
+    if (!output) {
+        for (auto &item : outputs)
+            if (!item.used) {
+                item.used = true;
+                item.monitor = event.monitor;
+                for (auto &id : item.stable) id = identity();
+                output = &item;
+                created = true;
                 break;
             }
-        if (!frame || !frame->stamp.frame || frame->stamp.monitor != monitor_id) return;
-        for (auto &old : outputs) {
-            if (!old.used || old.witness.output.monitor != monitor_id ||
-                old.witness.output.incarnation >= epoch.incarnation)
-                continue;
-            shared.broker.revoke_output(old.witness.output);
-            shared.cancel_worker_samples_if(
-                [monitor_id](const auto &sample) { return sample.stamp.monitor == monitor_id; });
-            shared.revoke_pending_if([monitor_id](const auto &item) {
-                return item.owner_proven && item.stamp.monitor == monitor_id;
-            });
-            if (old.active) revoke_admission(old);
-            if (!old.composed && !shared.broker.erase_debt(old.witness.output)) old = {};
-        }
-        auto *output = find_epoch(epoch);
-        bool created = false;
-        if (!output) {
-            for (auto &item : outputs)
-                if (!item.used) {
-                    item.used = true;
-                    item.monitor = event.monitor;
-                    for (auto &id : item.stable) id = identity();
-                    output = &item;
-                    created = true;
-                    break;
-                }
-        }
-        if (!output) return;
-        if (output->active || output->composed ||
-            std::ranges::any_of(output->stable, [](auto id) { return !id; })) {
-            if (created) *output = {};
-            return;
-        }
-        const auto &native = event.submission;
-        SubmissionWitness witness{
-            .output = epoch,
-            .serial = native.serial,
-            .model_frame = frame->stamp.frame,
-            .exclusion_epoch = native.epoch,
-            .physical_output = output->stable[0],
-            .swapchain = output->stable[1],
-            .buffer = identity(),
-            .renderbuffer = identity(),
-            .regular_workspace = shared.port.workspace_identity(monitor->m_activeWorkspace),
-            .special_workspace = shared.port.workspace_identity(monitor->m_activeSpecialWorkspace),
-            .scene_resources = output->stable[2],
-            .context = output->stable[3],
-            .backend = output->stable[4],
-            .egl_owner = output->stable[5],
-            .primary_pass = output->stable[6],
-            .main_fb = identity(),
-            .main_color = identity(),
-            .out_fb = identity(),
-            .logical_x = monitor->m_position.x,
-            .logical_y = monitor->m_position.y,
-            .logical_width = monitor->m_size.x,
-            .logical_height = monitor->m_size.y,
-            .scale = native.scale,
-            .width = native.width,
-            .height = native.height,
-            .transform = static_cast<std::uint8_t>(native.transform),
-            .time = frame->stamp.now,
-        };
-        if (!shared.broker.acquire_submission(witness,
-                {.collect = event.admitted,
-                    .full_repair = event.fullRepair,
-                    .fence_available = true})) {
-            if (created) *output = {};
-            return;
-        }
-        output->native = native;
-        output->witness = witness;
-        output->active = true;
-        output->commit_mode = Mode::NONE;
-        const bool work =
-            event.admitted && std::ranges::any_of(shared.scopes, [&](const auto &scope) {
-                return scope && shared.broker.scope_needs_tick(*scope, witness);
-            });
-        output->full_damage =
-            work && event.context && api->requestFullDamage(shared.plugin, *event.context, native);
-        if (work && !output->full_damage) {
-            revoke_admission(*output);
-            api->invalidate(shared.plugin, event.monitor);
-            return;
-        }
-        if (shared.callbacks) {
-            const auto admitted = Admission{.collect = event.admitted,
+    }
+    if (!output) return;
+    if (output->active || output->composed ||
+        std::ranges::any_of(output->stable, [](auto id) { return !id; })) {
+        if (created) *output = {};
+        return;
+    }
+    const auto &native = event.submission;
+    SubmissionWitness witness{
+        .output = epoch,
+        .serial = native.serial,
+        .model_frame = frame->stamp.frame,
+        .exclusion_epoch = native.epoch,
+        .physical_output = output->stable[0],
+        .swapchain = output->stable[1],
+        .buffer = identity(),
+        .renderbuffer = identity(),
+        .regular_workspace = shared.port.workspace_identity(monitor->m_activeWorkspace),
+        .special_workspace = shared.port.workspace_identity(monitor->m_activeSpecialWorkspace),
+        .scene_resources = output->stable[2],
+        .context = output->stable[3],
+        .backend = output->stable[4],
+        .egl_owner = output->stable[5],
+        .primary_pass = output->stable[6],
+        .main_fb = identity(),
+        .main_color = identity(),
+        .out_fb = identity(),
+        .logical_x = monitor->m_position.x,
+        .logical_y = monitor->m_position.y,
+        .logical_width = monitor->m_size.x,
+        .logical_height = monitor->m_size.y,
+        .scale = native.scale,
+        .width = native.width,
+        .height = native.height,
+        .transform = static_cast<std::uint8_t>(native.transform),
+        .time = frame->stamp.now,
+    };
+    if (!shared.broker.acquire_submission(witness,
+            {.collect = event.admitted,
                 .full_repair = event.fullRepair,
-                .fence_available = true};
-            shared.callbacks->on_acquired(witness, admitted);
-        }
-        if (!shared.installed || !output->active || output->witness != witness) return;
+                .fence_available = true})) {
+        if (created) *output = {};
+        return;
+    }
+    output->native = native;
+    output->witness = witness;
+    output->active = true;
+    output->commit_mode = Mode::NONE;
+    const bool work = event.admitted && std::ranges::any_of(shared.scopes, [&](const auto &scope) {
+        return scope && shared.broker.scope_needs_tick(*scope, witness);
+    });
+    output->full_damage =
+        work && event.context && api->requestFullDamage(shared.plugin, *event.context, native);
+    if (work && !output->full_damage) {
+        revoke_admission(*output);
+        api->invalidate(shared.plugin, event.monitor);
+        return;
+    }
+    if (shared.callbacks) {
+        const auto admitted = Admission{
+            .collect = event.admitted, .full_repair = event.fullRepair, .fence_available = true};
+        shared.callbacks->on_acquired(witness, admitted);
+    }
+    if (!shared.installed || !output->active || output->witness != witness) return;
 
-        if (!event.admitted) return;
-        for (auto &item : shared.observations.pending) {
-            if (!item.used || !item.approved || item.sample.model_frame != witness.model_frame ||
-                item.stamp.monitor != monitor_id ||
-                item.staged.kind != PublicationKind::ApprovedPrepaintObservation)
-                continue;
-            if (shared.observations.refuse_sealed(item)) continue;
-            const auto same_box = [](const hyprimate::Box &a, const hyprimate::Box &b) {
-                return a.x == b.x && a.y == b.y && a.w == b.w && a.h == b.h;
-            };
-            ScopeKey scope{};
-            bool valid = shared.port.session_unlocked();
-            bool security_revoked = !valid;
-            if (item.retained) {
-                const auto now = shared.port.continuation_close_facts(item.fadeout.fadeout);
-                const auto privacy = shared.port.owner_privacy(item.window);
-                security_revoked |= privacy.state == OwnerPrivacyState::Unknown ||
-                                    privacy.protected_owner || (now && now->no_screen_share);
+    if (!event.admitted) return;
+    for (auto &item : shared.observations.pending) {
+        if (!item.used || !item.approved || item.sample.model_frame != witness.model_frame ||
+            item.stamp.monitor != monitor_id ||
+            item.staged.kind != PublicationKind::ApprovedPrepaintObservation)
+            continue;
+        if (shared.observations.refuse_sealed(item)) continue;
+        const auto same_box = [](const hyprimate::Box &a, const hyprimate::Box &b) {
+            return a.x == b.x && a.y == b.y && a.w == b.w && a.h == b.h;
+        };
+        ScopeKey scope{};
+        bool valid = shared.port.session_unlocked();
+        bool security_revoked = !valid;
+        if (item.retained) {
+            const auto now = shared.port.continuation_close_facts(item.fadeout.fadeout);
+            const auto privacy = shared.port.owner_privacy(item.window);
+            security_revoked |= privacy.state == OwnerPrivacyState::Unknown ||
+                                privacy.protected_owner || (now && now->no_screen_share);
 #ifdef HYPRIMATE_DIAGNOSTICS
-                if (valid && now && now->alive && now->image_available && now->no_screen_share) {
-                    const auto *decl = shared.declaration(
-                        item.staged.producer.prepared_generation, item.staged.declaration);
-                    if (decl && decl->observation_scope ==
-                                    hyprimate::shader::ContinuationObservationScope::CurrentOutput)
-                        SCOPED_RECEIPT("scoped observation denied reason=protected");
-                }
+            if (valid && now && now->alive && now->image_available && now->no_screen_share) {
+                const auto *decl = shared.declaration(
+                    item.staged.producer.prepared_generation, item.staged.declaration);
+                if (decl && decl->observation_scope ==
+                                hyprimate::shader::ContinuationObservationScope::CurrentOutput)
+                    SCOPED_RECEIPT("scoped observation denied reason=protected");
+            }
 #endif
-                const auto &before = item.fadeout;
-                valid =
-                    valid && now && now->alive && now->image_available && !now->no_screen_share &&
+            const auto &before = item.fadeout;
+            valid = valid && now && now->alive && now->image_available && !now->no_screen_share &&
                     now->continuation_owner && before.continuation_owner &&
                     *now->continuation_owner == *before.continuation_owner &&
                     now->continuation_owner->unambiguous &&
@@ -389,600 +450,613 @@ void CHyprFenceContinuationOutput::Fence::event(const Event &event) {
                     same_box(now->native_box, before.native_box) &&
                     now->image_size.x == before.image_size.x &&
                     now->image_size.y == before.image_size.y;
-                if (valid) scope = now->continuation_owner->scope;
-            } else {
-                const auto now = shared.port.observe_id(item.window);
-                security_revoked |= now && now->no_screen_share;
+            if (valid) scope = now->continuation_owner->scope;
+        } else {
+            const auto now = shared.port.observe_id(item.window);
+            security_revoked |= now && now->no_screen_share;
 #ifdef HYPRIMATE_DIAGNOSTICS
-                if (valid && now && now->mapped && !now->hidden && now->no_screen_share) {
-                    const auto *decl = shared.declaration(
-                        item.staged.producer.prepared_generation, item.staged.declaration);
-                    if (decl && decl->observation_scope ==
-                                    hyprimate::shader::ContinuationObservationScope::CurrentOutput)
-                        SCOPED_RECEIPT("scoped observation denied reason=protected");
-                }
+            if (valid && now && now->mapped && !now->hidden && now->no_screen_share) {
+                const auto *decl = shared.declaration(
+                    item.staged.producer.prepared_generation, item.staged.declaration);
+                if (decl && decl->observation_scope ==
+                                hyprimate::shader::ContinuationObservationScope::CurrentOutput)
+                    SCOPED_RECEIPT("scoped observation denied reason=protected");
+            }
 #endif
-                const auto &before = item.observation;
-                valid = valid && now && now->mapped && !now->hidden && !now->no_screen_share &&
-                        now->workspace_visible && !now->workspace_moving &&
-                        now->window == before.window && now->monitor == before.monitor &&
-                        now->workspace == before.workspace && now->pinned == before.pinned &&
-                        now->scale == before.scale && same_box(now->body, before.body) &&
-                        same_box(now->capture, before.capture) &&
-                        same_box(now->screen, before.screen) &&
-                        now->workspace_offset.x == before.workspace_offset.x &&
-                        now->workspace_offset.y == before.workspace_offset.y &&
-                        now->floating_offset.x == before.floating_offset.x &&
-                        now->floating_offset.y == before.floating_offset.y;
-                if (valid) {
-                    if (now->pinned)
-                        scope = {ScopeKind::Pinned, 0};
-                    else if (now->workspace && now->workspace == witness.special_workspace)
-                        scope = {ScopeKind::Special, now->workspace};
-                    else
-                        scope = {ScopeKind::Regular, now->workspace};
-                }
-            }
-            if (!valid) {
-                if (security_revoked || item.geometry.completed)
-                    shared.broker.revoke_producer(item.staged.producer);
-                else
-                    shared.broker.discard_staged(item.staged);
-                item = {};
-                continue;
-            }
-            if ((scope.kind == ScopeKind::Regular &&
-                    scope.workspace != witness.regular_workspace) ||
-                (scope.kind == ScopeKind::Special &&
-                    scope.workspace != witness.special_workspace) ||
-                (scope.kind != ScopeKind::Pinned && !scope.workspace)) {
-                shared.broker.discard_staged(item.staged);
-                if (item.geometry.completed) shared.broker.revoke_producer(item.staged.producer);
-                item = {};
-                continue;
-            }
-
-            const auto *decl = shared.declaration(
-                item.staged.producer.prepared_generation, item.staged.declaration);
-            const bool current_only =
-                decl && decl->observation_scope ==
-                            hyprimate::shader::ContinuationObservationScope::CurrentOutput;
-            const auto overlaps =
-                current_only
-                    ? shared.port.monitors_overlapping(item.geometry.footprint)
-                    : decltype(shared.port.monitors_overlapping(item.geometry.footprint)){};
-            if (current_only &&
-                !current_output_footprint(item.geometry.footprint, witness, overlaps)) {
-                shared.scoped_footprint_denied(item.geometry.footprint, witness, overlaps);
-                shared.broker.discard_staged(item.staged);
-                if (item.geometry.completed) shared.broker.revoke_producer(item.staged.producer);
-                item = {};
-                continue;
-            }
-
-            std::array<ObservationRoute, ContinuationBroker::MAX_AGGREGATES> routes{};
-            std::size_t count = 0;
-            bool ready = true;
-            for (const auto destination :
-                shared.port.monitors_overlapping(item.geometry.footprint)) {
-                Output *target = nullptr;
-                for (auto &candidate : outputs) {
-                    if (!candidate.used || candidate.witness.output.monitor != destination ||
-                        !candidate.monitor)
-                        continue;
-                    std::uint64_t incarnation = 0, exclusion = 0;
-                    if (api->routeEligible(
-                            shared.plugin, candidate.monitor, &incarnation, &exclusion) &&
-                        candidate.witness.output.incarnation == incarnation &&
-                        candidate.witness.exclusion_epoch == exclusion)
-                        target = &candidate;
-                }
-                if (!target || count == routes.size() ||
-                    (current_only && target->witness.output != witness.output)) {
-                    ready = false;
-                    break;
-                }
-                ScopeKey destination_scope{scope.kind, 0};
-                if (scope.kind == ScopeKind::Regular)
-                    destination_scope.workspace = target->witness.regular_workspace;
-                if (scope.kind == ScopeKind::Special &&
-                    target->witness.special_workspace != scope.workspace)
-                    continue;
-                if (scope.kind == ScopeKind::Special)
-                    destination_scope.workspace = target->witness.special_workspace;
-                if (scope.kind != ScopeKind::Pinned && !destination_scope.workspace) {
-                    ready = false;
-                    break;
-                }
-                if (current_only && destination_scope != scope) {
-                    ready = false;
-                    break;
-                }
-                if (current_only &&
-                    !shared.reserve_scope({{item.staged.producer.prepared_generation,
-                                               item.staged.declaration,
-                                               target->witness.output},
-                        destination_scope})) {
-                    ready = false;
-                    break;
-                }
-                routes[count++] = {target->witness.output,
-                    target->witness.exclusion_epoch,
-                    destination_scope,
-                    witness.time + std::chrono::seconds(2)};
-            }
-            if (ready && count &&
-                shared.broker.accept_observation({item.staged,
-                    witness,
-                    scope,
-                    {routes.data(), count},
-                    item.progress,
-                    item.geometry.event_seed,
-                    true})) {
-                auto *last = shared.accepted(item);
-                if (!last || (current_only && !shared.observations.remember(item,
-                                                  {{item.staged.producer.prepared_generation,
-                                                       item.staged.declaration,
-                                                       witness.output},
-                                                      scope},
-                                                  witness))) {
-                    shared.broker.revoke_producer(item.staged.producer);
-                    if (current_only)
-                        shared.retire_scope({{item.staged.producer.prepared_generation,
-                                                 item.staged.declaration,
-                                                 witness.output},
-                            scope});
-                } else {
-                    for (std::size_t i = 0; i < count; ++i)
-                        shared.remember_scope(item.staged.producer,
-                            item.staged.declaration,
-                            routes[i].output,
-                            routes[i].scope);
-                    *last = {
-                        item.staged.revision, item.geometry.event_seed, item.progress, true, false};
-                    const auto kind = item.geometry.completed ? ProducerNoticeKind::Completed
-                                                              : ProducerNoticeKind::Progress;
-                    const bool notified = shared.broker.publish_notice({item.staged.producer,
-                        item.staged.declaration,
-                        item.staged.revision,
-                        kind,
-                        item.progress,
-                        item.geometry.event_seed});
-                    last->finished = notified && item.geometry.completed;
-                    if (!notified) shared.broker.revoke_producer(item.staged.producer);
-#ifdef HYPRIMATE_DIAGNOSTICS
-                    if (current_only && notified)
-                        std::fprintf(stderr,
-                            "[hyprimate] scoped observation accepted reason=current_output "
-                            "owner=%llu revision=%llu\n",
-                            static_cast<unsigned long long>(item.window),
-                            static_cast<unsigned long long>(item.staged.revision.value));
-#endif
-                }
-                item = {};
-            } else {
-                shared.broker.discard_staged(item.staged);
-                if (item.geometry.completed) shared.broker.revoke_producer(item.staged.producer);
-                item = {};
-            }
-        }
-        return;
-    }
-
-    auto *output = find_native(event.submission, monitor);
-    if (!output) return;
-#if defined(HYPRIMATE_HAS_SCENE_CAPTURE_FENCE) && defined(HYPRIMATE_CONTINUATION_WITNESS)
-    if (event.kind == E::PRE_OWNER) {
-        if (output->active && event.context && real_route(*output, *event.context))
-            body_witness_state.capture_scene(shared.port, api, event);
-        return;
-    }
-#endif
-#if defined(HYPRLAND_CONTINUATION_OWNER_DETACH) && defined(HYPRIMATE_CONTINUATION_WITNESS)
-    if (event.kind == E::OWNER_DETACHED) {
-        const auto window = shared.port.identity(event.owner);
-        const bool known = window && std::ranges::any_of(shared.owners, [&](const auto &owner) {
-            if (!owner.used || owner.window != window) return false;
-            for (std::size_t i = 0; i < shared.scopes.size(); ++i)
-                if (owner.scopes[i] && shared.scopes[i] &&
-                    shared.scopes[i]->key.output == output->witness.output &&
-                    shared.scopes[i]->key.declaration < owner.accepted.size() &&
-                    owner.accepted[shared.scopes[i]->key.declaration].valid)
-                    return true;
-            return false;
-        });
-        if (!shared.continuation_witness.body_witness() || !known || !event.cleanupSerial ||
-            event.oldSubmission != event.submission || !shared.port.session_unlocked() ||
-            !shared.broker.begin_owner_detach(output->witness, event.cleanupSerial)) {
-            revoke_admission(*output);
-            return;
-        }
-        output->detach_cleanup = event.cleanupSerial;
-        output->detached_window = window;
-        output->detach_submission = event.submission;
-        shared.cancel_worker_samples_if(
-            [window](const auto &sample) { return sample.window == window; });
-        shared.revoke_pending_if([window](const auto &item) { return item.window == window; });
-        return;
-    }
-#elif defined(HYPRLAND_CONTINUATION_OWNER_DETACH)
-    if (event.kind == E::OWNER_DETACHED) {
-        revoke_admission(*output);
-        return;
-    }
-#endif
-    if (event.kind == E::REVOKED) {
-        revoke_admission(*output);
-    } else if (event.kind == E::BODY && output->active && shared.callbacks && event.owner) {
-        const auto witness = output->witness;
-        const auto window = shared.port.identity(event.owner);
-#ifdef HYPRIMATE_CONTINUATION_WITNESS
-        if (shared.continuation_witness.body_witness()) {
-            auto &body = body_witness_state.attempt();
-            if (body.witness != witness || !body.placement_token || body.accepted || body.event ||
-                !window || !event.admitted || event.token || !event.damage ||
-                event.damage->empty() || !event.context || !body_route(witness, *event.context))
-                return;
-            if (window != body.window) {
-                shared.continuation_witness.body_denied(witness.output.monitor,
-                    witness.output.incarnation,
-                    witness.serial,
-                    witness.exclusion_epoch,
-                    window);
-                return;
-            }
-            if (active(witness) != output || body.witness != witness || !body_owner(*output, event))
-                return;
-            body.event = &event;
-            shared.callbacks->on_body(witness, window);
-            if (body.event == &event) body.event = nullptr;
-            return;
-        }
-#endif
-        if (window) shared.callbacks->on_body(witness, window);
-    } else if (event.kind == E::DRAW && output->active && shared.callbacks && event.damage) {
-        std::array<hyprimate::Box, 64> rectangles{};
-        std::size_t count = 0;
-        bool overflow = false;
-        event.damage->forEachRect([&](const auto &rect) {
-            if (count == rectangles.size()) {
-                overflow = true;
-                return;
-            }
-            rectangles[count++] = {double(rect.x1),
-                double(rect.y1),
-                double(rect.x2 - rect.x1),
-                double(rect.y2 - rect.y1)};
-        });
-        if (overflow) {
-            api->invalidate(shared.plugin, event.monitor);
-            return;
-        }
-        const auto witness = output->witness;
-        shared.callbacks->on_draw(witness, event.token, {rectangles.data(), count});
-    } else if (event.kind == E::OWNER_ACCEPTED && output->active && event.admitted &&
-               event.damage && !event.damage->empty()) {
-        const auto owner = event.owner.lock();
-        for (auto &sample : shared.observations.worker_samples) {
-            if (!sample.token || sample.kind != PublicationKind::AcceptedOwnerDraw ||
-                sample.token != event.token || !owner ||
-                sample.window != shared.port.identity(event.owner) || !sample.approved ||
-                !sample.geometry.owner_requested ||
-                sample.sample.model_frame != output->witness.model_frame ||
-                sample.stamp.monitor != output->witness.output.monitor ||
-                Clock::now() >= sample.expires)
-                continue;
-            const auto current = shared.port.observe(event.owner);
-            const auto &before = sample.observation;
-            if (!current || !shared.port.session_unlocked() || current->no_screen_share ||
-                !current->mapped || current->hidden || !current->workspace_visible ||
-                current->workspace_moving || current->monitor != before.monitor ||
-                current->workspace != before.workspace || current->pinned != before.pinned ||
-                current->scale != before.scale || current->capture.x != before.capture.x ||
-                current->capture.y != before.capture.y || current->capture.w != before.capture.w ||
-                current->capture.h != before.capture.h ||
-                current->workspace_offset.x != before.workspace_offset.x ||
-                current->workspace_offset.y != before.workspace_offset.y ||
-                current->floating_offset.x != before.floating_offset.x ||
-                current->floating_offset.y != before.floating_offset.y) {
-                shared.observations.cancel_sample(sample);
-                continue;
-            }
-            const auto scope =
-                current->pinned ? ScopeKey{ScopeKind::Pinned, 0}
-                                : ScopeKey{current->workspace == output->witness.special_workspace
-                                               ? ScopeKind::Special
-                                               : ScopeKind::Regular,
-                                      current->workspace};
-            if (shared.broker.prove_reserved_owner(
-                    sample.reservation.producer, sample.token, output->witness, scope)) {
-                sample.owner_proof = output->witness;
-                sample.owner_scope = scope;
-                shared.continuation_witness.worker_proof(sample.token,
-                    sample.window,
-                    sample.sample.model_frame,
-                    sample.reservation.revision.value,
-                    output->witness.output.monitor,
-                    output->witness.output.incarnation,
-                    output->witness.serial,
-                    output->witness.exclusion_epoch);
-            }
-        }
-        for (auto &item : shared.observations.pending) {
-            if (!item.used || item.staged.kind != PublicationKind::AcceptedOwnerDraw ||
-                item.native_token != event.token || !owner ||
-                item.window != shared.port.identity(event.owner) ||
-                ((!item.owner_proven && item.sample.model_frame != output->witness.model_frame) ||
-                    (item.owner_proven && (item.proof_output != output->witness.output ||
-                                              Clock::now() >= item.expires))))
-                continue;
-            const auto current = shared.port.observe(event.owner);
             const auto &before = item.observation;
-            if (!item.approved || !item.geometry.owner_requested || !current ||
-                !shared.port.session_unlocked() || current->no_screen_share || !current->mapped ||
-                current->hidden || !current->workspace_visible ||
-                current->monitor != output->witness.output.monitor ||
-                current->workspace != before.workspace || current->pinned != before.pinned ||
-                current->scale != before.scale || current->capture.x != before.capture.x ||
-                current->capture.y != before.capture.y || current->capture.w != before.capture.w ||
-                current->capture.h != before.capture.h ||
-                current->workspace_offset.x != before.workspace_offset.x ||
-                current->workspace_offset.y != before.workspace_offset.y ||
-                current->floating_offset.x != before.floating_offset.x ||
-                current->floating_offset.y != before.floating_offset.y) {
-                if (!shared.port.session_unlocked() || (current && current->no_screen_share))
-                    shared.broker.revoke_producer(item.staged.producer);
+            valid = valid && now && now->mapped && !now->hidden && !now->no_screen_share &&
+                    now->workspace_visible && !now->workspace_moving &&
+                    now->window == before.window && now->monitor == before.monitor &&
+                    now->workspace == before.workspace && now->pinned == before.pinned &&
+                    now->scale == before.scale && same_box(now->body, before.body) &&
+                    same_box(now->capture, before.capture) &&
+                    same_box(now->screen, before.screen) &&
+                    now->workspace_offset.x == before.workspace_offset.x &&
+                    now->workspace_offset.y == before.workspace_offset.y &&
+                    now->floating_offset.x == before.floating_offset.x &&
+                    now->floating_offset.y == before.floating_offset.y;
+            if (valid) {
+                if (now->pinned)
+                    scope = {ScopeKind::Pinned, 0};
+                else if (now->workspace && now->workspace == witness.special_workspace)
+                    scope = {ScopeKind::Special, now->workspace};
                 else
-                    shared.broker.discard_staged(item.staged);
-                item = {};
-                continue;
+                    scope = {ScopeKind::Regular, now->workspace};
             }
-            const auto scope =
-                current->pinned ? ScopeKey{ScopeKind::Pinned, 0}
-                                : ScopeKey{current->workspace == output->witness.special_workspace
-                                               ? ScopeKind::Special
-                                               : ScopeKind::Regular,
-                                      current->workspace};
-            if (item.owner_proven && item.proof_scope != scope) {
+        }
+        if (!valid) {
+            if (security_revoked || item.geometry.completed)
+                shared.broker.revoke_producer(item.staged.producer);
+            else
                 shared.broker.discard_staged(item.staged);
-                item = {};
-                continue;
-            }
-            const auto &w = output->witness;
-            const ScopedContinuation partition{
-                {item.staged.producer.prepared_generation, item.staged.declaration, w.output},
-                scope};
-            const bool visible =
-                scope.kind == ScopeKind::Pinned ||
-                (scope.workspace &&
-                    scope.workspace == (scope.kind == ScopeKind::Special ? w.special_workspace
-                                                                         : w.regular_workspace));
-#ifdef HYPRIMATE_CONTINUATION_WITNESS
-            if (shared.continuation_witness.body_witness()) {
-                shared.prune_body_reservations();
-                // The private BODY partition may contain several event epochs
-                // only when all of them belong to the same native owner.
-                bool selected_other = false;
-                for (std::size_t i = 0; i < shared.scopes.size(); ++i) {
-                    if (!shared.scopes[i] || *shared.scopes[i] != partition) continue;
-                    selected_other = std::ranges::any_of(shared.owners, [&](const auto &entry) {
-                        return entry.used && entry.scopes[i] && entry.window != item.window;
-                    });
-                    break;
-                }
-                if (selected_other) {
-                    shared.broker.discard_staged(item.staged);
-                    item = {};
+            item = {};
+            continue;
+        }
+        if ((scope.kind == ScopeKind::Regular && scope.workspace != witness.regular_workspace) ||
+            (scope.kind == ScopeKind::Special && scope.workspace != witness.special_workspace) ||
+            (scope.kind != ScopeKind::Pinned && !scope.workspace)) {
+            shared.broker.discard_staged(item.staged);
+            if (item.geometry.completed) shared.broker.revoke_producer(item.staged.producer);
+            item = {};
+            continue;
+        }
+
+        const auto *decl =
+            shared.declaration(item.staged.producer.prepared_generation, item.staged.declaration);
+        const bool current_only =
+            decl && decl->observation_scope ==
+                        hyprimate::shader::ContinuationObservationScope::CurrentOutput;
+        const auto overlaps =
+            current_only ? shared.port.monitors_overlapping(item.geometry.footprint)
+                         : decltype(shared.port.monitors_overlapping(item.geometry.footprint)){};
+        if (current_only && !current_output_footprint(item.geometry.footprint, witness, overlaps)) {
+            shared.scoped_footprint_denied(item.geometry.footprint, witness, overlaps);
+            shared.broker.discard_staged(item.staged);
+            if (item.geometry.completed) shared.broker.revoke_producer(item.staged.producer);
+            item = {};
+            continue;
+        }
+
+        std::array<ObservationRoute, ContinuationBroker::MAX_AGGREGATES> routes{};
+        std::size_t count = 0;
+        bool ready = true;
+        for (const auto destination : shared.port.monitors_overlapping(item.geometry.footprint)) {
+            Output *target = nullptr;
+            for (auto &candidate : outputs) {
+                if (!candidate.used || candidate.witness.output.monitor != destination ||
+                    !candidate.monitor)
                     continue;
-                }
+                std::uint64_t incarnation = 0, exclusion = 0;
+                if (api->routeEligible(
+                        shared.plugin, candidate.monitor, &incarnation, &exclusion) &&
+                    candidate.witness.output.incarnation == incarnation &&
+                    candidate.witness.exclusion_epoch == exclusion)
+                    target = &candidate;
             }
-#endif
-            if (visible && shared.reserve_scope(partition) &&
-                shared.broker.accept_owner({item.staged,
-                    w,
-                    scope,
-                    OwnerDrawProof::FinalMappedBody,
-                    item.progress,
-                    item.geometry.event_seed,
-                    true})) {
-                if (auto *last = shared.accepted(item)) {
-                    *last = {
-                        item.staged.revision, item.geometry.event_seed, item.progress, true, false};
+            if (!target || count == routes.size() ||
+                (current_only && target->witness.output != witness.output)) {
+                ready = false;
+                break;
+            }
+            ScopeKey destination_scope{scope.kind, 0};
+            if (scope.kind == ScopeKind::Regular)
+                destination_scope.workspace = target->witness.regular_workspace;
+            if (scope.kind == ScopeKind::Special &&
+                target->witness.special_workspace != scope.workspace)
+                continue;
+            if (scope.kind == ScopeKind::Special)
+                destination_scope.workspace = target->witness.special_workspace;
+            if (scope.kind != ScopeKind::Pinned && !destination_scope.workspace) {
+                ready = false;
+                break;
+            }
+            if (current_only && destination_scope != scope) {
+                ready = false;
+                break;
+            }
+            if (current_only && !shared.reserve_scope({{item.staged.producer.prepared_generation,
+                                                           item.staged.declaration,
+                                                           target->witness.output},
+                                    destination_scope})) {
+                ready = false;
+                break;
+            }
+            routes[count++] = {target->witness.output,
+                target->witness.exclusion_epoch,
+                destination_scope,
+                witness.time + std::chrono::seconds(2)};
+        }
+        if (ready && count &&
+            shared.broker.accept_observation({item.staged,
+                witness,
+                scope,
+                {routes.data(), count},
+                item.progress,
+                item.geometry.event_seed,
+                true})) {
+            auto *last = shared.accepted(item);
+            if (!last || (current_only && !shared.observations.remember(item,
+                                              {{item.staged.producer.prepared_generation,
+                                                   item.staged.declaration,
+                                                   witness.output},
+                                                  scope},
+                                              witness))) {
+                shared.broker.revoke_producer(item.staged.producer);
+                if (current_only)
+                    shared.retire_scope({{item.staged.producer.prepared_generation,
+                                             item.staged.declaration,
+                                             witness.output},
+                        scope});
+            } else {
+                for (std::size_t i = 0; i < count; ++i)
                     shared.remember_scope(item.staged.producer,
                         item.staged.declaration,
-                        output->witness.output,
-                        scope);
-                    const bool notified = shared.broker.publish_notice({item.staged.producer,
-                        item.staged.declaration,
-                        item.staged.revision,
-                        ProducerNoticeKind::Progress,
-                        item.progress,
-                        item.geometry.event_seed});
-                    if (!notified) shared.broker.revoke_producer(item.staged.producer);
+                        routes[i].output,
+                        routes[i].scope);
+                *last = {
+                    item.staged.revision, item.geometry.event_seed, item.progress, true, false};
+                const auto kind = item.geometry.completed ? ProducerNoticeKind::Completed
+                                                          : ProducerNoticeKind::Progress;
+                const bool notified = shared.broker.publish_notice({item.staged.producer,
+                    item.staged.declaration,
+                    item.staged.revision,
+                    kind,
+                    item.progress,
+                    item.geometry.event_seed});
+                last->finished = notified && item.geometry.completed;
+                if (!notified) shared.broker.revoke_producer(item.staged.producer);
 #ifdef HYPRIMATE_DIAGNOSTICS
-                    if (notified)
-                        std::fprintf(stderr,
-                            "[hyprimate] continuation accepted owner=%llu producer=%llu "
-                            "revision=%llu generation=%llu declaration=%u\n",
-                            static_cast<unsigned long long>(item.window),
-                            static_cast<unsigned long long>(item.native_token),
-                            static_cast<unsigned long long>(item.staged.revision.value),
-                            static_cast<unsigned long long>(
-                                item.staged.producer.prepared_generation),
-                            unsigned(item.staged.declaration));
+                if (current_only && notified)
+                    std::fprintf(stderr,
+                        "[hyprimate] scoped observation accepted reason=current_output "
+                        "owner=%llu revision=%llu\n",
+                        static_cast<unsigned long long>(item.window),
+                        static_cast<unsigned long long>(item.staged.revision.value));
 #endif
-                    if (notified)
-                        shared.continuation_witness.body_publication(w.output.monitor,
-                            w.output.incarnation,
-                            w.serial,
-                            w.exclusion_epoch,
-                            item.window,
-                            item.native_token,
-                            item.staged.revision.value,
-                            item.staged.producer.prepared_generation,
-                            unsigned(item.staged.declaration),
-                            scope.workspace,
-                            unsigned(scope.kind));
-                } else
-                    shared.broker.revoke_producer(item.staged.producer);
-            } else {
-                shared.broker.discard_staged(item.staged);
             }
             item = {};
+        } else {
+            shared.broker.discard_staged(item.staged);
+            if (item.geometry.completed) shared.broker.revoke_producer(item.staged.producer);
+            item = {};
         }
-    } else if (event.kind == E::COMPOSED && output->active) {
-        if (event.commitID ||
-            (event.commitMode != Mode::SYNCHRONOUS && event.commitMode != Mode::ASYNCHRONOUS) ||
-            (event.admitted && (!shared.validate_observations(output->witness) ||
-                                   !shared.broker.seal_collection(output->witness)))) {
-            revoke_admission(*output);
-            api->invalidate(shared.plugin, event.monitor);
-            return;
-        }
-        const CompositionReceipt receipt{output->witness,
-            event.commitMode == Mode::SYNCHRONOUS ? std::optional<std::uint64_t>{0} : std::nullopt,
-            {}};
-        output->composed = shared.broker.composed(receipt);
-        output->active = false;
-        if (!output->composed) {
-            revoke_admission(*output);
-            api->invalidate(shared.plugin, event.monitor);
-            return;
-        }
-        output->commit_mode = event.commitMode;
-        if (shared.callbacks) shared.callbacks->on_composed(receipt);
-    } else if (event.kind == E::QUEUED && output->composed &&
-               output->commit_mode == Mode::ASYNCHRONOUS &&
-               event.commitMode == Mode::ASYNCHRONOUS) {
-        if (shared.broker.commit_queued(output->witness, event.commitID) && shared.callbacks)
-            shared.callbacks->on_queued(output->witness, event.commitID);
-    } else if (event.kind == E::RESULT &&
-               (event.result == R::COMMITTED || event.result == R::FAILED ||
-                   event.result == R::REJECTED)) {
-        const auto w = output->witness;
-        if (event.commitMode == Mode::NONE) {
-            if (event.commitID || event.result == R::COMMITTED ||
-                (output->composed && !shared.broker.cancel_unassociated(w)))
-                return;
-            output->composed = false;
-            output->commit_mode = Mode::NONE;
-            revoke_admission(*output);
-            if (shared.broker.erase_debt(w.output)) api->invalidate(shared.plugin, event.monitor);
-            return;
-        }
-        if (!output->composed || output->commit_mode != event.commitMode ||
-            (event.commitMode == Mode::SYNCHRONOUS ? event.commitID != 0 : event.commitID == 0))
-            return;
-        const CommitReceipt receipt{w, event.commitID, event.result == R::COMMITTED};
-#ifdef HYPRIMATE_CONTINUATION_WITNESS
-        body_witness_state.reset_for_witness(w);
+    }
+    return;
+}
+
+#if defined(HYPRIMATE_HAS_SCENE_CAPTURE_FENCE) && defined(HYPRIMATE_CONTINUATION_WITNESS)
+void CHyprFenceContinuationOutput::Fence::handle_pre_owner(const Event &event, Output *output) {
+    if (output->active && event.context && real_route(*output, *event.context))
+        body_witness_state.capture_scene(shared.port, api, event);
+    return;
+}
 #endif
-        const bool observations_valid = !receipt.success || shared.validate_observations(w);
-        if (!shared.broker.commit_result(receipt)) return;
-        if (!observations_valid) {
-            output->composed = false;
-            output->commit_mode = Mode::NONE;
-            revoke_admission(*output);
-            api->invalidate(shared.plugin, event.monitor);
+
+#if defined(HYPRLAND_CONTINUATION_OWNER_DETACH)
+void CHyprFenceContinuationOutput::Fence::handle_owner_detached(
+    const Event &event, Output *output) {
+#if defined(HYPRLAND_CONTINUATION_OWNER_DETACH) && defined(HYPRIMATE_CONTINUATION_WITNESS)
+    const auto window = shared.port.identity(event.owner);
+    const bool known = window && std::ranges::any_of(shared.owners, [&](const auto &owner) {
+        if (!owner.used || owner.window != window) return false;
+        for (std::size_t i = 0; i < shared.scopes.size(); ++i)
+            if (owner.scopes[i] && shared.scopes[i] &&
+                shared.scopes[i]->key.output == output->witness.output &&
+                shared.scopes[i]->key.declaration < owner.accepted.size() &&
+                owner.accepted[shared.scopes[i]->key.declaration].valid)
+                return true;
+        return false;
+    });
+    if (!shared.continuation_witness.body_witness() || !known || !event.cleanupSerial ||
+        event.oldSubmission != event.submission || !shared.port.session_unlocked() ||
+        !shared.broker.begin_owner_detach(output->witness, event.cleanupSerial)) {
+        revoke_admission(*output);
+        return;
+    }
+    output->detach_cleanup = event.cleanupSerial;
+    output->detached_window = window;
+    output->detach_submission = event.submission;
+    shared.cancel_worker_samples_if(
+        [window](const auto &sample) { return sample.window == window; });
+    shared.revoke_pending_if([window](const auto &item) { return item.window == window; });
+    return;
+#else
+    revoke_admission(*output);
+    return;
+#endif
+}
+#endif
+
+void CHyprFenceContinuationOutput::Fence::handle_revoked(Output *output) {
+    revoke_admission(*output);
+}
+
+void CHyprFenceContinuationOutput::Fence::handle_body(const Event &event, Output *output) {
+    if (!output->active || !shared.callbacks || !event.owner) return;
+    const auto witness = output->witness;
+    const auto window = shared.port.identity(event.owner);
+#ifdef HYPRIMATE_CONTINUATION_WITNESS
+    if (shared.continuation_witness.body_witness()) {
+        auto &body = body_witness_state.attempt();
+        if (body.witness != witness || !body.placement_token || body.accepted || body.event ||
+            !window || !event.admitted || event.token || !event.damage || event.damage->empty() ||
+            !event.context || !body_route(witness, *event.context))
+            return;
+        if (window != body.window) {
+            shared.continuation_witness.body_denied(witness.output.monitor,
+                witness.output.incarnation,
+                witness.serial,
+                witness.exclusion_epoch,
+                window);
             return;
         }
+        if (active(witness) != output || body.witness != witness || !body_owner(*output, event))
+            return;
+        body.event = &event;
+        shared.callbacks->on_body(witness, window);
+        if (body.event == &event) body.event = nullptr;
+        return;
+    }
+#endif
+    if (window) shared.callbacks->on_body(witness, window);
+}
+
+void CHyprFenceContinuationOutput::Fence::handle_draw(const Event &event, Output *output) {
+    if (!output->active || !shared.callbacks || !event.damage) return;
+    std::array<hyprimate::Box, 64> rectangles{};
+    std::size_t count = 0;
+    bool overflow = false;
+    event.damage->forEachRect([&](const auto &rect) {
+        if (count == rectangles.size()) {
+            overflow = true;
+            return;
+        }
+        rectangles[count++] = {
+            double(rect.x1), double(rect.y1), double(rect.x2 - rect.x1), double(rect.y2 - rect.y1)};
+    });
+    if (overflow) {
+        api->invalidate(shared.plugin, event.monitor);
+        return;
+    }
+    const auto witness = output->witness;
+    shared.callbacks->on_draw(witness, event.token, {rectangles.data(), count});
+}
+
+void CHyprFenceContinuationOutput::Fence::handle_owner_accepted(
+    const Event &event, Output *output) {
+    if (!output->active || !event.admitted || !event.damage || event.damage->empty()) return;
+    const auto owner = event.owner.lock();
+    for (auto &sample : shared.observations.worker_samples) {
+        if (!sample.token || sample.kind != PublicationKind::AcceptedOwnerDraw ||
+            sample.token != event.token || !owner ||
+            sample.window != shared.port.identity(event.owner) || !sample.approved ||
+            !sample.geometry.owner_requested ||
+            sample.sample.model_frame != output->witness.model_frame ||
+            sample.stamp.monitor != output->witness.output.monitor ||
+            Clock::now() >= sample.expires)
+            continue;
+        const auto current = shared.port.observe(event.owner);
+        const auto &before = sample.observation;
+        if (!current || !shared.port.session_unlocked() || current->no_screen_share ||
+            !current->mapped || current->hidden || !current->workspace_visible ||
+            current->workspace_moving || current->monitor != before.monitor ||
+            current->workspace != before.workspace || current->pinned != before.pinned ||
+            current->scale != before.scale || current->capture.x != before.capture.x ||
+            current->capture.y != before.capture.y || current->capture.w != before.capture.w ||
+            current->capture.h != before.capture.h ||
+            current->workspace_offset.x != before.workspace_offset.x ||
+            current->workspace_offset.y != before.workspace_offset.y ||
+            current->floating_offset.x != before.floating_offset.x ||
+            current->floating_offset.y != before.floating_offset.y) {
+            shared.observations.cancel_sample(sample);
+            continue;
+        }
+        const auto scope = current->pinned
+                               ? ScopeKey{ScopeKind::Pinned, 0}
+                               : ScopeKey{current->workspace == output->witness.special_workspace
+                                              ? ScopeKind::Special
+                                              : ScopeKind::Regular,
+                                     current->workspace};
+        if (shared.broker.prove_reserved_owner(
+                sample.reservation.producer, sample.token, output->witness, scope)) {
+            sample.owner_proof = output->witness;
+            sample.owner_scope = scope;
+            shared.continuation_witness.worker_proof(sample.token,
+                sample.window,
+                sample.sample.model_frame,
+                sample.reservation.revision.value,
+                output->witness.output.monitor,
+                output->witness.output.incarnation,
+                output->witness.serial,
+                output->witness.exclusion_epoch);
+        }
+    }
+    for (auto &item : shared.observations.pending) {
+        if (!item.used || item.staged.kind != PublicationKind::AcceptedOwnerDraw ||
+            item.native_token != event.token || !owner ||
+            item.window != shared.port.identity(event.owner) ||
+            ((!item.owner_proven && item.sample.model_frame != output->witness.model_frame) ||
+                (item.owner_proven &&
+                    (item.proof_output != output->witness.output || Clock::now() >= item.expires))))
+            continue;
+        const auto current = shared.port.observe(event.owner);
+        const auto &before = item.observation;
+        if (!item.approved || !item.geometry.owner_requested || !current ||
+            !shared.port.session_unlocked() || current->no_screen_share || !current->mapped ||
+            current->hidden || !current->workspace_visible ||
+            current->monitor != output->witness.output.monitor ||
+            current->workspace != before.workspace || current->pinned != before.pinned ||
+            current->scale != before.scale || current->capture.x != before.capture.x ||
+            current->capture.y != before.capture.y || current->capture.w != before.capture.w ||
+            current->capture.h != before.capture.h ||
+            current->workspace_offset.x != before.workspace_offset.x ||
+            current->workspace_offset.y != before.workspace_offset.y ||
+            current->floating_offset.x != before.floating_offset.x ||
+            current->floating_offset.y != before.floating_offset.y) {
+            if (!shared.port.session_unlocked() || (current && current->no_screen_share))
+                shared.broker.revoke_producer(item.staged.producer);
+            else
+                shared.broker.discard_staged(item.staged);
+            item = {};
+            continue;
+        }
+        const auto scope = current->pinned
+                               ? ScopeKey{ScopeKind::Pinned, 0}
+                               : ScopeKey{current->workspace == output->witness.special_workspace
+                                              ? ScopeKind::Special
+                                              : ScopeKind::Regular,
+                                     current->workspace};
+        if (item.owner_proven && item.proof_scope != scope) {
+            shared.broker.discard_staged(item.staged);
+            item = {};
+            continue;
+        }
+        const auto &w = output->witness;
+        const ScopedContinuation partition{
+            {item.staged.producer.prepared_generation, item.staged.declaration, w.output}, scope};
+        const bool visible =
+            scope.kind == ScopeKind::Pinned ||
+            (scope.workspace &&
+                scope.workspace ==
+                    (scope.kind == ScopeKind::Special ? w.special_workspace : w.regular_workspace));
+#ifdef HYPRIMATE_CONTINUATION_WITNESS
+        if (shared.continuation_witness.body_witness()) {
+            shared.prune_body_reservations();
+            // The private BODY partition may contain several event epochs
+            // only when all of them belong to the same native owner.
+            bool selected_other = false;
+            for (std::size_t i = 0; i < shared.scopes.size(); ++i) {
+                if (!shared.scopes[i] || *shared.scopes[i] != partition) continue;
+                selected_other = std::ranges::any_of(shared.owners, [&](const auto &entry) {
+                    return entry.used && entry.scopes[i] && entry.window != item.window;
+                });
+                break;
+            }
+            if (selected_other) {
+                shared.broker.discard_staged(item.staged);
+                item = {};
+                continue;
+            }
+        }
+#endif
+        if (visible && shared.reserve_scope(partition) &&
+            shared.broker.accept_owner({item.staged,
+                w,
+                scope,
+                OwnerDrawProof::FinalMappedBody,
+                item.progress,
+                item.geometry.event_seed,
+                true})) {
+            if (auto *last = shared.accepted(item)) {
+                *last = {
+                    item.staged.revision, item.geometry.event_seed, item.progress, true, false};
+                shared.remember_scope(
+                    item.staged.producer, item.staged.declaration, output->witness.output, scope);
+                const bool notified = shared.broker.publish_notice({item.staged.producer,
+                    item.staged.declaration,
+                    item.staged.revision,
+                    ProducerNoticeKind::Progress,
+                    item.progress,
+                    item.geometry.event_seed});
+                if (!notified) shared.broker.revoke_producer(item.staged.producer);
+#ifdef HYPRIMATE_DIAGNOSTICS
+                if (notified)
+                    std::fprintf(stderr,
+                        "[hyprimate] continuation accepted owner=%llu producer=%llu "
+                        "revision=%llu generation=%llu declaration=%u\n",
+                        static_cast<unsigned long long>(item.window),
+                        static_cast<unsigned long long>(item.native_token),
+                        static_cast<unsigned long long>(item.staged.revision.value),
+                        static_cast<unsigned long long>(item.staged.producer.prepared_generation),
+                        unsigned(item.staged.declaration));
+#endif
+                if (notified)
+                    shared.continuation_witness.body_publication(w.output.monitor,
+                        w.output.incarnation,
+                        w.serial,
+                        w.exclusion_epoch,
+                        item.window,
+                        item.native_token,
+                        item.staged.revision.value,
+                        item.staged.producer.prepared_generation,
+                        unsigned(item.staged.declaration),
+                        scope.workspace,
+                        unsigned(scope.kind));
+            } else
+                shared.broker.revoke_producer(item.staged.producer);
+        } else {
+            shared.broker.discard_staged(item.staged);
+        }
+        item = {};
+    }
+}
+
+void CHyprFenceContinuationOutput::Fence::handle_composed(const Event &event, Output *output) {
+    using Mode = Render::Continuation::eCommitMode;
+    if (!output->active) return;
+    if (event.commitID ||
+        (event.commitMode != Mode::SYNCHRONOUS && event.commitMode != Mode::ASYNCHRONOUS) ||
+        (event.admitted && (!shared.validate_observations(output->witness) ||
+                               !shared.broker.seal_collection(output->witness)))) {
+        revoke_admission(*output);
+        api->invalidate(shared.plugin, event.monitor);
+        return;
+    }
+    const CompositionReceipt receipt{output->witness,
+        event.commitMode == Mode::SYNCHRONOUS ? std::optional<std::uint64_t>{0} : std::nullopt,
+        {}};
+    output->composed = shared.broker.composed(receipt);
+    output->active = false;
+    if (!output->composed) {
+        revoke_admission(*output);
+        api->invalidate(shared.plugin, event.monitor);
+        return;
+    }
+    output->commit_mode = event.commitMode;
+    if (shared.callbacks) shared.callbacks->on_composed(receipt);
+}
+
+void CHyprFenceContinuationOutput::Fence::handle_queued(const Event &event, Output *output) {
+    using Mode = Render::Continuation::eCommitMode;
+    if (!output->composed || output->commit_mode != Mode::ASYNCHRONOUS ||
+        event.commitMode != Mode::ASYNCHRONOUS)
+        return;
+    if (shared.broker.commit_queued(output->witness, event.commitID) && shared.callbacks)
+        shared.callbacks->on_queued(output->witness, event.commitID);
+}
+
+void CHyprFenceContinuationOutput::Fence::handle_result(const Event &event, Output *output) {
+    using R = Render::Continuation::eResult;
+    using Mode = Render::Continuation::eCommitMode;
+    if (event.result != R::COMMITTED && event.result != R::FAILED && event.result != R::REJECTED)
+        return;
+    const auto w = output->witness;
+    if (event.commitMode == Mode::NONE) {
+        if (event.commitID || event.result == R::COMMITTED ||
+            (output->composed && !shared.broker.cancel_unassociated(w)))
+            return;
         output->composed = false;
         output->commit_mode = Mode::NONE;
-        if (receipt.success) result_authority = receipt;
-        if (shared.callbacks) shared.callbacks->on_result(receipt);
-        result_authority.reset();
-        for (auto &tick : shared.ticks)
-            if (tick && tick->continuation.key.output == w.output && tick->submission == w.serial)
-                tick.reset();
-    } else if (event.kind == E::CLEANUP_TRANSFERRED || event.kind == E::CLEANUP_COMPLETED) {
-        const OutputEpoch old{monitor_id, event.oldSubmission.incarnation};
+        revoke_admission(*output);
+        if (shared.broker.erase_debt(w.output)) api->invalidate(shared.plugin, event.monitor);
+        return;
+    }
+    if (!output->composed || output->commit_mode != event.commitMode ||
+        (event.commitMode == Mode::SYNCHRONOUS ? event.commitID != 0 : event.commitID == 0))
+        return;
+    const CommitReceipt receipt{w, event.commitID, event.result == R::COMMITTED};
+#ifdef HYPRIMATE_CONTINUATION_WITNESS
+    body_witness_state.reset_for_witness(w);
+#endif
+    const bool observations_valid = !receipt.success || shared.validate_observations(w);
+    if (!shared.broker.commit_result(receipt)) return;
+    if (!observations_valid) {
+        output->composed = false;
+        output->commit_mode = Mode::NONE;
+        revoke_admission(*output);
+        api->invalidate(shared.plugin, event.monitor);
+        return;
+    }
+    output->composed = false;
+    output->commit_mode = Mode::NONE;
+    if (receipt.success) result_authority = receipt;
+    if (shared.callbacks) shared.callbacks->on_result(receipt);
+    result_authority.reset();
+    for (auto &tick : shared.ticks)
+        if (tick && tick->continuation.key.output == w.output && tick->submission == w.serial)
+            tick.reset();
+}
+
+void CHyprFenceContinuationOutput::Fence::handle_cleanup(
+    const Event &event, Output *output, MonitorId monitor_id) {
+    using E = Render::Continuation::eEvent;
+    using R = Render::Continuation::eResult;
+    const OutputEpoch old{monitor_id, event.oldSubmission.incarnation};
 #if defined(HYPRLAND_CONTINUATION_OWNER_DETACH) && defined(HYPRIMATE_CONTINUATION_WITNESS)
-        if (output->detach_cleanup) {
-            if (event.kind == E::CLEANUP_TRANSFERRED) return;
-            std::uint64_t incarnation = 0, exclusion = 0;
-            const auto debt = shared.broker.erase_debt(old);
-            if (event.cleanupSerial != output->detach_cleanup ||
-                event.oldSubmission != output->detach_submission || old != output->witness.output ||
-                event.result != R::COMMITTED || !event.fullRepair || !debt ||
-                !shared.port.session_unlocked() ||
-                !shared.broker.acknowledge_native_cleanup({old,
-                    debt->revision,
-                    output->witness,
-                    event.cleanupSerial,
-                    NativeCleanupKind::Completed}) ||
-                !api->routeEligible(shared.plugin, event.monitor, &incarnation, &exclusion) ||
-                incarnation != old.incarnation || exclusion != output->witness.exclusion_epoch ||
-                !shared.broker.finish_owner_detach(output->witness, event.cleanupSerial)) {
-                revoke_admission(*output);
-                return;
-            }
-            bool notified = true;
-            for (auto &owner : shared.owners)
-                if (owner.used && owner.window == output->detached_window)
-                    for (std::size_t declaration = 0; declaration < owner.accepted.size();
-                        ++declaration) {
-                        auto &last = owner.accepted[declaration];
-                        if (!last.valid) continue;
-                        if (last.pending_interrupt) {
-                            last.finished = shared.broker.publish_notice({owner.producer,
-                                static_cast<std::uint8_t>(declaration),
-                                last.revision,
-                                ProducerNoticeKind::Interrupted,
-                                last.progress,
-                                last.event_seed});
-                            last.pending_interrupt = false;
-                            notified &= last.finished;
-                        }
-                        const bool detached = shared.broker.publish_notice({owner.producer,
-                            static_cast<std::uint8_t>(declaration),
-                            last.revision,
-                            ProducerNoticeKind::OwnerDetached,
-                            last.progress,
-                            last.event_seed});
-                        notified &= detached;
-#ifdef HYPRIMATE_DIAGNOSTICS
-                        if (detached)
-                            std::fprintf(stderr,
-                                "[hyprimate] continuation detached owner=%llu producer=%llu "
-                                "revision=%llu generation=%llu declaration=%u\n",
-                                static_cast<unsigned long long>(owner.window),
-                                static_cast<unsigned long long>(owner.native_token),
-                                static_cast<unsigned long long>(last.revision.value),
-                                static_cast<unsigned long long>(owner.producer.prepared_generation),
-                                unsigned(declaration));
-#endif
-                    }
-            if (notified)
-                for (auto &owner : shared.owners)
-                    if (owner.used && owner.window == output->detached_window)
-                        owner.detached = true;
-            output->detach_cleanup = 0;
-            output->detached_window = 0;
-            output->detach_submission = {};
-            if (!notified) revoke_admission(*output);
-            return;
-        }
-#endif
-        if (const auto debt = shared.broker.erase_debt(old); debt && event.cleanupSerial) {
-            const bool acknowledged = shared.broker.acknowledge_native_cleanup({old,
+    if (output->detach_cleanup) {
+        if (event.kind == E::CLEANUP_TRANSFERRED) return;
+        std::uint64_t incarnation = 0, exclusion = 0;
+        const auto debt = shared.broker.erase_debt(old);
+        if (event.cleanupSerial != output->detach_cleanup ||
+            event.oldSubmission != output->detach_submission || old != output->witness.output ||
+            event.result != R::COMMITTED || !event.fullRepair || !debt ||
+            !shared.port.session_unlocked() ||
+            !shared.broker.acknowledge_native_cleanup({old,
                 debt->revision,
                 output->witness,
                 event.cleanupSerial,
-                event.kind == E::CLEANUP_TRANSFERRED ? NativeCleanupKind::Transferred
-                                                     : NativeCleanupKind::Completed});
-#ifdef HYPRIMATE_DIAGNOSTICS
-            if (acknowledged)
-                std::fprintf(stderr,
-                    "[hyprimate] continuation cleanup output=%llu incarnation=%llu "
-                    "debt_remaining=%u completed=%u\n",
-                    static_cast<unsigned long long>(old.monitor),
-                    static_cast<unsigned long long>(old.incarnation),
-                    unsigned(shared.broker.erase_debt(old).has_value()),
-                    unsigned(event.kind == E::CLEANUP_COMPLETED));
-#else
-            (void)acknowledged;
-#endif
+                NativeCleanupKind::Completed}) ||
+            !api->routeEligible(shared.plugin, event.monitor, &incarnation, &exclusion) ||
+            incarnation != old.incarnation || exclusion != output->witness.exclusion_epoch ||
+            !shared.broker.finish_owner_detach(output->witness, event.cleanupSerial)) {
+            revoke_admission(*output);
+            return;
         }
+        bool notified = true;
+        for (auto &owner : shared.owners)
+            if (owner.used && owner.window == output->detached_window)
+                for (std::size_t declaration = 0; declaration < owner.accepted.size();
+                    ++declaration) {
+                    auto &last = owner.accepted[declaration];
+                    if (!last.valid) continue;
+                    if (last.pending_interrupt) {
+                        last.finished = shared.broker.publish_notice({owner.producer,
+                            static_cast<std::uint8_t>(declaration),
+                            last.revision,
+                            ProducerNoticeKind::Interrupted,
+                            last.progress,
+                            last.event_seed});
+                        last.pending_interrupt = false;
+                        notified &= last.finished;
+                    }
+                    const bool detached = shared.broker.publish_notice({owner.producer,
+                        static_cast<std::uint8_t>(declaration),
+                        last.revision,
+                        ProducerNoticeKind::OwnerDetached,
+                        last.progress,
+                        last.event_seed});
+                    notified &= detached;
+#ifdef HYPRIMATE_DIAGNOSTICS
+                    if (detached)
+                        std::fprintf(stderr,
+                            "[hyprimate] continuation detached owner=%llu producer=%llu "
+                            "revision=%llu generation=%llu declaration=%u\n",
+                            static_cast<unsigned long long>(owner.window),
+                            static_cast<unsigned long long>(owner.native_token),
+                            static_cast<unsigned long long>(last.revision.value),
+                            static_cast<unsigned long long>(owner.producer.prepared_generation),
+                            unsigned(declaration));
+#endif
+                }
+        if (notified)
+            for (auto &owner : shared.owners)
+                if (owner.used && owner.window == output->detached_window) owner.detached = true;
+        output->detach_cleanup = 0;
+        output->detached_window = 0;
+        output->detach_submission = {};
+        if (!notified) revoke_admission(*output);
+        return;
+    }
+#endif
+    if (const auto debt = shared.broker.erase_debt(old); debt && event.cleanupSerial) {
+        const bool acknowledged = shared.broker.acknowledge_native_cleanup({old,
+            debt->revision,
+            output->witness,
+            event.cleanupSerial,
+            event.kind == E::CLEANUP_TRANSFERRED ? NativeCleanupKind::Transferred
+                                                 : NativeCleanupKind::Completed});
+#ifdef HYPRIMATE_DIAGNOSTICS
+        if (acknowledged)
+            std::fprintf(stderr,
+                "[hyprimate] continuation cleanup output=%llu incarnation=%llu "
+                "debt_remaining=%u completed=%u\n",
+                static_cast<unsigned long long>(old.monitor),
+                static_cast<unsigned long long>(old.incarnation),
+                unsigned(shared.broker.erase_debt(old).has_value()),
+                unsigned(event.kind == E::CLEANUP_COMPLETED));
+#else
+        (void)acknowledged;
+#endif
     }
 }
 
