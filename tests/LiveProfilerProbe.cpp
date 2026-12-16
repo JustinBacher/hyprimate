@@ -1,5 +1,9 @@
 #include <atomic>
 #include <cmath>
+#include <cstdint>
+#include <cstdio>
+#include <cstring>
+#include <ctime>
 #include <iostream>
 #include <limits>
 #include <string>
@@ -27,7 +31,30 @@ namespace {
     void emit_report(const char *name, const std::string &text) {
         std::cout << "{\"case\":\"" << name << "\",\"report\":" << text << "}\n";
     }
+    // Test-only state for the --wrap intercepts below: while synthetic_clock
+    // is set, CLOCK_MONOTONIC is frozen at synthetic_ns and every
+    // fopen("/proc/self/statm") is counted.
+    std::atomic<std::uint64_t> synthetic_ns{1'000'000'000ULL};
+    std::atomic<bool> synthetic_clock{false};
+    std::atomic<int> statm_reads{0};
 }  // namespace
+extern "C" FILE *__real_fopen(const char *, const char *);
+extern "C" int __real_clock_gettime(clockid_t, struct timespec *);
+extern "C" FILE *__wrap_fopen(const char *path, const char *mode) {
+    if (synthetic_clock.load(std::memory_order_relaxed) && path &&
+        std::strcmp(path, "/proc/self/statm") == 0)
+        statm_reads.fetch_add(1, std::memory_order_relaxed);
+    return __real_fopen(path, mode);
+}
+extern "C" int __wrap_clock_gettime(clockid_t clock, struct timespec *value) {
+    if (synthetic_clock.load(std::memory_order_relaxed) && clock == CLOCK_MONOTONIC) {
+        const auto ns = synthetic_ns.load(std::memory_order_relaxed);
+        value->tv_sec = static_cast<std::time_t>(ns / 1'000'000'000ULL);
+        value->tv_nsec = static_cast<long>(ns % 1'000'000'000ULL);
+        return 0;
+    }
+    return __real_clock_gettime(clock, value);
+}
 int main() {
     reset();
     emit("idle_storage");
@@ -354,6 +381,37 @@ int main() {
         const auto stopped = report();
         if (!coherent(stopped) || report() != stopped) return 1;
         emit("concurrent_lifecycle");
+    }
+    // Memory sampling is rate-limited to one /proc/self/statm read per 250ms.
+    // With the synthetic clock frozen, verify disabled, first, repeated,
+    // next-interval and reset-generation samples deterministically.
+    // start()/reset() read statm themselves, so baseline the counter after them.
+    {
+        synthetic_ns.store(1'000'000'000ULL, std::memory_order_relaxed);
+        synthetic_clock.store(true, std::memory_order_relaxed);
+        const auto reads = [] { return statm_reads.load(std::memory_order_relaxed); };
+        const int disabled_base = reads();
+        sample_memory(11);  // Disabled (stopped above): must skip I/O entirely.
+        if (reads() != disabled_base) return 1;
+        start();
+        const int first_base = reads();
+        sample_memory(11);
+        if (reads() != first_base + 1) return 1;
+        for (int i = 0; i < 10; ++i) sample_memory(11);  // Same frozen time: no re-read.
+        if (reads() != first_base + 1) return 1;
+        synthetic_ns.fetch_add(249'000'000ULL, std::memory_order_relaxed);
+        sample_memory(11);  // Still inside the 250ms interval.
+        if (reads() != first_base + 1) return 1;
+        synthetic_ns.fetch_add(1'000'000ULL, std::memory_order_relaxed);
+        sample_memory(11);  // At the 250ms boundary: exactly one new read.
+        if (reads() != first_base + 2) return 1;
+        for (int i = 0; i < 10; ++i) sample_memory(11);
+        if (reads() != first_base + 2) return 1;
+        reset();
+        const int reset_base = reads();
+        sample_memory(11);  // New generation at the same time: immediate sample.
+        if (reads() != reset_base + 1) return 1;
+        synthetic_clock.store(false, std::memory_order_relaxed);
     }
     stop();
 }

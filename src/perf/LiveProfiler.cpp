@@ -176,6 +176,8 @@ namespace hyprimate::perf {
         std::uint64_t stopped_generation = 0;
         // One atomic token publishes both the session identity and enabled bit.
         std::atomic<std::uint64_t> token{0};
+        // Fast-path hint; State::memory_time is authoritative under mutex.
+        std::atomic<std::uint64_t> last_memory_claim{0};
 
         template <std::size_t N>
         void copy_name(std::array<char, N> &destination, std::string_view source) noexcept {
@@ -283,6 +285,7 @@ namespace hyprimate::perf {
             retained_state.reset();
             stopped_report.reset();
             stopped_generation = 0;
+            last_memory_claim.store(0, std::memory_order_relaxed);
             if (running) {
                 state = std::move(next);
             } else {
@@ -311,15 +314,9 @@ namespace hyprimate::perf {
         std::uint64_t report_storage_bytes(const ReportSnapshot &data) noexcept {
             return data.collector_storage;
         }
-        // Reused per-reporting-thread snapshot storage, grown lazily to the
-        // sizes observed under the recording lock on the previous attempt.
-        // ensure_observed() runs only outside the lock and only ever grows
-        // (retained high-water storage is reused across reports), so a
-        // one-row report allocates one Row of scratch, not the fixed
-        // ROWS/MONITORS/SAMPLES maxima (~7 MiB). Once the observed sizes fit,
-        // fill_snapshot_locked() under the lock copies into existing storage
-        // (including reserved outside-string capacities): no allocation, and
-        // no frame scratch is copied at all.
+        // One report owns this snapshot. It grows outside the recording lock
+        // to the sizes observed under the lock on the previous attempt. Once
+        // those sizes fit, copying takes no allocation and omits frame scratch.
         struct ReportScratch {
             ReportSnapshot snapshot;
             std::vector<Row> row_storage;
@@ -986,12 +983,24 @@ namespace hyprimate::perf {
             if (monitor && monitor->id == id) monitor.reset();
     }
     void sample_memory(std::uint64_t id) noexcept {
-        if (!enabled()) return;
+        const auto session = generation();
+        if (!(session & 1U)) return;
         const auto stamp = now();
+        if (!stamp) return;
+        const auto recent = [stamp](std::uint64_t prior) {
+            return prior && (stamp < prior || stamp - prior < MEMORY_INTERVAL);
+        };
+        if (recent(last_memory_claim.load(std::memory_order_relaxed))) return;
+        {
+            std::lock_guard lock(mutex);
+            if (!current(session) || recent(state->memory_time)) return;
+            state->memory_time = stamp;
+            last_memory_claim.store(stamp, std::memory_order_relaxed);
+        }
+
         const auto sampled = process_memory();
         std::lock_guard lock(mutex);
-        if (!enabled() || !state || stamp - state->memory_time < MEMORY_INTERVAL) return;
-        state->memory_time = stamp;
+        if (!current(session) || state->memory_time != stamp) return;
         state->current = sampled;
         if (!state->current.valid) return;
         state->rss_peak = std::max(state->rss_peak, state->current.rss);

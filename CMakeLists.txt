@@ -257,6 +257,7 @@ if(BUILD_TESTING)
         ${CMAKE_CURRENT_SOURCE_DIR}/tests/compositor-selection-tests.cmake)
     add_executable(live-profiler-probe tests/LiveProfilerProbe.cpp)
     target_link_libraries(live-profiler-probe PRIVATE hyprimate-core)
+    target_link_options(live-profiler-probe PRIVATE "LINKER:--wrap=fopen" "LINKER:--wrap=clock_gettime")
     add_test(NAME live-profiler-tests COMMAND ${Python3_EXECUTABLE}
         ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_live_profiler.py $<TARGET_FILE:live-profiler-probe>)
     add_executable(output-timing-pair-tests tests/OutputTimingPairTests.cpp)
