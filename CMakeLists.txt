@@ -268,6 +268,12 @@ if(BUILD_TESTING)
     add_test(NAME gles2-texture-atlas-compare-tests COMMAND gles2-texture-atlas-tests --compare)
     hyprimate_configure_es30_test(gles2-texture-atlas-compare-tests)
 
+    add_executable(gles2-shader-cache-tests
+        src/shader/tests/Gles2ShaderCacheTests.cpp src/shader/Gles2ShaderCache.cpp)
+    target_include_directories(gles2-shader-cache-tests PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/src ${CMAKE_CURRENT_SOURCE_DIR}/tests)
+    add_test(NAME gles2-shader-cache-tests COMMAND gles2-shader-cache-tests)
+
     add_executable(gl-storage-tests tests/GlStorageTests.cpp)
     target_include_directories(gl-storage-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
     target_link_libraries(gl-storage-tests PRIVATE PkgConfig::TEST_EGL)
