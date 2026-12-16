@@ -16,6 +16,7 @@
 #include "diagnostics/SmokeRasterObserver.hpp"
 #include "diagnostics/WorkerReceiptMarker.hpp"
 #include "shared/ScopeExit.hpp"
+#include "shared/Trace.hpp"
 
 namespace hyprimate::shader {
     using namespace gles_detail;
@@ -517,6 +518,8 @@ namespace hyprimate::shader {
     }
     void Instance::Impl::submit_mesh(
         const Mesh *mesh, unsigned count, unsigned instances, bool instanced, unsigned first) {
+        hyprimate::trace::ensure_gpu_context();
+        HYPRIMATE_TRACE_GPU_ZONE("Hyprimate shader mesh draw");
         if (!mesh) {
             glDrawArrays(GL_TRIANGLES, static_cast<GLint>(first), static_cast<GLsizei>(count));
             return;

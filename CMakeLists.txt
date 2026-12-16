@@ -15,6 +15,7 @@ set(CMAKE_INTERPROCEDURAL_OPTIMIZATION OFF)
 
 option(BUILD_TESTING "Build Hyprimate's development tests" OFF)
 option(HYPRIMATE_BUILD_BENCH "Build native models for development benchmarks" OFF)
+option(HYPRIMATE_TRACY "Enable Tracy profiling in development builds" OFF)
 option(HYPRIMATE_DIAGNOSTICS "Enable experimental GPU instrumentation" OFF)
 option(HYPRIMATE_CAPTURE_HOLD_CLIENT "Enable the private nested capture witness target" OFF)
 option(HYPRIMATE_CONTINUATION_WITNESS "Enable private continuation presentation evidence" OFF)
@@ -30,6 +31,7 @@ hyprimate_select_compositors("${HYPRIMATE_COMPOSITORS}" "${HYPRIMATE_SUPPORTED_C
 # otherwise vendor them at build time via FetchContent.
 # -----------------------------------------------------------------
 include(FetchContent)
+include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/HyprimateTracy.cmake)
 find_package(PNG QUIET)
 if(NOT PNG_FOUND)
     message(STATUS "libpng not found -- vendoring it")
@@ -144,6 +146,7 @@ add_library(hyprimate-core STATIC
 target_include_directories(hyprimate-core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src ${CMAKE_CURRENT_SOURCE_DIR}/sdk/include)
 find_package(Threads REQUIRED)
 target_link_libraries(hyprimate-core PRIVATE Threads::Threads hyprimate-plugin-options)
+hyprimate_enable_tracy(hyprimate-core)
 
 if(BUILD_TESTING OR HYPRIMATE_BUILD_BENCH)
     add_library(sheet-oracle STATIC src/window/shared/SheetFrame.cpp)
@@ -422,6 +425,21 @@ endif()
 foreach(compositor IN LISTS HYPRIMATE_ENABLED_COMPOSITORS)
     include(${CMAKE_CURRENT_SOURCE_DIR}/tools/compositors/${compositor}.cmake)
 endforeach()
+# Zones live in the plugin and in the runtime libraries it links.
+foreach(tracy_target IN ITEMS hyprimate shader-gles shader-wasm)
+    if(TARGET ${tracy_target})
+        hyprimate_enable_tracy(${tracy_target})
+    endif()
+endforeach()
+# Proves a plugin built without Tracy carries none of it. Builds where Tracy is
+# active link it on purpose, so the audit is not registered there.
+if(BUILD_TESTING AND TARGET hyprimate AND NOT HYPRIMATE_TRACY_AVAILABLE)
+    add_test(NAME tracy-plugin-symbol-audit
+        COMMAND ${Python3_EXECUTABLE}
+            "${CMAKE_CURRENT_SOURCE_DIR}/tools/tracy_symbol_audit.py"
+            "$<TARGET_FILE:hyprimate>"
+            "${CMAKE_NM}")
+endif()
 
 add_custom_target(generate-all)
 if(TARGET generate-swarm-sprites)

@@ -14,6 +14,7 @@
 
 #include "diagnostics/WorkerReceiptMarker.hpp"
 #include "shared/ScopeExit.hpp"
+#include "shared/Trace.hpp"
 #include "wasm/WindowWorker.hpp"
 #include "wasm/WindowWorkerTiming.hpp"
 #include "window/PublicationReceipt.hpp"
@@ -188,8 +189,8 @@ namespace hyprimate::wasm {
 
         struct Wake {
             std::atomic<std::uint64_t> generation{};
-            std::mutex mutex;
-            std::condition_variable changed;
+            HYPRIMATE_TRACE_LOCKABLE(std::mutex, mutex, "Wasmtime worker wake");
+            HYPRIMATE_TRACE_CONDITION_VARIABLE(changed);
 
             void notify() noexcept {
                 {
@@ -708,6 +709,7 @@ namespace hyprimate::wasm {
             }
 
             void run(const TestHooks &hooks) noexcept {
+                hyprimate::trace::set_thread_name("Hyprimate Wasmtime worker lane");
                 const auto spacing = std::chrono::duration_cast<Clock::duration>(
                     hooks.start_spacing.count() ? hooks.start_spacing : StartSpacing);
                 for (;;) {

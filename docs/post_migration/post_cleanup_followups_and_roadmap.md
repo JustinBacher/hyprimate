@@ -173,7 +173,7 @@ Rather than rejecting `uint`/bitwise shaders on GLES 2.0, `Gles2Compiler` emits 
 - [x] **6. P1-1 — Move non-template method bodies out of `Workspace*`, `GlesRuntimePrivate.hpp`, and `Continuation*` mega-headers** (`src/compositors/hyprland/{workspace,window}/`, `src/shader/` · Risk: low)
 - [x] **7. P1-2 — Prune the 8 dead-in-production `WindowAnimations*.tpp` style probes** (`src/window/`, `tests/WindowAnimationsTests.cpp` · Risk: low–med)
 - [x] **8. P1-3 & P1-4 — Split `CHyprFenceContinuationOutput::Fence::event()` and add internal `ScopeExit`** (`HyprContinuationOutput.cpp`, `src/shared/` · Risk: low)
-- [ ] **9. P2-1 — Add dev/bench-only opt-in `Tracy` integration** (`src/perf/`, `CMakeLists.txt` · Risk: low)
+- [x] **9. P2-1 — Add dev/bench-only opt-in `Tracy` integration** (`src/perf/`, `CMakeLists.txt` · Risk: low)
 - [x] **10. P2-2 — Switch first-party WASM guests and native oracles to a pinned musl libm subset** (`third_party/musl-math`, `effects/`, `sdk/`, `src/wasm/` · Risk: low–med)
 - [ ] **11. P3 Phase A — Offline `glslang` + `SPIRV-Cross` spike & capability analysis in `hyprimate-validate`** (`sdk/` · Risk: low)
 - [ ] **12. P3 Phase B — Implement `Gles2Compiler` (`SPIRV-Cross` subclass) with `gl_VertexID`, `texelFetch`/`textureSize`, and `highp vec2` `uint` lowering** (`src/shader/` · Risk: medium)

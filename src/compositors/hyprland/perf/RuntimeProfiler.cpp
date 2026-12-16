@@ -28,6 +28,7 @@
 #include "perf/GpuTimer.hpp"
 #include "perf/LiveProfiler.hpp"
 #include "perf/OutputTimingPair.hpp"
+#include "shared/Trace.hpp"
 
 namespace hyprimate::perf {
     namespace {
@@ -117,6 +118,7 @@ namespace hyprimate::perf {
                   m_session(generation()) {
             }
             std::vector<UP<IPassElement>> draw(Render::CRenderContext &ctx) override {
+                HYPRIMATE_TRACE_ZONE("Hyprimate presentation pass");
                 if (!enabled() || generation() != m_session ||
                     ctx.m_mode != Render::RENDER_MODE_NORMAL || ctx.m_renderingSnapshot ||
                     ctx.m_renderingCapture || ctx.readOnlyEffects() ||
@@ -177,7 +179,9 @@ namespace hyprimate::perf {
               m_presented(std::make_shared<PresentationCallback>(std::move(presented))) {
             m_stage = Event::bus()->m_events.render.stage.listen(
                 [this](const Event::SRenderStageEvent &event) {
-                    if (!enabled() || !event.monitor) return;
+                    if (!event.monitor) return;
+                    HYPRIMATE_TRACE_ZONE("Hyprland render stage");
+                    if (!enabled()) return;
                     const auto id = m_port.monitor_identity(event.monitor);
                     if (event.stage == RENDER_BEGIN && event.context &&
                         event.context->get().m_mode == Render::RENDER_MODE_NORMAL) {
@@ -225,6 +229,7 @@ namespace hyprimate::perf {
             release_gpu();
         }
         void output_pre(const PHLMONITOR &monitor) noexcept {
+            HYPRIMATE_TRACE_ZONE("Hyprland output render pre");
             if (!m_output_enabled || !enabled() || !monitor) return;
             const auto previous_session = m_output_pair.session();
             if (m_output_pair.preempt()) {
@@ -248,7 +253,11 @@ namespace hyprimate::perf {
                 return;
             }
             const auto initial_start = output_clock(CLOCK_MONOTONIC);
-            glFinish();
+            hyprimate::trace::ensure_gpu_context();
+            {
+                HYPRIMATE_TRACE_GPU_ZONE("Hyprland output pre finish");
+                glFinish();
+            }
             const auto wall = output_clock(CLOCK_MONOTONIC);
             const auto cpu = output_clock(CLOCK_THREAD_CPUTIME_ID);
             if (!total_wall || !total_cpu || !initial_start || wall < initial_start ||
@@ -275,6 +284,7 @@ namespace hyprimate::perf {
             if (result != OutputTimingPair::Result::Ready) clear_output();
         }
         void output_post(const PHLMONITOR &monitor) noexcept {
+            HYPRIMATE_TRACE_ZONE("Hyprland output render post");
             if (!m_output_enabled || !enabled() || !monitor) return;
             const auto session = m_output_pair.session();
             const auto id = m_output_pair.monitor();
@@ -298,7 +308,10 @@ namespace hyprimate::perf {
                     return;
                 }
                 finish_start = output_clock(CLOCK_MONOTONIC);
-                glFinish();
+                {
+                    HYPRIMATE_TRACE_GPU_ZONE("Hyprland output post finish");
+                    glFinish();
+                }
                 wall = output_clock(CLOCK_MONOTONIC);
                 cpu = output_clock(CLOCK_THREAD_CPUTIME_ID);
             }

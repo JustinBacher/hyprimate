@@ -50,6 +50,7 @@
 #include "hyprland_config_generated.hpp"
 #include "perf/LiveProfiler.hpp"
 #include "shader/WindowBackendParameters.hpp"
+#include "shared/Trace.hpp"
 #include "window/ContinuationBroker.hpp"
 
 namespace {
@@ -556,6 +557,8 @@ void CPluginRuntime::Impl::reload() {
 }
 
 void CPluginRuntime::Impl::render_pre(const PHLMONITOR &monitor) {
+    HYPRIMATE_TRACE_FRAME_MARK("Hyprimate compositor");
+    HYPRIMATE_TRACE_ZONE("Hyprimate frame pre-render");
     if (m_profiler) m_profiler->output_pre(monitor);
     hyprimate::gl::collect_native_resources();
     restore_scanout();
@@ -577,6 +580,10 @@ void CPluginRuntime::Impl::render_pre(const PHLMONITOR &monitor) {
 }
 
 void CPluginRuntime::Impl::render_stage(const Event::SRenderStageEvent &event) {
+    HYPRIMATE_TRACE_ZONE("Hyprimate compositor render pass");
+    HYPRIMATE_TRACE_GPU_FRAME_BEGIN(event.stage == RENDER_BEGIN && event.context &&
+                                    event.context->get().active() &&
+                                    static_cast<bool>(event.context->get().m_data.currentFB));
     if (m_profiler) {
         if (event.stage == RENDER_BEGIN) {
             bool normal = false;

@@ -1,6 +1,7 @@
 #include "ContinuationPaintBox.hpp"
 #include "HyprContinuationOutputImpl.hpp"
 #include "compositors/hyprland/diagnostics/ContinuationBodyWitness.hpp"
+#include "shared/Trace.hpp"
 
 #if defined(HYPRIMATE_HAS_CONTINUATION_FENCE)
 #include <dlfcn.h>
@@ -1554,6 +1555,8 @@ bool CHyprFenceContinuationOutput::begin_paint(const SubmissionWitness &w,
             data.allowDim = false;
             data.allowCustomUV = false;
             const hyprimate::gl::NativeMeshSamplers samplers;
+            hyprimate::trace::ensure_gpu_context();
+            HYPRIMATE_TRACE_GPU_ZONE("Hyprimate continuation body paint");
             Render::GL::g_pHyprOpenGL->renderTexture(
                 *ctx, texture, hyprimate::hyprland::continuation_paint_box(layer), data);
             drawn = true;
@@ -1603,6 +1606,8 @@ bool CHyprFenceContinuationOutput::begin_paint(const SubmissionWitness &w,
     data.damage = &damage;
     data.a = 1.F;
     const hyprimate::gl::NativeMeshSamplers samplers;
+    hyprimate::trace::ensure_gpu_context();
+    HYPRIMATE_TRACE_GPU_ZONE("Hyprimate continuation layer paint");
     Render::GL::g_pHyprOpenGL->renderTexture(
         *ctx, slot->image->getTexture(), hyprimate::hyprland::continuation_paint_box(layer), data);
     const bool ok = glGetError() == GL_NO_ERROR && m_fence->active(w) == out &&

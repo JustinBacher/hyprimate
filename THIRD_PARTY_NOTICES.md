@@ -184,6 +184,54 @@ legacy single-color output, per-draw FBO allocation, CPU reads, or texture
 transfer helpers. Shared typed transfer and format-availability probing are
 implemented by the compute device, not this adaptation.
 
+## Tracy profiler (BSD 3-Clause, opt-in development builds only)
+
+[Tracy Profiler](https://github.com/wolfpld/tracy) v0.11.1, pinned to commit
+[5d542dc09f3d9378d005092a4ad446bd405f819a](https://github.com/wolfpld/tracy/commit/5d542dc09f3d9378d005092a4ad446bd405f819a)
+(the `v0.11.1` tag), is fetched by `cmake/HyprimateTracy.cmake` behind a
+SHA256-checked source archive. It is only compiled into opt-in profiling
+builds: `HYPRIMATE_TRACY=ON` (the default is OFF) is honored only in Debug or
+RelWithDebInfo development configurations, and the option is ignored with a
+warning for `Release` and `MinSizeRel` builds. Tracy source and definitions
+never reach the release plugin `hyprimate.so`; when the feature is off or not
+valid for the configuration, the `HYPRIMATE_TRACE` call-site macros expand to
+no-ops and no Tracy target, include path, definition, or link interface is
+added. Because `TracyClient.cpp` is compiled into the static libraries those
+development builds link, any distribution of a Tracy-enabled binary must carry
+the license notice below, taken verbatim from upstream's
+[`LICENSE`](https://github.com/wolfpld/tracy/blob/5d542dc09f3d9378d005092a4ad446bd405f819a/LICENSE)
+at the pinned commit:
+
+```text
+Tracy Profiler (https://github.com/wolfpld/tracy) is licensed under the
+3-clause BSD license.
+
+Copyright (c) 2017-2024, Bartosz Taudul <wolf@nereid.pl>
+All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are met:
+    * Redistributions of source code must retain the above copyright
+      notice, this list of conditions and the following disclaimer.
+    * Redistributions in binary form must reproduce the above copyright
+      notice, this list of conditions and the following disclaimer in the
+      documentation and/or other materials provided with the distribution.
+    * Neither the name of the <organization> nor the
+      names of its contributors may be used to endorse or promote products
+      derived from this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND
+ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
+WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+DISCLAIMED. IN NO EVENT SHALL <COPYRIGHT HOLDER> BE LIABLE FOR ANY
+DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES
+(INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES;
+LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND
+ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+```
+
 ## Other system libraries and older builds
 
 libpng, OpenGL ES/EGL, Lua, and the other shared libraries supplied by the host

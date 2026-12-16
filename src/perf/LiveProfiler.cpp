@@ -17,6 +17,7 @@
 #include <unistd.h>
 
 #include "LiveProfiler.hpp"
+#include "shared/Trace.hpp"
 
 namespace hyprimate::perf {
     namespace {
@@ -169,7 +170,7 @@ namespace hyprimate::perf {
             Memory baseline, current;
             std::uint64_t rss_peak = 0, collector_storage = 0;
         };
-        std::mutex mutex;
+        HYPRIMATE_TRACE_LOCKABLE(std::mutex, mutex, "LiveProfiler state");
         std::shared_ptr<State> state;
         std::shared_ptr<const State> retained_state;
         std::shared_ptr<const std::string> stopped_report;
