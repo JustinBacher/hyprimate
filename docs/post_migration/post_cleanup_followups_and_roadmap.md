@@ -165,14 +165,14 @@ Rather than rejecting `uint`/bitwise shaders on GLES 2.0, `Gles2Compiler` emits 
 
 ## 5. Execution Order Checklist
 
-- [ ] **1. P0-1 — Throttle `process_memory()` before lock in `LiveProfiler::sample_memory()` & fix `ReportScratch` comment** (`src/perf/LiveProfiler.cpp` · Risk: very low)
-- [ ] **2. P0-2 — Delete dead `attempt_teardown_step` helper** (`src/compositors/hyprland/PluginRuntime.cpp` · Risk: none)
-- [ ] **3. P0-3 — Remove the 3 stray `.orig` files and run a fresh build + full test suite** (`src/workspace/planet_hop/*.orig`, `build/` · Risk: none)
-- [ ] **4. P2-3 — Add CI `libFuzzer` harnesses for the 4 untrusted-input boundaries** (`Package.cpp`, `PackageValidation.cpp`, `GlslTokens.hpp`, `WasmRuntime.cpp` · Risk: low)
-- [ ] **5. P2-4 — Integrate `glslang` in `sdk/validate` to retire its EGL/GLES context requirement for offline shader validation** (`sdk/validate.cpp`, `sdk/PackageSdk.cmake` · Risk: low)
-- [ ] **6. P1-1 — Move non-template method bodies out of `Workspace*`, `GlesRuntimePrivate.hpp`, and `Continuation*` mega-headers** (`src/compositors/hyprland/{workspace,window}/`, `src/shader/` · Risk: low)
-- [ ] **7. P1-2 — Prune the 8 dead-in-production `WindowAnimations*.tpp` style probes** (`src/window/`, `tests/WindowAnimationsTests.cpp` · Risk: low–med)
-- [ ] **8. P1-3 & P1-4 — Split `CHyprFenceContinuationOutput::Fence::event()` and add internal `ScopeExit`** (`HyprContinuationOutput.cpp`, `src/shared/` · Risk: low)
+- [x] **1. P0-1 — Throttle `process_memory()` before lock in `LiveProfiler::sample_memory()` & fix `ReportScratch` comment** (`src/perf/LiveProfiler.cpp` · Risk: very low)
+- [x] **2. P0-2 — Delete dead `attempt_teardown_step` helper** (`src/compositors/hyprland/PluginRuntime.cpp` · Risk: none)
+- [x] **3. P0-3 — Remove the 3 stray `.orig` files and run a fresh build + full test suite** (`src/workspace/planet_hop/*.orig`, `build/` · Risk: none)
+- [x] **4. P2-3 — Add CI `libFuzzer` harnesses for the 4 untrusted-input boundaries** (`Package.cpp`, `PackageValidation.cpp`, `GlslTokens.hpp`, `WasmRuntime.cpp` · Risk: low)
+- [x] **5. P2-4 — Integrate `glslang` in `sdk/validate` to retire its EGL/GLES context requirement for offline shader validation** (`sdk/validate.cpp`, `sdk/PackageSdk.cmake` · Risk: low)
+- [x] **6. P1-1 — Move non-template method bodies out of `Workspace*`, `GlesRuntimePrivate.hpp`, and `Continuation*` mega-headers** (`src/compositors/hyprland/{workspace,window}/`, `src/shader/` · Risk: low)
+- [x] **7. P1-2 — Prune the 8 dead-in-production `WindowAnimations*.tpp` style probes** (`src/window/`, `tests/WindowAnimationsTests.cpp` · Risk: low–med)
+- [x] **8. P1-3 & P1-4 — Split `CHyprFenceContinuationOutput::Fence::event()` and add internal `ScopeExit`** (`HyprContinuationOutput.cpp`, `src/shared/` · Risk: low)
 - [ ] **9. P2-1 — Add dev/bench-only opt-in `Tracy` integration** (`src/perf/`, `CMakeLists.txt` · Risk: low)
 - [x] **10. P2-2 — Switch first-party WASM guests and native oracles to a pinned musl libm subset** (`third_party/musl-math`, `effects/`, `sdk/`, `src/wasm/` · Risk: low–med)
 - [ ] **11. P3 Phase A — Offline `glslang` + `SPIRV-Cross` spike & capability analysis in `hyprimate-validate`** (`sdk/` · Risk: low)
