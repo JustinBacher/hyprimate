@@ -36,6 +36,8 @@ namespace hyprimate::gl {
         bool ext_instanced_arrays_advertised = false;
         bool angle_instanced_arrays_advertised = false;
         Gles2ExtensionCapability texture_half_float;
+        Gles2ExtensionCapability texture_half_float_linear;
+        Gles2ExtensionCapability texture_float;
         Gles2ExtensionCapability color_buffer_half_float;
         Gles2ExtensionCapability standard_derivatives;
         Gles2ExtensionCapability shader_texture_lod;
@@ -134,6 +136,10 @@ namespace hyprimate::gl {
 
         caps.texture_half_float =
             gles2_detail::extension_without_procedures(extensions, "GL_OES_texture_half_float");
+        caps.texture_half_float_linear = gles2_detail::extension_without_procedures(
+            extensions, "GL_OES_texture_half_float_linear");
+        caps.texture_float =
+            gles2_detail::extension_without_procedures(extensions, "GL_OES_texture_float");
         caps.color_buffer_half_float = gles2_detail::extension_without_procedures(
             extensions, "GL_EXT_color_buffer_half_float");
         caps.standard_derivatives =

@@ -93,19 +93,18 @@ namespace {
 
     void half_float_admission() {
         Gles2Capabilities caps;
-        const auto declined = hyprimate::gl::require_gles2_half_float_textures(caps, "", false);
+        const auto declined = hyprimate::gl::require_gles2_half_float_textures(caps, false);
         CHECK(!declined.has_value());
         CHECK(declined.error().find("GL_OES_texture_half_float") != std::string::npos);
 
         caps.texture_half_float = {true, true};
         // Nearest filtering needs no _linear sub-flag.
-        CHECK(hyprimate::gl::require_gles2_half_float_textures(caps, "", false).has_value());
-        const auto linear = hyprimate::gl::require_gles2_half_float_textures(caps, "", true);
+        CHECK(hyprimate::gl::require_gles2_half_float_textures(caps, false).has_value());
+        const auto linear = hyprimate::gl::require_gles2_half_float_textures(caps, true);
         CHECK(!linear.has_value());
         CHECK(linear.error().find("GL_OES_texture_half_float_linear") != std::string::npos);
-        CHECK(hyprimate::gl::require_gles2_half_float_textures(
-            caps, "GL_OES_texture_half_float_linear", true)
-                .has_value());
+        caps.texture_half_float_linear = {true, true};
+        CHECK(hyprimate::gl::require_gles2_half_float_textures(caps, true).has_value());
     }
 
     void framebuffer_blit_declines() {
@@ -470,9 +469,8 @@ void main() {
         require_gl("index width draw");
     }
 
-    void half_float_textures(const Gles2Capabilities &caps, std::string_view extensions) {
-        const auto admission =
-            hyprimate::gl::require_gles2_half_float_textures(caps, extensions, false);
+    void half_float_textures(const Gles2Capabilities &caps) {
+        const auto admission = hyprimate::gl::require_gles2_half_float_textures(caps, false);
         if (!admission.has_value()) return;  // not advertised; admission declines.
         // Exact binary16 values, row-major from the bottom row.
         const std::vector<float> rgba{1.0F,
@@ -502,7 +500,7 @@ void main() {
         glBindTexture(GL_TEXTURE_2D, texture);
         std::string error;
         const bool uploaded = hyprimate::gl::gles2_upload_half_float_texture(
-            caps, extensions, false, GL_TEXTURE_2D, 2, 2, rgba, error);
+            caps, false, GL_TEXTURE_2D, 2, 2, rgba, error);
         CHECK(uploaded);
         if (!uploaded) {
             std::fprintf(stderr, "%s\n", error.c_str());
@@ -510,14 +508,8 @@ void main() {
             return;
         }
         // A span that does not match the claimed size is refused.
-        CHECK(!hyprimate::gl::gles2_upload_half_float_texture(caps,
-            extensions,
-            false,
-            GL_TEXTURE_2D,
-            2,
-            2,
-            std::span<const float>(rgba.data(), 8),
-            error));
+        CHECK(!hyprimate::gl::gles2_upload_half_float_texture(
+            caps, false, GL_TEXTURE_2D, 2, 2, std::span<const float>(rgba.data(), 8), error));
         CHECK(!error.empty());
 
         const GLuint program = build_program(kTextureVertex, kTextureFragment, {"a_position"});
@@ -548,9 +540,9 @@ void main() {
             }
         }
 
-        if (hyprimate::gl::has_extension(extensions, "GL_OES_texture_half_float_linear")) {
+        if (caps.texture_half_float_linear.available) {
             const bool linear_uploaded = hyprimate::gl::gles2_upload_half_float_texture(
-                caps, extensions, true, GL_TEXTURE_2D, 2, 2, rgba, error);
+                caps, true, GL_TEXTURE_2D, 2, 2, rgba, error);
             CHECK(linear_uploaded);
             if (linear_uploaded) {
                 clear_to_black();
@@ -616,19 +608,16 @@ int main() {
     if (!ctx.valid) return 77;
     const auto *version = reinterpret_cast<const char *>(glGetString(GL_VERSION));
     if (version == nullptr || !std::string_view(version).starts_with("OpenGL ES 2.")) return 77;
+    std::printf("GL_VERSION: %s\n", version);
     const Gles2Capabilities caps = hyprimate::gl::current_gles2_capabilities();
     if (!caps.gles2_admitted) return 77;
-    const auto *raw_extensions = glGetString(GL_EXTENSIONS);
-    const std::string_view extensions =
-        raw_extensions != nullptr ? std::string_view(reinterpret_cast<const char *>(raw_extensions))
-                                  : std::string_view{};
 
     int result = EXIT_SUCCESS;
     try {
         vertex_array_path(caps);
         instanced_draw(caps);
         index_width_draw(caps);
-        half_float_textures(caps, extensions);
+        half_float_textures(caps);
         sampling_scope_restores();
         require_gl("resource paths");
     } catch (const std::exception &error) {

@@ -10,7 +10,6 @@
 #include <expected>
 #include <span>
 #include <string>
-#include <string_view>
 
 #include <GLES3/gl3.h>
 
@@ -107,11 +106,11 @@ namespace hyprimate::gl {
     [[nodiscard]] std::expected<Gles2IndexWidth, std::string> select_gles2_index_width(
         const Gles2Capabilities &caps, std::span<const std::uint32_t> indices);
 
-    // Half-float textures. The snapshot tracks GL_OES_texture_half_float but
-    // not the separate GL_OES_texture_half_float_linear sub-flag, so linear
-    // filtering also requires the context's raw extension string.
+    // Half-float textures. The snapshot tracks GL_OES_texture_half_float and its
+    // GL_OES_texture_half_float_linear sub-flag; linear filtering is gated on
+    // caps.texture_half_float_linear.available.
     [[nodiscard]] std::expected<void, std::string> require_gles2_half_float_textures(
-        const Gles2Capabilities &caps, std::string_view extensions, bool linear_filtering);
+        const Gles2Capabilities &caps, bool linear_filtering);
 
     // IEEE-754 binary16 round-to-nearest-even conversion, the exact values
     // GL_HALF_FLOAT_OES texels carry.
@@ -124,7 +123,6 @@ namespace hyprimate::gl {
     // precise `error` when admission fails, the size does not match, or GL
     // reports an error.
     [[nodiscard]] bool gles2_upload_half_float_texture(const Gles2Capabilities &caps,
-        std::string_view extensions,
         bool linear_filtering,
         GLenum target,
         GLsizei width,

@@ -89,7 +89,8 @@ namespace {
         reset("OpenGL ES 2.0 fake",
             "GL_OES_vertex_array_object GL_OES_element_index_uint "
             "GL_EXT_instanced_arrays GL_ANGLE_instanced_arrays "
-            "GL_OES_texture_half_float GL_EXT_color_buffer_half_float "
+            "GL_OES_texture_half_float GL_OES_texture_half_float_linear "
+            "GL_OES_texture_float GL_EXT_color_buffer_half_float "
             "GL_OES_standard_derivatives GL_EXT_shader_texture_lod GL_EXT_draw_buffers");
 
         const auto caps = snapshot();
@@ -111,6 +112,9 @@ namespace {
               hyprimate::gl::SInstancedArraysEntryPoints::Path::ext);
         CHECK(caps.instanced_arrays_entry_points.valid());
         CHECK(caps.texture_half_float.advertised && caps.texture_half_float.available);
+        CHECK(
+            caps.texture_half_float_linear.advertised && caps.texture_half_float_linear.available);
+        CHECK(caps.texture_float.advertised && caps.texture_float.available);
         CHECK(caps.color_buffer_half_float.advertised && caps.color_buffer_half_float.available);
         CHECK(caps.standard_derivatives.advertised && caps.standard_derivatives.available);
         CHECK(caps.shader_texture_lod.advertised && caps.shader_texture_lod.available);
@@ -140,6 +144,9 @@ namespace {
         CHECK(caps.draw_buffers.advertised && caps.draw_buffers.available);
         CHECK(!caps.element_index_uint.advertised && !caps.element_index_uint.available);
         CHECK(!caps.texture_half_float.advertised && !caps.texture_half_float.available);
+        CHECK(!caps.texture_half_float_linear.advertised &&
+              !caps.texture_half_float_linear.available);
+        CHECK(!caps.texture_float.advertised && !caps.texture_float.available);
         CHECK(!caps.color_buffer_half_float.advertised && !caps.color_buffer_half_float.available);
         CHECK(!caps.standard_derivatives.advertised && !caps.standard_derivatives.available);
         CHECK(!caps.shader_texture_lod.advertised && !caps.shader_texture_lod.available);
@@ -175,6 +182,9 @@ namespace {
         CHECK(integer_queries == 0);
         CHECK(resolver_queries == 0);
         CHECK(!caps.vertex_array_object.advertised && !caps.vertex_array_object.available);
+        CHECK(!caps.texture_half_float_linear.advertised &&
+              !caps.texture_half_float_linear.available);
+        CHECK(!caps.texture_float.advertised && !caps.texture_float.available);
     }
 }  // namespace
 

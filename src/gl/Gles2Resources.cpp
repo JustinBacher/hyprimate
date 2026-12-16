@@ -1,7 +1,6 @@
 #include <cstring>
 #include <vector>
 
-#include "gl/GlExtensionTable.hpp"
 #include "gl/Gles2Resources.hpp"
 
 namespace hyprimate::gl {
@@ -109,11 +108,11 @@ namespace hyprimate::gl {
     }
 
     std::expected<void, std::string> require_gles2_half_float_textures(
-        const Gles2Capabilities &caps, std::string_view extensions, bool linear_filtering) {
+        const Gles2Capabilities &caps, bool linear_filtering) {
         if (!caps.texture_half_float.available) {
             return std::unexpected("half-float textures require GL_OES_texture_half_float");
         }
-        if (linear_filtering && !has_extension(extensions, "GL_OES_texture_half_float_linear")) {
+        if (linear_filtering && !caps.texture_half_float_linear.available) {
             return std::unexpected(
                 "linear half-float filtering requires GL_OES_texture_half_float_linear");
         }
@@ -182,7 +181,6 @@ namespace hyprimate::gl {
     }
 
     bool gles2_upload_half_float_texture(const Gles2Capabilities &caps,
-        std::string_view extensions,
         bool linear_filtering,
         GLenum target,
         GLsizei width,
@@ -190,8 +188,7 @@ namespace hyprimate::gl {
         std::span<const float> rgba,
         std::string &error) {
         error.clear();
-        if (const auto admission =
-                require_gles2_half_float_textures(caps, extensions, linear_filtering);
+        if (const auto admission = require_gles2_half_float_textures(caps, linear_filtering);
             !admission) {
             error = admission.error();
             return false;
