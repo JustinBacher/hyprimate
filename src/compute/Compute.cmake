@@ -5,6 +5,7 @@ target_link_libraries(compute-source PRIVATE hyprimate-plugin-options)
 add_library(compute-gles STATIC
     src/compute/Device.cpp
     src/compute/FieldStorage.cpp
+    src/compute/Gles2Compute.cpp
     src/compute/NativeBackend.cpp
     src/compute/SlibsBackend.cpp)
 target_link_libraries(compute-gles PUBLIC compute-source PkgConfig::GLES)
@@ -32,6 +33,19 @@ if(BUILD_TESTING)
     hyprimate_configure_software_egl_test(3.1 compute-es31-tests)
     set_property(TEST compute-es30-no-float-tests APPEND PROPERTY ENVIRONMENT
         "MESA_EXTENSION_OVERRIDE=-GL_EXT_color_buffer_float -GL_EXT_color_buffer_half_float")
+
+    add_executable(gles2-compute-tests src/compute/tests/Gles2ComputeTests.cpp)
+    target_link_libraries(gles2-compute-tests PRIVATE compute-gles PkgConfig::TEST_EGL)
+    target_include_directories(gles2-compute-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
+    set(GLES2_COMPUTE_REF "${CMAKE_CURRENT_BINARY_DIR}/gles2-compute-ref.bin")
+    add_test(NAME gles2-compute-es31-ref COMMAND gles2-compute-tests --ref "${GLES2_COMPUTE_REF}")
+    hyprimate_configure_software_egl_test(3.1 gles2-compute-es31-ref)
+    add_test(NAME gles2-compute-tests COMMAND gles2-compute-tests --parity "${GLES2_COMPUTE_REF}")
+    # The ES 2.0 lane compares against bytes the ES 3.1 lane writes; a fixture
+    # makes the reference run whenever the parity test is selected.
+    set_tests_properties(gles2-compute-es31-ref PROPERTIES FIXTURES_SETUP gles2-compute-reference)
+    set_tests_properties(gles2-compute-tests PROPERTIES FIXTURES_REQUIRED gles2-compute-reference)
+    hyprimate_configure_software_egl_test(2.0 gles2-compute-tests)
 
     add_executable(compute-bench src/compute/tests/ComputeBench.cpp)
     target_link_libraries(compute-bench PRIVATE compute-gles PkgConfig::TEST_EGL)
