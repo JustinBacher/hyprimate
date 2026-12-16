@@ -245,6 +245,10 @@ if(BUILD_TESTING)
     set_tests_properties(raw-gl-state-tests PROPERTIES ENVIRONMENT "EGL_PLATFORM=surfaceless")
     hyprimate_configure_es30_test(raw-gl-state-es30-tests raw-gl-state-indexed-extension-tests)
 
+    add_executable(gles2-capabilities-tests tests/Gles2CapabilitiesTests.cpp)
+    target_include_directories(gles2-capabilities-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+    add_test(NAME gles2-capabilities-tests COMMAND gles2-capabilities-tests)
+
     add_executable(gl-storage-tests tests/GlStorageTests.cpp)
     target_include_directories(gl-storage-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
     target_link_libraries(gl-storage-tests PRIVATE PkgConfig::TEST_EGL)

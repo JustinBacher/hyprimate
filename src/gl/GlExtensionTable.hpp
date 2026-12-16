@@ -243,6 +243,136 @@ namespace hyprimate::gl {
         return false;
     }
 
+    struct SVertexArrayObjectEntryPoints {
+        using Generate = void(GL_APIENTRYP)(GLsizei, GLuint *);
+        using Delete = void(GL_APIENTRYP)(GLsizei, const GLuint *);
+        using Bind = void(GL_APIENTRYP)(GLuint);
+        using Is = GLboolean(GL_APIENTRYP)(GLuint);
+        Generate generate = nullptr;
+        Delete remove = nullptr;
+        Bind bind = nullptr;
+        Is is_vertex_array = nullptr;
+
+        [[nodiscard]] bool valid() const noexcept {
+            return generate != nullptr && remove != nullptr && bind != nullptr &&
+                   is_vertex_array != nullptr;
+        }
+        void clear() noexcept {
+            *this = SVertexArrayObjectEntryPoints{};
+        }
+    };
+
+    struct SInstancedArraysEntryPoints {
+        using DrawArrays = void(GL_APIENTRYP)(GLenum, GLint, GLsizei, GLsizei);
+        using DrawElements = void(GL_APIENTRYP)(GLenum, GLsizei, GLenum, const void *, GLsizei);
+        using VertexAttribDivisor = void(GL_APIENTRYP)(GLuint, GLuint);
+        enum class Path { none, ext, angle };
+        DrawArrays draw_arrays = nullptr;
+        DrawElements draw_elements = nullptr;
+        VertexAttribDivisor vertex_attrib_divisor = nullptr;
+        Path path = Path::none;
+
+        [[nodiscard]] bool valid() const noexcept {
+            return draw_arrays != nullptr && draw_elements != nullptr &&
+                   vertex_attrib_divisor != nullptr && path != Path::none;
+        }
+        void clear() noexcept {
+            *this = SInstancedArraysEntryPoints{};
+        }
+    };
+
+    struct SDrawBuffersEntryPoints {
+        using DrawBuffers = void(GL_APIENTRYP)(GLsizei, const GLenum *);
+        DrawBuffers draw_buffers = nullptr;
+
+        [[nodiscard]] bool valid() const noexcept {
+            return draw_buffers != nullptr;
+        }
+        void clear() noexcept {
+            *this = SDrawBuffersEntryPoints{};
+        }
+    };
+
+    template <typename Function>
+    [[nodiscard]] inline Function resolve_suffixed_proc(
+        ProcResolver resolve, const char *name, const char *suffix) {
+        return reinterpret_cast<Function>(resolve((std::string(name) + suffix).c_str()));
+    }
+
+    inline bool load_vertex_array_object(
+        SVertexArrayObjectEntryPoints &table, ProcResolver resolve) {
+        if (resolve == nullptr) return false;
+        table.generate = resolve_suffixed_proc<SVertexArrayObjectEntryPoints::Generate>(
+            resolve, "glGenVertexArrays", "OES");
+        table.remove = resolve_suffixed_proc<SVertexArrayObjectEntryPoints::Delete>(
+            resolve, "glDeleteVertexArrays", "OES");
+        table.bind = resolve_suffixed_proc<SVertexArrayObjectEntryPoints::Bind>(
+            resolve, "glBindVertexArray", "OES");
+        table.is_vertex_array = resolve_suffixed_proc<SVertexArrayObjectEntryPoints::Is>(
+            resolve, "glIsVertexArray", "OES");
+        return table.valid();
+    }
+
+    inline bool resolve_vertex_array_object(
+        SVertexArrayObjectEntryPoints &table, bool advertised, ProcResolver resolve) {
+        table.clear();
+        if (!advertised) return true;
+        if (load_vertex_array_object(table, resolve)) return true;
+        table.clear();
+        return false;
+    }
+
+    inline bool load_instanced_arrays(SInstancedArraysEntryPoints &table,
+        ProcResolver resolve,
+        const char *suffix,
+        SInstancedArraysEntryPoints::Path path) {
+        if (resolve == nullptr) return false;
+        table.draw_arrays = resolve_suffixed_proc<SInstancedArraysEntryPoints::DrawArrays>(
+            resolve, "glDrawArraysInstanced", suffix);
+        table.draw_elements = resolve_suffixed_proc<SInstancedArraysEntryPoints::DrawElements>(
+            resolve, "glDrawElementsInstanced", suffix);
+        table.vertex_attrib_divisor =
+            resolve_suffixed_proc<SInstancedArraysEntryPoints::VertexAttribDivisor>(
+                resolve, "glVertexAttribDivisor", suffix);
+        if (!table.draw_arrays || !table.draw_elements || !table.vertex_attrib_divisor)
+            return false;
+        table.path = path;
+        return true;
+    }
+
+    inline bool resolve_instanced_arrays(SInstancedArraysEntryPoints &table,
+        bool ext_advertised,
+        bool angle_advertised,
+        ProcResolver resolve) {
+        table.clear();
+        if (!ext_advertised && !angle_advertised) return true;
+        if (ext_advertised &&
+            load_instanced_arrays(table, resolve, "EXT", SInstancedArraysEntryPoints::Path::ext))
+            return true;
+        if (angle_advertised &&
+            load_instanced_arrays(
+                table, resolve, "ANGLE", SInstancedArraysEntryPoints::Path::angle))
+            return true;
+        table.clear();
+        return false;
+    }
+
+    inline bool load_draw_buffers(SDrawBuffersEntryPoints &table, ProcResolver resolve) {
+        if (resolve == nullptr) return false;
+        table.draw_buffers = resolve_suffixed_proc<SDrawBuffersEntryPoints::DrawBuffers>(
+            resolve, "glDrawBuffers", "EXT");
+        return table.valid();
+    }
+
+    inline bool resolve_draw_buffers(
+        SDrawBuffersEntryPoints &table, bool advertised, ProcResolver resolve) {
+        table.clear();
+        if (!advertised) return true;
+        if (load_draw_buffers(table, resolve)) return true;
+        table.clear();
+        return false;
+    }
+
     [[nodiscard]] inline bool has_extension(std::string_view extensions, std::string_view wanted) {
         std::size_t pos = 0;
         while (pos < extensions.size()) {
