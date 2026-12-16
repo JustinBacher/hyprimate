@@ -62,6 +62,8 @@ add_library(hyprimate SHARED
     src/compositors/hyprland/window/AnimationCloseHooks.cpp
     src/compositors/hyprland/window/CloseRenderGuard.cpp
     src/compositors/hyprland/window/HyprContinuationOutput.cpp
+    src/compositors/hyprland/window/ContinuationObservationRegistry.cpp
+    src/compositors/hyprland/window/ContinuationLayerPool.cpp
     src/compositors/hyprland/window/HyprStockContinuationOutput.cpp
     src/compositors/hyprland/window/HyprContinuationPresentation.cpp
     src/compositors/hyprland/window/AnimationCloseAssociation.cpp
