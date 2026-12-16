@@ -64,7 +64,8 @@ add_library(shader-gles STATIC
     src/shader/GlesWindowLifecycle.cpp
     src/shader/GlesState.cpp
     src/shader/GlesProgram.cpp
-    src/shader/GlesInstanceStorage.cpp)
+    src/shader/GlesInstanceStorage.cpp
+    src/shader/GlesContinuationState.cpp)
 target_include_directories(shader-gles PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src ${CMAKE_CURRENT_SOURCE_DIR}/sdk/include)
 target_link_libraries(shader-gles PUBLIC shader-package compute-gles)
 
