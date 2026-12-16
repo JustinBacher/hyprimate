@@ -60,17 +60,6 @@ namespace {
     // temporary std::string (the host removeAllOfType takes const std::string&).
     const std::string WINDOW_SOURCE_PASS{"hyprimate-window-source"};
 
-    // Attempt one teardown step, remembering only the first failure so the
-    // caller still attempts every later step; shutdown rethrows it at the end.
-    template <class Operation>
-    void attempt_teardown_step(std::exception_ptr &first_failure, Operation &&operation) {
-        try {
-            operation();
-        } catch (...) {
-            if (!first_failure) first_failure = std::current_exception();
-        }
-    }
-
     std::uint64_t initial_seed() {
         std::random_device entropy;
         return (std::uint64_t{entropy()} << 32U) | entropy();
