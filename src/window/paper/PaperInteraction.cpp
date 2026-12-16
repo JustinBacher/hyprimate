@@ -3,6 +3,7 @@
 #include <cmath>
 
 #include "PaperInteraction.hpp"
+#include "window/paper/PaperMath.hpp"
 
 namespace hyprimate {
     namespace {
@@ -71,11 +72,11 @@ namespace hyprimate {
             const double segment = span / Count;
             curve[centre] = {};
             for (std::size_t index = centre; index < Count; ++index)
-                curve[index + 1] = {curve[index].x + segment * std::cos(angles[index]),
-                    curve[index].y + segment * std::sin(angles[index])};
+                curve[index + 1] = {curve[index].x + segment * paper::math::cos(angles[index]),
+                    curve[index].y + segment * paper::math::sin(angles[index])};
             for (std::size_t index = centre; index > 0; --index)
-                curve[index - 1] = {curve[index].x - segment * std::cos(angles[index - 1]),
-                    curve[index].y - segment * std::sin(angles[index - 1])};
+                curve[index - 1] = {curve[index].x - segment * paper::math::cos(angles[index - 1]),
+                    curve[index].y - segment * paper::math::sin(angles[index - 1])};
         }
         template <std::size_t Count>
         void resize_angles(std::array<double, Count> &angles,
@@ -95,8 +96,9 @@ namespace hyprimate {
                 const double curl = 1.15 * grow / (0.25 + grow);
                 const double peak = 2.8 * shrink / (0.12 + shrink);
                 // Returning layers stop above the occluded material, not on it.
-                const double descent = std::asin(std::max(0.0,
-                    std::sin(peak) - std::min(std::sin(peak) * 0.15, thickness / (2 * segment))));
+                const double descent = paper::math::asin(std::max(0.0,
+                    paper::math::sin(peak) -
+                        std::min(paper::math::sin(peak) * 0.15, thickness / (2 * segment))));
                 for (unsigned outward = 0; outward < half; ++outward) {
                     const unsigned index = side == 0 ? half - 1 - outward : half + outward;
                     const unsigned distance = half - 1 - outward;
@@ -116,7 +118,7 @@ namespace hyprimate {
     void PaperInteraction::Response::advance(double target, double rate, double seconds) {
         // Exact two cascaded first-order responses. A released load approaches
         // zero without the overshoot of a spring or frame-dependent Euler steps.
-        const double decay = std::exp(-rate * seconds);
+        const double decay = paper::math::exp(-rate * seconds);
         value = target + (value - target + (drive - target) * rate * seconds) * decay;
         drive = target + (drive - target) * decay;
         if (target == 0 && std::max(std::abs(drive), std::abs(value)) < 1e-6) drive = value = 0;
@@ -247,7 +249,7 @@ namespace hyprimate {
         if (seconds > 0) m_previous_velocity = velocity;
         const double resize_rate =
             (12 + 24 * unit(params.settle_damping)) / (0.7 + 0.9 * unit(params.inertia));
-        const bool moving = std::hypot(velocity.x, velocity.y) > 0;
+        const bool moving = paper::math::hypot(velocity.x, velocity.y) > 0;
         double move_rate = resize_rate;
         if (params.style == PaperMoveStyle::Glide)
             move_rate *= 0.55 + 1.5 * unit(params.glide.friction);
@@ -295,13 +297,13 @@ namespace hyprimate {
                 const double trailing = local(1 - downstream, 0.55);
                 // Phase travels from the leading grip toward the trailing edge;
                 // velocity chooses its direction, acceleration adds the impulse.
-                const double ripple = std::sin(m_phase - downstream * PI * (1 + spacing));
+                const double ripple = paper::math::sin(m_phase - downstream * PI * (1 + spacing));
                 angles[index] = intensity * direction *
                                 (0.25 * speed * leading + 0.36 * speed * trailing * ripple +
                                     0.12 * acceleration[axis] * direction * leading);
             }
         }
-        const double forcing = std::hypot(velocity[0], velocity[1]);
+        const double forcing = paper::math::hypot(velocity[0], velocity[1]);
         result.lift = 0.10 * coupling * unit(params.flutter.lift) * forcing;
         result.torsion = 0.14 * intensity * unit(params.flutter.torsion) *
                          (acceleration[0] - acceleration[1] + velocity[0] * acceleration[1] -
@@ -373,7 +375,7 @@ namespace hyprimate {
         if (ax * ay > budget) {
             const double ratio = budget / (ax * ay);
             const double preference = smoothstep(-0.22, 0.02, (ax - ay) / (ax + ay));
-            const double y_scale = std::pow(ratio, preference);
+            const double y_scale = paper::math::pow(ratio, preference);
             for (double &angle : horizontal) angle *= ratio / y_scale;
             for (double &angle : vertical) angle *= y_scale;
         }
@@ -471,7 +473,7 @@ namespace hyprimate {
         const bool crossing =
             twist || (movement && peak_angle(horizontal) > 0 && peak_angle(vertical) > 0);
         if (crossing) {
-            const double diagonal = std::hypot(dx, dy);
+            const double diagonal = paper::math::hypot(dx, dy);
             for (unsigned iteration = 0; iteration < 48; ++iteration) {
                 double error = 0;
                 for (unsigned index = 0; index < COUNT; ++index) {

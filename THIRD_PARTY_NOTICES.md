@@ -32,6 +32,34 @@ by which the variants reached this project is not recorded.
 Copyright (c) 2014 David Hoskins
 ```
 
+**[musl libc](https://musl.libc.org/)** v1.2.6 supplies the deterministic
+`sin`, `cos`, `asin`, `exp`, `expm1`, `atan2`, `hypot`, and `pow`
+implementations under `third_party/musl-math`. They are compiled into the
+first-party WebAssembly effect packages and the native test oracles. musl's
+`COPYRIGHT` file is vendored alongside them and identifies:
+
+```text
+Copyright © 2005-2020 Rich Felker, et al.
+```
+
+The vendored `exp`, `pow`, and their data tables carry an MIT notice from Arm:
+
+```text
+Copyright (c) 2018, Arm Limited.
+```
+
+The vendored trigonometric, `asin`, `atan`, `atan2`, and `expm1` sources come from
+FreeBSD msun. They carry this notice, which also permits use and distribution:
+
+```text
+Copyright (C) 1993 by Sun Microsystems, Inc. All rights reserved.
+
+Developed at SunSoft, a Sun Microsystems, Inc. business.
+Permission to use, copy, modify, and distribute this
+software is freely granted, provided that this notice
+is preserved.
+```
+
 The following MIT terms apply to the notices above:
 
 ```text

@@ -84,9 +84,9 @@ Extracting helper types into header-only files kept logic modular, but widened t
    - **Purpose:** Nanosecond cross-thread timeline correlating Hyprland's main render thread, `WindowWorkerPool` Wasmtime lanes, lock waits, and GPU queries (complementing `LiveProfiler`, which stays for headless JSON CI gates).
    - **Constraint:** Strictly behind a `BUILD_TESTING`/dev CMake toggle so Tracy's background threads/sockets never ship in a reloadable compositor `.so`.
 
-2. **`CORE-MATH` (MIT, standalone C files) inside first-party WASM guests + native oracles**
-   - **Purpose:** Eliminate `hyprimate_math_v1` host-crossing overhead (and the need for `hyprimate_math_batch` in hot solvers like Paper) with correctly rounded 0.5-ULP IEEE-754 transcendentals that are bit-identical across `wasm32-wasi` and native Linux glibc/ARM64 oracles.
-   - **Details:** Compile the exact same ~8 standalone C functions (`sin`, `cos`, `exp`, `expm1`, `atan2`, `hypot`, `pow`) into both first-party WASM guests and native test oracles (~10–25 KiB per `.wasm`, well inside the 512 KiB `MaxModuleBytes` cap). Retain `hyprimate_math_v1` in `WasmRuntime` for ABI v1 third-party guest compatibility.
+2. **Pinned musl libm subset (MIT) inside first-party WASM guests + native oracles** (replaces the original CORE-MATH plan)
+   - **Purpose:** Remove `hyprimate_math_v1` host crossings from first-party solvers with transcendentals that are bit-identical across `wasm32-wasi` and native oracles.
+   - **Outcome:** `third_party/musl-math` vendors unmodified musl v1.2.6 sources for `sin`, `cos`, `asin`, `exp`, `expm1`, `atan2`, `hypot`, and `pow`, built with `hm_` prefixes, no FMA, and `-ffp-contract=off` on both targets. CORE-MATH was dropped because its fuel cost exhausted the Paper and Swarm budgets. musl still costs 106–350 fuel per call against 33–53 for host imports, so Swarm's per-frame catch-up cap went from 30 to 20 fixed steps to keep its densest tick inside `FuelPerTick`. `hyprimate_math_v1` stays for ABI v1 third-party guests.
 
 3. **`libFuzzer` CI harnesses (test/CI only, zero production footprint)**
    - **Targets:** The four untrusted-input boundaries:
@@ -174,7 +174,7 @@ Rather than rejecting `uint`/bitwise shaders on GLES 2.0, `Gles2Compiler` emits 
 - [ ] **7. P1-2 — Prune the 8 dead-in-production `WindowAnimations*.tpp` style probes** (`src/window/`, `tests/WindowAnimationsTests.cpp` · Risk: low–med)
 - [ ] **8. P1-3 & P1-4 — Split `CHyprFenceContinuationOutput::Fence::event()` and add internal `ScopeExit`** (`HyprContinuationOutput.cpp`, `src/shared/` · Risk: low)
 - [ ] **9. P2-1 — Add dev/bench-only opt-in `Tracy` integration** (`src/perf/`, `CMakeLists.txt` · Risk: low)
-- [ ] **10. P2-2 — Switch first-party WASM guests and native oracles to `CORE-MATH`** (`effects/`, `sdk/`, `src/wasm/` · Risk: low–med)
+- [x] **10. P2-2 — Switch first-party WASM guests and native oracles to a pinned musl libm subset** (`third_party/musl-math`, `effects/`, `sdk/`, `src/wasm/` · Risk: low–med)
 - [ ] **11. P3 Phase A — Offline `glslang` + `SPIRV-Cross` spike & capability analysis in `hyprimate-validate`** (`sdk/` · Risk: low)
 - [ ] **12. P3 Phase B — Implement `Gles2Compiler` (`SPIRV-Cross` subclass) with `gl_VertexID`, `texelFetch`/`textureSize`, and `highp vec2` `uint` lowering** (`src/shader/` · Risk: medium)
 - [ ] **13. P3 Phase C — Build GLES 2.0 + extensions runtime backend (`libhyprimate-gles2-compat.so`, `GL_FRAGMENT_PRECISION_HIGH` gate, disk cache, optional `glad2`, `MESA_GLES_VERSION_OVERRIDE=2.0` CTest)** (`src/gl/`, `src/shader/` · Risk: medium–high)

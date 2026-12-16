@@ -46,6 +46,7 @@ if(NOT paper_worker_staged)
         MANIFEST "${paper_worker_source}/effect.json"
         OUTPUT_DIR "${paper_worker_output}"
         SOURCES ${paper_worker_source}/simulation.cpp ${paper_interaction_sources}
+            ${HYPRIMATE_MUSL_MATH_SOURCES}
         ASSETS
             ${paper_worker_source}/effect.json
             ${paper_worker_source}/paper.frag
@@ -53,6 +54,9 @@ if(NOT paper_worker_staged)
             ${paper_worker_source}/shadow-depth.vert
             ${paper_grid_shared_assets}
         GENERATED_ASSETS "${paper_worker_indices}"
+        INCLUDE_DIRS ${HYPRIMATE_MUSL_MATH_INCLUDE_DIR}
+        COMPILE_OPTIONS -ffp-contract=off
+        C_OPTIONS ${HYPRIMATE_MUSL_MATH_C_OPTIONS}
         LINK_OPTIONS -Wl,--strip-all)
 endif()
 
@@ -61,6 +65,7 @@ if(NOT paper_resize_staged)
         MANIFEST "${paper_resize_source}/effect.json"
         OUTPUT_DIR "${paper_resize_output}"
         SOURCES ${paper_resize_source}/simulation.cpp ${paper_interaction_sources}
+            ${HYPRIMATE_MUSL_MATH_SOURCES}
         ASSETS
             ${paper_resize_source}/effect.json
             ${paper_resize_source}/paper.frag
@@ -68,6 +73,9 @@ if(NOT paper_resize_staged)
             ${paper_resize_source}/shadow-depth.vert
             ${paper_grid_shared_assets}
         GENERATED_ASSETS "${paper_resize_indices}"
+        INCLUDE_DIRS ${HYPRIMATE_MUSL_MATH_INCLUDE_DIR}
+        COMPILE_OPTIONS -ffp-contract=off
+        C_OPTIONS ${HYPRIMATE_MUSL_MATH_C_OPTIONS}
         LINK_OPTIONS -Wl,--strip-all)
 endif()
 
@@ -86,6 +94,7 @@ else()
             src/window/paper/PaperTopology.cpp
             src/window/paper/PaperContact.cpp
             ${paper_interaction_sources}
+            ${HYPRIMATE_MUSL_MATH_SOURCES}
             src/window/paper/PaperRenderMesh.cpp
         ASSETS
             ${paper_crumple_source}/effect.json
@@ -97,6 +106,8 @@ else()
             ${paper_worker_source}/shadow-depth.frag
             ${paper_worker_source}/desktop-shadow.frag
             ${paper_worker_source}/present.frag
-        COMPILE_OPTIONS -O3 -fhosted ${paper_crumple_target_options}
+        COMPILE_OPTIONS -O3 -fhosted -ffp-contract=off ${paper_crumple_target_options}
+        C_OPTIONS ${HYPRIMATE_MUSL_MATH_C_OPTIONS}
+        INCLUDE_DIRS ${HYPRIMATE_MUSL_MATH_INCLUDE_DIR}
         LINK_OPTIONS -Wl,--strip-all ${paper_crumple_target_options})
 endif()

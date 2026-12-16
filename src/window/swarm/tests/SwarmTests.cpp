@@ -1228,7 +1228,7 @@ namespace {
             CHECK(swarm.advance(elapsed));
             const double ELAPSED = BEFORE - swarm.agents().front().due;
             const int STEPS = static_cast<int>(std::lround(ELAPSED * 120.0));
-            CHECK(STEPS == 30);
+            CHECK(STEPS == 20);  // Swarm::advance caps a frame at 20 fixed steps.
             CHECK(std::abs(ELAPSED - (static_cast<double>(STEPS) / 120.0)) < 1e-9);
             CHECK(std::ranges::none_of(
                 swarm.agents(), [](const SwarmAgent &agent) { return agent.gone; }));
@@ -1289,7 +1289,7 @@ namespace {
     void capped_advances_release_scheduled_agents() {
         constexpr double SIMULATION_SECONDS = 11.0;
         constexpr double REQUESTED_SECONDS = 0.5;
-        constexpr double ACTUAL_TIME = 30.0 / 120.0;
+        constexpr double ACTUAL_TIME = 20.0 / 120.0;  // the 20-step advance cap
         constexpr double MIN_SCHEDULED = ACTUAL_TIME + (1.0 / 120.0) + 1e-6;
         constexpr double MAX_SCHEDULED = (0.25 / REQUESTED_SECONDS) * SIMULATION_SECONDS;
         SwarmParams params;

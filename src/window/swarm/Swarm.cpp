@@ -27,7 +27,9 @@ namespace hyprimate {
     namespace {
 
         constexpr double ACCUMULATOR_TOLERANCE = 1e-9;
-        constexpr int MAX_STEPS_PER_ADVANCE = 30;
+        // 20 steps (~167 ms) keeps a full in-guest musl crowd step inside the per-tick fuel budget;
+        // longer frames take the skip path in advance().
+        constexpr int MAX_STEPS_PER_ADVANCE = 20;
 
         // The route. An agent walks in the direction of its target turned by its approach arc and
         // its meander, so it comes in on a wandering curve; both fade out near home, where the turn

@@ -87,13 +87,16 @@ The matching WASM symbol table identified the active stack as the
 contact broadphase sweep inside `ContactSolver::resolve_impacts`, not
 mesh reconstruction. The rendering change was not adopted.
 
-The strict module imports `hyprimate_math_v1` for native host `sin`, `cos`,
-`exp`, `expm1`, `pow`, `atan2` and two-argument `hypot`, avoiding differences
-between native and WASI library implementations. Three-argument `hypot` is a
-shared inline implementation compiled identically into native and guest code,
-which removed most of the host-boundary calls. Math calls have a separate
-budget of 131,072 per quantum (16× that per invocation) and trap on non-finite
-arguments or results. See [the worker ABI](../../docs/wasm-effects.md#window-worker-profile-v1).
+The strict module computes `sin`, `cos`, `asin`, `exp`, `expm1`, `pow`, `atan2`
+and two-argument `hypot` with the pinned musl libm subset in
+`third_party/musl-math`. The native oracle compiles the same sources, so the
+guest and the oracle execute identical operations without host-boundary calls;
+the `atan2` batch helper evaluates element-wise. Three-argument `hypot` is a
+shared inline implementation over IEEE `sqrt`, compiled identically into native
+and guest code. `hyprimate_math_v1` remains available to ABI v1 guests,
+including third-party ones. Their math calls keep a separate budget of 131,072
+per quantum (16× that per invocation) and trap on non-finite arguments or
+results. See [the worker ABI](../../docs/wasm-effects.md#window-worker-profile-v1).
 
 ## Interaction handoff
 

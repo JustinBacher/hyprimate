@@ -52,11 +52,15 @@ if(BUILD_TESTING OR HYPRIMATE_BUILD_BENCH)
     # so the native swarm-tests exercise the same axis-cull/batch path the
     # production guest runs. The parity probes below still override the mode
     # per guest (0/4/2/5) to preserve the alternate-mode benchmarks.
+    # effects/wasm-swarm/math.cpp binds libm to the vendored musl subset here
+    # exactly as it does in the guests, so native and WASM agree bit for bit.
     add_library(swarm-oracle STATIC
         src/window/swarm/Swarm.cpp
         src/window/swarm/SwarmStep.cpp
-        src/window/swarm/SwarmSpriteProjection.cpp)
-    target_link_libraries(swarm-oracle PUBLIC hyprimate-core)
+        src/window/swarm/SwarmSpriteProjection.cpp
+        effects/wasm-swarm/math.cpp)
+    target_link_libraries(swarm-oracle PUBLIC hyprimate-core PRIVATE hyprimate-musl-math)
+    target_compile_options(swarm-oracle PRIVATE -ffp-contract=off)
 endif()
 
 if(BUILD_TESTING)
@@ -89,7 +93,10 @@ if(BUILD_TESTING)
                     src/window/swarm/Swarm.cpp
                     src/window/swarm/SwarmStep.cpp
                     effects/wasm-swarm/math.cpp
-                COMPILE_OPTIONS -msimd128 -fno-access-control "-DHYPRIMATE_SWARM_MATH_MODE=${mode}"
+                    ${HYPRIMATE_MUSL_MATH_SOURCES}
+                INCLUDE_DIRS ${HYPRIMATE_MUSL_MATH_INCLUDE_DIR}
+                COMPILE_OPTIONS -msimd128 -fno-access-control "-DHYPRIMATE_SWARM_MATH_MODE=${mode}" -ffp-contract=off
+                C_OPTIONS ${HYPRIMATE_MUSL_MATH_C_OPTIONS}
                 LINK_OPTIONS -Wl,--strip-all)
             list(APPEND swarm_probe_guests "${guest}")
         endforeach()

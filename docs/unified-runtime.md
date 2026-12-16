@@ -1812,9 +1812,10 @@ Reproduce the seeded comparison with
 `shader-swarm-package-replay EFFECT_JSON ATLAS_METADATA --output DIRECTORY`;
 use `--require-es30` in an actual Mesa GLES 3.0 context. Build the guest with
 `examples/shaders/wasm-swarm/build.sh`, which also stages the native atlas.
-Its steering functions use the bounded native scalar-math imports: local
-WASI libm differences had amplified into different crowd interactions.
-The [math ABI](wasm-effects.md#window-worker-profile-v1) admits the same
+Its steering functions use the pinned musl libm subset in
+`third_party/musl-math`, compiled identically into the guest and the native
+oracle: platform libm differences had amplified into different crowd
+interactions. The [math ABI](wasm-effects.md#window-worker-profile-v1) admits the same
 pure operations to synchronous lifecycle calls, with a shared
 2,097,152-operation limit and an independent same-sized host-crossing
 limit per tick, plus finite argument/result checks. Swarm
@@ -1880,10 +1881,11 @@ no-fallback assertions. The native solver and artwork remain unchanged.
 
 ### Exact-preserving math work reduction
 
-Swarm now prunes provably out-of-range crowd candidates and batches the
-remaining native `hypot` calls without changing binary64 inputs, force-sum
-order or sequential agent updates. A single remaining pair uses the scalar
-import. Native Swarm remains on the scalar path. The reusable
+Swarm prunes provably out-of-range crowd candidates and evaluates the
+remaining `hypot` calls in one guest-local musl loop without changing binary64
+inputs, force-sum order or sequential agent updates. Native Swarm remains on
+the scalar path. A frame advances at most 20 fixed steps; longer frames skip
+the excess time. The reusable
 [`hyprimate_math_v1.batch` SDK primitive](wasm-effects.md#window-worker-profile-v1)
 supports the eight existing native functions, with separate sine and cosine
 implementations, at most 512 operations per request, checked/disjoint guest
@@ -1910,7 +1912,7 @@ pattern without a new cache or optimizer framework.
 
 Sprites use 80-byte records, pieces 48-byte records and cuts 32-byte records.
 The unchanged field record is 20 bytes. Project makes no native scalar-math
-calls; physics retains its bounded native-math imports. Four-sample
+calls; physics uses the guest-local musl functions. Four-sample
 [interleaved microbenchmarks](/var/tmp/hyprimate-swarm-compact.qzlp6y9j/vertex-micro-summary.json)
 show case-dependent Project CPU reductions, not whole-frame qualification.
 The initial compact projection also reduces

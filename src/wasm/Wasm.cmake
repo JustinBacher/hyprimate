@@ -1,5 +1,6 @@
 # Compositor-independent ABI v1 WASM CPU runtime (Wasmtime 51) and guest tests.
 include(GNUInstallDirs)
+include("${CMAKE_CURRENT_SOURCE_DIR}/tools/WasmPackages.cmake")
 
 option(HYPRIMATE_WORKER_RECEIPT_MARKER "Enable private worker receipt pixels for compositor evidence" OFF)
 
@@ -54,6 +55,12 @@ else()
 endif()
 
 find_package(Threads REQUIRED)
+if(BUILD_TESTING OR HYPRIMATE_BUILD_BENCH)
+    # Vendored musl libm subset is C; top-level project is CXX-only.
+    enable_language(C)
+    include(third_party/musl-math/MuslMath.cmake)
+    hyprimate_add_musl_math_library()
+endif()
 add_library(shader-wasm STATIC src/wasm/WasmRuntime.cpp src/wasm/WindowWorker.cpp)
 if(BUILD_TESTING AND HYPRIMATE_CONTINUATION_WITNESS)
     target_compile_definitions(shader-wasm PRIVATE HYPRIMATE_WORKER_WITNESS_HOLD=1 HYPRIMATE_WORKER_TIMING_TRACE=1)
@@ -101,6 +108,23 @@ if(BUILD_TESTING)
             VERBATIM)
     endfunction()
 
+    set(math_parity_guest "${CMAKE_CURRENT_BINARY_DIR}/math-parity-guest.wasm")
+    hyprimate_add_wasm_module("${math_parity_guest}"
+        SOURCES src/wasm/tests/MathParityGuest.cpp ${HYPRIMATE_MUSL_MATH_SOURCES}
+        INCLUDE_DIRS sdk/include src/wasm/tests ${HYPRIMATE_MUSL_MATH_INCLUDE_DIR}
+        COMPILE_OPTIONS -ffp-contract=off
+        C_OPTIONS ${HYPRIMATE_MUSL_MATH_C_OPTIONS}
+        LINK_OPTIONS -Wl,--strip-all)
+    add_custom_target(shader-wasm-math-parity-guest DEPENDS "${math_parity_guest}")
+    add_executable(shader-wasm-math-parity src/wasm/tests/MathParity.cpp)
+    target_link_libraries(shader-wasm-math-parity PRIVATE shader-wasm hyprimate-musl-math)
+    target_include_directories(shader-wasm-math-parity PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/wasm/tests"
+        "${CMAKE_CURRENT_SOURCE_DIR}/sdk/include"
+        "${HYPRIMATE_MUSL_MATH_INCLUDE_DIR}")
+    add_dependencies(shader-wasm-math-parity shader-wasm-math-parity-guest)
+    add_test(NAME shader-wasm-math-parity COMMAND shader-wasm-math-parity "${math_parity_guest}")
+
     set(wasm_test_guest "${CMAKE_CURRENT_BINARY_DIR}/shader-guest.wasm")
     compile_wasm_guest("${wasm_test_guest}" "${CMAKE_CURRENT_SOURCE_DIR}/src/wasm/tests/guest.c" -msimd128)
     add_custom_target(shader-wasm-test-guest DEPENDS "${wasm_test_guest}")
@@ -129,4 +153,12 @@ if(BUILD_TESTING)
         src/wasm/tests/PaperWorkerComparison.cpp
         src/window/paper/PaperRenderMesh.cpp)
     target_link_libraries(shader-paper-worker-comparison PRIVATE shader-wasm paper-oracle)
+
+    # First-party module size budgets. effects/WasmSwarmPackage.cmake appends the
+    # effect packages and registers the single test once every package target exists.
+    add_executable(shader-wasm-module-size-tests src/wasm/tests/WasmModuleSizeTests.cpp)
+    target_link_libraries(shader-wasm-module-size-tests PRIVATE shader-wasm)
+    add_dependencies(shader-wasm-module-size-tests
+        shader-wasm-test-guest shader-wasm-math-parity-guest shader-wasm-math-crossing-guest)
+    set(size_test_module_paths "${wasm_test_guest}" "${math_parity_guest}" "${math_crossing_guest}")
 endif()

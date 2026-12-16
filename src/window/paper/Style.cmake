@@ -7,6 +7,8 @@ if(BUILD_TESTING OR HYPRIMATE_BUILD_BENCH)
         src/window/paper/PaperContact.cpp
     )
     target_link_libraries(paper-oracle PUBLIC hyprimate-core PRIVATE Threads::Threads)
+    target_compile_options(paper-oracle PRIVATE -ffp-contract=off)
+    target_link_libraries(paper-oracle PRIVATE hyprimate-musl-math)
     # Legacy native worker for tests/benchmarks only; production uses the WASM worker pool.
     add_library(paper-workers-oracle STATIC
         src/window/paper/PaperWorkers.cpp
@@ -75,7 +77,11 @@ if(BUILD_TESTING)
                 src/window/paper/PaperTopology.cpp
                 src/window/paper/PaperContact.cpp
                 src/window/paper/PaperInteraction.cpp
-            LINK_OPTIONS -Wl,--strip-all)
+                ${HYPRIMATE_MUSL_MATH_SOURCES}
+            INCLUDE_DIRS ${HYPRIMATE_MUSL_MATH_INCLUDE_DIR}
+            LINK_OPTIONS -Wl,--strip-all
+            COMPILE_OPTIONS -ffp-contract=off
+            C_OPTIONS ${HYPRIMATE_MUSL_MATH_C_OPTIONS})
         add_custom_target(paper-crumple-wasi-guest DEPENDS "${paper_crumple_wasi}")
         # This oracle replay uses ImportProfile::PaperOpenFiberProbe, which exists only in the
         # BUILD_TESTING probe runtime, so it links that archive only and never shader-wasm

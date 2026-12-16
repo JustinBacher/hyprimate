@@ -50,7 +50,10 @@ hyprimate_add_wasm_package(wasm-swarm INSTALL OUTPUT_DIR "${swarm_guest_output}"
         "${swarm_source_dir}/Swarm.cpp"
         "${swarm_source_dir}/SwarmStep.cpp"
         "${swarm_source_dir}/SwarmSpriteProjection.cpp"
-    COMPILE_OPTIONS -msimd128 "-DHYPRIMATE_SWARM_MATH_MODE=${HYPRIMATE_SWARM_MATH_MODE}"
+        ${HYPRIMATE_MUSL_MATH_SOURCES}
+    COMPILE_OPTIONS -msimd128 "-DHYPRIMATE_SWARM_MATH_MODE=${HYPRIMATE_SWARM_MATH_MODE}" -ffp-contract=off
+    INCLUDE_DIRS ${HYPRIMATE_MUSL_MATH_INCLUDE_DIR}
+    C_OPTIONS ${HYPRIMATE_MUSL_MATH_C_OPTIONS}
     LINK_OPTIONS -Wl,--strip-all
     ASSETS
         "${swarm_guest_dir}/field.frag"
@@ -69,3 +72,23 @@ hyprimate_add_wasm_package(wasm-swarm INSTALL OUTPUT_DIR "${swarm_guest_output}"
         "${swarm_guest_dir}/sprite.vert"
     GENERATED_ASSETS "${swarm_manifest}" "${swarm_atlas_png}"
     EXTRA_OUTPUTS "${swarm_atlas_metadata}")
+
+# Runtime.cmake includes this file after every first-party package file so all package targets exist; cmake_language(DEFER) is banned in shared CMake modules under src/
+if(TARGET shader-wasm-module-size-tests)
+    foreach(package IN ITEMS wasm-swarm wasm-paper-worker wasm-paper-resize wasm-paper-crumple)
+        hyprimate_wasm_package_is_staged("${package}" package_staged)
+        if(package_staged)
+            list(APPEND size_test_module_paths "${HYPRIMATE_STAGED_SHADER_DIR}/${package}/simulation.wasm")
+        else()
+            if(package STREQUAL "wasm-swarm")
+                list(APPEND size_test_module_paths "${CMAKE_CURRENT_BINARY_DIR}/swarm-shaders/${package}/simulation.wasm")
+            else()
+                list(APPEND size_test_module_paths "${CMAKE_CURRENT_BINARY_DIR}/generated-shaders/${package}/simulation.wasm")
+            endif()
+            if(TARGET "${package}-package")
+                add_dependencies(shader-wasm-module-size-tests "${package}-package")
+            endif()
+        endif()
+    endforeach()
+    add_test(NAME shader-wasm-module-size-tests COMMAND shader-wasm-module-size-tests ${size_test_module_paths})
+endif()

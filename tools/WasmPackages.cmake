@@ -10,16 +10,18 @@ endif()
 # the host compiler and the objects never live in an installable package.
 function(hyprimate_add_wasm_module output)
     cmake_parse_arguments(PARSE_ARGV 1 module "" "SDK;VARIANT_SOURCE;PARAMETER_HEADER"
-        "SOURCES;COMPILE_OPTIONS;LINK_OPTIONS;INCLUDE_DIRS;DEPENDS;VARIANT_OPTIONS;PARAMETER_SOURCES")
+        "SOURCES;COMPILE_OPTIONS;C_OPTIONS;LINK_OPTIONS;INCLUDE_DIRS;DEPENDS;VARIANT_OPTIONS;PARAMETER_SOURCES")
     if(NOT module_SDK)
         set(module_SDK "${WASI_SDK_PATH}")
     endif()
     get_filename_component(sdk "${module_SDK}" ABSOLUTE BASE_DIR "${HYPRIMATE_SOURCE_DIR}")
     set(cxx "${sdk}/bin/clang++")
     set(target_flags --target=wasm32-wasi "--sysroot=${sdk}/share/wasi-sysroot")
-    set(common_flags ${target_flags} -std=c++2c -O2 -DNDEBUG
-        -fno-exceptions -fno-rtti -fno-threadsafe-statics -fno-use-cxa-atexit -ffreestanding
-        "-D_LIBCPP_VERBOSE_ABORT(...)=(__builtin_trap())" -ffunction-sections -fdata-sections
+    # C++ guests keep the exact flag set they always had; vendored C sources
+    # (e.g. third_party/musl-math) compile as C11 with module C_OPTIONS.
+    set(cxx_flags -std=c++2c -fno-exceptions -fno-rtti -fno-threadsafe-statics -fno-use-cxa-atexit
+        "-D_LIBCPP_VERBOSE_ABORT(...)=(__builtin_trap())")
+    set(common_flags ${target_flags} -O2 -DNDEBUG -ffreestanding -ffunction-sections -fdata-sections
         "-I${HYPRIMATE_SOURCE_DIR}/src" "-I${HYPRIMATE_SOURCE_DIR}/sdk/include"
         ${module_COMPILE_OPTIONS})
     set(extra_includes)
@@ -45,7 +47,15 @@ function(hyprimate_add_wasm_module output)
             list(APPEND dependencies "${module_PARAMETER_HEADER}")
         endif()
         get_filename_component(source "${source}" ABSOLUTE BASE_DIR "${HYPRIMATE_SOURCE_DIR}")
-        string(SHA256 key "${source};${cxx};${flags}")
+        get_filename_component(source_ext "${source}" LAST_EXT)
+        if(source_ext STREQUAL ".c")
+            set(source_compiler "${sdk}/bin/clang")
+            list(APPEND flags -std=c11 ${module_C_OPTIONS})
+        else()
+            set(source_compiler "${cxx}")
+            list(APPEND flags ${cxx_flags})
+        endif()
+        string(SHA256 key "${source};${source_compiler};${flags}")
         get_filename_component(stem "${source}" NAME_WE)
         set(object_dir "${cache_dir}/objects/${key}")
         set(object "${object_dir}/${stem}.o")
@@ -57,9 +67,9 @@ function(hyprimate_add_wasm_module output)
             string(REPLACE " " "\\ " dep_target "${dep_target}")
             add_custom_command(OUTPUT "${object}"
                 COMMAND "${CMAKE_COMMAND}" -E make_directory "${object_dir}"
-                COMMAND "${cxx}" ${flags} -MMD -MF "${object}.d" -MT "${dep_target}"
+                COMMAND "${source_compiler}" ${flags} -MMD -MF "${object}.d" -MT "${dep_target}"
                     -c "${source}" -o "${object}"
-                DEPENDS "${source}" "${cxx}" ${dependencies}
+                DEPENDS "${source}" "${source_compiler}" ${dependencies}
                 DEPFILE "${object}.d"
                 VERBATIM)
             # A single owner prevents recursive Make from building the same
@@ -135,7 +145,7 @@ endfunction()
 
 function(hyprimate_add_wasm_package name)
     cmake_parse_arguments(PARSE_ARGV 1 package "INSTALL" "OUTPUT_DIR;TARGET;VARIANT_SOURCE;MANIFEST"
-        "SOURCES;ASSETS;GENERATED_ASSETS;GENERATED_ASSET_TARGETS;COMPILE_OPTIONS;LINK_OPTIONS;INCLUDE_DIRS;DEPENDS;EXTRA_OUTPUTS;VARIANT_OPTIONS;PARAMETER_SOURCES;PARAMETER_DEFINES;PARAMETER_ALIAS_GROUPS;PARAMETER_EXTRA_DEPENDS")
+        "SOURCES;ASSETS;GENERATED_ASSETS;GENERATED_ASSET_TARGETS;COMPILE_OPTIONS;C_OPTIONS;LINK_OPTIONS;INCLUDE_DIRS;DEPENDS;EXTRA_OUTPUTS;VARIANT_OPTIONS;PARAMETER_SOURCES;PARAMETER_DEFINES;PARAMETER_ALIAS_GROUPS;PARAMETER_EXTRA_DEPENDS")
     if(package_INSTALL)
         hyprimate_wasm_package_is_staged("${name}" staged)
         if(staged)
@@ -166,6 +176,7 @@ function(hyprimate_add_wasm_package name)
     endif()
     hyprimate_add_wasm_module("${module}"
         SOURCES ${package_SOURCES} COMPILE_OPTIONS ${package_COMPILE_OPTIONS}
+        C_OPTIONS ${package_C_OPTIONS}
         LINK_OPTIONS ${package_LINK_OPTIONS} INCLUDE_DIRS ${package_INCLUDE_DIRS}
         DEPENDS ${package_DEPENDS} ${variant})
 
