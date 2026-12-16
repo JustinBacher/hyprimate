@@ -250,3 +250,41 @@ jobs:
             build/dev/reports/*.json
             build/dev/logs/
           retention-days: 14
+
+  fuzz-smoke:
+    # Roadmap P2-3: standalone libFuzzer subproject in tests/fuzz. Configures
+    # without the compositor/toolchain build; production targets are never
+    # linked to a sanitizer or fuzzer. Each harness runs separately with a
+    # bounded, deterministic budget at -j 2.
+    runs-on: ubuntu-latest
+    container: archlinux:base-devel
+    steps:
+      - name: Install dependencies
+        run: >-
+          pacman -Syu --noconfirm git cmake ninja clang llvm python
+          libpng nlohmann-json
+      - uses: actions/checkout@v7
+      - run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      - name: Configure standalone fuzz targets
+        run: >-
+          cmake -S tests/fuzz -B build/fuzz -G Ninja
+          -DCMAKE_CXX_COMPILER=clang++
+          -DCMAKE_BUILD_TYPE=RelWithDebInfo
+      - name: Build fuzz targets
+        run: cmake --build build/fuzz -j 2
+      - name: Smoke fuzz-package-manifest
+        run: >-
+          python3 tests/fuzz/run-smoke.py --binary build/fuzz/fuzz-package-manifest
+          --kind manifest --runs 512 --seed 20261215
+      - name: Smoke fuzz-package-validation
+        run: >-
+          python3 tests/fuzz/run-smoke.py --binary build/fuzz/fuzz-package-validation
+          --kind validation --runs 512 --seed 20261215
+      - name: Smoke fuzz-glsl-tokens
+        run: >-
+          python3 tests/fuzz/run-smoke.py --binary build/fuzz/fuzz-glsl-tokens
+          --kind glsl --runs 512 --seed 20261215
+      - name: Smoke fuzz-wasm-scan
+        run: >-
+          python3 tests/fuzz/run-smoke.py --binary build/fuzz/fuzz-wasm-scan
+          --kind wasm --runs 512 --seed 20261215
