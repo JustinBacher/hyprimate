@@ -10,10 +10,21 @@ an invalid EGL platform and no display, so a pass proves validation
 needs no EGL/GLES context. Mutated copies in a temp directory then prove
 that an invalid shader type, an incompatible stage interface, and an
 unknown transform-feedback varying are rejected with pass diagnostics.
+
+Phase A extensions: the tree inventory (35 effect.json packages, 159
+shader sources) and the blueprint's ten integer/bitwise sources are
+checked against the checkout; --capabilities must print a deterministic
+machine-readable report whose findings match those known sources
+(gl_VertexID and bitwise operators in rotation, transform feedback in
+particles, uint in the compute-particles kernel); --spirv must emit SPIR-V for the
+supported stages only -- the pinned glslang targets SPIR-V from ESSL 310, so the
+native compute stages emit and the ESSL 300 stages are reported unsupported with
+that rule -- and still diagnose an intentionally invalid shader with its pass name.
 """
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -21,6 +32,28 @@ import tempfile
 from pathlib import Path
 
 INVALID_EGL_PLATFORM = "hyprimate-invalid-offline-platform"
+
+BLUEPRINT_MANIFESTS = 35
+BLUEPRINT_SHADER_SOURCES = 159
+SHADER_SUFFIXES = frozenset({".vert", ".frag", ".glsl"})
+# The blueprint's ten integer/bitwise sources: six gl_VertexID manifests
+# and four uint/uvec kernels or helpers. The wasm-* packages need built
+# wasm assets, so only rotation.vert and seed.glsl are reachable through
+# the validator from a clean checkout; the rest are checked tree-side.
+BLUEPRINT_VERTEX_ID_SOURCES = (
+    "effects/rotation/rotation.vert",
+    "effects/wasm-bubble-formation/microbubble.vert",
+    "effects/wasm-bubble/microbubble.vert",
+    "effects/wasm-bubble/particle.vert",
+    "effects/wasm-burn/visual.vert",
+    "examples/shaders/wasm-compute/compose.vert",
+)
+BLUEPRINT_UINT_SOURCES = (
+    "effects/compute-particles/seed.glsl",
+    "effects/wasm-smoke/phase-marker.glsl",
+    "examples/shaders/wasm-claw/claw.glsl",
+    "examples/shaders/wasm-window-compute/advance.glsl",
+)
 
 
 class Failure(Exception):
@@ -41,8 +74,8 @@ def offline_env():
     return env
 
 
-def run_validator(validator, manifest, route=None):
-    command = [str(validator), str(manifest)]
+def run_validator(validator, manifest, route=None, flags=()):
+    command = [str(validator), *flags, str(manifest)]
     if route is not None:
         command.append(route)
     result = subprocess.run(
@@ -78,6 +111,133 @@ def expect_fail(validator, manifest, route, label, pass_name):
             f"'{pass_name}':\n{output}"
         )
     print(f"PASS {label} (rejected with pass diagnostics)")
+
+
+def check_tree_inventory(root):
+    """The blueprint-verified tree counts and integer/bitwise sources."""
+    manifests, sources = [], []
+    for base in (root / "effects", root / "examples/shaders"):
+        for path in sorted(base.rglob("*")):
+            if not path.is_file():
+                continue
+            if path.name == "effect.json":
+                manifests.append(path)
+            elif path.suffix in SHADER_SUFFIXES:
+                sources.append(path)
+    if len(manifests) != BLUEPRINT_MANIFESTS:
+        raise Failure(
+            f"tree drift: {len(manifests)} effect.json packages, "
+            f"expected {BLUEPRINT_MANIFESTS}"
+        )
+    if len(sources) != BLUEPRINT_SHADER_SOURCES:
+        raise Failure(
+            f"tree drift: {len(sources)} shader sources, "
+            f"expected {BLUEPRINT_SHADER_SOURCES}"
+        )
+    for relative in BLUEPRINT_VERTEX_ID_SOURCES:
+        path = root / relative
+        if not path.is_file() or "gl_VertexID" not in path.read_text():
+            raise Failure(
+                f"blueprint drift: {relative} is missing or no longer uses gl_VertexID"
+            )
+    for relative in BLUEPRINT_UINT_SOURCES:
+        path = root / relative
+        if not path.is_file() or "uint" not in path.read_text():
+            raise Failure(
+                f"blueprint drift: {relative} is missing or no longer uses uint/uvec"
+            )
+
+
+def capabilities_report(validator, manifest, route=None):
+    """Run --capabilities and parse the leading JSON document."""
+    code, output = run_validator(validator, manifest, route, flags=("--capabilities",))
+    if code != 0:
+        raise Failure(
+            f"capability report failed for {manifest}, exit {code}, output:\n{output}"
+        )
+    report, _ = json.JSONDecoder().raw_decode(output)
+    return report, output
+
+
+def pick_stages(report, **fields):
+    """Filter a report's stages; accepts the report or an extracted stages list."""
+    stages = report["stages"] if isinstance(report, dict) else report
+    return [
+        stage
+        for stage in stages
+        if all(stage[key] == value for key, value in fields.items())
+    ]
+
+
+def expect_capabilities(label, report, output, checks):
+    """checks: list of (predicate, description); all must hold."""
+    stages = report.get("stages")
+    if not isinstance(stages, list) or not stages:
+        raise Failure(f"{label}: report carries no stages:\n{output}")
+    counts = report.get("counts", {})
+    if counts.get("stages") != len(stages):
+        raise Failure(
+            f"{label}: counts.stages {counts.get('stages')} != {len(stages)} reported stages"
+        )
+    for predicate, description in checks:
+        if not predicate(stages):
+            raise Failure(f"{label}: {description}:\n{output}")
+    print(f"PASS {label}")
+
+
+def spirv_expectation(validator, manifest, route, label, kernel):
+    """Run --spirv and verify emission/unsupported counts and ESSL 310 rule."""
+    code, output = run_validator(validator, manifest, route, flags=("--spirv",))
+    if code != 0 or "PASS" not in output:
+        raise Failure(f"{label}: expected SPIR-V run to pass, exit {code}, output:\n{output}")
+    match = re.search(
+        r"spirv: stages=(\d+) emitted=(\d+) unsupported=(\d+) words=(\d+)", output
+    )
+    if not match:
+        raise Failure(f"{label}: no SPIR-V summary line:\n{output}")
+    stages, emitted, unsupported, words = (int(group) for group in match.groups())
+    if stages < 2:
+        raise Failure(f"{label}: stages={stages} < 2:\n{output}")
+    if emitted + unsupported != stages:
+        raise Failure(
+            f"{label}: emitted({emitted}) + unsupported({unsupported}) != stages({stages}):\n{output}"
+        )
+    emitted_lines = re.findall(
+        r"spirv: (\w+)/(\S+) pass '([^']+)' #\d+ emitted (\d+) words", output
+    )
+    unsupported_lines = re.findall(
+        r"spirv: (\w+)/(\S+) pass '([^']+)' #\d+ unsupported: (.+)", output
+    )
+    if len(emitted_lines) != emitted:
+        raise Failure(
+            f"{label}: emitted line count {len(emitted_lines)} != summary emitted {emitted}:\n{output}"
+        )
+    if len(unsupported_lines) != unsupported:
+        raise Failure(
+            f"{label}: unsupported line count {len(unsupported_lines)} != summary unsupported {unsupported}:\n{output}"
+        )
+    if kernel:
+        if len(emitted_lines) < 1:
+            raise Failure(f"{label}: expected at least one emitted line for kernel:\n{output}")
+        for route_name, stage_name, pass_name, word_count in emitted_lines:
+            if route_name != "compute" or stage_name != "native":
+                raise Failure(
+                    f"{label}: emitted line is not compute/native: {route_name}/{stage_name}:\n{output}"
+                )
+        total_words = sum(int(wc) for _, _, _, wc in emitted_lines)
+        if total_words != words:
+            raise Failure(
+                f"{label}: emitted word sum {total_words} != summary words {words}:\n{output}"
+            )
+    else:
+        if len(emitted_lines) != 0:
+            raise Failure(f"{label}: expected zero emitted lines for non-kernel:\n{output}")
+    for route_name, stage_name, pass_name, reason in unsupported_lines:
+        if "ESSL 310" not in reason:
+            raise Failure(
+                f"{label}: unsupported reason does not contain 'ESSL 310': {reason}:\n{output}"
+            )
+    print(f"PASS {label} (emitted={emitted}, unsupported={unsupported}, words={words})")
 
 
 def mutated_manifest(root, relative, destination, replacements):
@@ -184,6 +344,18 @@ def main(argv):
             expect_fail(
                 validator, manifest, "native", "kernel type error", "step"
             )
+            # The same invalid kernel must still diagnose through the
+            # --spirv route: rejection happens before emission and the
+            # diagnostic names the failing pass.
+            code, output = run_validator(
+                validator, manifest, "native", flags=("--spirv",)
+            )
+            if code == 0 or "step" not in output:
+                raise Failure(
+                    "--spirv run of the invalid kernel did not diagnose "
+                    f"pass 'step':\n{output}"
+                )
+            print("PASS --spirv invalid kernel (rejected with pass diagnostics)")
 
             # Invalid shader type in a raster fragment stage.
             manifest = mutated_manifest(
@@ -241,6 +413,93 @@ def main(argv):
                 "unknown transform-feedback varying",
                 pass_name,
             )
+
+        # Phase A: tree inventory against the blueprint-verified counts.
+        check_tree_inventory(root)
+        print("PASS tree inventory (35 packages, 159 shader sources)")
+
+        # Phase A: capability report findings must match the known sources.
+        rotation, first = capabilities_report(
+            validator, root / "effects/rotation/effect.json"
+        )
+        _, second = capabilities_report(
+            validator, root / "effects/rotation/effect.json"
+        )
+        if first != second:
+            raise Failure("capability report is not deterministic for effects/rotation")
+        expect_capabilities(
+            "rotation capabilities",
+            rotation,
+            first,
+            [
+                (
+                    lambda stages: any(
+                        "gl_vertex_id" in stage["features"]
+                        and "bitwise" in stage["features"]
+                        for stage in pick_stages(stages, route="raster", stage="vertex")
+                    ),
+                    "no raster vertex stage reports gl_VertexID and bitwise operators",
+                ),
+                (
+                    lambda stages: any(
+                        stage["origin"] == "manifest vertex body"
+                        for stage in pick_stages(stages, route="raster", stage="vertex")
+                    ),
+                    "no raster vertex stage is labelled as the manifest vertex body",
+                ),
+            ],
+        )
+        particles, _ = capabilities_report(
+            validator, root / "effects/particles/effect.json"
+        )
+        expect_capabilities(
+            "particles capabilities",
+            particles,
+            "",
+            [
+                (
+                    lambda stages: any(
+                        "transform_feedback" in stage["features"]
+                        for stage in pick_stages(stages, route="raster")
+                    ),
+                    "no raster stage reports transform feedback",
+                ),
+            ],
+        )
+        compute, _ = capabilities_report(
+            validator, root / "effects/compute-particles/effect.json", "auto"
+        )
+        expect_capabilities(
+            "compute-particles capabilities",
+            compute,
+            "",
+            [
+                (
+                    lambda stages: any(
+                        stage["route"] == "native"
+                        and stage["stage"] == "compute"
+                        and "uint" in stage["features"]
+                        and "compute" in stage["features"]
+                        for stage in stages
+                    ),
+                    "the native kernel stage does not report uint and compute",
+                ),
+                (
+                    lambda stages: any(
+                        "uint" in stage["features"]
+                        for stage in pick_stages(stages, route="slibs")
+                    ),
+                    "no slibs kernel stage reports uint",
+                ),
+            ],
+        )
+
+        # Phase A: SPIR-V emission across the supported stages.
+        spirv_expectation(validator, root / "effects/fade/effect.json", None, "fade [--spirv]", kernel=False)
+        spirv_expectation(validator, root / "effects/particles/effect.json", None, "particles [--spirv]", kernel=False)
+        spirv_expectation(validator, root / "effects/compute-stencil/effect.json", None, "compute-stencil [--spirv]", kernel=True)
+        spirv_expectation(validator, root / "effects/compute-particles/effect.json", None, "compute-particles [--spirv]", kernel=True)
+        spirv_expectation(validator, root / "effects/rotation/effect.json", None, "rotation [--spirv]", kernel=False)
     except Failure as failure:
         print(f"FAIL: {failure}", file=sys.stderr)
         return 1

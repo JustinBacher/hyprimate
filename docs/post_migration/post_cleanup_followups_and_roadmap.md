@@ -175,7 +175,7 @@ Rather than rejecting `uint`/bitwise shaders on GLES 2.0, `Gles2Compiler` emits 
 - [x] **8. P1-3 & P1-4 — Split `CHyprFenceContinuationOutput::Fence::event()` and add internal `ScopeExit`** (`HyprContinuationOutput.cpp`, `src/shared/` · Risk: low)
 - [x] **9. P2-1 — Add dev/bench-only opt-in `Tracy` integration** (`src/perf/`, `CMakeLists.txt` · Risk: low)
 - [x] **10. P2-2 — Switch first-party WASM guests and native oracles to a pinned musl libm subset** (`third_party/musl-math`, `effects/`, `sdk/`, `src/wasm/` · Risk: low–med)
-- [ ] **11. P3 Phase A — Offline `glslang` + `SPIRV-Cross` spike & capability analysis in `hyprimate-validate`** (`sdk/` · Risk: low)
+- [x] **11. P3 Phase A — Offline `glslang` + `SPIRV-Cross` spike & capability analysis in `hyprimate-validate`** (`sdk/` · Risk: low)
 - [ ] **12. P3 Phase B — Implement `Gles2Compiler` (`SPIRV-Cross` subclass) with `gl_VertexID`, `texelFetch`/`textureSize`, and `highp vec2` `uint` lowering** (`src/shader/` · Risk: medium)
 - [ ] **13. P3 Phase C — Build GLES 2.0 + extensions runtime backend (`libhyprimate-gles2-compat.so`, `GL_FRAGMENT_PRECISION_HIGH` gate, disk cache, optional `glad2`, `MESA_GLES_VERSION_OVERRIDE=2.0` CTest)** (`src/gl/`, `src/shader/` · Risk: medium–high)
 - [ ] **14. P3 Phase D — Implement strict GLES 2.0 lowering passes (multi-pass FBO `SlibsBackend` compute with `RGBA8` packing, MRT split, 3D-to-2D tile atlas)** (`src/compute/`, `src/shader/` · Risk: medium–high)
