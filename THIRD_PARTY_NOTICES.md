@@ -54,6 +54,34 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
+## glslang (multiple bundled notices)
+
+The offline semantic validator (`hyprimate-validate`) statically links a pinned
+build of **[glslang](https://github.com/KhronosGroup/glslang)** for GLSL ES
+parse/link validation. glslang is **not** linked into the plugin release graph
+(`hyprimate.so`); it is used only by the standalone package-author tool.
+The pinned commit is
+[e1b562a8bed273a02f30b59b66a5d499793cede5](https://github.com/KhronosGroup/glslang/commit/e1b562a8bed273a02f30b59b66a5d499793cede5)
+(tagged as 16.6.0). Built static-only with binaries, tests, HLSL output and the
+SPIRV-Tools optimizer disabled; SPIR-V generation is enabled for the offline
+GLES 2.0 translator toolchain.
+
+glslang is not covered by a single license. Upstream's
+[`LICENSE.txt`](https://github.com/KhronosGroup/glslang/blob/e1b562a8bed273a02f30b59b66a5d499793cede5/LICENSE.txt)
+states that glslang proper requires a number of licenses: the core of
+glslang-proper minus the preprocessor is under 3-Clause BSD, and the same file
+also bundles 2-Clause BSD and MIT notices (Copyright 2020 The Khronos Group
+Inc.), the Apache License 2.0, and GPLv3 with the special Bison exception
+(upstream notes Bison was removed and glslang can be built from the source
+grammar without Bison files). The preprocessor carries additional notices,
+including NVIDIA Corporation's 2002 license text and a Khronos Group
+2014-2016 permission notice.
+
+The full upstream `LICENSE.txt` is not reproduced here. It is staged verbatim
+with the package SDK as `licenses/glslang-LICENSE` next to this file, and any
+distribution of `hyprimate-validate` must carry that full file so all bundled
+notices are preserved.
+
 ## Hyprland SDK (BSD 3-Clause)
 
 Hyprimate builds against the [Hyprland](https://github.com/hyprwm/Hyprland)

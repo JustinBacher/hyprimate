@@ -55,6 +55,10 @@ target_include_directories(shader-package PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src
 target_compile_definitions(shader-package PRIVATE HYPRIMATE_BUNDLED_SHADER_DIR="${HYPRIMATE_BUNDLED_SHADER_DIR}")
 target_link_libraries(shader-package PRIVATE PNG::PNG nlohmann_json::nlohmann_json compute-source hyprimate-plugin-options)
 
+add_library(shader-package-wasm STATIC src/shader/PackageWasm.cpp)
+target_include_directories(shader-package-wasm PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src ${CMAKE_CURRENT_SOURCE_DIR}/sdk/include)
+target_link_libraries(shader-package-wasm PUBLIC shader-package shader-wasm)
+
 add_library(shader-gles STATIC
     src/shader/GlesRuntime.cpp
     src/shader/GlesWindowLifecycle.cpp
@@ -75,7 +79,7 @@ if(BUILD_TESTING AND HYPRIMATE_CONTINUATION_WITNESS)
 endif()
 
 target_sources(shader-gles PRIVATE src/shader/GlesWasm.cpp src/shader/ContinuationConsumer.cpp)
-target_link_libraries(shader-gles PRIVATE shader-wasm hyprimate-plugin-options)
+target_link_libraries(shader-gles PRIVATE shader-wasm shader-package-wasm hyprimate-plugin-options)
 
 # Build installable packages even when no compositor plugin is enabled.
 add_custom_target(hyprimate-packages ALL)

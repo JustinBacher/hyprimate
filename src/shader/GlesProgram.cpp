@@ -10,6 +10,7 @@
 
 #include "GlesRuntimePrivate.hpp"
 #include "PackageValidationPrivate.hpp"
+#include "PackageWasm.hpp"
 #include "gl/GlslTokens.hpp"
 #include "gl/ShaderCompile.hpp"
 
@@ -138,48 +139,6 @@ namespace hyprimate::shader {
             }
         }
 
-        std::string binding_declarations(const Package &package, const Pass &pass) {
-            std::string helpers;
-            if (package.workspace_capture.profile == WorkspaceCaptureProfile::SceneStack &&
-                pass.phase == Phase::Render && !pass.transform_feedback) {
-                helpers +=
-                    "uniform highp vec2 hypr_workspace_live_mix;\n"
-                    "uniform bool hypr_workspace_same_wallpaper;\n";
-            }
-            if (package.workspace_capture.scene == WorkspaceScene::ItemCards &&
-                pass.phase == Phase::Render && !pass.transform_feedback) {
-                helpers +=
-                    "uniform highp mat4 hypr_scene_projection, hypr_scene_inverse;\n"
-                    "uniform highp vec4 hypr_scene_from, hypr_scene_to, hypr_scene_camera, "
-                    "hypr_scene_origin, hypr_scene_options;\n"
-                    "uniform highp mat4 hypr_item_transform;\n"
-                    "uniform highp vec4 hypr_item_geometry, hypr_item_material, hypr_item_tint;\n";
-            }
-            if (pass.phase == Phase::Render && !pass.transform_feedback && !pass.outputs.empty() &&
-                pass.outputs.front().kind == ResourceKind::Output)
-                helpers +=
-                    "uniform highp vec2 hypr_physical_origin;\n"
-                    "uniform highp vec4 hypr_physical_source;\n";
-            for (const auto &input : pass.inputs) {
-                if (input.resource.kind == ResourceKind::WorkspaceView ||
-                    input.resource.kind == ResourceKind::WorkspaceItem) {
-                    helpers += "uniform highp sampler2D ";
-                    helpers += input.name;
-                    helpers += ";\n";
-                    continue;
-                }
-                if (input.resource.kind != ResourceKind::Field) {
-                    continue;
-                }
-                const auto &desc = package.fields[input.resource.index];
-                auto generated = compute::sample_source(input.name, desc.type);
-                if (generated) {
-                    helpers += *generated;
-                }
-            }
-            return helpers;
-        }
-
         GLenum field_sampler_type(compute::Type type) {
             switch (type.scalar) {
                 case compute::Element::Float:
@@ -278,12 +237,9 @@ namespace hyprimate::shader {
             std::vector<LinkedProgram> &program_cache,
             std::vector<GLuint> &owned,
             std::string &error) {
-            const auto helpers = binding_declarations(package, pass);
-            const auto vertex_source = shader_source(package, pass.vertex, true, helpers);
-            // Do not inject raster ABI inputs into the inert feedback fragment.
-            const auto fragment_source =
-                pass.transform_feedback ? std::string{"#version 300 es\nvoid main() {}\n"}
-                                        : shader_source(package, pass.fragment, false, helpers);
+            const auto sources = raster_sources(package, pass);
+            const auto &vertex_source = sources.vertex;
+            const auto &fragment_source = sources.fragment;
             const bool share = shareable_program(package, pass);
             if (share) {
                 const auto found =
@@ -942,48 +898,12 @@ namespace hyprimate::shader {
             }
         }
         if (!spec.wasm.empty()) {
-            cpu_module = std::make_shared<wasm::Module>();
-            std::array<std::string_view, MAX_PASSES + 1> exports{};
-            unsigned count = 0;
-            for (std::size_t i = 0; i < spec.passes.size(); ++i) {
-                if (spec.passes[i].cpu.empty()) continue;
-                passes[i].cpu_function = count;
-                exports[count++] = spec.passes[i].cpu;
-            }
-            if (spec.window_lifecycle && spec.window_lifecycle->capture_projection) {
-                capture_export_index = count;
-                exports[count++] = spec.window_lifecycle->capture_projection->project;
-            }
-            const auto import_profile =
-                spec.window_lifecycle
-                    ? (spec.window_lifecycle->worker_version == 3
-                              ? (spec.window_lifecycle->worker_obstacles
-                                        ? wasm::ImportProfile::WindowWorkerV3Obstacles
-                                        : wasm::ImportProfile::WindowWorkerV3)
-                          : spec.window_lifecycle->worker_version == 2
-                              ? wasm::ImportProfile::WindowWorkerResizeV2
-                          : spec.window_lifecycle->worker_version
-                              ? wasm::ImportProfile::WindowWorkerV1
-                          : spec.window_lifecycle->handoff_bytes
-                              ? (spec.window_lifecycle->edge_sides
-                                        ? wasm::ImportProfile::WindowLifecycleHandoffEdgeSidesV1
-                                        : wasm::ImportProfile::WindowLifecycleHandoffV1)
-                          : spec.window_lifecycle->edge_sides
-                              ? wasm::ImportProfile::WindowLifecycleEdgeSidesV1
-                              : wasm::ImportProfile::WindowLifecycleV1)
-                    : wasm::ImportProfile::Legacy;
-            if (auto ready = cpu_module->prepare(std::as_bytes(std::span(spec.wasm)),
-                    {exports.data(), count},
-                    import_profile,
-                    !spec.continuations.empty());
-                !ready)
-                return fail(error, "WASM module: " + ready.error());
-            if (capture_export_index) {
-                const auto maximum = cpu_module->declared_max_memory_bytes();
-                if (!maximum || *maximum > 16ULL * 1024 * 1024)
-                    return fail(
-                        error, "capture WASM memory must declare a maximum of at most 16 MiB");
-            }
+            auto prepared_wasm = prepare_package_wasm(spec);
+            if (!prepared_wasm) return fail(error, prepared_wasm.error());
+            cpu_module = std::move(prepared_wasm->module);
+            capture_export_index = prepared_wasm->capture_export;
+            for (std::size_t i = 0; i < spec.passes.size(); ++i)
+                passes[i].cpu_function = prepared_wasm->pass_exports[i];
         }
         GLint max_volume_size = 0;
         if (std::ranges::any_of(

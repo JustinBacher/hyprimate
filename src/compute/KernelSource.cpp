@@ -299,6 +299,16 @@ namespace hyprimate::compute {
         std::string size_name(std::string_view alias) {
             return "hc_size_" + std::string(alias);
         }
+        std::string_view slibs_vertex_source() noexcept {
+            return R"glsl(#version 300 es
+precision highp float;
+precision highp int;
+void main() {
+    highp vec2 p = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2));
+    gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);
+}
+)glsl";
+        }
         std::string kernel_source(const KernelDesc &desc, Backend backend, bool validation_only) {
             const bool native = backend == Backend::Native;
             std::string result = native ? "#version 310 es\n" : "#version 300 es\n";

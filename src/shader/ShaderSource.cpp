@@ -5,6 +5,50 @@
 #include "Package.hpp"
 
 namespace hyprimate::shader {
+    namespace {
+        std::string binding_declarations(const Package &package, const Pass &pass) {
+            std::string helpers;
+            if (package.workspace_capture.profile == WorkspaceCaptureProfile::SceneStack &&
+                pass.phase == Phase::Render && !pass.transform_feedback) {
+                helpers +=
+                    "uniform highp vec2 hypr_workspace_live_mix;\n"
+                    "uniform bool hypr_workspace_same_wallpaper;\n";
+            }
+            if (package.workspace_capture.scene == WorkspaceScene::ItemCards &&
+                pass.phase == Phase::Render && !pass.transform_feedback) {
+                helpers +=
+                    "uniform highp mat4 hypr_scene_projection, hypr_scene_inverse;\n"
+                    "uniform highp vec4 hypr_scene_from, hypr_scene_to, hypr_scene_camera, "
+                    "hypr_scene_origin, hypr_scene_options;\n"
+                    "uniform highp mat4 hypr_item_transform;\n"
+                    "uniform highp vec4 hypr_item_geometry, hypr_item_material, hypr_item_tint;\n";
+            }
+            if (pass.phase == Phase::Render && !pass.transform_feedback && !pass.outputs.empty() &&
+                pass.outputs.front().kind == ResourceKind::Output)
+                helpers +=
+                    "uniform highp vec2 hypr_physical_origin;\n"
+                    "uniform highp vec4 hypr_physical_source;\n";
+            for (const auto &input : pass.inputs) {
+                if (input.resource.kind == ResourceKind::WorkspaceView ||
+                    input.resource.kind == ResourceKind::WorkspaceItem) {
+                    helpers += "uniform highp sampler2D ";
+                    helpers += input.name;
+                    helpers += ";\n";
+                    continue;
+                }
+                if (input.resource.kind != ResourceKind::Field) {
+                    continue;
+                }
+                const auto &desc = package.fields[input.resource.index];
+                auto generated = compute::sample_source(input.name, desc.type);
+                if (generated) {
+                    helpers += *generated;
+                }
+            }
+            return helpers;
+        }
+    }  // namespace
+
     std::string_view default_vertex() noexcept {
         return R"(out vec2 hypr_uv;
 void main() {
@@ -217,5 +261,12 @@ vec4 hypr_sample_wallpaper_processed(vec2 uv) {
         source += "#line 1\n";
         source.append(body);
         return source;
+    }
+    RasterSources raster_sources(const Package &package, const Pass &pass) {
+        const auto helpers = binding_declarations(package, pass);
+        // Do not inject raster ABI inputs into the inert feedback fragment.
+        return {shader_source(package, pass.vertex, true, helpers),
+            pass.transform_feedback ? std::string{"#version 300 es\nvoid main() {}\n"}
+                                    : shader_source(package, pass.fragment, false, helpers)};
     }
 }  // namespace hyprimate::shader

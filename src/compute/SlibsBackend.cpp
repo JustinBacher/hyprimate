@@ -32,14 +32,7 @@ namespace hyprimate::compute::detail {
             gl::ColorMask mask{};
             bool blend{};
         };
-        constexpr std::string_view VERTEX_SOURCE = R"glsl(#version 300 es
-precision highp float;
-precision highp int;
-void main() {
-    highp vec2 p = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2));
-    gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);
-}
-)glsl";
+
     }  // namespace
 
     struct RasterBackend {
@@ -150,7 +143,7 @@ void main() {
 
     Result<GLuint> prepare_raster(const KernelDesc &desc, GLuint fragment_shader) {
         std::string error;
-        const GLuint vertex = gl::compile_shader(GL_VERTEX_SHADER, VERTEX_SOURCE, error);
+        const GLuint vertex = gl::compile_shader(GL_VERTEX_SHADER, slibs_vertex_source(), error);
         if (!vertex) return std::unexpected("kernel '" + desc.name + "' SLIBS " + error);
         const GLuint program = glCreateProgram();
         if (!program) {

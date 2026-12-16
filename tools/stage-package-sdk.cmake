@@ -71,6 +71,10 @@ file(COPY "${root}/examples/shaders/wasm-compute" "${root}/effects/compute-stenc
     "${root}/effects/compute-particles" DESTINATION "${DEST}/examples/shaders")
 file(COPY "${root}/LICENSE" "${root}/THIRD_PARTY_NOTICES.md" DESTINATION "${DEST}/licenses")
 file(COPY_FILE "${WASMTIME_LICENSE}" "${DEST}/licenses/wasmtime-LICENSE" ONLY_IF_DIFFERENT)
+# Known build-dir glslang license artifact from PackageSdk.cmake.
+if(EXISTS "${BUILD_DIR}/licenses/glslang-LICENSE")
+    file(COPY_FILE "${BUILD_DIR}/licenses/glslang-LICENSE" "${DEST}/licenses/glslang-LICENSE" ONLY_IF_DIFFERENT)
+endif()
 configure_file("${VALIDATOR}" "${DEST}/bin/hyprimate-validate" COPYONLY)
 if(IS_SYMLINK "${DEST}/lib/${wasmtime_name}")
     file(REMOVE "${DEST}/lib/${wasmtime_name}")

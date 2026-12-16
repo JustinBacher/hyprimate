@@ -380,6 +380,12 @@ namespace hyprimate::shader {
         std::string_view body,
         bool vertex,
         std::string_view field_helpers = {});
+    struct RasterSources {
+        std::string vertex, fragment;
+    };
+    // The package and pass must already have passed validate_package. Both
+    // stages share one copy of the field helpers in the emitted prelude.
+    RasterSources raster_sources(const Package &package, const Pass &pass);
     // The package and pass must already have passed validate_package.
     compute::KernelDesc kernel_descriptor(const Package &package, const Pass &pass);
     std::string_view default_vertex() noexcept;

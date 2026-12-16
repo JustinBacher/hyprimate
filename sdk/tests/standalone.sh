@@ -98,12 +98,22 @@ unset MESA_GLES_VERSION_OVERRIDE
 bwrap --unshare-all "${runtime_mounts[@]}" --proc /proc --dev /dev --tmpfs /tmp \
     --ro-bind "$work/relocated-sdk" /sdk --ro-bind "$WASI_SDK_PATH" /wasi \
     --bind "$work/src" /work/src --bind "$work/out" /work/out --unsetenv LD_LIBRARY_PATH \
+    --setenv EGL_PLATFORM hyprimate-invalid-offline-platform \
+    --unsetenv DISPLAY --unsetenv WAYLAND_DISPLAY \
+    --unsetenv LIBGL_ALWAYS_SOFTWARE --unsetenv MESA_GLES_VERSION_OVERRIDE \
+    --unsetenv __EGL_VENDOR_LIBRARY_FILENAMES \
     --setenv WASI_SDK_PATH /wasi --setenv TMPDIR /tmp --chdir /work /bin/sh -ec '
         test ! -e /home
         python3 /sdk/bin/build-package.py /work/src/worker /work/out/worker --source simulation.c
         python3 /sdk/bin/build-package.py /work/src/wasm-compute /work/out/wasm-compute --source simulation.c
         python3 /sdk/bin/build-package.py /work/src/mixed /work/out/mixed --source simulation.c --source helper.cpp
-        LD_TRACE_LOADED_OBJECTS=1 /sdk/bin/hyprimate-validate | grep -Eq "=> /sdk/(bin/[.][.]/)?lib/libwasmtime"
+        # Relocated validator loads only Wasmtime from the staged lib directory.
+        LD_TRACE_LOADED_OBJECTS=1 /sdk/bin/hyprimate-validate 2>&1 \
+            | grep -Eq "=> /sdk/(bin/[.][.]/)?lib/libwasmtime"
+        # Prove EGL, GLES, and shared glslang are absent.
+        LD_TRACE_LOADED_OBJECTS=1 /sdk/bin/hyprimate-validate 2>&1 \
+            | grep -vqE "=> .*/(libEGL|libGLESv2|libglslang)"
+        # Offline validation passes with invalid EGL platform and no display.
         /sdk/bin/hyprimate-validate /work/out/worker/effect.json
         /sdk/bin/hyprimate-validate /work/out/mixed/effect.json
         /sdk/bin/hyprimate-validate /work/out/wasm-compute/effect.json native
