@@ -24,7 +24,6 @@ namespace {
             ++public_calls;
             return true;
         };
-        std::function<bool(config::Style)> native_fn = [](config::Style) { return false; };
         std::function<bool()> blur_fn = [] { return false; };
         std::function<std::optional<bool>(config::Style)> draws_fn =
             [](config::Style) -> std::optional<bool> { return true; };
@@ -95,7 +94,6 @@ namespace {
         MappedAdmissionHooks hooks() {
             return {public_only_fn,
                 public_source_fn,
-                native_fn,
                 blur_fn,
                 draws_fn,
                 supports_fn,

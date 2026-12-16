@@ -47,7 +47,6 @@ namespace hyprimate::animation {
     struct MappedAdmissionHooks {
         std::function_ref<bool(config::Style)> public_mapped_only;
         std::function_ref<bool()> public_source_allowed;
-        std::function_ref<bool(config::Style)> native_protected_mapped;
         std::function_ref<bool()> blur_required;
         // nullopt: the style declares no DRAWS_MAPPED_UNDER_BLUR constant.
         std::function_ref<std::optional<bool>(config::Style)> draws_mapped_under_blur;

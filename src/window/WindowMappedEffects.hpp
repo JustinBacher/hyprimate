@@ -9,7 +9,6 @@ namespace hyprimate::animation {
     class IWindowMappedEffects {
       public:
         virtual ~IWindowMappedEffects() = default;
-        virtual bool moves(const Motion &motion) = 0;
         virtual std::optional<bool> supports_open_blur() = 0;
         // Blur is a lazy native probe; styles with no admission hook must not ask for it.
         virtual std::optional<bool> can_begin_motion(
@@ -39,11 +38,6 @@ namespace hyprimate::animation {
       public:
         using Base::Base;
 
-        bool moves(const Motion &motion) override {
-            if constexpr (requires { Style::moves(motion, this->m_resources); })
-                return Style::moves(motion, this->m_resources);
-            return motion.translated;
-        }
         std::optional<bool> supports_open_blur() override {
             if constexpr (requires { Style::supports_open_blur(this->m_resources); })
                 return Style::supports_open_blur(this->m_resources);
@@ -59,8 +53,6 @@ namespace hyprimate::animation {
             const auto &resources = this->m_resources;
             if constexpr (requires { Style::translated_resize_motion(resources); }) {
                 return Style::translated_resize_motion(resources);
-            } else if (this->traits().map_translated_resize_to_move) {
-                return MotionKind::Move;
             }
             return std::nullopt;
         }

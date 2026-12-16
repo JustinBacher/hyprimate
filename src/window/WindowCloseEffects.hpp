@@ -18,8 +18,6 @@ namespace hyprimate::animation {
         virtual void prepare_mapped_close(Handle handle) = 0;
         virtual bool can_retain_close(Handle handle) = 0;
         virtual std::optional<double> close_duration() const = 0;
-        virtual bool supports_prepare_continuation() const = 0;
-        virtual void prepare_continuation(Handle handle) = 0;
         virtual bool recenter_close(Handle handle) = 0;
         virtual RetainedCloseRecenter retained_close_recenter(Handle handle) = 0;
         virtual bool retained_close_recenter_available(Handle handle) = 0;
@@ -27,8 +25,6 @@ namespace hyprimate::animation {
         virtual bool requires_posed_close_blur(Handle handle) = 0;
         virtual bool close_uses_native_blur(Handle handle) = 0;
         virtual bool accepts_partial_close_source(Handle handle) = 0;
-        virtual bool accepts_close_crop(
-            Handle handle, const Box &crop, const Box &source, double scale) = 0;
         virtual bool supports_close_source() const = 0;
         virtual bool supports_recentered_close_source() const = 0;
         virtual bool bind_close_source(Handle handle, Box &source, OwnedWindowImage &image) = 0;
@@ -93,15 +89,6 @@ namespace hyprimate::animation {
                 return static_cast<double>(this->m_resources.prepared.close_duration);
             return std::nullopt;
         }
-        bool supports_prepare_continuation() const override {
-            return HAS_PREPARE_CONTINUATION;
-        }
-        void prepare_continuation(Handle handle) override {
-            if constexpr (HAS_PREPARE_CONTINUATION) {
-                auto &state = this->state(handle);
-                Style::prepare_continuation(state, this->m_native.continuation_host(), handle);
-            }
-        }
         bool recenter_close(Handle handle) override {
             if constexpr (requires { Style::recenter_close(this->state(handle)); }) {
                 auto &state = this->state(handle);
@@ -153,17 +140,6 @@ namespace hyprimate::animation {
             if constexpr (requires { Style::accepts_partial_close_source(this->state(handle)); })
                 return Style::accepts_partial_close_source(this->state(handle));
             return false;
-        }
-        bool accepts_close_crop(
-            Handle handle, const Box &crop, const Box &source, double scale) override {
-            if constexpr (requires {
-                              Style::accepts_close_crop(this->state(handle), Box{}, Box{}, 1.0);
-                          }) {
-                auto &state = this->state(handle);
-                static_assert(noexcept(Style::accepts_close_crop(state, crop, source, scale)));
-                return Style::accepts_close_crop(state, crop, source, scale);
-            }
-            return true;
         }
         bool supports_close_source() const override {
             return HAS_CLOSE_SOURCE;
@@ -230,11 +206,6 @@ namespace hyprimate::animation {
       private:
         static constexpr bool HAS_PREPARE_MAPPED_CLOSE = requires(WindowCloseEffectModel &model,
             Handle handle) { Style::prepare_mapped_close(model.state(handle), model.m_resources); };
-        static constexpr bool HAS_PREPARE_CONTINUATION =
-            requires(WindowCloseEffectModel &model, Handle handle) {
-                Style::prepare_continuation(
-                    model.state(handle), model.m_native.continuation_host(), handle);
-            };
         static constexpr bool HAS_CLOSE_SOURCE = requires(
             WindowCloseEffectModel &model, Handle handle, Box &source, NativeImage &image) {
             Style::bind_close_source(model.state(handle), source, image);

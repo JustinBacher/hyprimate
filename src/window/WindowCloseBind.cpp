@@ -109,9 +109,6 @@ namespace hyprimate::animation {
                 top / f.captured_scale,
                 (right - left) / f.captured_scale,
                 (bottom - top) / f.captured_scale};
-            const bool crop_allowed = h.accepts_crop(plan.crop, source, f.captured_scale);
-            if (!facts_still_current()) return fail(Reason::Stale);
-            if (!crop_allowed) return fail(Reason::StyleCrop);
         }
         plan.proceed = true;
         return plan;

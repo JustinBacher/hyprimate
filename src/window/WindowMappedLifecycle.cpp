@@ -38,7 +38,6 @@ namespace hyprimate::animation {
         entry.monitor = observation.monitor;
         entry.workspace = observation.workspace;
         entry.captured_scale = observation.scale;
-        entry.mapped().publication_frame = 0;
         entry.source_device = {};
         entry.current.publish_projected_work = false;
         if (receipt.monitor_changed) {

@@ -16,12 +16,6 @@ namespace hyprimate::animation {
             const Draw<WindowCanvas> &request,
             perf::Key profile,
             std::function_ref<bool()> current) = 0;
-        virtual bool supports_native_publication() const noexcept = 0;
-        virtual void publish_native_mapped(Handle handle,
-            const Box &body,
-            const Box &capture,
-            const Box &source,
-            double scale) noexcept = 0;
         virtual bool confirm_worker_presented(Handle handle, const Draw<WindowCanvas> &request) = 0;
         virtual bool confirm_worker_drawn(Handle handle, const Draw<WindowCanvas> &request) = 0;
         virtual bool confirm_worker_best_effort(
@@ -82,24 +76,6 @@ namespace hyprimate::animation {
             return false;
         }
 
-        bool supports_native_publication() const noexcept override {
-            return NATIVE_PUBLICATION;
-        }
-
-        void publish_native_mapped(Handle handle,
-            const Box &body,
-            const Box &capture,
-            const Box &source,
-            double scale) noexcept override {
-            if constexpr (NATIVE_PUBLICATION) {
-                auto &state = this->state(handle);
-                static_assert(noexcept(Style::mapped_native_publication(
-                    state, body, capture, source, scale, this->m_resources)));
-                Style::mapped_native_publication(
-                    state, body, capture, source, scale, this->m_resources);
-            }
-        }
-
         bool confirm_worker_presented(Handle handle, const Draw<WindowCanvas> &request) override {
             return with_native_draw<Canvas>(request, [&](const Draw<Canvas> &draw) {
                 if constexpr (requires {
@@ -142,11 +118,5 @@ namespace hyprimate::animation {
                 Style::discard_mapped_worker_presentation(
                     this->state(handle), serial, monitor, frame);
         }
-
-      private:
-        static constexpr bool NATIVE_PUBLICATION =
-            requires(typename Style::State &state, typename Style::Resources &resources) {
-                Style::mapped_native_publication(state, Box{}, Box{}, Box{}, 1.0, resources);
-            };
     };
 }  // namespace hyprimate::animation

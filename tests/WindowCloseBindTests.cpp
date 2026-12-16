@@ -20,13 +20,11 @@ namespace {
         bool identity = true;
         bool output = true;
         bool partial = false;
-        bool crop = true;
-        bool invalidate_on_crop = false;
+        bool invalidate_on_identity = false;
         int report_calls = 0;
         int identity_calls = 0;
         int output_calls = 0;
         int partial_calls = 0;
-        int crop_calls = 0;
         std::vector<std::string> calls;
 
         Fixture() {
@@ -74,6 +72,7 @@ namespace {
             const auto identity_allowed = [&] {
                 ++identity_calls;
                 calls.emplace_back("identity");
+                if (invalidate_on_identity) current = false;
                 return identity;
             };
             const auto output_matches = [&] {
@@ -86,19 +85,12 @@ namespace {
                 calls.emplace_back("partial");
                 return partial;
             };
-            const auto accepts_crop = [&](const Box &, const Box &, double) {
-                ++crop_calls;
-                calls.emplace_back("crop");
-                if (invalidate_on_crop) current = false;
-                return crop;
-            };
             const PendingCloseBindHooks hooks{still_pending,
                 facts_current,
                 report,
                 identity_allowed,
                 output_matches,
-                accepts_partial,
-                accepts_crop};
+                accepts_partial};
             return WindowCloseBind::validate(facts, hooks);
         }
     };
@@ -164,7 +156,6 @@ int main() {
         CHECK(fixture.identity_calls == 0);
         CHECK(fixture.output_calls == 0);
         CHECK(fixture.partial_calls == 0);
-        CHECK(fixture.crop_calls == 0);
     }
     {
         Fixture fixture;
@@ -213,21 +204,7 @@ int main() {
     {
         Fixture fixture;
         fixture.facts.public_close_only = true;
-        fixture.facts.initialize_close = true;
-        fixture.facts.initialize_style = true;
-        fixture.crop = false;
-        const auto plan = fixture.validate();
-        CHECK(!plan.proceed);
-        CHECK(plan.reason == PendingCloseBindPlan::Reason::StyleCrop);
-        CHECK(fixture.crop_calls == 1);
-    }
-    {
-        Fixture fixture;
-        fixture.facts.public_close_only = true;
-        fixture.facts.initialize_close = true;
-        fixture.facts.initialize_style = true;
-        fixture.crop = false;
-        fixture.invalidate_on_crop = true;
+        fixture.invalidate_on_identity = true;
         const auto plan = fixture.validate();
         CHECK(!plan.proceed);
         CHECK(plan.reason == PendingCloseBindPlan::Reason::Stale);

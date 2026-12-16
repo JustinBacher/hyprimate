@@ -116,11 +116,6 @@ bool SBubbleModule::open(State &state,
     return true;
 }
 
-bool SBubbleModule::moves(
-    const hyprimate::animation::Motion &motion, const Resources &resources) noexcept {
-    return motion.translated && resources.prepared.movement.strength > 0;
-}
-
 hyprimate::animation::Frame SBubbleModule::advance(State &state,
     const hyprimate::animation::Step &step,
     Resources &resources,
@@ -136,7 +131,8 @@ hyprimate::animation::Frame SBubbleModule::advance(State &state,
             state.bubble.stop_motion();
             state.wake = 0;
         }
-        if (step.movement_enabled && step.motion && moves(*step.motion, resources) &&
+        if (step.movement_enabled && step.motion && step.motion->translated &&
+            resources.prepared.movement.strength > 0 &&
             (!state.bubble.active() || state.bubble.landed())) {
             const auto &motion = *step.motion;
             state.bubble.drive({.x = motion.body.x + (motion.body.w * .5) -
@@ -193,10 +189,6 @@ void SBubbleModule::end(
     } else {
         state.impacts.release();
     }
-}
-
-bool SBubbleModule::warm(Resources &resources) {
-    return resources.renderer->warm_up();
 }
 
 bool SBubbleModule::draw(State &state,

@@ -32,18 +32,11 @@ namespace {
         double speed = 1;
         bool operator==(const Settings &) const = default;
     };
-    enum class Publication { Unknown, Partial, Blank, Native };
-    struct CropProof {
-        Box crop, source;
-        double scale;
-    };
+
     struct State {
         std::uint64_t seed = 0;
         double progress = 0;
-        bool closing = false;
         std::shared_ptr<int> lifetime = std::make_shared<int>(1);
-        Publication publication = Publication::Unknown;
-        std::optional<CropProof> reject_crop{};
         bool allow_source_bind = true;
         double pinned_speed = 1;
         bool blur_safe = false;
@@ -92,14 +85,9 @@ namespace {
         Frame initial_close{.running = true, .bounds = {2, 3, 20, 18}};
         std::optional<Step> initial_close_step;
         int close_initializations = 0;
-        bool require_publication = false;
-        Publication next_publication = Publication::Partial;
-        Publication closed_publication = Publication::Unknown;
-        std::optional<CropProof> reject_crop{};
         std::function<void()> during_start, during_draw, during_end;
         std::function<void(WindowId)> during_advance;
         double drawn_speed = 0;
-        bool accepts_resize = false;
         bool bind_succeeds = true;
         bool accept_motion = true, blur_safe = false;
         std::vector<MotionKind> motions_started;
@@ -118,7 +106,6 @@ namespace {
             Kind == config::Style::Paper || Kind == config::Style::Shader;
         static constexpr bool PUBLIC_CLOSE_ONLY =
             Kind == config::Style::Paper || Kind == config::Style::Shader;
-        static constexpr bool NATIVE_PROTECTED_MAPPED = PUBLIC_CLOSE_ONLY;
         static constexpr bool PUBLIC_MAPPED_ONLY = Kind == config::Style::Shader;
         static constexpr bool PRESERVE_ON_RELOAD = Kind == config::Style::Shader;
         static constexpr bool EXCLUSIVE_OPEN = Kind == config::Style::Shader;
@@ -133,9 +120,6 @@ namespace {
                 .blur_safe = resources.log.blur_safe};
             if (resources.log.during_start) resources.log.during_start();
             return state;
-        }
-        static bool moves(const Motion &motion, const Resources &resources) noexcept {
-            return motion.translated || (resources.log.accepts_resize && motion.resized);
         }
         static bool can_begin_motion(const Resources &resources, MotionKind, bool blurred)
             requires(PUBLIC_MAPPED_ONLY)
@@ -188,14 +172,8 @@ namespace {
             resources.log.closed_state = &state;
             resources.log.close_progress = state.progress;
             resources.log.close_seed = state.seed;
-            state.closing = true;
-            resources.log.closed_publication = state.publication;
-            state.reject_crop = resources.log.reject_crop;
             state.allow_source_bind = resources.log.bind_succeeds;
             state.blur_safe = resources.log.blur_safe;
-            if (resources.log.require_publication && state.publication == Publication::Unknown) {
-                return CloseStart::Declined;
-            }
             return resources.log.close_result;
         }
         static bool bind_close_source(State &state, Box, const FakeCanvas::Image &image) noexcept
@@ -209,32 +187,6 @@ namespace {
             ++resources.log.close_initializations;
             resources.log.initial_close_step = step;
             return resources.log.initial_close;
-        }
-        static void invalidate_mapped_publication(State &state, Resources &) noexcept
-            requires(PUBLIC_CLOSE_ONLY)
-        {
-            state.publication = Publication::Unknown;
-        }
-        static void mapped_native_publication(
-            State &state, Box, Box, Box, double, Resources &) noexcept
-            requires(PUBLIC_CLOSE_ONLY)
-        {
-            state.publication = Publication::Native;
-        }
-        static bool accepts_close_crop(
-            const State &state, Box crop, Box source, double scale) noexcept
-            requires(PUBLIC_CLOSE_ONLY)
-        {
-            if (!state.reject_crop) {
-                return true;
-            }
-            const auto &expected = *state.reject_crop;
-            CHECK(crop.x == expected.crop.x && crop.y == expected.crop.y &&
-                  crop.w == expected.crop.w && crop.h == expected.crop.h);
-            CHECK(source.x == expected.source.x && source.y == expected.source.y &&
-                  source.w == expected.source.w && source.h == expected.source.h &&
-                  scale == expected.scale);
-            return false;
         }
         static void end(State & /*state*/, Resources &resources, End why) noexcept {
             ++resources.log.ends;
@@ -260,12 +212,6 @@ namespace {
             CHECK(!LIFETIME.expired());
             if (!LIFETIME.expired()) {
                 CHECK(state.seed == SEED);
-            }
-            if constexpr (PUBLIC_CLOSE_ONLY) {
-                if (!state.closing && resources.log.draw_succeeds && draw.real_pass &&
-                    draw.monitor == 1 && !draw.canvas->captures_pixels()) {
-                    state.publication = resources.log.next_publication;
-                }
             }
             return resources.log.draw_succeeds;
         }
@@ -621,7 +567,6 @@ namespace {
         static void release_close_bridge(State &state) noexcept {
             ++state.bridge_releases;
         }
-        static void invalidate_mapped_publication(State &, Resources &) noexcept = delete;
         static bool draw(State &state, const Draw<FakeCanvas> &draw, Resources &resources) {
             if (resources.lifecycle.capture_projection &&
                 draw.canvas->pass() == PassKind::WorkspaceSource) {
@@ -691,7 +636,6 @@ namespace {
         struct Resources : Base::Resources {};
         static constexpr auto KIND = config::Style::Swarm;
         static constexpr bool SUPPORTS_OUTPUT_GEOMETRY_CHANGES = true;
-        static constexpr bool MAP_TRANSLATED_RESIZE_TO_MOVE = true;
         static constexpr bool DEFAULT_MAPPED_MOVE = true;
         static bool rebind_window_lifecycle(State &state, const Step &step) noexcept {
             ++state.output_rebinds;
@@ -767,7 +711,7 @@ namespace {
             return resources.get<LifecycleStyle>().lifecycle;
         }
     };
-    void swarm_translated_resize_uses_move_without_stealing_other_events() {
+    void swarm_translated_resize_uses_its_own_program_without_stealing_other_events() {
         {
             SwarmLifecycleFixture fixture;
             fixture.window(false);
@@ -783,7 +727,7 @@ namespace {
             current.goal_body = current.body;
             fixture.frame(1);
             CHECK(fixture.handle().style == SwarmLifecycleStyle::KIND);
-            CHECK(fixture.probe().motions_started.back() == MotionKind::Move);
+            CHECK(fixture.probe().motions_started.empty());
             CHECK(fixture.shader_probe().motions_started.empty());
         }
         {
@@ -796,7 +740,10 @@ namespace {
             current.goal_body = current.body;
             fixture.frame(1);
             CHECK(fixture.handle().style == LifecycleStyle::KIND);
-            CHECK(fixture.shader_probe().motions_started.back() == MotionKind::Move);
+            CHECK(!fixture.shader_probe().motions_started.empty());
+            if (!fixture.shader_probe().motions_started.empty()) {
+                CHECK(fixture.shader_probe().motions_started.back() == MotionKind::Move);
+            }
             CHECK(fixture.probe().motions_started.empty());
         }
         {
@@ -809,7 +756,10 @@ namespace {
             current.goal_body = current.body;
             fixture.frame(1);
             CHECK(fixture.handle().style == LifecycleStyle::KIND);
-            CHECK(fixture.shader_probe().motions_started.back() == MotionKind::Resize);
+            CHECK(!fixture.shader_probe().motions_started.empty());
+            if (!fixture.shader_probe().motions_started.empty()) {
+                CHECK(fixture.shader_probe().motions_started.back() == MotionKind::Resize);
+            }
             CHECK(fixture.probe().motions_started.empty());
         }
     }
@@ -1289,7 +1239,6 @@ namespace {
         Fixture f;
         f.policy.open_style = Effect::KIND;
         f.policy.during_workspace_switch = true;
-        f.log().accepts_resize = true;
         f.module.configure(f.policy);
         f.window(1);
         f.frame(1);
@@ -1323,11 +1272,14 @@ namespace {
         CHECK(f.handle() == handle && f.module.active(handle));
         CHECK(f.log().steps.empty());
 
-        // A one-sample resize during the long opening must reach the selected
-        // movement style immediately, not be swallowed by its previous owner.
+        // A one-sample resize with translation during the long opening must
+        // reach the selected movement style immediately, not be swallowed by
+        // its previous owner.
         window.goal_body.w += 20;
         const double PREVIOUS_WIDTH = window.body.w;
+        window.body.x -= 5;
         window.body.w += 10;
+        window.capture.x -= 5;
         window.capture.w += 10;
         f.frame(1);
         CHECK(!f.module.active(handle));
@@ -1554,11 +1506,13 @@ namespace {
         f.frame(1);
         CHECK(!f.port.transformers.contains(1) && f.log().steps.empty());
 
-        // Missing resize override delegates to the existing built-in rules.
+        // Missing resize override delegates to the existing built-in rules:
+        // base movement requires translation.
         window.held = false;
+        window.body.x -= 5;
         window.body.w += 5;
+        window.capture.x -= 5;
         window.capture.w += 5;
-        f.log().accepts_resize = true;
         f.frame(1);
         CHECK(f.handle().style == Style::KIND);
     }
@@ -1802,23 +1756,6 @@ namespace {
         f.frame(1);
         CHECK(!f.module.active(handle));
         CHECK(f.log().last_end == End::Completed);
-    }
-
-    void protected_window_keeps_native_presentation() {
-        Fixture f;
-        f.policy.style = Other::KIND;
-        f.module.configure(f.policy);
-        f.window(1);
-        f.port.windows.at(1).no_screen_share = true;
-        f.window(2);
-        f.frame(1);
-        CHECK(!f.port.transformers.contains(1));
-        CHECK(f.resources.get<Other>().log.opens == 1);
-        const auto public_handle = f.handle(2);
-        f.port.windows.at(2).no_screen_share = true;
-        f.frame(1);
-        CHECK(!f.module.active(public_handle));
-        CHECK(f.port.transformers.empty());
     }
 
     void opening_movement_and_settlement() {
@@ -3616,105 +3553,6 @@ namespace {
         }
     }
 
-    void public_close_uses_latest_physical_mapped_outcome() {
-        enum class Last { Bypass, FailedMaterial, ReplayAndPopup, Native, ModelNativeOnly };
-        for (const auto receipt : {Publication::Partial, Publication::Blank}) {
-            for (const auto last : {Last::Bypass,
-                     Last::FailedMaterial,
-                     Last::ReplayAndPopup,
-                     Last::Native,
-                     Last::ModelNativeOnly}) {
-                Fixture f;
-                f.policy.style = Other::KIND;
-                f.module.configure(f.policy);
-                auto &log = f.resources.get<Other>().log;
-                log.require_publication = true;
-                log.next_publication = receipt;
-                f.window(1);
-                f.frame(1);
-                const auto HANDLE = f.handle();
-                FakeCanvas canvas;
-                const FakeCanvas::Image IMAGE{.id = 19};
-                Draw<FakeCanvas> draw{.canvas = &canvas,
-                    .image = &IMAGE,
-                    .source = {},
-                    .output = {},
-                    .canvas_box = {},
-                    .image_origin = {},
-                    .image_size = IMAGE.size,
-                    .real_pass = true,
-                    .monitor = 1};
-                f.module.before_window(1, canvas, 1, 30);
-                CHECK(f.module.draw(HANDLE, draw));
-                f.module.before_window(
-                    1, canvas, 1, 30);  // Same-frame duplicate popup notification.
-                f.module.before_window(1, canvas, 2, 31);  // Secondary monitor.
-                canvas.rendering_snapshot = true;
-                f.module.before_window(1, canvas, 1, 32);
-                canvas.rendering_snapshot = false;
-                canvas.destination_live = true;
-                f.module.before_window(1, canvas, 1, 33);
-                log.draw_succeeds = false;
-                CHECK(
-                    !f.module.draw(HANDLE, draw));  // A failed destination capture cannot clear it.
-                canvas.destination_live = false;
-                draw.monitor = 2;
-                CHECK(!f.module.draw(
-                    HANDLE, draw));  // Nor can a failed neighboring-output submission.
-                draw.monitor = 1;
-                if (last == Last::Bypass) {
-                    f.module.before_window(1, canvas, 1, 34);
-                }
-                if (last == Last::FailedMaterial) {
-                    CHECK(!f.module.draw(HANDLE, draw));
-                }
-                if (last == Last::Native || last == Last::ModelNativeOnly) {
-                    log.native_presentation = true;
-                    f.frame(1);
-                    if (last == Last::Native) {
-                        f.module.before_window(1, canvas, 1, 34);
-                    }
-                }
-                f.module.close(1, f.port.now);
-                const bool UNKNOWN = last == Last::Bypass || last == Last::FailedMaterial;
-                const auto EXPECTED = UNKNOWN                ? Publication::Unknown
-                                      : last == Last::Native ? Publication::Native
-                                                             : receipt;
-                CHECK(log.closed_publication == EXPECTED);
-                CHECK(f.module.pending_for(1).has_value() == !UNKNOWN);
-                if (UNKNOWN) {
-                    f.module.bind_fadeout(1, f.fade(819), {.id = 19});
-                    CHECK(!f.module.active(HANDLE) && !f.module.suppresses(819));
-                }
-            }
-        }
-    }
-
-    void public_close_crop_is_validated_before_retention() {
-        Fixture f;
-        f.policy.style = Other::KIND;
-        f.module.configure(f.policy);
-        auto &log = f.resources.get<Other>().log;
-        f.window(1);
-        auto &window = f.port.windows.at(1);
-        window.body = window.goal_body = {-5, 25, 100, 80};
-        window.capture = {-10, 20, 110, 90};
-        window.scale = 1.25;
-        f.frame(1);
-        const auto HANDLE = f.handle();
-        log.reject_crop =
-            CropProof{.crop = {10, 0, 80, 68}, .source = {-12.5, 25, 137.5, 112.5}, .scale = 1.25};
-        f.module.close(1, f.port.now);
-        auto fade = f.fade(820);
-        fade.scale = 1.25;
-        fade.image_size = {100, 110};
-        f.port.fail_bind = true;  // Reaching the retain call would throw.
-        f.module.bind_fadeout(1, fade, {.id = 20});
-        CHECK(log.close_initializations == 0 && log.last_end == End::Interrupted);
-        CHECK(
-            !f.module.active(HANDLE) && !f.module.suppresses(820) && f.port.suppress_requests == 0);
-    }
-
     void public_close_hold_releases_without_a_physical_composite() {
         for (const bool no_layer : {false, true}) {
             Fixture f;
@@ -4621,12 +4459,16 @@ namespace {
         fixture.frame();
         CHECK(fixture.port.transformers.contains(1));
         CHECK(fixture.probe().motions_started.size() == 1);
-        CHECK(fixture.probe().motions_started.back() == MotionKind::Resize);
+        if (fixture.probe().motions_started.size() == 1) {
+            CHECK(fixture.probe().motions_started.back() == MotionKind::Resize);
+        }
         CHECK(fixture.probe().observed.size() == 1);
-        const auto &raw = fixture.probe().observed.back().motion;
-        CHECK(raw && raw->translated && raw->resized);
-        CHECK(raw && detail::same_box(raw->from_body, before));
-        CHECK(raw && detail::same_box(raw->body, window.body));
+        if (fixture.probe().observed.size() == 1) {
+            const auto &raw = fixture.probe().observed.back().motion;
+            CHECK(raw && raw->translated && raw->resized);
+            CHECK(raw && detail::same_box(raw->from_body, before));
+            CHECK(raw && detail::same_box(raw->body, window.body));
+        }
         CHECK(fixture.probe().projected.size() == 1);
     }
 
@@ -4660,9 +4502,13 @@ namespace {
         window.goal_body.w += 5;
         fixture.frame();
         CHECK(fixture.handle() == owner && fixture.module.active(owner));
-        CHECK(fixture.probe().observed.back().motion &&
-              fixture.probe().observed.back().motion->resized);
-        CHECK(fixture.probe().observed.back().motion_geometry->active);
+        CHECK(!fixture.probe().observed.empty());
+        if (!fixture.probe().observed.empty()) {
+            CHECK(fixture.probe().observed.back().motion &&
+                  fixture.probe().observed.back().motion->resized);
+            CHECK(fixture.probe().observed.back().motion_geometry &&
+                  fixture.probe().observed.back().motion_geometry->active);
+        }
 
         window.body.x -= 3;
         window.capture.x -= 3;
@@ -4672,10 +4518,14 @@ namespace {
         window.goal_body.w += 3;
         fixture.frame();
         CHECK(fixture.handle() == owner);
-        CHECK(fixture.probe().observed.back().motion &&
-              fixture.probe().observed.back().motion->translated &&
-              fixture.probe().observed.back().motion->resized);
-        CHECK(fixture.probe().observed.back().motion_geometry->active);
+        CHECK(!fixture.probe().observed.empty());
+        if (!fixture.probe().observed.empty()) {
+            CHECK(fixture.probe().observed.back().motion &&
+                  fixture.probe().observed.back().motion->translated &&
+                  fixture.probe().observed.back().motion->resized);
+            CHECK(fixture.probe().observed.back().motion_geometry &&
+                  fixture.probe().observed.back().motion_geometry->active);
+        }
 
         window.resize_held = false;
         window.body.x += 4;
@@ -4712,7 +4562,10 @@ namespace {
             CHECK(!fixture.module.active(owner));
             if (!worker) {
                 CHECK(fixture.handle() != owner);
-                CHECK(fixture.probe().motions_started.back() == MotionKind::Resize);
+                CHECK(!fixture.probe().motions_started.empty());
+                if (!fixture.probe().motions_started.empty()) {
+                    CHECK(fixture.probe().motions_started.back() == MotionKind::Resize);
+                }
             }
         }
     }
@@ -4733,16 +4586,22 @@ namespace {
         window.capture.x += 8;
         fixture.frame();
         CHECK(fixture.handle() == owner && fixture.module.active(owner));
-        CHECK(fixture.probe().observed.back().motion &&
-              fixture.probe().observed.back().motion->translated);
+        CHECK(!fixture.probe().observed.empty());
+        if (!fixture.probe().observed.empty()) {
+            CHECK(fixture.probe().observed.back().motion &&
+                  fixture.probe().observed.back().motion->translated);
+        }
         window.held = false;
         window.resize_held = true;
         window.body.w += 5;
         window.capture.w += 5;
         fixture.frame();
         CHECK(fixture.handle() == owner);
-        CHECK(fixture.probe().observed.back().motion &&
-              fixture.probe().observed.back().motion->resized);
+        CHECK(!fixture.probe().observed.empty());
+        if (!fixture.probe().observed.empty()) {
+            CHECK(fixture.probe().observed.back().motion &&
+                  fixture.probe().observed.back().motion->resized);
+        }
         CHECK(fixture.probe().motions_started.empty());
         fixture.module.close(1, fixture.port.now);
         CHECK(fixture.resources.get<LifecycleStyle>().log.close_seed != 0);
@@ -10507,15 +10366,12 @@ int main() try {
     opening_movement_and_settlement();
     settled_opening_edge_survives_until_close();
     seated_interval_uses_native_surfaces_before_slot_end();
-    protected_window_keeps_native_presentation();
     public_only_close_leaves_restricted_fadeouts_native();
     public_close_publishes_first_frame_at_bind();
     public_close_blank_completion_is_not_native_fallback();
     public_close_rejects_unproven_sources_before_initialization();
     retained_tail_desktop_pixels_are_not_replayed();
     public_close_interrupts_only_on_physical_draw_failure_or_revocation();
-    public_close_uses_latest_physical_mapped_outcome();
-    public_close_crop_is_validated_before_retention();
     public_close_hold_releases_without_a_physical_composite();
     new_opening_attempt_clears_previous_edge();
     disabled_open_and_move();
@@ -10599,7 +10455,7 @@ int main() try {
     mapped_capture_requires_admitted_actual_source_without_revoking_owner();
     swarm_lifecycle_rebinds_scale_only_and_rejects_protected_source();
     swarm_lifecycle_rebind_keeps_state_and_damages_both_outputs();
-    swarm_translated_resize_uses_move_without_stealing_other_events();
+    swarm_translated_resize_uses_its_own_program_without_stealing_other_events();
     swarm_failed_rebind_retires_then_restarts_fresh_owner();
     mapped_worker_source_denial_revokes_without_destroying_the_draw();
     mapped_worker_pending_owner_requires_close_snapshot_hook();

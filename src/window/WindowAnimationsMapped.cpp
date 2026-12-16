@@ -281,8 +281,6 @@ namespace hyprimate::animation {
             selected(kind, [&](IWindowEffectBackend &backend) {
                 if (backend.traits().public_mapped_only)
                     allowed = public_mapped_source_allowed(*window, observation);
-                allowed &=
-                    !backend.traits().native_protected_mapped || !observation.no_screen_share;
                 if (allowed && entry) {
                     allowed = allows_blur || !blur_required();
                 } else if (allowed && starting_motion) {
@@ -296,13 +294,8 @@ namespace hyprimate::animation {
             return allowed;
         };
         const auto base_moves = [&] {
-            bool moves = false;
-            if (motion && m_core.policy().movement && m_core.policy().enabled &&
-                !m_core.policy().inert) {
-                selected(m_core.policy().style,
-                    [&](IWindowEffectBackend &backend) { moves = backend.moves(*motion); });
-            }
-            return moves;
+            return motion && m_core.policy().movement && m_core.policy().enabled &&
+                   !m_core.policy().inert && motion->translated;
         };
         const auto independent_motion = [&](const Box &opening_goal) {
             // Ignore native pop-in/slide interpolation toward the original layout
@@ -340,13 +333,6 @@ namespace hyprimate::animation {
         };
         const auto admission_public_source = [&] {
             return reborrow() && public_mapped_source_allowed(*window, observation);
-        };
-        const auto admission_native_protected = [&](config::Style kind) {
-            bool value = false;
-            selected(kind, [&](IWindowEffectBackend &backend) {
-                value = backend.traits().native_protected_mapped;
-            });
-            return value;
         };
         const auto admission_draws_under_blur = [&](config::Style kind) {
             std::optional<bool> value;
@@ -439,7 +425,6 @@ namespace hyprimate::animation {
         MappedAdmissionHooks admission_hooks{
             .public_mapped_only = admission_public_only,
             .public_source_allowed = admission_public_source,
-            .native_protected_mapped = admission_native_protected,
             .blur_required = blur_required,
             .draws_mapped_under_blur = admission_draws_under_blur,
             .supports_open_blur = admission_supports_blur,

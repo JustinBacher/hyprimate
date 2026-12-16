@@ -11,6 +11,13 @@
 using namespace hyprimate;
 using namespace hyprimate::animation;
 
+namespace {
+    bool swarm_moves(const Motion &motion, const Resources &resources) {
+        return motion.translated && resources.last &&
+               resources.sprites->sheet(resources.last.value().movement.sprite) != nullptr;
+    }
+}  // namespace
+
 SNativeSwarmModule::Prepared SNativeSwarmModule::prepare_settings(const Settings &settings) {
     return {
         .open = swarm_params(settings.open),
@@ -59,11 +66,6 @@ bool SNativeSwarmModule::open(
     return true;
 }
 
-bool SNativeSwarmModule::moves(const Motion &motion, const Resources &resources) {
-    return motion.translated && resources.last &&
-           resources.sprites->sheet(resources.last.value().movement.sprite) != nullptr;
-}
-
 Frame SNativeSwarmModule::advance(
     State &state, const Step &step, Resources &resources, [[maybe_unused]] Effects &effects) {
     if ((state.swarm.opening() && !step.open_enabled) ||
@@ -72,7 +74,7 @@ Frame SNativeSwarmModule::advance(
     }
     if (!step.dying && step.motion) {
         const auto &motion = *step.motion;
-        if (step.movement_enabled && !state.swarm.active() && moves(motion, resources)) {
+        if (step.movement_enabled && !state.swarm.active() && swarm_moves(motion, resources)) {
             state.creature = resources.last.value().movement.sprite;
             state.swarm.reset();
             state.swarm.begin_movement(resources.prepared.movement,

@@ -26,8 +26,6 @@ namespace hyprimate::animation {
     // nullopt when absent (consumers map them with value_or(true) /
     // value_or(false) at their phase); all other booleans default to false.
     // FIXED_CLOSE_PLACEMENT and DRAWS_UNDER_BLUR are required constants.
-    // tracks_mapped_publication is hook presence, not a constant: it mirrors
-    // the facade, which set it from invalidate_mapped_publication validity.
     struct WindowEffectTraits {
         bool default_mapped_move = false;
         bool draws_under_blur = false;
@@ -38,9 +36,6 @@ namespace hyprimate::animation {
         bool preserve_on_reload = false;
         bool supports_output_geometry_changes = false;
         std::optional<bool> exclusive_open;
-        bool native_protected_mapped = false;
-        bool map_translated_resize_to_move = false;
-        bool tracks_mapped_publication = false;
         bool screen_under_window = false;
         bool screen_before_windows = false;
         bool screen_after_windows = false;
@@ -50,8 +45,8 @@ namespace hyprimate::animation {
     // probes that need a live state live in the domain interfaces (mapped,
     // close, draw); this common surface owns start/end, the three phase
     // entry points, the optional mapped probes the orchestrator consults
-    // directly, and the screen surface. Publication invalidation is noexcept;
-    // ordinary style callbacks keep their exception propagation.
+    // directly, and the screen surface. Ordinary style callbacks keep their
+    // exception propagation.
     class IWindowEffectCommon {
       public:
         virtual ~IWindowEffectCommon() = default;
@@ -79,10 +74,8 @@ namespace hyprimate::animation {
         // False when the style declares no uses_drawn_open_close probe.
         [[nodiscard]] virtual bool uses_drawn_open_close(Handle handle) const = 0;
         virtual void revoke_mapped_worker(Handle handle) = 0;
-        virtual void invalidate_mapped_publication(Handle handle) noexcept = 0;
         virtual bool authorize_projected_mapped(
             Handle handle, const ProjectedMappedFacts &facts) = 0;
-        virtual void warm() = 0;
         // False when the style declares no uses_window_lifecycle probe.
         [[nodiscard]] virtual bool uses_window_lifecycle(Handle handle) const = 0;
         // True when the style implements the Screen contract (tick present).
@@ -182,24 +175,9 @@ namespace hyprimate::animation {
                 Style::revoke_mapped_worker(state(handle), m_resources);
         }
 
-        void invalidate_mapped_publication(Handle handle) noexcept override {
-            auto &state_ref = state(handle);
-            if constexpr (requires {
-                              Style::invalidate_mapped_publication(state_ref, m_resources);
-                          }) {
-                static_assert(
-                    noexcept(Style::invalidate_mapped_publication(state_ref, m_resources)));
-                Style::invalidate_mapped_publication(state_ref, m_resources);
-            }
-        }
-
         bool authorize_projected_mapped(Handle handle, const ProjectedMappedFacts &facts) override {
             return ::hyprimate::animation::authorize_projected_mapped<Style>(
                 state(handle), m_resources, facts);
-        }
-
-        void warm() override {
-            if constexpr (requires { Style::warm(m_resources); }) Style::warm(m_resources);
         }
 
         [[nodiscard]] bool supports_screen() const override {
@@ -308,14 +286,6 @@ namespace hyprimate::animation {
                 traits.supports_output_geometry_changes = Style::SUPPORTS_OUTPUT_GEOMETRY_CHANGES;
             if constexpr (requires { Style::EXCLUSIVE_OPEN; })
                 traits.exclusive_open = Style::EXCLUSIVE_OPEN;
-            if constexpr (requires { Style::NATIVE_PROTECTED_MAPPED; })
-                traits.native_protected_mapped = Style::NATIVE_PROTECTED_MAPPED;
-            if constexpr (requires { Style::MAP_TRANSLATED_RESIZE_TO_MOVE; })
-                traits.map_translated_resize_to_move = Style::MAP_TRANSLATED_RESIZE_TO_MOVE;
-            traits.tracks_mapped_publication =
-                requires(typename Style::State &state_ref, typename Style::Resources &res_ref) {
-                    Style::invalidate_mapped_publication(state_ref, res_ref);
-                };
             using NativeDraw = ScreenDraw<typename Port::Canvas>;
             traits.screen_under_window =
                 ScreenUnderWindow<Style, typename Style::Resources, NativeDraw>;

@@ -57,7 +57,6 @@ struct SNativeSwarmModule {
     static hyprimate::animation::CloseStart close(
         State &state, const hyprimate::animation::Place &place, Resources &resources);
     static void end(State &state, Resources &resources, hyprimate::animation::End why) noexcept;
-    static bool moves(const hyprimate::animation::Motion &motion, const Resources &resources);
     template <class Canvas>
     static bool draw(
         State &state, const hyprimate::animation::Draw<Canvas> &draw, Resources &resources) {

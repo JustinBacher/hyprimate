@@ -39,7 +39,6 @@ namespace hyprimate::animation {
         std::function_ref<bool()> public_identity_allowed;
         std::function_ref<bool()> current_output_matches;
         std::function_ref<bool()> accepts_partial_source;
-        std::function_ref<bool(const Box &, const Box &, double)> accepts_crop;
     };
 
     struct PendingCloseBindPlan {
@@ -50,8 +49,7 @@ namespace hyprimate::animation {
             Facts,
             RecenterRequired,
             LifecycleCrop,
-            RecenterExterior,
-            StyleCrop
+            RecenterExterior
         };
         bool proceed = false;
         bool centered_close = false;

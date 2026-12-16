@@ -321,11 +321,10 @@ namespace hyprimate::animation {
         if (isolated_draw.frame == 0) {
             isolated_draw.frame = entry->last_frame;
         }
-        const bool MAPPED_OWNER =
-            entry->is_mapped() &&
-            (entry->window_lifecycle || entry->mapped().tracks_mapped_publication) && REAL_PASS &&
-            !draw_info.canvas->captures_pixels() && isolated_draw.monitor == entry->monitor &&
-            (!entry->window_lifecycle || draw_info.monitor != 0);
+        const bool MAPPED_OWNER = entry->is_mapped() && entry->window_lifecycle && REAL_PASS &&
+                                  !draw_info.canvas->captures_pixels() &&
+                                  isolated_draw.monitor == entry->monitor &&
+                                  (!entry->window_lifecycle || draw_info.monitor != 0);
         bool capture_pending = false;
         if (entry->current.owner_pending && capture_observation) {
             InFlightDraw capture_flight{*this, handle};
@@ -404,20 +403,11 @@ namespace hyprimate::animation {
             const auto PROFILE_KEY =
                 profile_key(backend.kind(), entry->is_mapped() ? "shared" : "close");
             const perf::CpuScope PROFILE{PROFILE_KEY, perf::Phase::Draw};
-            const auto prepare = [&] {
-                backend.warm();
-                if (!entry_current()) return false;
-                if (MAPPED_OWNER && backend.traits().tracks_mapped_publication) {
-                    backend.invalidate_mapped_publication(handle);
-                    return entry_current();
-                }
-                return true;
-            };
             if (backend.self_drawn()) {
-                if (prepare()) drawn = backend.draw_self(handle, isolated_draw);
+                if (entry_current()) drawn = backend.draw_self(handle, isolated_draw);
             } else {
                 const InFlightDraw mesh{*this, handle, WindowAnimationCore::DrawUse::Mesh};
-                if (mesh.lease.mesh_access(handle) && prepare())
+                if (mesh.lease.mesh_access(handle) && entry_current())
                     drawn = backend.draw_mesh(
                         handle, mesh.lease, isolated_draw, PROFILE_KEY, entry_current);
             }
@@ -682,37 +672,6 @@ namespace hyprimate::animation {
             }
             observation = m_port.observe(WINDOW);
             if (!current_owner()) return;
-        }
-        if (owner_handle && render_frame != 0) {
-            auto *entry = mapped_record(*owner_handle);
-            if (entry && entry->mapped().tracks_mapped_publication &&
-                entry->monitor == render_monitor &&
-                entry->mapped().publication_frame != render_frame &&
-                canvas.pass() == PassKind::Live && !canvas.captures_pixels()) {
-                // v0.57 emits this event for both main and popup passes; only open one
-                // receipt opportunity per owner frame. A bypass leaves it unknown.
-                entry->mapped().publication_frame = render_frame;
-                InFlightDraw flight{*this, *owner_handle};
-                visit(*owner_handle, [&](IWindowEffectBackend &backend) {
-                    if (!backend.traits().tracks_mapped_publication) return;
-                    backend.invalidate_mapped_publication(*owner_handle);
-                    if (!current_owner() || !(entry = mapped_record(*owner_handle))) return;
-                    if (backend.supports_native_publication() &&
-                        entry->current.native_presentation && observation && observation->mapped &&
-                        observation->monitor == render_monitor && is_usable(observation->body) &&
-                        is_usable(observation->capture) && std::isfinite(observation->scale) &&
-                        observation->scale > 0) {
-                        const auto SOURCE = detail::source_device(*observation);
-                        if (is_usable(SOURCE)) {
-                            backend.publish_native_mapped(*owner_handle,
-                                observation->body,
-                                observation->capture,
-                                SOURCE,
-                                observation->scale);
-                        }
-                    }
-                });
-            }
         }
         if (!observation || !ticket.valid()) return;
         auto facts = m_port.monitor_facts(observation->monitor);

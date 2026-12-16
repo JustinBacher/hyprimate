@@ -18,14 +18,12 @@ namespace hyprimate::animation {
         enum class OpenPresentation { Native, Pending, Visible };
         struct MappedPhase {
             std::optional<Observation> drawn_worker_place{};
-            FrameId publication_frame = 0;
             MonitorId profile_monitor = 0;
             std::uint64_t profile_generation = 0;
             std::optional<MotionKind> mapped_motion{};
             std::optional<MotionKind> pending_lifecycle_motion{};
             std::optional<End> warp_end{};
             OpenPresentation open_presentation = OpenPresentation::Native;
-            bool tracks_mapped_publication = false;
             bool public_mapped_only = false;
             bool allows_mapped_blur = true;
             bool mapped_failed = false;

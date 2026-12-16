@@ -166,8 +166,7 @@ namespace hyprimate::animation {
                 .workspace = workspace,
                 .continuation_event_seed = seed,
                 .handle = handle,
-                .phase = MappedPhase{.tracks_mapped_publication = traits.tracks_mapped_publication,
-                    .public_mapped_only = traits.public_mapped_only,
+                .phase = MappedPhase{.public_mapped_only = traits.public_mapped_only,
                     .allows_mapped_blur = traits.draws_mapped_under_blur.value_or(true)},
                 .preserve_on_reload = traits.preserve_on_reload,
                 .fixed_close_placement = traits.fixed_close_placement});

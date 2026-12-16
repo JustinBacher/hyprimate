@@ -239,10 +239,6 @@ namespace hyprimate::animation {
                 if (!current_owner()) return;
                 result = backend.close(handle, event_place);
                 if (!current_owner()) return;
-                if (backend.supports_prepare_continuation()) {
-                    if (result == CloseStart::Owned) backend.prepare_continuation(handle);
-                    if (!current_owner()) return;
-                }
                 caps.window_lifecycle = backend.uses_window_lifecycle(handle);
                 caps.recenter = caps.window_lifecycle && backend.recenter_close(handle);
                 caps.retained_recenter = backend.retained_close_recenter(handle);
@@ -365,13 +361,6 @@ namespace hyprimate::animation {
             });
             return partial_source;
         };
-        const auto accepts_crop = [&](const Box &crop, const Box &source, double scale) {
-            bool source_allowed = true;
-            visit(CURRENT_HANDLE, [&](IWindowEffectBackend &backend) {
-                source_allowed = backend.accepts_close_crop(CURRENT_HANDLE, crop, source, scale);
-            });
-            return source_allowed;
-        };
         const auto BIND_CONTINUATION_REVISION = m_continuation_revision;
         const auto facts_still_current = [&] {
             if (!CALLBACK.valid() || m_continuation_revision != BIND_CONTINUATION_REVISION)
@@ -390,8 +379,7 @@ namespace hyprimate::animation {
             report_blur_denied,
             public_identity_allowed,
             current_output_matches,
-            accepts_partial_source,
-            accepts_crop};
+            accepts_partial_source};
         const auto bind_plan = WindowCloseBind::validate(bind_facts, bind_hooks);
         if (!bind_plan.proceed) {
             if (bind_plan.reason == PendingCloseBindPlan::Reason::Stale) return;
@@ -431,8 +419,6 @@ namespace hyprimate::animation {
                         bind_facts.fadeout.snapshot_paint.has_value());
                 else if (bind_plan.reason == PendingCloseBindPlan::Reason::RecenterExterior)
                     std::fputs("[hyprimate] close bind rejected uncertified exterior\n", stderr);
-                else if (bind_plan.reason == PendingCloseBindPlan::Reason::StyleCrop)
-                    std::fputs("[hyprimate] smoke close bind rejected style crop\n", stderr);
             }
 #endif
             abort_capture(CURRENT_HANDLE);

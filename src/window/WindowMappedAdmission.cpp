@@ -44,7 +44,6 @@ namespace hyprimate::animation {
             allowed = hooks.public_source_allowed();
             if (!allowed) return false;
         }
-        if (hooks.native_protected_mapped(kind) && no_screen_share) return false;
         if (has_entry) return allows_blur || !hooks.blur_required();
         if (starting_motion)
             return hooks.can_begin_motion(kind, *starting_motion, hooks.blur_required)
