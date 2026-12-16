@@ -90,10 +90,10 @@ namespace hyprimate::animation {
         const auto still_bridge_entry = [&]() -> Record * {
             auto *current_entry = ticket.valid() ? record(handle) : nullptr;
             return current_entry && current_entry->window_lifecycle && current_entry->is_owned() &&
-                   current_entry->fadeout() == fadeout && current_entry->current.running &&
-                   current_entry->current.owner_pending
-                ? current_entry
-                : nullptr;
+                           current_entry->fadeout() == fadeout && current_entry->current.running &&
+                           current_entry->current.owner_pending
+                       ? current_entry
+                       : nullptr;
         };
         auto *entry = record(handle);
         if (!entry || !entry->window_lifecycle || !entry->is_owned() ||
@@ -140,13 +140,12 @@ namespace hyprimate::animation {
         const auto still_owner_entry = [&]() -> Record * {
             auto *current_entry = ticket.valid() ? record(handle) : nullptr;
             return current_entry && current_entry->window_lifecycle && current_entry->is_owned() &&
-                   current_entry->fadeout() == fadeout
-                ? current_entry
-                : nullptr;
+                           current_entry->fadeout() == fadeout
+                       ? current_entry
+                       : nullptr;
         };
         auto *entry = record(handle);
-        if (!entry || !entry->window_lifecycle || !entry->is_owned() ||
-            entry->fadeout() != fadeout)
+        if (!entry || !entry->window_lifecycle || !entry->is_owned() || entry->fadeout() != fadeout)
             return false;
         if (hooks.revoked(*entry)) return false;
         entry = still_owner_entry();

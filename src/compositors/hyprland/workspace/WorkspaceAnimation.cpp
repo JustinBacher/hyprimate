@@ -400,7 +400,8 @@ void CWorkspaceAnimation::Impl::on_render_stage(const Event::SRenderStageEvent &
         }
         m_output_submission = {};
     }
-    if (!m_capture_activity.busy() && event.stage == RENDER_POST && m_render_output_state.presented(event.monitor)) {
+    if (!m_capture_activity.busy() && event.stage == RENDER_POST &&
+        m_render_output_state.presented(event.monitor)) {
         if (const auto *active_turn = turn(event.monitor);
             active_turn == nullptr || !active_turn->active()) {
             m_render_output_state.restore_scanout(event.monitor);

@@ -742,10 +742,10 @@ namespace hyprimate::shader {
                 PathGuard helpers_guard("helpers");
                 array(root.at("helpers"), 16);
                 for (std::size_t helper_index = 0; helper_index < root.at("helpers").size();
-                     ++helper_index) {
+                    ++helper_index) {
                     IndexGuard helper_guard(helper_index);
-                    auto helper =
-                        read_asset_text(base, text(root.at("helpers")[helper_index]), "shader helper", MiB);
+                    auto helper = read_asset_text(
+                        base, text(root.at("helpers")[helper_index]), "shader helper", MiB);
                     require(helper.find('\0') == helper.npos, "NUL in shader helper");
                     require(helper.size() + helpers.size() + 1 <= MaxSource,
                         "helpers exceed source budget");
@@ -1412,8 +1412,7 @@ namespace hyprimate::shader {
                         return natural(v, 4, animation::ContinuationBroker::MAX_LANES * 4);
                     });
                     per_tick = field(record, "per_tick", [](const Json &v) {
-                        return natural(
-                            v, 1, animation::ContinuationBroker::MAX_PACKET_RECORDS);
+                        return natural(v, 1, animation::ContinuationBroker::MAX_PACKET_RECORDS);
                     });
                     lanes = field(record, "lanes", [](const Json &v) { return v; });
                 }
@@ -1452,18 +1451,18 @@ namespace hyprimate::shader {
             const auto at = error.rfind(" at ");
             if (at == std::string::npos) return error;
             const auto path = std::string_view(error).substr(at + 4);
-            const auto head = [&](std::string_view prefix, std::size_t &index,
-                                  std::string_view &rest) {
-                if (!path.starts_with(prefix)) return false;
-                const auto close = path.find(']', prefix.size());
-                if (close == std::string::npos) return false;
-                const auto digits = path.substr(prefix.size(), close - prefix.size());
-                const auto *end = digits.data() + digits.size();
-                const auto [ptr, ec] = std::from_chars(digits.data(), end, index);
-                if (ec != std::errc{} || ptr != end) return false;
-                rest = path.substr(close + 1);
-                return true;
-            };
+            const auto head =
+                [&](std::string_view prefix, std::size_t &index, std::string_view &rest) {
+                    if (!path.starts_with(prefix)) return false;
+                    const auto close = path.find(']', prefix.size());
+                    if (close == std::string::npos) return false;
+                    const auto digits = path.substr(prefix.size(), close - prefix.size());
+                    const auto *end = digits.data() + digits.size();
+                    const auto [ptr, ec] = std::from_chars(digits.data(), end, index);
+                    if (ec != std::errc{} || ptr != end) return false;
+                    rest = path.substr(close + 1);
+                    return true;
+                };
             const auto rewrite = [&](const std::string &mapped) {
                 return error.substr(0, at + 4) + mapped;
             };
@@ -1471,24 +1470,21 @@ namespace hyprimate::shader {
             std::string_view rest;
             if (head("passes[", index, rest) && index < provenance.pass_source.size() &&
                 provenance.pass_source[index])
-                return rewrite("passes[" + std::to_string(*provenance.pass_source[index]) +
-                               "]" + std::string(rest));
+                return rewrite("passes[" + std::to_string(*provenance.pass_source[index]) + "]" +
+                               std::string(rest));
             if (head("continuations[", index, rest) &&
                 index < provenance.continuation_layer.size()) {
-                const std::string layer = "screen_layers[" +
-                                          std::to_string(provenance.continuation_layer[index]) +
-                                          "]";
+                const std::string layer =
+                    "screen_layers[" + std::to_string(provenance.continuation_layer[index]) + "]";
                 if (rest.starts_with(".lanes"))
                     return rewrite(layer + ".record.lanes" + std::string(rest.substr(6)));
                 if (rest.starts_with(".slices[")) {
                     const auto close = rest.find(']');
                     const auto digits = rest.substr(8, close - 8);
-                    const auto tail = close == std::string_view::npos
-                                          ? std::string_view{}
-                                          : rest.substr(close + 1);
-                    const auto valid = !digits.empty() &&
-                                       digits.find_first_not_of("0123456789") ==
-                                           std::string_view::npos;
+                    const auto tail = close == std::string_view::npos ? std::string_view{}
+                                                                      : rest.substr(close + 1);
+                    const auto valid = !digits.empty() && digits.find_first_not_of("0123456789") ==
+                                                              std::string_view::npos;
                     if (valid && tail == ".placement")
                         return rewrite(layer + ".placements[" + std::string(digits) + "]");
                     if (valid && tail == ".begin") return rewrite(layer + ".draw.begin");

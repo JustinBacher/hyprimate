@@ -63,7 +63,7 @@ namespace {
         std::function<bool(Handle)> still_mapped_fn = [this](Handle candidate) {
             order.push_back("still_mapped");
             return alive && tracked_has_handle && (candidate == handle || candidate == fresh) &&
-                core.mapped_record(candidate);
+                   core.mapped_record(candidate);
         };
         std::function<std::optional<Observation>()> observe_fn = [this] {
             order.push_back("observe");
@@ -76,7 +76,9 @@ namespace {
             order.push_back("public");
             if (retire_on_public) {
                 alive = false;
-                core.retire(handle, End::Interrupted, false, [](const WindowAnimationCore::Record &, End) {});
+                core.retire(
+                    handle, End::Interrupted, false, [](const WindowAnimationCore::Record &, End) {
+                    });
             }
             return public_allowed;
         };
@@ -101,7 +103,8 @@ namespace {
             }
             return identity;
         };
-        std::function<std::optional<ScreenFacts>(MonitorId)> monitor_fn = [this](MonitorId monitor) {
+        std::function<std::optional<ScreenFacts>(MonitorId)> monitor_fn = [this](
+                                                                              MonitorId monitor) {
             order.push_back("monitor_facts");
             if (output) return output;
             ScreenFacts facts;
@@ -125,12 +128,13 @@ namespace {
             order.push_back("can_retain");
             return can_retain;
         };
-        std::function<std::optional<Handle>(const Observation &)> acquire_fn = [this](const Observation &) {
-            order.push_back("acquire");
-            admit(fresh, WindowAnimationCore::MappedPhase{});
-            tracked_has_handle = true;
-            return std::optional<Handle>(fresh);
-        };
+        std::function<std::optional<Handle>(const Observation &)> acquire_fn =
+            [this](const Observation &) {
+                order.push_back("acquire");
+                admit(fresh, WindowAnimationCore::MappedPhase{});
+                tracked_has_handle = true;
+                return std::optional<Handle>(fresh);
+            };
         std::function<Neighbourhood()> neighbourhood_fn = [this] {
             order.push_back("neighbourhood");
             return Neighbourhood{};
@@ -160,7 +164,9 @@ namespace {
             return publish_current ? *publish_current : still_orig();
         };
 
-        Fixture() { admit(handle, WindowAnimationCore::MappedPhase{}); }
+        Fixture() {
+            admit(handle, WindowAnimationCore::MappedPhase{});
+        }
 
         void admit(Handle value, WindowAnimationCore::MappedPhase phase) {
             WindowAnimationCore::Record entry{.origin = kWindow,
@@ -172,7 +178,9 @@ namespace {
             core.admit(std::move(entry));
         }
 
-        WindowAnimationCore::Record *record(Handle value) { return core.record(value); }
+        WindowAnimationCore::Record *record(Handle value) {
+            return core.record(value);
+        }
 
         CloseAdmissionFacts facts() {
             CloseAdmissionFacts value;
@@ -216,7 +224,8 @@ namespace {
         }
 
         ClosePublicationHooks publish_hooks() {
-            return {.still_current = publish_still_fn, .detach_transformer = detach_fn, .end = end_fn};
+            return {
+                .still_current = publish_still_fn, .detach_transformer = detach_fn, .end = end_fn};
         }
 
         bool saw(const std::string &entry) const {
@@ -256,8 +265,15 @@ int main() {
         Place place = admitted.ready->place;
         place.near.alone = true;
         const auto outcome = WindowCloseAdmission::publish_standard(fixture.core,
-            fixture.lifetimes.ticket(), fixture.handle, admitted.ready->observation, place,
-            capabilities, CloseStart::Owned, false, now, fixture.publish_hooks());
+            fixture.lifetimes.ticket(),
+            fixture.handle,
+            admitted.ready->observation,
+            place,
+            capabilities,
+            CloseStart::Owned,
+            false,
+            now,
+            fixture.publish_hooks());
         CHECK(outcome == CloseAdmissionOutcome::StandardCapture);
         const auto *entry = fixture.record(fixture.handle);
         CHECK(entry && entry->is_pending());
@@ -287,8 +303,15 @@ int main() {
         CHECK(admitted.outcome == CloseAdmissionOutcome::StandardReady);
         if (!admitted.ready) return 1;
         const auto outcome = WindowCloseAdmission::publish_standard(fixture.core,
-            fixture.lifetimes.ticket(), fixture.handle, admitted.ready->observation,
-            admitted.ready->place, {}, CloseStart::Declined, false, now, fixture.publish_hooks());
+            fixture.lifetimes.ticket(),
+            fixture.handle,
+            admitted.ready->observation,
+            admitted.ready->place,
+            {},
+            CloseStart::Declined,
+            false,
+            now,
+            fixture.publish_hooks());
         CHECK(outcome == CloseAdmissionOutcome::Declined);
         CHECK(fixture.end_calls == 1 && fixture.last_end == End::Interrupted);
         CHECK(fixture.record(fixture.handle) && fixture.record(fixture.handle)->is_mapped());
@@ -303,8 +326,15 @@ int main() {
         bool current = false;
         fixture.publish_current = &current;
         const auto outcome = WindowCloseAdmission::publish_standard(fixture.core,
-            fixture.lifetimes.ticket(), fixture.handle, admitted.ready->observation,
-            admitted.ready->place, {}, CloseStart::Owned, false, now, fixture.publish_hooks());
+            fixture.lifetimes.ticket(),
+            fixture.handle,
+            admitted.ready->observation,
+            admitted.ready->place,
+            {},
+            CloseStart::Owned,
+            false,
+            now,
+            fixture.publish_hooks());
         CHECK(outcome == CloseAdmissionOutcome::NoOp);
         CHECK(fixture.end_calls == 0);
         const auto *entry = fixture.record(fixture.handle);
@@ -379,7 +409,7 @@ int main() {
         const auto identity_pos = std::find(fixture.order.begin(), fixture.order.end(), "identity");
         CHECK(identity_pos != fixture.order.end());
         CHECK(identity_pos != fixture.order.end() &&
-            std::find(identity_pos, fixture.order.end(), "public") != fixture.order.end());
+              std::find(identity_pos, fixture.order.end(), "public") != fixture.order.end());
         CHECK(fixture.saw_before("public", "prepare_drawn:7"));
         CHECK(fixture.saw_before("blur", "prepare_drawn:7"));
 
@@ -397,8 +427,11 @@ int main() {
         mismatch_facts.drawn_open = true;
         mismatch_facts.drawn_handoff = true;
         mismatch_facts.previous = other;
-        const auto rejected = WindowCloseAdmission::admit_pre_style(
-            mismatched.core, mismatched.lifetimes.ticket(), mismatch_facts, mismatched.hooks(), now);
+        const auto rejected = WindowCloseAdmission::admit_pre_style(mismatched.core,
+            mismatched.lifetimes.ticket(),
+            mismatch_facts,
+            mismatched.hooks(),
+            now);
         CHECK(rejected.outcome == CloseAdmissionOutcome::EndInterrupted);
         CHECK(!mismatched.saw("prepare_drawn:7"));
         CHECK(!mismatched.saw("identity"));

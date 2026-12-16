@@ -15,7 +15,7 @@ namespace {
         bool expired = false;
         std::optional<Handle> handle{};
     };
-}
+}  // namespace
 
 int main() {
     TrackedWindows<Entry> windows;

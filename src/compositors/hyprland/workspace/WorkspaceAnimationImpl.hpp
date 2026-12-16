@@ -81,9 +81,9 @@
 #include "gl/FramebufferAllocationState.hpp"
 #include "perf/LiveProfiler.hpp"
 #include "workspace/WorkspaceCallbackScope.hpp"
+#include "workspace/WorkspaceCaptureActivity.hpp"
 #include "workspace/WorkspaceCapturePlan.hpp"
 #include "workspace/WorkspaceHookLifetime.hpp"
-#include "workspace/WorkspaceCaptureActivity.hpp"
 #include "workspace/WorkspaceIdentity.hpp"
 #include "workspace/WorkspacePackageScene.hpp"
 #include "workspace/WorkspaceProfiling.hpp"
@@ -144,9 +144,15 @@ class CWorkspaceAnimation::Impl : public std::enable_shared_from_this<Impl> {
         struct Authority {
             enum class State : std::uint8_t { Unclaimed, Native, Replacement };
 
-            bool unclaimed() const { return m_state == State::Unclaimed; }
-            bool native() const { return m_state == State::Native; }
-            bool has_replacement() const { return m_state == State::Replacement; }
+            bool unclaimed() const {
+                return m_state == State::Unclaimed;
+            }
+            bool native() const {
+                return m_state == State::Native;
+            }
+            bool has_replacement() const {
+                return m_state == State::Replacement;
+            }
             bool owns(const hyprimate::workspace::TurnTicket &ticket) const {
                 return m_state == State::Replacement && m_ticket.ticket == ticket.ticket &&
                        m_ticket.revision == ticket.revision;
@@ -672,7 +678,10 @@ class CWorkspaceAnimation::Impl : public std::enable_shared_from_this<Impl> {
     std::optional<std::string> m_invalid_curve;
     CHyprSignalListener m_lock_listener;
     CHyprSignalListener m_wallpaper_listener;
-    hyprimate::workspace::CaptureActivity<MonitorState, SP<Render::IFramebuffer>, hyprimate::workspace::WorkspaceCapture> m_capture_activity;
+    hyprimate::workspace::CaptureActivity<MonitorState,
+        SP<Render::IFramebuffer>,
+        hyprimate::workspace::WorkspaceCapture>
+        m_capture_activity;
     MutationSession *m_mutation_session = nullptr;
     PHLMONITORREF m_gesture_monitor;
     std::vector<std::shared_ptr<MonitorState>> m_states;

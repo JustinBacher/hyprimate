@@ -1,0 +1,1 @@
+/usr/bin/c++ -O2 -g -DNDEBUG -Wl,--dependency-file=CMakeFiles/compute-example.dir/link.d "CMakeFiles/compute-example.dir/examples/compute/main.cpp.o" -o compute-example  libcompute-gles.a libcompute-source.a /usr/lib/libEGL.so /usr/lib/libGLESv2.so

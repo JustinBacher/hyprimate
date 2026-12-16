@@ -1,0 +1,2 @@
+/usr/bin/ar qc libcompute-source.a "CMakeFiles/compute-source.dir/src/compute/KernelSource.cpp.o"
+/usr/bin/ranlib libcompute-source.a

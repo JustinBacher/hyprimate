@@ -17,33 +17,56 @@ namespace {
         bool lifecycle = true, alive = true, retire_on_handoff = false, public_only = false;
         std::uint64_t incarnation = 5;
         int selection_calls = 0, handoff_calls = 0, public_calls = 0, retain_calls = 0;
-        std::function<bool(config::Style)> public_only_fn = [this](config::Style) { return public_only; };
-        std::function<bool()> public_source_fn = [this] { ++public_calls; return true; };
+        std::function<bool(config::Style)> public_only_fn = [this](config::Style) {
+            return public_only;
+        };
+        std::function<bool()> public_source_fn = [this] {
+            ++public_calls;
+            return true;
+        };
         std::function<bool(config::Style)> native_fn = [](config::Style) { return false; };
         std::function<bool()> blur_fn = [] { return false; };
-        std::function<std::optional<bool>(config::Style)> draws_fn = [](config::Style) -> std::optional<bool> { return true; };
-        std::function<std::optional<bool>(config::Style)> supports_fn = [](config::Style) -> std::optional<bool> { return true; };
-        std::function<std::optional<bool>(config::Style, MotionKind, std::function_ref<bool()>)> can_begin_fn =
-            [](config::Style, MotionKind, std::function_ref<bool()>) -> std::optional<bool> { return true; };
-        std::function<std::optional<bool>(config::Style)> exclusive_fn = [](config::Style) -> std::optional<bool> { return false; };
+        std::function<std::optional<bool>(config::Style)> draws_fn =
+            [](config::Style) -> std::optional<bool> { return true; };
+        std::function<std::optional<bool>(config::Style)> supports_fn =
+            [](config::Style) -> std::optional<bool> { return true; };
+        std::function<std::optional<bool>(config::Style, MotionKind, std::function_ref<bool()>)>
+            can_begin_fn = [](config::Style,
+                               MotionKind,
+                               std::function_ref<bool()>) -> std::optional<bool> { return true; };
+        std::function<std::optional<bool>(config::Style)> exclusive_fn =
+            [](config::Style) -> std::optional<bool> { return false; };
         std::function<bool()> base_fn = [] { return false; };
         std::function<bool(Box)> independent_fn = [](Box) { return false; };
-        std::function<std::optional<Box>()> previous_fn = []() -> std::optional<Box> { return std::nullopt; };
-        std::function<std::optional<MotionKind>(config::Style)> fallback_fn = [](config::Style) -> std::optional<MotionKind> { return std::nullopt; };
-        std::function<bool(Handle, MotionKind)> retain_fn = [this](Handle, MotionKind) { ++retain_calls; return false; };
+        std::function<std::optional<Box>()> previous_fn = []() -> std::optional<Box> {
+            return std::nullopt;
+        };
+        std::function<std::optional<MotionKind>(config::Style)> fallback_fn =
+            [](config::Style) -> std::optional<MotionKind> { return std::nullopt; };
+        std::function<bool(Handle, MotionKind)> retain_fn = [this](Handle, MotionKind) {
+            ++retain_calls;
+            return false;
+        };
         std::function<MappedMotionSelectionProbe(config::Style, MotionKind)> selection_fn =
-            [this](config::Style, MotionKind) { ++selection_calls; return MappedMotionSelectionProbe{true, true}; };
+            [this](config::Style, MotionKind) {
+                ++selection_calls;
+                return MappedMotionSelectionProbe{true, true};
+            };
         std::function<std::optional<bool>(Handle, MotionKind, bool)> handoff_fn =
             [this](Handle handle, MotionKind, bool) -> std::optional<bool> {
-                ++handoff_calls;
-                if (retire_on_handoff) core.retire(handle, End::Interrupted, false,
-                    [](const WindowAnimationCore::Record &, End) {});
-                return true;
-            };
-        std::function<TrackedAdmissionState *()> admission_fn = [this]() -> TrackedAdmissionState * {
+            ++handoff_calls;
+            if (retire_on_handoff)
+                core.retire(
+                    handle, End::Interrupted, false, [](const WindowAnimationCore::Record &, End) {
+                    });
+            return true;
+        };
+        std::function<TrackedAdmissionState *()> admission_fn =
+            [this]() -> TrackedAdmissionState * {
             return alive && incarnation == 5 ? &admission : nullptr;
         };
-        std::function<WindowAnimationCore::MappedPhase *()> phase_fn = [this]() -> WindowAnimationCore::MappedPhase * {
+        std::function<WindowAnimationCore::MappedPhase *()> phase_fn =
+            [this]() -> WindowAnimationCore::MappedPhase * {
             if (!alive || incarnation != 5) return nullptr;
             auto *entry = core.mapped_record(handle);
             return entry ? &entry->mapped() : nullptr;
@@ -57,79 +80,134 @@ namespace {
         };
         std::function<bool()> still_fn = [this] { return phase_fn() != nullptr; };
         Fixture() {
-            WindowAnimationCore::Record entry{.origin = 42, .monitor = 1, .workspace = 1,
-                .captured_scale = 1, .handle = handle,
-                .phase = WindowAnimationCore::MappedPhase{}, .window_lifecycle = lifecycle};
+            WindowAnimationCore::Record entry{.origin = 42,
+                .monitor = 1,
+                .workspace = 1,
+                .captured_scale = 1,
+                .handle = handle,
+                .phase = WindowAnimationCore::MappedPhase{},
+                .window_lifecycle = lifecycle};
             core.admit(std::move(entry));
         }
-        WindowAnimationCore::MappedPhase *phase() { return phase_fn(); }
+        WindowAnimationCore::MappedPhase *phase() {
+            return phase_fn();
+        }
         MappedAdmissionHooks hooks() {
-            return {public_only_fn, public_source_fn, native_fn, blur_fn, draws_fn, supports_fn,
-                can_begin_fn, exclusive_fn, base_fn, independent_fn, previous_fn, fallback_fn,
-                retain_fn, selection_fn, handoff_fn, admission_fn, phase_fn, current_fn,
-                lifecycle_fn, still_fn};
+            return {public_only_fn,
+                public_source_fn,
+                native_fn,
+                blur_fn,
+                draws_fn,
+                supports_fn,
+                can_begin_fn,
+                exclusive_fn,
+                base_fn,
+                independent_fn,
+                previous_fn,
+                fallback_fn,
+                retain_fn,
+                selection_fn,
+                handoff_fn,
+                admission_fn,
+                phase_fn,
+                current_fn,
+                lifecycle_fn,
+                still_fn};
         }
         MappedAdmissionFacts facts(std::optional<MotionKind> active = std::nullopt) {
-            return MappedAdmissionFacts{.floating = false, .animating_in = true,
-                .no_screen_share = false, .driven = false, .goal_body = kGoal,
-                .policy_style = kStyle, .open_style = kStyle, .move_style = kStyle,
-                .resize_style = kStyle, .policy_opening = true, .policy_enabled = true,
-                .policy_inert = false, .active_motion = active,
-                .motion_style_override = std::nullopt, .current_handle = handle};
+            return MappedAdmissionFacts{.floating = false,
+                .animating_in = true,
+                .no_screen_share = false,
+                .driven = false,
+                .goal_body = kGoal,
+                .policy_style = kStyle,
+                .open_style = kStyle,
+                .move_style = kStyle,
+                .resize_style = kStyle,
+                .policy_opening = true,
+                .policy_enabled = true,
+                .policy_inert = false,
+                .active_motion = active,
+                .motion_style_override = std::nullopt,
+                .current_handle = handle};
         }
     };
-}
+}  // namespace
 
 int main() {
     static_assert(std::is_copy_constructible_v<TrackedAdmissionState>);
     static_assert(std::is_move_constructible_v<TrackedAdmissionState>);
     static_assert(std::is_copy_assignable_v<TrackedAdmissionState>);
     {
-        Fixture f; f.admission.opening_edge = Edge::Top;
+        Fixture f;
+        f.admission.opening_edge = Edge::Top;
         auto plan = WindowMappedAdmission::prepare(f.facts(MotionKind::Move), f.hooks());
         CHECK(!plan.aborted && plan.opening && plan.open_override);
         CHECK(f.admission.opening_seen && !f.admission.opening_edge);
-        CHECK(f.admission.native_open_goal && detail::same_box(*f.admission.native_open_goal, kGoal));
+        CHECK(
+            f.admission.native_open_goal && detail::same_box(*f.admission.native_open_goal, kGoal));
         CHECK(f.selection_calls == 1);
     }
     {
-        Fixture f; auto facts = f.facts(); facts.floating = true;
+        Fixture f;
+        auto facts = f.facts();
+        facts.floating = true;
         auto plan = WindowMappedAdmission::prepare(facts, f.hooks());
         CHECK(!plan.opening && !plan.open_override);
-        facts = f.facts(); facts.animating_in = false; f.admission.native_open_goal = kGoal;
+        facts = f.facts();
+        facts.animating_in = false;
+        f.admission.native_open_goal = kGoal;
         (void)WindowMappedAdmission::prepare(facts, f.hooks());
         CHECK(!f.admission.native_open_goal && !f.admission.opening_seen);
     }
     {
-        TrackedAdmissionState state; state.rejected_motion = MotionKind::Move;
+        TrackedAdmissionState state;
+        state.rejected_motion = MotionKind::Move;
         state.reset_for_reload(std::nullopt);
         CHECK(!state.opening_seen && !state.native_open_goal && !state.rejected_motion);
-        Observation previous; previous.animating_in = true; previous.goal_body = kGoal;
+        Observation previous;
+        previous.animating_in = true;
+        previous.goal_body = kGoal;
         state.reset_for_reload(previous);
-        CHECK(state.opening_seen && state.native_open_goal && detail::same_box(*state.native_open_goal, kGoal));
+        CHECK(state.opening_seen && state.native_open_goal &&
+              detail::same_box(*state.native_open_goal, kGoal));
     }
     {
-        Fixture f; auto facts = f.facts();
+        Fixture f;
+        auto facts = f.facts();
         CHECK(WindowMappedAdmission::policy_motion_style(facts, MotionKind::Resize) == kStyle);
-        CHECK(WindowMappedAdmission::policy_motion_style(facts, MotionKind::ConfiguredMove) == kStyle);
+        CHECK(WindowMappedAdmission::policy_motion_style(facts, MotionKind::ConfiguredMove) ==
+              kStyle);
         CHECK(WindowMappedAdmission::policy_motion_style(facts, MotionKind::Move) == kStyle);
-        CHECK(!WindowMappedAdmission::independent_motion(true, false, false, false, kGoal, kGoal, true, false, false));
-        CHECK(WindowMappedAdmission::independent_motion(true, true, false, false, kGoal, kGoal, true, false, false));
-        CHECK(WindowMappedAdmission::independent_motion(true, false, false, false, kGoal, Box{0, 0, 1, 1}, true, false, false));
-        CHECK(!WindowMappedAdmission::independent_motion(false, true, false, false, kGoal, kGoal, true, false, false));
-        CHECK(WindowMappedAdmission::open_interpolation(kGoal, std::nullopt, false, false, kGoal, true, false, false, false));
-        CHECK(WindowMappedAdmission::open_interpolation(std::nullopt, kGoal, true, false, kGoal, false, true, true, false));
-        CHECK(!WindowMappedAdmission::open_interpolation(std::nullopt, kGoal, false, false, kGoal, true, false, false, false));
-        CHECK(!WindowMappedAdmission::open_interpolation(std::nullopt, kGoal, true, false, kGoal, true, false, false, true));
+        CHECK(!WindowMappedAdmission::independent_motion(
+            true, false, false, false, kGoal, kGoal, true, false, false));
+        CHECK(WindowMappedAdmission::independent_motion(
+            true, true, false, false, kGoal, kGoal, true, false, false));
+        CHECK(WindowMappedAdmission::independent_motion(
+            true, false, false, false, kGoal, Box{0, 0, 1, 1}, true, false, false));
+        CHECK(!WindowMappedAdmission::independent_motion(
+            false, true, false, false, kGoal, kGoal, true, false, false));
+        CHECK(WindowMappedAdmission::open_interpolation(
+            kGoal, std::nullopt, false, false, kGoal, true, false, false, false));
+        CHECK(WindowMappedAdmission::open_interpolation(
+            std::nullopt, kGoal, true, false, kGoal, false, true, true, false));
+        CHECK(!WindowMappedAdmission::open_interpolation(
+            std::nullopt, kGoal, false, false, kGoal, true, false, false, false));
+        CHECK(!WindowMappedAdmission::open_interpolation(
+            std::nullopt, kGoal, true, false, kGoal, true, false, false, true));
     }
     {
-        Fixture f; auto *phase = f.phase(); phase->pending_lifecycle_motion = MotionKind::Resize;
+        Fixture f;
+        auto *phase = f.phase();
+        phase->pending_lifecycle_motion = MotionKind::Resize;
         auto plan = WindowMappedAdmission::prepare(f.facts(), f.hooks());
-        CHECK(!plan.aborted && plan.active_motion == MotionKind::Resize && plan.motion_style == kStyle);
+        CHECK(!plan.aborted && plan.active_motion == MotionKind::Resize &&
+              plan.motion_style == kStyle);
         CHECK(phase->pending_lifecycle_motion == MotionKind::Resize && plan.pending_handoff);
     }
     {
-        Fixture f; f.phase()->pending_lifecycle_motion = MotionKind::Move;
+        Fixture f;
+        f.phase()->pending_lifecycle_motion = MotionKind::Move;
         f.handoff_fn = [&](Handle, MotionKind kind, bool require_sample) -> std::optional<bool> {
             ++f.handoff_calls;
             CHECK(kind == MotionKind::Move && !require_sample);
@@ -140,32 +218,48 @@ int main() {
         CHECK(f.selection_calls == 0 && f.handoff_calls == 1);
     }
     {
-        Fixture f; f.phase()->mapped_motion = MotionKind::Resize;
-        f.retain_fn = [&](Handle, MotionKind kind) { ++f.retain_calls; CHECK(kind == MotionKind::Move); return true; };
+        Fixture f;
+        f.phase()->mapped_motion = MotionKind::Resize;
+        f.retain_fn = [&](Handle, MotionKind kind) {
+            ++f.retain_calls;
+            CHECK(kind == MotionKind::Move);
+            return true;
+        };
         auto plan = WindowMappedAdmission::prepare(f.facts(MotionKind::Move), f.hooks());
-        CHECK(!plan.aborted && plan.active_motion == MotionKind::Resize && !plan.retain_open_motion);
+        CHECK(
+            !plan.aborted && plan.active_motion == MotionKind::Resize && !plan.retain_open_motion);
         CHECK(f.retain_calls == 1);
     }
     {
-        Fixture f; f.phase()->mapped_motion = MotionKind::ConfiguredMove;
+        Fixture f;
+        f.phase()->mapped_motion = MotionKind::ConfiguredMove;
         auto plan = WindowMappedAdmission::prepare(f.facts(MotionKind::Move), f.hooks());
-        CHECK(!plan.retain_open_motion && f.retain_calls == 0 && plan.active_motion == MotionKind::Move);
+        CHECK(!plan.retain_open_motion && f.retain_calls == 0 &&
+              plan.active_motion == MotionKind::Move);
     }
     {
-        Fixture f; f.retire_on_handoff = true; f.admission.rejected_motion = MotionKind::Resize;
+        Fixture f;
+        f.retire_on_handoff = true;
+        f.admission.rejected_motion = MotionKind::Resize;
         auto plan = WindowMappedAdmission::prepare(f.facts(MotionKind::Move), f.hooks());
         CHECK(plan.aborted && f.handoff_calls == 1);
-        CHECK(f.admission.rejected_motion == MotionKind::Resize && f.core.mapped_record(f.handle) == nullptr);
+        CHECK(f.admission.rejected_motion == MotionKind::Resize &&
+              f.core.mapped_record(f.handle) == nullptr);
     }
     {
-        Fixture f; f.incarnation = 6;
+        Fixture f;
+        f.incarnation = 6;
         auto plan = WindowMappedAdmission::prepare(f.facts(MotionKind::Move), f.hooks());
         CHECK(plan.aborted && f.selection_calls == 0);
     }
     {
         Fixture f;
-        f.handoff_fn = [&](Handle, MotionKind, bool) -> std::optional<bool> { ++f.handoff_calls; return true; };
-        auto facts = f.facts(MotionKind::Move); facts.driven = true;
+        f.handoff_fn = [&](Handle, MotionKind, bool) -> std::optional<bool> {
+            ++f.handoff_calls;
+            return true;
+        };
+        auto facts = f.facts(MotionKind::Move);
+        facts.driven = true;
         auto plan = WindowMappedAdmission::prepare(facts, f.hooks());
         CHECK(!plan.aborted && plan.compatible_handoff);
         CHECK(WindowMappedAdmission::resolve_current(plan, facts, f.hooks()));
@@ -173,19 +267,31 @@ int main() {
         CHECK(f.phase()->pending_lifecycle_motion == MotionKind::Move);
     }
     {
-        Fixture f; f.public_only = true;
-        f.public_source_fn = [&] { ++f.public_calls; return false; };
-        auto facts = f.facts(); auto plan = WindowMappedAdmission::prepare(facts, f.hooks());
+        Fixture f;
+        f.public_only = true;
+        f.public_source_fn = [&] {
+            ++f.public_calls;
+            return false;
+        };
+        auto facts = f.facts();
+        auto plan = WindowMappedAdmission::prepare(facts, f.hooks());
         CHECK(WindowMappedAdmission::resolve_current(plan, facts, f.hooks()));
         CHECK(!plan.current_allowed && plan.interrupt_current && f.public_calls == 2);
     }
     {
-        Fixture f; int calls = 0;
-        f.can_begin_fn = [&](config::Style, MotionKind, std::function_ref<bool()> blur)
-            -> std::optional<bool> { ++calls; (void)blur(); return false; };
-        CHECK(WindowMappedAdmission::mapped_allowed(kStyle, true, true, MotionKind::Move, false, f.hooks()));
+        Fixture f;
+        int calls = 0;
+        f.can_begin_fn =
+            [&](config::Style, MotionKind, std::function_ref<bool()> blur) -> std::optional<bool> {
+            ++calls;
+            (void)blur();
+            return false;
+        };
+        CHECK(WindowMappedAdmission::mapped_allowed(
+            kStyle, true, true, MotionKind::Move, false, f.hooks()));
         CHECK(calls == 0);
-        CHECK(!WindowMappedAdmission::mapped_allowed(kStyle, false, false, MotionKind::Move, false, f.hooks()));
+        CHECK(!WindowMappedAdmission::mapped_allowed(
+            kStyle, false, false, MotionKind::Move, false, f.hooks()));
         CHECK(calls == 1);
     }
     return g_failures == 0 ? 0 : 1;

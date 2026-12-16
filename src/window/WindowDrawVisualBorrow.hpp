@@ -31,14 +31,20 @@ namespace hyprimate::animation {
         if (perf::enabled()) {
             perf::resource_sample(profile,
                 sizeof(state) + (buffers.window.capacity() + buffers.under.capacity() +
-                                    buffers.shade.capacity()) * sizeof(Vertex),
+                                    buffers.shade.capacity()) *
+                                    sizeof(Vertex),
                 0);
         }
         bool indexed = false;
         if constexpr (requires { Canvas::indexed_meshes(); }) indexed = Canvas::indexed_meshes();
         if (!live()) return false;
-        const MeshTarget<Vertex> target{draw.source, draw.output, draw.image_origin,
-            draw.image_size, draw.scale, &buffers, indexed};
+        const MeshTarget<Vertex> target{draw.source,
+            draw.output,
+            draw.image_origin,
+            draw.image_size,
+            draw.scale,
+            &buffers,
+            indexed};
         const auto mesh = [&] {
             HYPRIMATE_CPU_SCOPE((perf::Key{perf::Domain::Window, "sheet", "mesh-fill"}));
             return Style::mesh(state, target, resources);

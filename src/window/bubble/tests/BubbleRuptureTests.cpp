@@ -510,7 +510,8 @@ namespace {
 
         const auto &again_flat = detail::collapse(flat);
         CHECK(&again_flat == &first_flat);
-        CHECK(again_flat.time == flat_snapshot.time && again_flat.position == flat_snapshot.position &&
+        CHECK(again_flat.time == flat_snapshot.time &&
+              again_flat.position == flat_snapshot.position &&
               again_flat.merge_count == flat_snapshot.merge_count);
         CHECK(first_other.time == other_snapshot.time &&
               first_other.position == other_snapshot.position);
@@ -521,7 +522,8 @@ namespace {
         spherical_twin.spherical = true;
         const auto &spherical = detail::collapse(spherical_twin);
         CHECK(&spherical != &first_flat);
-        CHECK(spherical.time != flat_snapshot.time || spherical.position.x != flat_snapshot.position.x ||
+        CHECK(spherical.time != flat_snapshot.time ||
+              spherical.position.x != flat_snapshot.position.x ||
               spherical.position.y != flat_snapshot.position.y);
         CHECK(&detail::collapse(flat) == &first_flat);
 

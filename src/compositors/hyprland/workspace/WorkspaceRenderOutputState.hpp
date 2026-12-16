@@ -36,8 +36,8 @@ namespace hyprimate::workspace {
             if (recorded(monitor)) {
                 return true;
             }
-            std::erase_if(m_ready,
-                [&](const auto &item) { return item.monitor.lock() == monitor; });
+            std::erase_if(
+                m_ready, [&](const auto &item) { return item.monitor.lock() == monitor; });
             m_ready.push_back({monitor, monitor->m_output});
             return true;
         }
@@ -53,8 +53,8 @@ namespace hyprimate::workspace {
             if (!monitor || monitor->m_solitaryClient.expired()) {
                 return;
             }
-            if (std::ranges::none_of(
-                    m_scanout_inhibited, [&](const auto &weak) { return weak.lock() == monitor; })) {
+            if (std::ranges::none_of(m_scanout_inhibited,
+                    [&](const auto &weak) { return weak.lock() == monitor; })) {
                 m_scanout_inhibited.emplace_back(monitor);
             }
             monitor->m_solitaryClient.reset();
@@ -93,8 +93,7 @@ namespace hyprimate::workspace {
 
         [[nodiscard]] bool recorded(const PHLMONITOR &monitor) const {
             return std::ranges::any_of(m_ready, [&](const auto &item) {
-                return item.monitor.lock() == monitor &&
-                       item.output.lock() == monitor->m_output;
+                return item.monitor.lock() == monitor && item.output.lock() == monitor->m_output;
             });
         }
 

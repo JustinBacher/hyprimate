@@ -128,7 +128,8 @@ namespace hyprimate::workspace {
             const SP<Render::IFramebuffer> &framebuffer) noexcept {
             return framebuffer ? static_cast<std::uint64_t>(framebuffer->m_size.x) *
                                      static_cast<std::uint64_t>(framebuffer->m_size.y) *
-                                     hyprimate::shader::hyprland::drm_bytes_per_pixel(framebuffer->m_drmFormat)
+                                     hyprimate::shader::hyprland::drm_bytes_per_pixel(
+                                         framebuffer->m_drmFormat)
                                : 0;
         }
 
@@ -176,8 +177,8 @@ namespace hyprimate::workspace {
             const NColorManagement::PImageDescription &description,
             std::string_view label = "hyprimate workspace capture") {
             CaptureAllocation result;
-            const bool wide_color =
-                hyprimate::shader::hyprland::drm_bytes_per_pixel(static_cast<DRMFormat>(format)) == 8;
+            const bool wide_color = hyprimate::shader::hyprland::drm_bytes_per_pixel(
+                                        static_cast<DRMFormat>(format)) == 8;
             const auto BYTES = capture_extent_bytes(size.x, size.y, wide_color);
             if (!BYTES) {
                 result.outcome = CaptureAllocationOutcome::InvalidExtent;

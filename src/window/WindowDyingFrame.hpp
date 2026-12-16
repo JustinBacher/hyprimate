@@ -39,9 +39,11 @@ namespace hyprimate::animation {
     };
 
     struct DyingPostAdvanceHooks {
-        std::function_ref<bool(std::uint64_t configure_revision, std::uint64_t continuation_revision)>
+        std::function_ref<bool(
+            std::uint64_t configure_revision, std::uint64_t continuation_revision)>
             advance_current;
-        std::function_ref<bool(const WindowAnimationCore::Record &, const DyingView &)> geometry_allowed;
+        std::function_ref<bool(const WindowAnimationCore::Record &, const DyingView &)>
+            geometry_allowed;
         std::function_ref<void(WindowAnimationCore::Record &, const DyingView &)> damage_dying;
     };
 
@@ -87,8 +89,11 @@ namespace hyprimate::animation {
         std::function_ref<std::optional<FadeoutFacts>(std::uint64_t)> close_facts;
         std::function_ref<bool()> session_unlocked;
         std::function_ref<bool(MonitorId)> workspace_switch;
-        std::function_ref<bool(const WindowAnimationCore::Record &, const DyingView &)> geometry_allowed;
-        std::function_ref<void(Handle, const FadeoutFacts &, const FrameStamp &,
+        std::function_ref<bool(const WindowAnimationCore::Record &, const DyingView &)>
+            geometry_allowed;
+        std::function_ref<void(Handle,
+            const FadeoutFacts &,
+            const FrameStamp &,
             const ContinuationObservationGeometry &)>
             approve;
         std::function_ref<DyingFrameGeneration()> generation;
@@ -147,8 +152,11 @@ namespace hyprimate::animation {
         std::function_ref<std::optional<FadeoutFacts>(std::uint64_t)> close_facts;
         std::function_ref<bool()> session_unlocked;
         std::function_ref<bool(MonitorId)> workspace_switch;
-        std::function_ref<bool(const WindowAnimationCore::Record &, const DyingView &)> geometry_allowed;
-        std::function_ref<void(Handle, const FadeoutFacts &, const FrameStamp &,
+        std::function_ref<bool(const WindowAnimationCore::Record &, const DyingView &)>
+            geometry_allowed;
+        std::function_ref<void(Handle,
+            const FadeoutFacts &,
+            const FrameStamp &,
             const ContinuationObservationGeometry &)>
             approve;
         std::function_ref<bool(const DyingFrameGeneration &)> revisions_current;
@@ -163,23 +171,35 @@ namespace hyprimate::animation {
     // phases. Hooks borrow host state; records are always re-resolved afterwards.
     class WindowDyingFrame {
       public:
-        static bool revoked(WindowAnimationCore &core, Handle handle,
-            const CallbackLifetime::Ticket &ticket, const DyingPrivacyHooks &hooks);
-        static DyingPendingPhase pending_phase(WindowAnimationCore &core, Handle handle,
-            const CallbackLifetime::Ticket &ticket, Clock::time_point now);
-        static DyingAwaitingPhase awaiting_phase(WindowAnimationCore &core, Handle handle,
-            const CallbackLifetime::Ticket &ticket, const FrameStamp &stamp,
+        static bool revoked(WindowAnimationCore &core,
+            Handle handle,
+            const CallbackLifetime::Ticket &ticket,
+            const DyingPrivacyHooks &hooks);
+        static DyingPendingPhase pending_phase(WindowAnimationCore &core,
+            Handle handle,
+            const CallbackLifetime::Ticket &ticket,
+            Clock::time_point now);
+        static DyingAwaitingPhase awaiting_phase(WindowAnimationCore &core,
+            Handle handle,
+            const CallbackLifetime::Ticket &ticket,
+            const FrameStamp &stamp,
             std::optional<std::function_ref<bool(MonitorId)>> workspace_switch);
-        static DyingPostAdvanceResult post_advance(WindowAnimationCore &core, Handle handle,
-            const DyingPostAdvanceFacts &facts, const DyingPostAdvanceHooks &hooks);
+        static DyingPostAdvanceResult post_advance(WindowAnimationCore &core,
+            Handle handle,
+            const DyingPostAdvanceFacts &facts,
+            const DyingPostAdvanceHooks &hooks);
         static DyingTerminalPhaseResult terminal_phase(DyingTerminalSnapshot facts);
         static DyingTerminalAvailability terminal_availability(bool observation_requested,
             const DyingFrameGeneration &generation,
             std::function_ref<bool(const DyingFrameGeneration &)> revisions_current);
-        static DyingFirstCloseResult first_close_approval(WindowAnimationCore &core, Handle handle,
-            const CallbackLifetime::Ticket &ticket, const DyingFirstCloseFacts &facts,
+        static DyingFirstCloseResult first_close_approval(WindowAnimationCore &core,
+            Handle handle,
+            const CallbackLifetime::Ticket &ticket,
+            const DyingFirstCloseFacts &facts,
             const DyingFirstCloseHooks &hooks);
-        static DyingTerminalApprovalResult terminal_approval(WindowAnimationCore &core, Handle handle,
-            const DyingTerminalApprovalFacts &facts, const DyingTerminalApprovalHooks &hooks);
+        static DyingTerminalApprovalResult terminal_approval(WindowAnimationCore &core,
+            Handle handle,
+            const DyingTerminalApprovalFacts &facts,
+            const DyingTerminalApprovalHooks &hooks);
     };
 }  // namespace hyprimate::animation

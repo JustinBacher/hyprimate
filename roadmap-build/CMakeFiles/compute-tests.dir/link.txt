@@ -1,0 +1,1 @@
+/usr/bin/c++ -O2 -g -DNDEBUG -Wl,--wrap=glCreateShader -Wl,--wrap=glTexStorage2D -Wl,--dependency-file=CMakeFiles/compute-tests.dir/link.d "CMakeFiles/compute-tests.dir/src/compute/tests/ComputeTests.cpp.o" -o compute-tests  libcompute-gles.a libcompute-source.a /usr/lib/libEGL.so /usr/lib/libGLESv2.so

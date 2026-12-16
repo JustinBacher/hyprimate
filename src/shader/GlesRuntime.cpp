@@ -1753,10 +1753,17 @@ namespace hyprimate::shader {
         auto &state = *self.continuation_state;
         const auto &decl = self.owner->package.continuations[*self.continuation];
         std::size_t records = 0;
-        if (const char *rejected = state.preflight(decl, screen, output, inputs, notices,
-                draws.size(), self.transaction.have_tick,
+        if (const char *rejected = state.preflight(decl,
+                screen,
+                output,
+                inputs,
+                notices,
+                draws.size(),
+                self.transaction.have_tick,
                 self.transaction.have_tick ? self.transaction.pending_frame.frame.tick : 0,
-                self.gpu.capture.width, self.gpu.capture.height, records))
+                self.gpu.capture.width,
+                self.gpu.capture.height,
+                records))
             return fail(error, rejected);
         state.begin(screen, output, inputs, notices, records);
         const Impl::ContinuationState::BorrowGuard clear{state};
@@ -1820,14 +1827,12 @@ namespace hyprimate::shader {
             state.prepare_draw(draw, decl, passes, borrowed_environment != nullptr);
         if (preparation.status == Impl::ContinuationState::DrawPreflight::InvalidDraw)
             return fail(error, "invalid continuation candidate draw");
-        if (preparation.status ==
-            Impl::ContinuationState::DrawPreflight::UndeclaredPlacement) {
+        if (preparation.status == Impl::ContinuationState::DrawPreflight::UndeclaredPlacement) {
             state.clear_prefixes();
             m_impl->transaction.faulted = true;
             return fail(error, "undeclared placement");
         }
-        if (preparation.status ==
-            Impl::ContinuationState::DrawPreflight::WallpaperNotDeclared)
+        if (preparation.status == Impl::ContinuationState::DrawPreflight::WallpaperNotDeclared)
             return fail(error, "continuation wallpaper input is not declared");
         Source source{};
         if (borrowed_environment) {
@@ -2034,7 +2039,8 @@ namespace hyprimate::shader {
             }
             lane.gpu.capture_storage_allocated = true;
         }
-        const bool result = lane.execute_render(source, target, gles_detail::CaptureRequest{}, error);
+        const bool result =
+            lane.execute_render(source, target, gles_detail::CaptureRequest{}, error);
         capture_guard.committed = result;
         return result;
     }
@@ -2481,7 +2487,8 @@ namespace hyprimate::shader {
                    program.package.window_lifecycle->worker_version == 3 &&
                    !program.package.window_lifecycle->normalized_worker()) {
             const auto *selected =
-                (staged_pose ? window_state->has_stage : window_state->has_commit) ? route.pose : nullptr;
+                (staged_pose ? window_state->has_stage : window_state->has_commit) ? route.pose
+                                                                                   : nullptr;
             if (selected && selected->frame.event == Event::Resize) {
                 const double scale = window_state->observation.scale;
                 capture_pixels = {selected->frame.window_capture[2] * scale,
@@ -2593,8 +2600,7 @@ namespace hyprimate::shader {
             guard->invalidate_samplers();
             const auto &pose = *route.pose;
             Timing timing{pose.frame, seed_values(pose.frame.seed)};
-            timing.raster_values =
-                staged_pose ? &w.staged_values : &w.committed_values;
+            timing.raster_values = staged_pose ? &w.staged_values : &w.committed_values;
             if (program.package.window_lifecycle->normalized_worker()) {
                 timing.frame.width = w.worker->frame.width;
                 timing.frame.height = w.worker->frame.height;
@@ -2774,8 +2780,7 @@ namespace hyprimate::shader {
     }
 
     bool Instance::Impl::admit_nonwindow_raster(bool source_free, std::string &error) const {
-        if (!owner->armed || transaction.faulted)
-            return fail(error, "no usable shader instance");
+        if (!owner->armed || transaction.faulted) return fail(error, "no usable shader instance");
         if (is_retired_window())
             return fail(error, "retired window requires its dedicated draw route");
         if (continuation ? !source_free : owner->package.window_lifecycle.has_value())
@@ -2789,8 +2794,7 @@ namespace hyprimate::shader {
         bool pair_replay_active,
         bool retired_route,
         std::string &error) const {
-        if (!owner->armed || transaction.faulted)
-            return fail(error, "no usable shader instance");
+        if (!owner->armed || transaction.faulted) return fail(error, "no usable shader instance");
         const auto &program = *owner;
         if (program.package.environment.original &&
             std::ranges::any_of(program.package.continuations,
@@ -2806,11 +2810,10 @@ namespace hyprimate::shader {
             return fail(error, "retired window requires its dedicated draw route");
         if (continuation || !program.package.window_lifecycle.has_value())
             return fail(error, "incompatible shader render route");
-        if (target.blur_mask &&
-            (!program.package.blur_mask || mode != WindowDrawMode::Replay ||
-                ((program.package.window_lifecycle->normalized_worker() ||
-                     source.snapshot_sampling) &&
-                    !pair_replay_active)))
+        if (target.blur_mask && (!program.package.blur_mask || mode != WindowDrawMode::Replay ||
+                                    ((program.package.window_lifecycle->normalized_worker() ||
+                                         source.snapshot_sampling) &&
+                                        !pair_replay_active)))
             return fail(error, "window blur mask requires a declared, read-only private replay");
         return true;
     }
@@ -2844,9 +2847,8 @@ namespace hyprimate::shader {
             const auto &backing = snapshot.backing_size;
             const auto &origin = snapshot.crop_origin;
             const auto &rect = snapshot.presentation;
-            if (backing[0] <= 0 || backing[1] <= 0 ||
-                backing[0] > program.limits.texture || backing[1] > program.limits.texture ||
-                origin[0] < 0 || origin[1] < 0 ||
+            if (backing[0] <= 0 || backing[1] <= 0 || backing[0] > program.limits.texture ||
+                backing[1] > program.limits.texture || origin[0] < 0 || origin[1] < 0 ||
                 std::int64_t{origin[0]} + source.width > backing[0] ||
                 std::int64_t{origin[1]} + source.height > backing[1] ||
                 !std::ranges::all_of(rect, [](float value) { return std::isfinite(value); }) ||
@@ -2864,8 +2866,7 @@ namespace hyprimate::shader {
         const RasterNeeds &needs,
         RasterFacts &facts,
         std::string &error) {
-        if (!owner->armed || transaction.faulted)
-            return fail(error, "no usable shader instance");
+        if (!owner->armed || transaction.faulted) return fail(error, "no usable shader instance");
         auto &instance = *this;
         if (!needs.update_only) {
             std::pair<std::size_t, std::size_t> range;
@@ -2884,13 +2885,11 @@ namespace hyprimate::shader {
                     continue;
                 facts.output_depth = true;
                 const auto group = instance.gpu.framebuffers[i].depth_index;
-                if (group != MAX_PASSES)
-                    facts.output_depth_groups |= std::uint32_t{1} << group;
+                if (group != MAX_PASSES) facts.output_depth_groups |= std::uint32_t{1} << group;
             }
         }
-        if (needs.require_alpha &&
-            (!target.framebuffer || !target.texture || target.composite || target.blur_mask ||
-                !target.clips.empty()))
+        if (needs.require_alpha && (!target.framebuffer || !target.texture || target.composite ||
+                                       target.blur_mask || !target.clips.empty()))
             return fail(error,
                 "source-free rendering requires an eligible package and private color target");
         if (!needs.allow_private_clip && target.private_clip)
@@ -2992,11 +2991,10 @@ namespace hyprimate::shader {
                 }
             }
         }
-        if ((needs.rectangles_error || program.compute_device ||
-                instance.gpu.depth_count != 0 || program.has_custom_blend) &&
+        if ((needs.rectangles_error || program.compute_device || instance.gpu.depth_count != 0 ||
+                program.has_custom_blend) &&
             !window_rectangles_allow_compute(program.limits)) {
-            if (needs.rectangles_error)
-                return fail(error, needs.rectangles_error);
+            if (needs.rectangles_error) return fail(error, needs.rectangles_error);
             if (program.has_custom_blend)
                 return fail(error,
                     "custom blend package cannot run with active EXT_window_rectangles state");
@@ -3086,9 +3084,10 @@ namespace hyprimate::shader {
             return fail(error, "invalid or aliased borrowed destination texture");
         }
         if (source.lower_scene &&
-            (!needs.sample_lower_scene || target.blur_mask || source.lower_scene == target.texture ||
-                source.lower_scene == source.texture || instance.owns_texture(source.lower_scene) ||
-                !glIsTexture(source.lower_scene) || !valid_source_uv(source.lower_scene_uv)))
+            (!needs.sample_lower_scene || target.blur_mask ||
+                source.lower_scene == target.texture || source.lower_scene == source.texture ||
+                instance.owns_texture(source.lower_scene) || !glIsTexture(source.lower_scene) ||
+                !valid_source_uv(source.lower_scene_uv)))
             return fail(error, "invalid or aliased lower-scene crop");
         if (program.package.environment.used() &&
             source.environment.interactions.size() > MAX_INTERACTIONS)
@@ -3239,10 +3238,8 @@ namespace hyprimate::shader {
         unsigned active_blocks = 0;
         bool clear_final;
 
-        NonwindowRasterScope(Impl &owner_instance,
-            const Target &borrowed,
-            const RasterFacts &facts,
-            bool clear)
+        NonwindowRasterScope(
+            Impl &owner_instance, const Target &borrowed, const RasterFacts &facts, bool clear)
             : instance(owner_instance),
               target(borrowed),
               current(facts.scope.current),
@@ -3250,16 +3247,13 @@ namespace hyprimate::shader {
               output_depth(facts.scope.output_depth),
               output_depth_groups(facts.output_depth_groups),
               separate_simulation(facts.separate_simulation),
-              clear_final(clear) {}
+              clear_final(clear) {
+        }
 
         bool begin(std::string &error) {
             if (output_depth &&
-                !prepare_private_depth_target(instance,
-                    target,
-                    output_depth_groups,
-                    depth_target,
-                    window_depth_lease,
-                    error))
+                !prepare_private_depth_target(
+                    instance, target, output_depth_groups, depth_target, window_depth_lease, error))
                 return false;
             if (!separate_simulation) ensure(use_feedback);
             return true;
@@ -3291,8 +3285,7 @@ namespace hyprimate::shader {
         bool draw_render(const Source &source,
             const Timing &timing,
             std::string &error,
-            std::optional<std::pair<std::size_t, std::size_t>> render_range =
-                std::nullopt) {
+            std::optional<std::pair<std::size_t, std::size_t>> render_range = std::nullopt) {
             // A guard deferred past simulation captures no feedback state.
             ensure(false);
             return instance.phase(Phase::Render,
@@ -3325,17 +3318,16 @@ namespace hyprimate::shader {
         const bool advance_pending =
             request.advance_simulation && (!transaction.primed || transaction.pending);
         const bool live_cpu_update = guest.state && advance_pending;
-        if (request.advance_simulation &&
-            !advance_live_simulation(source,
-                target,
-                scope.draw_state(),
-                scope.active_blocks,
-                scope.clear_final,
-                {.live_cpu_update = live_cpu_update,
-                    .advance_pending = advance_pending,
-                    .pending_source_free = false,
-                    .source_free = false},
-                error))
+        if (request.advance_simulation && !advance_live_simulation(source,
+                                              target,
+                                              scope.draw_state(),
+                                              scope.active_blocks,
+                                              scope.clear_final,
+                                              {.live_cpu_update = live_cpu_update,
+                                                  .advance_pending = advance_pending,
+                                                  .pending_source_free = false,
+                                                  .source_free = false},
+                                              error))
             return false;
         const bool drawn = scope.draw_render(source, transaction.committed_frame, error);
         // There is no second copy of guest or GPU state; never replay a tick
@@ -3357,8 +3349,7 @@ namespace hyprimate::shader {
         needs.advance_simulation = request.advance_simulation;
         needs.allow_final_viewport = continuation.has_value();
         RasterFacts facts;
-        if (!admit_nonwindow_raster(true, error))
-            return false;
+        if (!admit_nonwindow_raster(true, error)) return false;
         if (!owner->source_free)
             return fail(error,
                 "source-free rendering requires an eligible package and private color target");
@@ -3370,17 +3361,16 @@ namespace hyprimate::shader {
         const bool advance_pending =
             request.advance_simulation && (!transaction.primed || transaction.pending);
         const bool live_cpu_update = guest.state && advance_pending;
-        if (request.advance_simulation &&
-            !advance_live_simulation(source,
-                target,
-                scope.draw_state(),
-                scope.active_blocks,
-                scope.clear_final,
-                {.live_cpu_update = live_cpu_update,
-                    .advance_pending = advance_pending,
-                    .pending_source_free = advance_pending,
-                    .source_free = true},
-                error))
+        if (request.advance_simulation && !advance_live_simulation(source,
+                                              target,
+                                              scope.draw_state(),
+                                              scope.active_blocks,
+                                              scope.clear_final,
+                                              {.live_cpu_update = live_cpu_update,
+                                                  .advance_pending = advance_pending,
+                                                  .pending_source_free = advance_pending,
+                                                  .source_free = true},
+                                              error))
             return false;
         const auto &timing =
             advance_pending ? transaction.pending_frame : transaction.committed_frame;
@@ -3465,13 +3455,10 @@ namespace hyprimate::shader {
             return false;
         NonwindowRasterScope scope(*this, target, facts, true);
         if (!scope.begin(error)) return false;
-        const bool drawn = scope.draw_render(source,
-            transaction.committed_frame,
-            error,
-            std::pair{request.begin, request.end});
+        const bool drawn = scope.draw_render(
+            source, transaction.committed_frame, error, std::pair{request.begin, request.end});
         scope.restore();
-        if (!drawn || !gl_ok(error, "restoring caller state after source-free draw"))
-            return false;
+        if (!drawn || !gl_ok(error, "restoring caller state after source-free draw")) return false;
         return true;
     }
 
@@ -3501,11 +3488,9 @@ namespace hyprimate::shader {
         WindowState *window_state = guest.window();
         WindowRoute route;
         WindowRoutePlanner planner{*this, target, route, error};
-        if (!planner.plan(request, window_state))
-            return false;
+        if (!planner.plan(request, window_state)) return false;
         needs.step_window_update = route.step_window_update;
-        needs.step_window_compute =
-            route.step_window_update && !owner->compute_kernels.empty();
+        needs.step_window_compute = route.step_window_update && !owner->compute_kernels.empty();
         WindowExecutionFacts execution_facts;
         execution_facts.execution = &request.execution;
         execution_facts.mode = request.mode;
@@ -3536,11 +3521,9 @@ namespace hyprimate::shader {
         WindowState *window_state = guest.window();
         WindowRoute route;
         WindowRoutePlanner planner{*this, target, route, error};
-        if (!planner.plan(request, window_state))
-            return false;
+        if (!planner.plan(request, window_state)) return false;
         needs.step_window_update = route.step_window_update;
-        needs.step_window_compute =
-            route.step_window_update && !owner->compute_kernels.empty();
+        needs.step_window_compute = route.step_window_update && !owner->compute_kernels.empty();
         auto execution = request.execution;
         WindowExecutionFacts execution_facts;
         execution_facts.execution = &execution;
@@ -3562,8 +3545,7 @@ namespace hyprimate::shader {
         needs.rectangles_error =
             "window lifecycle cannot run with active EXT_window_rectangles state";
         RasterFacts facts;
-        if (!admit_window_raster_entry(
-                source, target, WindowDrawMode::Replay, false, true, error))
+        if (!admit_window_raster_entry(source, target, WindowDrawMode::Replay, false, true, error))
             return false;
         const auto raster_begin = owner->package.window_lifecycle->raster_begin();
         needs.render_range = std::pair<std::size_t, std::size_t>{raster_begin, raster_begin + 1};
@@ -3601,11 +3583,9 @@ namespace hyprimate::shader {
         WindowState *window_state = guest.window();
         WindowRoute route;
         WindowRoutePlanner planner{*this, target, route, error};
-        if (!planner.plan(request, window_state))
-            return false;
+        if (!planner.plan(request, window_state)) return false;
         needs.step_window_update = route.step_window_update;
-        needs.step_window_compute =
-            route.step_window_update && !owner->compute_kernels.empty();
+        needs.step_window_compute = route.step_window_update && !owner->compute_kernels.empty();
         auto execution = RenderExecutionContext::normal();
         WindowExecutionFacts execution_facts;
         execution_facts.execution = &execution;

@@ -19,14 +19,23 @@ namespace hyprimate::animation {
     template <class Ref>
     class NativeWindowBorrow {
       public:
-        NativeWindowBorrow(const Ref &ref, WindowId id, std::uint64_t incarnation,
-            CallbackLifetime::Ticket ticket)
-            : m_ref(ref), m_id(id), m_incarnation(incarnation), m_ticket(std::move(ticket)) {}
+        NativeWindowBorrow(
+            const Ref &ref, WindowId id, std::uint64_t incarnation, CallbackLifetime::Ticket ticket)
+            : m_ref(ref), m_id(id), m_incarnation(incarnation), m_ticket(std::move(ticket)) {
+        }
 
-        [[nodiscard]] const Ref &reference() const { return m_ref; }
-        [[nodiscard]] WindowId id() const { return m_id; }
-        [[nodiscard]] std::uint64_t incarnation() const { return m_incarnation; }
-        [[nodiscard]] const CallbackLifetime::Ticket &ticket() const { return m_ticket; }
+        [[nodiscard]] const Ref &reference() const {
+            return m_ref;
+        }
+        [[nodiscard]] WindowId id() const {
+            return m_id;
+        }
+        [[nodiscard]] std::uint64_t incarnation() const {
+            return m_incarnation;
+        }
+        [[nodiscard]] const CallbackLifetime::Ticket &ticket() const {
+            return m_ticket;
+        }
 
         [[nodiscard]] auto *reborrow(auto &registry) const {
             return m_ticket.valid() ? registry.find(m_id, m_incarnation) : nullptr;
@@ -84,7 +93,8 @@ namespace hyprimate::animation {
         void forget(WindowId id, std::uint64_t incarnation) {
             const auto match = std::ranges::find(m_order, id, &Item::id);
             if (match != m_order.end() && match->incarnation == incarnation &&
-                !m_entries.get(match->slot)->handle) erase(match);
+                !m_entries.get(match->slot)->handle)
+                erase(match);
         }
 
         std::optional<WindowId> take_expired() {
@@ -100,9 +110,8 @@ namespace hyprimate::animation {
 
         // Callbacks can retire/retrack entries. Do not visit new incarnations in
         // this sweep, and never dereference the previously visited entry again.
-        void for_each_existing(this auto &self,
-            const CallbackLifetime::Ticket &ticket,
-            auto &&visit) {
+        void for_each_existing(
+            this auto &self, const CallbackLifetime::Ticket &ticket, auto &&visit) {
             if (!ticket.valid()) return;
             const auto limit = self.m_next_incarnation;
             std::size_t index = 0;
@@ -115,8 +124,8 @@ namespace hyprimate::animation {
                     self.m_order[index].incarnation == item.incarnation) {
                     ++index;
                 } else {
-                    const auto next = std::ranges::upper_bound(self.m_order,
-                        item.incarnation, {}, &Item::incarnation);
+                    const auto next = std::ranges::upper_bound(
+                        self.m_order, item.incarnation, {}, &Item::incarnation);
                     index = static_cast<std::size_t>(next - self.m_order.begin());
                 }
             }

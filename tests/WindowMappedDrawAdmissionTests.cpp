@@ -52,48 +52,55 @@ namespace {
                 .phase = WindowAnimationCore::MappedPhase{},
                 .window_lifecycle = true});
         }
-        ~Fixture() { retire(); }
-        void retire() { core.retire(HANDLE, End::Interrupted, false, [](const auto &, End) {}); }
+        ~Fixture() {
+            retire();
+        }
+        void retire() {
+            core.retire(HANDLE, End::Interrupted, false, [](const auto &, End) {});
+        }
         DrawAdmission::Result query() {
             const auto ticket = lifetime.ticket();
             DrawAdmission owner(core, HANDLE, ticket, core.record(HANDLE)->phase.index());
-            return owner.admit(facts, {
-                .borrow = []() -> std::optional<MappedWorkerSourceBorrow> {
-                    return MappedWorkerSourceBorrow{WINDOW, INCARNATION};
-                },
-                .observe = [&](const MappedWorkerSourceBorrow &) -> std::optional<Observation> {
-                    if (retire_on_observe) retire();
-                    return observation;
-                },
-                .still_current = [&](const MappedWorkerSourceBorrow &borrow) {
-                    return borrow.origin == WINDOW && borrow.incarnation == INCARNATION;
-                },
-                .source_allowed = [&](const MappedWorkerSourceBorrow &, const Observation &) {
-                    ++source_calls;
-                    return true;
-                },
-                .blur_required = [](const MappedWorkerSourceBorrow &) { return false; },
-                .previous = [&](const MappedWorkerSourceBorrow &) -> std::optional<Observation> {
-                    return previous;
-                },
-                .canvas_pass = [&] {
-                    if (retire_on_pass) retire();
-                    return pass;
-                },
-                .canvas_captures_pixels = [&] { return captures; },
-                .monitor_facts = [&](MonitorId monitor) -> std::optional<ScreenFacts> {
-                    ++output_calls;
-                    if (advance_on_output) ++core.record(HANDLE)->last_frame;
-                    return ScreenFacts{.monitor = monitor,
-                        .now = {},
-                        .screen = observation.screen,
-                        .work_area = observation.work_area,
-                        .scale = observation.scale};
-                },
-            });
+            return owner.admit(facts,
+                {
+                    .borrow = []() -> std::optional<MappedWorkerSourceBorrow> {
+                        return MappedWorkerSourceBorrow{WINDOW, INCARNATION};
+                    },
+                    .observe = [&](const MappedWorkerSourceBorrow &) -> std::optional<Observation> {
+                        if (retire_on_observe) retire();
+                        return observation;
+                    },
+                    .still_current =
+                        [&](const MappedWorkerSourceBorrow &borrow) {
+                            return borrow.origin == WINDOW && borrow.incarnation == INCARNATION;
+                        },
+                    .source_allowed =
+                        [&](const MappedWorkerSourceBorrow &, const Observation &) {
+                            ++source_calls;
+                            return true;
+                        },
+                    .blur_required = [](const MappedWorkerSourceBorrow &) { return false; },
+                    .previous = [&](const MappedWorkerSourceBorrow &)
+                        -> std::optional<Observation> { return previous; },
+                    .canvas_pass =
+                        [&] {
+                            if (retire_on_pass) retire();
+                            return pass;
+                        },
+                    .canvas_captures_pixels = [&] { return captures; },
+                    .monitor_facts = [&](MonitorId monitor) -> std::optional<ScreenFacts> {
+                        ++output_calls;
+                        if (advance_on_output) ++core.record(HANDLE)->last_frame;
+                        return ScreenFacts{.monitor = monitor,
+                            .now = {},
+                            .screen = observation.screen,
+                            .work_area = observation.work_area,
+                            .scale = observation.scale};
+                    },
+                });
         }
     };
-}
+}  // namespace
 
 int main() {
     {

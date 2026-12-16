@@ -14,11 +14,14 @@ namespace hyprimate::animation {
     template <class Style, class Port, class Resources>
     class WindowStylePreparation {
       public:
-        WindowStylePreparation(Port &port, Resources &resources,
-            CallbackLifetime::Ticket ticket, std::uint64_t seed)
-            : m_port(port), m_resources(resources), m_ticket(std::move(ticket)),
+        WindowStylePreparation(
+            Port &port, Resources &resources, CallbackLifetime::Ticket ticket, std::uint64_t seed)
+            : m_port(port),
+              m_resources(resources),
+              m_ticket(std::move(ticket)),
               m_slot(resources.animations.emplace(
-                  std::in_place, [&] { return Style::start(resources, seed); })) {}
+                  std::in_place, [&] { return Style::start(resources, seed); })) {
+        }
         ~WindowStylePreparation() {
             if (m_published) return;
             if (m_visuals_started && m_ticket.alive()) m_port.release_visuals(handle());
@@ -31,12 +34,16 @@ namespace hyprimate::animation {
         WindowStylePreparation(const WindowStylePreparation &) = delete;
         WindowStylePreparation &operator=(const WindowStylePreparation &) = delete;
 
-        [[nodiscard]] Handle handle() const { return {Style::KIND, m_slot.index, m_slot.generation}; }
+        [[nodiscard]] Handle handle() const {
+            return {Style::KIND, m_slot.index, m_slot.generation};
+        }
         void acquire_visuals() {
             m_visuals_started = true;
             m_port.acquire_visuals(handle());
         }
-        void publish() noexcept { m_published = true; }
+        void publish() noexcept {
+            m_published = true;
+        }
 
       private:
         Port &m_port;

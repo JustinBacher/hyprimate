@@ -175,11 +175,15 @@ class CAnimationCloseRenderer {
         Emit &&emit);
     void draw_item(Render::CRenderContext &ctx, const PHLMONITOR &monitor, const BatchItem &item);
     [[nodiscard]] RetainedClosePlan prepare_owner_pending_bridge(Render::CRenderContext &ctx,
-        const PHLMONITOR &monitor, const BatchItem &item,
-        const std::optional<hyprimate::animation::DyingView> &view, CloseRenderGuard &guard);
+        const PHLMONITOR &monitor,
+        const BatchItem &item,
+        const std::optional<hyprimate::animation::DyingView> &view,
+        CloseRenderGuard &guard);
     [[nodiscard]] RetainedClosePlan prepare_retained_close(Render::CRenderContext &ctx,
-        const PHLMONITOR &monitor, const BatchItem &item,
-        const hyprimate::animation::DyingView &view, CloseRenderGuard &guard);
+        const PHLMONITOR &monitor,
+        const BatchItem &item,
+        const hyprimate::animation::DyingView &view,
+        CloseRenderGuard &guard);
 
     HANDLE m_handle;
     HyprWindowAnimations &m_animations;

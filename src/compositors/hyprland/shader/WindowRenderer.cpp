@@ -1182,9 +1182,8 @@ namespace hyprimate::shader {
             const auto allocation_bytes = [](const Image &image) {
                 const auto texture = image->getTexture();
                 const auto format = image->m_drmFormat;
-                return image_bytes(texture->m_size.x,
-                    texture->m_size.y,
-                    drm_bytes_per_pixel(format));
+                return image_bytes(
+                    texture->m_size.x, texture->m_size.y, drm_bytes_per_pixel(format));
             };
             if (stock_scene) scene_bytes = allocation_bytes(stock_scene->framebuffer);
             const auto matte_bytes =

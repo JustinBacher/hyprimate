@@ -67,7 +67,10 @@ namespace {
                 calls.emplace_back("current");
                 return current;
             };
-            const auto report = [&] { ++report_calls; calls.emplace_back("report"); };
+            const auto report = [&] {
+                ++report_calls;
+                calls.emplace_back("report");
+            };
             const auto identity_allowed = [&] {
                 ++identity_calls;
                 calls.emplace_back("identity");
@@ -89,8 +92,13 @@ namespace {
                 if (invalidate_on_crop) current = false;
                 return crop;
             };
-            const PendingCloseBindHooks hooks{still_pending, facts_current, report,
-                identity_allowed, output_matches, accepts_partial, accepts_crop};
+            const PendingCloseBindHooks hooks{still_pending,
+                facts_current,
+                report,
+                identity_allowed,
+                output_matches,
+                accepts_partial,
+                accepts_crop};
             return WindowCloseBind::validate(facts, hooks);
         }
     };
@@ -100,21 +108,27 @@ namespace {
         close.public_close_only = true;
         close.native_close_blur = true;
         close.recenter_close = true;
-        return {.close = close, .since = Clock::now(),
+        return {.close = close,
+            .since = Clock::now(),
             .target = WindowAnimationCore::CaptureTarget::Owned,
             .rollback_fadeout = 77};
     }
 
-    void admit_dying(WindowAnimationCore &core, Handle handle, bool running, bool owner_pending = false) {
+    void admit_dying(
+        WindowAnimationCore &core, Handle handle, bool running, bool owner_pending = false) {
         auto pending = pending_phase();
         FadeoutFacts fadeout;
         fadeout.fadeout = 77;
-        WindowAnimationCore::DyingState dying{.close = std::move(pending.close), .fadeout = 77,
-            .fadeout_info = fadeout, .close_revision = 4};
-        WindowAnimationCore::Record record{.origin = kWindow, .monitor = kMonitor,
-            .workspace = kWorkspace, .handle = handle,
-            .phase = WindowAnimationCore::DyingOwnedPhase{.state = std::move(dying),
-                .captured_alpha = 1, .blank_open = false}};
+        WindowAnimationCore::DyingState dying{.close = std::move(pending.close),
+            .fadeout = 77,
+            .fadeout_info = fadeout,
+            .close_revision = 4};
+        WindowAnimationCore::Record record{.origin = kWindow,
+            .monitor = kMonitor,
+            .workspace = kWorkspace,
+            .handle = handle,
+            .phase = WindowAnimationCore::DyingOwnedPhase{
+                .state = std::move(dying), .captured_alpha = 1, .blank_open = false}};
         record.window_lifecycle = true;
         record.current.running = running;
         record.current.owner_pending = owner_pending;
@@ -231,8 +245,8 @@ int main() {
             geometry_called = true;
             return false;
         };
-        const auto result = WindowCloseBind::rollback_if_geometry_rejected(core, handle, lifetime.ticket(), 77,
-            view, pending_phase(), allowed);
+        const auto result = WindowCloseBind::rollback_if_geometry_rejected(
+            core, handle, lifetime.ticket(), 77, view, pending_phase(), allowed);
         CHECK(result == WindowCloseBind::GeometryRollback::RolledBack);
         CHECK(geometry_called);
         CHECK(core.record(handle) && core.record(handle)->is_pending());
@@ -247,9 +261,11 @@ int main() {
         const Handle handle{.style = kStyle, .index = 5, .generation = 6};
         admit_dying(core, handle, true);
         const auto view = WindowAnimationCore::dying_view(*core.record(handle));
-        const auto allowed = [](const WindowAnimationCore::Record &, const DyingView &) { return true; };
-        const auto result = WindowCloseBind::rollback_if_geometry_rejected(core, handle, lifetime.ticket(), 77,
-            view, pending_phase(), allowed);
+        const auto allowed = [](const WindowAnimationCore::Record &, const DyingView &) {
+            return true;
+        };
+        const auto result = WindowCloseBind::rollback_if_geometry_rejected(
+            core, handle, lifetime.ticket(), 77, view, pending_phase(), allowed);
         CHECK(result == WindowCloseBind::GeometryRollback::Accepted);
         CHECK(core.record(handle) && core.record(handle)->is_dying());
         retire(core, handle);
@@ -266,8 +282,8 @@ int main() {
             geometry_called = true;
             return false;
         };
-        const auto result = WindowCloseBind::rollback_if_geometry_rejected(core, handle, ticket, 77,
-            std::nullopt, pending_phase(), allowed);
+        const auto result = WindowCloseBind::rollback_if_geometry_rejected(
+            core, handle, ticket, 77, std::nullopt, pending_phase(), allowed);
         CHECK(result == WindowCloseBind::GeometryRollback::Stale);
         CHECK(!geometry_called);
         CHECK(core.record(handle) && core.record(handle)->is_dying());
@@ -283,8 +299,8 @@ int main() {
             geometry_called = true;
             return false;
         };
-        const auto result = WindowCloseBind::rollback_if_geometry_rejected(core, handle, lifetime.ticket(), 77,
-            std::nullopt, pending_phase(), allowed);
+        const auto result = WindowCloseBind::rollback_if_geometry_rejected(
+            core, handle, lifetime.ticket(), 77, std::nullopt, pending_phase(), allowed);
         CHECK(result == WindowCloseBind::GeometryRollback::Accepted);
         CHECK(!geometry_called);
         CHECK(core.record(handle) && core.record(handle)->is_dying());
@@ -301,8 +317,8 @@ int main() {
             return false;
         };
         const auto view = WindowAnimationCore::dying_view(*core.record(handle));
-        const auto result = WindowCloseBind::rollback_if_geometry_rejected(core, handle, ticket, 77,
-            view, pending_phase(), allowed);
+        const auto result = WindowCloseBind::rollback_if_geometry_rejected(
+            core, handle, ticket, 77, view, pending_phase(), allowed);
         CHECK(result == WindowCloseBind::GeometryRollback::Stale);
         CHECK(core.record(handle) && core.record(handle)->is_dying());
         retire(core, handle);
@@ -318,8 +334,8 @@ int main() {
             ++const_cast<WindowAnimationCore::Record &>(record).last_frame;
             return false;
         };
-        const auto result = WindowCloseBind::rollback_if_geometry_rejected(core, handle, ticket, 77,
-            view, pending_phase(), allowed);
+        const auto result = WindowCloseBind::rollback_if_geometry_rejected(
+            core, handle, ticket, 77, view, pending_phase(), allowed);
         CHECK(result == WindowCloseBind::GeometryRollback::Stale);
         CHECK(core.record(handle) && core.record(handle)->is_dying());
         CHECK(core.record(handle)->last_frame == 1);

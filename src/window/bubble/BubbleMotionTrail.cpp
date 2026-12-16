@@ -58,8 +58,7 @@ namespace hyprimate {
                 const double HALF_WIDTH_DRAW = draw01();
                 const double REACH_DRAW = draw01();
                 start_strand(trailing_angle(),
-                    std::max(
-                        6.0, ACROSS * (.03 + (.07 * DENSITY)) * (.7 + (.6 * HALF_WIDTH_DRAW))),
+                    std::max(6.0, ACROSS * (.03 + (.07 * DENSITY)) * (.7 + (.6 * HALF_WIDTH_DRAW))),
                     480 + (380 * DENSITY),
                     (260 + (420 * REACH_DRAW)) * (.6 + (.8 * DENSITY)));
             }

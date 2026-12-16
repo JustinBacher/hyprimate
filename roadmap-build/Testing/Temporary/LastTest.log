@@ -1,0 +1,43 @@
+Start testing: Dec 15 22:23 EST
+----------------------------------------------------------
+121/156 Testing: live-profiler-tests
+121/156 Test: live-profiler-tests
+Command: "/home/justin/.local/bin/python3.12" "/home/justin/checkouts/roadmap-p0/tests/test_live_profiler.py" "/home/justin/checkouts/roadmap-p0/roadmap-build/live-profiler-probe"
+Directory: /home/justin/checkouts/roadmap-p0/roadmap-build
+"live-profiler-tests" start time: Dec 15 22:23 EST
+Output:
+----------------------------------------------------------
+.........................
+----------------------------------------------------------------------
+Ran 25 tests in 0.004s
+
+OK
+<end of output>
+Test time =   0.16 sec
+----------------------------------------------------------
+Test Passed.
+"live-profiler-tests" end time: Dec 15 22:23 EST
+"live-profiler-tests" time elapsed: 00:00:00
+----------------------------------------------------------
+
+156/156 Testing: plugin-symbol-tests
+156/156 Test: plugin-symbol-tests
+Command: "/home/justin/.local/bin/python3.12" "-m" "unittest" "discover" "-s" "/home/justin/checkouts/roadmap-p0/tests" "-p" "test_plugin_symbols.py"
+Directory: /home/justin/checkouts/roadmap-p0/roadmap-build
+"plugin-symbol-tests" start time: Dec 15 22:23 EST
+Output:
+----------------------------------------------------------
+......
+----------------------------------------------------------------------
+Ran 6 tests in 1.607s
+
+OK
+<end of output>
+Test time =   1.65 sec
+----------------------------------------------------------
+Test Passed.
+"plugin-symbol-tests" end time: Dec 15 22:23 EST
+"plugin-symbol-tests" time elapsed: 00:00:01
+----------------------------------------------------------
+
+End testing: Dec 15 22:23 EST

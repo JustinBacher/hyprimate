@@ -32,8 +32,8 @@ namespace hyprimate::shader::gles_detail {
 
         // The replay guard installs the alternative generation's compiled
         // composite pass; every other pass keeps the instance's own.
-        const CompiledPass *select_pass(const CompiledPass *fallback,
-            bool render_pass) const noexcept {
+        const CompiledPass *select_pass(
+            const CompiledPass *fallback, bool render_pass) const noexcept {
             return alternative && render_pass ? alternative : fallback;
         }
 
@@ -82,10 +82,9 @@ namespace hyprimate::shader::gles_detail {
                 cpu_start = ::hyprimate::diagnostics::smoke_raster::thread_cpu_ms();
             }
             ~OwnerGuard() {
-                session.result.bookkeeping_cpu_ms =
-                    std::max(0.0,
-                        ::hyprimate::diagnostics::smoke_raster::thread_cpu_ms() - cpu_start -
-                            session.phase_cpu_ms);
+                session.result.bookkeeping_cpu_ms = std::max(0.0,
+                    ::hyprimate::diagnostics::smoke_raster::thread_cpu_ms() - cpu_start -
+                        session.phase_cpu_ms);
                 session.active = false;
             }
             OwnerGuard(const OwnerGuard &) = delete;
@@ -102,24 +101,24 @@ namespace hyprimate::shader::gles_detail {
             std::chrono::steady_clock::time_point draw_start{};
 
             CompositeTimer(SmokeDiagnosticSession &session_in, bool timed_in)
-                : session(session_in), timed(timed_in) {}
+                : session(session_in), timed(timed_in) {
+            }
             void begin_clear() {
-                if (timed)
-                    clear_start = ::hyprimate::diagnostics::smoke_raster::finish_now();
+                if (timed) clear_start = ::hyprimate::diagnostics::smoke_raster::finish_now();
             }
             void begin_draw(bool cleared) {
                 if (!timed) return;
                 draw_start = ::hyprimate::diagnostics::smoke_raster::finish_now();
                 if (cleared)
                     session.result.clear_wall_ms +=
-                        ::hyprimate::diagnostics::smoke_raster::duration_ms(clear_start,
-                            draw_start);
+                        ::hyprimate::diagnostics::smoke_raster::duration_ms(
+                            clear_start, draw_start);
             }
             void finish() {
                 if (timed)
                     session.result.composite_wall_ms +=
-                        ::hyprimate::diagnostics::smoke_raster::duration_ms(draw_start,
-                            ::hyprimate::diagnostics::smoke_raster::finish_now());
+                        ::hyprimate::diagnostics::smoke_raster::duration_ms(
+                            draw_start, ::hyprimate::diagnostics::smoke_raster::finish_now());
             }
         };
 
@@ -152,14 +151,12 @@ namespace hyprimate::shader::gles_detail {
             if (!timer.timed) return;
             const double cpu =
                 ::hyprimate::diagnostics::smoke_raster::thread_cpu_ms() - timer.cpu_start;
-            const double wall = ::hyprimate::diagnostics::smoke_raster::duration_ms(timer.start,
-                ::hyprimate::diagnostics::smoke_raster::finish_now());
+            const double wall = ::hyprimate::diagnostics::smoke_raster::duration_ms(
+                timer.start, ::hyprimate::diagnostics::smoke_raster::finish_now());
             const auto draws = draws_now - timer.draws_before;
             if (raster_profiled) {
-                ::hyprimate::diagnostics::smoke_raster::raster_pass(name.c_str(),
-                    wall,
-                    cpu,
-                    static_cast<unsigned long long>(draws));
+                ::hyprimate::diagnostics::smoke_raster::raster_pass(
+                    name.c_str(), wall, cpu, static_cast<unsigned long long>(draws));
             } else if (name == "pressure") {
                 result.pressure_cpu_ms += cpu;
                 result.pressure_wall_ms += wall;

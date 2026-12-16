@@ -8,9 +8,8 @@ namespace hyprimate::animation {
         const WarpTrackedFacts &current) {
         if (!ticket.valid()) return false;
         if (restoring) {
-            return !current.present ||
-                   (current.incarnation == incarnation && !current.driven &&
-                       (!current.handle || current.handle == snapshot_handle));
+            return !current.present || (current.incarnation == incarnation && !current.driven &&
+                                           (!current.handle || current.handle == snapshot_handle));
         }
         return current.present && current.incarnation == incarnation &&
                current.handle == snapshot_handle && current.driven && current.entry_mapped;
@@ -19,8 +18,7 @@ namespace hyprimate::animation {
     bool warp_restore_eligible(const WarpTrackedFacts &current,
         std::uint64_t incarnation,
         const std::optional<Handle> &restore_handle) noexcept {
-        return !current.present ||
-               (current.incarnation == incarnation && !current.driven &&
-                   (!current.handle || current.handle == restore_handle));
+        return !current.present || (current.incarnation == incarnation && !current.driven &&
+                                       (!current.handle || current.handle == restore_handle));
     }
 }  // namespace hyprimate::animation

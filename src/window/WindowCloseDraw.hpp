@@ -26,15 +26,19 @@ namespace hyprimate::animation {
             std::function_ref<bool(WindowAnimationCore::Record &)> revoked;
         };
 
-        WindowCloseDraw(WindowAnimationCore &core,
-            Handle handle,
-            const CallbackLifetime::Ticket &ticket)
-            : m_core(core), m_handle(handle), m_ticket(ticket) {}
+        WindowCloseDraw(
+            WindowAnimationCore &core, Handle handle, const CallbackLifetime::Ticket &ticket)
+            : m_core(core), m_handle(handle), m_ticket(ticket) {
+        }
 
         Result admit(const Facts &facts, const CanvasQueries &canvas, const ReceiptHooks &hooks);
         Result settle(bool drawn, const ReceiptHooks &hooks) const;
-        bool real_pass() const { return m_real_pass; }
-        bool has_bridge() const { return m_bridge.has_value(); }
+        bool real_pass() const {
+            return m_real_pass;
+        }
+        bool has_bridge() const {
+            return m_bridge.has_value();
+        }
 
       private:
         WindowAnimationCore::Record *borrow() const;

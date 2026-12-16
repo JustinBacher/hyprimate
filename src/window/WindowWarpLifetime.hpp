@@ -102,9 +102,15 @@ namespace hyprimate::animation {
                 WindowId id,
                 std::uint64_t incarnation,
                 const CallbackLifetime::Ticket &ticket)
-                : m_owner(owner), m_ticket(ticket),
-                  m_flight{.window = window, .id = id, .incarnation = incarnation,
-                      .previous = owner.m_head, .restore = {}, .restore_handle = {}, .detaches = {}} {
+                : m_owner(owner),
+                  m_ticket(ticket),
+                  m_flight{.window = window,
+                      .id = id,
+                      .incarnation = incarnation,
+                      .previous = owner.m_head,
+                      .restore = {},
+                      .restore_handle = {},
+                      .detaches = {}} {
                 owner.m_head = &m_flight;
             }
             Scope(const Scope &) = delete;
@@ -155,9 +161,8 @@ namespace hyprimate::animation {
             return found;
         }
 
-        static void queue_restore(Flight &flight,
-            const Box &goal,
-            const std::optional<Handle> &handle) {
+        static void queue_restore(
+            Flight &flight, const Box &goal, const std::optional<Handle> &handle) {
             flight.restore = goal;
             flight.restore_handle = handle;
         }
@@ -172,15 +177,13 @@ namespace hyprimate::animation {
         // The caller has already popped this flight. A restoration warp
         // started here pushes a fresh flight above any outer flight, so
         // the drain below still runs only at the outermost finish.
-        void finish(Flight &flight,
-            const CallbackLifetime::Ticket &ticket,
-            const FinishHooks &hooks) {
+        void finish(
+            Flight &flight, const CallbackLifetime::Ticket &ticket, const FinishHooks &hooks) {
             if (flight.restore) {
                 const auto facts = hooks.tracked_facts(flight.id);
                 if (!ticket.alive()) return;
                 if (warp_restore_eligible(facts, flight.incarnation, flight.restore_handle)) {
-                    hooks.warp_body(
-                        flight.window, flight.id, flight.incarnation, *flight.restore);
+                    hooks.warp_body(flight.window, flight.id, flight.incarnation, *flight.restore);
                     if (!ticket.alive()) return;
                     hooks.damage_window(flight.window);
                 }

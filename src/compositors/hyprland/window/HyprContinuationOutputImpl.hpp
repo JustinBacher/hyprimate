@@ -182,12 +182,10 @@ struct CHyprContinuationBase::Shared {
         std::span<const MonitorId> overlaps) const noexcept {
 #ifdef HYPRIMATE_DIAGNOSTICS
         bool overlap = false;
-        for (const MonitorId id : overlaps)
-            overlap |= id != witness.output.monitor;
+        for (const MonitorId id : overlaps) overlap |= id != witness.output.monitor;
         if (overlap)
             SCOPED_RECEIPT("scoped observation denied reason=overlap");
-        else if (!current_output_footprint(
-                     footprint, witness, std::array{witness.output.monitor}))
+        else if (!current_output_footprint(footprint, witness, std::array{witness.output.monitor}))
             SCOPED_RECEIPT("scoped observation denied reason=containment");
         else
             SCOPED_RECEIPT("scoped observation denied reason=output");

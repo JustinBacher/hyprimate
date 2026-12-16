@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+# Pre-commit gate: staged C++ files must already be clang-formatted.
+# Checks the staged blob, not the working file, so partially staged files are judged on what will be committed.
+# Never rewrites or re-stages anything: the worktree may hold other people's unstaged edits.
+# Enable locally with: git config core.hooksPath .githooks
+# Bypass in an emergency with: git commit --no-verify
+set -euo pipefail
+
+repo_root="$(git rev-parse --show-toplevel)"
+cd "$repo_root"
+
+# Mirrors FORMAT_GLOBS in tools/dev/lib/static.py.
+bad=()
+while IFS= read -r -d '' path; do
+    case "$path" in
+        src/*.cpp | src/*.hpp | tests/*.cpp | tests/*.hpp) ;;
+        *) continue ;;
+    esac
+    if ! git show ":$path" | clang-format --assume-filename="$path" --dry-run --Werror >/dev/null 2>&1; then
+        bad+=("$path")
+    fi
+done < <(git diff --cached --name-only --diff-filter=ACMR -z)
+
+if ((${#bad[@]})); then
+    echo >&2 "pre-commit: staged files are not clang-formatted:"
+    printf >&2 '  %s\n' "${bad[@]}"
+    echo >&2 ""
+    echo >&2 "Fix with:  clang-format -i ${bad[*]}"
+    echo >&2 "then 'git add' those files and commit again."
+    exit 1
+fi

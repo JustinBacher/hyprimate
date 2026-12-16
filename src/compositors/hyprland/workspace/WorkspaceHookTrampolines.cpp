@@ -414,8 +414,8 @@ namespace workspace_animation_detail {
             return;
         }
         if (manager != nullptr && mode == Render::eSceneMode::MONITOR &&
-            !manager->m_capture_activity.busy() && !ctx.m_renderingCapture && !ctx.m_renderingSnapshot &&
-            !ctx.readOnlyEffects() &&
+            !manager->m_capture_activity.busy() && !ctx.m_renderingCapture &&
+            !ctx.m_renderingSnapshot && !ctx.readOnlyEffects() &&
             same_output_submission(manager, ctx, monitor, manager->m_output_submission.serial)) {
             const auto serial = manager->m_output_submission.serial;
             // Authored packages replace only the ordinary, full-monitor workspace draw.
@@ -701,7 +701,9 @@ namespace workspace_animation_detail {
         if (ORIGINAL == nullptr) {
             return;
         }
-        auto *entry = manager != nullptr && manager->m_capture_activity.active_entry() ? manager->m_capture_activity.entry() : nullptr;
+        auto *entry = manager != nullptr && manager->m_capture_activity.active_entry()
+                          ? manager->m_capture_activity.entry()
+                          : nullptr;
         auto *frame = entry != nullptr ? manager->m_capture_activity.active_frame() : nullptr;
         hyprimate::workspace::CaptureWindowFacts facts;
         facts.present = window != nullptr;
@@ -753,28 +755,29 @@ namespace workspace_animation_detail {
             }
             const auto SLOT = manager->m_capture_activity.take_floating_slot();
             if (SLOT) {
-            if (frame->floating->size() <= *SLOT) {
-                frame->floating->emplace_back();
-            }
-            auto &item = (*frame->floating)[*SLOT];
-            const Vector2D EXTENT{crop->width, crop->height};
-            prepare_window_capture_target(*manager, *entry, monitor, item.layer.backdrop, EXTENT);
-            prepare_window_capture_target(
-                *manager, *entry, monitor, item.layer.accumulated, EXTENT);
-            if (item.layer.accumulated == nullptr || item.layer.backdrop == nullptr) {
-                manager->m_capture_activity.fail_active();
-            } else {
-                accumulated = item.layer.accumulated;
-                // Retain the framebuffer, not a vector element across native callbacks.
-                item.identity = (manager->m_window_identities.get(window, PHLWINDOW{}) * 4) +
-                                static_cast<std::int64_t>(pass);
-                item.rect = {crop->x / SIZE.x,
-                    crop->y / SIZE.y,
-                    crop->width / SIZE.x,
-                    crop->height / SIZE.y};
-                item.order = static_cast<double>(*SLOT);
-                BOUNDARY(item.layer.backdrop, crop);
-            }
+                if (frame->floating->size() <= *SLOT) {
+                    frame->floating->emplace_back();
+                }
+                auto &item = (*frame->floating)[*SLOT];
+                const Vector2D EXTENT{crop->width, crop->height};
+                prepare_window_capture_target(
+                    *manager, *entry, monitor, item.layer.backdrop, EXTENT);
+                prepare_window_capture_target(
+                    *manager, *entry, monitor, item.layer.accumulated, EXTENT);
+                if (item.layer.accumulated == nullptr || item.layer.backdrop == nullptr) {
+                    manager->m_capture_activity.fail_active();
+                } else {
+                    accumulated = item.layer.accumulated;
+                    // Retain the framebuffer, not a vector element across native callbacks.
+                    item.identity = (manager->m_window_identities.get(window, PHLWINDOW{}) * 4) +
+                                    static_cast<std::int64_t>(pass);
+                    item.rect = {crop->x / SIZE.x,
+                        crop->y / SIZE.y,
+                        crop->width / SIZE.x,
+                        crop->height / SIZE.y};
+                    item.order = static_cast<double>(*SLOT);
+                    BOUNDARY(item.layer.backdrop, crop);
+                }
             }
         }
         ORIGINAL(renderer,

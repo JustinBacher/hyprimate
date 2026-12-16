@@ -485,8 +485,7 @@ namespace hyprimate::perf {
                 if (i) out << ',';
                 const auto &sample = data.outside_intervals[i];
                 out << "{\"monitor\":" << sample.monitor
-                    << ",\"operation\":"
-                    << quoted(sample.operation)
+                    << ",\"operation\":" << quoted(sample.operation)
                     << ",\"start_monotonic_ns\":" << sample.start
                     << ",\"end_monotonic_ns\":" << sample.end
                     << ",\"wall_ns\":" << sample.end - sample.start

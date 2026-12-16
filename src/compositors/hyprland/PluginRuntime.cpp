@@ -1,10 +1,10 @@
 #include <algorithm>
 #include <array>
 #include <chrono>
-#include <exception>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <exception>
 #include <memory>
 #include <optional>
 #include <random>
@@ -315,10 +315,7 @@ static inline void attempt(const char *label, bool critical, F &&op, bool &fatal
     try {
         op();
     } catch (...) {
-        std::fprintf(stderr,
-            "[hyprimate] %s: %s\n",
-            critical ? "Fatal" : "Recoverable",
-            label);
+        std::fprintf(stderr, "[hyprimate] %s: %s\n", critical ? "Fatal" : "Recoverable", label);
         if (critical) {
             fatal_failure = true;
         }
@@ -334,9 +331,18 @@ void CPluginRuntime::Impl::shutdown() noexcept {
     bool fatal_failure = false;
 
     // 1. Event listeners - host deregistration (fail-closed)
-    for (auto *listener : {&m_open, &m_close_event, &m_destroy, &m_pre_checks, &m_pre, &m_stage,
-                 &m_reload, &m_config_refresh, &m_monitor_layout, &m_monitor_removed}) {
-        attempt("deregister event listener", true, [listener] { listener->reset(); }, fatal_failure);
+    for (auto *listener : {&m_open,
+             &m_close_event,
+             &m_destroy,
+             &m_pre_checks,
+             &m_pre,
+             &m_stage,
+             &m_reload,
+             &m_config_refresh,
+             &m_monitor_layout,
+             &m_monitor_removed}) {
+        attempt(
+            "deregister event listener", true, [listener] { listener->reset(); }, fatal_failure);
     }
 
     // 2. Close animation unhook - host callback deregistration (fail-closed)
@@ -349,16 +355,29 @@ void CPluginRuntime::Impl::shutdown() noexcept {
 
     // 4. Continuation shutdown - host pass/hook deregistration (fail-closed)
     if (m_continuation) {
-        attempt("shutdown continuation", true, [this] { m_continuation->shutdown(); }, fatal_failure);
+        attempt(
+            "shutdown continuation", true, [this] { m_continuation->shutdown(); }, fatal_failure);
     }
 
     // 5. Continuation presentation/bind - host pass/hook deregistration (fail-closed)
-    attempt("reset continuation presentation", true, [this] { m_continuation_presentation.reset(); }, fatal_failure);
-    attempt("bind null continuation", true, [this] { m_port.bind_continuation(nullptr); }, fatal_failure);
+    attempt(
+        "reset continuation presentation",
+        true,
+        [this] { m_continuation_presentation.reset(); },
+        fatal_failure);
+    attempt(
+        "bind null continuation",
+        true,
+        [this] { m_port.bind_continuation(nullptr); },
+        fatal_failure);
 
     // 6. Continuation broker shutdown - host callback deregistration (fail-closed)
     if (m_continuation_broker) {
-        attempt("shutdown continuation broker", true, [this] { m_continuation_broker->shutdown(); }, fatal_failure);
+        attempt(
+            "shutdown continuation broker",
+            true,
+            [this] { m_continuation_broker->shutdown(); },
+            fatal_failure);
     }
 
     // 7. Profiler reset - owns registered host commands (fail-closed)
@@ -366,35 +385,53 @@ void CPluginRuntime::Impl::shutdown() noexcept {
 
     // 8. Workspace shutdown - host hook/pass deregistration (fail-closed)
     if (m_workspace) {
-        attempt("shutdown workspace animation", true, [this] { m_workspace->shutdown(); }, fatal_failure);
+        attempt(
+            "shutdown workspace animation",
+            true,
+            [this] { m_workspace->shutdown(); },
+            fatal_failure);
     }
 
     // 9. Wallpaper shutdown - purges host pass (fail-closed)
     attempt("shutdown wallpaper", true, [this] { m_wallpaper.shutdown(); }, fatal_failure);
 
     // 10. Remove window source pass - host pass deregistration (fail-closed)
-    attempt("remove window source pass", true, [] { hyprimate::hyprland::remove_queued_pass(WINDOW_SOURCE_PASS); }, fatal_failure);
+    attempt(
+        "remove window source pass",
+        true,
+        [] { hyprimate::hyprland::remove_queued_pass(WINDOW_SOURCE_PASS); },
+        fatal_failure);
 
     // 11. Detach transformers - host transformer deregistration (fail-closed)
-    attempt("detach transformers", true, [this] { m_animations.detach_transformers(); }, fatal_failure);
+    attempt(
+        "detach transformers", true, [this] { m_animations.detach_transformers(); }, fatal_failure);
 
     // 12. End all animations - owned resource, recoverable
     attempt("end_all animations", false, [this] { m_animations.end_all(); }, fatal_failure);
 
     // 13. Release alpha matte - owned resource, recoverable
-    attempt("release window alpha matte", false, [] { hyprimate::shader::release_window_alpha_matte(); }, fatal_failure);
+    attempt(
+        "release window alpha matte",
+        false,
+        [] { hyprimate::shader::release_window_alpha_matte(); },
+        fatal_failure);
 
     // 14. Recheck solitary monitors - host schedule/recheck (recoverable)
     for (const auto &entry : m_inhibited) {
-        attempt("recheckSolitary monitor", false, [&entry] {
-            if (const auto MONITOR = entry.lock()) MONITOR->recheckSolitary();
-        }, fatal_failure);
+        attempt(
+            "recheckSolitary monitor",
+            false,
+            [&entry] {
+                if (const auto MONITOR = entry.lock()) MONITOR->recheckSolitary();
+            },
+            fatal_failure);
     }
 
     // Fail-closed: if any host disarm step failed, abort unload.
     // std::abort() terminates the compositor process.
     if (fatal_failure) {
-        std::fprintf(stderr, "[hyprimate] Compositor abort: host disarm incomplete, cannot unload cleanly\n");
+        std::fprintf(stderr,
+            "[hyprimate] Compositor abort: host disarm incomplete, cannot unload cleanly\n");
         std::abort();
     }
 }

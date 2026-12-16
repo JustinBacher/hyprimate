@@ -1,5 +1,5 @@
-#include "WindowCloseDraw.hpp"
 #include "WindowAnimationGeometry.hpp"
+#include "WindowCloseDraw.hpp"
 
 namespace hyprimate::animation {
     WindowAnimationCore::Record *WindowCloseDraw::borrow() const {

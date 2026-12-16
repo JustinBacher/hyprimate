@@ -61,7 +61,8 @@ namespace hyprimate::animation {
             std::function_ref<bool(const MappedWorkerSourceBorrow &, const Observation &)>
                 source_allowed;
             std::function_ref<bool(const MappedWorkerSourceBorrow &)> blur_required;
-            std::function_ref<std::optional<Observation>(const MappedWorkerSourceBorrow &)> previous;
+            std::function_ref<std::optional<Observation>(const MappedWorkerSourceBorrow &)>
+                previous;
             std::function_ref<PassKind()> canvas_pass;
             std::function_ref<bool()> canvas_captures_pixels;
             std::function_ref<std::optional<ScreenFacts>(MonitorId)> monitor_facts;
@@ -82,7 +83,8 @@ namespace hyprimate::animation {
             Handle handle,
             const CallbackLifetime::Ticket &ticket,
             std::size_t phase)
-            : m_core(core), m_handle(handle), m_ticket(ticket), m_phase(phase) {}
+            : m_core(core), m_handle(handle), m_ticket(ticket), m_phase(phase) {
+        }
 
         Result admit(const Facts &facts, const Hooks &hooks);
 

@@ -389,7 +389,9 @@ namespace {
             return render(
                 context, {it->second->framebuffer, it->second->texture, layer.width, layer.height});
         }
-        bool supports_buffer_update() const noexcept override { return buffer_update; }
+        bool supports_buffer_update() const noexcept override {
+            return buffer_update;
+        }
         bool with_buffer_update(const SubmissionWitness &w,
             const animation::ScreenTick &,
             ContinuationBufferUpdate update,

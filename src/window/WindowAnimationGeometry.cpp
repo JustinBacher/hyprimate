@@ -18,9 +18,8 @@ namespace hyprimate::animation::detail {
                lhs.floating_offset.y == rhs.floating_offset.y && lhs.scale == rhs.scale &&
                lhs.mapped == rhs.mapped && lhs.fullscreen == rhs.fullscreen &&
                lhs.hidden == rhs.hidden && lhs.floating == rhs.floating &&
-               lhs.animating_in == rhs.animating_in &&
-               lhs.layout_animated == rhs.layout_animated && lhs.held == rhs.held &&
-               lhs.workspace_visible == rhs.workspace_visible &&
+               lhs.animating_in == rhs.animating_in && lhs.layout_animated == rhs.layout_animated &&
+               lhs.held == rhs.held && lhs.workspace_visible == rhs.workspace_visible &&
                lhs.workspace_moving == rhs.workspace_moving && lhs.pinned == rhs.pinned &&
                lhs.no_screen_share == rhs.no_screen_share && lhs.resize_held == rhs.resize_held;
     }

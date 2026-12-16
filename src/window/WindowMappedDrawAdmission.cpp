@@ -137,8 +137,8 @@ namespace hyprimate::animation {
             result.allowed = true;
             return result;
         }
-        if (!facts.includes_desktop_pixels && previous &&
-            observation->monitor == entry_monitor && observation->scale == captured_scale &&
+        if (!facts.includes_desktop_pixels && previous && observation->monitor == entry_monitor &&
+            observation->scale == captured_scale &&
             (!facts.window || facts.window == entry_origin) &&
             facts.monitor == observation->monitor && facts.scale == observation->scale &&
             facts.output_transform == observation->output_transform &&
@@ -147,7 +147,8 @@ namespace hyprimate::animation {
             detail::same_box(facts.source, detail::source_device(*observation))) {
             const auto output = hooks.monitor_facts(observation->monitor);
             if (!check() || superseded()) return stale();
-            if (output && output->monitor == observation->monitor && output->scale == observation->scale &&
+            if (output && output->monitor == observation->monitor &&
+                output->scale == observation->scale &&
                 detail::same_box(output->screen, observation->screen))
                 result.capture_observation = observation;
         }

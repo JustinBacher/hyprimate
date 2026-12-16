@@ -34,8 +34,8 @@ namespace hyprimate::gl {
     }
 
     template <std::size_t Size>
-    void restore_capabilities(const std::array<GLenum, Size> &caps,
-        const std::array<bool, Size> &enabled) {
+    void restore_capabilities(
+        const std::array<GLenum, Size> &caps, const std::array<bool, Size> &enabled) {
         for (std::size_t i = 0; i < Size; ++i) set_capability(caps[i], enabled[i]);
     }
 }  // namespace hyprimate::gl

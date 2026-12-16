@@ -26,7 +26,8 @@ namespace hyprimate::animation {
 
     class WindowMappedPresentation {
       public:
-        static MappedPresentationGeometry geometry(const Observation &observation, Box bounds) noexcept;
+        static MappedPresentationGeometry geometry(
+            const Observation &observation, Box bounds) noexcept;
         static void present(const Box &footprint, const MappedPresentationHooks &hooks);
     };
 }  // namespace hyprimate::animation

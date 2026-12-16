@@ -8,8 +8,7 @@ namespace hyprimate::gl {
             const char *label,
             const char *stage,
             const char *message) noexcept {
-            if (report)
-                report(label, stage, message);
+            if (report) report(label, stage, message);
         }
 
         [[nodiscard]] GLuint compile_shader(GLenum type,

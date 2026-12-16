@@ -43,7 +43,16 @@ namespace hyprimate::animation {
     };
 
     struct PendingCloseBindPlan {
-        enum class Reason { Proceed, Stale, DrawnWorker, Facts, RecenterRequired, LifecycleCrop, RecenterExterior, StyleCrop };
+        enum class Reason {
+            Proceed,
+            Stale,
+            DrawnWorker,
+            Facts,
+            RecenterRequired,
+            LifecycleCrop,
+            RecenterExterior,
+            StyleCrop
+        };
         bool proceed = false;
         bool centered_close = false;
         bool close_interior_only = false;
@@ -58,16 +67,18 @@ namespace hyprimate::animation {
       public:
         enum class GeometryRollback { Accepted, RolledBack, Stale };
 
-        static PendingCloseBindPlan validate(const PendingCloseBindFacts &facts,
-            const PendingCloseBindHooks &hooks);
+        static PendingCloseBindPlan validate(
+            const PendingCloseBindFacts &facts, const PendingCloseBindHooks &hooks);
         static WindowAnimationCore::DyingState plan_dying(
             WindowAnimationCore::PendingCapturePhase &&pending,
             const FadeoutFacts &fadeout,
             bool centered_close,
             bool close_interior_only,
             bool lifecycle);
-        static GeometryRollback rollback_if_geometry_rejected(WindowAnimationCore &core, Handle handle,
-            const CallbackLifetime::Ticket &ticket, std::uint64_t fadeout,
+        static GeometryRollback rollback_if_geometry_rejected(WindowAnimationCore &core,
+            Handle handle,
+            const CallbackLifetime::Ticket &ticket,
+            std::uint64_t fadeout,
             const std::optional<DyingView> &initial_view,
             WindowAnimationCore::PendingCapturePhase &&pending,
             const std::function_ref<bool(const WindowAnimationCore::Record &, const DyingView &)>

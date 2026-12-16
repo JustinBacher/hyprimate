@@ -1,0 +1,2 @@
+/usr/bin/ar qc libsheet-oracle.a "CMakeFiles/sheet-oracle.dir/src/window/shared/SheetFrame.cpp.o"
+/usr/bin/ranlib libsheet-oracle.a

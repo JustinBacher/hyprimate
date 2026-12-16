@@ -1069,12 +1069,12 @@ static bool configured_package_settings(const std::filesystem::path &manifest) {
     auto &planet_options = settings.planetHop;
     planet_options.liveBoundary = .08;
     // Default bundled depth compacts decoded RGBA to red bytes in R8.
-    if (asset->image.size() != static_cast<std::size_t>(asset->image_width) * asset->image_height *
-                                   4)
+    if (asset->image.size() !=
+        static_cast<std::size_t>(asset->image_width) * asset->image_height * 4)
         return false;
     const std::vector<std::uint8_t> bundled_reds = [&]() {
-        std::vector<std::uint8_t> reds(static_cast<std::size_t>(asset->image_width) *
-                                       asset->image_height);
+        std::vector<std::uint8_t> reds(
+            static_cast<std::size_t>(asset->image_width) * asset->image_height);
         for (std::size_t i = 0; i < reds.size(); ++i) {
             reds[i] = asset->image[i * 4];
         }
@@ -1083,8 +1083,7 @@ static bool configured_package_settings(const std::filesystem::path &manifest) {
     auto bundled = planet::prepare_bundled_package(*bundle, settings, "{}");
     if (!bundled || !shader::validate_package(bundled->package)) return false;
     const auto &bundled_configured = bundled->package.textures[asset_index];
-    if (bundled_configured.format != shader::Format::R8 ||
-        bundled_configured.image_depth != 0 ||
+    if (bundled_configured.format != shader::Format::R8 || bundled_configured.image_depth != 0 ||
         bundled_configured.image_width != asset->image_width ||
         bundled_configured.image_height != asset->image_height ||
         bundled_configured.image != bundled_reds)

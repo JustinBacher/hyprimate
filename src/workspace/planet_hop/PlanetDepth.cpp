@@ -91,9 +91,8 @@ namespace hyprimate::workspace::planet_hop {
             constexpr std::size_t IHDR_BIT_DEPTH_OFFSET = 24;
             constexpr std::size_t IHDR_COLOR_TYPE_OFFSET = 25;
             const bool plain_eight_bit_gray =
-                (input_format &
-                    (PNG_FORMAT_FLAG_COLOR | PNG_FORMAT_FLAG_ALPHA |
-                        PNG_FORMAT_FLAG_COLORMAP | PNG_FORMAT_FLAG_LINEAR)) == 0 &&
+                (input_format & (PNG_FORMAT_FLAG_COLOR | PNG_FORMAT_FLAG_ALPHA |
+                                    PNG_FORMAT_FLAG_COLORMAP | PNG_FORMAT_FLAG_LINEAR)) == 0 &&
                 bytes.size() > IHDR_BIT_DEPTH_OFFSET &&
                 static_cast<unsigned char>(bytes[IHDR_BIT_DEPTH_OFFSET]) == 8;
             if (plain_eight_bit_gray) {
@@ -118,14 +117,18 @@ namespace hyprimate::workspace::planet_hop {
                 std::size_t offset = 8;
                 while (offset + 12 <= bytes.size()) {
                     const std::size_t length =
-                        (static_cast<std::size_t>(static_cast<unsigned char>(bytes[offset])) << 24) |
-                        (static_cast<std::size_t>(static_cast<unsigned char>(bytes[offset + 1])) << 16) |
-                        (static_cast<std::size_t>(static_cast<unsigned char>(bytes[offset + 2])) << 8) |
+                        (static_cast<std::size_t>(static_cast<unsigned char>(bytes[offset]))
+                            << 24) |
+                        (static_cast<std::size_t>(static_cast<unsigned char>(bytes[offset + 1]))
+                            << 16) |
+                        (static_cast<std::size_t>(static_cast<unsigned char>(bytes[offset + 2]))
+                            << 8) |
                         static_cast<std::size_t>(static_cast<unsigned char>(bytes[offset + 3]));
                     if (std::memcmp(bytes.data() + offset + 4, "tRNS", 4) == 0) {
                         return true;
                     }
-                    if (std::memcmp(bytes.data() + offset + 4, "IDAT", 4) == 0 || length > bytes.size()) {
+                    if (std::memcmp(bytes.data() + offset + 4, "IDAT", 4) == 0 ||
+                        length > bytes.size()) {
                         return false;
                     }
                     offset += 12 + length;
@@ -134,8 +137,8 @@ namespace hyprimate::workspace::planet_hop {
             }();
             const bool opaque_eight_bit_rgb =
                 (input_format & PNG_FORMAT_FLAG_COLOR) != 0 &&
-                (input_format &
-                    (PNG_FORMAT_FLAG_ALPHA | PNG_FORMAT_FLAG_COLORMAP | PNG_FORMAT_FLAG_LINEAR)) == 0 &&
+                (input_format & (PNG_FORMAT_FLAG_ALPHA | PNG_FORMAT_FLAG_COLORMAP |
+                                    PNG_FORMAT_FLAG_LINEAR)) == 0 &&
                 bytes.size() > IHDR_COLOR_TYPE_OFFSET &&
                 static_cast<unsigned char>(bytes[IHDR_BIT_DEPTH_OFFSET]) == 8 &&
                 static_cast<unsigned char>(bytes[IHDR_COLOR_TYPE_OFFSET]) == PNG_COLOR_TYPE_RGB &&

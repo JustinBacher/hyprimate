@@ -1,0 +1,2 @@
+/usr/bin/ar qc libshader-package.a "CMakeFiles/shader-package.dir/src/shader/Package.cpp.o" "CMakeFiles/shader-package.dir/src/shader/PackageSelection.cpp.o" "CMakeFiles/shader-package.dir/src/shader/ShaderSource.cpp.o" "CMakeFiles/shader-package.dir/src/shader/PackageValidation.cpp.o"
+/usr/bin/ranlib libshader-package.a

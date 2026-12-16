@@ -214,10 +214,17 @@ namespace hyprimate::animation {
         }
     }
 
-    WindowAnimationCore::DrawLease::DrawLease(WindowAnimationCore &core, Handle handle,
-        CallbackLifetime::Ticket ticket, DrawCleanup cleanup, DrawUse use)
-        : m_core(core), m_handle(handle), m_ticket(std::move(ticket)), m_cleanup(cleanup),
-          m_use(use), m_previous(core.m_draws) {
+    WindowAnimationCore::DrawLease::DrawLease(WindowAnimationCore &core,
+        Handle handle,
+        CallbackLifetime::Ticket ticket,
+        DrawCleanup cleanup,
+        DrawUse use)
+        : m_core(core),
+          m_handle(handle),
+          m_ticket(std::move(ticket)),
+          m_cleanup(cleanup),
+          m_use(use),
+          m_previous(core.m_draws) {
         if (use == DrawUse::Mesh &&
             (!m_ticket.valid() || !m_core.record(handle) || m_core.mesh_busy(handle)))
             return;

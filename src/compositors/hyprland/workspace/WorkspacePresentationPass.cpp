@@ -442,7 +442,8 @@ namespace {
                 m_turn.lock().get() != turn || turn->revision() != m_revision ||
                 !same_output_submission(&owner, ctx, m_monitor, m_output_serial) ||
                 submission.authority.native() ||
-                (staging ? submission.authority.has_replacement() : !submission.authority.owns(m_ticket)) ||
+                (staging ? submission.authority.has_replacement()
+                         : !submission.authority.owns(m_ticket)) ||
                 !Turn::queue_context({.monitor = ctx.m_data.pMonitor.lock() == m_monitor,
                     .capture_depth = owner.m_capture_activity.depth(),
                     .capture = ctx.m_renderingCapture,
@@ -772,8 +773,8 @@ namespace {
                        turn->active() && owner->composition_id(m_monitor) == m_composition &&
                        !debug_pass_enabled() &&
                        same_output_submission(owner, ctx, m_monitor, m_output_serial, pass) &&
-                       owner->m_output_submission.authority.owns(m_ticket) &&
-                       &ctx == m_context && m_monitor->m_output == m_output &&
+                       owner->m_output_submission.authority.owns(m_ticket) && &ctx == m_context &&
+                       m_monitor->m_output == m_output &&
                        owner->capture_signature_matches(*entry, m_monitor) &&
                        owner->burn_window_planes_allowed(m_monitor) && owner->scene_safe() &&
                        owner->hud_safe(m_monitor) && live_layer_context(ctx) &&

@@ -1,7 +1,6 @@
 #pragma once
 
 #include <algorithm>
-#include <ranges>
 #include <array>
 #include <chrono>
 #include <cmath>
@@ -9,6 +8,7 @@
 #include <cstdint>
 #include <limits>
 #include <memory>
+#include <ranges>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -568,8 +568,7 @@ namespace hyprimate::shader {
             const Values &values,
             const std::array<unsigned, MAX_MESHES> &index_counts,
             bool worker_index_counts) {
-            if (worker_index_counts)
-                staged_index_counts = index_counts;
+            if (worker_index_counts) staged_index_counts = index_counts;
             staged_capture_pixels = capture_pixels;
             staged = {tick, pose, frame};
             staged.frame.progress = pose.progress;
@@ -577,8 +576,7 @@ namespace hyprimate::shader {
             has_stage = true;
         }
         bool promote_staged() {
-            if (!has_stage)
-                return false;
+            if (!has_stage) return false;
             committed = staged;
             committed_values = staged_values;
             has_commit = true;
@@ -615,19 +613,16 @@ namespace hyprimate::shader {
             WindowRoute &route;
             std::string &error;
 
-            bool plan(const gles_detail::LifecycleRequest &request,
-                WindowState *window_state);
-            bool plan(const gles_detail::CaptureRequest &request,
-                WindowState *window_state);
+            bool plan(const gles_detail::LifecycleRequest &request, WindowState *window_state);
+            bool plan(const gles_detail::CaptureRequest &request, WindowState *window_state);
 #ifdef HYPRIMATE_SMOKE_DIAGNOSTICS
-            bool plan(const gles_detail::DiagnosticSolverRequest &request,
-                WindowState *window_state);
+            bool plan(
+                const gles_detail::DiagnosticSolverRequest &request, WindowState *window_state);
 #endif
 
           private:
-            bool admit_diagnostic_solver(WindowState &window,
-                const Target &target,
-                std::uint64_t expected_tick);
+            bool admit_diagnostic_solver(
+                WindowState &window, const Target &target, std::uint64_t expected_tick);
             bool admit_capture(WindowState &window, const Target &target);
             bool admit_owner_replay(WindowState &window,
                 const Target &target,
@@ -720,8 +715,7 @@ namespace hyprimate::shader {
                     if (!tag) return !output_in.regular_scope && !output_in.special_scope;
                     return tag == output_in.regular_scope || tag == output_in.special_scope;
                 };
-                if (notices_in.size() > notice_read.size())
-                    return "too many continuation notices";
+                if (notices_in.size() > notice_read.size()) return "too many continuation notices";
                 for (const auto &notice : notices_in) {
                     if (!notice.producer_token || !valid_scope(notice.scope_tag) ||
                         notice.kind > HYPRIMATE_CONTINUATION_OWNER_DETACHED || notice.reserved ||
@@ -758,9 +752,8 @@ namespace hyprimate::shader {
                     const auto &pass = passes[i];
                     if (pass.phase == Phase::Render) continue;
                     if (pass.cpu.empty() || !pass.kernel.empty() || pass.compute ||
-                        !std::ranges::all_of(pass.outputs, [](Ref ref) {
-                            return ref.kind == ResourceKind::Buffer;
-                        }))
+                        !std::ranges::all_of(
+                            pass.outputs, [](Ref ref) { return ref.kind == ResourceKind::Buffer; }))
                         return false;
                     update |= pass.phase == Phase::Update;
                 }
@@ -771,7 +764,12 @@ namespace hyprimate::shader {
             // are resolved here; the caller owns GL/environment validation, the
             // shared raster call, and each fault/clear side effect in its original
             // position. Status mirrors the original branch order exactly.
-            enum class DrawPreflight { Ready, InvalidDraw, UndeclaredPlacement, WallpaperNotDeclared };
+            enum class DrawPreflight {
+                Ready,
+                InvalidDraw,
+                UndeclaredPlacement,
+                WallpaperNotDeclared
+            };
             struct DrawPreparation {
                 DrawPreflight status = DrawPreflight::InvalidDraw;
                 bool wallpaper = false;
@@ -783,18 +781,17 @@ namespace hyprimate::shader {
                 bool has_borrowed_environment) noexcept {
                 if (!has_unaccounted_draw(draw_in)) return {DrawPreflight::InvalidDraw, false};
                 selected = draw_in;
-                const auto slice = std::find_if(decl.slices.begin(), decl.slices.end(),
-                    [&](const auto &item) {
+                const auto slice =
+                    std::find_if(decl.slices.begin(), decl.slices.end(), [&](const auto &item) {
                         return static_cast<unsigned>(item.placement) == draws[draw_in].placement;
                     });
-                if (slice == decl.slices.end())
-                    return {DrawPreflight::UndeclaredPlacement, false};
+                if (slice == decl.slices.end()) return {DrawPreflight::UndeclaredPlacement, false};
                 selected_has_mesh_output = std::any_of(passes.begin() + slice->begin,
-                    passes.begin() + slice->end, [](const Pass &item) {
-                        return item.mesh >= 0 &&
-                               std::ranges::any_of(item.outputs, [](Ref ref) {
-                                   return ref.kind == ResourceKind::Output;
-                               });
+                    passes.begin() + slice->end,
+                    [](const Pass &item) {
+                        return item.mesh >= 0 && std::ranges::any_of(item.outputs, [](Ref ref) {
+                            return ref.kind == ResourceKind::Output;
+                        });
                     });
                 const bool wallpaper = decl.wallpaper == ContinuationWallpaper::Original;
                 if (!wallpaper && has_borrowed_environment)
@@ -848,14 +845,14 @@ namespace hyprimate::shader {
                 return candidate && draw < result.draw_count && !accounted[draw];
             }
             bool account_draw(std::uint32_t draw) noexcept {
-                if (!has_unaccounted_draw(draw))
-                    return false;
+                if (!has_unaccounted_draw(draw)) return false;
                 accounted[draw] = true;
                 return true;
             }
             bool accept(std::uint64_t tick) noexcept {
                 if (!candidate || tick != screen.tick ||
-                    !std::all_of(accounted.begin(), accounted.begin() + result.draw_count,
+                    !std::all_of(accounted.begin(),
+                        accounted.begin() + result.draw_count,
                         [](bool value) { return value; }))
                     return false;
                 candidate = false;
@@ -1080,7 +1077,8 @@ namespace hyprimate::shader {
 
         ~Impl();
         std::optional<std::uint64_t> storage_limit() const noexcept;
-        bool fits_window_output(unsigned width, unsigned height, std::uint64_t ancillary) const noexcept;
+        bool fits_window_output(
+            unsigned width, unsigned height, std::uint64_t ancillary) const noexcept;
         bool validate_retired_raster(const gles_detail::RetiredRequest &route,
             const Source &source,
             const Target &target,

@@ -242,8 +242,7 @@ void CWorkspaceAnimation::Impl::configure(
         }
         bool scene_supported = !POLICY.item_scene;
         if constexpr (requires {
-                          Style::supports_package_scene(
-                              resources, SCENE, POLICY.live_layers);
+                          Style::supports_package_scene(resources, SCENE, POLICY.live_layers);
                       }) {
             if (POLICY.item_scene)
                 scene_supported =

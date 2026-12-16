@@ -181,6 +181,7 @@ namespace hyprimate::animation {
         // Nested operations on the same handle defer teardown to its oldest lease.
         class DrawLease {
             friend class WindowAnimationCore;
+
           public:
             ~DrawLease();
             DrawLease(const DrawLease &) = delete;
@@ -190,8 +191,11 @@ namespace hyprimate::animation {
             }
 
           private:
-            DrawLease(WindowAnimationCore &core, Handle handle,
-                CallbackLifetime::Ticket ticket, DrawCleanup cleanup, DrawUse use);
+            DrawLease(WindowAnimationCore &core,
+                Handle handle,
+                CallbackLifetime::Ticket ticket,
+                DrawCleanup cleanup,
+                DrawUse use);
             WindowAnimationCore &m_core;
             const Handle m_handle;
             const CallbackLifetime::Ticket m_ticket;
@@ -308,8 +312,10 @@ namespace hyprimate::animation {
         std::optional<DeferredWarpEnd> take_deferred_warp_end();
         void for_each_reverse(
             const CallbackLifetime::Ticket &ticket, std::function_ref<void(Record &)> visit);
-        [[nodiscard]] DrawLease borrow_draw(Handle handle, CallbackLifetime::Ticket ticket,
-            DrawCleanup cleanup, DrawUse use = DrawUse::Pin);
+        [[nodiscard]] DrawLease borrow_draw(Handle handle,
+            CallbackLifetime::Ticket ticket,
+            DrawCleanup cleanup,
+            DrawUse use = DrawUse::Pin);
         [[nodiscard]] bool mesh_busy(Handle handle) const;
         bool defer_draw_retirement(Handle handle, End why);
 

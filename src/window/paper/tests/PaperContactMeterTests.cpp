@@ -1,5 +1,4 @@
 #include "Check.hpp"
-
 #include "window/paper/PaperContact.hpp"
 #include "window/paper/PaperTopology.hpp"
 #include "window/paper/tests/PaperContactMeter.hpp"
@@ -58,8 +57,7 @@ int main() {
     auto plain = layers(-0.4);
     solve_with(false, 0, plain);
     CHECK(same(observed, plain));
-    for (unsigned i = 3; i < 6; ++i)
-        CHECK(observed.nodes[i].x.z >= 0.00999);
+    for (unsigned i = 3; i < 6; ++i) CHECK(observed.nodes[i].x.z >= 0.00999);
 
     // An explicitly armed tiny limit remains the intentional cut contract:
     // the slice stops at the cutpoint and records the rejected stage.

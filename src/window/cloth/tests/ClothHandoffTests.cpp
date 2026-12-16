@@ -16,10 +16,11 @@ void checkpoint_ring_retention() {
         buffer[0] = tag;
         return buffer;
     };
-    const auto publish = [&](handoff::Buffer &candidate, std::uint64_t serial, std::uint64_t retain_from) {
-        return drawn.record(serial, retain_from,
-            [&](handoff::Buffer &entry) { entry.swap(candidate); });
-    };
+    const auto publish =
+        [&](handoff::Buffer &candidate, std::uint64_t serial, std::uint64_t retain_from) {
+            return drawn.record(
+                serial, retain_from, [&](handoff::Buffer &entry) { entry.swap(candidate); });
+        };
     const auto has = [&](std::uint64_t serial, std::byte tag) {
         const auto *entry = drawn.find(serial);
         return entry && (*entry)[0] == tag;

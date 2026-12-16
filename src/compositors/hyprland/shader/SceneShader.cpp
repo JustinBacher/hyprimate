@@ -28,9 +28,9 @@
 namespace hyprimate::shader {
     namespace {
         using hyprland::alpha_format;
-        using hyprland::drm_bytes_per_pixel;
         using hyprland::ClipList;
         using hyprland::direct_target;
+        using hyprland::drm_bytes_per_pixel;
         using hyprland::Extent;
         using hyprland::extent;
         using hyprland::Image;

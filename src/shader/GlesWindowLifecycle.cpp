@@ -7,9 +7,9 @@
 
 #include "GlesRuntimePrivate.hpp"
 #include "diagnostics/ClothResizeTrace.hpp"
+#include "diagnostics/WorkerReceiptMarker.hpp"
 #include "window/ContinuationBroker.hpp"
 #include "window/PublicationReceipt.hpp"
-#include "diagnostics/WorkerReceiptMarker.hpp"
 
 namespace hyprimate::shader {
     using namespace gles_detail;
@@ -1726,8 +1726,8 @@ namespace hyprimate::shader {
         worker.lease.cancel();
     }
 
-    void Instance::Impl::WasmExecutionUnit::promote_window(const Program::Impl &program,
-        GpuResourceStore &gpu) {
+    void Instance::Impl::WasmExecutionUnit::promote_window(
+        const Program::Impl &program, GpuResourceStore &gpu) {
         if (!window() || !window()->has_stage) return;
         auto &w = *window();
         if (w.worker) {
@@ -1759,39 +1759,31 @@ namespace hyprimate::shader {
 
     // Direct planner overloads: each typed window request calls exactly its
     // own admission function. No dispatch on other routes, no request view.
-    bool Instance::Impl::WindowRoutePlanner::plan(const gles_detail::LifecycleRequest &request,
-        WindowState *window_state) {
-        if (!window_state)
-            return fail(error, "invalid window draw mode or receipt");
-        return admit_owner_replay(*window_state,
-            target,
-            request.execution,
-            request.mode,
-            request.expected_tick);
+    bool Instance::Impl::WindowRoutePlanner::plan(
+        const gles_detail::LifecycleRequest &request, WindowState *window_state) {
+        if (!window_state) return fail(error, "invalid window draw mode or receipt");
+        return admit_owner_replay(
+            *window_state, target, request.execution, request.mode, request.expected_tick);
     }
 
-    bool Instance::Impl::WindowRoutePlanner::plan(const gles_detail::CaptureRequest &request,
-        WindowState *window_state) {
+    bool Instance::Impl::WindowRoutePlanner::plan(
+        const gles_detail::CaptureRequest &request, WindowState *window_state) {
         (void)request;
-        if (!window_state)
-            return fail(error, "invalid staged capture draw");
+        if (!window_state) return fail(error, "invalid staged capture draw");
         return admit_capture(*window_state, target);
     }
 
 #ifdef HYPRIMATE_SMOKE_DIAGNOSTICS
     bool Instance::Impl::WindowRoutePlanner::plan(
         const gles_detail::DiagnosticSolverRequest &request, WindowState *window_state) {
-        if (!window_state)
-            return fail(error, "invalid diagnostic staged draw");
+        if (!window_state) return fail(error, "invalid diagnostic staged draw");
         return admit_diagnostic_solver(*window_state, target, request.expected_tick);
     }
 #endif
 
-    bool Instance::Impl::WindowRoutePlanner::admit_diagnostic_solver(WindowState &window,
-        const Target &target,
-        std::uint64_t expected_tick) {
-        if (!window.has_stage || window.staged.tick != expected_tick ||
-            target.blur_mask ||
+    bool Instance::Impl::WindowRoutePlanner::admit_diagnostic_solver(
+        WindowState &window, const Target &target, std::uint64_t expected_tick) {
+        if (!window.has_stage || window.staged.tick != expected_tick || target.blur_mask ||
             target.private_clip.has_value() !=
                 ((window.staged.pose.flags & HYPRIMATE_WINDOW_CLIP_PRESENT) != 0))
             return fail(error, "invalid diagnostic staged draw");
@@ -1801,8 +1793,8 @@ namespace hyprimate::shader {
         return true;
     }
 
-    bool Instance::Impl::WindowRoutePlanner::admit_capture(WindowState &window,
-        const Target &target) {
+    bool Instance::Impl::WindowRoutePlanner::admit_capture(
+        WindowState &window, const Target &target) {
         if (!window.has_stage || target.blur_mask)
             return fail(error, "invalid staged capture draw");
         const auto &receipt = window.staged;
@@ -1811,8 +1803,7 @@ namespace hyprimate::shader {
             return fail(error, "window target clip does not match its capture pose");
         const auto &gpu = impl.owner->package.window_lifecycle->gpu_update;
         route.step_window_update =
-            !gpu || !gpu->run_parameter ||
-            window.staged_values[*gpu->run_parameter].integer != 0;
+            !gpu || !gpu->run_parameter || window.staged_values[*gpu->run_parameter].integer != 0;
         route.pose_source = WindowRoute::PoseSource::Staged;
         route.pose = &receipt;
         return true;
@@ -1837,14 +1828,13 @@ namespace hyprimate::shader {
                 (window.observation.event == HYPRIMATE_CLOSE &&
                     !impl.guest.window_worker_owner_authorized(profile, window.accepted_tick))))
             return fail(error, "worker window render lease is not authorized");
-        if ((mode == WindowDrawMode::Owner || execution.pair_replay_staged()) &&
-            window.has_stage && window.staged.tick == expected_tick) {
+        if ((mode == WindowDrawMode::Owner || execution.pair_replay_staged()) && window.has_stage &&
+            window.staged.tick == expected_tick) {
             if (mode == WindowDrawMode::Owner &&
                 !impl.guest.window_worker_owner_authorized(profile, expected_tick))
                 return fail(error, "worker window owner receipt has not been authorized");
             route.promote = mode == WindowDrawMode::Owner;
-        } else if (!window.has_commit ||
-                   (!normalized && window.committed.tick != expected_tick) ||
+        } else if (!window.has_commit || (!normalized && window.committed.tick != expected_tick) ||
                    (mode == WindowDrawMode::Owner && window.has_stage &&
                        !execution.pair_replay_staged())) {
             return fail(error, "window draw receipt is stale");
@@ -1859,17 +1849,15 @@ namespace hyprimate::shader {
             return fail(error, "window target clip does not match its receipt");
         if (route.promote) {
             const auto &gpu = profile.gpu_update;
-            route.step_window_update =
-                !profile.worker_version &&
-                (!gpu || !gpu->run_parameter ||
-                    window.staged_values[*gpu->run_parameter].integer != 0);
+            route.step_window_update = !profile.worker_version &&
+                                       (!gpu || !gpu->run_parameter ||
+                                           window.staged_values[*gpu->run_parameter].integer != 0);
         }
-        route.pose_source = staged_receipt ? WindowRoute::PoseSource::Staged
-                                           : WindowRoute::PoseSource::Committed;
+        route.pose_source =
+            staged_receipt ? WindowRoute::PoseSource::Staged : WindowRoute::PoseSource::Committed;
         route.pose = &receipt;
         return true;
     }
-
 
     namespace {
         // Typed preparation for one window pair: the pose pinned across the
@@ -1908,8 +1896,8 @@ namespace hyprimate::shader {
                 return fail(error, "window pair has no exact selected pose");
             const bool closing = pose.frame.event == Event::Close;
             if (!package.blur_mask ||
-                (closing && profile.close_blur.value_or(WindowCloseBlur::Posed) !=
-                                WindowCloseBlur::Posed))
+                (closing &&
+                    profile.close_blur.value_or(WindowCloseBlur::Posed) != WindowCloseBlur::Posed))
                 return fail(error, "selected window pose does not support a posed matte");
             const bool shape = closing || profile.blur_source.value_or(WindowBlurSource::Shape) ==
                                               WindowBlurSource::Shape;
@@ -1919,8 +1907,8 @@ namespace hyprimate::shader {
                 (matte.shape &&
                     (matte.shape->texture == color.texture ||
                         matte.shape->texture == source.texture ||
-                        matte.shape->width != source.width || matte.shape->height != source.height ||
-                        matte.shape->uv != source.uv ||
+                        matte.shape->width != source.width ||
+                        matte.shape->height != source.height || matte.shape->uv != source.uv ||
                         matte.shape->snapshot_sampling != source.snapshot_sampling)))
                 return fail(error, "invalid private window matte lease");
 
@@ -1996,7 +1984,8 @@ namespace hyprimate::shader {
             m_impl->guest.promote_window(*m_impl->owner, m_impl->gpu);
 #ifdef HYPRIMATE_WORKER_RECEIPT_MARKER
             if (m_impl->owner->package.window_lifecycle->worker_version)
-                diagnostics::worker_receipt::stage(static_cast<std::uint32_t>(plan.pose->frame.event),
+                diagnostics::worker_receipt::stage(
+                    static_cast<std::uint32_t>(plan.pose->frame.event),
                     window_worker_serial(false),
                     expected_tick);
 #endif
@@ -2185,8 +2174,7 @@ namespace hyprimate::shader {
                 }
             }
         }
-        w.publish_staged(
-            input.tick,
+        w.publish_staged(input.tick,
             pose,
             frame,
             {input.capture[2] * input.scale, input.capture[3] * input.scale},

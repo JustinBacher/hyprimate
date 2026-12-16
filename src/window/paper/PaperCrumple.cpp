@@ -759,9 +759,10 @@ namespace hyprimate {
                 const double elastic = wrap(theta - h.memory);
                 const double yield = 0.12 + 0.35 * m_params.paper_stiffness;
                 if (closing && std::abs(elastic) > yield) {
-                    h.memory = std::clamp(h.memory + (elastic - std::copysign(yield, elastic)) * 0.25,
-                        -PI + 0.01,
-                        PI - 0.01);
+                    h.memory =
+                        std::clamp(h.memory + (elastic - std::copysign(yield, elastic)) * 0.25,
+                            -PI + 0.01,
+                            PI - 0.01);
                 } else if (!closing && std::abs(h.memory) > 1e-8) {
                     auto &cached = m_previous_angles[index];
                     if (std::isnan(cached)) cached = previous_angles[j];
@@ -772,7 +773,8 @@ namespace hyprimate {
                     // Buried/untouched folds retain their signed plastic preference.
                     const bool held_pressure =
                         !(a.contact || b.contact || c.contact || d.contact) &&
-                        std::max({std::abs(a.x.z), std::abs(b.x.z), std::abs(c.x.z), std::abs(d.x.z)}) >
+                        std::max(
+                            {std::abs(a.x.z), std::abs(b.x.z), std::abs(c.x.z), std::abs(d.x.z)}) >
                             gap &&
                         std::abs(wrap(theta - previous)) * m_params.duration / m_step < 0.1;
                     if ((std::abs(theta) + 1e-7 < std::abs(previous) || held_pressure) &&

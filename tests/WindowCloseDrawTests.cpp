@@ -38,16 +38,23 @@ namespace {
                     .owner_pending = bridge,
                     .close_bridge_serial = facts.bridge_serial},
                 .handle = HANDLE,
-                .phase = WindowAnimationCore::DyingOwnedPhase{
-                    .state = {.close = {.public_close_only = public_only},
-                        .fadeout = 42,
-                        .fadeout_info = {.fadeout = 42, .native_box = SOURCE, .scale = 1}},
-                    .captured_alpha = 1},
+                .phase =
+                    WindowAnimationCore::DyingOwnedPhase{
+                        .state = {.close = {.public_close_only = public_only},
+                            .fadeout = 42,
+                            .fadeout_info = {.fadeout = 42, .native_box = SOURCE, .scale = 1}},
+                        .captured_alpha = 1},
                 .window_lifecycle = true});
         }
-        ~Scenario() { retire(); }
-        WindowCloseDraw attempt() { return {core, HANDLE, lifetime.ticket()}; }
-        void retire() { core.retire(HANDLE, End::Interrupted, false, [](const auto &, End) {}); }
+        ~Scenario() {
+            retire();
+        }
+        WindowCloseDraw attempt() {
+            return {core, HANDLE, lifetime.ticket()};
+        }
+        void retire() {
+            core.retire(HANDLE, End::Interrupted, false, [](const auto &, End) {});
+        }
         bool validate(std::uint64_t fadeout, const CloseBridgeReceipt &receipt) {
             order += 'r';
             CHECK(fadeout == 42);
@@ -87,7 +94,7 @@ namespace {
             return attempt.settle(drawn, {receipt, revocation});
         }
     };
-}
+}  // namespace
 
 int main() {
     {

@@ -54,8 +54,7 @@ namespace hyprimate::animation {
         // nullopt: the style has no supports_open_blur probe.
         std::function_ref<std::optional<bool>(config::Style)> supports_open_blur;
         // nullopt: the style has no can_begin_motion probe for the motion.
-        std::function_ref<std::optional<bool>(
-            config::Style, MotionKind, std::function_ref<bool()>)>
+        std::function_ref<std::optional<bool>(config::Style, MotionKind, std::function_ref<bool()>)>
             can_begin_motion;
         std::function_ref<std::optional<bool>(config::Style)> exclusive_open;
         std::function_ref<bool()> base_moves;
@@ -160,4 +159,4 @@ namespace hyprimate::animation {
             const MappedAdmissionFacts &facts,
             const MappedAdmissionHooks &hooks);
     };
-}
+}  // namespace hyprimate::animation

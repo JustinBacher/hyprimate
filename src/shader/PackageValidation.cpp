@@ -333,7 +333,7 @@ namespace hyprimate::shader::package_detail {
             }
             if (!lex.valid())
                 fail(std::string(stage) + ": line " + std::to_string(lex.error_line()) + ": " +
-                    std::string(lex.error_text()));
+                     std::string(lex.error_text()));
         }
         bool contains_legacy_image_tokens(std::string_view source) {
             constexpr std::array<std::string_view, 7> legacy{"hypr_source",
@@ -555,12 +555,18 @@ namespace hyprimate::shader::package_detail {
                 }
                 const auto event_name = [](Event event) {
                     switch (event) {
-                        case Event::Open: return std::string_view{"open"};
-                        case Event::Close: return std::string_view{"close"};
-                        case Event::Move: return std::string_view{"move"};
-                        case Event::Resize: return std::string_view{"resize"};
-                        case Event::Workspace: return std::string_view{"workspace"};
-                        case Event::Wallpaper: return std::string_view{"wallpaper"};
+                        case Event::Open:
+                            return std::string_view{"open"};
+                        case Event::Close:
+                            return std::string_view{"close"};
+                        case Event::Move:
+                            return std::string_view{"move"};
+                        case Event::Resize:
+                            return std::string_view{"resize"};
+                        case Event::Workspace:
+                            return std::string_view{"workspace"};
+                        case Event::Wallpaper:
+                            return std::string_view{"wallpaper"};
                     }
                     return std::string_view{"unknown"};
                 };
@@ -571,11 +577,12 @@ namespace hyprimate::shader::package_detail {
                                 declared.insert(declaration.event).second,
                         "event capability declaration requires a unique supported event");
                     std::set<EventCapability> capabilities;
-                    const auto validate_list = [&](const auto &list, bool optional,
-                                                 std::string_view list_name) {
+                    const auto validate_list = [&](const auto &list,
+                                                   bool optional,
+                                                   std::string_view list_name) {
                         PathGuard list_guard(list_name);
                         for (std::size_t capability_index = 0; capability_index < list.size();
-                             ++capability_index) {
+                            ++capability_index) {
                             IndexGuard capability_guard(capability_index);
                             const auto capability = list[capability_index];
                             require(
@@ -686,8 +693,7 @@ namespace hyprimate::shader::package_detail {
             }
             {
                 PathGuard version_guard("version");
-                require(p.version == SPEC_VERSION || p.version == 2,
-                    "unsupported package version");
+                require(p.version == SPEC_VERSION || p.version == 2, "unsupported package version");
             }
             {
                 PathGuard wasm_guard("wasm");
@@ -885,7 +891,7 @@ namespace hyprimate::shader::package_detail {
                             "gpu_update extent parameters must be distinct declared parameters");
                         const std::array<unsigned, 2> extent{width_index, height_index};
                         for (std::size_t extent_position = 0; extent_position < extent.size();
-                             ++extent_position) {
+                            ++extent_position) {
                             const auto index = extent[extent_position];
                             IndexGuard extent_item_guard(extent_position);
                             const auto &parameter = p.parameters[index];
@@ -901,10 +907,10 @@ namespace hyprimate::shader::package_detail {
                             {
                                 IndexGuard project_guard(profile.project_pass(), RootPath{});
                                 PathGuard project_parameters_guard("parameters");
-                                require(std::ranges::find(
-                                            p.passes[profile.project_pass()].cpu_parameters,
-                                            index) !=
-                                            p.passes[profile.project_pass()].cpu_parameters.end(),
+                                require(
+                                    std::ranges::find(
+                                        p.passes[profile.project_pass()].cpu_parameters, index) !=
+                                        p.passes[profile.project_pass()].cpu_parameters.end(),
                                     "Project must write both gpu_update extent parameters");
                             }
                         }
@@ -918,10 +924,10 @@ namespace hyprimate::shader::package_detail {
                         {
                             IndexGuard project_guard(profile.project_pass(), RootPath{});
                             PathGuard project_parameters_guard("parameters");
-                            require(std::ranges::find(
-                                        p.passes[profile.project_pass()].cpu_parameters,
-                                        *options.run_parameter) !=
-                                        p.passes[profile.project_pass()].cpu_parameters.end(),
+                            require(
+                                std::ranges::find(p.passes[profile.project_pass()].cpu_parameters,
+                                    *options.run_parameter) !=
+                                    p.passes[profile.project_pass()].cpu_parameters.end(),
                                 "Project must write gpu_update run_parameter");
                         }
                     }
@@ -949,10 +955,9 @@ namespace hyprimate::shader::package_detail {
                             p.window_timing == WindowTiming::Natural,
                     "invalid window timing");
                 if (p.window_timing == WindowTiming::Natural) {
-                    const bool synchronous = p.version == 2 && !p.wasm.empty() &&
-                                             p.window_lifecycle &&
-                                             p.window_lifecycle->version == 1 &&
-                                             !p.window_lifecycle->worker_version;
+                    const bool synchronous =
+                        p.version == 2 && !p.wasm.empty() && p.window_lifecycle &&
+                        p.window_lifecycle->version == 1 && !p.window_lifecycle->worker_version;
                     require(p.window_timing != WindowTiming::Natural || synchronous,
                         "natural timing requires a synchronous v1 window lifecycle");
                 }
@@ -1036,13 +1041,11 @@ namespace hyprimate::shader::package_detail {
                     PathGuard edge_guard("edge_frame");
                     if (profile.open_edge) {
                         PathGuard open_guard("open");
-                        require(valid_edge(*profile.open_edge, false),
-                            "invalid window edge frame");
+                        require(valid_edge(*profile.open_edge, false), "invalid window edge frame");
                     }
                     if (profile.close_edge) {
                         PathGuard close_guard("close");
-                        require(valid_edge(*profile.close_edge, true),
-                            "invalid window edge frame");
+                        require(valid_edge(*profile.close_edge, true), "invalid window edge frame");
                     }
                 }
                 require(events.size() <= 4 && !events.contains(Event::Workspace) &&
@@ -1416,19 +1419,19 @@ namespace hyprimate::shader::package_detail {
                                                           : mesh.indices.size();
                 require(count * static_cast<std::uint64_t>(mesh.instances) <= MaxInvocations,
                     "vertex invocation budget exceeded");
-                const auto validate_draw_parameter = [&](int index, std::size_t capacity,
-                                                         std::string_view key) {
-                    PathGuard parameter_guard(key);
-                    require(index >= -1 && (index < 0 || static_cast<std::size_t>(index) <
-                                                             p.parameters.size()),
-                        "invalid mesh count parameter");
-                    if (index < 0) return;
-                    const auto &parameter = p.parameters[static_cast<std::size_t>(index)];
-                    require(p.version == 2 && parameter.initial.type == ValueType::Int &&
-                                parameter.minimum >= 0 &&
-                                parameter.maximum <= static_cast<double>(capacity),
-                        "mesh count parameter must be an int with range within capacity");
-                };
+                const auto validate_draw_parameter =
+                    [&](int index, std::size_t capacity, std::string_view key) {
+                        PathGuard parameter_guard(key);
+                        require(index >= -1 && (index < 0 || static_cast<std::size_t>(index) <
+                                                                 p.parameters.size()),
+                            "invalid mesh count parameter");
+                        if (index < 0) return;
+                        const auto &parameter = p.parameters[static_cast<std::size_t>(index)];
+                        require(p.version == 2 && parameter.initial.type == ValueType::Int &&
+                                    parameter.minimum >= 0 &&
+                                    parameter.maximum <= static_cast<double>(capacity),
+                            "mesh count parameter must be an int with range within capacity");
+                    };
                 validate_draw_parameter(mesh.drawCountParameter, count, "draw_count");
                 validate_draw_parameter(
                     mesh.drawInstancesParameter, mesh.instances, "draw_instances");
@@ -1441,7 +1444,7 @@ namespace hyprimate::shader::package_detail {
                 std::set<unsigned> locations;
                 PathGuard attributes_guard("attributes");
                 for (std::size_t attribute_index = 0; attribute_index < mesh.attributes.size();
-                     ++attribute_index) {
+                    ++attribute_index) {
                     const auto &a = mesh.attributes[attribute_index];
                     IndexGuard attribute_guard(attribute_index);
                     resource_info(p, a.buffer);
@@ -1485,7 +1488,7 @@ namespace hyprimate::shader::package_detail {
                             : 0;
                     PathGuard outputs_guard("outputs");
                     for (std::size_t output_index = 0; output_index < project.outputs.size();
-                         ++output_index) {
+                        ++output_index) {
                         const auto ref = project.outputs[output_index];
                         IndexGuard output_guard(output_index);
                         std::size_t output_bytes = 0;
@@ -1539,20 +1542,19 @@ namespace hyprimate::shader::package_detail {
                         {
                             PathGuard model_guard("model_parameters");
                             for (std::size_t parameter_index = 0;
-                                 parameter_index < capture.model_parameters.size();
-                                 ++parameter_index) {
+                                parameter_index < capture.model_parameters.size();
+                                ++parameter_index) {
                                 IndexGuard parameter_guard(parameter_index);
                                 const auto index = capture.model_parameters[parameter_index];
-                                require(index < p.parameters.size() &&
-                                            model.insert(index).second,
+                                require(index < p.parameters.size() && model.insert(index).second,
                                     "invalid or duplicate capture model parameter");
                             }
                         }
                         {
                             PathGuard history_guard("history_parameters");
                             for (std::size_t parameter_index = 0;
-                                 parameter_index < capture.history_parameters.size();
-                                 ++parameter_index) {
+                                parameter_index < capture.history_parameters.size();
+                                ++parameter_index) {
                                 IndexGuard parameter_guard(parameter_index);
                                 const auto index = capture.history_parameters[parameter_index];
                                 require(index < p.parameters.size() &&
@@ -1561,7 +1563,8 @@ namespace hyprimate::shader::package_detail {
                             }
                         }
                         for (std::size_t parameter_index = 0;
-                             parameter_index < project.cpu_parameters.size(); ++parameter_index) {
+                            parameter_index < project.cpu_parameters.size();
+                            ++parameter_index) {
                             const auto index = project.cpu_parameters[parameter_index];
                             IndexGuard project_guard(project_index, RootPath{});
                             PathGuard project_parameters_guard("parameters");
@@ -1849,7 +1852,8 @@ namespace hyprimate::shader::package_detail {
                     {
                         PathGuard parameters_guard("parameters");
                         for (std::size_t parameter_index = 0;
-                             parameter_index < pass.cpu_parameters.size(); ++parameter_index) {
+                            parameter_index < pass.cpu_parameters.size();
+                            ++parameter_index) {
                             IndexGuard parameter_guard(parameter_index);
                             const auto index = pass.cpu_parameters[parameter_index];
                             require(index < p.parameters.size() &&
@@ -2020,7 +2024,7 @@ namespace hyprimate::shader::package_detail {
                     PathGuard varyings_guard("feedback");
                     PathGuard varying_list_guard("varyings");
                     for (std::size_t varying_index = 0; varying_index < pass.varyings.size();
-                         ++varying_index) {
+                        ++varying_index) {
                         const auto &v = pass.varyings[varying_index];
                         IndexGuard varying_guard(varying_index);
                         named(v);

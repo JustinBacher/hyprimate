@@ -1,18 +1,19 @@
 #include <vector>
 
-#include "WindowMappedPresentation.hpp"
 #include "WindowAnimationGeometry.hpp"
+#include "WindowMappedPresentation.hpp"
 
 namespace hyprimate::animation {
-    MappedPresentationGeometry WindowMappedPresentation::geometry(const Observation &observation,
-        Box bounds) noexcept {
+    MappedPresentationGeometry WindowMappedPresentation::geometry(
+        const Observation &observation, Box bounds) noexcept {
         const Vec2 offset{observation.workspace_offset.x + observation.floating_offset.x,
             observation.workspace_offset.y + observation.floating_offset.y};
         const auto capture = detail::translated(observation.capture, offset);
         return {capture, detail::translated(bounds, {capture.x, capture.y})};
     }
 
-    void WindowMappedPresentation::present(const Box &footprint, const MappedPresentationHooks &hooks) {
+    void WindowMappedPresentation::present(
+        const Box &footprint, const MappedPresentationHooks &hooks) {
         const auto *entry = hooks.current();
         if (!entry) return;
         if (is_usable(footprint)) {

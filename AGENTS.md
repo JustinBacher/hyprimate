@@ -1,6 +1,7 @@
 # Repository instructions
 
 - README.md is user-owned. Do not edit it unless the user explicitly requests it. User-facing documentation lives in the GitHub Wiki (`JustinBacher/hyprimate.wiki.git`). Regenerate config headers, the nested Lua example, and Wiki configuration tables (`Configuration-Reference.md` and per-animation pages) with `tools/generate_config.py` (the `update-config` target, or `python3 tools/generate_config.py --wiki /path/to/hyprimate.wiki`) instead of editing generated regions by hand.
+- Formatting: staged `src/**` and `tests/**` `.cpp`/`.hpp` files must be clang-formatted. `.githooks/pre-commit` rejects the commit otherwise (enable with `git config core.hooksPath .githooks`), and `.githooks/pre-push` re-checks. Run `clang-format -i <files>` and re-stage before committing; never use `--no-verify` to get past it.
 
 <!-- gortex:communities:start -->
 ## Community Skills

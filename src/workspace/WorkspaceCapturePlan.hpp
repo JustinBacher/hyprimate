@@ -136,7 +136,8 @@ namespace hyprimate::workspace {
         }
         return CaptureBufferAction::Reuse;
     }
-    // Hyprland-side callers derive wide_color from hyprimate::shader::hyprland::drm_bytes_per_pixel().
+    // Hyprland-side callers derive wide_color from
+    // hyprimate::shader::hyprland::drm_bytes_per_pixel().
     inline constexpr std::uint64_t CAPTURE_BYTES_PER_PIXEL_WIDE = 8;
     inline constexpr std::uint64_t CAPTURE_BYTES_PER_PIXEL_NARROW = 4;
     inline std::optional<std::uint64_t> capture_extent_bytes(

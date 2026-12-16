@@ -43,21 +43,20 @@ namespace {
         // bind to them by address and must outlive every finish() call
         // (binding temporaries would dangle, exactly as in the façade
         // contract where the hooks live across the finish statement).
-        std::function<WarpTrackedFacts(WindowId)> hook_tracked_facts =
-            [this](WindowId id) { return tracked_facts(id); };
-        std::function<void(const WindowId &, WindowId, std::uint64_t, const Box &)>
-            hook_warp_body = [this](const WindowId &window, WindowId id,
-                                std::uint64_t incarnation, const Box &box) {
-                log.push_back("warp " + std::to_string(window) + "/" + std::to_string(id) +
-                              "/" + std::to_string(incarnation) + " " +
+        std::function<WarpTrackedFacts(WindowId)> hook_tracked_facts = [this](WindowId id) {
+            return tracked_facts(id);
+        };
+        std::function<void(const WindowId &, WindowId, std::uint64_t, const Box &)> hook_warp_body =
+            [this](const WindowId &window, WindowId id, std::uint64_t incarnation, const Box &box) {
+                log.push_back("warp " + std::to_string(window) + "/" + std::to_string(id) + "/" +
+                              std::to_string(incarnation) + " " +
                               std::to_string(static_cast<long long>(box.x)));
             };
-        std::function<void(const WindowId &)> hook_damage_window =
-            [this](const WindowId &window) {
-                log.push_back("damage " + std::to_string(window));
-            };
-        std::function<std::optional<WindowAnimationCore::DeferredWarpEnd>()>
-            hook_take_deferred = [this]() -> std::optional<WindowAnimationCore::DeferredWarpEnd> {
+        std::function<void(const WindowId &)> hook_damage_window = [this](const WindowId &window) {
+            log.push_back("damage " + std::to_string(window));
+        };
+        std::function<std::optional<WindowAnimationCore::DeferredWarpEnd>()> hook_take_deferred =
+            [this]() -> std::optional<WindowAnimationCore::DeferredWarpEnd> {
             if (deferred.empty()) return std::nullopt;
             const auto pending = deferred.front();
             deferred.pop_front();
@@ -72,11 +71,10 @@ namespace {
         std::function<void(WindowId)> hook_unmap = [this](WindowId origin) {
             log.push_back("unmap " + std::to_string(origin));
         };
-        std::function<void(const WindowId &, Handle)> hook_detach =
-            [this](const WindowId &window, Handle handle) {
-                log.push_back("detach " + std::to_string(window) + "/" +
-                              std::to_string(handle.index));
-            };
+        std::function<void(const WindowId &, Handle)> hook_detach = [this](const WindowId &window,
+                                                                        Handle handle) {
+            log.push_back("detach " + std::to_string(window) + "/" + std::to_string(handle.index));
+        };
         WindowWarpLifetime<WindowId>::FinishHooks m_hooks{
             .tracked_facts = hook_tracked_facts,
             .warp_body = hook_warp_body,
@@ -118,26 +116,50 @@ namespace {
         CHECK(warp_continuing(ticket, false, 7, H1, driving));
         CHECK(!warp_continuing(ticket, false, 8, H1, driving));
         CHECK(!warp_continuing(ticket, false, 7, H2, driving));
-        CHECK(!warp_continuing(ticket, false, 7, H1, {.present = true, .incarnation = 7,
-                                                         .driven = false, .handle = H1,
-                                                         .entry_mapped = true}));
-        CHECK(!warp_continuing(ticket, false, 7, H1, {.present = true, .incarnation = 7,
-                                                         .driven = true, .handle = H1,
-                                                         .entry_mapped = false}));
+        CHECK(!warp_continuing(ticket,
+            false,
+            7,
+            H1,
+            {.present = true,
+                .incarnation = 7,
+                .driven = false,
+                .handle = H1,
+                .entry_mapped = true}));
+        CHECK(!warp_continuing(ticket,
+            false,
+            7,
+            H1,
+            {.present = true,
+                .incarnation = 7,
+                .driven = true,
+                .handle = H1,
+                .entry_mapped = false}));
         CHECK(!warp_continuing(ticket, false, 7, H1, {}));
 
         // Restoring: absent tracked entry continues; the same incarnation,
         // undriven, under the snapshot handle (or none) continues.
         CHECK(warp_continuing(ticket, true, 7, H1, {}));
-        CHECK(warp_continuing(ticket, true, 7, H1,
+        CHECK(warp_continuing(ticket,
+            true,
+            7,
+            H1,
             {.present = true, .incarnation = 7, .driven = false, .handle = H1}));
-        CHECK(warp_continuing(ticket, true, 7, H1,
-            {.present = true, .incarnation = 7, .driven = false}));
-        CHECK(!warp_continuing(ticket, true, 7, H1,
+        CHECK(warp_continuing(
+            ticket, true, 7, H1, {.present = true, .incarnation = 7, .driven = false}));
+        CHECK(!warp_continuing(ticket,
+            true,
+            7,
+            H1,
             {.present = true, .incarnation = 7, .driven = true, .handle = H1}));
-        CHECK(!warp_continuing(ticket, true, 7, H1,
+        CHECK(!warp_continuing(ticket,
+            true,
+            7,
+            H1,
             {.present = true, .incarnation = 8, .driven = false, .handle = H1}));
-        CHECK(!warp_continuing(ticket, true, 7, H1,
+        CHECK(!warp_continuing(ticket,
+            true,
+            7,
+            H1,
             {.present = true, .incarnation = 7, .driven = false, .handle = H2}));
 
         // Invalidation denies both paths; restore eligibility follows the
@@ -188,8 +210,13 @@ namespace {
         h.expired_origin = 77;
         outer.finish(h.hooks());
         CHECK(!h.warps.active());
-        CHECK((h.log == std::vector<std::string>{"warp 10/1/3 42", "damage 10", "end 1",
-                            "unmap 77", "end 2", "detach 20/2", "detach 30/3"}));
+        CHECK((h.log == std::vector<std::string>{"warp 10/1/3 42",
+                            "damage 10",
+                            "end 1",
+                            "unmap 77",
+                            "end 2",
+                            "detach 20/2",
+                            "detach 30/3"}));
     }
 
     void ineligible_restore_still_drains() {
@@ -197,8 +224,7 @@ namespace {
         const auto ticket = h.callbacks.ticket();
         {
             WindowWarpLifetime<WindowId>::Scope flight{h.warps, 10, 1, 3, ticket};
-            WindowWarpLifetime<WindowId>::queue_restore(
-                flight.flight(), Box{.x = 9}, H1);
+            WindowWarpLifetime<WindowId>::queue_restore(flight.flight(), Box{.x = 9}, H1);
             // A new generation owns the window: no restoration warp.
             h.set_facts(1, {.present = true, .incarnation = 4, .driven = false});
             h.warps.defer_detach(10, H1);

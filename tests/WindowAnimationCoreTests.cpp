@@ -92,9 +92,10 @@ int main() {
                 .owner_pending = true,
                 .close_bridge_serial = 123},
             .handle = Handle{},
-            .phase = WindowAnimationCore::DyingOwnedPhase{
-                .state = WindowAnimationCore::DyingState{.fadeout = 42, .fadeout_info = frozen},
-                .captured_alpha = 1},
+            .phase =
+                WindowAnimationCore::DyingOwnedPhase{
+                    .state = WindowAnimationCore::DyingState{.fadeout = 42, .fadeout_info = frozen},
+                    .captured_alpha = 1},
             .window_lifecycle = true};
         const auto handle = entry.handle;
         retained.admit(std::move(entry));
@@ -106,16 +107,18 @@ int main() {
         if (bridge) {
             enum class Reentry { None, Invalidate, Retire };
             Reentry reentry = Reentry::None;
-            const auto geometry_supported =
-                [&](const WindowAnimationCore::Record &, const DyingView &) {
-                    if (reentry == Reentry::Invalidate) {
-                        lifetimes.invalidate();
-                    } else if (reentry == Reentry::Retire) {
-                        retained.retire(handle, End::Interrupted, false,
-                            [](const WindowAnimationCore::Record &, End) {});
-                    }
-                    return true;
-                };
+            const auto geometry_supported = [&](const WindowAnimationCore::Record &,
+                                                const DyingView &) {
+                if (reentry == Reentry::Invalidate) {
+                    lifetimes.invalidate();
+                } else if (reentry == Reentry::Retire) {
+                    retained.retire(handle,
+                        End::Interrupted,
+                        false,
+                        [](const WindowAnimationCore::Record &, End) {});
+                }
+                return true;
+            };
             const auto read_fadeout = [&](std::uint64_t) {
                 return std::optional<FadeoutFacts>{frozen};
             };
@@ -124,7 +127,8 @@ int main() {
                 .allowed_workspace = +[](MonitorId) { return true; },
                 .geometry_supported = geometry_supported,
                 .read_fadeout = read_fadeout};
-            CHECK(retained.close_bridge_receipt_valid(handle, 42, *bridge, lifetimes.ticket(), hooks));
+            CHECK(retained.close_bridge_receipt_valid(
+                handle, 42, *bridge, lifetimes.ticket(), hooks));
             reentry = Reentry::Invalidate;
             const auto invalidated_ticket = lifetimes.ticket();
             CHECK(!retained.close_bridge_receipt_valid(
@@ -136,8 +140,8 @@ int main() {
             CHECK(retained.record(handle) == nullptr);
         }
         if (retained.record(handle)) {
-            retained.retire(handle, End::Interrupted, false,
-                [](const WindowAnimationCore::Record &, End) {});
+            retained.retire(
+                handle, End::Interrupted, false, [](const WindowAnimationCore::Record &, End) {});
         }
     }
     return g_failures == 0 ? 0 : 1;

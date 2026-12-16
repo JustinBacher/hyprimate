@@ -246,7 +246,8 @@ void main() {
             gl::set_capability(GL_SCISSOR_TEST, backend.scissor);
         if (backend.sample_mask_supported) gl::set_capability(SAMPLE_MASK, backend.sample_mask);
         for (std::size_t i = 0; i < backend.clips.size(); ++i)
-            gl::set_capability(CLIP_DISTANCE0 + static_cast<GLenum>(i), backend.clips[i] != GL_FALSE);
+            gl::set_capability(
+                CLIP_DISTANCE0 + static_cast<GLenum>(i), backend.clips[i] != GL_FALSE);
         if (backend.viewport_api.get_float_indexed)
             backend.viewport_api.viewport_indexed(0, backend.indexed_viewport.data());
         else
