@@ -767,7 +767,7 @@ disabled.
 
 ## Budgets and failure handling
 
-The [sandbox audit](migration/wasm-sandbox-audit.md) lists each limit with its enforcing code, hostile-module tests and residual denial-of-service limits (unbounded compilation time and memory, synchronous lifecycle stages, unmetered GPU work).
+The [sandbox audit](wasm-sandbox-audit.md) lists each limit with its enforcing code, hostile-module tests and residual denial-of-service limits (unbounded compilation time and memory, synchronous lifecycle stages, unmetered GPU work).
 
 * Per store: 32 MiB of guest linear memory, 512 KiB of Wasmtime execution stack, at most one store instance, one memory and one table (up to 4,096 elements). A package's own linker reserve for the guest C stack is inside linear memory, not the execution-stack limit. At most 16 admitted stores and 16 prepared modules. Compilation is serialized; preflight caps functions, body bytes and expanded local declarations. Compilation is not hard-deadline scheduled.
 * Per live tick including first initialization: 32 million fuel units by default (bounded lifecycle overrides are described above), 64 imports, 8 MiB transferred through imports. These are admission/work limits, not a frame-time guarantee. A failed stage retires the affected runtime state rather than replaying partial output or rolling back guest memory. Active installations remain subject to the existing renderer's eligibility and fallback policy.

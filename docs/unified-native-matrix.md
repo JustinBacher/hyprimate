@@ -5,7 +5,7 @@ This is an inventory of the **existing native implementations**, not a report of
 ## Package-default dispositions
 
 2026-12-10 review, updated 2026-12-13; see [stock verification and evidence](unified-runtime.md#scoped-package-default-review-2026-12-10)
-and the [accepted waivers](migration/retirement-config-migration-docs.md#accepted-relaxations-and-waivers-user-decisions-2026-12-09).
+and the [package-only runtime ADR](adr/0004-package-only-runtime.md).
 
 | Effect | Default after review | Qualified or witnessed scope; fallback or blocker |
 |---|---|---|
@@ -67,7 +67,7 @@ covered pixels the maximum RGB difference was 1/255 and alpha matched;
 Mesa had one coverage-edge difference in each sequence. Retimed Open and
 interrupted Open followed by Close matched within the same channel
 envelope using a synthetic retained source. These comparisons do not
-cover native blur or compositor capture. The [stock 0.57.2 live investigation](migration/liquid-burn-construction-closeouts.md#stock-liquid-recentered-close-investigation-2026-12-08)
+cover native blur or compositor capture. The stock 0.57.2 live investigation (2026-12-08)
 observed off-centre recentered Close denied for uncertified snapshot exterior,
 with ordinary compositor fallback, both with and without blur. Fixed Close
 rendered from an isolated retained crop; only its blur-on case recorded
@@ -380,12 +380,12 @@ unchanged strict p95 gate. Old wrong-GPU NVIDIA timings are excluded.
 The user-approved small raster tolerance does not relax binary64 physics,
 security or exact-empty-frame requirements. The user separately accepted
 the two small timing differences as non-blocking and closed the
-[full-coverage plan](migration/swarm-full-coverage.md); the original strict
+full-coverage plan; the original strict
 timing gate is unchanged. These results do not establish a production native
 fallback for the already package-backed Swarm style.
 
 Burn has a **stock-Hyprland** portable package path judged against the
-[revised closeout gates](migration/liquid-burn-construction-closeouts.md#revised-burn-closeout-gates),
+revised closeout gates,
 not the earlier native-parity bar. The user approved the Open motion and found
 the updated Close and Move comparisons satisfactory; the human motion review
 is complete. There is no separate implemented Burn Resize effect to review.

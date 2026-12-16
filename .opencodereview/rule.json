@@ -7,7 +7,6 @@
     "**/CMakeLists.txt"
   ],
   "exclude": [
-    "docs/migration/evidence/**",
     "config/generated/**",
     ".github/ISSUE_TEMPLATE/**",
     "**/tests/**"

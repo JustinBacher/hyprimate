@@ -25,3 +25,4 @@ __pycache__/
 /.project-manager/
 /graft/
 /local:
+/WATCHDOG.yml

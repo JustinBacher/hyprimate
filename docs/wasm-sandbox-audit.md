@@ -1,6 +1,6 @@
 # WASM ABI and sandbox audit
 
-Scope: ABI and sandbox portions of [runtime-hardening-wasm-workload.md](runtime-hardening-wasm-workload.md). Benchmarking and worker-pool scheduling are not covered. Line numbers refer to the tree at the time of audit.
+Scope: ABI and sandbox limits of the WebAssembly runtime. Benchmarking and worker-pool scheduling are not covered. Line numbers refer to the tree at the time of audit.
 
 ## ABI review
 
