@@ -1,8 +1,10 @@
 #pragma once
 
 #include <algorithm>
-#include <exception>
+#include <array>
 #include <cmath>
+#include <exception>
+#include <tuple>
 #include <utility>
 
 #include "Profiling.hpp"
@@ -628,20 +630,20 @@ namespace hyprimate::animation {
     }
     template <class Port, class... Styles>
     void CWindowAnimations<Port, StyleList<Styles...>>::frame(const FrameStamp &stamp) {
-        // A render callback reached from a native geometry update must not
-        // drive another window while the native animation manager is in use.
-        if (m_warps.active()) return;
         const auto ticket = callback_ticket();
-        tick_screens(stamp);
-        if (!ticket.valid()) return;
-        m_tracked.for_each_existing(ticket, [&](Tracked &window) { frame_mapped(window, stamp); });
-        if (!ticket.valid()) return;
-        for_each_entry_reverse([&](Record &entry) { frame_dying(entry, stamp); });
-        while (ticket.valid()) {
-            const auto expired = m_tracked.take_expired();
-            if (!expired) break;
-            m_port.forget_window_reference(*expired);
-        }
+        const auto warp_active = [this] { return m_warps.active(); };
+        const auto take_expired = [this] { return m_tracked.take_expired(); };
+        const auto forget = [this](
+                                WindowId window_id) { m_port.forget_window_reference(window_id); };
+        const auto tick_screens_op = [this, &stamp] { tick_screens(stamp); };
+        const auto step_mapped = [this, &stamp](const CallbackLifetime::Ticket &step_ticket) {
+            m_tracked.for_each_existing(
+                step_ticket, [&](Tracked &window) { frame_mapped(window, stamp); });
+        };
+        const auto step_dying = [this, &stamp](Record &entry) { frame_dying(entry, stamp); };
+        m_core.frame(ticket,
+            WindowAnimationCore::FramePort{warp_active, take_expired, forget},
+            WindowAnimationCore::FrameBackend{tick_screens_op, step_mapped, step_dying});
     }
 
     template <class Port, class... Styles>
@@ -783,77 +785,44 @@ namespace hyprimate::animation {
     template <class Port, class... Styles>
     void CWindowAnimations<Port, StyleList<Styles...>>::reset(bool preserve_pinned) {
         ++m_continuation_revision;
-        const bool HAS_PINNED = preserve_pinned && m_core.has_pinned_record();
-        if (!HAS_PINNED) {
-            m_callbacks.invalidate();
-        }
-        const auto ticket = callback_ticket();
-        // Attempt every monitor/record/clear step below even if an earlier
-        // port/style step throws; the first failure is rethrown at the end.
-        // (A dead ticket means this owner is being destroyed mid-callback:
-        // touching members after that would be unsafe, so those checks stay.)
-        std::exception_ptr first_failure;
-        const auto attempt = [&](auto &&operation) {
-            try {
-                operation();
-            } catch (...) {
-                if (!first_failure) first_failure = std::current_exception();
-            }
+        const auto monitor_facts = [this](
+                                       MonitorId monitor) { return m_port.monitor_facts(monitor); };
+        const auto damage = [this](const Box &box) { m_port.damage(box); };
+        const auto schedule = [this](MonitorId monitor) { m_port.schedule(monitor); };
+        const auto suppress_native = [this](std::uint64_t fadeout, bool blank_open) {
+            m_port.suppress_native(fadeout, blank_open);
         };
-        for (std::size_t index = 0; index < m_core.screen_frame_count(); ++index) {
-            if (index >= m_core.screen_frame_count()) break;
-            const auto monitor = m_core.screen_monitor_at(index);
-            if (!needs_frame(monitor)) continue;
-            attempt([&] {
-                if (const auto facts = m_port.monitor_facts(monitor)) {
-                    if (!ticket.alive()) return;
-                    m_port.damage(facts->screen);
-                }
-                if (!ticket.alive()) return;
-                m_port.schedule(monitor);
-            });
-            if (!ticket.alive()) return;
-        }
-        for_each_entry_reverse([&](const Record &entry) {
-            if (!preserve_pinned || !entry.preserve_on_reload) {
+        const auto needs_frame_op = [this](MonitorId monitor) { return needs_frame(monitor); };
+        const auto retire = [this](const Record &entry) {
 #ifdef HYPRIMATE_DIAGNOSTICS
-                if (smoke_evidence::lifecycle_enabled() && entry.window_lifecycle &&
-                    !entry.is_mapped())
-                    std::fprintf(stderr,
-                        "[hyprimate] smoke-lifecycle terminal branch=stop-cleanup window=%llu "
-                        "handle=%u:%u monitor=%llu fadeout=%llu frame=0\n",
-                        static_cast<unsigned long long>(entry.origin),
-                        entry.handle.index,
-                        entry.handle.generation,
-                        static_cast<unsigned long long>(entry.monitor),
-                        static_cast<unsigned long long>(entry.fadeout()));
+            if (smoke_evidence::lifecycle_enabled() && entry.window_lifecycle && !entry.is_mapped())
+                std::fprintf(stderr,
+                    "[hyprimate] smoke-lifecycle terminal branch=stop-cleanup window=%llu "
+                    "handle=%u:%u monitor=%llu fadeout=%llu frame=0\n",
+                    static_cast<unsigned long long>(entry.origin),
+                    entry.handle.index,
+                    entry.handle.generation,
+                    static_cast<unsigned long long>(entry.monitor),
+                    static_cast<unsigned long long>(entry.fadeout()));
 #endif
-                attempt([&] { end(entry.handle, End::Interrupted); });
-            }
-        });
-        if (!ticket.alive()) return;
-        // Completed owned closes still hide the native fade. A config reload
-        // cannot resurrect one; only native completion or an explicit stop can.
-        if (!preserve_pinned) {
-            attempt([&] {
-                m_core.clear_tombstones(false, [&](std::uint64_t fadeout) {
-                    m_port.suppress_native(fadeout, false);
-                    return ticket.alive();
-                });
-            });
-            if (!ticket.alive()) return;
-        }
-        (
-            [&] {
-                if constexpr (ScreenClears<Styles, typename Styles::Resources>) {
-                    attempt([&] {
-                        Styles::Screen::clear(m_resources.template get<Styles>(), std::nullopt);
-                    });
-                }
-            }(),
-            ...);
-        m_core.clear_screen_frames();
-        if (first_failure) std::rethrow_exception(first_failure);
+            end(entry.handle, End::Interrupted);
+        };
+        const auto clear_for = [this]<class Style> {
+            return [this] {
+                if constexpr (ScreenClears<Style, typename Style::Resources>)
+                    Style::Screen::clear(m_resources.template get<Style>(), std::nullopt);
+            };
+        };
+        const auto clear_tuple = std::tuple{clear_for.template operator()<Styles>()...};
+        const auto clear_refs = [&]<std::size_t... Is>(std::index_sequence<Is...>) {
+            return std::array<std::function_ref<void()>, sizeof...(Styles)>{
+                std::function_ref<void()>{std::get<Is>(clear_tuple)}...};
+        }(std::index_sequence_for<Styles...>{});
+        const std::span<const std::function_ref<void()>> clear_screens(clear_refs);
+        m_core.reset(preserve_pinned,
+            m_callbacks,
+            WindowAnimationCore::ResetPort{monitor_facts, damage, schedule, suppress_native},
+            WindowAnimationCore::ResetBackend{needs_frame_op, retire, clear_screens});
     }
     template <class Port, class... Styles>
     void CWindowAnimations<Port, StyleList<Styles...>>::reload() {

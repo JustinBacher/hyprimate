@@ -1,5 +1,6 @@
 #include <algorithm>
 #include <cmath>
+#include <exception>
 #include <utility>
 
 #include "WindowAnimationCore.hpp"
@@ -542,5 +543,81 @@ namespace hyprimate::animation {
     }
     void WindowAnimationCore::clear_screen_frames() {
         m_screen_frames.clear();
+    }
+    void WindowAnimationCore::frame(
+        CallbackLifetime::Ticket ticket, const FramePort &port, const FrameBackend &backend) {
+        // A render callback reached from a native geometry update must not
+        // drive another window while the native animation manager is in use.
+        if (port.warp_active()) return;
+        backend.tick_screens();
+        if (!ticket.valid()) return;
+        backend.step_mapped(ticket);
+        if (!ticket.valid()) return;
+        for_each_reverse(ticket, backend.step_dying);
+        while (ticket.valid()) {
+            const auto expired = port.take_expired();
+            if (!expired) break;
+            port.forget(*expired);
+        }
+    }
+
+    void WindowAnimationCore::reset(bool preserve_pinned,
+        CallbackLifetime &lifetime,
+        const ResetPort &port,
+        const ResetBackend &backend) {
+        const bool HAS_PINNED = preserve_pinned && has_pinned_record();
+        if (!HAS_PINNED) {
+            lifetime.invalidate();
+        }
+        const auto ticket = lifetime.ticket();
+        // Attempt every monitor/record/clear step below even if an earlier
+        // port/style step throws; the first failure is rethrown at the end.
+        // (A dead ticket means this owner is being destroyed mid-callback:
+        // touching members after that would be unsafe, so those checks stay.)
+        std::exception_ptr first_failure;
+        const auto attempt = [&](auto &&operation) {
+            try {
+                operation();
+            } catch (...) {
+                if (!first_failure) first_failure = std::current_exception();
+            }
+        };
+        for (std::size_t index = 0; index < screen_frame_count(); ++index) {
+            if (index >= screen_frame_count()) break;
+            const auto monitor = screen_monitor_at(index);
+            if (!backend.needs_frame(monitor)) continue;
+            attempt([&] {
+                if (const auto facts = port.monitor_facts(monitor)) {
+                    if (!ticket.alive()) return;
+                    port.damage(facts->screen);
+                }
+                if (!ticket.alive()) return;
+                port.schedule(monitor);
+            });
+            if (!ticket.alive()) return;
+        }
+        // Lifecycle diagnostics stay with the facade retire hook.
+        for_each_reverse(ticket, [&](Record &entry) {
+            if (!preserve_pinned || !entry.preserve_on_reload) {
+                attempt([&] { backend.retire(entry); });
+            }
+        });
+        if (!ticket.alive()) return;
+        // Completed owned closes still hide the native fade. A config reload
+        // cannot resurrect one; only native completion or an explicit stop can.
+        if (!preserve_pinned) {
+            attempt([&] {
+                clear_tombstones(false, [&](std::uint64_t fadeout) {
+                    port.suppress_native(fadeout, false);
+                    return ticket.alive();
+                });
+            });
+            if (!ticket.alive()) return;
+        }
+        for (const auto clear_screen : backend.clear_screens) {
+            attempt([&] { clear_screen(); });
+        }
+        clear_screen_frames();
+        if (first_failure) std::rethrow_exception(first_failure);
     }
 }  // namespace hyprimate::animation

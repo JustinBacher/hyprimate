@@ -4,6 +4,7 @@
 #include <cassert>
 #include <functional>
 #include <optional>
+#include <span>
 #include <variant>
 #include <vector>
 
@@ -202,6 +203,36 @@ namespace hyprimate::animation {
         };
         enum class MappedSample { Skip, Ready, Migrated };
         using SuppressNative = std::function_ref<void(std::uint64_t, bool)>;
+        // Synchronous frame/reset ports: function_refs are borrowed only for
+        // the call, so facade aggregates must bind named locals or inline
+        // lambdas in the full expression that consumes them.
+        struct FramePort {
+            std::function_ref<bool()> warp_active;
+            std::function_ref<std::optional<WindowId>()> take_expired;
+            std::function_ref<void(WindowId)> forget;
+        };
+        struct FrameBackend {
+            std::function_ref<void()> tick_screens;
+            std::function_ref<void(const CallbackLifetime::Ticket &)> step_mapped;
+            std::function_ref<void(Record &)> step_dying;
+        };
+        struct ResetPort {
+            std::function_ref<std::optional<ScreenFacts>(MonitorId)> monitor_facts;
+            std::function_ref<void(const Box &)> damage;
+            std::function_ref<void(MonitorId)> schedule;
+            SuppressNative suppress_native;
+        };
+        struct ResetBackend {
+            std::function_ref<bool(MonitorId)> needs_frame;
+            std::function_ref<void(const Record &)> retire;
+            std::span<const std::function_ref<void()>> clear_screens;
+        };
+        void frame(
+            CallbackLifetime::Ticket ticket, const FramePort &port, const FrameBackend &backend);
+        void reset(bool preserve_pinned,
+            CallbackLifetime &lifetime,
+            const ResetPort &port,
+            const ResetBackend &backend);
         bool refresh_fadeout(Handle handle,
             const std::optional<FadeoutFacts> &fadeout,
             const CallbackLifetime::Ticket &ticket,
