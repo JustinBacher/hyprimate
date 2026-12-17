@@ -98,9 +98,10 @@ namespace hyprimate::shader {
     // and flattened reflection) keyed on a canonical serialization of
     // every input that can change the result: the exact bytes of both
     // ESSL 300 es sources, every semantic request option (ES-ness,
-    // version, precision profile per stage, extension facts) and the
-    // translator revision the build wired
-    // (HYPRIMATE_GLES2_TRANSLATOR_REVISION). Pass names and shader
+    // version, precision profile per stage, extension facts), every
+    // volume-atlas association (sampler name and every descriptor/layout
+    // semantic field in fixed order) and the translator revision the build
+    // wired (HYPRIMATE_GLES2_TRANSLATOR_REVISION). Pass names and shader
     // labels are deliberately excluded: they reach decline reasons only,
     // and declines are never cached.
     //
@@ -112,6 +113,28 @@ namespace hyprimate::shader {
     // never fatal. Entries above max_entry_bytes are refused on write and
     // treated as a miss on read, and parsing is bounds-checked end to
     // end, so a crafted file cannot drive unbounded work.
+    // One volume-atlas association inside a pair-cache key: the sampler
+    // name and every descriptor/layout semantic field in fixed order. The
+    // mipmapped flag is always 0 for admitted pairs (the compiler declines
+    // mipmapped volumes), but it stays part of the key so a rejected
+    // association can never alias an admitted one.
+    struct Gles2PairVolumeRecord {
+        std::string sampler_name;
+        std::uint32_t width = 0;
+        std::uint32_t height = 0;
+        std::uint32_t depth = 0;
+        std::uint32_t filter = 0;  // Gles2VolumeFilter ordinal
+        std::uint32_t wrap_x = 0;  // Gles2VolumeWrap ordinals, ordered x, y, z
+        std::uint32_t wrap_y = 0;
+        std::uint32_t wrap_z = 0;
+        std::uint32_t mipmapped = 0;
+        std::uint32_t tiles_per_row = 0;
+        std::uint32_t tiles_per_column = 0;
+        std::uint32_t tiles = 0;
+        std::uint32_t atlas_width = 0;
+        std::uint32_t atlas_height = 0;
+    };
+
     struct Gles2PairSourceCacheKey {
         std::span<const std::uint8_t> vertex_source;
         std::span<const std::uint8_t> fragment_source;
@@ -124,6 +147,7 @@ namespace hyprimate::shader {
         std::uint8_t standard_derivatives_available = 0;
         std::uint8_t shader_texture_lod_available = 0;
         std::uint8_t draw_buffers_available = 0;
+        std::span<const Gles2PairVolumeRecord> volume_atlases;
         std::string translator_revision;
     };
 

@@ -202,11 +202,41 @@ namespace hyprimate::shader {
                         Gles2SidecarStatus::CallFailed, "GLES2 source pair exceeds ABI length"),
                 load_failure(
                     Gles2SidecarStatus::CallFailed, "GLES2 source pair exceeds ABI length")};
+        if (request.volume_atlases.size() > HYPRIMATE_GLES2_MAX_VOLUME_ATLASES) {
+            const auto failure = load_failure(Gles2SidecarStatus::CallFailed,
+                "volume atlas count " + std::to_string(request.volume_atlases.size()) +
+                    " exceeds ABI maximum " + std::to_string(HYPRIMATE_GLES2_MAX_VOLUME_ATLASES));
+            return {failure, failure};
+        }
 
         // Only stage labels need NUL termination; the ABI borrows the source views by length.
         const std::string pass(request.pass);
         const std::string vertex_label(request.vertex_label);
         const std::string fragment_label(request.fragment_label);
+
+        std::vector<std::string> volume_names;
+        std::vector<hyprimate_gles2_volume_binding> volume_bindings;
+        volume_names.reserve(request.volume_atlases.size());
+        volume_bindings.reserve(request.volume_atlases.size());
+        for (const auto &binding : request.volume_atlases) {
+            volume_names.emplace_back(binding.sampler_name);
+            hyprimate_gles2_volume_binding record{};
+            record.sampler_name = volume_names.back().c_str();
+            record.width = binding.volume.width;
+            record.height = binding.volume.height;
+            record.depth = binding.volume.depth;
+            record.filter = static_cast<std::uint8_t>(binding.volume.filter);
+            record.wrap_x = static_cast<std::uint8_t>(binding.volume.wrap[0]);
+            record.wrap_y = static_cast<std::uint8_t>(binding.volume.wrap[1]);
+            record.wrap_z = static_cast<std::uint8_t>(binding.volume.wrap[2]);
+            record.mipmapped = binding.volume.mipmapped ? 1 : 0;
+            record.tiles_per_row = binding.layout.tiles_per_row;
+            record.tiles_per_column = binding.layout.tiles_per_column;
+            record.tiles = binding.layout.tiles;
+            record.atlas_width = binding.layout.atlas_width;
+            record.atlas_height = binding.layout.atlas_height;
+            volume_bindings.push_back(record);
+        }
 
         hyprimate_gles2_source_request abi_request{};
         abi_request.struct_size = sizeof(abi_request);
@@ -231,6 +261,8 @@ namespace hyprimate::shader {
         abi_request.standard_derivatives_available = request.standard_derivatives_available ? 1 : 0;
         abi_request.shader_texture_lod_available = request.shader_texture_lod_available ? 1 : 0;
         abi_request.draw_buffers_available = request.draw_buffers_available ? 1 : 0;
+        abi_request.volume_atlases = volume_bindings.empty() ? nullptr : volume_bindings.data();
+        abi_request.volume_atlas_count = static_cast<std::uint32_t>(volume_bindings.size());
 
         hyprimate_gles2_result vertex_result{};
         vertex_result.struct_size = sizeof(vertex_result);

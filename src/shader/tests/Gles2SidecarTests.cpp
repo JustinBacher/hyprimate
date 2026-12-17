@@ -40,6 +40,7 @@ namespace {
     using hyprimate::shader::Gles2SidecarSourceRequest;
     using hyprimate::shader::Gles2SidecarStage;
     using hyprimate::shader::Gles2SidecarStatus;
+    using hyprimate::shader::Gles2SidecarVolumeBinding;
     using hyprimate::shader::load_package;
     using hyprimate::shader::Package;
     using hyprimate::shader::raster_sources;
@@ -98,6 +99,41 @@ void main() { hypr_color = vec4(hypr_value); }
     constexpr std::string_view kPairFragmentTouch =
         "#version 300 es\nprecision highp float;\nin float hypr_value;\n"
         "out vec4 hypr_color;\nvoid main() { hypr_color = vec4(hypr_value); }\n// touched\n";
+
+    // A hand-authored ESSL 300 es pair whose fragment samples a sampler3D:
+    // admitted only when the request pairs the sampler with a volume-atlas
+    // binding, and the translation injects the generated atlas helper.
+    constexpr std::string_view kPairFragmentVolume = R"(#version 300 es
+precision highp float;
+precision highp sampler3D;
+in float hypr_value;
+uniform sampler3D hypr_volume;
+out vec4 hypr_color;
+void main() { hypr_color = texture(hypr_volume, vec3(hypr_value, 0.0, 0.0)); }
+)";
+
+    // A consistent binding for a 4x4x2 volume: tiles_per_row x
+    // tiles_per_column 4x4 tiles, atlas tiles_per_row*4 by tiles_per_column*4.
+    [[nodiscard]] Gles2SidecarVolumeBinding volume_binding(std::string_view sampler_name,
+        std::uint32_t tiles_per_row,
+        std::uint32_t tiles_per_column,
+        hyprimate::gl::Gles2VolumeFilter filter) {
+        Gles2SidecarVolumeBinding binding;
+        binding.sampler_name = sampler_name;
+        binding.volume.width = 4;
+        binding.volume.height = 4;
+        binding.volume.depth = 2;
+        binding.volume.filter = filter;
+        binding.volume.wrap = {hyprimate::gl::Gles2VolumeWrap::Repeat,
+            hyprimate::gl::Gles2VolumeWrap::Repeat,
+            hyprimate::gl::Gles2VolumeWrap::Repeat};
+        binding.layout.tiles_per_row = tiles_per_row;
+        binding.layout.tiles_per_column = tiles_per_column;
+        binding.layout.tiles = tiles_per_row * tiles_per_column;
+        binding.layout.atlas_width = tiles_per_row * binding.volume.width;
+        binding.layout.atlas_height = tiles_per_column * binding.volume.height;
+        return binding;
+    }
 
     // A request against a fully capable GLES 2.0 context snapshot. The caller
     // owns `spirv`; the request only borrows it.
@@ -338,6 +374,8 @@ void main() { hypr_color = vec4(hypr_value); }
     // frontend into a matched ESSL 1.00 pair, and both stages carry reflection.
     void fade_pair_admitted_and_reflected(
         const std::string &sidecar_path, const std::string &effects_root) {
+        const std::string dir = make_temp_cache_dir();
+        const ScopedCacheEnv env(dir);
         Package package = load_fade(effects_root);
         const auto sources = raster_sources(package, package.passes.front());
         Gles2SidecarLoader loader(sidecar_path);
@@ -375,6 +413,15 @@ void main() { hypr_color = vec4(hypr_value); }
 
         // Both stages produced a reflection payload.
         check(!vertex.bindings.empty(), "the vertex stage reflects bindings");
+
+        const auto entries = pair_cache_entries(dir);
+        check(entries.size() == 1, "the real Fade pair was cached");
+        const auto inode = file_inode(entries[0]);
+        const auto [vertex_hit, fragment_hit] =
+            loader.translate_sources(capable_source_request(sources.vertex, sources.fragment));
+        check(same_outcome(vertex_hit, vertex) && same_outcome(fragment_hit, fragment) &&
+                  file_inode(entries[0]) == inode,
+            "the cache hit preserves Fade's sampler and uniform reflection without rewriting");
     }
 
     void numeric_profiles_admit_only_supported_operations(
@@ -648,6 +695,148 @@ void main() {
         check(entries.size() == 1 && file_inode(entries[0]) == inode,
             "the post-race call hits the surviving entry");
     }
+
+    // The paired sampler3D lifecycle through the C ABI: a matching binding is
+    // admitted with the generated helper injected, an absent or mismatched
+    // binding declines the whole pair precisely, and a layout or filter change
+    // starts a new cache entry instead of hitting the previous pair key.
+    void volume_atlas_pair_translation(const std::string &sidecar_path) {
+        Gles2SidecarLoader loader(sidecar_path);
+
+        // Matching association: admitted, helper injected, sampler reflected
+        // as sampler2D under its own name.
+        {
+            auto request = capable_source_request(kPairVertex, kPairFragmentVolume);
+            const Gles2SidecarVolumeBinding matching =
+                volume_binding("hypr_volume", 2, 1, hyprimate::gl::Gles2VolumeFilter::Nearest);
+            request.volume_atlases = std::span<const Gles2SidecarVolumeBinding>(&matching, 1);
+            const auto [vertex, fragment] = loader.translate_sources(request);
+            check(vertex.status == Gles2SidecarStatus::Admitted &&
+                      fragment.status == Gles2SidecarStatus::Admitted,
+                fragment.status == Gles2SidecarStatus::Declined
+                    ? fragment.reason
+                    : "the paired sampler3D is admitted");
+            check(
+                fragment.source.starts_with("#version 100"), "the paired translation is ESSL 1.00");
+            check(fragment.source.find("hypr_volume3_hypr_volume") != std::string::npos,
+                "the generated volume atlas helper is injected");
+            check(fragment.source.find("sampler2D hypr_volume") != std::string::npos,
+                "the sampler is declared as sampler2D under its own name");
+            check(fragment.source.find("sampler3D") == std::string::npos,
+                "no sampler3D survives the translation");
+            bool reflected = false;
+            for (const auto &binding : fragment.bindings)
+                if (binding.kind == Gles2SidecarBindingKind::Sampler &&
+                    binding.name == "hypr_volume")
+                    reflected = true;
+            check(reflected, "the lowered sampler is reflected by name");
+        }
+
+        // Absent binding: the unpaired sampler3D declines both stages and the
+        // reason names the exact lowering.
+        {
+            auto request = capable_source_request(kPairVertex, kPairFragmentVolume);
+            const auto [vertex, fragment] = loader.translate_sources(request);
+            check(vertex.status == Gles2SidecarStatus::Declined &&
+                      fragment.status == Gles2SidecarStatus::Declined &&
+                      vertex.reason == fragment.reason &&
+                      vertex.reason.find("texture for sampler 'hypr_volume': requires an admitted "
+                                         "volume atlas input") != std::string::npos,
+                "an absent binding declines the pair naming the sampler3D lowering");
+        }
+
+        // Mismatched binding: a different sampler name leaves hypr_volume
+        // unpaired, so the pair declines the same way.
+        {
+            auto request = capable_source_request(kPairVertex, kPairFragmentVolume);
+            const Gles2SidecarVolumeBinding other =
+                volume_binding("hypr_other", 2, 1, hyprimate::gl::Gles2VolumeFilter::Nearest);
+            request.volume_atlases = std::span<const Gles2SidecarVolumeBinding>(&other, 1);
+            const auto [vertex, fragment] = loader.translate_sources(request);
+            check(vertex.status == Gles2SidecarStatus::Declined &&
+                      fragment.status == Gles2SidecarStatus::Declined &&
+                      fragment.reason.find("texture for sampler 'hypr_volume': requires an "
+                                           "admitted volume atlas input") != std::string::npos,
+                "a mismatched binding declines the pair");
+        }
+
+        // Wire-level declines: an invalid sampler identifier is declined
+        // before any shader work, and an oversized association array fails at
+        // the loader bound.
+        {
+            auto request = capable_source_request(kPairVertex, kPairFragmentVolume);
+            const Gles2SidecarVolumeBinding bad =
+                volume_binding("hypr-vol", 2, 1, hyprimate::gl::Gles2VolumeFilter::Nearest);
+            request.volume_atlases = std::span<const Gles2SidecarVolumeBinding>(&bad, 1);
+            const auto [vertex, fragment] = loader.translate_sources(request);
+            check(vertex.status == Gles2SidecarStatus::Declined &&
+                      fragment.reason.find("is not a GLSL identifier") != std::string::npos,
+                "an invalid sampler identifier declines precisely");
+        }
+        {
+            auto request = capable_source_request(kPairVertex, kPairFragmentVolume);
+            std::vector<Gles2SidecarVolumeBinding> too_many(HYPRIMATE_GLES2_MAX_VOLUME_ATLASES + 1);
+            for (std::size_t index = 0; index < too_many.size(); ++index)
+                too_many[index] = volume_binding(
+                    "s" + std::to_string(index), 2, 1, hyprimate::gl::Gles2VolumeFilter::Nearest);
+            request.volume_atlases = too_many;
+            const auto [vertex, fragment] = loader.translate_sources(request);
+            check(vertex.status == Gles2SidecarStatus::CallFailed &&
+                      vertex.reason.find("exceeds ABI maximum") != std::string::npos,
+                "an oversized association array fails at the loader bound");
+        }
+
+        // Cache identity: the layout and the filter are semantic. The
+        // identical request hits the stored pair; a layout or filter change
+        // bakes different constants and stores a new entry.
+        {
+            const std::string dir = make_temp_cache_dir();
+            const ScopedCacheEnv env(dir);
+            auto request = capable_source_request(kPairVertex, kPairFragmentVolume);
+            const Gles2SidecarVolumeBinding layout_a =
+                volume_binding("hypr_volume", 2, 1, hyprimate::gl::Gles2VolumeFilter::Nearest);
+            request.volume_atlases = std::span<const Gles2SidecarVolumeBinding>(&layout_a, 1);
+            const auto [vertex_a, fragment_a] = loader.translate_sources(request);
+            check(vertex_a.status == Gles2SidecarStatus::Admitted &&
+                      fragment_a.status == Gles2SidecarStatus::Admitted,
+                "the cold paired call is admitted");
+            auto entries = pair_cache_entries(dir);
+            check(entries.size() == 1, "the cold call stored exactly one pair-cache entry");
+            const std::uint64_t inode_a = file_inode(entries[0]);
+
+            const auto [vertex_hit, fragment_hit] = loader.translate_sources(request);
+            entries = pair_cache_entries(dir);
+            check(same_outcome(vertex_hit, vertex_a) && same_outcome(fragment_hit, fragment_a) &&
+                      entries.size() == 1 && file_inode(entries[0]) == inode_a,
+                "the identical request hits the stored entry without rewriting");
+
+            auto layout_request = request;
+            const Gles2SidecarVolumeBinding layout_b =
+                volume_binding("hypr_volume", 1, 2, hyprimate::gl::Gles2VolumeFilter::Nearest);
+            layout_request.volume_atlases =
+                std::span<const Gles2SidecarVolumeBinding>(&layout_b, 1);
+            const auto [vertex_b, fragment_b] = loader.translate_sources(layout_request);
+            check(vertex_b.status == Gles2SidecarStatus::Admitted &&
+                      fragment_b.status == Gles2SidecarStatus::Admitted &&
+                      fragment_b.source != fragment_a.source,
+                "the layout change translates with different baked constants");
+            entries = pair_cache_entries(dir);
+            check(entries.size() == 2, "the layout change stores a second entry");
+
+            auto filter_request = request;
+            const Gles2SidecarVolumeBinding layout_c =
+                volume_binding("hypr_volume", 2, 1, hyprimate::gl::Gles2VolumeFilter::Linear);
+            filter_request.volume_atlases =
+                std::span<const Gles2SidecarVolumeBinding>(&layout_c, 1);
+            const auto [vertex_c, fragment_c] = loader.translate_sources(filter_request);
+            check(vertex_c.status == Gles2SidecarStatus::Admitted &&
+                      fragment_c.status == Gles2SidecarStatus::Admitted &&
+                      fragment_c.source != fragment_a.source,
+                "the filter change translates with different baked constants");
+            entries = pair_cache_entries(dir);
+            check(entries.size() == 3, "the filter change stores a third entry");
+        }
+    }
 }  // namespace
 
 int main(int argc, char **argv) {
@@ -681,6 +870,7 @@ int main(int argc, char **argv) {
         pair_source_cache_round_trip(sidecar_path);
         pair_source_cache_corruption_rejected(sidecar_path);
         pair_source_cache_concurrent_writers(sidecar_path);
+        volume_atlas_pair_translation(sidecar_path);
     } catch (const std::exception &error) {
         std::cerr << error.what() << '\n';
         result = EXIT_FAILURE;

@@ -26,7 +26,9 @@ namespace hyprimate::shader {
     }  // namespace
 
     std::expected<std::vector<Gles2AdmittedShader>, std::string> admit_gles2_package(
-        std::span<const Gles2PackageShader> shaders, const gl::Gles2Capabilities &capabilities) {
+        std::span<const Gles2PackageShader> shaders,
+        const gl::Gles2Capabilities &capabilities,
+        std::span<const Gles2VolumeAtlasInput> volume_atlases) {
         if (!capabilities.is_es2_context())
             return std::unexpected(std::string{"context is not an OpenGL ES 2.0 context"});
 
@@ -50,6 +52,7 @@ namespace hyprimate::shader {
             options.emulate_uint32 = entry.stage == Gles2Stage::Vertex
                                          ? capabilities.vertex_uint32_prelude_supported
                                          : capabilities.fragment_uint32_prelude_supported;
+            options.volume_atlases.assign(volume_atlases.begin(), volume_atlases.end());
             const auto translation = translate_gles2(entry.spirv, entry.stage, options);
             if (!translation) return std::unexpected(origin + translation.error());
 

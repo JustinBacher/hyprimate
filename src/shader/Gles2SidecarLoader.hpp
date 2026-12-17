@@ -21,6 +21,7 @@
 #include <utility>
 #include <vector>
 
+#include "gl/Gles2VolumeAtlas.hpp"
 #include "shader/Gles2Sidecar.h"
 
 namespace hyprimate::shader {
@@ -62,6 +63,16 @@ namespace hyprimate::shader {
         std::uint32_t array_size = 1;
     };
 
+    // One paired volume-atlas association: the reflected sampler
+    // `sampler_name` is a single-level R8 volume described by `volume`, and
+    // its repacked 2D atlas layout is `layout`. Both stages of the pair
+    // receive the same associations. Borrowed; must outlive the call.
+    struct Gles2SidecarVolumeBinding {
+        std::string_view sampler_name;
+        gl::Gles2VolumeDescriptor volume;
+        gl::Gles2TextureAtlasLayout layout;
+    };
+
     // One shader stage plus the plain capability facts admission needs (the
     // subset of a Gles2Capabilities snapshot the sidecar consumes).
     struct Gles2SidecarRequest {
@@ -85,6 +96,9 @@ namespace hyprimate::shader {
     // caller's GLES 2.0 context for both stages, using the same facts as
     // Gles2SidecarRequest. `pass` names the shared pass; `vertex_label` and
     // `fragment_label` identify each stage in decline reasons.
+    // `volume_atlases` pairs each volume sampler the shaders declare with
+    // the host-prepared descriptor/layout it is served through; empty keeps
+    // the no-atlas behaviour (an unpaired sampler3D declines).
     struct Gles2SidecarSourceRequest {
         std::string_view vertex_source;
         std::string_view fragment_source;
@@ -100,6 +114,7 @@ namespace hyprimate::shader {
         bool standard_derivatives_available = false;
         bool shader_texture_lod_available = false;
         bool draw_buffers_available = false;
+        std::span<const Gles2SidecarVolumeBinding> volume_atlases;
     };
 
     struct Gles2SidecarOutcome {

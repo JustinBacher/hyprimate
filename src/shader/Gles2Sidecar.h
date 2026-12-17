@@ -5,7 +5,8 @@
 // it to ESSL 1.00 and reflects its bindings, and the result owns every heap
 // allocation it returns.
 //
-// ABI 3 carries separate vertex and fragment numeric capability facts.
+// ABI 4 adds paired volume-atlas bindings to hyprimate_gles2_source_request;
+// ABI 3 carried separate vertex and fragment numeric capability facts.
 // A host rejects a sidecar whose reported ABI differs from the version it
 // was compiled against.
 #include <stddef.h>
@@ -15,7 +16,7 @@
 extern "C" {
 #endif
 
-#define HYPRIMATE_GLES2_ABI_VERSION 3
+#define HYPRIMATE_GLES2_ABI_VERSION 4
 
 #define HYPRIMATE_GLES2_OK 0
 #define HYPRIMATE_GLES2_ERR_BAD_REQUEST 1
@@ -41,6 +42,43 @@ extern "C" {
 #define HYPRIMATE_GLES2_BINDING_ATTRIBUTE 0
 #define HYPRIMATE_GLES2_BINDING_UNIFORM 1
 #define HYPRIMATE_GLES2_BINDING_SAMPLER 2
+
+// Volume sampler facts, mirroring the host's Gles2VolumeFilter and
+// Gles2VolumeWrap ordinals exactly.
+#define HYPRIMATE_GLES2_VOLUME_FILTER_NEAREST 0
+#define HYPRIMATE_GLES2_VOLUME_FILTER_LINEAR 1
+
+#define HYPRIMATE_GLES2_VOLUME_WRAP_REPEAT 0
+#define HYPRIMATE_GLES2_VOLUME_WRAP_CLAMP_TO_EDGE 1
+#define HYPRIMATE_GLES2_VOLUME_WRAP_MIRRORED_REPEAT 2
+
+// The largest number of volume-atlas associations one paired request may
+// carry. The loader and the sidecar both enforce this bound.
+#define HYPRIMATE_GLES2_MAX_VOLUME_ATLASES 64
+
+// One paired volume-atlas association: the reflected sampler `sampler_name`
+// is a single-level R8 volume described by the dimension, filter, per-axis
+// wrap and mipmapped facts, served through the repacked 2D atlas described
+// by the layout fields. `sampler_name` is borrowed, must be a valid GLSL
+// identifier, and must outlive the call. Every field is wire-validated; the
+// sidecar declines unsupported or inconsistent associations precisely rather
+// than guessing.
+typedef struct hyprimate_gles2_volume_binding {
+    const char *sampler_name;
+    uint32_t width;
+    uint32_t height;
+    uint32_t depth;
+    uint8_t filter;
+    uint8_t wrap_x;
+    uint8_t wrap_y;
+    uint8_t wrap_z;
+    uint8_t mipmapped;
+    uint32_t tiles_per_row;
+    uint32_t tiles_per_column;
+    uint32_t tiles;
+    uint32_t atlas_width;
+    uint32_t atlas_height;
+} hyprimate_gles2_volume_binding;
 
 // The GLES 2.0 context snapshot the caller observed. The extension facts are
 // each a single supported-and-enabled bit; the sidecar only admits a stage when
@@ -76,6 +114,12 @@ typedef struct hyprimate_gles2_request {
 // `fragment_label` identify each stage in decline reasons. The single
 // `capabilities` profile below describes the caller's GLES 2.0 context for both
 // stages, using the same representation as hyprimate_gles2_request.
+//
+// `volume_atlases` (ABI 4+) carries zero or more volume-atlas associations,
+// each naming one sampler3D the host serves through a repacked R8 atlas; both
+// stages of the pair receive the same associations. NULL with a zero count
+// keeps the pre-ABI-4 behaviour: a sampler3D without a matching association
+// declines. The array is borrowed and every record must outlive the call.
 typedef struct hyprimate_gles2_source_request {
     uint32_t struct_size;
     int32_t abi_version;
@@ -95,6 +139,8 @@ typedef struct hyprimate_gles2_source_request {
     uint8_t standard_derivatives_available;
     uint8_t shader_texture_lod_available;
     uint8_t draw_buffers_available;
+    const hyprimate_gles2_volume_binding *volume_atlases;
+    uint32_t volume_atlas_count;
 } hyprimate_gles2_source_request;
 
 // One reflected binding. `source` is the exact synthetic-uniform source name

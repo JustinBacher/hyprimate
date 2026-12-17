@@ -87,8 +87,10 @@ target_sources(shader-gles PRIVATE
     src/shader/GlesWasm.cpp
     src/shader/ContinuationConsumer.cpp
     src/shader/Gles2RasterExecution.cpp
-    src/gl/Gles2Resources.cpp)
-target_link_libraries(shader-gles PRIVATE shader-wasm shader-package-wasm hyprimate-plugin-options gles2-sidecar-loader)
+    src/gl/Gles2Resources.cpp
+    src/gl/Gles2TextureAtlas.cpp)
+target_link_libraries(shader-gles PRIVATE shader-wasm shader-package-wasm hyprimate-plugin-options
+    gles2-sidecar-loader gles2-volume-atlas)
 
 option(HYPRIMATE_INSTALL_GLES2_COMPAT "Install the optional GLES 2.0 compatibility sidecar" OFF)
 set(_hyprimate_build_gles2_compiler_default ${BUILD_TESTING})
@@ -100,11 +102,9 @@ option(HYPRIMATE_BUILD_GLES2_COMPILER
 if(HYPRIMATE_INSTALL_GLES2_COMPAT AND NOT HYPRIMATE_BUILD_GLES2_COMPILER)
     message(FATAL_ERROR "HYPRIMATE_INSTALL_GLES2_COMPAT requires HYPRIMATE_BUILD_GLES2_COMPILER=ON")
 endif()
-if(BUILD_TESTING OR HYPRIMATE_BUILD_GLES2_COMPILER)
-    add_library(gles2-volume-atlas STATIC src/gl/Gles2VolumeAtlas.cpp)
-    target_include_directories(gles2-volume-atlas PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
-    target_link_libraries(gles2-volume-atlas PRIVATE hyprimate-plugin-options)
-endif()
+add_library(gles2-volume-atlas STATIC src/gl/Gles2VolumeAtlas.cpp)
+target_include_directories(gles2-volume-atlas PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
+target_link_libraries(gles2-volume-atlas PRIVATE hyprimate-plugin-options)
 if(HYPRIMATE_BUILD_GLES2_COMPILER)
     include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/HyprimateShaderToolchain.cmake")
     hyprimate_fetch_shader_toolchain()

@@ -15,6 +15,7 @@
 #include "PackageValidationPrivate.hpp"
 #include "PackageWasm.hpp"
 #include "gl/Gles2Capabilities.hpp"
+#include "gl/Gles2TextureAtlas.hpp"
 #include "gl/GlslTokens.hpp"
 #include "gl/ShaderCompile.hpp"
 
@@ -875,9 +876,11 @@ namespace hyprimate::shader {
             if (!package.fields.empty())
                 return std::unexpected(
                     "field resources are outside the GLES 2.0 direct raster path");
-            if (!package.textures.empty())
+            if (std::ranges::any_of(
+                    package.textures, [](const Texture &texture) { return !texture.image_depth; }))
                 return std::unexpected(
-                    "texture assets are outside the GLES 2.0 direct raster path");
+                    "only immutable R8 volume assets are supported by the GLES 2.0 direct raster "
+                    "path");
             if (!package.buffers.empty())
                 return std::unexpected("buffers are outside the GLES 2.0 direct raster path");
             if (!package.meshes.empty())
@@ -913,9 +916,41 @@ namespace hyprimate::shader {
                 "fragment highp float is unsupported "
                 "(GL_FRAGMENT_PRECISION_HIGH / glGetShaderPrecisionFormat)");
         }
+        if (!gl_ok(error, "entering GLES 2.0 program preparation")) return false;
+        Limits limits;
+        limits.texture = integer(GL_MAX_TEXTURE_SIZE);
+        glGetIntegerv(GL_MAX_VIEWPORT_DIMS, limits.viewport.data());
+        if (!gl_ok(error, "querying GLES 2.0 draw limits")) return false;
+
         const auto &pass = package.passes.front();
+        std::array<std::optional<gl::Gles2TextureAtlasLayout>, MAX_TEXTURES> volume_layouts;
+        std::vector<Gles2SidecarVolumeBinding> volume_bindings;
+        for (const auto &binding : pass.inputs) {
+            if (binding.resource.kind != ResourceKind::Texture) continue;
+            const auto index = binding.resource.index;
+            const auto &texture = package.textures[index];
+            const auto wrap =
+                texture.repeat ? gl::Gles2VolumeWrap::Repeat : gl::Gles2VolumeWrap::ClampToEdge;
+            const gl::Gles2VolumeDescriptor volume{.width = texture.image_width,
+                .height = texture.image_height,
+                .depth = texture.image_depth,
+                .filter =
+                    texture.linear ? gl::Gles2VolumeFilter::Linear : gl::Gles2VolumeFilter::Nearest,
+                .wrap = {wrap, wrap, wrap}};
+            auto &layout = volume_layouts[index];
+            if (!layout) {
+                auto planned = gl::plan_gles2_texture_atlas(
+                    volume, static_cast<std::uint32_t>(limits.texture));
+                if (!planned)
+                    return fail(
+                        error, "GLES 2.0 volume '" + texture.name + "': " + planned.error());
+                layout = *planned;
+            }
+            volume_bindings.push_back({binding.name, volume, *layout});
+        }
         const auto sources = raster_sources(package, pass);
         Gles2SidecarSourceRequest request;
+        request.volume_atlases = volume_bindings;
         request.vertex_source = sources.vertex;
         request.fragment_source = sources.fragment;
         request.pass = pass.name;
@@ -933,19 +968,8 @@ namespace hyprimate::shader {
         const auto [vertex, fragment] = translate_gles2_sources_via_sidecar(request);
         if (!vertex.admitted()) return fail(error, "GLES 2.0 sidecar: " + vertex.reason);
         if (!fragment.admitted()) return fail(error, "GLES 2.0 sidecar: " + fragment.reason);
-        if (!gl_ok(error, "entering program preparation")) {
-            return false;
-        }
         if (!can_replace_bound_program(static_cast<GLuint>(integer(GL_CURRENT_PROGRAM)), error))
             return false;
-        auto prepared = Gles2RasterPass::prepare(caps, package, pass, vertex, fragment);
-        if (!prepared) {
-            (void)gl::clear_preexisting_gl_errors();
-            return fail(error, prepared.error());
-        }
-        if (!gl_ok(error, "restoring caller state after program preparation")) {
-            return false;
-        }
         // Final draw facts, mirroring the ES3 reflection loop for this
         // single pass, so direct() applies its unchanged criteria.
         const auto builtin = default_vertex();
@@ -962,13 +986,58 @@ namespace hyprimate::shader {
             (!pass.clear || pass.iterations == 1);
         const bool uses_frag_coord = pass.fragment.find("gl_FragCoord") != std::string::npos;
         auto impl = std::make_shared<Impl>(std::move(package), values, std::move(compute_owner));
-        impl->gles2_pass = std::move(*prepared);
         impl->owner_context = owner_context;
         impl->owner_resolver = compute_resolver;
         impl->non_egl_owner_proved = !owner_context.valid();
-        impl->limits.texture = integer(GL_MAX_TEXTURE_SIZE);
-        glGetIntegerv(GL_MAX_VIEWPORT_DIMS, impl->limits.viewport.data());
-        if (!gl_ok(error, "querying GLES 2.0 draw limits")) return false;
+        impl->limits = limits;
+        const auto &prepared_pass = impl->package.passes.front();
+        const auto reflects_sampler = [](const Gles2SidecarOutcome &stage, std::string_view name) {
+            return std::ranges::any_of(stage.bindings, [&](const auto &binding) {
+                return binding.kind == Gles2SidecarBindingKind::Sampler && binding.name == name;
+            });
+        };
+        for (const auto &binding : prepared_pass.inputs) {
+            if (binding.resource.kind != ResourceKind::Texture ||
+                (!reflects_sampler(vertex, binding.name) &&
+                    !reflects_sampler(fragment, binding.name)))
+                continue;
+            const auto index = binding.resource.index;
+            auto &name = impl->assets[index];
+            if (name) continue;
+            const auto &texture = impl->package.textures[index];
+            const auto &layout = *volume_layouts[index];
+            const auto bytes = std::size_t{layout.atlas_width} * layout.atlas_height;
+            if (bytes > MAX_INSTANCE_BYTES - impl->immutable_asset_bytes)
+                return fail(error, "GLES 2.0 volume atlases exceed the shader storage budget");
+            std::vector<std::uint8_t> atlas(bytes);
+            if (auto repacked = gl::repack_gles2_volume_r8(texture.image,
+                    texture.image_width,
+                    texture.image_height,
+                    texture.image_depth,
+                    layout,
+                    atlas);
+                !repacked)
+                return fail(error, repacked.error());
+            const auto uploaded = gl::upload_gles2_texture_atlas(0, layout, atlas);
+            if (!uploaded) return fail(error, uploaded.error());
+            name = *uploaded;
+            count_storage(impl->stats, bytes);
+            impl->stats.upload_bytes += bytes;
+            impl->immutable_asset_bytes += bytes;
+        }
+        auto prepared = Gles2RasterPass::prepare(caps,
+            impl->package,
+            prepared_pass,
+            vertex,
+            fragment,
+            std::span<const GLuint>{impl->assets}.first(impl->package.textures.size()));
+        if (!prepared) {
+            (void)gl::clear_preexisting_gl_errors();
+            return fail(error, prepared.error());
+        }
+        if (!gl_ok(error, "restoring caller state after GLES 2.0 program preparation"))
+            return false;
+        impl->gles2_pass = std::move(*prepared);
         impl->final_is_last = true;
         impl->final_draws = final_draws;
         impl->final_source_over = final_source_over;
@@ -1004,8 +1073,9 @@ namespace hyprimate::shader {
             return;
         }
         if (gles2_pass) {
-            // The prepared ES2 pass deletes its own objects during member
-            // destruction; the ES3-only deletes below never run.
+            if (!package.textures.empty())
+                glDeleteTextures(static_cast<GLsizei>(package.textures.size()), assets.data());
+            // The prepared ES2 pass releases its own program and vertex data.
             return;
         }
         for (const auto program : owned_programs) {

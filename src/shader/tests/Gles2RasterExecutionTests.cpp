@@ -865,6 +865,53 @@ namespace {
             glDeleteTextures(1, &output);
         }
 
+        // The same authored volume shader must honor the package's sampling
+        // policy and keep its atlas resident in the pinned Program generation.
+        Package volume_package = package;
+        volume_package.version = 2;
+        volume_package.parameters.clear();
+        volume_package.blur_mask = false;
+        auto &volume_pass = volume_package.passes.front();
+        volume_pass.inputs.push_back({"density", {ResourceKind::Texture, 0, Side::Single}});
+        volume_pass.fragment = R"GLSL(
+precision highp sampler3D;
+uniform sampler3D density;
+layout(location = 0) out vec4 color;
+void main() {
+    float sampled = texture(density, vec3(0.5)).r;
+    color = vec4(sampled, 0.0, 0.0, 1.0);
+}
+)GLSL";
+        Texture volume;
+        volume.name = "density_volume";
+        volume.format = Format::R8;
+        volume.image_width = volume.image_height = volume.image_depth = 2;
+        volume.image = {16, 32, 48, 64, 80, 96, 112, 128};
+        volume_package.textures.push_back(std::move(volume));
+        for (const bool linear : {false, true}) {
+            volume_package.textures.front().linear = linear;
+            hyprimate::shader::Program program;
+            hyprimate::shader::Instance instance;
+            std::string error;
+            before.capture(caps);
+            const bool prepared_volume = program.initialize(volume_package, {}, error);
+            check(prepared_volume, error);
+            const bool initialized = instance.initialize(program, WIDTH, HEIGHT, error);
+            check(initialized, error);
+            CHECK(!instance.fits_ancillary(MAX_INSTANCE_BYTES));
+            program.release();
+            const bool rendered = instance.render(source, target, true, error);
+            check(rendered, error);
+            after.capture(caps);
+            check_restored(before, after);
+            const auto pixels = read_pixels();
+            const std::array<std::uint8_t, 4> expected{
+                static_cast<std::uint8_t>(linear ? 72 : 128), 0, 0, 255};
+            for (unsigned y = 0; y < HEIGHT; ++y) {
+                for (unsigned x = 0; x < WIDTH; ++x) CHECK(pixel_at(pixels, x, y) == expected);
+            }
+        }
+
         glDeleteProgram(caller_program);
         glDeleteBuffers(1, &caller_buffer);
         glDeleteTextures(1, &caller_texture0);

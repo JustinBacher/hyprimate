@@ -1468,15 +1468,16 @@ namespace hyprimate::shader {
             const Extent capture{width, height};
             if (!capture.bounded() || !prepared.limits.viewport_fits(width, height))
                 return fail(error, "invalid GLES 2.0 capture dimensions");
-            if (ancillary_bytes > MAX_INSTANCE_BYTES)
+            if (ancillary_bytes > MAX_INSTANCE_BYTES - prepared.immutable_asset_bytes)
                 return fail(error, "shader instance exceeds its 128 MiB storage budget");
-            // The pass borrows every image and has no per-instance GL allocations.
+            // The program owns any volume atlases; this instance allocates no GL storage.
             if (!m_impl || m_impl->owner != program.m_impl || m_impl->transaction.faulted) {
                 auto instance = std::make_shared<Impl>();
                 instance->owner = program.m_impl;
                 m_impl = std::move(instance);
             }
             m_impl->gpu.capture = capture;
+            m_impl->gpu.asset_budget_bytes = prepared.immutable_asset_bytes;
             m_impl->gpu.ancillary_bytes = ancillary_bytes;
             return true;
         }

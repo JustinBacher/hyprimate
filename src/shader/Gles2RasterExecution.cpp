@@ -13,6 +13,7 @@
 
 #include "gl/Gles2Resources.hpp"
 #include "shader/Gles2RasterExecution.hpp"
+#include "shader/GlesState.hpp"
 
 namespace hyprimate::shader {
     namespace {
@@ -389,7 +390,8 @@ namespace hyprimate::shader {
         const Package &package,
         const Pass &pass,
         const Gles2SidecarOutcome &vertex,
-        const Gles2SidecarOutcome &fragment) {
+        const Gles2SidecarOutcome &fragment,
+        std::span<const GLuint> volume_textures) {
         const std::string prefix = pass_prefix(pass);
         if (!capabilities.is_es2_context())
             return std::unexpected(std::string{"context is not an OpenGL ES 2.0 context"});
@@ -471,13 +473,22 @@ namespace hyprimate::shader {
             return std::unexpected(prefix +
                                    "the generated vertex-id attribute must be one "
                                    "float component");
-        // Sampler names are checked here; units are assigned to active
-        // samplers in binding order after linking (GlesProgram.cpp sampler_unit).
+        const auto volume_texture = [&](std::string_view name) -> GLuint {
+            const auto input = std::ranges::find(pass.inputs, name, &Binding::name);
+            if (input == pass.inputs.end() || input->resource.kind != ResourceKind::Texture ||
+                input->resource.index >= volume_textures.size())
+                return 0;
+            return volume_textures[input->resource.index];
+        };
+        // Only borrowed color inputs and prepared immutable volume atlases
+        // can be sampled by this direct executor.
         for (const auto *binding : sampler_bindings) {
-            if (binding->name != kSourceSampler && binding->name != kDestinationSampler)
+            if (binding->name != kSourceSampler && binding->name != kDestinationSampler &&
+                volume_texture(binding->name) == 0)
                 return std::unexpected(prefix + "the borrowed-texture contract covers only " +
-                                       std::string{kSourceSampler} + " and " +
-                                       std::string{kDestinationSampler} + ", got " + binding->name);
+                                       std::string{kSourceSampler} + ", " +
+                                       std::string{kDestinationSampler} +
+                                       " and prepared volume atlases, got " + binding->name);
         }
         const auto find_sampler_binding =
             [&](std::string_view name) -> const Gles2SidecarBinding * {
@@ -637,15 +648,21 @@ namespace hyprimate::shader {
                 }
             }
         }
-        for (const auto name : {kSourceSampler, kDestinationSampler}) {
-            const auto *binding = find_sampler_binding(name);
-            if (!binding) continue;
+        for (const auto *binding : sampler_bindings) {
+            if (std::ranges::find(prepared.samplers_, binding->name, &SamplerSlot::name) !=
+                prepared.samplers_.end())
+                continue;
             const GLint location = glGetUniformLocation(prepared.program_, binding->name.c_str());
             if (location < 0) continue;  // linker-stripped: no unit is assigned
+            if (prepared.samplers_.size() == gles_detail::MAX_SHADER_SAMPLERS) {
+                cleanup();
+                return std::unexpected(prefix + "too many active GLES 2.0 samplers");
+            }
             SamplerSlot slot;
             slot.name = binding->name;
             slot.location = location;
             slot.unit = static_cast<GLuint>(prepared.samplers_.size());
+            slot.volume = volume_texture(binding->name);
             prepared.samplers_.push_back(std::move(slot));
         }
         GLint previous_program = 0;
@@ -721,7 +738,7 @@ namespace hyprimate::shader {
                     "uniform " + slot.name + ": value type does not match the package parameter");
         }
         for (const auto &sampler : samplers_) {
-            if (sampler.location < 0) continue;
+            if (sampler.volume) continue;
             const GLuint texture =
                 sampler.name == kSourceSampler ? source.texture : source.destination_texture;
             if (texture == 0)
@@ -996,17 +1013,24 @@ namespace hyprimate::shader {
                 set_plain_uniform(slot.location, value);
             }
         }
-        std::array<GLint, 2> previous_textures{};
+        std::array<GLint, gles_detail::MAX_SHADER_SAMPLERS> previous_textures{};
+        // Only the two borrowed images need texture-state overrides; the
+        // owned atlases already have the sampling policy baked into their layout.
         std::array<std::optional<gl::Gles2TextureSamplingScope>, 2> borrowed_sampling;
+        std::size_t borrowed_count = 0;
         for (const auto &sampler : samplers_) {
             const GLuint texture =
-                sampler.name == kSourceSampler ? source.texture : source.destination_texture;
+                sampler.volume ? sampler.volume
+                               : (sampler.name == kSourceSampler ? source.texture
+                                                                 : source.destination_texture);
             glActiveTexture(GL_TEXTURE0 + sampler.unit);
             glGetIntegerv(GL_TEXTURE_BINDING_2D, &previous_textures[sampler.unit]);
             glBindTexture(GL_TEXTURE_2D, texture);
-            // Same sampling policy as the GLES3 borrowed-image sampler objects.
-            borrowed_sampling[sampler.unit].emplace(
-                GL_TEXTURE_2D, gl::Gles2SamplerState{GL_LINEAR, GL_LINEAR});
+            if (!sampler.volume) {
+                // Same sampling policy as the GLES3 borrowed-image sampler objects.
+                borrowed_sampling[borrowed_count++].emplace(
+                    GL_TEXTURE_2D, gl::Gles2SamplerState{GL_LINEAR, GL_LINEAR});
+            }
         }
 
         if (blending != blend) {
@@ -1036,7 +1060,7 @@ namespace hyprimate::shader {
         // Unwind in reverse in case both uniforms borrow the same texture.
         for (auto sampler = samplers_.rbegin(); sampler != samplers_.rend(); ++sampler) {
             glActiveTexture(GL_TEXTURE0 + sampler->unit);
-            borrowed_sampling[sampler->unit].reset();
+            if (!sampler->volume) borrowed_sampling[--borrowed_count].reset();
             glBindTexture(GL_TEXTURE_2D, previous_textures[sampler->unit]);
         }
         if (!samplers_.empty()) glActiveTexture(previous_active_texture);

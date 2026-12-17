@@ -17,6 +17,7 @@
 
 #include <cstddef>
 #include <expected>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -130,7 +131,8 @@ namespace hyprimate::shader {
             const Package &package,
             const Pass &pass,
             const Gles2SidecarOutcome &vertex,
-            const Gles2SidecarOutcome &fragment);
+            const Gles2SidecarOutcome &fragment,
+            std::span<const GLuint> volume_textures = {});
 
         // One default-quad draw into the caller's current framebuffer and
         // viewport. The caller owns framebuffer binding, viewport and clears;
@@ -168,6 +170,7 @@ namespace hyprimate::shader {
             std::string name;
             GLint location = -1;
             GLuint unit = 0;
+            GLuint volume = 0;
         };
 
         gl::Gles2Capabilities capabilities_;

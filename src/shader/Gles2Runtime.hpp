@@ -40,7 +40,11 @@ namespace hyprimate::shader {
     // every requirement the translation reports (required extension names,
     // fragment highp) must be available per the snapshot. Stages are checked
     // in input order and the first decline wins; the decline reason names the
-    // pass, stage, source, and the missing requirement.
+    // pass, stage, source, and the missing requirement. `volume_atlases` are
+    // the paired volume-atlas associations applied to every stage translation
+    // (Gles2Options::volume_atlases); empty by default.
     [[nodiscard]] std::expected<std::vector<Gles2AdmittedShader>, std::string> admit_gles2_package(
-        std::span<const Gles2PackageShader> shaders, const gl::Gles2Capabilities &capabilities);
+        std::span<const Gles2PackageShader> shaders,
+        const gl::Gles2Capabilities &capabilities,
+        std::span<const Gles2VolumeAtlasInput> volume_atlases = {});
 }  // namespace hyprimate::shader

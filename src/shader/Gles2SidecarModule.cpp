@@ -7,6 +7,8 @@
 
 #include <cstdint>
 #include <cstring>
+#include <exception>
+#include <expected>
 #include <new>
 #include <span>
 #include <string>
@@ -24,6 +26,8 @@
 namespace {
     using hyprimate::gl::Gles2Capabilities;
     using hyprimate::gl::Gles2ExtensionCapability;
+    using hyprimate::gl::Gles2VolumeFilter;
+    using hyprimate::gl::Gles2VolumeWrap;
     using hyprimate::shader::admit_gles2_package;
     using hyprimate::shader::compile_gles2_sources;
     using hyprimate::shader::Gles2AdmittedShader;
@@ -34,12 +38,14 @@ namespace {
     using hyprimate::shader::Gles2PairSourceCacheEntry;
     using hyprimate::shader::Gles2PairSourceCacheKey;
     using hyprimate::shader::Gles2PairStageEntry;
+    using hyprimate::shader::Gles2PairVolumeRecord;
     using hyprimate::shader::Gles2Reflection;
     using hyprimate::shader::Gles2Sampler;
     using hyprimate::shader::Gles2Stage;
     using hyprimate::shader::Gles2Translation;
     using hyprimate::shader::Gles2Uniform;
     using hyprimate::shader::Gles2UniformRole;
+    using hyprimate::shader::Gles2VolumeAtlasInput;
 
     // Sidecar-owned heap strings. result_destroy (also compiled into this
     // library) releases them; keeping both sides in one module keeps the
@@ -299,8 +305,112 @@ namespace {
         return hyprimate::shader::Gles2ShaderCache::resolve_base_dir();
     }
 
-    [[nodiscard]] Gles2PairSourceCacheKey make_pair_cache_key(
+    // Wire validation of the paired volume-atlas associations: the count
+    // bound, pointer/count consistency, GLSL identifier shape, enum ranges
+    // and duplicate names are declined here, before cache or admission.
+    // Descriptor/layout semantics (mipmapped, dimensions, tile consistency)
+    // belong to the compiler, which declines them precisely.
+    [[nodiscard]] bool is_glsl_identifier(std::string_view name) noexcept {
+        if (name.empty()) return false;
+        const auto letter = [](char c) {
+            return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_';
+        };
+        const auto digit = [](char c) { return c >= '0' && c <= '9'; };
+        if (!letter(name[0])) return false;
+        for (const char c : name)
+            if (!letter(c) && !digit(c)) return false;
+        return true;
+    }
+
+    [[nodiscard]] std::expected<std::vector<Gles2VolumeAtlasInput>, std::string> to_volume_inputs(
         const hyprimate_gles2_source_request &request) {
+        if (request.volume_atlas_count == 0) {
+            if (request.volume_atlases)
+                return std::unexpected("volume_atlases pointer set with zero volume_atlas_count");
+            return std::vector<Gles2VolumeAtlasInput>{};
+        }
+        if (request.volume_atlas_count > HYPRIMATE_GLES2_MAX_VOLUME_ATLASES)
+            return std::unexpected(
+                "volume atlas count " + std::to_string(request.volume_atlas_count) +
+                " exceeds the ABI maximum " + std::to_string(HYPRIMATE_GLES2_MAX_VOLUME_ATLASES));
+        if (!request.volume_atlases)
+            return std::unexpected("volume_atlas_count " +
+                                   std::to_string(request.volume_atlas_count) +
+                                   " set without a volume_atlases array");
+
+        std::vector<Gles2VolumeAtlasInput> inputs;
+        inputs.reserve(request.volume_atlas_count);
+        for (uint32_t index = 0; index < request.volume_atlas_count; ++index) {
+            const auto &record = request.volume_atlases[index];
+            const std::string label = "volume atlas " + std::to_string(index);
+            if (!record.sampler_name) return std::unexpected(label + " has no sampler name");
+            const std::string_view name(record.sampler_name);
+            if (name.empty()) return std::unexpected(label + " has an empty sampler name");
+            if (!is_glsl_identifier(name))
+                return std::unexpected(
+                    label + " sampler name '" + std::string{name} + "' is not a GLSL identifier");
+            if (record.filter > HYPRIMATE_GLES2_VOLUME_FILTER_LINEAR)
+                return std::unexpected(label + " filter is not a known enum value");
+            for (const uint8_t wrap : {record.wrap_x, record.wrap_y, record.wrap_z})
+                if (wrap > HYPRIMATE_GLES2_VOLUME_WRAP_MIRRORED_REPEAT)
+                    return std::unexpected(label + " wrap is not a known enum value");
+            if (record.mipmapped > 1)
+                return std::unexpected(label + " mipmapped flag is not 0 or 1");
+            for (const auto &existing : inputs)
+                if (existing.sampler_name == name)
+                    return std::unexpected(
+                        "duplicate volume atlas sampler name '" + std::string{name} + "'");
+
+            Gles2VolumeAtlasInput input;
+            input.sampler_name = name;
+            input.volume.width = record.width;
+            input.volume.height = record.height;
+            input.volume.depth = record.depth;
+            input.volume.filter = static_cast<Gles2VolumeFilter>(record.filter);
+            input.volume.wrap = {static_cast<Gles2VolumeWrap>(record.wrap_x),
+                static_cast<Gles2VolumeWrap>(record.wrap_y),
+                static_cast<Gles2VolumeWrap>(record.wrap_z)};
+            input.volume.mipmapped = record.mipmapped != 0;
+            input.layout.tiles_per_row = record.tiles_per_row;
+            input.layout.tiles_per_column = record.tiles_per_column;
+            input.layout.tiles = record.tiles;
+            input.layout.atlas_width = record.atlas_width;
+            input.layout.atlas_height = record.atlas_height;
+            inputs.push_back(std::move(input));
+        }
+        return inputs;
+    }
+
+    // The validated associations as pair-cache key records: name plus every
+    // descriptor/layout semantic field in fixed order.
+    [[nodiscard]] std::vector<Gles2PairVolumeRecord> to_pair_volume_records(
+        std::span<const Gles2VolumeAtlasInput> inputs) {
+        std::vector<Gles2PairVolumeRecord> records;
+        records.reserve(inputs.size());
+        for (const auto &input : inputs) {
+            Gles2PairVolumeRecord record;
+            record.sampler_name = input.sampler_name;
+            record.width = input.volume.width;
+            record.height = input.volume.height;
+            record.depth = input.volume.depth;
+            record.filter = static_cast<uint32_t>(input.volume.filter);
+            record.wrap_x = static_cast<uint32_t>(input.volume.wrap[0]);
+            record.wrap_y = static_cast<uint32_t>(input.volume.wrap[1]);
+            record.wrap_z = static_cast<uint32_t>(input.volume.wrap[2]);
+            record.mipmapped = input.volume.mipmapped ? 1U : 0U;
+            record.tiles_per_row = input.layout.tiles_per_row;
+            record.tiles_per_column = input.layout.tiles_per_column;
+            record.tiles = input.layout.tiles;
+            record.atlas_width = input.layout.atlas_width;
+            record.atlas_height = input.layout.atlas_height;
+            records.push_back(std::move(record));
+        }
+        return records;
+    }
+
+    [[nodiscard]] Gles2PairSourceCacheKey make_pair_cache_key(
+        const hyprimate_gles2_source_request &request,
+        std::span<const Gles2PairVolumeRecord> volume_records) {
         Gles2PairSourceCacheKey key;
         key.vertex_source = std::span<const std::uint8_t>(
             reinterpret_cast<const std::uint8_t *>(request.vertex_source), request.vertex_length);
@@ -316,59 +426,36 @@ namespace {
         key.standard_derivatives_available = request.standard_derivatives_available;
         key.shader_texture_lod_available = request.shader_texture_lod_available;
         key.draw_buffers_available = request.draw_buffers_available;
+        key.volume_atlases = volume_records;
         key.translator_revision = k_pair_cache_revision;
         return key;
     }
 
-    // Flattens one admitted stage into the cache record in the same order
-    // and kinds fill_bindings emits.
-    [[nodiscard]] Gles2PairStageEntry make_pair_stage_entry(const Gles2AdmittedShader &shader) {
-        const Gles2Translation &translation = shader.translation;
+    // Cache exactly what the cold ABI call published, including sentinel
+    // shape fields that aren't meaningful for every binding kind.
+    [[nodiscard]] Gles2PairStageEntry make_pair_stage_entry(const hyprimate_gles2_result &result) {
         Gles2PairStageEntry stage;
-        stage.source = translation.source;
-        stage.required_extensions = translation.required_extensions;
-        const Gles2Reflection &reflection = translation.reflection;
-        stage.bindings.reserve(
-            reflection.attributes.size() + reflection.uniforms.size() + reflection.samplers.size());
-        for (const auto &attribute : reflection.attributes) {
+        stage.source = result.source;
+        stage.required_extensions.reserve(result.extension_count);
+        for (std::uint32_t i = 0; i < result.extension_count; ++i)
+            stage.required_extensions.emplace_back(result.required_extensions[i]);
+        stage.bindings.reserve(result.binding_count);
+        for (const auto &binding : std::span(result.bindings, result.binding_count)) {
             Gles2PairBindingRecord record;
-            record.kind = HYPRIMATE_GLES2_BINDING_ATTRIBUTE;
-            record.name = attribute.name;
-            record.location = attribute.location;
-            record.scalar_type = static_cast<std::uint32_t>(scalar_kind(attribute.type));
-            record.components = attribute.components;
-            record.columns = attribute.columns;
-            record.array_size = attribute.array_size;
-            stage.bindings.push_back(std::move(record));
-        }
-        for (const auto &uniform : reflection.uniforms) {
-            Gles2PairBindingRecord record;
-            record.kind = HYPRIMATE_GLES2_BINDING_UNIFORM;
-            record.name = uniform.name;
-            record.scalar_type = static_cast<std::uint32_t>(scalar_kind(uniform.type));
-            record.role = static_cast<std::uint32_t>(uniform_role(uniform.role));
-            record.components = uniform.components;
-            record.array_size = uniform.array_size;
-            record.source = uniform.source;
-            stage.bindings.push_back(std::move(record));
-        }
-        for (const auto &sampler : reflection.samplers) {
-            Gles2PairBindingRecord record;
-            record.kind = HYPRIMATE_GLES2_BINDING_SAMPLER;
-            record.name = sampler.name;
-            record.descriptor_set = sampler.descriptor_set;
-            record.binding = sampler.binding;
+            record.kind = binding.kind;
+            record.location = binding.location;
+            record.descriptor_set = static_cast<std::uint32_t>(binding.descriptor_set);
+            record.binding = binding.binding;
+            record.scalar_type = binding.scalar_type;
+            record.role = binding.role;
+            record.components = binding.components;
+            record.columns = binding.columns;
+            record.array_size = binding.array_size;
+            record.name = binding.name;
+            if (binding.source) record.source = binding.source;
             stage.bindings.push_back(std::move(record));
         }
         return stage;
-    }
-
-    [[nodiscard]] Gles2PairSourceCacheEntry make_pair_cache_entry(
-        const Gles2AdmittedShader &vertex, const Gles2AdmittedShader &fragment) {
-        Gles2PairSourceCacheEntry entry;
-        entry.vertex = make_pair_stage_entry(vertex);
-        entry.fragment = make_pair_stage_entry(fragment);
-        return entry;
     }
 
     // Rebuilds one stage's result from a cache entry. Same allocation
@@ -507,6 +594,14 @@ HYPRIMATE_GLES2_EXPORT int32_t hyprimate_gles2_translate_sources(
         const std::string_view vertex_source(request->vertex_source, request->vertex_length);
         const std::string_view fragment_source(request->fragment_source, request->fragment_length);
 
+        // The paired volume-atlas associations are wire-validated before
+        // cache or admission; the compiler declines descriptor/layout
+        // semantics precisely.
+        const auto volume_inputs = to_volume_inputs(*request);
+        if (!volume_inputs) return decline_pair(volume_inputs.error());
+        const std::vector<Gles2PairVolumeRecord> volume_records =
+            to_pair_volume_records(*volume_inputs);
+
         // Paired-source cache: a hit publishes the stored pair directly;
         // any miss (including an unusable cache base) falls through to the
         // live frontend + admission path below. Capability gating is part
@@ -514,7 +609,7 @@ HYPRIMATE_GLES2_EXPORT int32_t hyprimate_gles2_translate_sources(
         const std::string cache_base = pair_cache_base_dir();
         if (!cache_base.empty()) {
             const Gles2PairSourceCache cache(cache_base);
-            const auto key = make_pair_cache_key(*request);
+            const auto key = make_pair_cache_key(*request, volume_records);
             if (const auto cached = cache.lookup(key)) {
                 PendingPayload vertex_payload;
                 PendingPayload fragment_payload;
@@ -548,7 +643,8 @@ HYPRIMATE_GLES2_EXPORT int32_t hyprimate_gles2_translate_sources(
                 .spirv = fragment_spirv,
             },
         };
-        const auto admitted = admit_gles2_package(package, to_capabilities(*request));
+        const auto admitted =
+            admit_gles2_package(package, to_capabilities(*request), *volume_inputs);
         if (!admitted) return decline_pair(admitted.error());
         if (admitted->size() < 2)
             return decline_pair("paired translation did not produce both stages");
@@ -566,9 +662,14 @@ HYPRIMATE_GLES2_EXPORT int32_t hyprimate_gles2_translate_sources(
         }
         // Best-effort store: a cache write failure never changes the outcome.
         if (!cache_base.empty()) {
-            Gles2PairSourceCache cache(cache_base);
-            (void)cache.store(make_pair_cache_key(*request),
-                make_pair_cache_entry((*admitted)[0], (*admitted)[1]));
+            try {
+                Gles2PairSourceCache cache(cache_base);
+                (void)cache.store(make_pair_cache_key(*request, volume_records),
+                    {make_pair_stage_entry(*vertex_result),
+                        make_pair_stage_entry(*fragment_result)});
+            } catch (const std::exception &) {
+                // Serialization is optional, even if allocating its buffer fails.
+            }
         }
         return HYPRIMATE_GLES2_OK;
     } catch (...) {

@@ -7,6 +7,7 @@
 #include <unistd.h>
 
 #include "shader/Gles2ShaderCache.hpp"
+#include "shader/Gles2Sidecar.h"
 
 namespace hyprimate::shader {
     namespace {
@@ -383,10 +384,20 @@ namespace hyprimate::shader {
                 record.components = fields[6];
                 record.columns = fields[7];
                 record.array_size = fields[8];
-                // HYPRIMATE_GLES2_BINDING_*, _SCALAR_* and _ROLE_* maxima.
-                if (record.kind > 2 || record.scalar_type > 4 || record.role > 2 ||
-                    record.components == 0 || record.columns == 0 || record.array_size == 0)
+                if (record.kind > HYPRIMATE_GLES2_BINDING_SAMPLER ||
+                    record.scalar_type > HYPRIMATE_GLES2_SCALAR_OPAQUE ||
+                    record.role > HYPRIMATE_GLES2_ROLE_LOWERED_UINT32)
                     return false;
+                // The ABI only carries matrix column counts for attributes;
+                // sampler records do not carry a value shape at all.
+                if (record.kind == HYPRIMATE_GLES2_BINDING_SAMPLER) {
+                    if (record.components || record.columns || record.array_size) return false;
+                } else {
+                    const bool attribute = record.kind == HYPRIMATE_GLES2_BINDING_ATTRIBUTE;
+                    if (!record.components || record.components > 4 || !record.array_size ||
+                        (attribute ? (!record.columns || record.columns > 4) : record.columns != 0))
+                        return false;
+                }
                 if (!read_string_field(reader, record.name)) return false;
                 if (!read_string_field(reader, record.source)) return false;
                 stage.bindings.push_back(std::move(record));
@@ -588,10 +599,11 @@ namespace hyprimate::shader {
         const Gles2PairSourceCacheKey &key) {
         // Canonical, versioned serialization: the translator revision first
         // (a translator change invalidates every entry regardless of the
-        // sources), then the semantic request options, then both sources as
-        // exact length-prefixed bytes.
+        // sources), then the semantic request options, then every volume-
+        // atlas association (count, then name and descriptor/layout fields
+        // in fixed order), then both sources as exact length-prefixed bytes.
         std::string canonical;
-        canonical.append("hyprimate-gles2-pair-cache-v1\n");
+        canonical.append("hyprimate-gles2-pair-cache-v2\n");
         append_string(canonical, key.translator_revision);
         append_u32(canonical, key.is_es);
         append_u32(canonical, key.major_version);
@@ -602,6 +614,23 @@ namespace hyprimate::shader {
         append_u32(canonical, key.standard_derivatives_available);
         append_u32(canonical, key.shader_texture_lod_available);
         append_u32(canonical, key.draw_buffers_available);
+        append_u32(canonical, static_cast<std::uint32_t>(key.volume_atlases.size()));
+        for (const auto &record : key.volume_atlases) {
+            append_string(canonical, record.sampler_name);
+            append_u32(canonical, record.width);
+            append_u32(canonical, record.height);
+            append_u32(canonical, record.depth);
+            append_u32(canonical, record.filter);
+            append_u32(canonical, record.wrap_x);
+            append_u32(canonical, record.wrap_y);
+            append_u32(canonical, record.wrap_z);
+            append_u32(canonical, record.mipmapped);
+            append_u32(canonical, record.tiles_per_row);
+            append_u32(canonical, record.tiles_per_column);
+            append_u32(canonical, record.tiles);
+            append_u32(canonical, record.atlas_width);
+            append_u32(canonical, record.atlas_height);
+        }
         append_u64(canonical, static_cast<std::uint64_t>(key.vertex_source.size()));
         canonical.append(
             reinterpret_cast<const char *>(key.vertex_source.data()), key.vertex_source.size());
