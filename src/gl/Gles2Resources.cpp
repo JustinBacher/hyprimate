@@ -1,6 +1,7 @@
 #include <cstring>
 #include <vector>
 
+#include "gl/Gles2PixelTransfer.hpp"
 #include "gl/Gles2Resources.hpp"
 
 namespace hyprimate::gl {
@@ -211,6 +212,8 @@ namespace hyprimate::gl {
         for (std::size_t i = 0; i < texels.size(); ++i) {
             texels[i] = gles2_float_to_half(rgba[i]);
         }
+        const Gles2ClientPixelTransfer unpack(
+            current_pixel_transfer_caps(), Gles2ClientPixelTransfer::Direction::Unpack);
         glTexImage2D(target, 0, GL_RGBA, width, height, 0, GL_RGBA, HALF_FLOAT_OES, texels.data());
         const GLint filter = linear_filtering ? GL_LINEAR : GL_NEAREST;
         glTexParameteri(target, GL_TEXTURE_MIN_FILTER, filter);

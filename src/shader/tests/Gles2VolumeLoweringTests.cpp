@@ -32,6 +32,7 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
+#include "gl/Gles2PixelTransfer.hpp"
 #include "gl/Gles2TextureAtlas.hpp"
 #include "gl/Gles2VolumeAtlas.hpp"
 #include "shader/Gles2Compiler.hpp"
@@ -498,13 +499,36 @@ void main() { gl_Position = vec4(a_position, 0.0, 1.0); }
         glUseProgram(program);
         const auto volume = volume_bytes();
         const auto layout = volume_layout();
-        std::vector<std::uint8_t> atlas(
-            static_cast<std::size_t>(layout.atlas_width) * layout.atlas_height);
+        const auto client = hyprimate::gl::current_pixel_transfer_caps();
+        const auto atlas_bytes = std::size_t{layout.atlas_width} * layout.atlas_height;
+        // Back the tight view with enough memory that a regressed uploader
+        // using the caller's longer stride gets wrong pixels, not an OOB read.
+        std::vector<std::uint8_t> storage(
+            client.unpack_subimage
+                ? std::size_t{layout.atlas_width + 1} * (layout.atlas_height + 1) + 1
+                : atlas_bytes);
+        auto atlas = std::span{storage}.first(atlas_bytes);
         const auto repacked =
             repack_gles2_volume_r8(volume, VOLUME_SIZE, VOLUME_SIZE, VOLUME_SIZE, layout, atlas);
         check(static_cast<bool>(repacked), repacked ? "" : repacked.error());
+        if (client.unpack_subimage) {
+            glPixelStorei(GL_UNPACK_ROW_LENGTH, layout.atlas_width + 1);
+            glPixelStorei(GL_UNPACK_SKIP_ROWS, 1);
+            glPixelStorei(GL_UNPACK_SKIP_PIXELS, 1);
+        }
         const auto uploaded = upload_gles2_texture_atlas(0, layout, atlas);
         check(static_cast<bool>(uploaded), uploaded ? "" : uploaded.error());
+        if (client.unpack_subimage) {
+            for (const auto &[token, expected] : std::array<std::pair<GLenum, GLint>, 3>{
+                     {{GL_UNPACK_ROW_LENGTH, static_cast<GLint>(layout.atlas_width + 1)},
+                         {GL_UNPACK_SKIP_ROWS, 1},
+                         {GL_UNPACK_SKIP_PIXELS, 1}}}) {
+                GLint actual = 0;
+                glGetIntegerv(token, &actual);
+                check(actual == expected, "atlas upload restores the caller's unpack rectangle");
+                glPixelStorei(token, 0);
+            }
+        }
         glActiveTexture(GL_TEXTURE0);
         glBindTexture(GL_TEXTURE_2D, *uploaded);
         const GLint sampler = glGetUniformLocation(program, "u_volume");

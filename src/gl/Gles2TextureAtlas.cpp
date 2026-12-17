@@ -1,6 +1,7 @@
 #include <cstdint>
 #include <string>
 
+#include "gl/Gles2PixelTransfer.hpp"
 #include "gl/Gles2TextureAtlas.hpp"
 
 namespace hyprimate::gl {
@@ -17,8 +18,8 @@ namespace hyprimate::gl {
 
         GLint saved_active = 0;
         glGetIntegerv(GL_ACTIVE_TEXTURE, &saved_active);
-        GLint saved_alignment = 0;
-        glGetIntegerv(GL_UNPACK_ALIGNMENT, &saved_alignment);
+        const Gles2ClientPixelTransfer unpack(
+            current_pixel_transfer_caps(), Gles2ClientPixelTransfer::Direction::Unpack, 1);
         glActiveTexture(GL_TEXTURE0 + unit);
         GLint saved_binding = 0;
         glGetIntegerv(GL_TEXTURE_BINDING_2D, &saved_binding);
@@ -26,7 +27,6 @@ namespace hyprimate::gl {
         glGenTextures(1, &texture);
         if (texture == 0) {
             glBindTexture(GL_TEXTURE_2D, saved_binding);
-            glPixelStorei(GL_UNPACK_ALIGNMENT, saved_alignment);
             glActiveTexture(saved_active);
             return std::unexpected("cannot create the atlas texture");
         }
@@ -35,7 +35,6 @@ namespace hyprimate::gl {
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-        glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
         glTexImage2D(GL_TEXTURE_2D,
             0,
             GL_LUMINANCE,
@@ -46,7 +45,6 @@ namespace hyprimate::gl {
             GL_UNSIGNED_BYTE,
             atlas.data());
         glBindTexture(GL_TEXTURE_2D, saved_binding);
-        glPixelStorei(GL_UNPACK_ALIGNMENT, saved_alignment);
         glActiveTexture(saved_active);
         return texture;
     }

@@ -20,7 +20,7 @@ namespace hyprimate::gl {
     // GL_UNSIGNED_BYTE, GL_NEAREST min/mag, GL_CLAMP_TO_EDGE wrap — every tap
     // the helper takes lands on a pixel centre, so no hardware filtering ever
     // crosses a tile border) on texture unit `unit`. The active texture unit,
-    // the unit's previous GL_TEXTURE_2D binding and GL_UNPACK_ALIGNMENT are
+    // the unit's previous GL_TEXTURE_2D binding and client unpack state are
     // restored before returning, including on the failure paths. Returns the
     // new texture name.
     [[nodiscard]] std::expected<GLuint, std::string> upload_gles2_texture_atlas(
