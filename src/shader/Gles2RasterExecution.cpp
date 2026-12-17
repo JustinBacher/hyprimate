@@ -177,7 +177,10 @@ namespace hyprimate::shader {
             GLenum destination;
         };
 
-        [[nodiscard]] std::optional<BlendSetup> blend_setup(BlendMode mode) noexcept {
+        // GL_EXT_blend_minmax: the only ES2 route to the maximum equation.
+        constexpr GLenum BLEND_MAX_EXT = 0x8008;
+
+        [[nodiscard]] std::optional<BlendSetup> blend_setup(BlendMode mode, bool minmax) noexcept {
             switch (mode) {
                 case BlendMode::None:
                     return BlendSetup{false, GL_FUNC_ADD, GL_ONE, GL_ZERO};
@@ -185,11 +188,15 @@ namespace hyprimate::shader {
                     return BlendSetup{true, GL_FUNC_ADD, GL_ONE, GL_ONE_MINUS_SRC_ALPHA};
                 case BlendMode::Additive:
                     return BlendSetup{true, GL_FUNC_ADD, GL_ONE, GL_ONE};
-                case BlendMode::DestinationOver:
-                case BlendMode::Maximum:
                 case BlendMode::DestinationIn:
+                    return BlendSetup{true, GL_FUNC_ADD, GL_ZERO, GL_SRC_ALPHA};
                 case BlendMode::SourceIn:
-                    return std::nullopt;
+                    return BlendSetup{true, GL_FUNC_ADD, GL_DST_ALPHA, GL_ZERO};
+                case BlendMode::DestinationOver:
+                    return BlendSetup{true, GL_FUNC_ADD, GL_ONE_MINUS_DST_ALPHA, GL_ONE};
+                case BlendMode::Maximum:
+                    if (!minmax) return std::nullopt;
+                    return BlendSetup{true, BLEND_MAX_EXT, GL_ONE, GL_ONE};
             }
             return std::nullopt;
         }
@@ -503,7 +510,12 @@ namespace hyprimate::shader {
         prepared.capabilities_ = capabilities;
         prepared.parameter_count_ = package.parameters.size();
         prepared.uses_environment_ = package.environment.used();
-        const auto blend = blend_setup(pass.blend);
+        const auto *raw_extensions = glGetString(GL_EXTENSIONS);
+        const bool minmax = gl::has_extension(
+            raw_extensions ? std::string_view(reinterpret_cast<const char *>(raw_extensions))
+                           : std::string_view{},
+            "GL_EXT_blend_minmax");
+        const auto blend = blend_setup(pass.blend, minmax);
         if (!blend)
             return std::unexpected(
                 prefix + "blend mode is outside the GLES 2.0 direct raster path");
@@ -718,8 +730,7 @@ namespace hyprimate::shader {
         const Target &target,
         const Values &values,
         const Gles2RasterTargets *resources,
-        unsigned iteration,
-        unsigned iterations) const {
+        const Gles2DrawContext &context) const {
         const auto sampled_texture = [&](const SamplerSlot &slot) -> GLuint {
             if (slot.volume) return slot.volume;
             if (slot.source.kind == ResourceKind::Source) return source.texture;
@@ -857,11 +868,14 @@ namespace hyprimate::shader {
                     case BuiltinFullscreen:
                         glUniform1i(slot.location, frame.fullscreen);
                         break;
+                    case BuiltinSeed:
+                        glUniform4fv(slot.location, 1, context.seed.data());
+                        break;
                     case BuiltinIteration:
-                        glUniform1i(slot.location, static_cast<GLint>(iteration));
+                        glUniform1i(slot.location, static_cast<GLint>(context.iteration));
                         break;
                     case BuiltinIterations:
-                        glUniform1i(slot.location, static_cast<GLint>(iterations));
+                        glUniform1i(slot.location, static_cast<GLint>(context.iterations));
                         break;
                     case BuiltinDestinationUV:
                         glUniform4fv(slot.location, 1, source.destination_uv.data());

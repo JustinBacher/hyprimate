@@ -1170,7 +1170,8 @@ void main() { color = texture(state, hypr_window_uv()); }
 
     // ---- authored-effect parity: the GLES 3.0 runtime is the reference ----
 
-    constexpr std::array<const char *, 3> PARITY_EFFECTS{"fade", "motion", "diffusion"};
+    constexpr std::array<const char *, 5> PARITY_EFFECTS{
+        "fade", "motion", "diffusion", "private-blend", "wallpaper"};
     constexpr unsigned PARITY_SIZE = 32, PARITY_TICKS = 8;
     constexpr std::size_t PARITY_FRAME_BYTES = std::size_t{PARITY_SIZE} * PARITY_SIZE * 4;
 
@@ -1307,6 +1308,13 @@ void main() { color = texture(state, hypr_window_uv()); }
             diffusion.begin() + PARITY_FRAME_BYTES,
             diffusion.end() - PARITY_FRAME_BYTES));
         CHECK(diffusion != fade);
+        // A vacuous agreement of all-black frames proves nothing.
+        for (std::size_t effect = 0; effect < rendered.size(); ++effect) {
+            bool visible = false;
+            for (std::size_t i = 0; i < rendered[effect].size(); ++i)
+                visible = visible || (i % 4 != 3 && rendered[effect][i] != 0);
+            check(visible, std::string{PARITY_EFFECTS[effect]} + " rendered only black");
+        }
         return EXIT_SUCCESS;
     }
 

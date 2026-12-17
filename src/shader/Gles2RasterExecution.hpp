@@ -13,6 +13,7 @@
 
 #pragma once
 
+#include <array>
 #include <cstddef>
 #include <expected>
 #include <optional>
@@ -42,7 +43,7 @@ namespace hyprimate::shader {
         BuiltinSizeXY,
         BuiltinTargetSize,
         BuiltinPointer,
-        BuiltinSeed,  // unservable: needs the runtime seed expansion
+        BuiltinSeed,
         BuiltinSourceUV,
         BuiltinDomain,
         BuiltinPhysicalOrigin,  // unservable: final-pass host pixels
@@ -102,11 +103,17 @@ namespace hyprimate::shader {
     // True when the slot has no direct-raster value source in Frame / Source /
     // Target / Values; an active such uniform declines at prepare.
     [[nodiscard]] constexpr bool builtin_unservable(std::size_t slot) noexcept {
-        return slot == BuiltinSeed || slot == BuiltinPhysicalOrigin ||
-               slot == BuiltinPhysicalSource || slot == BuiltinItemTransform ||
-               slot == BuiltinItemGeometry || slot == BuiltinItemMaterial ||
-               slot == BuiltinItemTint;
+        return slot == BuiltinPhysicalOrigin || slot == BuiltinPhysicalSource ||
+               slot == BuiltinItemTransform || slot == BuiltinItemGeometry ||
+               slot == BuiltinItemMaterial || slot == BuiltinItemTint;
     }
+
+    // Per-draw values that belong to the pass schedule rather than the frame:
+    // hypr_iteration / hypr_iterations and the frame's expanded hypr_seed.
+    struct Gles2DrawContext {
+        unsigned iteration = 0, iterations = 1;
+        std::array<float, 4> seed{};
+    };
 
     class Gles2RasterPass {
       public:
@@ -140,14 +147,13 @@ namespace hyprimate::shader {
         // submissions (clips, private clip, final viewport), physical
         // placement and the destination extent decline explicitly instead of
         // being approximated. Every input check runs before the first GL call.
-        // iteration / iterations feed hypr_iteration and hypr_iterations.
+        // context feeds hypr_iteration, hypr_iterations and hypr_seed.
         [[nodiscard]] std::expected<void, std::string> draw(const Frame &frame,
             const Source &source,
             const Target &target,
             const Values &values,
             const Gles2RasterTargets *resources = nullptr,
-            unsigned iteration = 0,
-            unsigned iterations = 1) const;
+            const Gles2DrawContext &context = {}) const;
 
         [[nodiscard]] bool uses_destination() const noexcept;
 

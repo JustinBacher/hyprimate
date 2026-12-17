@@ -3386,8 +3386,9 @@ namespace hyprimate::shader {
         const auto &raster = *owner->gles2_raster;
         const auto *resources = gpu.gles2_targets ? &*gpu.gles2_targets : nullptr;
         const bool commit = live && (!transaction.primed || transaction.pending);
-        const Frame &frame =
-            commit ? transaction.pending_frame.frame : transaction.committed_frame.frame;
+        const auto &timing = commit ? transaction.pending_frame : transaction.committed_frame;
+        const Frame &frame = timing.frame;
+        const auto &seed = timing.seed;
         {
             const auto framebuffer = integer(GL_FRAMEBUFFER_BINDING);
             const hyprimate::ScopeExit restore_framebuffer{
@@ -3459,8 +3460,12 @@ namespace hyprimate::shader {
                     glClearColor(
                         previous_clear[0], previous_clear[1], previous_clear[2], previous_clear[3]);
                 }
-                if (const auto drawn = pass.draw(
-                        frame, source, output, owner->values, resources, iteration, iterations);
+                if (const auto drawn = pass.draw(frame,
+                        source,
+                        output,
+                        owner->values,
+                        resources,
+                        {iteration, iterations, seed});
                     !drawn)
                     return fail(error, drawn.error());
                 ++stats.draws;
