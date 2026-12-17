@@ -76,11 +76,9 @@ namespace hyprimate::gl {
         const void *indices,
         GLsizei instances) noexcept;
 
-    // Sets one attribute's divisor for the scope's lifetime and restores 0 on
-    // exit. ES 2.0 offers no divisor query, so 0 is the only restore value
-    // the runtime can rely on; the contract is that an attribute carries no
-    // nonzero divisor outside an instanced pass. Inert when the path is
-    // unavailable. Construct and destroy with the owning context current.
+    // Sets one attribute's divisor and restores the caller's value on exit.
+    // Inert without an instancing extension. Construct and destroy with the
+    // owning context and vertex array current.
     class Gles2InstancedAttributeScope {
       public:
         Gles2InstancedAttributeScope(
@@ -93,7 +91,7 @@ namespace hyprimate::gl {
 
       private:
         SInstancedArraysEntryPoints::VertexAttribDivisor m_set = nullptr;
-        GLuint m_index = 0;
+        GLuint m_index = 0, m_previous = 0;
     };
 
     // Index width for one index buffer.

@@ -89,11 +89,20 @@ namespace hyprimate::gl {
                     ? caps.instanced_arrays_entry_points.vertex_attrib_divisor
                     : nullptr),
           m_index(index) {
-        if (m_set != nullptr) m_set(index, divisor);
+        if (!m_set) return;
+        // EXT and ANGLE expose the same divisor query token as GLES 3.0.
+        GLint previous = 0;
+        glGetVertexAttribiv(index, GL_VERTEX_ATTRIB_ARRAY_DIVISOR, &previous);
+        m_previous = static_cast<GLuint>(previous);
+        if (m_previous == divisor) {
+            m_set = nullptr;
+            return;
+        }
+        m_set(index, divisor);
     }
 
     Gles2InstancedAttributeScope::~Gles2InstancedAttributeScope() {
-        if (m_set != nullptr) m_set(m_index, 0);
+        if (m_set) m_set(m_index, m_previous);
     }
 
     std::expected<Gles2IndexWidth, std::string> select_gles2_index_width(

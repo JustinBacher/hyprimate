@@ -370,13 +370,11 @@ void main() {
             // already pins the decline reason.
             return;
         }
-        // Corner triangles plus per-vertex offsets that tile to two half-screen
-        // quads: with divisor 1 instance 0 lands left and instance 1 right;
-        // with divisor 0 the offsets interleave per vertex and the right half
-        // stays black, which is what the post-scope redraw checks.
-        const std::vector<float> corners{
+        // Divisor 1 places two instances side by side. The caller's divisor 2
+        // reuses the first offset for both, so the redraw covers only the left.
+        const std::array<float, 12> corners{
             -0.5F, -0.5F, 0.5F, -0.5F, -0.5F, 0.5F, 0.5F, -0.5F, 0.5F, 0.5F, -0.5F, 0.5F};
-        const std::vector<float> offsets{
+        const std::array<float, 12> offsets{
             -0.5F, 0.0F, 0.5F, 0.0F, -0.5F, 0.0F, 0.5F, 0.0F, -0.5F, 0.0F, 0.5F, 0.0F};
         const GLuint program = build_program(R"GLSL(
 attribute vec2 a_corner;
@@ -392,17 +390,18 @@ void main() {
         glGenBuffers(1, &corner_buffer);
         glGenBuffers(1, &offset_buffer);
         glBindBuffer(GL_ARRAY_BUFFER, corner_buffer);
-        glBufferData(GL_ARRAY_BUFFER, sizeof(corners) * 4, corners.data(), GL_STATIC_DRAW);
+        glBufferData(GL_ARRAY_BUFFER, sizeof(corners), corners.data(), GL_STATIC_DRAW);
         glEnableVertexAttribArray(0);
         glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 0, nullptr);
         glBindBuffer(GL_ARRAY_BUFFER, offset_buffer);
-        glBufferData(GL_ARRAY_BUFFER, sizeof(offsets) * 4, offsets.data(), GL_STATIC_DRAW);
+        glBufferData(GL_ARRAY_BUFFER, sizeof(offsets), offsets.data(), GL_STATIC_DRAW);
         glEnableVertexAttribArray(1);
         glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, 0, nullptr);
 
         glUseProgram(program);
         glUniform4f(color, 1.0F, 0.0F, 0.0F, 1.0F);
 
+        caps.instanced_arrays_entry_points.vertex_attrib_divisor(1, 2);
         {
             Gles2InstancedAttributeScope instance_offsets(caps, 1, 1);
             clear_to_black();
@@ -413,21 +412,21 @@ void main() {
             CHECK(left[0] > 250);
             CHECK(right[0] > 250);
         }
-        // The scope restored divisor 0 (ES 2.0 has no divisor query, so the
-        // redraw proves it behaviorally): both instances now read per-vertex
-        // offsets and neither half-quad lands on the right sample point.
         clear_to_black();
         CHECK(hyprimate::gl::gles2_draw_arrays_instanced(caps, GL_TRIANGLES, 0, 6, 2));
         std::uint8_t left[4] = {0, 0, 0, 255}, right[4] = {0, 0, 0, 255};
         read_pixel(24, 32, left);
         read_pixel(40, 32, right);
+        CHECK(left[0] > 250);
         CHECK(right[0] < 5);
 
+        caps.instanced_arrays_entry_points.vertex_attrib_divisor(1, 0);
         glDisableVertexAttribArray(1);
         glDeleteBuffers(1, &corner_buffer);
         glDeleteBuffers(1, &offset_buffer);
         glDeleteProgram(program);
         require_gl("instanced draw");
+        std::printf("GLES2 instancing: nonzero caller divisor restored\n");
     }
 
     void index_width_draw(const Gles2Capabilities &caps) {
