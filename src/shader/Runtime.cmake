@@ -79,8 +79,13 @@ if(BUILD_TESTING AND HYPRIMATE_CONTINUATION_WITNESS)
     target_compile_definitions(shader-gles PRIVATE HYPRIMATE_WORKER_TIMING_TRACE=1)
 endif()
 
-target_sources(shader-gles PRIVATE src/shader/GlesWasm.cpp src/shader/ContinuationConsumer.cpp)
-target_link_libraries(shader-gles PRIVATE shader-wasm shader-package-wasm hyprimate-plugin-options)
+target_sources(shader-gles PRIVATE
+    src/shader/GlesWasm.cpp
+    src/shader/ContinuationConsumer.cpp
+    src/shader/Gles2RasterExecution.cpp
+    src/shader/Gles2SidecarLoader.cpp
+    src/gl/Gles2Resources.cpp)
+target_link_libraries(shader-gles PRIVATE shader-wasm shader-package-wasm hyprimate-plugin-options ${CMAKE_DL_LIBS})
 
 option(HYPRIMATE_INSTALL_GLES2_COMPAT "Install the optional GLES 2.0 compatibility sidecar" OFF)
 set(_hyprimate_build_gles2_compiler_default ${BUILD_TESTING})
@@ -199,20 +204,18 @@ if(BUILD_TESTING)
             $<TARGET_FILE:hyprimate-gles2-compat> "${CMAKE_CURRENT_SOURCE_DIR}/effects")
 
         add_executable(gles2-raster-execution-tests
-            src/shader/tests/Gles2RasterExecutionTests.cpp
-            src/shader/Gles2RasterExecution.cpp
-            src/shader/Gles2SidecarLoader.cpp
-            src/gl/Gles2Resources.cpp)
+            src/shader/tests/Gles2RasterExecutionTests.cpp)
         target_include_directories(gles2-raster-execution-tests PRIVATE
             ${CMAKE_CURRENT_SOURCE_DIR}/src ${CMAKE_CURRENT_SOURCE_DIR}/tests
             ${CMAKE_CURRENT_SOURCE_DIR}/sdk/include)
-        target_link_libraries(gles2-raster-execution-tests PRIVATE
-            shader-package hyprimate-core PkgConfig::TEST_EGL ${CMAKE_DL_LIBS})
+        target_link_libraries(gles2-raster-execution-tests PRIVATE shader-gles PkgConfig::TEST_EGL)
         add_dependencies(gles2-raster-execution-tests hyprimate-gles2-compat)
         add_test(NAME gles2-raster-execution-tests COMMAND gles2-raster-execution-tests
             "${CMAKE_CURRENT_SOURCE_DIR}/effects/fade/effect.json"
             $<TARGET_FILE:hyprimate-gles2-compat>)
         hyprimate_configure_software_egl_test(2.0 gles2-raster-execution-tests)
+        set_property(TEST gles2-raster-execution-tests APPEND PROPERTY ENVIRONMENT
+            "XDG_CACHE_HOME=${CMAKE_CURRENT_BINARY_DIR}/test-cache/gles2-raster")
 
     endif()
 

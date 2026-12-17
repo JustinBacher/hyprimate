@@ -1460,6 +1460,26 @@ namespace hyprimate::shader {
             return fail(error, "no prepared GLES shader program");
         }
         const auto &prepared = *program.m_impl;
+        if (prepared.gles2_pass) {
+            if (continuation)
+                return fail(error, "GLES 2.0 does not support continuation instances");
+            if (!prepared.owner_context_is_current())
+                return fail(error, "GLES 2.0 instance requires its prepared owner context");
+            const Extent capture{width, height};
+            if (!capture.bounded() || !prepared.limits.viewport_fits(width, height))
+                return fail(error, "invalid GLES 2.0 capture dimensions");
+            if (ancillary_bytes > MAX_INSTANCE_BYTES)
+                return fail(error, "shader instance exceeds its 128 MiB storage budget");
+            // The pass borrows every image and has no per-instance GL allocations.
+            if (!m_impl || m_impl->owner != program.m_impl || m_impl->transaction.faulted) {
+                auto instance = std::make_shared<Impl>();
+                instance->owner = program.m_impl;
+                m_impl = std::move(instance);
+            }
+            m_impl->gpu.capture = capture;
+            m_impl->gpu.ancillary_bytes = ancillary_bytes;
+            return true;
+        }
         if (continuation && *continuation >= prepared.package.continuations.size())
             return fail(error, "unknown continuation declaration");
         const bool has_depth = std::ranges::any_of(prepared.package.passes,
@@ -3293,11 +3313,135 @@ namespace hyprimate::shader {
         }
     };
 
+    bool Instance::Impl::execute_gles2(
+        const Source &source, const Target &target, bool live, std::string &error) {
+        if (!admit_nonwindow_raster(false, error)) return false;
+        if (!gpu.armed || !owner->owner_context_is_current())
+            return fail(error, "GLES 2.0 draw requires its prepared owner context");
+        if (!live && !transaction.primed)
+            return fail(error, "read-only shader draw requires a live initialization");
+        if (!target.clips.empty() || target.private_clip || target.final_viewport ||
+            target.private_output || target.physical_placement)
+            return fail(error,
+                "clipped, mapped or leased output is outside the GLES 2.0 direct raster path");
+        if (target.composite && (!owner->direct() || target.clear_before_render))
+            return fail(error, "incompatible in-place shader presentation");
+        const Extent extent{target.width, target.height};
+        if (!extent.bounded() || !owner->limits.viewport_fits(extent.width, extent.height) ||
+            target.origin_x < 0 || target.origin_y < 0 ||
+            std::int64_t{target.origin_x} + extent.width > std::numeric_limits<GLint>::max() ||
+            std::int64_t{target.origin_y} + extent.height > std::numeric_limits<GLint>::max() ||
+            !std::ranges::all_of(target.domain, [](float value) { return std::isfinite(value); }) ||
+            target.domain[2] <= 0 || target.domain[3] <= 0)
+            return fail(error, "invalid borrowed shader target dimensions or domain");
+        if (!target.window_rounding.valid() || !std::isfinite(target.window_rounding_power) ||
+            target.window_rounding_power <= 0)
+            return fail(error, "invalid native window rounding metadata");
+        const auto &pass = *owner->gles2_pass;
+        const GLuint destination = pass.uses_destination() ? source.destination_texture : 0;
+        if (!source.texture || source.texture == target.texture || !source.width ||
+            !source.height || source.width > static_cast<unsigned>(owner->limits.texture) ||
+            source.height > static_cast<unsigned>(owner->limits.texture) ||
+            !valid_source_uv(source.uv) ||
+            (pass.uses_destination() && (!destination || destination == target.texture ||
+                                            !valid_source_uv(source.destination_uv))) ||
+            (!target.framebuffer && target.texture))
+            return fail(error, "invalid or aliased borrowed shader texture/framebuffer");
+        if (!gl_ok(error, "entering GLES 2.0 shader draw") ||
+            !can_replace_bound_program(static_cast<GLuint>(integer(GL_CURRENT_PROGRAM)), error))
+            return false;
+        if (glIsTexture(source.texture) != GL_TRUE ||
+            (destination && glIsTexture(destination) != GL_TRUE) ||
+            (target.framebuffer && glIsFramebuffer(target.framebuffer) != GL_TRUE))
+            return fail(error, "invalid borrowed shader texture/framebuffer");
+        {
+            const auto previous_texture = integer(GL_TEXTURE_BINDING_2D);
+            const hyprimate::ScopeExit restore_texture{
+                [&]() noexcept { glBindTexture(GL_TEXTURE_2D, previous_texture); }};
+            glBindTexture(GL_TEXTURE_2D, source.texture);
+            if (destination && destination != source.texture)
+                glBindTexture(GL_TEXTURE_2D, destination);
+            if (!gl_ok(error, "validating borrowed GLES 2.0 sample textures")) return false;
+        }
+        const bool commit = live && (!transaction.primed || transaction.pending);
+        const Frame &frame =
+            commit ? transaction.pending_frame.frame : transaction.committed_frame.frame;
+        {
+            const auto framebuffer = integer(GL_FRAMEBUFFER_BINDING);
+            const hyprimate::ScopeExit restore_framebuffer{
+                [&]() noexcept { glBindFramebuffer(GL_FRAMEBUFFER, framebuffer); }};
+            glBindFramebuffer(GL_FRAMEBUFFER, target.framebuffer);
+            if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE)
+                return fail(error, "incomplete borrowed GLES 2.0 framebuffer");
+            if (target.framebuffer) {
+                for (const auto attachment :
+                    {GL_COLOR_ATTACHMENT0, GL_DEPTH_ATTACHMENT, GL_STENCIL_ATTACHMENT}) {
+                    GLint type = 0, name = 0;
+                    glGetFramebufferAttachmentParameteriv(
+                        GL_FRAMEBUFFER, attachment, GL_FRAMEBUFFER_ATTACHMENT_OBJECT_TYPE, &type);
+                    if (type == GL_TEXTURE)
+                        glGetFramebufferAttachmentParameteriv(GL_FRAMEBUFFER,
+                            attachment,
+                            GL_FRAMEBUFFER_ATTACHMENT_OBJECT_NAME,
+                            &name);
+                    const auto texture = static_cast<GLuint>(name);
+                    if ((texture && (texture == source.texture || texture == destination)) ||
+                        (attachment == GL_COLOR_ATTACHMENT0 && target.texture &&
+                            target.texture != texture))
+                        return fail(
+                            error, "invalid or aliased borrowed GLES 2.0 framebuffer attachment");
+                }
+                if (!gl_ok(error, "validating borrowed GLES 2.0 framebuffer attachments"))
+                    return false;
+            }
+            std::array<GLint, 4> viewport{}, scissor{};
+            glGetIntegerv(GL_VIEWPORT, viewport.data());
+            glGetIntegerv(GL_SCISSOR_BOX, scissor.data());
+            const bool scissor_enabled = glIsEnabled(GL_SCISSOR_TEST);
+            const bool depth = glIsEnabled(GL_DEPTH_TEST);
+            const bool stencil = glIsEnabled(GL_STENCIL_TEST);
+            const hyprimate::ScopeExit restore_raster{[&]() noexcept {
+                if (stencil) glEnable(GL_STENCIL_TEST);
+                if (depth) glEnable(GL_DEPTH_TEST);
+                if (!scissor_enabled) glDisable(GL_SCISSOR_TEST);
+                glScissor(scissor[0], scissor[1], scissor[2], scissor[3]);
+                glViewport(viewport[0], viewport[1], viewport[2], viewport[3]);
+            }};
+            glViewport(target.origin_x, target.origin_y, extent.width, extent.height);
+            glScissor(target.origin_x, target.origin_y, extent.width, extent.height);
+            if (!scissor_enabled) glEnable(GL_SCISSOR_TEST);
+            if (depth) glDisable(GL_DEPTH_TEST);
+            if (stencil) glDisable(GL_STENCIL_TEST);
+            if (!target.composite &&
+                (owner->package.passes.front().clear || target.clear_before_render)) {
+                std::array<GLfloat, 4> clear{};
+                glGetFloatv(GL_COLOR_CLEAR_VALUE, clear.data());
+                glClearColor(0, 0, 0, 0);
+                if (target.submitted) *target.submitted = true;
+                glClear(GL_COLOR_BUFFER_BIT);
+                glClearColor(clear[0], clear[1], clear[2], clear[3]);
+            }
+            if (const auto drawn = pass.draw(frame, source, target, owner->values); !drawn)
+                return fail(error, drawn.error());
+        }
+        if (!gl_ok(error, "restoring GLES 2.0 shader target state")) return false;
+        if (commit) {
+            transaction.committed_frame = transaction.pending_frame;
+            transaction.pending = false;
+            transaction.primed = true;
+        }
+        ++stats.render_passes;
+        ++stats.draws;
+        return true;
+    }
+
     bool Instance::Impl::execute_render(const Source &source,
         const Target &target,
         const gles_detail::OrdinaryRequest &request,
         std::string &error) {
         error.clear();
+        if (owner->gles2_pass)
+            return execute_gles2(source, target, request.advance_simulation, error);
         RasterNeeds needs;
         needs.advance_simulation = request.advance_simulation;
         RasterFacts facts;
@@ -3333,6 +3477,8 @@ namespace hyprimate::shader {
         const gles_detail::SourceFreeRequest &request,
         std::string &error) {
         error.clear();
+        if (owner->gles2_pass)
+            return fail(error, "GLES 2.0 direct raster requires a borrowed source");
         RasterNeeds needs;
         needs.sample_source = false;
         needs.require_alpha = true;

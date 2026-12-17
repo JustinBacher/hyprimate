@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <array>
+#include <optional>
 #include <utility>
 
 #include "gl/Gles2Resources.hpp"
@@ -173,23 +174,21 @@ namespace hyprimate::shader {
             GLenum destination;
         };
 
-        [[nodiscard]] BlendSetup blend_setup(BlendMode mode) noexcept {
+        [[nodiscard]] std::optional<BlendSetup> blend_setup(BlendMode mode) noexcept {
             switch (mode) {
                 case BlendMode::None:
-                    return {false, GL_FUNC_ADD, GL_ONE, GL_ZERO};
+                    return BlendSetup{false, GL_FUNC_ADD, GL_ONE, GL_ZERO};
                 case BlendMode::Premultiplied:
-                case BlendMode::DestinationOver:
-                    return {true, GL_FUNC_ADD, GL_ONE, GL_ONE_MINUS_SRC_ALPHA};
+                    return BlendSetup{true, GL_FUNC_ADD, GL_ONE, GL_ONE_MINUS_SRC_ALPHA};
                 case BlendMode::Additive:
-                    return {true, GL_FUNC_ADD, GL_ONE, GL_ONE};
+                    return BlendSetup{true, GL_FUNC_ADD, GL_ONE, GL_ONE};
+                case BlendMode::DestinationOver:
                 case BlendMode::Maximum:
-                    return {true, GL_MAX, GL_ONE, GL_ONE};
                 case BlendMode::DestinationIn:
-                    return {true, GL_FUNC_ADD, GL_ZERO, GL_SRC_ALPHA};
                 case BlendMode::SourceIn:
-                    return {true, GL_FUNC_ADD, GL_SRC_ALPHA, GL_ZERO};
+                    return std::nullopt;
             }
-            return {false, GL_FUNC_ADD, GL_ONE, GL_ZERO};  // unreachable: closed enum
+            return std::nullopt;
         }
 
         [[nodiscard]] std::string info_log(GLenum object,
@@ -494,11 +493,14 @@ namespace hyprimate::shader {
         prepared.capabilities_ = capabilities;
         prepared.parameter_count_ = package.parameters.size();
         prepared.uses_environment_ = package.environment.used();
-        const BlendSetup blend = blend_setup(pass.blend);
-        prepared.blend_enabled_ = blend.enabled;
-        prepared.blend_equation_ = blend.equation;
-        prepared.blend_source_ = blend.source;
-        prepared.blend_destination_ = blend.destination;
+        const auto blend = blend_setup(pass.blend);
+        if (!blend)
+            return std::unexpected(
+                prefix + "blend mode is outside the GLES 2.0 direct raster path");
+        prepared.blend_enabled_ = blend->enabled;
+        prepared.blend_equation_ = blend->equation;
+        prepared.blend_source_ = blend->source;
+        prepared.blend_destination_ = blend->destination;
 
         for (const auto *binding : uniform_bindings) {
             const std::string_view name = binding->name;
@@ -635,7 +637,9 @@ namespace hyprimate::shader {
                 }
             }
         }
-        for (const auto &binding : sampler_bindings) {
+        for (const auto name : {kSourceSampler, kDestinationSampler}) {
+            const auto *binding = find_sampler_binding(name);
+            if (!binding) continue;
             const GLint location = glGetUniformLocation(prepared.program_, binding->name.c_str());
             if (location < 0) continue;  // linker-stripped: no unit is assigned
             SamplerSlot slot;
@@ -687,6 +691,11 @@ namespace hyprimate::shader {
         return prepared;
     }
 
+    bool Gles2RasterPass::uses_destination() const noexcept {
+        return std::ranges::any_of(
+            samplers_, [](const auto &sampler) { return sampler.name == kDestinationSampler; });
+    }
+
     std::expected<void, std::string> Gles2RasterPass::draw(const Frame &frame,
         const Source &source,
         const Target &target,
@@ -729,56 +738,38 @@ namespace hyprimate::shader {
         GLint previous_program = 0;
         glGetIntegerv(GL_CURRENT_PROGRAM, &previous_program);
         GLint previous_active_texture = 0;
-        glGetIntegerv(GL_ACTIVE_TEXTURE, &previous_active_texture);
+        if (!samplers_.empty()) glGetIntegerv(GL_ACTIVE_TEXTURE, &previous_active_texture);
         GLint previous_buffer = 0;
-        glGetIntegerv(GL_ARRAY_BUFFER_BINDING, &previous_buffer);
         const bool culling = glIsEnabled(GL_CULL_FACE) == GL_TRUE;
         const bool blending = glIsEnabled(GL_BLEND) == GL_TRUE;
+        const bool blend = blend_enabled_ || target.composite;
         GLint blend_source = 0, blend_destination = 0, blend_source_alpha = 0;
         GLint blend_destination_alpha = 0, blend_equation_rgb = 0, blend_equation_alpha = 0;
-        glGetIntegerv(GL_BLEND_SRC_RGB, &blend_source);
-        glGetIntegerv(GL_BLEND_DST_RGB, &blend_destination);
-        glGetIntegerv(GL_BLEND_SRC_ALPHA, &blend_source_alpha);
-        glGetIntegerv(GL_BLEND_DST_ALPHA, &blend_destination_alpha);
-        glGetIntegerv(GL_BLEND_EQUATION_RGB, &blend_equation_rgb);
-        glGetIntegerv(GL_BLEND_EQUATION_ALPHA, &blend_equation_alpha);
-        const bool any_sampler_active = std::any_of(samplers_.begin(),
-            samplers_.end(),
-            [](const SamplerSlot &slot) { return slot.location >= 0; });
-        // Without a VAO the owned location's array state is caller-visible:
-        // save exactly it (ES2 core queries per index) plus the binding the
-        // pointer restore below needs.
-        GLint prior_enabled = 0;
-        GLint prior_size = 0, prior_stride = 0, prior_type = 0;
-        GLint prior_normalized = 0;
+        if (blend) {
+            glGetIntegerv(GL_BLEND_SRC_RGB, &blend_source);
+            glGetIntegerv(GL_BLEND_DST_RGB, &blend_destination);
+            glGetIntegerv(GL_BLEND_SRC_ALPHA, &blend_source_alpha);
+            glGetIntegerv(GL_BLEND_DST_ALPHA, &blend_destination_alpha);
+            glGetIntegerv(GL_BLEND_EQUATION_RGB, &blend_equation_rgb);
+            glGetIntegerv(GL_BLEND_EQUATION_ALPHA, &blend_equation_alpha);
+        }
+        // A disabled array still has its own pointer descriptor and buffer binding.
+        GLint prior_enabled = 0, prior_attrib_buffer = 0;
+        GLint prior_size = 0, prior_stride = 0, prior_type = 0, prior_normalized = 0;
         void *prior_pointer = nullptr;
         if (!vertex_array_path_) {
+            glGetIntegerv(GL_ARRAY_BUFFER_BINDING, &previous_buffer);
             glGetVertexAttribiv(
                 vertex_id_location_, GL_VERTEX_ATTRIB_ARRAY_ENABLED, &prior_enabled);
-            if (prior_enabled == GL_TRUE) {
-                glGetVertexAttribiv(vertex_id_location_, GL_VERTEX_ATTRIB_ARRAY_SIZE, &prior_size);
-                glGetVertexAttribiv(vertex_id_location_, GL_VERTEX_ATTRIB_ARRAY_TYPE, &prior_type);
-                glGetVertexAttribiv(
-                    vertex_id_location_, GL_VERTEX_ATTRIB_ARRAY_STRIDE, &prior_stride);
-                glGetVertexAttribiv(
-                    vertex_id_location_, GL_VERTEX_ATTRIB_ARRAY_NORMALIZED, &prior_normalized);
-                glGetVertexAttribPointerv(
-                    vertex_id_location_, GL_VERTEX_ATTRIB_ARRAY_POINTER, &prior_pointer);
-            }
-        }
-        std::vector<GLuint> unit_bindings;
-        std::vector<GLenum> unit_enums;
-        if (any_sampler_active) {
-            GLuint highest_unit = 0;
-            for (const auto &sampler : samplers_)
-                if (sampler.location >= 0) highest_unit = std::max(highest_unit, sampler.unit);
-            for (GLuint unit = 0; unit <= highest_unit; ++unit) {
-                glActiveTexture(GL_TEXTURE0 + unit);
-                GLint binding = 0;
-                glGetIntegerv(GL_TEXTURE_BINDING_2D, &binding);
-                unit_bindings.push_back(static_cast<GLuint>(binding));
-                unit_enums.push_back(GL_TEXTURE0 + unit);
-            }
+            glGetVertexAttribiv(
+                vertex_id_location_, GL_VERTEX_ATTRIB_ARRAY_BUFFER_BINDING, &prior_attrib_buffer);
+            glGetVertexAttribiv(vertex_id_location_, GL_VERTEX_ATTRIB_ARRAY_SIZE, &prior_size);
+            glGetVertexAttribiv(vertex_id_location_, GL_VERTEX_ATTRIB_ARRAY_TYPE, &prior_type);
+            glGetVertexAttribiv(vertex_id_location_, GL_VERTEX_ATTRIB_ARRAY_STRIDE, &prior_stride);
+            glGetVertexAttribiv(
+                vertex_id_location_, GL_VERTEX_ATTRIB_ARRAY_NORMALIZED, &prior_normalized);
+            glGetVertexAttribPointerv(
+                vertex_id_location_, GL_VERTEX_ATTRIB_ARRAY_POINTER, &prior_pointer);
         }
 
         glUseProgram(program_);
@@ -1005,22 +996,32 @@ namespace hyprimate::shader {
                 set_plain_uniform(slot.location, value);
             }
         }
+        std::array<GLint, 2> previous_textures{};
+        std::array<std::optional<gl::Gles2TextureSamplingScope>, 2> borrowed_sampling;
         for (const auto &sampler : samplers_) {
-            if (sampler.location < 0) continue;
             const GLuint texture =
                 sampler.name == kSourceSampler ? source.texture : source.destination_texture;
             glActiveTexture(GL_TEXTURE0 + sampler.unit);
+            glGetIntegerv(GL_TEXTURE_BINDING_2D, &previous_textures[sampler.unit]);
             glBindTexture(GL_TEXTURE_2D, texture);
+            // Same sampling policy as the GLES3 borrowed-image sampler objects.
+            borrowed_sampling[sampler.unit].emplace(
+                GL_TEXTURE_2D, gl::Gles2SamplerState{GL_LINEAR, GL_LINEAR});
         }
 
-        if (blend_enabled_) {
-            glEnable(GL_BLEND);
+        if (blending != blend) {
+            if (blend)
+                glEnable(GL_BLEND);
+            else
+                glDisable(GL_BLEND);
+        }
+        if (blend) {
             glBlendEquation(blend_equation_);
-            glBlendFunc(blend_source_, blend_destination_);
-        } else {
-            glDisable(GL_BLEND);
+            glBlendFunc(
+                blend_source_, target.composite ? GL_ONE_MINUS_SRC_ALPHA : blend_destination_);
         }
         if (culling) glDisable(GL_CULL_FACE);
+        if (target.submitted) *target.submitted = true;
 
         if (vertex_array_path_) {
             gl::Gles2VertexArrayScope scope(capabilities_, vertex_array_);
@@ -1032,30 +1033,35 @@ namespace hyprimate::shader {
             glDrawArrays(GL_TRIANGLE_STRIP, 0, kQuadVertexCount);
         }
 
-        // Restore exactly what the draw touched, in reverse order.
-        for (std::size_t index = 0; index < unit_bindings.size(); ++index) {
-            glActiveTexture(unit_enums[index]);
-            glBindTexture(GL_TEXTURE_2D, unit_bindings[index]);
+        // Unwind in reverse in case both uniforms borrow the same texture.
+        for (auto sampler = samplers_.rbegin(); sampler != samplers_.rend(); ++sampler) {
+            glActiveTexture(GL_TEXTURE0 + sampler->unit);
+            borrowed_sampling[sampler->unit].reset();
+            glBindTexture(GL_TEXTURE_2D, previous_textures[sampler->unit]);
         }
-        glActiveTexture(previous_active_texture);
+        if (!samplers_.empty()) glActiveTexture(previous_active_texture);
         if (culling) glEnable(GL_CULL_FACE);
-        if (blending) glEnable(GL_BLEND);
-        glBlendEquationSeparate(blend_equation_rgb, blend_equation_alpha);
-        glBlendFuncSeparate(
-            blend_source, blend_destination, blend_source_alpha, blend_destination_alpha);
+        if (blending != blend) {
+            if (blending)
+                glEnable(GL_BLEND);
+            else
+                glDisable(GL_BLEND);
+        }
+        if (blend) {
+            glBlendEquationSeparate(blend_equation_rgb, blend_equation_alpha);
+            glBlendFuncSeparate(
+                blend_source, blend_destination, blend_source_alpha, blend_destination_alpha);
+        }
         if (!vertex_array_path_) {
+            glBindBuffer(GL_ARRAY_BUFFER, prior_attrib_buffer);
+            glVertexAttribPointer(vertex_id_location_,
+                prior_size,
+                static_cast<GLenum>(prior_type),
+                prior_normalized != 0,
+                prior_stride,
+                prior_pointer);
+            if (prior_enabled == GL_FALSE) glDisableVertexAttribArray(vertex_id_location_);
             glBindBuffer(GL_ARRAY_BUFFER, previous_buffer);
-            if (prior_enabled == GL_TRUE) {
-                glEnableVertexAttribArray(vertex_id_location_);
-                glVertexAttribPointer(vertex_id_location_,
-                    prior_size,
-                    static_cast<GLenum>(prior_type),
-                    prior_normalized != 0,
-                    prior_stride,
-                    prior_pointer);
-            } else {
-                glDisableVertexAttribArray(vertex_id_location_);
-            }
         }
         glUseProgram(previous_program);
 

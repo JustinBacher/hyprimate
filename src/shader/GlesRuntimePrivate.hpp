@@ -22,6 +22,7 @@
 #include "../compute/Compute.hpp"
 #include "../wasm/WasmRuntime.hpp"
 #include "../wasm/WindowWorker.hpp"
+#include "Gles2RasterExecution.hpp"
 #include "GlesRenderExecution.hpp"
 #ifdef HYPRIMATE_SMOKE_DIAGNOSTICS
 #include "GlesSmokeDiagnostics.hpp"
@@ -347,6 +348,10 @@ namespace hyprimate::shader {
         std::array<std::vector<std::uint32_t>, MAX_MESHES> prefix_max_indices;
         std::shared_ptr<void> compute_owner;
         std::unique_ptr<compute::Device> compute_device;
+        // Present exactly when prepared on a GLES 2.0 context: the single
+        // sidecar-translated direct raster pass. Its destructor deletes the
+        // pass objects; ES3-only teardown never runs for ES2.
+        std::optional<Gles2RasterPass> gles2_pass;
         gl::EglContextId owner_context;
         bool non_egl_owner_proved = false;
         compute::GlResolver owner_resolver;
@@ -371,6 +376,12 @@ namespace hyprimate::shader {
         bool final_depth = false;
         bool source_free = false;
 
+        static bool prepare_gles2_direct(Package &package,
+            const Values &values,
+            std::string &error,
+            compute::GlResolver compute_resolver,
+            std::shared_ptr<void> compute_owner,
+            std::shared_ptr<Impl> &out);
         bool direct() const noexcept;
         bool owner_context_is_current() const noexcept;
         void abandon_owner_resources() noexcept;
@@ -863,6 +874,9 @@ namespace hyprimate::shader {
         bool is_retired_window() const noexcept {
             return retired_window.has_value();
         }
+
+        bool execute_gles2(
+            const Source &source, const Target &target, bool live, std::string &error);
 
         ~Impl();
         std::optional<std::uint64_t> storage_limit() const noexcept;

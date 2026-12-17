@@ -1,6 +1,7 @@
 #include <algorithm>
 #include <charconv>
 #include <cmath>
+#include <expected>
 #include <optional>
 #include <ranges>
 #include <string_view>
@@ -8,9 +9,12 @@
 #include <utility>
 #include <vector>
 
+#include "Gles2RasterExecution.hpp"
+#include "Gles2SidecarLoader.hpp"
 #include "GlesRuntimePrivate.hpp"
 #include "PackageValidationPrivate.hpp"
 #include "PackageWasm.hpp"
+#include "gl/Gles2Capabilities.hpp"
 #include "gl/GlslTokens.hpp"
 #include "gl/ShaderCompile.hpp"
 
@@ -829,7 +833,148 @@ namespace hyprimate::shader {
                 return gl_ok(error, "checking GLES framebuffer format probe");
             }
         };
+
+        // GLES 2.0 admission: the direct raster path executes exactly one
+        // final default-quad pass with borrowed textures and named values.
+        // Every other phase, resource or profile declines precisely; nothing
+        // unsupported is approximated.
+        [[nodiscard]] std::expected<void, std::string> gles2_direct_gate(const Package &package) {
+            if (package.passes.size() != 1)
+                return std::unexpected("the GLES 2.0 direct raster path requires exactly one pass");
+            const auto &pass = package.passes.front();
+            if (pass.phase != Phase::Render)
+                return std::unexpected(
+                    pass.name + ": only render-phase passes are direct raster draws");
+            if (pass.iterations != 1)
+                return std::unexpected(
+                    pass.name + ": iterated passes are outside the GLES 2.0 direct raster path");
+            if (pass.outputs.size() != 1 || pass.outputs.front().kind != ResourceKind::Output)
+                return std::unexpected(
+                    pass.name + ": the GLES 2.0 direct raster pass must write the final output");
+            if (package.window_lifecycle)
+                return std::unexpected(
+                    "window lifecycle is outside the GLES 2.0 direct raster path");
+            if (package.workspace_capture.profile != WorkspaceCaptureProfile::Legacy)
+                return std::unexpected(
+                    "workspace capture beyond legacy is outside the GLES 2.0 direct raster path");
+            if (package.workspace_capture.scene != WorkspaceScene::None)
+                return std::unexpected(
+                    "workspace scene capture is outside the GLES 2.0 direct raster path");
+            if (package.environment.used() || !package.environment.channel.empty() ||
+                package.environment.settle_ms != 0)
+                return std::unexpected(
+                    "environment bindings are outside the GLES 2.0 direct raster path");
+            if (package.event_capabilities)
+                return std::unexpected(
+                    "window event capabilities are outside the GLES 2.0 direct raster path");
+            if (pass.depth_attachment)
+                return std::unexpected(
+                    pass.name + ": depth attachments are outside the GLES 2.0 direct raster path");
+            if (!package.wasm.empty())
+                return std::unexpected("CPU modules are outside the GLES 2.0 direct raster path");
+            if (!package.fields.empty())
+                return std::unexpected(
+                    "field resources are outside the GLES 2.0 direct raster path");
+            if (!package.textures.empty())
+                return std::unexpected(
+                    "texture assets are outside the GLES 2.0 direct raster path");
+            if (!package.buffers.empty())
+                return std::unexpected("buffers are outside the GLES 2.0 direct raster path");
+            if (!package.meshes.empty())
+                return std::unexpected("meshes are outside the GLES 2.0 direct raster path");
+            if (!package.continuations.empty())
+                return std::unexpected("continuations are outside the GLES 2.0 direct raster path");
+            return {};
+        }
+
     }  // namespace
+
+    // ES 2.0 preparation: capability snapshot, trusted production source
+    // translation through the sidecar, the single direct raster pass and
+    // the owner identity. Publishes `out` only on success; every decline
+    // is precise and happens before caller-visible GL mutation.
+    bool Program::Impl::prepare_gles2_direct(Package &package,
+        const Values &values,
+        std::string &error,
+        compute::GlResolver compute_resolver,
+        std::shared_ptr<void> compute_owner,
+        std::shared_ptr<Impl> &out) {
+        if (const auto gate = gles2_direct_gate(package); !gate) {
+            return fail(error, gate.error());
+        }
+        const gl::EglContextId owner_context{eglGetCurrentDisplay(), eglGetCurrentContext()};
+        if (compute_resolver.is_current ? !compute_resolver.is_current(compute_resolver.owner)
+                                        : !owner_context.valid()) {
+            return fail(error, "GLES 2.0 preparation requires a live owner context");
+        }
+        const auto caps = gl::current_gles2_capabilities();
+        if (!caps.fragment_highp_float) {
+            return fail(error,
+                "fragment highp float is unsupported "
+                "(GL_FRAGMENT_PRECISION_HIGH / glGetShaderPrecisionFormat)");
+        }
+        const auto &pass = package.passes.front();
+        const auto sources = raster_sources(package, pass);
+        Gles2SidecarSourceRequest request;
+        request.vertex_source = sources.vertex;
+        request.fragment_source = sources.fragment;
+        request.pass = pass.name;
+        request.vertex_label = "vertex";
+        request.fragment_label = "fragment";
+        request.is_es = caps.is_es;
+        request.major_version = static_cast<std::uint8_t>(caps.major_version);
+        request.minor_version = static_cast<std::uint8_t>(caps.minor_version);
+        request.fragment_highp_float = caps.fragment_highp_float;
+        request.standard_derivatives_available = caps.standard_derivatives.available;
+        request.shader_texture_lod_available = caps.shader_texture_lod.available;
+        request.draw_buffers_available = caps.draw_buffers.available;
+        const auto [vertex, fragment] = translate_gles2_sources_via_sidecar(request);
+        if (!vertex.admitted()) return fail(error, "GLES 2.0 sidecar: " + vertex.reason);
+        if (!fragment.admitted()) return fail(error, "GLES 2.0 sidecar: " + fragment.reason);
+        if (!gl_ok(error, "entering program preparation")) {
+            return false;
+        }
+        if (!can_replace_bound_program(static_cast<GLuint>(integer(GL_CURRENT_PROGRAM)), error))
+            return false;
+        auto prepared = Gles2RasterPass::prepare(caps, package, pass, vertex, fragment);
+        if (!prepared) {
+            (void)gl::clear_preexisting_gl_errors();
+            return fail(error, prepared.error());
+        }
+        if (!gl_ok(error, "restoring caller state after program preparation")) {
+            return false;
+        }
+        // Final draw facts, mirroring the ES3 reflection loop for this
+        // single pass, so direct() applies its unchanged criteria.
+        const auto builtin = default_vertex();
+        const bool fullscreen =
+            pass.mesh < 0 && (pass.vertex == builtin || (pass.vertex.size() == builtin.size() + 1 &&
+                                                            pass.vertex.front() == '\n' &&
+                                                            pass.vertex.ends_with(builtin)));
+        const bool source_over =
+            pass.blend == BlendMode::None || pass.blend == BlendMode::Premultiplied;
+        const unsigned final_draws = pass.iterations;
+        const bool final_source_over =
+            source_over &&
+            ((fullscreen && pass.iterations == 1) || pass.blend != BlendMode::None) &&
+            (!pass.clear || pass.iterations == 1);
+        const bool uses_frag_coord = pass.fragment.find("gl_FragCoord") != std::string::npos;
+        auto impl = std::make_shared<Impl>(std::move(package), values, std::move(compute_owner));
+        impl->gles2_pass = std::move(*prepared);
+        impl->owner_context = owner_context;
+        impl->owner_resolver = compute_resolver;
+        impl->non_egl_owner_proved = !owner_context.valid();
+        impl->limits.texture = integer(GL_MAX_TEXTURE_SIZE);
+        glGetIntegerv(GL_MAX_VIEWPORT_DIMS, impl->limits.viewport.data());
+        if (!gl_ok(error, "querying GLES 2.0 draw limits")) return false;
+        impl->final_is_last = true;
+        impl->final_draws = final_draws;
+        impl->final_source_over = final_source_over;
+        impl->uses_frag_coord = uses_frag_coord;
+        out = std::move(impl);
+        return true;
+    }
+
     bool Program::Impl::direct() const noexcept {
         return !package.window_lifecycle &&
                package.workspace_capture.profile == WorkspaceCaptureProfile::Legacy &&
@@ -846,11 +991,19 @@ namespace hyprimate::shader {
     void Program::Impl::abandon_owner_resources() noexcept {
         armed = false;
         if (compute_device) compute_device->abandon();
+        // Context loss: the ES2 pass forgets its objects, so its destructor
+        // never touches GL again.
+        if (gles2_pass) gles2_pass->abandon();
     }
     Program::Impl::~Impl() {
         if (!armed || !owner_context_is_current()) abandon_owner_resources();
         compute_device.reset();
         if (!armed) {
+            return;
+        }
+        if (gles2_pass) {
+            // The prepared ES2 pass deletes its own objects during member
+            // destruction; the ES3-only deletes below never run.
             return;
         }
         for (const auto program : owned_programs) {
@@ -1275,8 +1428,15 @@ namespace hyprimate::shader {
             return fail(error, valid.error());
         }
         const auto *version = reinterpret_cast<const char *>(glGetString(GL_VERSION));
-        if (!version || !std::string_view(version).starts_with("OpenGL ES ") ||
-            integer(GL_MAJOR_VERSION) < 3) {
+        if (!version || !std::string_view(version).starts_with("OpenGL ES ")) {
+            return fail(error, "native effects require a current GLES 3.0 context");
+        }
+        // GL_MAJOR_VERSION itself is not a valid GLES 2.0 query.
+        if (std::string_view(version).starts_with("OpenGL ES 2.")) {
+            return Impl::prepare_gles2_direct(
+                package, values, error, compute_resolver, std::move(compute_owner), m_impl);
+        }
+        if (integer(GL_MAJOR_VERSION) < 3) {
             return fail(error, "native effects require a current GLES 3.0 context");
         }
         if (!gl_ok(error, "entering program preparation")) {

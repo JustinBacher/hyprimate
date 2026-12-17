@@ -345,22 +345,29 @@ namespace {
     struct CallerSnapshot {
         GLint program = 0;
         GLint active_texture = 0;
+        std::array<GLint, 2> textures{};
         GLint buffer_binding = 0;
         bool culling = false;
         bool blending = false;
         GLint blend_source = 0, blend_destination = 0, blend_source_alpha = 0;
         GLint blend_destination_alpha = 0, blend_equation_rgb = 0, blend_equation_alpha = 0;
-        GLint viewport[4] = {};
+        GLint viewport[4] = {}, scissor[4] = {};
+        bool scissor_enabled = false;
         GLint vertex_array_binding = 0;
         // Owned-location attribute state on the no-VAO path.
         GLint attrib_enabled = 0, attrib_size = 0, attrib_type = 0, attrib_stride = 0;
-        GLint attrib_normalized = 0;
+        GLint attrib_normalized = 0, attrib_buffer = 0;
         void *attrib_pointer = nullptr;
         bool track_attrib = false;
 
         void capture(const Gles2Capabilities &caps) {
             glGetIntegerv(GL_CURRENT_PROGRAM, &program);
             glGetIntegerv(GL_ACTIVE_TEXTURE, &active_texture);
+            for (GLuint unit = 0; unit < textures.size(); ++unit) {
+                glActiveTexture(GL_TEXTURE0 + unit);
+                glGetIntegerv(GL_TEXTURE_BINDING_2D, &textures[unit]);
+            }
+            glActiveTexture(active_texture);
             glGetIntegerv(GL_ARRAY_BUFFER_BINDING, &buffer_binding);
             culling = glIsEnabled(GL_CULL_FACE) == GL_TRUE;
             blending = glIsEnabled(GL_BLEND) == GL_TRUE;
@@ -371,23 +378,19 @@ namespace {
             glGetIntegerv(GL_BLEND_EQUATION_RGB, &blend_equation_rgb);
             glGetIntegerv(GL_BLEND_EQUATION_ALPHA, &blend_equation_alpha);
             glGetIntegerv(GL_VIEWPORT, viewport);
+            glGetIntegerv(GL_SCISSOR_BOX, scissor);
+            scissor_enabled = glIsEnabled(GL_SCISSOR_TEST);
             vertex_array_binding = 0;
             if (caps.vertex_array_object.available)
                 glGetIntegerv(GL_VERTEX_ARRAY_BINDING, &vertex_array_binding);
             if (track_attrib) {
                 glGetVertexAttribiv(0, GL_VERTEX_ATTRIB_ARRAY_ENABLED, &attrib_enabled);
-                attrib_size = 0;
-                attrib_type = 0;
-                attrib_stride = 0;
-                attrib_normalized = 0;
-                attrib_pointer = nullptr;
-                if (attrib_enabled == GL_TRUE) {
-                    glGetVertexAttribiv(0, GL_VERTEX_ATTRIB_ARRAY_SIZE, &attrib_size);
-                    glGetVertexAttribiv(0, GL_VERTEX_ATTRIB_ARRAY_TYPE, &attrib_type);
-                    glGetVertexAttribiv(0, GL_VERTEX_ATTRIB_ARRAY_STRIDE, &attrib_stride);
-                    glGetVertexAttribiv(0, GL_VERTEX_ATTRIB_ARRAY_NORMALIZED, &attrib_normalized);
-                    glGetVertexAttribPointerv(0, GL_VERTEX_ATTRIB_ARRAY_POINTER, &attrib_pointer);
-                }
+                glGetVertexAttribiv(0, GL_VERTEX_ATTRIB_ARRAY_SIZE, &attrib_size);
+                glGetVertexAttribiv(0, GL_VERTEX_ATTRIB_ARRAY_TYPE, &attrib_type);
+                glGetVertexAttribiv(0, GL_VERTEX_ATTRIB_ARRAY_STRIDE, &attrib_stride);
+                glGetVertexAttribiv(0, GL_VERTEX_ATTRIB_ARRAY_NORMALIZED, &attrib_normalized);
+                glGetVertexAttribiv(0, GL_VERTEX_ATTRIB_ARRAY_BUFFER_BINDING, &attrib_buffer);
+                glGetVertexAttribPointerv(0, GL_VERTEX_ATTRIB_ARRAY_POINTER, &attrib_pointer);
             }
         }
     };
@@ -395,6 +398,7 @@ namespace {
     void check_restored(const CallerSnapshot &before, const CallerSnapshot &after) {
         CHECK(after.program == before.program);
         CHECK(after.active_texture == before.active_texture);
+        CHECK(after.textures == before.textures);
         CHECK(after.buffer_binding == before.buffer_binding);
         CHECK(after.culling == before.culling);
         CHECK(after.blending == before.blending);
@@ -406,6 +410,9 @@ namespace {
         CHECK(after.blend_equation_alpha == before.blend_equation_alpha);
         CHECK(std::equal(
             std::begin(before.viewport), std::end(before.viewport), std::begin(after.viewport)));
+        CHECK(after.scissor_enabled == before.scissor_enabled);
+        CHECK(std::equal(
+            std::begin(before.scissor), std::end(before.scissor), std::begin(after.scissor)));
         CHECK(after.vertex_array_binding == before.vertex_array_binding);
         CHECK(after.attrib_enabled == before.attrib_enabled);
         CHECK(after.attrib_size == before.attrib_size);
@@ -413,17 +420,18 @@ namespace {
         CHECK(after.attrib_stride == before.attrib_stride);
         CHECK(after.attrib_normalized == before.attrib_normalized);
         CHECK(after.attrib_pointer == before.attrib_pointer);
+        CHECK(after.attrib_buffer == before.attrib_buffer);
         CHECK(glGetError() == GL_NO_ERROR);
     }
 
-    // ---- Fade texel model: one exact float per channel, uploaded as FLOAT ----
+    // ---- Fade texel model: normalized ES2-core RGBA8 ----
 
     struct Texel {
         float r, g, b, a;
     };
 
     [[nodiscard]] Texel source_texel(unsigned x, unsigned y) noexcept {
-        return {(x + 1) / 8.0F, (y + 1) / 8.0F, 0.25F, 1.0F};
+        return {(x + 1) * 24 / 255.0F, (y + 1) * 32 / 255.0F, 64.0F / 255.0F, 1.0F};
     }
 
     [[nodiscard]] std::uint8_t byte(float value) noexcept {
@@ -478,18 +486,18 @@ namespace {
         const Pass &pass,
         const Gles2SidecarOutcome &vertex,
         const Gles2SidecarOutcome &fragment) {
-        // The borrowed source: one exact float per channel, NEAREST, identity
+        // The borrowed source: normalized RGBA8, NEAREST, identity
         // rect (hypr_source_uv = hypr_domain = (0, 0, 1, 1)) so every pixel
         // maps to its own texel center.
-        std::array<float, PIXELS * 4> texels{};
+        std::array<std::uint8_t, PIXELS * 4> texels{};
         for (unsigned y = 0; y < HEIGHT; ++y) {
             for (unsigned x = 0; x < WIDTH; ++x) {
                 const Texel texel = source_texel(x, y);
                 const std::size_t offset = (y * WIDTH + x) * 4;
-                texels[offset] = texel.r;
-                texels[offset + 1] = texel.g;
-                texels[offset + 2] = texel.b;
-                texels[offset + 3] = texel.a;
+                texels[offset] = byte(texel.r);
+                texels[offset + 1] = byte(texel.g);
+                texels[offset + 2] = byte(texel.b);
+                texels[offset + 3] = byte(texel.a);
             }
         }
         GLuint source_texture = 0;
@@ -501,7 +509,8 @@ namespace {
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, WIDTH, HEIGHT, 0, GL_RGBA, GL_FLOAT, texels.data());
+        glTexImage2D(
+            GL_TEXTURE_2D, 0, GL_RGBA, WIDTH, HEIGHT, 0, GL_RGBA, GL_UNSIGNED_BYTE, texels.data());
         check(glGetError() == GL_NO_ERROR, "source texture upload failed");
 
         const auto prepared = Gles2RasterPass::prepare(caps, package, pass, vertex, fragment);
@@ -633,7 +642,9 @@ namespace {
         const auto blended_pass =
             Gles2RasterPass::prepare(caps, package, premultiplied, vertex, fragment);
         check(static_cast<bool>(blended_pass), blended_pass ? "" : blended_pass.error());
-        glClearColor(0.0F, 0.2F, 0.4F, 1.0F);
+        glDisable(GL_BLEND);
+        constexpr std::array<float, 4> backdrop{0.0F, 64.0F / 255.0F, 102.0F / 255.0F, 1.0F};
+        glClearColor(backdrop[0], backdrop[1], backdrop[2], backdrop[3]);
         glClear(GL_COLOR_BUFFER_BIT);
         before.capture(caps);
         const auto drawn_blended =
@@ -648,7 +659,6 @@ namespace {
                     texel.g * TINT[1] * coverage,
                     texel.b * TINT[2] * coverage,
                     texel.a * coverage};
-                const float backdrop[4] = {0.0F, 0.2F, 0.4F, 1.0F};
                 const auto actual = pixel_at(blended_pixels, x, y);
                 CHECK(actual[0] == byte(source_pixel.r + backdrop[0] * (1.0F - source_pixel.a)));
                 CHECK(actual[1] == byte(source_pixel.g + backdrop[1] * (1.0F - source_pixel.a)));
@@ -658,6 +668,25 @@ namespace {
         }
         after.capture(caps);
         check_restored(before, after);
+
+        // The borrowed source is nearest-filtered by its owner. The shader path
+        // uses linear sampling even on ES2, then returns the texture unchanged.
+        Source shifted = source;
+        shifted.uv[0] = 0.25F / WIDTH;
+        shifted.uv[2] = 1.0F - shifted.uv[0];
+        const auto sampled =
+            prepared->draw(fade_frame(1.0F, Event::Open), shifted, target, tint_values());
+        check(static_cast<bool>(sampled), sampled ? "" : sampled.error());
+        constexpr float next_weight = 0.25F;  // First tap clamps to the crop’s half-texel edge.
+        CHECK(pixel_at(read_pixels(), 0, 0)[0] == byte(source_texel(0, 0).r * (1.0F - next_weight) +
+                                                       source_texel(1, 0).r * next_weight));
+        glActiveTexture(GL_TEXTURE0);
+        glBindTexture(GL_TEXTURE_2D, source_texture);
+        GLint caller_filter = 0;
+        glGetTexParameteriv(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, &caller_filter);
+        CHECK(caller_filter == GL_NEAREST);
+        glBindTexture(GL_TEXTURE_2D, caller_texture0);
+        glActiveTexture(GL_TEXTURE1);
 
         // Draw-time declines run before the first GL call: state stays intact.
         before.capture(caps);
@@ -712,8 +741,13 @@ namespace {
                 Gles2RasterPass::prepare(rebinding_caps, package, pass, vertex, fragment);
             check(static_cast<bool>(rebinding_pass), rebinding_pass ? "" : rebinding_pass.error());
             glClear(GL_COLOR_BUFFER_BIT);
-            before.track_attrib = !rebinding_caps.vertex_array_object.available;
-            before.capture(rebinding_caps);
+            glBindBuffer(GL_ARRAY_BUFFER, caller_buffer);
+            glVertexAttribPointer(0, 2, GL_FLOAT, GL_TRUE, 8, nullptr);
+            glDisableVertexAttribArray(0);
+            glBindBuffer(GL_ARRAY_BUFFER, 0);
+            CallerSnapshot rebinding_before{};
+            rebinding_before.track_attrib = true;
+            rebinding_before.capture(rebinding_caps);
             const auto drawn_rebinding =
                 rebinding_pass->draw(fade_frame(0.25F, Event::Open), source, target, tint_values());
             check(
@@ -732,7 +766,103 @@ namespace {
             CallerSnapshot rebinding_after{};
             rebinding_after.track_attrib = true;
             rebinding_after.capture(rebinding_caps);
-            check_restored(before, rebinding_after);
+            check_restored(rebinding_before, rebinding_after);
+        }
+
+        {
+            // Exercise the public path against an attachment not bound by the caller.
+            GLuint output = 0, framebuffer = 0;
+            glGenTextures(1, &output);
+            glActiveTexture(GL_TEXTURE0);
+            glBindTexture(GL_TEXTURE_2D, output);
+            glTexImage2D(
+                GL_TEXTURE_2D, 0, GL_RGBA, WIDTH, HEIGHT, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+            glBindTexture(GL_TEXTURE_2D, caller_texture0);
+            glActiveTexture(GL_TEXTURE1);
+            glGenFramebuffers(1, &framebuffer);
+            glBindFramebuffer(GL_FRAMEBUFFER, framebuffer);
+            glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, output, 0);
+            CHECK(glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE);
+            glBindFramebuffer(GL_FRAMEBUFFER, 0);
+            glViewport(1, 2, 2, 1);
+            glEnable(GL_SCISSOR_TEST);
+            glScissor(0, 0, 1, 1);
+
+            hyprimate::shader::Program program;
+            hyprimate::shader::Instance instance;
+            std::string error;
+            const bool prepared_program = program.initialize(package, tint_values(), error);
+            check(prepared_program, error);
+            const bool initialized = instance.initialize(program, WIDTH, HEIGHT, error);
+            check(initialized, error);
+            auto frame = fade_frame(0.25F, Event::Open);
+            frame.tick = 1;
+            frame.width = WIDTH;
+            frame.height = HEIGHT;
+            instance.advance(frame);
+
+            bool submitted = false;
+            Target offscreen = target;
+            offscreen.framebuffer = framebuffer;
+            offscreen.texture = output;
+            offscreen.submitted = &submitted;
+            glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+            before.capture(caps);
+            CHECK(!instance.render(source, offscreen, false, error));
+            CHECK(!submitted);
+            Source aliased = source;
+            aliased.texture = output;
+            CHECK(!instance.render(aliased, offscreen, true, error));
+            CHECK(!submitted);
+            auto unnamed_attachment = offscreen;
+            unnamed_attachment.texture = 0;
+            CHECK(!instance.render(aliased, unnamed_attachment, true, error));
+            CHECK(!submitted);
+            after.capture(caps);
+            check_restored(before, after);
+
+            const auto check_render = [&](bool live, float coverage, bool opaque = false) {
+                submitted = false;
+                const bool rendered = instance.render(source, offscreen, live, error);
+                check(rendered, error);
+                CHECK(submitted);
+                after.capture(caps);
+                check_restored(before, after);
+                GLint current_framebuffer = -1;
+                glGetIntegerv(GL_FRAMEBUFFER_BINDING, &current_framebuffer);
+                CHECK(current_framebuffer == 0);
+                glBindFramebuffer(GL_FRAMEBUFFER, framebuffer);
+                const auto pixels = read_pixels();
+                glBindFramebuffer(GL_FRAMEBUFFER, 0);
+                for (unsigned y = 0; y < HEIGHT; ++y) {
+                    for (unsigned x = 0; x < WIDTH; ++x) {
+                        auto expected = expected_fade_pixel(x, y, coverage, TINT, false);
+                        if (opaque) expected[3] = 255;
+                        CHECK(pixel_at(pixels, x, y) == expected);
+                    }
+                }
+            };
+            check_render(true, 0.25F);
+            frame.tick = 2;
+            frame.event = Event::Close;
+            instance.advance(frame);
+            check_render(false, 0.25F);
+            check_render(true, 0.75F);
+
+            // A direct composite must add Fade over opaque host pixels rather
+            // than clearing alpha or replacing it with the source coverage.
+            CHECK(program.can_composite_direct());
+            glBindFramebuffer(GL_FRAMEBUFFER, framebuffer);
+            glDisable(GL_SCISSOR_TEST);
+            glClearColor(0, 0, 0, 1);
+            glClear(GL_COLOR_BUFFER_BIT);
+            glEnable(GL_SCISSOR_TEST);
+            glBindFramebuffer(GL_FRAMEBUFFER, 0);
+            offscreen.composite = true;
+            check_render(false, 0.75F, true);
+
+            glDeleteFramebuffers(1, &framebuffer);
+            glDeleteTextures(1, &output);
         }
 
         glDeleteProgram(caller_program);
@@ -769,8 +899,7 @@ namespace {
         }
         const RasterSources sources = raster_sources(*package, pass);
 
-        // The production sidecar loader translates the authored ESSL 300 es
-        // pair; a missing library skips like any other unavailable capability.
+        // Translate the authored ESSL 300 es pair through the CTest-built sidecar.
         Gles2SidecarLoader loader(sidecar_path[0] ? sidecar_path : std::string{});
         Gles2SidecarSourceRequest request;
         request.vertex_source = sources.vertex;
@@ -788,7 +917,7 @@ namespace {
         const auto [vertex, fragment] = loader.translate_sources(request);
         if (!vertex.admitted() || !fragment.admitted()) {
             std::cerr << "sidecar decline: " << vertex.reason << '\n';
-            return 77;
+            return EXIT_FAILURE;
         }
         run_fade_draws(caps, *package, pass, vertex, fragment);
         return EXIT_SUCCESS;

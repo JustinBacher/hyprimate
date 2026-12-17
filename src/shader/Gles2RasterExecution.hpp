@@ -143,6 +143,8 @@ namespace hyprimate::shader {
             const Target &target,
             const Values &values) const;
 
+        [[nodiscard]] bool uses_destination() const noexcept;
+
         // Context loss: forgets the GL objects without releasing them.
         void abandon() noexcept;
 

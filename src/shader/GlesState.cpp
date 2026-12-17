@@ -40,6 +40,10 @@ namespace hyprimate::shader::gles_detail {
         if (integer(GL_TRANSFORM_FEEDBACK_ACTIVE) && !integer(GL_TRANSFORM_FEEDBACK_PAUSED)) {
             return fail(error, "caller transform feedback is active and unpaused");
         }
+        return can_replace_bound_program(current, error);
+    }
+
+    bool can_replace_bound_program(GLuint current, std::string &error) {
         // Switching away from a delete-pending current program destroys its name.
         if (current != 0) {
             GLint deleted = GL_FALSE;

@@ -22,6 +22,7 @@ namespace hyprimate::shader::gles_detail {
     void discard_errors();
     bool gl_ok(std::string &error, std::string_view operation);
     bool can_use_program(GLuint current, std::string &error);
+    bool can_replace_bound_program(GLuint current, std::string &error);
     void count_storage(Statistics &stats, std::size_t bytes);
     struct Limits {
         GLint texture = 0, color_attachments = 0, draw_buffers = 0, attributes = 0;
