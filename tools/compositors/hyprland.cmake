@@ -133,6 +133,16 @@ set_target_properties(hyprimate PROPERTIES
     INSTALL_RPATH "$ORIGIN/wasmtime"
     INSTALL_RPATH_USE_LINK_PATH FALSE)
 install(TARGETS hyprimate LIBRARY DESTINATION "${CMAKE_INSTALL_LIBDIR}")
+if(HYPRIMATE_INSTALL_GLES2_COMPAT)
+    install(TARGETS hyprimate-gles2-compat LIBRARY
+        DESTINATION "${CMAKE_INSTALL_LIBDIR}" COMPONENT gles2-compat)
+    install(FILES "${HYPRIMATE_GLSLANG_SOURCE_DIR}/LICENSE.txt"
+        DESTINATION "${CMAKE_INSTALL_DATADIR}/licenses/hyprimate"
+        COMPONENT gles2-compat RENAME glslang-LICENSE)
+    install(FILES "${HYPRIMATE_SPIRV_CROSS_SOURCE_DIR}/LICENSE"
+        DESTINATION "${CMAKE_INSTALL_DATADIR}/licenses/hyprimate"
+        COMPONENT gles2-compat RENAME spirv-cross-LICENSE)
+endif()
 install(FILES ${swarm_sprite_files} DESTINATION "${CMAKE_INSTALL_DATADIR}/hyprimate/sprites")
 install(FILES LICENSE NOTICE THIRD_PARTY_NOTICES.md CREDITS.md
     DESTINATION "${CMAKE_INSTALL_DATADIR}/licenses/hyprimate")

@@ -87,7 +87,8 @@ SOFTWARE.
 The offline semantic validator (`hyprimate-validate`) statically links a pinned
 build of **[glslang](https://github.com/KhronosGroup/glslang)** for GLSL ES
 parse/link validation. glslang is **not** linked into the plugin release graph
-(`hyprimate.so`); it is used only by the standalone package-author tool.
+(`hyprimate.so`); it is statically linked into the standalone package-author
+tool and the optional `libhyprimate-gles2-compat.so` sidecar.
 The pinned commit is
 [e1b562a8bed273a02f30b59b66a5d499793cede5](https://github.com/KhronosGroup/glslang/commit/e1b562a8bed273a02f30b59b66a5d499793cede5)
 (tagged as 16.6.0). Built static-only with binaries, tests, HLSL output and the
@@ -108,7 +109,17 @@ including NVIDIA Corporation's 2002 license text and a Khronos Group
 The full upstream `LICENSE.txt` is not reproduced here. It is staged verbatim
 with the package SDK as `licenses/glslang-LICENSE` next to this file, and any
 distribution of `hyprimate-validate` must carry that full file so all bundled
-notices are preserved.
+notices are preserved. The sidecar install carries the same verbatim upstream
+notice as `glslang-LICENSE` in its license directory; that distribution must
+include it as well.
+
+## SPIRV-Cross (Apache 2.0)
+
+The optional `libhyprimate-gles2-compat.so` sidecar statically links
+[SPIRV-Cross](https://github.com/KhronosGroup/SPIRV-Cross) pinned to tag
+`vulkan-sdk-1.4.370.0`. It is **not** linked into `hyprimate.so`. The full
+pinned `LICENSE` is staged verbatim as `spirv-cross-LICENSE` alongside the
+glslang notice and must accompany the distributed sidecar.
 
 ## Hyprland SDK (BSD 3-Clause)
 
