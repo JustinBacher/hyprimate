@@ -1,0 +1,416 @@
+// Implementation of the GLES 2.0 sidecar ABI (libhyprimate-gles2-compat.so).
+// Only the hyprimate_gles2_* symbols are exported; build with hidden
+// visibility. Single-stage translation goes through the Phase B compiler and
+// admission through the C2 admit_gles2_package; paired-source translation first
+// runs the production frontend (compile_gles2_sources) and then the same
+// admission, so this unit adds no policy of its own.
+
+#include <cstdint>
+#include <cstring>
+#include <new>
+#include <span>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+#include "shader/Gles2Runtime.hpp"
+#include "shader/Gles2Sidecar.h"
+#include "shader/Gles2SourceFrontend.hpp"
+
+#define HYPRIMATE_GLES2_EXPORT __attribute__((visibility("default")))
+
+namespace {
+    using hyprimate::gl::Gles2Capabilities;
+    using hyprimate::gl::Gles2ExtensionCapability;
+    using hyprimate::shader::admit_gles2_package;
+    using hyprimate::shader::compile_gles2_sources;
+    using hyprimate::shader::Gles2AdmittedShader;
+    using hyprimate::shader::Gles2Attribute;
+    using hyprimate::shader::Gles2PackageShader;
+    using hyprimate::shader::Gles2Reflection;
+    using hyprimate::shader::Gles2Sampler;
+    using hyprimate::shader::Gles2Stage;
+    using hyprimate::shader::Gles2Translation;
+    using hyprimate::shader::Gles2Uniform;
+    using hyprimate::shader::Gles2UniformRole;
+
+    // Sidecar-owned heap strings. result_destroy (also compiled into this
+    // library) releases them; keeping both sides in one module keeps the
+    // allocator consistent.
+    [[nodiscard]] char *clone_string(const std::string &value) {
+        char *buffer = new (std::nothrow) char[value.size() + 1];
+        if (!buffer) return nullptr;
+        memcpy(buffer, value.data(), value.size());
+        buffer[value.size()] = '\0';
+        return buffer;
+    }
+
+    void release_string(const char *value) {
+        delete[] const_cast<char *>(value);
+    }
+
+    [[nodiscard]] Gles2Stage to_stage(int32_t stage) {
+        return stage == HYPRIMATE_GLES2_STAGE_FRAGMENT ? Gles2Stage::Fragment : Gles2Stage::Vertex;
+    }
+
+    [[nodiscard]] Gles2Capabilities make_capabilities(uint8_t is_es,
+        uint8_t major_version,
+        uint8_t minor_version,
+        uint8_t fragment_highp_float,
+        uint8_t standard_derivatives_available,
+        uint8_t shader_texture_lod_available,
+        uint8_t draw_buffers_available) {
+        Gles2Capabilities capabilities;
+        capabilities.is_es = is_es != 0;
+        capabilities.major_version = major_version;
+        capabilities.minor_version = minor_version;
+        capabilities.fragment_highp_float = fragment_highp_float != 0;
+        const auto available = [](uint8_t fact) {
+            const Gles2ExtensionCapability capability{fact != 0, fact != 0};
+            return capability;
+        };
+        capabilities.standard_derivatives = available(standard_derivatives_available);
+        capabilities.shader_texture_lod = available(shader_texture_lod_available);
+        capabilities.draw_buffers = available(draw_buffers_available);
+        return capabilities;
+    }
+
+    [[nodiscard]] Gles2Capabilities to_capabilities(const hyprimate_gles2_request &request) {
+        return make_capabilities(request.is_es,
+            request.major_version,
+            request.minor_version,
+            request.fragment_highp_float,
+            request.standard_derivatives_available,
+            request.shader_texture_lod_available,
+            request.draw_buffers_available);
+    }
+
+    [[nodiscard]] Gles2Capabilities to_capabilities(const hyprimate_gles2_source_request &request) {
+        return make_capabilities(request.is_es,
+            request.major_version,
+            request.minor_version,
+            request.fragment_highp_float,
+            request.standard_derivatives_available,
+            request.shader_texture_lod_available,
+            request.draw_buffers_available);
+    }
+
+    [[nodiscard]] int32_t scalar_kind(hyprimate::shader::Gles2ScalarType type) noexcept {
+        switch (type) {
+            case hyprimate::shader::Gles2ScalarType::SignedInteger:
+                return HYPRIMATE_GLES2_SCALAR_SIGNED_INTEGER;
+            case hyprimate::shader::Gles2ScalarType::UnsignedInteger:
+                return HYPRIMATE_GLES2_SCALAR_UNSIGNED_INTEGER;
+            case hyprimate::shader::Gles2ScalarType::Boolean:
+                return HYPRIMATE_GLES2_SCALAR_BOOLEAN;
+            case hyprimate::shader::Gles2ScalarType::Opaque:
+                return HYPRIMATE_GLES2_SCALAR_OPAQUE;
+            case hyprimate::shader::Gles2ScalarType::Float:
+                break;
+        }
+        return HYPRIMATE_GLES2_SCALAR_FLOAT;
+    }
+
+    [[nodiscard]] int32_t uniform_role(Gles2UniformRole role) noexcept {
+        switch (role) {
+            case Gles2UniformRole::TextureSize:
+                return HYPRIMATE_GLES2_ROLE_TEXTURE_SIZE;
+            case Gles2UniformRole::LoweredUint32:
+                return HYPRIMATE_GLES2_ROLE_LOWERED_UINT32;
+            case Gles2UniformRole::Plain:
+                break;
+        }
+        return HYPRIMATE_GLES2_ROLE_PLAIN;
+    }
+
+    // Flattens the reflected bindings into sidecar-owned C records. The uniform
+    // source name (Gles2Uniform.source) is carried so execution can bind
+    // texture-size and lowered uint32 uniforms; attributes and samplers leave it
+    // NULL. Returns false on allocation failure so the caller declines rather
+    // than half-fill the result.
+    bool fill_bindings(
+        const Gles2Reflection &reflection, std::vector<hyprimate_gles2_binding> &out) {
+        out.clear();
+        out.reserve(
+            reflection.attributes.size() + reflection.uniforms.size() + reflection.samplers.size());
+        for (const auto &attribute : reflection.attributes) {
+            hyprimate_gles2_binding record{};
+            record.kind = HYPRIMATE_GLES2_BINDING_ATTRIBUTE;
+            record.name = clone_string(attribute.name);
+            record.location = attribute.location;
+            record.scalar_type = scalar_kind(attribute.type);
+            record.components = attribute.components;
+            record.columns = attribute.columns;
+            record.array_size = attribute.array_size;
+            if (!record.name) return false;
+            out.push_back(record);
+        }
+        for (const auto &uniform : reflection.uniforms) {
+            hyprimate_gles2_binding record{};
+            record.kind = HYPRIMATE_GLES2_BINDING_UNIFORM;
+            record.name = clone_string(uniform.name);
+            record.scalar_type = scalar_kind(uniform.type);
+            record.role = uniform_role(uniform.role);
+            record.components = uniform.components;
+            record.array_size = uniform.array_size;
+            if (!uniform.source.empty()) {
+                record.source = clone_string(uniform.source);
+                if (!record.source) return false;
+            }
+            if (!record.name) return false;
+            out.push_back(record);
+        }
+        for (const auto &sampler : reflection.samplers) {
+            hyprimate_gles2_binding record{};
+            record.kind = HYPRIMATE_GLES2_BINDING_SAMPLER;
+            record.name = clone_string(sampler.name);
+            record.descriptor_set = sampler.descriptor_set;
+            record.binding = sampler.binding;
+            if (!record.name) return false;
+            out.push_back(record);
+        }
+        return true;
+    }
+
+    void reset_result(hyprimate_gles2_result &result) {
+        result.struct_size = static_cast<uint32_t>(sizeof(hyprimate_gles2_result));
+        result.abi_version = HYPRIMATE_GLES2_ABI_VERSION;
+        result.status = HYPRIMATE_GLES2_RESULT_DECLINED;
+        result.decline_reason = nullptr;
+        result.source = nullptr;
+        result.extension_count = 0;
+        result.required_extensions = nullptr;
+        result.binding_count = 0;
+        result.bindings = nullptr;
+    }
+
+    // Owns the flattened payload while it is copied into the result.
+    struct PendingPayload {
+        std::vector<char *> owned_extensions;
+        std::vector<hyprimate_gles2_binding> bindings;
+    };
+
+    void release_payload(PendingPayload &payload) {
+        for (char *extension : payload.owned_extensions) delete[] extension;
+        for (auto &binding : payload.bindings) {
+            release_string(binding.name);
+            release_string(binding.source);
+        }
+        payload.owned_extensions.clear();
+        payload.bindings.clear();
+    }
+
+    // Copies one admitted stage's translation into `result`. On any allocation
+    // failure the payload is released, `result` is left exactly as the caller
+    // reset it, and false is returned so the caller declines without publishing
+    // a partial result. On success the payload's strings belong to `result`.
+    bool fill_result(const Gles2AdmittedShader &shader,
+        hyprimate_gles2_result &result,
+        PendingPayload &payload) {
+        const Gles2Translation &translation = shader.translation;
+        for (const auto &extension : translation.required_extensions) {
+            char *clone = clone_string(extension);
+            if (!clone) {
+                release_payload(payload);
+                return false;
+            }
+            payload.owned_extensions.push_back(clone);
+        }
+        if (!fill_bindings(translation.reflection, payload.bindings)) {
+            release_payload(payload);
+            return false;
+        }
+
+        char *source = clone_string(translation.source);
+        if (!source) {
+            release_payload(payload);
+            return false;
+        }
+
+        const auto extensions = payload.owned_extensions.empty()
+                                    ? nullptr
+                                    : new (std::nothrow)
+                                          const char *[payload.owned_extensions.size()];
+        if (!extensions && !payload.owned_extensions.empty()) {
+            delete[] source;
+            release_payload(payload);
+            return false;
+        }
+        for (std::size_t index = 0; index < payload.owned_extensions.size(); ++index)
+            extensions[index] = payload.owned_extensions[index];
+
+        const auto bindings = payload.bindings.empty()
+                                  ? nullptr
+                                  : new (std::nothrow)
+                                        hyprimate_gles2_binding[payload.bindings.size()];
+        if (!bindings && !payload.bindings.empty()) {
+            delete[] extensions;
+            delete[] source;
+            release_payload(payload);
+            return false;
+        }
+        for (std::size_t index = 0; index < payload.bindings.size(); ++index)
+            bindings[index] = payload.bindings[index];
+
+        // Hand the payload over: the vectors' strings now belong to the result,
+        // so the payload is abandoned without releasing.
+        result.status = HYPRIMATE_GLES2_RESULT_ADMITTED;
+        result.source = source;
+        result.extension_count = static_cast<uint32_t>(payload.owned_extensions.size());
+        result.required_extensions = extensions;
+        result.binding_count = static_cast<uint32_t>(payload.bindings.size());
+        result.bindings = bindings;
+        return true;
+    }
+}  // namespace
+
+extern "C" {
+HYPRIMATE_GLES2_EXPORT int32_t hyprimate_gles2_abi_version(void) {
+    return HYPRIMATE_GLES2_ABI_VERSION;
+}
+
+HYPRIMATE_GLES2_EXPORT int32_t hyprimate_gles2_translate(
+    const hyprimate_gles2_request *request, hyprimate_gles2_result *result) {
+    if (!request || !result) return HYPRIMATE_GLES2_ERR_BAD_REQUEST;
+    if (request->struct_size < sizeof(hyprimate_gles2_request))
+        return HYPRIMATE_GLES2_ERR_BAD_REQUEST;
+    if (request->abi_version != HYPRIMATE_GLES2_ABI_VERSION) return HYPRIMATE_GLES2_ERR_BAD_REQUEST;
+    if (request->spirv_word_count != 0 && !request->spirv) return HYPRIMATE_GLES2_ERR_BAD_REQUEST;
+    if (request->stage != HYPRIMATE_GLES2_STAGE_VERTEX &&
+        request->stage != HYPRIMATE_GLES2_STAGE_FRAGMENT)
+        return HYPRIMATE_GLES2_ERR_BAD_REQUEST;
+    if (!request->pass || !request->source) return HYPRIMATE_GLES2_ERR_BAD_REQUEST;
+    if (result->struct_size < sizeof(hyprimate_gles2_result))
+        return HYPRIMATE_GLES2_ERR_BAD_REQUEST;
+
+    reset_result(*result);
+
+    try {
+        const std::span<const std::uint32_t> spirv(
+            request->spirv, static_cast<std::size_t>(request->spirv_word_count));
+        const std::vector<Gles2PackageShader> package = {Gles2PackageShader{
+            .pass = request->pass,
+            .source = request->source,
+            .stage = to_stage(request->stage),
+            .spirv = spirv,
+        }};
+        const auto admitted = admit_gles2_package(package, to_capabilities(*request));
+        if (!admitted) {
+            result->status = HYPRIMATE_GLES2_RESULT_DECLINED;
+            result->decline_reason = clone_string(admitted.error());
+            return result->decline_reason ? HYPRIMATE_GLES2_OK : HYPRIMATE_GLES2_ERR_INTERNAL;
+        }
+
+        PendingPayload payload;
+        if (!fill_result(admitted->front(), *result, payload)) return HYPRIMATE_GLES2_ERR_INTERNAL;
+        return HYPRIMATE_GLES2_OK;
+    } catch (...) {
+        reset_result(*result);
+        return HYPRIMATE_GLES2_ERR_INTERNAL;
+    }
+}
+
+HYPRIMATE_GLES2_EXPORT int32_t hyprimate_gles2_translate_sources(
+    const hyprimate_gles2_source_request *request,
+    hyprimate_gles2_result *vertex_result,
+    hyprimate_gles2_result *fragment_result) {
+    if (!request || !vertex_result || !fragment_result || vertex_result == fragment_result)
+        return HYPRIMATE_GLES2_ERR_BAD_REQUEST;
+    if (request->struct_size < sizeof(hyprimate_gles2_source_request))
+        return HYPRIMATE_GLES2_ERR_BAD_REQUEST;
+    if (request->abi_version != HYPRIMATE_GLES2_ABI_VERSION) return HYPRIMATE_GLES2_ERR_BAD_REQUEST;
+    if (!request->pass || !request->vertex_label || !request->fragment_label)
+        return HYPRIMATE_GLES2_ERR_BAD_REQUEST;
+    if (!request->vertex_source || !request->fragment_source)
+        return HYPRIMATE_GLES2_ERR_BAD_REQUEST;
+    if (vertex_result->struct_size < sizeof(hyprimate_gles2_result))
+        return HYPRIMATE_GLES2_ERR_BAD_REQUEST;
+    if (fragment_result->struct_size < sizeof(hyprimate_gles2_result))
+        return HYPRIMATE_GLES2_ERR_BAD_REQUEST;
+
+    reset_result(*vertex_result);
+    reset_result(*fragment_result);
+
+    // Declines both stages with one shared reason; returns false (and resets
+    // both) if the reason string cannot be allocated so a half-declined pair is
+    // never published.
+    const auto decline_pair = [&](const std::string &reason) -> int32_t {
+        vertex_result->status = HYPRIMATE_GLES2_RESULT_DECLINED;
+        vertex_result->decline_reason = clone_string(reason);
+        fragment_result->status = HYPRIMATE_GLES2_RESULT_DECLINED;
+        fragment_result->decline_reason = clone_string(reason);
+        if (!vertex_result->decline_reason || !fragment_result->decline_reason) {
+            hyprimate_gles2_result_destroy(vertex_result);
+            hyprimate_gles2_result_destroy(fragment_result);
+            return HYPRIMATE_GLES2_ERR_INTERNAL;
+        }
+        return HYPRIMATE_GLES2_OK;
+    };
+
+    try {
+        const std::string_view vertex_source(request->vertex_source, request->vertex_length);
+        const std::string_view fragment_source(request->fragment_source, request->fragment_length);
+
+        const auto compiled = compile_gles2_sources(vertex_source, fragment_source);
+        if (!compiled) return decline_pair(compiled.error());
+
+        const std::span<const std::uint32_t> vertex_spirv(compiled->vertex);
+        const std::span<const std::uint32_t> fragment_spirv(compiled->fragment);
+        const std::vector<Gles2PackageShader> package = {
+            Gles2PackageShader{
+                .pass = request->pass,
+                .source = request->vertex_label,
+                .stage = Gles2Stage::Vertex,
+                .spirv = vertex_spirv,
+            },
+            Gles2PackageShader{
+                .pass = request->pass,
+                .source = request->fragment_label,
+                .stage = Gles2Stage::Fragment,
+                .spirv = fragment_spirv,
+            },
+        };
+        const auto admitted = admit_gles2_package(package, to_capabilities(*request));
+        if (!admitted) return decline_pair(admitted.error());
+        if (admitted->size() < 2)
+            return decline_pair("paired translation did not produce both stages");
+
+        PendingPayload vertex_payload;
+        PendingPayload fragment_payload;
+        const bool vertex_ok = fill_result((*admitted)[0], *vertex_result, vertex_payload);
+        const bool fragment_ok = fill_result((*admitted)[1], *fragment_result, fragment_payload);
+        if (!vertex_ok || !fragment_ok) {
+            // Allocation failed mid-pair: release whatever the successful side
+            // handed to its result so neither half is published.
+            hyprimate_gles2_result_destroy(vertex_result);
+            hyprimate_gles2_result_destroy(fragment_result);
+            return HYPRIMATE_GLES2_ERR_INTERNAL;
+        }
+        return HYPRIMATE_GLES2_OK;
+    } catch (...) {
+        hyprimate_gles2_result_destroy(vertex_result);
+        hyprimate_gles2_result_destroy(fragment_result);
+        return HYPRIMATE_GLES2_ERR_INTERNAL;
+    }
+}
+
+HYPRIMATE_GLES2_EXPORT void hyprimate_gles2_result_destroy(hyprimate_gles2_result *result) {
+    if (!result) return;
+    release_string(result->decline_reason);
+    release_string(result->source);
+    if (result->required_extensions) {
+        for (uint32_t index = 0; index < result->extension_count; ++index)
+            release_string(result->required_extensions[index]);
+        delete[] result->required_extensions;
+    }
+    if (result->bindings) {
+        for (uint32_t index = 0; index < result->binding_count; ++index) {
+            release_string(result->bindings[index].name);
+            release_string(result->bindings[index].source);
+        }
+        delete[] result->bindings;
+    }
+    reset_result(*result);
+}
+}

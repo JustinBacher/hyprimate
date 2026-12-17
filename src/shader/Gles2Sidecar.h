@@ -1,0 +1,167 @@
+#pragma once
+
+// Stable C ABI for the GLES 2.0 compatibility sidecar. The host translates a
+// shader stage to SPIR-V (or authors an ESSL 300 es pair), the sidecar lowers
+// it to ESSL 1.00 and reflects its bindings, and the result owns every heap
+// allocation it returns.
+//
+// ABI version 2 adds the paired-source entry point
+// hyprimate_gles2_translate_sources (an ESSL 300 es vertex + fragment pair
+// translated together through the production frontend) and the synthetic
+// uniform source name on every binding record. Versions 1 and 2 are not
+// interchangeable: a host rejects a sidecar whose hyprimate_gles2_abi_version
+// differs from the version it was compiled against.
+#include <stddef.h>
+#include <stdint.h>
+
+#if defined(__cplusplus)
+extern "C" {
+#endif
+
+#define HYPRIMATE_GLES2_ABI_VERSION 2
+
+#define HYPRIMATE_GLES2_OK 0
+#define HYPRIMATE_GLES2_ERR_BAD_REQUEST 1
+#define HYPRIMATE_GLES2_ERR_INTERNAL 2
+#define HYPRIMATE_GLES2_ERR_UNSUPPORTED 3
+
+#define HYPRIMATE_GLES2_STAGE_VERTEX 0
+#define HYPRIMATE_GLES2_STAGE_FRAGMENT 1
+
+#define HYPRIMATE_GLES2_RESULT_DECLINED 0
+#define HYPRIMATE_GLES2_RESULT_ADMITTED 1
+
+#define HYPRIMATE_GLES2_SCALAR_FLOAT 0
+#define HYPRIMATE_GLES2_SCALAR_SIGNED_INTEGER 1
+#define HYPRIMATE_GLES2_SCALAR_UNSIGNED_INTEGER 2
+#define HYPRIMATE_GLES2_SCALAR_BOOLEAN 3
+#define HYPRIMATE_GLES2_SCALAR_OPAQUE 4
+
+#define HYPRIMATE_GLES2_ROLE_PLAIN 0
+#define HYPRIMATE_GLES2_ROLE_TEXTURE_SIZE 1
+#define HYPRIMATE_GLES2_ROLE_LOWERED_UINT32 2
+
+#define HYPRIMATE_GLES2_BINDING_ATTRIBUTE 0
+#define HYPRIMATE_GLES2_BINDING_UNIFORM 1
+#define HYPRIMATE_GLES2_BINDING_SAMPLER 2
+
+// The GLES 2.0 context snapshot the caller observed. The extension facts are
+// each a single supported-and-enabled bit; the sidecar only admits a stage when
+// every requirement the translation reports is available in this profile.
+// One profile describes a context, shared by every stage of a request.
+
+// One SPIR-V stage submitted for translation. `spirv` and every string are
+// borrowed and must outlive the call; `pass` and `source` identify the stage in
+// decline reasons and are copied verbatim into reflection output.
+typedef struct hyprimate_gles2_request {
+    uint32_t struct_size;
+    int32_t abi_version;
+    const uint32_t *spirv;
+    uint32_t spirv_word_count;
+    int32_t stage;
+    const char *pass;
+    const char *source;
+    uint8_t is_es;
+    uint8_t major_version;
+    uint8_t minor_version;
+    uint8_t fragment_highp_float;
+    uint8_t standard_derivatives_available;
+    uint8_t shader_texture_lod_available;
+    uint8_t draw_buffers_available;
+} hyprimate_gles2_request;
+
+// One ESSL 300 es vertex/fragment pair submitted together through the
+// production frontend. `vertex_source`/`vertex_length` and
+// `fragment_source`/`fragment_length` are borrowed byte spans (length excludes
+// any NUL terminator); `pass` names the shared pass and `vertex_label`/
+// `fragment_label` identify each stage in decline reasons. The single
+// `capabilities` profile below describes the caller's GLES 2.0 context for both
+// stages, using the same representation as hyprimate_gles2_request.
+typedef struct hyprimate_gles2_source_request {
+    uint32_t struct_size;
+    int32_t abi_version;
+    const char *vertex_source;
+    uint32_t vertex_length;
+    const char *fragment_source;
+    uint32_t fragment_length;
+    const char *pass;
+    const char *vertex_label;
+    const char *fragment_label;
+    uint8_t is_es;
+    uint8_t major_version;
+    uint8_t minor_version;
+    uint8_t fragment_highp_float;
+    uint8_t standard_derivatives_available;
+    uint8_t shader_texture_lod_available;
+    uint8_t draw_buffers_available;
+} hyprimate_gles2_source_request;
+
+// One reflected binding. `source` is the exact synthetic-uniform source name
+// (Gles2Uniform.source) execution uses to bind texture-size and lowered uint32
+// uniforms; it is NULL for attributes, samplers, and plain uniforms. Every
+// string is owned by the sidecar and released by result_destroy.
+typedef struct hyprimate_gles2_binding {
+    int32_t kind;
+    const char *name;
+    const char *source;
+    uint32_t location;
+    int32_t descriptor_set;
+    uint32_t binding;
+    int32_t scalar_type;
+    int32_t role;
+    uint32_t components;
+    uint32_t columns;
+    uint32_t array_size;
+} hyprimate_gles2_binding;
+
+// The translation result. On decline, `status` is
+// HYPRIMATE_GLES2_RESULT_DECLINED and `decline_reason` explains the first unmet
+// requirement. On admit, `source` is the ESSL 1.00 translation and the
+// reflection arrays are populated. `hyprimate_gles2_result_destroy` releases
+// everything the sidecar allocated.
+typedef struct hyprimate_gles2_result {
+    uint32_t struct_size;
+    int32_t abi_version;
+    int32_t status;
+    const char *decline_reason;
+    const char *source;
+    uint32_t extension_count;
+    const char **required_extensions;
+    uint32_t binding_count;
+    hyprimate_gles2_binding *bindings;
+} hyprimate_gles2_result;
+
+#if defined(hyprimate_gles2_compat_EXPORTS)
+#define HYPRIMATE_GLES2_EXPORT __attribute__((visibility("default")))
+#else
+#define HYPRIMATE_GLES2_EXPORT
+#endif
+
+// Returns the ABI version this sidecar was compiled against.
+HYPRIMATE_GLES2_EXPORT int32_t hyprimate_gles2_abi_version(void);
+
+// Translates one SPIR-V stage. Returns HYPRIMATE_GLES2_OK when `result` was
+// produced (admitted or declined); otherwise a negative error code and `result`
+// is left for the caller to ignore. The caller must always call
+// hyprimate_gles2_result_destroy on `result` after a HYPRIMATE_GLES2_OK return.
+HYPRIMATE_GLES2_EXPORT int32_t hyprimate_gles2_translate(
+    const hyprimate_gles2_request *request, hyprimate_gles2_result *result);
+
+// Translates an ESSL 300 es vertex/fragment pair together through the frontend.
+// The pair is atomic: returns HYPRIMATE_GLES2_OK only when both results were
+// produced, and then both are ADMITTED or both are DECLINED — one stage is never
+// published alone. A negative error code means neither result was produced. The
+// caller must call hyprimate_gles2_result_destroy on both results after an OK
+// return.
+HYPRIMATE_GLES2_EXPORT int32_t hyprimate_gles2_translate_sources(
+    const hyprimate_gles2_source_request *request,
+    hyprimate_gles2_result *vertex_result,
+    hyprimate_gles2_result *fragment_result);
+
+// Releases every allocation owned by `result` and resets it. Safe on a
+// zero-initialized result and on a result produced by either entry point.
+HYPRIMATE_GLES2_EXPORT void hyprimate_gles2_result_destroy(hyprimate_gles2_result *result);
+
+#if defined(__cplusplus)
+}
+#endif

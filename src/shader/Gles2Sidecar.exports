@@ -1,0 +1,9 @@
+{
+  global:
+    hyprimate_gles2_abi_version;
+    hyprimate_gles2_translate;
+    hyprimate_gles2_translate_sources;
+    hyprimate_gles2_result_destroy;
+  local:
+    *;
+};

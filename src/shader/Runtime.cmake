@@ -101,6 +101,15 @@ if(HYPRIMATE_BUILD_GLES2_COMPILER)
     target_include_directories(hyprimate-gles2-source-frontend PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
     target_link_libraries(hyprimate-gles2-source-frontend PRIVATE glslang::SPIRV glslang-default-resource-limits)
     set_target_properties(hyprimate-gles2-source-frontend PROPERTIES POSITION_INDEPENDENT_CODE ON)
+
+    add_library(hyprimate-gles2-compat SHARED src/shader/Gles2SidecarModule.cpp)
+    target_link_libraries(hyprimate-gles2-compat PRIVATE
+        hyprimate-gles2-compiler hyprimate-gles2-source-frontend)
+    set(sidecar_exports "${CMAKE_CURRENT_SOURCE_DIR}/src/shader/Gles2Sidecar.exports")
+    set_target_properties(hyprimate-gles2-compat PROPERTIES
+        CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON
+        LINK_DEPENDS "${sidecar_exports}")
+    target_link_options(hyprimate-gles2-compat PRIVATE "LINKER:--version-script,${sidecar_exports}")
 endif()
 
 # Build installable packages even when no compositor plugin is enabled.
@@ -172,6 +181,14 @@ if(BUILD_TESTING)
             hyprimate-gles2-compiler glslang::SPIRV glslang-default-resource-limits PkgConfig::TEST_EGL)
         add_test(NAME gles2-mrt-split-tests COMMAND gles2-mrt-split-tests)
         hyprimate_configure_software_egl_test(2.0 gles2-mrt-split-tests)
+
+        add_executable(gles2-sidecar-tests
+            src/shader/tests/Gles2SidecarTests.cpp src/shader/Gles2SidecarLoader.cpp)
+        target_link_libraries(gles2-sidecar-tests PRIVATE
+            shader-package glslang::SPIRV glslang-default-resource-limits ${CMAKE_DL_LIBS})
+        add_dependencies(gles2-sidecar-tests hyprimate-gles2-compat)
+        add_test(NAME gles2-sidecar-tests COMMAND gles2-sidecar-tests
+            $<TARGET_FILE:hyprimate-gles2-compat> "${CMAKE_CURRENT_SOURCE_DIR}/effects")
 
     endif()
 

@@ -52,6 +52,9 @@ namespace hyprimate::shader {
                 return std::unexpected(std::string{stage} +
                                        " source header: source must open with the "
                                        "generated '#version 300 es' line");
+            if (source.find('\0') != std::string_view::npos)
+                return std::unexpected(
+                    std::string{stage} + " compile: embedded NUL in shader source");
             std::string promoted;
             promoted.reserve(source.size());
             promoted.append(PROMOTED_HEADER);
