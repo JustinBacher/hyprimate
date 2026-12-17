@@ -82,6 +82,27 @@ endif()
 target_sources(shader-gles PRIVATE src/shader/GlesWasm.cpp src/shader/ContinuationConsumer.cpp)
 target_link_libraries(shader-gles PRIVATE shader-wasm shader-package-wasm hyprimate-plugin-options)
 
+option(HYPRIMATE_BUILD_GLES2_COMPILER
+    "Build the isolated GLES2 shader compiler (not linked into hyprimate.so)" ${BUILD_TESTING})
+if(HYPRIMATE_BUILD_GLES2_COMPILER)
+    include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/HyprimateShaderToolchain.cmake")
+    hyprimate_fetch_shader_toolchain()
+    add_library(hyprimate-gles2-compiler STATIC
+        src/shader/Gles2Compiler.cpp
+        src/shader/Gles2FeatureLowering.cpp
+        src/shader/Gles2UintLowering.cpp
+        src/shader/Gles2Runtime.cpp
+        src/shader/Gles2MrtSplit.cpp)
+    target_include_directories(hyprimate-gles2-compiler PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
+    target_link_libraries(hyprimate-gles2-compiler PUBLIC spirv-cross-glsl)
+    set_target_properties(hyprimate-gles2-compiler PROPERTIES POSITION_INDEPENDENT_CODE ON)
+
+    add_library(hyprimate-gles2-source-frontend STATIC src/shader/Gles2SourceFrontend.cpp)
+    target_include_directories(hyprimate-gles2-source-frontend PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
+    target_link_libraries(hyprimate-gles2-source-frontend PRIVATE glslang::SPIRV glslang-default-resource-limits)
+    set_target_properties(hyprimate-gles2-source-frontend PROPERTIES POSITION_INDEPENDENT_CODE ON)
+endif()
+
 # Build installable packages even when no compositor plugin is enabled.
 add_custom_target(hyprimate-packages ALL)
 include("${CMAKE_CURRENT_SOURCE_DIR}/effects/WasmSheetPackages.cmake")
@@ -116,6 +137,44 @@ if(HYPRIMATE_COMPUTE_BENCH_ADAPTER)
 endif()
 
 if(BUILD_TESTING)
+    if(HYPRIMATE_BUILD_GLES2_COMPILER)
+        add_executable(gles2-compiler-tests src/shader/tests/Gles2CompilerTests.cpp)
+        target_link_libraries(gles2-compiler-tests PRIVATE
+            hyprimate-gles2-compiler glslang::SPIRV glslang-default-resource-limits)
+        add_test(NAME gles2-compiler-tests COMMAND gles2-compiler-tests)
+
+        add_executable(gles2-feature-lowering-tests src/shader/tests/Gles2FeatureLoweringTests.cpp)
+        target_link_libraries(gles2-feature-lowering-tests PRIVATE
+            hyprimate-gles2-compiler glslang::SPIRV glslang-default-resource-limits PkgConfig::TEST_EGL)
+        add_test(NAME gles2-feature-lowering-tests COMMAND gles2-feature-lowering-tests)
+        # Runs on a real Mesa GLES 2.0 context; forks its own GLES 3.0 reference.
+        hyprimate_configure_software_egl_test(2.0 gles2-feature-lowering-tests)
+
+        add_executable(gles2-uint-lowering-tests src/shader/tests/Gles2UintLoweringTests.cpp)
+        target_link_libraries(gles2-uint-lowering-tests PRIVATE
+            hyprimate-gles2-compiler glslang::SPIRV glslang-default-resource-limits PkgConfig::TEST_EGL)
+        target_include_directories(gles2-uint-lowering-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
+        add_test(NAME gles2-uint-lowering-tests COMMAND gles2-uint-lowering-tests)
+        hyprimate_configure_software_egl_test(2.0 gles2-uint-lowering-tests)
+
+        add_executable(gles2-source-frontend-tests src/shader/tests/Gles2SourceFrontendTests.cpp)
+        target_link_libraries(gles2-source-frontend-tests PRIVATE
+            hyprimate-gles2-source-frontend hyprimate-gles2-compiler shader-package)
+        add_test(NAME gles2-source-frontend-tests COMMAND gles2-source-frontend-tests "${CMAKE_CURRENT_SOURCE_DIR}/effects")
+
+        add_executable(gles2-admission-tests src/shader/tests/Gles2AdmissionTests.cpp)
+        target_link_libraries(gles2-admission-tests PRIVATE
+            hyprimate-gles2-compiler glslang::SPIRV glslang-default-resource-limits)
+        add_test(NAME gles2-admission-tests COMMAND gles2-admission-tests)
+
+        add_executable(gles2-mrt-split-tests src/shader/tests/Gles2MrtSplitTests.cpp)
+        target_link_libraries(gles2-mrt-split-tests PRIVATE
+            hyprimate-gles2-compiler glslang::SPIRV glslang-default-resource-limits PkgConfig::TEST_EGL)
+        add_test(NAME gles2-mrt-split-tests COMMAND gles2-mrt-split-tests)
+        hyprimate_configure_software_egl_test(2.0 gles2-mrt-split-tests)
+
+    endif()
+
     add_executable(worker-handoff-witness-protocol-tests
         tests/nested/fixtures/worker-handoff-witness/ProtocolTests.cpp)
     target_include_directories(worker-handoff-witness-protocol-tests PRIVATE

@@ -1,0 +1,601 @@
+#include <cstdint>
+#include <expected>
+#include <map>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <unordered_map>
+#include <unordered_set>
+#include <utility>
+#include <vector>
+
+#include <spirv_glsl.hpp>
+
+#include "Gles2FeatureLowering.hpp"
+
+namespace hyprimate::shader {
+    namespace {
+        struct SamplerInfo {
+            std::uint32_t variable_id = 0;
+            std::string name;
+            std::string texture_size_name;
+        };
+
+        struct FeatureState {
+            std::map<std::uint32_t, SamplerInfo> used_samplers;
+            std::unordered_map<std::uint32_t, SamplerInfo> operation_samplers;
+            std::unordered_map<std::uint32_t, std::uint32_t> vertex_id_left_shifts;
+            bool vertex_id_used = false;
+        };
+
+        struct FeatureStateStore {
+            Gles2CompilerGLSL *owner = nullptr;
+            FeatureState state;
+        };
+
+        [[nodiscard]] FeatureStateStore &feature_state_store() {
+            static thread_local FeatureStateStore store;
+            return store;
+        }
+
+        [[nodiscard]] FeatureState &feature_state(Gles2CompilerGLSL &compiler) {
+            auto &store = feature_state_store();
+            if (store.owner != &compiler) {
+                store.owner = &compiler;
+                store.state = FeatureState{};
+            }
+            return store.state;
+        }
+
+        [[nodiscard]] std::string sampler_identifier(std::string_view sampler_name) {
+            std::string result;
+            result.reserve(sampler_name.size());
+            for (const char character : sampler_name) {
+                if ((character >= 'a' && character <= 'z') ||
+                    (character >= 'A' && character <= 'Z') ||
+                    (character >= '0' && character <= '9') || character == '_') {
+                    result.push_back(character);
+                } else {
+                    result.push_back('_');
+                }
+            }
+            if (result.empty()) result = "sampler";
+            return result;
+        }
+
+        [[nodiscard]] std::string texture_size_uniform_name(std::string_view sampler_name) {
+            return "hypr_texsize_" + sampler_identifier(sampler_name);
+        }
+
+        [[nodiscard]] std::string diagnostic(
+            std::string_view construct, std::string_view sampler, std::string_view reason) {
+            std::string result{construct};
+            if (!sampler.empty()) {
+                result += " for sampler '";
+                result += sampler;
+                result += '\'';
+            }
+            result += ": ";
+            result += reason;
+            return result;
+        }
+
+        [[nodiscard]] std::string fallback_sampler_name(
+            Gles2CompilerGLSL &compiler, std::uint32_t id) {
+            const auto &name = compiler.get_name(id);
+            return name.empty() ? compiler.get_fallback_name(id) : name;
+        }
+
+        [[nodiscard]] bool is_texture_size_operation(spv::Op op) noexcept {
+            return op == spv::Op::OpImageQuerySize || op == spv::Op::OpImageQuerySizeLod;
+        }
+
+        [[nodiscard]] bool is_texture_fetch_operation(spv::Op op) noexcept {
+            return op == spv::Op::OpImageFetch || op == spv::Op::OpImageSparseFetch;
+        }
+
+        [[nodiscard]] bool is_vertex_derivative(spv::Op op) noexcept {
+            return op == spv::Op::OpDPdx || op == spv::Op::OpDPdy || op == spv::Op::OpFwidth ||
+                   op == spv::Op::OpDPdxFine || op == spv::Op::OpDPdyFine ||
+                   op == spv::Op::OpFwidthFine || op == spv::Op::OpDPdxCoarse ||
+                   op == spv::Op::OpDPdyCoarse || op == spv::Op::OpFwidthCoarse;
+        }
+
+        [[nodiscard]] std::string_view derivative_name(spv::Op op) noexcept {
+            switch (op) {
+                case spv::Op::OpDPdx:
+                    return "dFdx";
+                case spv::Op::OpDPdy:
+                    return "dFdy";
+                case spv::Op::OpFwidth:
+                    return "fwidth";
+                case spv::Op::OpDPdxFine:
+                    return "dFdxFine";
+                case spv::Op::OpDPdyFine:
+                    return "dFdyFine";
+                case spv::Op::OpFwidthFine:
+                    return "fwidthFine";
+                case spv::Op::OpDPdxCoarse:
+                    return "dFdxCoarse";
+                case spv::Op::OpDPdyCoarse:
+                    return "dFdyCoarse";
+                case spv::Op::OpFwidthCoarse:
+                    return "fwidthCoarse";
+                default:
+                    return "derivative";
+            }
+        }
+    }  // namespace
+
+    std::expected<void, std::string> configure_gles2_features(
+        Gles2CompilerGLSL &compiler, Gles2Stage stage) {
+        auto &state = feature_state(compiler);
+        state = FeatureState{};
+        if (stage != compiler.stage())
+            return std::unexpected("feature configuration stage does not match compiler stage");
+
+        const auto resources = compiler.get_shader_resources();
+        const auto active = compiler.get_active_interface_variables();
+        if (stage == Gles2Stage::Fragment && resources.stage_outputs.size() > 1)
+            compiler.require_extension_internal("GL_EXT_draw_buffers");
+
+        for (const auto id : active) {
+            const auto &variable = compiler.get<spirv_cross::SPIRVariable>(id);
+            if (variable.storage != spv::StorageClassInput ||
+                !compiler.has_decoration(id, spv::DecorationBuiltIn) ||
+                compiler.get_decoration(id, spv::DecorationBuiltIn) != spv::BuiltInVertexId)
+                continue;
+            if (stage != Gles2Stage::Vertex)
+                return std::unexpected(
+                    diagnostic("gl_VertexID", {}, "is only available in the vertex stage"));
+            state.vertex_id_used = true;
+        }
+
+        if (state.vertex_id_used) {
+            for (const auto &input : resources.stage_inputs) {
+                if (fallback_sampler_name(compiler, input.id) == "a_vertex_id")
+                    return std::unexpected(diagnostic(
+                        "gl_VertexID", {}, "synthetic attribute name conflicts with a user input"));
+            }
+            compiler.add_header_line("attribute highp float a_vertex_id;");
+        }
+
+        std::unordered_map<std::uint32_t, std::uint32_t> image_sources;
+        auto resolve_sampler = [&](std::uint32_t image_id,
+                                   std::string_view construct,
+                                   bool allow_cube) -> std::expected<SamplerInfo, std::string> {
+            if (auto it = image_sources.find(image_id); it != image_sources.end())
+                image_id = it->second;
+            std::string name;
+            auto *variable = compiler.maybe_get_backing_variable(image_id);
+            if (variable)
+                name = fallback_sampler_name(compiler, variable->self);
+            else
+                name = fallback_sampler_name(compiler, image_id);
+
+            if (!variable || variable->storage != spv::StorageClassUniformConstant)
+                return std::unexpected(
+                    diagnostic(construct, name, "non-global samplers are not supported"));
+            const auto &image = compiler.expression_type(image_id);
+            if (image.basetype != spirv_cross::SPIRType::Image &&
+                image.basetype != spirv_cross::SPIRType::SampledImage)
+                return std::unexpected(
+                    diagnostic(construct, name, "expected a global sampled image"));
+            if (image.image.depth)
+                return std::unexpected(
+                    diagnostic(construct, name, "shadow samplers are not supported in GLES 2.0"));
+            if (image.image.arrayed)
+                return std::unexpected(
+                    diagnostic(construct, name, "array samplers are not supported in GLES 2.0"));
+            if (image.image.dim == spv::Dim3D)
+                return std::unexpected(diagnostic(
+                    construct, name, "sampler3D requires the Phase D texture-atlas lowering"));
+            if (image.image.ms)
+                return std::unexpected(diagnostic(
+                    construct, name, "multisample samplers are not supported in GLES 2.0"));
+            if (image.image.sampled == 2)
+                return std::unexpected(diagnostic(
+                    construct, name, "storage images are not supported by this GLES 2.0 lowering"));
+            if (image.image.type == 0)
+                return std::unexpected(
+                    diagnostic(construct, name, "image component type is missing"));
+            const auto &component_type = compiler.get<spirv_cross::SPIRType>(image.image.type);
+            if (component_type.basetype == spirv_cross::SPIRType::Int)
+                return std::unexpected(diagnostic(
+                    construct, name, "isampler types require integer texture packing (Phase D)"));
+            if (component_type.basetype == spirv_cross::SPIRType::UInt)
+                return std::unexpected(diagnostic(
+                    construct, name, "usampler types require integer texture packing (Phase D)"));
+            if (component_type.basetype != spirv_cross::SPIRType::Float)
+                return std::unexpected(
+                    diagnostic(construct, name, "only floating-point samplers are supported"));
+            if (image.image.dim != spv::Dim2D && !(allow_cube && image.image.dim == spv::DimCube))
+                return std::unexpected(diagnostic(construct,
+                    name,
+                    allow_cube ? "only sampler2D and samplerCube are supported"
+                               : "texelFetch requires sampler2D"));
+
+            return SamplerInfo{variable->self, name, texture_size_uniform_name(name)};
+        };
+
+        auto remember_sampler =
+            [&](const SamplerInfo &sampler,
+                std::uint32_t result_id,
+                std::string_view construct) -> std::expected<void, std::string> {
+            for (const auto &[id, existing] : state.used_samplers) {
+                if (id != sampler.variable_id &&
+                    existing.texture_size_name == sampler.texture_size_name)
+                    return std::unexpected(diagnostic(construct,
+                        sampler.name,
+                        "sampler name collides after GLSL identifier sanitization"));
+            }
+            for (const auto &uniform : resources.gl_plain_uniforms) {
+                if (fallback_sampler_name(compiler, uniform.id) == sampler.texture_size_name)
+                    return std::unexpected(diagnostic(construct,
+                        sampler.name,
+                        "texture-size uniform name conflicts with a user uniform"));
+            }
+            const auto [entry, inserted] =
+                state.used_samplers.try_emplace(sampler.variable_id, sampler);
+            if (inserted)
+                compiler.add_header_line(
+                    "uniform highp vec2 " + entry->second.texture_size_name + ";");
+            state.operation_samplers[result_id] = sampler;
+            return {};
+        };
+
+        std::vector<std::uint32_t> pending_functions;
+        std::unordered_set<std::uint32_t> visited_functions;
+        if (compiler.ir.default_entry_point != 0)
+            pending_functions.push_back(compiler.ir.default_entry_point);
+        while (!pending_functions.empty()) {
+            const auto function_id = pending_functions.back();
+            pending_functions.pop_back();
+            if (!visited_functions.insert(function_id).second) continue;
+            auto *function = compiler.maybe_get<spirv_cross::SPIRFunction>(function_id);
+            if (!function) continue;
+            for (const auto block_id : function->blocks) {
+                const auto &block = compiler.get<spirv_cross::SPIRBlock>(block_id);
+                for (const auto &instruction : block.ops) {
+                    const auto op = static_cast<spv::Op>(instruction.op);
+                    const auto *operands = compiler.stream(instruction);
+                    if (!operands) continue;
+                    if (op == spv::Op::OpFunctionCall && instruction.length >= 3) {
+                        pending_functions.push_back(operands[2]);
+                        continue;
+                    }
+                    // Expression types only exist after emission. Follow image loads to globals.
+                    if (op == spv::Op::OpLoad && instruction.length >= 3) {
+                        const auto &type = compiler.get<spirv_cross::SPIRType>(operands[0]);
+                        if (type.basetype == spirv_cross::SPIRType::Image ||
+                            type.basetype == spirv_cross::SPIRType::SampledImage)
+                            image_sources.emplace(operands[1], operands[2]);
+                        continue;
+                    }
+                    if (op == spv::Op::OpImage && instruction.length >= 3) {
+                        const auto load = image_sources.find(operands[2]);
+                        image_sources.emplace(
+                            operands[1], load != image_sources.end() ? load->second : operands[2]);
+                        continue;
+                    }
+                    if (!is_texture_fetch_operation(op) && !is_texture_size_operation(op)) continue;
+                    if (instruction.length < 3)
+                        return std::unexpected(
+                            diagnostic(op == spv::Op::OpImageFetch ? "texelFetch" : "textureSize",
+                                {},
+                                "malformed image operation"));
+                    const bool fetch = is_texture_fetch_operation(op);
+                    const auto construct =
+                        fetch ? std::string_view{"texelFetch"} : std::string_view{"textureSize"};
+                    auto sampler = resolve_sampler(operands[2], construct, !fetch);
+                    if (!sampler) return std::unexpected(sampler.error());
+                    if (op == spv::Op::OpImageSparseFetch)
+                        return std::unexpected(diagnostic("sparse texelFetch",
+                            sampler->name,
+                            "sparse texture operations are not supported"));
+                    if (fetch) {
+                        if (instruction.length < 4)
+                            return std::unexpected(diagnostic(
+                                construct, sampler->name, "texelFetch coordinate is missing"));
+                        if (instruction.length >= 5) {
+                            const std::uint32_t flags = operands[4];
+                            const std::uint32_t OFFSET_FLAGS = spv::ImageOperandsConstOffsetMask |
+                                                               spv::ImageOperandsOffsetMask |
+                                                               spv::ImageOperandsConstOffsetsMask;
+                            if ((flags & OFFSET_FLAGS) != 0)
+                                return std::unexpected(diagnostic(
+                                    construct, sampler->name, "texel offsets are not supported"));
+                            if ((flags & ~std::uint32_t{spv::ImageOperandsLodMask}) != 0)
+                                return std::unexpected(diagnostic(construct,
+                                    sampler->name,
+                                    "unsupported texelFetch image operands"));
+                            const std::uint32_t expected_length =
+                                (flags & spv::ImageOperandsLodMask) != 0 ? 6U : 5U;
+                            if (instruction.length != expected_length)
+                                return std::unexpected(diagnostic(construct,
+                                    sampler->name,
+                                    "malformed texelFetch image operands"));
+                        }
+                    } else {
+                        const std::uint32_t expected_length =
+                            op == spv::Op::OpImageQuerySizeLod ? 4U : 3U;
+                        if (instruction.length != expected_length)
+                            return std::unexpected(diagnostic(
+                                construct, sampler->name, "malformed textureSize image operands"));
+                    }
+                    if (auto remembered = remember_sampler(*sampler, operands[1], construct);
+                        !remembered)
+                        return remembered;
+                }
+            }
+        }
+
+        for (const auto &sampler : resources.sampled_images) {
+            if (!active.contains(sampler.id)) continue;
+            const auto &image = compiler.get<spirv_cross::SPIRType>(sampler.base_type_id);
+            const auto &component = compiler.get<spirv_cross::SPIRType>(image.image.type);
+            if (component.basetype == spirv_cross::SPIRType::Int ||
+                component.basetype == spirv_cross::SPIRType::UInt)
+                return std::unexpected(diagnostic("texture",
+                    fallback_sampler_name(compiler, sampler.id),
+                    "integer samplers require integer texture packing (Phase D)"));
+        }
+
+        return {};
+    }
+
+    std::expected<bool, std::string> lower_gles2_feature_builtin(Gles2CompilerGLSL &compiler,
+        spirv_cross::BuiltIn builtin,
+        spirv_cross::StorageClass storage,
+        std::string &emitted) {
+        if (builtin != spv::BuiltInVertexId) return false;
+        if (compiler.stage() != Gles2Stage::Vertex || storage != spv::StorageClassInput)
+            return std::unexpected(
+                diagnostic("gl_VertexID", {}, "is only supported as a vertex-stage input"));
+        feature_state(compiler).vertex_id_used = true;
+        emitted = "int(a_vertex_id)";
+        return true;
+    }
+
+    std::expected<bool, std::string> lower_gles2_feature_instruction(
+        Gles2CompilerGLSL &compiler, const spirv_cross::Instruction &instruction) {
+        const auto op = static_cast<spv::Op>(instruction.op);
+        if (is_vertex_derivative(op)) {
+            const auto name = derivative_name(op);
+            if (compiler.stage() != Gles2Stage::Fragment)
+                return std::unexpected(diagnostic(
+                    name, {}, "derivative functions are only available in fragment shaders"));
+            if (op == spv::Op::OpDPdxFine || op == spv::Op::OpDPdyFine ||
+                op == spv::Op::OpFwidthFine || op == spv::Op::OpDPdxCoarse ||
+                op == spv::Op::OpDPdyCoarse || op == spv::Op::OpFwidthCoarse)
+                return std::unexpected(diagnostic(name,
+                    {},
+                    "fine and coarse derivative variants are not available in ESSL 1.00"));
+            compiler.require_extension_internal("GL_OES_standard_derivatives");
+            return false;
+        }
+
+        if (is_texture_size_operation(op)) {
+            const auto *operands = compiler.stream(instruction);
+            if (!operands || instruction.length < 3)
+                return std::unexpected(diagnostic("textureSize", {}, "malformed image operation"));
+            const auto entry = feature_state(compiler).operation_samplers.find(operands[1]);
+            if (entry == feature_state(compiler).operation_samplers.end())
+                return std::unexpected(diagnostic(
+                    "textureSize", {}, "sampler was not registered during feature configuration"));
+            const auto &sampler = entry->second;
+            std::string expression;
+            if (op == spv::Op::OpImageQuerySize) {
+                expression = "ivec2(" + sampler.texture_size_name + ")";
+            } else {
+                const auto lod = operands[3];
+                auto *constant = compiler.maybe_get<spirv_cross::SPIRConstant>(lod);
+                const bool lod_is_zero = constant && constant->scalar_i64() == 0;
+                if (lod_is_zero) {
+                    expression = "ivec2(" + sampler.texture_size_name + ")";
+                } else {
+                    const std::string lod_expression = compiler.to_expression(lod);
+                    expression = "ivec2(max(floor(" + sampler.texture_size_name + " / exp2(float(" +
+                                 lod_expression + "))), vec2(1.0)))";
+                }
+            }
+            compiler.emit_op(operands[0], operands[1], expression, false);
+            return true;
+        }
+
+        if (op != spv::Op::OpBitwiseAnd && op != spv::Op::OpBitwiseOr &&
+            op != spv::Op::OpBitwiseXor && op != spv::Op::OpShiftRightLogical &&
+            op != spv::Op::OpShiftRightArithmetic && op != spv::Op::OpShiftLeftLogical)
+            return false;
+        const auto *operands = compiler.stream(instruction);
+        if (!operands || instruction.length < 4) return false;
+
+        auto &state = feature_state(compiler);
+        auto is_vertex_id = [&](std::uint32_t id) {
+            if (state.vertex_id_left_shifts.contains(id)) return true;
+            auto *variable = compiler.maybe_get_backing_variable(id);
+            return variable && compiler.has_decoration(variable->self, spv::DecorationBuiltIn) &&
+                   compiler.get_decoration(variable->self, spv::DecorationBuiltIn) ==
+                       spv::BuiltInVertexId;
+        };
+        auto is_plain_vertex_id = [&](std::uint32_t id) {
+            if (state.vertex_id_left_shifts.contains(id)) return false;
+            auto *variable = compiler.maybe_get_backing_variable(id);
+            return variable && compiler.has_decoration(variable->self, spv::DecorationBuiltIn) &&
+                   compiler.get_decoration(variable->self, spv::DecorationBuiltIn) ==
+                       spv::BuiltInVertexId;
+        };
+        auto constant_integer = [&](std::uint32_t id) -> std::optional<std::int64_t> {
+            auto *constant = compiler.maybe_get<spirv_cross::SPIRConstant>(id);
+            if (!constant) return std::nullopt;
+            return constant->scalar_i64();
+        };
+        auto mask_exponent = [](std::uint64_t mask) -> std::optional<std::uint32_t> {
+            const std::uint64_t next = mask + 1U;
+            if (next == 0 || (next & (next - 1U)) != 0) return std::nullopt;
+            std::uint32_t exponent = 0;
+            for (std::uint64_t value = next; value > 1U; value >>= 1U) ++exponent;
+            return exponent;
+        };
+
+        const std::uint32_t lhs = operands[2];
+        const std::uint32_t rhs = operands[3];
+        const bool lhs_vertex_id = is_vertex_id(lhs);
+        const bool rhs_vertex_id = is_vertex_id(rhs);
+        if (!lhs_vertex_id && !rhs_vertex_id) return false;
+        const std::uint32_t vertex_id = lhs_vertex_id ? lhs : rhs;
+        const std::uint32_t constant_id = lhs_vertex_id ? rhs : lhs;
+        const bool plain_vertex_id = is_plain_vertex_id(vertex_id);
+        const std::string vertex_expression = "a_vertex_id";
+        const auto result_type = operands[0];
+        const auto result_id = operands[1];
+        const auto &result_type_info = compiler.get<spirv_cross::SPIRType>(result_type);
+        if (result_type_info.vecsize != 1 || result_type_info.columns != 1) return false;
+
+        if (op == spv::Op::OpBitwiseAnd) {
+            const auto constant = constant_integer(constant_id);
+            if (!constant || *constant < 0) return false;
+            const auto mask = static_cast<std::uint64_t>(*constant);
+            std::string expression;
+            if (plain_vertex_id && mask == 1U) {
+                expression = "int(mod(" + vertex_expression + ", 2.0))";
+            } else if (plain_vertex_id && mask == 2U) {
+                expression = "int(2.0 * mod(floor(" + vertex_expression + " / 2.0), 2.0))";
+            } else if (!plain_vertex_id && mask == 2U &&
+                       state.vertex_id_left_shifts.at(vertex_id) == 1U) {
+                expression = "int(2.0 * mod(" + vertex_expression + ", 2.0))";
+            } else if (plain_vertex_id) {
+                const auto exponent = mask_exponent(mask);
+                if (!exponent) return false;
+                if (*exponent == 1U)
+                    expression = "int(mod(" + vertex_expression + ", 2.0))";
+                else
+                    expression = "int(mod(" + vertex_expression + ", exp2(float(" +
+                                 std::to_string(*exponent) + "))))";
+            } else {
+                return false;
+            }
+            compiler.emit_op(result_type, result_id, expression, false);
+            return true;
+        }
+
+        if (op == spv::Op::OpShiftRightLogical || op == spv::Op::OpShiftRightArithmetic ||
+            op == spv::Op::OpShiftLeftLogical) {
+            if (!lhs_vertex_id || !plain_vertex_id) return false;
+            const auto shift = constant_integer(rhs);
+            if (!shift || *shift < 0 || *shift >= 32) return false;
+            const auto shift_value = static_cast<std::uint32_t>(*shift);
+            const std::string exponent = "exp2(float(" + std::to_string(shift_value) + "))";
+            std::string expression;
+            if (op == spv::Op::OpShiftRightLogical || op == spv::Op::OpShiftRightArithmetic)
+                expression = "int(floor(" + vertex_expression + " / " + exponent + "))";
+            else {
+                expression = "int(" + vertex_expression + " * " + exponent + ")";
+                state.vertex_id_left_shifts[result_id] = shift_value;
+            }
+            compiler.emit_op(result_type, result_id, expression, false);
+            return true;
+        }
+
+        return false;
+    }
+
+    std::expected<bool, std::string> lower_gles2_feature_texture(
+        Gles2CompilerGLSL &compiler, const spirv_cross::Instruction &instruction, bool sparse) {
+        const auto op = static_cast<spv::Op>(instruction.op);
+        if (!is_texture_fetch_operation(op)) return false;
+        const auto *operands = compiler.stream(instruction);
+        if (!operands || instruction.length < 4)
+            return std::unexpected(diagnostic("texelFetch", {}, "malformed image operation"));
+        const auto &state = feature_state(compiler);
+        const auto entry = state.operation_samplers.find(operands[1]);
+        if (entry == state.operation_samplers.end())
+            return std::unexpected(diagnostic(
+                "texelFetch", {}, "sampler was not registered during feature configuration"));
+        const auto &sampler = entry->second;
+        if (sparse || op == spv::Op::OpImageSparseFetch)
+            return std::unexpected(diagnostic(
+                "sparse texelFetch", sampler.name, "sparse texture operations are not supported"));
+
+        std::optional<std::uint32_t> lod_id;
+        if (instruction.length >= 5) {
+            const std::uint32_t flags = operands[4];
+            const std::uint32_t OFFSET_FLAGS = spv::ImageOperandsConstOffsetMask |
+                                               spv::ImageOperandsOffsetMask |
+                                               spv::ImageOperandsConstOffsetsMask;
+            if ((flags & OFFSET_FLAGS) != 0)
+                return std::unexpected(
+                    diagnostic("texelFetch", sampler.name, "texel offsets are not supported"));
+            if ((flags & ~std::uint32_t{spv::ImageOperandsLodMask}) != 0)
+                return std::unexpected(
+                    diagnostic("texelFetch", sampler.name, "unsupported image operands"));
+            if ((flags & spv::ImageOperandsLodMask) != 0) {
+                if (instruction.length != 6)
+                    return std::unexpected(
+                        diagnostic("texelFetch", sampler.name, "malformed LOD image operand"));
+                lod_id = operands[5];
+            } else if (instruction.length != 5) {
+                return std::unexpected(
+                    diagnostic("texelFetch", sampler.name, "malformed image operands"));
+            }
+        }
+
+        auto *lod_constant =
+            lod_id ? compiler.maybe_get<spirv_cross::SPIRConstant>(*lod_id) : nullptr;
+        const bool lod_is_zero = !lod_id || (lod_constant && lod_constant->scalar_i64() == 0);
+        const std::string sampler_expression = compiler.to_expression(operands[2]);
+        const std::string coordinate = "(vec2(" + compiler.to_expression(operands[3]) + ") + 0.5)";
+        std::string expression;
+        if (lod_is_zero) {
+            expression = "texture2D(" + sampler_expression + ", " + coordinate + " / " +
+                         sampler.texture_size_name + ")";
+        } else {
+            const std::string lod_expression = compiler.to_expression(*lod_id);
+            const std::string lod_float = "float(" + lod_expression + ")";
+            const std::string level_size = "max(floor(" + sampler.texture_size_name + " / exp2(" +
+                                           lod_float + ")), vec2(1.0))";
+            const std::string function =
+                compiler.stage() == Gles2Stage::Vertex ? "texture2DLod" : "texture2DLodEXT";
+            if (compiler.stage() == Gles2Stage::Fragment)
+                compiler.require_extension_internal("GL_EXT_shader_texture_lod");
+            expression = function + "(" + sampler_expression + ", " + coordinate + " / " +
+                         level_size + ", " + lod_float + ")";
+        }
+        compiler.emit_op(operands[0], operands[1], expression, false);
+        return true;
+    }
+
+    std::expected<void, std::string> collect_gles2_feature_resources(
+        Gles2CompilerGLSL &compiler, Gles2Reflection &reflection) {
+        auto &state = feature_state(compiler);
+        for (const auto &[id, sampler] : state.used_samplers) {
+            (void)id;
+            reflection.uniforms.push_back({sampler.texture_size_name,
+                Gles2ScalarType::Float,
+                2,
+                1,
+                Gles2UniformRole::TextureSize,
+                sampler.name});
+        }
+        if (state.vertex_id_used) {
+            std::uint32_t location = 0;
+            for (;;) {
+                bool occupied = false;
+                for (const auto &attribute : reflection.attributes) {
+                    if (attribute.location == location) {
+                        occupied = true;
+                        break;
+                    }
+                }
+                if (!occupied) break;
+                ++location;
+            }
+            reflection.attributes.push_back(
+                {"a_vertex_id", location, Gles2ScalarType::Float, 1, 1, 1});
+        }
+        state = FeatureState{};
+        auto &store = feature_state_store();
+        if (store.owner == &compiler) store.owner = nullptr;
+        return {};
+    }
+}  // namespace hyprimate::shader

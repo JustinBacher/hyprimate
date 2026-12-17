@@ -1,0 +1,122 @@
+#pragma once
+
+#include <cstdint>
+#include <expected>
+#include <optional>
+#include <span>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include <spirv_glsl.hpp>
+
+namespace hyprimate::shader {
+    enum class Gles2Stage : std::uint8_t { Vertex, Fragment };
+    enum class Gles2ScalarType : std::uint8_t {
+        Float,
+        SignedInteger,
+        UnsignedInteger,
+        Boolean,
+        Opaque
+    };
+    enum class Gles2UniformRole : std::uint8_t { Plain, TextureSize, LoweredUint32 };
+
+    struct Gles2Options {
+        bool emulate_uint32 = true;
+        bool require_fragment_highp = true;
+    };
+
+    struct Gles2Attribute {
+        std::string name;
+        std::uint32_t location = 0;
+        Gles2ScalarType type = Gles2ScalarType::Float;
+        std::uint32_t components = 1;
+        std::uint32_t columns = 1;
+        std::uint32_t array_size = 1;
+    };
+
+    struct Gles2Uniform {
+        std::string name;
+        Gles2ScalarType type = Gles2ScalarType::Float;
+        std::uint32_t components = 1;
+        std::uint32_t array_size = 1;
+        Gles2UniformRole role = Gles2UniformRole::Plain;
+        std::string source;
+    };
+
+    struct Gles2Sampler {
+        std::string name;
+        std::uint32_t descriptor_set = 0;
+        std::uint32_t binding = 0;
+    };
+
+    struct Gles2Reflection {
+        std::vector<Gles2Attribute> attributes;
+        std::vector<Gles2Uniform> uniforms;
+        std::vector<Gles2Sampler> samplers;
+    };
+
+    struct Gles2Translation {
+        std::string source;
+        Gles2Reflection reflection;
+        std::vector<std::string> required_extensions;
+    };
+
+    // B1's CompilerGLSL subclass. Phase B lowering hooks (declared in
+    // Gles2FeatureLowering.hpp and Gles2UintLowering.hpp, implemented by the
+    // Phase B agents) act through this type's virtual overrides; B1 dispatches
+    // features first, uint lowering second, then the SPIRV-Cross base.
+    class Gles2CompilerGLSL final : public spirv_cross::CompilerGLSL {
+      public:
+        explicit Gles2CompilerGLSL(std::span<const std::uint32_t> spirv, Gles2Stage stage)
+            : spirv_cross::CompilerGLSL(spirv.data(), spirv.size()), stage_(stage) {
+        }
+
+        std::string type_to_glsl(const spirv_cross::SPIRType &type, uint32_t id = 0) override;
+        std::string builtin_to_glsl(
+            spirv_cross::BuiltIn builtin, spirv_cross::StorageClass storage) override;
+        void emit_instruction(const spirv_cross::Instruction &instr) override;
+        void emit_texture_op(const spirv_cross::Instruction &instr, bool sparse) override;
+        void emit_header() override;
+        bool emit_complex_bitcast(uint32_t result_type, uint32_t id, uint32_t op0) override;
+
+        [[nodiscard]] Gles2Stage stage() const noexcept {
+            return stage_;
+        }
+        [[nodiscard]] const std::optional<std::string> &diagnostic() const noexcept {
+            return diagnostic_;
+        }
+        void record_diagnostic(std::string message) {
+            if (!diagnostic_) diagnostic_ = std::move(message);
+        }
+
+      private:
+        Gles2Stage stage_;
+        std::optional<std::string> diagnostic_;
+
+        friend std::expected<void, std::string> configure_gles2_features(
+            Gles2CompilerGLSL &, Gles2Stage);
+        friend std::expected<bool, std::string> lower_gles2_feature_builtin(
+            Gles2CompilerGLSL &, spirv_cross::BuiltIn, spirv_cross::StorageClass, std::string &);
+        friend std::expected<bool, std::string> lower_gles2_feature_instruction(
+            Gles2CompilerGLSL &, const spirv_cross::Instruction &);
+        friend std::expected<bool, std::string> lower_gles2_feature_texture(
+            Gles2CompilerGLSL &, const spirv_cross::Instruction &, bool);
+        friend std::expected<void, std::string> collect_gles2_feature_resources(
+            Gles2CompilerGLSL &, Gles2Reflection &);
+
+        friend std::expected<void, std::string> configure_gles2_uint32(Gles2CompilerGLSL &, bool);
+        friend std::expected<bool, std::string> lower_gles2_uint_type(
+            Gles2CompilerGLSL &, const spirv_cross::SPIRType &, std::uint32_t, std::string &);
+        friend std::expected<bool, std::string> lower_gles2_uint_instruction(
+            Gles2CompilerGLSL &, const spirv_cross::Instruction &);
+        friend std::expected<bool, std::string> lower_gles2_uint_bitcast(
+            Gles2CompilerGLSL &, std::uint32_t, std::uint32_t, std::uint32_t);
+        friend std::expected<void, std::string> emit_gles2_uint_prelude(Gles2CompilerGLSL &);
+        friend std::expected<void, std::string> collect_gles2_uint_resources(
+            Gles2CompilerGLSL &, Gles2Reflection &);
+    };
+
+    [[nodiscard]] std::expected<Gles2Translation, std::string> translate_gles2(
+        std::span<const std::uint32_t> spirv, Gles2Stage stage, const Gles2Options &options = {});
+}  // namespace hyprimate::shader
