@@ -400,8 +400,6 @@ namespace hyprimate::shader {
         if (!vertex.admitted() || !fragment.admitted())
             return std::unexpected(prefix + "both stages must be sidecar-admitted: " +
                                    (vertex.admitted() ? fragment.reason : vertex.reason));
-        if (pass.phase != Phase::Render)
-            return std::unexpected(prefix + "only render-phase passes are direct raster draws");
         if (pass.compute)
             return std::unexpected(prefix + "compute passes are not direct raster draws");
         if (pass.transform_feedback)
@@ -719,12 +717,14 @@ namespace hyprimate::shader {
         const Source &source,
         const Target &target,
         const Values &values,
-        const Gles2RasterTargets *resources) const {
+        const Gles2RasterTargets *resources,
+        unsigned iteration,
+        unsigned iterations) const {
         const auto sampled_texture = [&](const SamplerSlot &slot) -> GLuint {
             if (slot.volume) return slot.volume;
             if (slot.source.kind == ResourceKind::Source) return source.texture;
             if (slot.source.kind == ResourceKind::Destination) return source.destination_texture;
-            return resources ? resources->texture(slot.source.index) : 0;
+            return resources ? resources->texture(slot.source) : 0;
         };
         const auto sampled_extent = [&](Ref ref) {
             return ref.kind == ResourceKind::Source
@@ -856,6 +856,12 @@ namespace hyprimate::shader {
                         break;
                     case BuiltinFullscreen:
                         glUniform1i(slot.location, frame.fullscreen);
+                        break;
+                    case BuiltinIteration:
+                        glUniform1i(slot.location, static_cast<GLint>(iteration));
+                        break;
+                    case BuiltinIterations:
+                        glUniform1i(slot.location, static_cast<GLint>(iterations));
                         break;
                     case BuiltinDestinationUV:
                         glUniform4fv(slot.location, 1, source.destination_uv.data());

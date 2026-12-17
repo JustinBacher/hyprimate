@@ -3410,11 +3410,11 @@ namespace hyprimate::shader {
                     bool owned = false;
                     if (texture) {
                         for (std::size_t i = 0; i < owner->package.textures.size(); ++i)
-                            if (owner->assets[i] == texture ||
-                                (resources && resources->texture(i) == texture)) {
+                            if (owner->assets[i] == texture) {
                                 owned = true;
                                 break;
                             }
+                        if (!owned && resources && resources->owns(texture)) owned = true;
                     }
                     if ((texture &&
                             (owned || texture == source.texture || texture == destination)) ||
@@ -3442,7 +3442,11 @@ namespace hyprimate::shader {
             if (!scissor_enabled) glEnable(GL_SCISSOR_TEST);
             if (depth) glDisable(GL_DEPTH_TEST);
             if (stencil) glDisable(GL_STENCIL_TEST);
-            const auto draw = [&](const Gles2RasterPass &pass, const Target &output, bool clear) {
+            const auto draw = [&](const Gles2RasterPass &pass,
+                                  const Target &output,
+                                  bool clear,
+                                  unsigned iteration,
+                                  unsigned iterations) {
                 glBindFramebuffer(GL_FRAMEBUFFER, output.framebuffer);
                 glViewport(output.origin_x, output.origin_y, output.width, output.height);
                 glScissor(output.origin_x, output.origin_y, output.width, output.height);
@@ -3455,41 +3459,82 @@ namespace hyprimate::shader {
                     glClearColor(
                         previous_clear[0], previous_clear[1], previous_clear[2], previous_clear[3]);
                 }
-                if (const auto drawn = pass.draw(frame, source, output, owner->values, resources);
+                if (const auto drawn = pass.draw(
+                        frame, source, output, owner->values, resources, iteration, iterations);
                     !drawn)
                     return fail(error, drawn.error());
+                ++stats.draws;
                 return true;
             };
             const auto &passes = owner->package.passes;
-            std::size_t variant = 0;
+            std::array<std::size_t, MAX_PASSES> variant_base{};
+            for (std::size_t i = 0, total = 0; i < passes.size(); ++i) {
+                variant_base[i] = total;
+                total += raster.variant_counts[i];
+            }
             if (resources) {
                 // Reconstruct intermediates independently of the caller's
                 // presentation color mask. The final draw still respects it.
+                // Initialize passes run once per instance, update passes once
+                // per committed tick, render passes on every draw.
                 std::array<GLboolean, 4> color_mask{};
                 glGetBooleanv(GL_COLOR_WRITEMASK, color_mask.data());
                 glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
                 const hyprimate::ScopeExit restore_color{[&]() noexcept {
                     glColorMask(color_mask[0], color_mask[1], color_mask[2], color_mask[3]);
                 }};
+                const bool run_initialize = commit && !transaction.primed;
                 for (std::size_t i = 0; i + 1 < passes.size(); ++i) {
-                    for (unsigned j = 0; j < raster.variant_counts[i]; ++j) {
-                        const auto &lease = resources->target(i, j);
-                        const Target intermediate{.framebuffer = lease.framebuffer,
-                            .width = lease.width,
-                            .height = lease.height,
-                            .blur_mask = target.blur_mask,
-                            .window_rounding = target.window_rounding,
-                            .window_rounding_power = target.window_rounding_power};
-                        if (!draw(raster.variants[variant++], intermediate, passes[i].clear))
-                            return false;
+                    const auto &pass = passes[i];
+                    if ((pass.phase == Phase::Initialize && !run_initialize) ||
+                        (pass.phase == Phase::Update && !commit))
+                        continue;
+                    for (unsigned iteration = 0; iteration < pass.iterations; ++iteration) {
+                        for (unsigned j = 0; j < raster.variant_counts[i]; ++j) {
+                            resources->attach(i, j);
+                            const auto &lease = resources->target(i, j);
+                            const Target intermediate{.framebuffer = lease.framebuffer,
+                                .width = lease.width,
+                                .height = lease.height,
+                                .blur_mask = target.blur_mask,
+                                .window_rounding = target.window_rounding,
+                                .window_rounding_power = target.window_rounding_power};
+                            if (!draw(raster.variants[variant_base[i] + j],
+                                    intermediate,
+                                    pass.clear,
+                                    iteration,
+                                    pass.iterations)) {
+                                // A half-advanced persistent state cannot be replayed.
+                                if (pass.phase != Phase::Render) transaction.faulted = true;
+                                return false;
+                            }
+                        }
+                        gpu.gles2_targets->swap_writes(i);
+                        switch (pass.phase) {
+                            case Phase::Initialize:
+                                ++stats.initialize_passes;
+                                break;
+                            case Phase::Update:
+                                ++stats.update_passes;
+                                break;
+                            case Phase::Render:
+                                ++stats.render_passes;
+                                break;
+                        }
                     }
                 }
-                if (!gl_ok(error, "executing GLES 2.0 intermediate raster passes")) return false;
+                if (!gl_ok(error, "executing GLES 2.0 intermediate raster passes")) {
+                    transaction.faulted = true;
+                    return false;
+                }
             }
-            if (!draw(raster.variants[variant],
+            if (!draw(raster.variants[variant_base[passes.size() - 1]],
                     target,
-                    !target.composite && (passes.back().clear || target.clear_before_render)))
+                    !target.composite && (passes.back().clear || target.clear_before_render),
+                    0,
+                    1))
                 return false;
+            ++stats.render_passes;
         }
         if (!gl_ok(error, "restoring GLES 2.0 shader target state")) return false;
         if (commit) {
@@ -3497,8 +3542,6 @@ namespace hyprimate::shader {
             transaction.pending = false;
             transaction.primed = true;
         }
-        stats.render_passes += owner->package.passes.size();
-        stats.draws += raster.variants.size();
         return true;
     }
 

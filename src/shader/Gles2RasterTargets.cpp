@@ -1,5 +1,6 @@
 #include <algorithm>
 #include <array>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -38,8 +39,11 @@ namespace hyprimate::shader {
 
     Gles2RasterTargets::Gles2RasterTargets(Gles2RasterTargets &&other) noexcept
         : texture_names_(std::move(other.texture_names_)),
+          read_side_(std::move(other.read_side_)),
           texture_extents_(std::move(other.texture_extents_)),
           targets_(std::move(other.targets_)),
+          attachments_(std::move(other.attachments_)),
+          pass_ping_pong_writes_(std::move(other.pass_ping_pong_writes_)),
           pass_offsets_(std::move(other.pass_offsets_)),
           bytes_(other.bytes_),
           allocations_(other.allocations_) {
@@ -51,8 +55,11 @@ namespace hyprimate::shader {
         if (this == &other) return *this;
         release();
         texture_names_ = std::move(other.texture_names_);
+        read_side_ = std::move(other.read_side_);
         texture_extents_ = std::move(other.texture_extents_);
         targets_ = std::move(other.targets_);
+        attachments_ = std::move(other.attachments_);
+        pass_ping_pong_writes_ = std::move(other.pass_ping_pong_writes_);
         pass_offsets_ = std::move(other.pass_offsets_);
         bytes_ = other.bytes_;
         allocations_ = other.allocations_;
@@ -68,27 +75,47 @@ namespace hyprimate::shader {
     void Gles2RasterTargets::release() noexcept {
         for (const auto &lease : targets_)
             if (lease.framebuffer) glDeleteFramebuffers(1, &lease.framebuffer);
-        for (GLuint name : texture_names_)
-            if (name) glDeleteTextures(1, &name);
-        texture_names_.clear();
-        texture_extents_.clear();
-        targets_.clear();
-        pass_offsets_.clear();
-        bytes_ = 0;
-        allocations_ = 0;
+        for (const auto &sides : texture_names_)
+            for (GLuint name : sides)
+                if (name) glDeleteTextures(1, &name);
+        abandon();
     }
 
     void Gles2RasterTargets::abandon() noexcept {
         texture_names_.clear();
+        read_side_.clear();
         texture_extents_.clear();
         targets_.clear();
+        attachments_.clear();
+        pass_ping_pong_writes_.clear();
         pass_offsets_.clear();
         bytes_ = 0;
         allocations_ = 0;
     }
 
-    GLuint Gles2RasterTargets::texture(std::size_t index) const noexcept {
-        return texture_names_[index];
+    GLuint Gles2RasterTargets::texture(Ref ref) const noexcept {
+        if (ref.index >= texture_names_.size()) return 0;
+        const auto &sides = texture_names_[ref.index];
+        if (!sides[1]) return sides[0];
+        const unsigned read = read_side_[ref.index];
+        return sides[ref.side == Side::Write ? read ^ 1U : read];
+    }
+
+    bool Gles2RasterTargets::owns(GLuint texture) const noexcept {
+        if (!texture) return false;
+        return std::ranges::any_of(texture_names_,
+            [texture](const auto &sides) { return sides[0] == texture || sides[1] == texture; });
+    }
+
+    void Gles2RasterTargets::attach(std::size_t pass, std::size_t variant) const {
+        const std::size_t flat = pass_offsets_[pass] + variant;
+        glBindFramebuffer(GL_FRAMEBUFFER, targets_[flat].framebuffer);
+        for (const auto &[attachment, output] : attachments_[flat])
+            glFramebufferTexture2D(GL_FRAMEBUFFER, attachment, GL_TEXTURE_2D, texture(output), 0);
+    }
+
+    void Gles2RasterTargets::swap_writes(std::size_t pass) noexcept {
+        for (const std::size_t index : pass_ping_pong_writes_[pass]) read_side_[index] ^= 1U;
     }
 
     gles_detail::Extent Gles2RasterTargets::texture_extent(std::size_t index) const {
@@ -138,12 +165,61 @@ namespace hyprimate::shader {
         std::vector<TexturePlan> plans(package.textures.size());
         std::size_t total_bytes = 0;
 
+        // Plans the storage of one render-target texture the first time any
+        // pass references it. Returns the decline reason, if any.
+        const auto plan_texture = [&](const std::string &pass_name,
+                                      std::size_t index) -> std::optional<std::string> {
+            auto &plan = plans[index];
+            if (plan.allocated) return std::nullopt;
+            const auto &texture = package.textures[index];
+            plan.extent = gles_detail::texture_extent(texture.size, capture);
+            if (!plan.extent.bounded() ||
+                plan.extent.width > static_cast<unsigned>(limits.texture) ||
+                plan.extent.height > static_cast<unsigned>(limits.texture) ||
+                !limits.viewport_fits(plan.extent.width, plan.extent.height))
+                return std::optional<std::string>(pass_name + ": texture '" + texture.name +
+                                                  "' extent does not fit the GLES 2.0 limits");
+            switch (texture.format) {
+                case Format::RGBA8:
+                    plan.bytes = 4;
+                    break;
+                case Format::RGBA16F:
+                    if (!capabilities.texture_half_float.available ||
+                        !capabilities.color_buffer_half_float.available)
+                        return std::optional<std::string>(
+                            pass_name +
+                            ": RGBA16F storage requires GL_OES_texture_half_float and "
+                            "GL_EXT_color_buffer_half_float");
+                    if (texture.linear && !capabilities.texture_half_float_linear.available)
+                        return std::optional<std::string>(pass_name +
+                                                          ": linear RGBA16F storage requires "
+                                                          "GL_OES_texture_half_float_linear");
+                    plan.bytes = 8;
+                    break;
+                default:
+                    return std::optional<std::string>(
+                        pass_name + ": texture format is not GLES 2.0 render storage");
+            }
+            if (texture.repeat &&
+                (!power_of_two(plan.extent.width) || !power_of_two(plan.extent.height)) &&
+                !npot_full)
+                return std::optional<std::string>(
+                    pass_name +
+                    ": non-power-of-two GL_REPEAT storage cannot be proven on this "
+                    "GLES 2.0 context");
+            plan.allocated = true;
+            total_bytes += std::size_t{plan.extent.width} * plan.extent.height * plan.bytes *
+                           (texture.ping_pong ? 2U : 1U);
+            return std::nullopt;
+        };
+
         const std::size_t final_index = passes.size() - 1;
         for (std::size_t i = 0; i < passes.size(); ++i) {
             const auto &pass = passes[i];
-            if (pass.phase != Phase::Render)
+            if (pass.compute || pass.transform_feedback || !pass.cpu.empty() ||
+                !pass.kernel.empty())
                 return std::unexpected(
-                    pass.name + ": GLES 2.0 raster targets require render-only passes");
+                    pass.name + ": GLES 2.0 raster targets require raster passes");
             const std::size_t count = variant_counts[i];
             if (count == 0)
                 return std::unexpected(pass.name + ": authored pass has no raster variant");
@@ -171,51 +247,16 @@ namespace hyprimate::shader {
             Extent shared{};
             for (std::size_t j = 0; j < outputs; ++j) {
                 const auto &output = pass.outputs[j];
-                if (output.kind != ResourceKind::Texture || output.side != Side::Single)
+                if (output.kind != ResourceKind::Texture ||
+                    output.side !=
+                        (package.textures[output.index].ping_pong ? Side::Write : Side::Single))
                     return std::unexpected(
                         pass.name +
-                        ": intermediate GLES 2.0 outputs must be single-sided textures");
+                        ": intermediate GLES 2.0 outputs must be textures written on their "
+                        "declared side");
+                if (const auto declined = plan_texture(pass.name, output.index))
+                    return std::unexpected(*declined);
                 auto &plan = plans[output.index];
-                if (!plan.allocated) {
-                    const auto &texture = package.textures[output.index];
-                    plan.extent = gles_detail::texture_extent(texture.size, capture);
-                    if (!plan.extent.bounded() ||
-                        plan.extent.width > static_cast<unsigned>(limits.texture) ||
-                        plan.extent.height > static_cast<unsigned>(limits.texture) ||
-                        !limits.viewport_fits(plan.extent.width, plan.extent.height))
-                        return std::unexpected(pass.name + ": texture '" + texture.name +
-                                               "' extent does not fit the GLES 2.0 limits");
-                    switch (texture.format) {
-                        case Format::RGBA8:
-                            plan.bytes = 4;
-                            break;
-                        case Format::RGBA16F:
-                            if (!capabilities.texture_half_float.available ||
-                                !capabilities.color_buffer_half_float.available)
-                                return std::unexpected(
-                                    pass.name +
-                                    ": RGBA16F storage requires GL_OES_texture_half_float and "
-                                    "GL_EXT_color_buffer_half_float");
-                            if (texture.linear && !capabilities.texture_half_float_linear.available)
-                                return std::unexpected(pass.name +
-                                                       ": linear RGBA16F storage requires "
-                                                       "GL_OES_texture_half_float_linear");
-                            plan.bytes = 8;
-                            break;
-                        default:
-                            return std::unexpected(
-                                pass.name + ": texture format is not GLES 2.0 render storage");
-                    }
-                    if (texture.repeat &&
-                        (!power_of_two(plan.extent.width) || !power_of_two(plan.extent.height)) &&
-                        !npot_full)
-                        return std::unexpected(
-                            pass.name +
-                            ": non-power-of-two GL_REPEAT storage cannot be proven on this "
-                            "GLES 2.0 context");
-                    plan.allocated = true;
-                    total_bytes += std::size_t{plan.extent.width} * plan.extent.height * plan.bytes;
-                }
                 if (count == 1 && outputs > 1) {
                     if (j == 0)
                         shared = plan.extent;
@@ -225,13 +266,26 @@ namespace hyprimate::shader {
                 }
             }
         }
+        // Textures a pass only samples still need render storage (persistent
+        // state read before any write holds zeros); immutable volumes belong
+        // to the program.
+        for (const auto &pass : passes)
+            for (const auto &binding : pass.inputs) {
+                if (binding.resource.kind != ResourceKind::Texture ||
+                    package.textures[binding.resource.index].image_depth)
+                    continue;
+                if (const auto declined = plan_texture(pass.name, binding.resource.index))
+                    return std::unexpected(*declined);
+            }
         if (total_bytes > budget)
             return std::unexpected("shader instance exceeds its GLES 2.0 storage budget");
 
         std::string error;
         Gles2RasterTargets result;
-        result.texture_names_.assign(package.textures.size(), 0);
+        result.texture_names_.assign(package.textures.size(), {0, 0});
+        result.read_side_.assign(package.textures.size(), 0);
         result.texture_extents_.assign(package.textures.size(), {});
+        result.pass_ping_pong_writes_.assign(passes.size(), {});
         result.pass_offsets_.assign(passes.size() + 1, 0);
         std::size_t leases = 0;
         for (const std::uint8_t count : variant_counts) leases += count;
@@ -257,32 +311,44 @@ namespace hyprimate::shader {
             // buffer offset, and the batch must not borrow that buffer.
             const gl::Gles2ClientPixelTransfer transfer{
                 gl::current_pixel_transfer_caps(), gl::Gles2ClientPixelTransfer::Direction::Unpack};
+            // Persistent resources are readable before their first write, so
+            // every side starts as explicit zeros rather than undefined storage.
+            std::size_t largest = 0;
+            for (const auto &plan : plans)
+                if (plan.allocated)
+                    largest = std::max(
+                        largest, std::size_t{plan.extent.width} * plan.extent.height * plan.bytes);
+            const std::vector<std::uint8_t> zeros(largest, 0);
             for (std::size_t i = 0; i < plans.size(); ++i) {
                 if (!plans[i].allocated) continue;
                 const auto &texture = package.textures[i];
-                GLuint name = 0;
-                glGenTextures(1, &name);
-                glBindTexture(GL_TEXTURE_2D, name);
-                glTexImage2D(GL_TEXTURE_2D,
-                    0,
-                    GL_RGBA,
-                    static_cast<GLsizei>(plans[i].extent.width),
-                    static_cast<GLsizei>(plans[i].extent.height),
-                    0,
-                    GL_RGBA,
-                    texture.format == Format::RGBA16F ? gl::HALF_FLOAT_OES : GL_UNSIGNED_BYTE,
-                    nullptr);
-                const GLint filter = texture.linear ? GL_LINEAR : GL_NEAREST;
-                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, filter);
-                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, filter);
-                const GLenum wrap = texture.repeat ? GL_REPEAT : GL_CLAMP_TO_EDGE;
-                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, wrap);
-                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, wrap);
-                if (!gles_detail::gl_ok(
-                        error, "allocating GLES 2.0 render target '" + texture.name + "'"))
-                    return decline(error);
-                created_textures.push_back(name);
-                result.texture_names_[i] = name;
+                for (unsigned side = 0; side < (texture.ping_pong ? 2U : 1U); ++side) {
+                    GLuint name = 0;
+                    glGenTextures(1, &name);
+                    glBindTexture(GL_TEXTURE_2D, name);
+                    glTexImage2D(GL_TEXTURE_2D,
+                        0,
+                        GL_RGBA,
+                        static_cast<GLsizei>(plans[i].extent.width),
+                        static_cast<GLsizei>(plans[i].extent.height),
+                        0,
+                        GL_RGBA,
+                        texture.format == Format::RGBA16F ? gl::HALF_FLOAT_OES : GL_UNSIGNED_BYTE,
+                        zeros.data());
+                    const GLint filter = texture.linear ? GL_LINEAR : GL_NEAREST;
+                    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, filter);
+                    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, filter);
+                    const GLenum wrap = texture.repeat ? GL_REPEAT : GL_CLAMP_TO_EDGE;
+                    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, wrap);
+                    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, wrap);
+                    if (!gles_detail::gl_ok(
+                            error, "allocating GLES 2.0 render target '" + texture.name + "'")) {
+                        if (name) glDeleteTextures(1, &name);
+                        return decline(error);
+                    }
+                    created_textures.push_back(name);
+                    result.texture_names_[i][side] = name;
+                }
                 result.texture_extents_[i] = {plans[i].extent.width, plans[i].extent.height};
             }
         }
@@ -293,24 +359,33 @@ namespace hyprimate::shader {
             if (i == final_index) {
                 // The final pass draws into the caller's window framebuffer.
                 result.targets_.push_back({});
+                result.attachments_.emplace_back();
                 continue;
             }
             const std::size_t count = variant_counts[i];
             const std::size_t outputs = pass.outputs.size();
+            for (const Ref output : pass.outputs)
+                if (output.side == Side::Write &&
+                    !std::ranges::contains(result.pass_ping_pong_writes_[i], output.index))
+                    result.pass_ping_pong_writes_[i].push_back(output.index);
             for (std::size_t j = 0; j < count; ++j) {
                 GLuint framebuffer = 0;
                 glGenFramebuffers(1, &framebuffer);
                 glBindFramebuffer(GL_FRAMEBUFFER, framebuffer);
                 const std::size_t first = count == 1 ? 0 : j;
                 const std::size_t last = count == 1 ? outputs : j + 1;
+                std::vector<std::pair<GLenum, Ref>> attachments;
                 for (std::size_t a = first; a < last; ++a) {
                     // A split variant renders its one output to attachment 0;
                     // only the native MRT framebuffer fans out by output index.
+                    const auto attachment =
+                        static_cast<GLenum>(GL_COLOR_ATTACHMENT0 + (count == 1 ? a : 0));
                     glFramebufferTexture2D(GL_FRAMEBUFFER,
-                        static_cast<GLenum>(GL_COLOR_ATTACHMENT0 + (count == 1 ? a : 0)),
+                        attachment,
                         GL_TEXTURE_2D,
-                        result.texture_names_[pass.outputs[a].index],
+                        result.texture(pass.outputs[a]),
                         0);
+                    attachments.emplace_back(attachment, pass.outputs[a]);
                 }
                 if (count == 1 && outputs > 1) {
                     std::array<GLenum, MAX_TEXTURES> buffers{};
@@ -330,6 +405,7 @@ namespace hyprimate::shader {
                 created_framebuffers.push_back(framebuffer);
                 const auto &extent = result.texture_extents_[pass.outputs[first].index];
                 result.targets_.push_back({framebuffer, extent.first, extent.second});
+                result.attachments_.push_back(std::move(attachments));
             }
         }
         result.pass_offsets_[passes.size()] = result.targets_.size();

@@ -50,8 +50,8 @@ namespace hyprimate::shader {
         BuiltinEventID,
         BuiltinPointerValid,
         BuiltinFullscreen,
-        BuiltinIteration,  // unservable: not on Frame
-        BuiltinIterations,  // unservable: not on Frame
+        BuiltinIteration,
+        BuiltinIterations,
         BuiltinDestinationUV,
         BuiltinGeometry,
         BuiltinPreviousGeometry,
@@ -103,8 +103,7 @@ namespace hyprimate::shader {
     // Target / Values; an active such uniform declines at prepare.
     [[nodiscard]] constexpr bool builtin_unservable(std::size_t slot) noexcept {
         return slot == BuiltinSeed || slot == BuiltinPhysicalOrigin ||
-               slot == BuiltinPhysicalSource || slot == BuiltinIteration ||
-               slot == BuiltinIterations || slot == BuiltinItemTransform ||
+               slot == BuiltinPhysicalSource || slot == BuiltinItemTransform ||
                slot == BuiltinItemGeometry || slot == BuiltinItemMaterial ||
                slot == BuiltinItemTint;
     }
@@ -141,11 +140,14 @@ namespace hyprimate::shader {
         // submissions (clips, private clip, final viewport), physical
         // placement and the destination extent decline explicitly instead of
         // being approximated. Every input check runs before the first GL call.
+        // iteration / iterations feed hypr_iteration and hypr_iterations.
         [[nodiscard]] std::expected<void, std::string> draw(const Frame &frame,
             const Source &source,
             const Target &target,
             const Values &values,
-            const Gles2RasterTargets *resources = nullptr) const;
+            const Gles2RasterTargets *resources = nullptr,
+            unsigned iteration = 0,
+            unsigned iterations = 1) const;
 
         [[nodiscard]] bool uses_destination() const noexcept;
 

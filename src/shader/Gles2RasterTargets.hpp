@@ -1,8 +1,8 @@
 #pragma once
 
-// Intermediate color storage for the GLES 2.0 direct raster path: one
-// render-target texture and one prechecked framebuffer per authored pass and
-// split variant. A native GL_EXT_draw_buffers pass binds every attachment
+// Intermediate color storage for the GLES 2.0 direct raster path: render-target
+// textures (two sides for ping-pong resources) and one prechecked framebuffer
+// per authored pass and split variant. A native GL_EXT_draw_buffers pass binds every attachment
 // into one framebuffer; a split pass binds one attachment per variant into
 // its own. The final pass writes the caller's window framebuffer and holds
 // a zero lease. Every decline (format, extent, attachment count, NPOT
@@ -12,6 +12,7 @@
 // releases its own objects. abandon() covers context loss: after it the
 // destructor never touches GL again.
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <expected>
@@ -22,12 +23,13 @@
 
 #include <GLES3/gl3.h>
 
+#include "shader/Package.hpp"
+
 namespace hyprimate::gl {
     struct Gles2Capabilities;
 }
 
 namespace hyprimate::shader {
-    struct Package;
     namespace gles_detail {
         struct Extent;
         struct Limits;
@@ -66,16 +68,28 @@ namespace hyprimate::shader {
             const gles_detail::Limits &limits,
             std::size_t budget);
 
-        // The render-target texture of a package texture index, 0 when the
-        // index holds no intermediate storage (immutable volumes and the final
-        // output belong to the caller).
-        [[nodiscard]] GLuint texture(std::size_t index) const noexcept;
+        // The render-target texture a reference resolves to, 0 when the index
+        // holds no intermediate storage (immutable volumes and the final output
+        // belong to the caller). A ping-pong resource reads its current read
+        // side and writes the other one; everything else has a single side.
+        [[nodiscard]] GLuint texture(Ref ref) const noexcept;
+
+        // True when the name is one of this allocation's render-target sides.
+        [[nodiscard]] bool owns(GLuint texture) const noexcept;
 
         [[nodiscard]] gles_detail::Extent texture_extent(std::size_t index) const;
 
         // The lease of one draw variant of an authored pass, in variant order.
         // Indices stay within the ranges create() validated.
         [[nodiscard]] const Gles2RasterTarget &target(std::size_t pass, std::size_t variant) const;
+
+        // Binds the lease framebuffer and attaches the current write side of
+        // every texture the variant draws. Leaves the framebuffer bound.
+        void attach(std::size_t pass, std::size_t variant) const;
+
+        // Flips the read side of every ping-pong texture the pass wrote; call
+        // once per completed iteration.
+        void swap_writes(std::size_t pass) noexcept;
 
         // Texture storage bytes and the number of GL allocations, for the
         // instance storage accounting.
@@ -91,10 +105,15 @@ namespace hyprimate::shader {
         void release() noexcept;
 
         // Indexed by package texture index; 0 marks no intermediate storage.
-        std::vector<GLuint> texture_names_;
+        // The second name exists only for ping-pong textures.
+        std::vector<std::array<GLuint, 2>> texture_names_;
+        std::vector<std::uint8_t> read_side_;
         std::vector<std::pair<unsigned, unsigned>> texture_extents_;
-        // Flattened (pass, variant) leases with one offset per pass.
+        // Flattened (pass, variant) leases with one offset per pass, the
+        // attachments each lease draws and the ping-pong textures per pass.
         std::vector<Gles2RasterTarget> targets_;
+        std::vector<std::vector<std::pair<GLenum, Ref>>> attachments_;
+        std::vector<std::vector<std::size_t>> pass_ping_pong_writes_;
         std::vector<std::size_t> pass_offsets_;
         std::size_t bytes_ = 0, allocations_ = 0;
     };

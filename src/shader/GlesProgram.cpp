@@ -835,36 +835,46 @@ namespace hyprimate::shader {
             }
         };
 
-        // GLES 2.0 admission: the direct raster path executes exactly one
-        // final default-quad pass with borrowed textures and named values.
-        // Every other phase, resource or profile declines precisely; nothing
-        // unsupported is approximated.
+        // GLES 2.0 admission: the direct raster path executes an ordered chain of
+        // color-only raster passes (initialize, update and render phases, with
+        // optional iterations) that ends in one final default-quad pass writing
+        // the borrowed output. Persistent and ping-pong render-target textures
+        // carry state across frames. Every other phase, resource or profile
+        // declines precisely; nothing unsupported is approximated.
         [[nodiscard]] std::expected<void, std::string> gles2_raster_gate(const Package &package) {
             if (package.passes.empty()) return std::unexpected("GLES 2.0 requires a raster pass");
             std::array<bool, MAX_TEXTURES> written{};
+            const std::size_t final_index = package.passes.size() - 1;
             for (std::size_t i = 0; i < package.passes.size(); ++i) {
                 const auto &pass = package.passes[i];
-                if (pass.phase != Phase::Render || pass.compute || pass.transform_feedback ||
-                    pass.iterations != 1 || pass.depth_attachment ||
+                if (pass.compute || pass.transform_feedback || !pass.cpu.empty() ||
+                    !pass.kernel.empty() || pass.depth_attachment ||
                     pass.depth_test != DepthTest::Disabled)
                     return std::unexpected(
-                        pass.name + ": GLES 2.0 requires a non-iterated render-only color pass");
+                        pass.name + ": GLES 2.0 requires a color-only raster pass");
+                if (i == final_index && (pass.phase != Phase::Render || pass.iterations != 1))
+                    return std::unexpected(
+                        pass.name + ": the final GLES 2.0 pass must be a single render iteration");
                 for (const auto &input : pass.inputs) {
                     if (input.resource.kind != ResourceKind::Texture) continue;
                     const auto &texture = package.textures[input.resource.index];
-                    if (std::ranges::any_of(pass.outputs, [&](Ref output) {
-                            return output.kind == ResourceKind::Texture &&
-                                   output.index == input.resource.index;
-                        }))
+                    const bool aliases = std::ranges::any_of(pass.outputs, [&](Ref output) {
+                        return output.kind == ResourceKind::Texture &&
+                               output.index == input.resource.index;
+                    });
+                    if (aliases && !texture.ping_pong)
                         return std::unexpected(
                             pass.name + ": GLES 2.0 cannot sample a texture it also writes");
-                    if (input.resource.side != Side::Single ||
-                        (!texture.image_depth && !written[input.resource.index]))
-                        return std::unexpected(
-                            pass.name + ": GLES 2.0 texture input '" + texture.name +
-                            "' must be an immutable volume or written by an earlier pass");
+                    // Transient storage must be produced earlier in the frame;
+                    // persistent storage keeps the previous frame (zeros first).
+                    if (!texture.image_depth && texture.lifetime == Lifetime::Transient &&
+                        !written[input.resource.index])
+                        return std::unexpected(pass.name + ": GLES 2.0 texture input '" +
+                                               texture.name +
+                                               "' must be an immutable volume or written by an "
+                                               "earlier pass");
                 }
-                if (i == package.passes.size() - 1) {
+                if (i == final_index) {
                     if (pass.outputs.size() != 1 ||
                         pass.outputs.front().kind != ResourceKind::Output)
                         return std::unexpected(
@@ -875,15 +885,14 @@ namespace hyprimate::shader {
                     return std::unexpected(
                         pass.name + ": an intermediate GLES 2.0 pass must write a texture");
                 for (const Ref output : pass.outputs) {
-                    if (output.kind != ResourceKind::Texture || output.side != Side::Single ||
+                    if (output.kind != ResourceKind::Texture ||
+                        output.side != (package.textures[output.index].ping_pong ? Side::Write
+                                                                                 : Side::Single) ||
                         package.textures[output.index].image_depth)
                         return std::unexpected(
                             pass.name +
-                            ": an intermediate GLES 2.0 pass must write a single-sided 2D texture");
-                    if (!written[output.index] && !pass.clear)
-                        return std::unexpected(
-                            pass.name +
-                            ": the first write to a GLES 2.0 intermediate must clear it");
+                            ": an intermediate GLES 2.0 pass must write a 2D render-target "
+                            "texture on its declared side");
                     written[output.index] = true;
                 }
             }
@@ -909,11 +918,9 @@ namespace hyprimate::shader {
                 return std::unexpected(
                     "field resources are outside the GLES 2.0 direct raster path");
             for (const auto &texture : package.textures) {
-                if (texture.ping_pong || texture.first_owner_extent ||
-                    (!texture.image.empty() && !texture.image_depth))
-                    return std::unexpected(
-                        "GLES 2.0 texture '" + texture.name +
-                        "' is not a single-sided render target or immutable R8 volume");
+                if (texture.first_owner_extent || (!texture.image.empty() && !texture.image_depth))
+                    return std::unexpected("GLES 2.0 texture '" + texture.name +
+                                           "' is not a render target or immutable R8 volume");
             }
             if (!package.buffers.empty())
                 return std::unexpected("buffers are outside the GLES 2.0 direct raster path");

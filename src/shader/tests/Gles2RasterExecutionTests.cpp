@@ -135,12 +135,6 @@ namespace {
                   .find("sidecar-admitted") != std::string::npos);
 
         auto pass = fade_like_pass();
-        pass.phase = Phase::Initialize;
-        CHECK(Gles2RasterPass::prepare(fake_caps(), package, pass, vertex, fragment)
-                  .error()
-                  .find("render-phase") != std::string::npos);
-
-        pass = fade_like_pass();
         pass.compute = true;
         CHECK(Gles2RasterPass::prepare(fake_caps(), package, pass, vertex, fragment)
                   .error()
@@ -1033,6 +1027,144 @@ void main() {
         check(glGetError() == GL_NO_ERROR, "MRT runtime test left a GL error");
     }
 
+    // Persistent ping-pong state across frames: an initialize pass seeds it, an
+    // iterated update pass advances it once per committed tick, and the render
+    // pass presents the current read side. Every stored value is quantized to
+    // RGBA8, which the expectations model exactly.
+    void run_ping_pong_draws() {
+        Package package;
+        package.version = 2;
+        Texture state;
+        state.name = "state";
+        state.ping_pong = true;
+        state.size.width = WIDTH;
+        state.size.height = HEIGHT;
+        package.textures = {state};
+        constexpr Ref read_state{ResourceKind::Texture, 0, Side::Read};
+        constexpr Ref write_state{ResourceKind::Texture, 0, Side::Write};
+
+        Pass seed;
+        seed.name = "seed";
+        seed.phase = Phase::Initialize;
+        seed.vertex = default_vertex();
+        seed.outputs = {write_state};
+        seed.fragment = R"GLSL(
+layout(location = 0) out vec4 color;
+void main() { color = vec4(0.4, 0.4, 0.4, 1.0); }
+)GLSL";
+        Pass step;
+        step.name = "step";
+        step.phase = Phase::Update;
+        step.vertex = default_vertex();
+        step.iterations = 2;
+        step.clear = false;
+        step.inputs = {{"previous", read_state}};
+        step.outputs = {write_state};
+        step.fragment = R"GLSL(
+uniform sampler2D previous;
+layout(location = 0) out vec4 color;
+void main() {
+    vec3 prior = texture(previous, hypr_window_uv()).rgb;
+    color = vec4(prior * 0.5 + 0.125 + float(hypr_iteration) * 0.0625, 1.0);
+}
+)GLSL";
+        Pass present;
+        present.name = "present";
+        present.vertex = default_vertex();
+        present.inputs = {{"state", read_state}};
+        present.outputs = {{ResourceKind::Output}};
+        present.fragment = R"GLSL(
+uniform sampler2D state;
+layout(location = 0) out vec4 color;
+void main() { color = texture(state, hypr_window_uv()); }
+)GLSL";
+        package.passes = {seed, step, present};
+
+        std::array<std::uint8_t, PIXEL_BYTES> texels{};
+        for (unsigned i = 0; i < WIDTH * HEIGHT; ++i) texels[i * 4 + 3] = 255;
+        GLuint source_texture = 0;
+        glGenTextures(1, &source_texture);
+        glBindTexture(GL_TEXTURE_2D, source_texture);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+        glTexImage2D(
+            GL_TEXTURE_2D, 0, GL_RGBA, WIDTH, HEIGHT, 0, GL_RGBA, GL_UNSIGNED_BYTE, texels.data());
+        check(glGetError() == GL_NO_ERROR, "ping-pong source upload failed");
+
+        Program program;
+        Instance instance;
+        std::string error;
+        const bool program_ready = program.initialize(package, {}, error);
+        check(program_ready, error);
+        const bool instance_ready = instance.initialize(program, WIDTH, HEIGHT, error);
+        check(instance_ready, error);
+
+        Source source;
+        source.texture = source_texture;
+        source.width = WIDTH;
+        source.height = HEIGHT;
+        source.uv = {0, 0, 1, 1};
+        Target target;
+        target.width = WIDTH;
+        target.height = HEIGHT;
+        target.domain = {0, 0, 1, 1};
+        const auto expect_gray = [&](std::uint8_t value, const char *label) {
+            const auto pixels = read_pixels();
+            const std::array<std::uint8_t, 4> expected{value, value, value, 255};
+            for (unsigned y = 0; y < HEIGHT; ++y)
+                for (unsigned x = 0; x < WIDTH; ++x)
+                    if (pixel_at(pixels, x, y) != expected) {
+                        const auto actual = pixel_at(pixels, x, y);
+                        throw std::runtime_error(
+                            std::string{label} + ": pixel (" + std::to_string(x) + ", " +
+                            std::to_string(y) + ") is " + std::to_string(actual[0]) + "," +
+                            std::to_string(actual[1]) + "," + std::to_string(actual[2]) + "," +
+                            std::to_string(actual[3]) + ", expected " + std::to_string(value));
+                    }
+        };
+        // Seed 0.4 -> 102. Tick 1 iteration 0: 102/255*0.5+0.125 -> 83;
+        // iteration 1: 83/255*0.5+0.125+0.0625 -> 89.
+        Frame frame;
+        frame.tick = 1;
+        frame.width = WIDTH;
+        frame.height = HEIGHT;
+        instance.advance(frame);
+        const bool first = instance.render(source, target, true, error);
+        check(first, error);
+        expect_gray(89, "first tick");
+        CHECK(instance.statistics().initialize_passes == 1);
+        CHECK(instance.statistics().update_passes == 2);
+        CHECK(instance.statistics().render_passes == 1);
+        CHECK(instance.statistics().draws == 4);
+
+        // Without a new tick the persistent state does not advance.
+        const bool repeat = instance.render(source, target, true, error);
+        check(repeat, error);
+        expect_gray(89, "repeated render");
+        CHECK(instance.statistics().update_passes == 2);
+
+        // Tick 2: 89 -> 76 -> 86; the seed does not run again.
+        frame.tick = 2;
+        instance.advance(frame);
+        const bool second = instance.render(source, target, true, error);
+        check(second, error);
+        expect_gray(86, "second tick");
+        CHECK(instance.statistics().initialize_passes == 1);
+        CHECK(instance.statistics().update_passes == 4);
+
+        Program owner_extent;
+        auto declined = package;
+        declined.textures[0].first_owner_extent = true;
+        CHECK(!owner_extent.initialize(declined, {}, error));
+        Program iterated_final;
+        declined = package;
+        declined.passes.back().iterations = 2;
+        CHECK(!iterated_final.initialize(declined, {}, error));
+        CHECK(error.find("single render iteration") != std::string::npos);
+        glDeleteTextures(1, &source_texture);
+        check(glGetError() == GL_NO_ERROR, "ping-pong runtime test left a GL error");
+    }
+
     int runtime_tests(const char *manifest, const char *sidecar_path, bool require_split) {
         EglContext context{2};
         if (!context.valid) return 77;
@@ -1084,6 +1216,7 @@ void main() {
         }
         run_fade_draws(caps, *package, pass, vertex, fragment);
         run_mrt_draws(caps, require_split);
+        run_ping_pong_draws();
         return EXIT_SUCCESS;
     }
 }  // namespace
