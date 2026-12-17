@@ -1,0 +1,813 @@
+// Runtime execution tests for the GLES 2.0 direct raster path (P3 Phase
+// C2/C3). The fragment shader under test is the real representative Fade
+// effect (effects/fade): raster_sources emits its authored ESSL 300 es pair,
+// the production sidecar loader (Gles2SidecarLoader::translate_sources, ABI
+// v2) translates it to the ESSL 1.00 pair the executor consumes, and the
+// host-facing draw boundary is the runtime's Frame / Source / Target / Values
+// contracts. Rendering is proven by pixels, never by source text. The test
+// takes the sidecar library path as argv[2]; without a loadable sidecar it
+// skips (77) like every other unavailable-capability report.
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstdint>
+#include <cstdlib>
+#include <cstring>
+#include <iostream>
+#include <optional>
+#include <span>
+#include <stdexcept>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+#include <EGL/egl.h>
+#include <GLES3/gl3.h>
+
+#include "Check.hpp"
+#include "gl/Gles2Capabilities.hpp"
+#include "shader/Gles2RasterExecution.hpp"
+#include "shader/Gles2SidecarLoader.hpp"
+#include "shader/Package.hpp"
+
+namespace {
+    using namespace hyprimate::shader;
+    using hyprimate::gl::Gles2Capabilities;
+    constexpr unsigned WIDTH = 4, HEIGHT = 4;
+    constexpr std::size_t PIXELS = WIDTH * HEIGHT;
+    constexpr std::size_t PIXEL_BYTES = PIXELS * 4;
+
+    void check(bool condition, std::string_view message) {
+        if (!condition) throw std::runtime_error(std::string{message});
+    }
+
+    // ---- declines before any GL call (no context exists in this section) ----
+
+    Gles2Capabilities fake_caps() noexcept {
+        Gles2Capabilities caps;
+        caps.is_es = true;
+        caps.major_version = 2;
+        caps.fragment_highp_float = true;
+        caps.gles2_admitted = true;
+        return caps;
+    }
+
+    Gles2SidecarBinding mk_attr(std::string name, std::uint32_t location) noexcept {
+        Gles2SidecarBinding binding;
+        binding.kind = Gles2SidecarBindingKind::Attribute;
+        binding.name = std::move(name);
+        binding.location = location;
+        binding.scalar_type = HYPRIMATE_GLES2_SCALAR_FLOAT;
+        binding.components = 1;
+        return binding;
+    }
+
+    Gles2SidecarBinding mk_uniform(std::string name,
+        std::int32_t scalar_type,
+        std::int32_t role,
+        std::uint32_t components = 1) noexcept {
+        Gles2SidecarBinding binding;
+        binding.kind = Gles2SidecarBindingKind::Uniform;
+        binding.name = std::move(name);
+        binding.scalar_type = scalar_type;
+        binding.role = role;
+        binding.components = components;
+        return binding;
+    }
+
+    Gles2SidecarBinding mk_sampler(std::string name, std::string source = {}) noexcept {
+        Gles2SidecarBinding binding;
+        binding.kind = Gles2SidecarBindingKind::Sampler;
+        binding.name = std::move(name);
+        binding.source = std::move(source);
+        return binding;
+    }
+
+    Gles2SidecarOutcome fake_outcome(std::vector<Gles2SidecarBinding> bindings) {
+        Gles2SidecarOutcome outcome;
+        outcome.status = Gles2SidecarStatus::Admitted;
+        outcome.source = "#version 100\nvoid main() {}\n";
+        outcome.bindings = std::move(bindings);
+        return outcome;
+    }
+
+    Gles2SidecarOutcome fake_vertex() {
+        return fake_outcome({mk_attr("a_vertex_id", 0)});
+    }
+
+    Package fade_like_package() {
+        Package package;
+        Parameter tint;
+        tint.name = "tint";
+        tint.initial = {ValueType::Vec3, {1, 1, 1, 0}, 0};
+        package.parameters.push_back(tint);
+        return package;
+    }
+
+    Pass fade_like_pass() {
+        Pass pass;
+        pass.name = "render";
+        return pass;
+    }
+
+    void declines_before_gl() {
+        const Gles2SidecarOutcome fragment = fake_outcome({});
+        const Package package = fade_like_package();
+
+        auto vertex = fake_vertex();
+        auto caps = fake_caps();
+        caps.is_es = false;
+        CHECK(!Gles2RasterPass::prepare(caps, package, fade_like_pass(), vertex, fragment));
+
+        caps = fake_caps();
+        caps.fragment_highp_float = false;
+        CHECK(Gles2RasterPass::prepare(caps, package, fade_like_pass(), vertex, fragment)
+                  .error()
+                  .find("highp") != std::string::npos);
+
+        auto declined = fake_outcome({mk_attr("a_vertex_id", 0)});
+        declined.status = Gles2SidecarStatus::Declined;
+        declined.reason = "sidecar declined";
+        CHECK(Gles2RasterPass::prepare(fake_caps(), package, fade_like_pass(), declined, fragment)
+                  .error()
+                  .find("sidecar-admitted") != std::string::npos);
+
+        auto pass = fade_like_pass();
+        pass.phase = Phase::Initialize;
+        CHECK(Gles2RasterPass::prepare(fake_caps(), package, pass, vertex, fragment)
+                  .error()
+                  .find("render-phase") != std::string::npos);
+
+        pass = fade_like_pass();
+        pass.compute = true;
+        CHECK(Gles2RasterPass::prepare(fake_caps(), package, pass, vertex, fragment)
+                  .error()
+                  .find("compute") != std::string::npos);
+
+        pass = fade_like_pass();
+        pass.transform_feedback = true;
+        CHECK(Gles2RasterPass::prepare(fake_caps(), package, pass, vertex, fragment)
+                  .error()
+                  .find("transform feedback") != std::string::npos);
+
+        pass = fade_like_pass();
+        pass.kernel = "kernel";
+        CHECK(Gles2RasterPass::prepare(fake_caps(), package, pass, vertex, fragment)
+                  .error()
+                  .find("CPU-driven") != std::string::npos);
+
+        pass = fade_like_pass();
+        pass.cpu = "cpu";
+        CHECK(Gles2RasterPass::prepare(fake_caps(), package, pass, vertex, fragment)
+                  .error()
+                  .find("CPU-driven") != std::string::npos);
+
+        pass = fade_like_pass();
+        pass.cpu_parameters.push_back(0);
+        CHECK(Gles2RasterPass::prepare(fake_caps(), package, pass, vertex, fragment)
+                  .error()
+                  .find("CPU-driven") != std::string::npos);
+
+        pass = fade_like_pass();
+        pass.blocks.push_back({"block", {}});
+        CHECK(Gles2RasterPass::prepare(fake_caps(), package, pass, vertex, fragment)
+                  .error()
+                  .find("uniform blocks") != std::string::npos);
+
+        pass = fade_like_pass();
+        pass.workspace_items = WorkspaceItems::Previews;
+        CHECK(Gles2RasterPass::prepare(fake_caps(), package, pass, vertex, fragment)
+                  .error()
+                  .find("workspace item") != std::string::npos);
+
+        pass = fade_like_pass();
+        pass.mesh = 0;
+        CHECK(Gles2RasterPass::prepare(fake_caps(), package, pass, vertex, fragment)
+                  .error()
+                  .find("mesh") != std::string::npos);
+
+        pass = fade_like_pass();
+        pass.depth_test = DepthTest::Less;
+        CHECK(Gles2RasterPass::prepare(fake_caps(), package, pass, vertex, fragment)
+                  .error()
+                  .find("depth") != std::string::npos);
+
+        auto extended = fake_outcome({});
+        extended.required_extensions.push_back("GL_OES_standard_derivatives");
+        CHECK(Gles2RasterPass::prepare(fake_caps(), package, fade_like_pass(), vertex, extended)
+                  .error()
+                  .find("GL_OES_standard_derivatives") != std::string::npos);
+
+        extended = fake_outcome({});
+        extended.required_extensions.push_back("GL_OES_unknown_extension");
+        CHECK(Gles2RasterPass::prepare(fake_caps(), package, fade_like_pass(), vertex, extended)
+                  .error()
+                  .find("GL_OES_unknown_extension") != std::string::npos);
+
+        auto missing_id = fake_outcome({});
+        CHECK(Gles2RasterPass::prepare(fake_caps(), package, fade_like_pass(), missing_id, fragment)
+                  .error()
+                  .find("default quad contract") != std::string::npos);
+
+        auto other_id = fake_outcome({mk_attr("a_position", 0)});
+        CHECK(Gles2RasterPass::prepare(fake_caps(), package, fade_like_pass(), other_id, fragment)
+                  .error()
+                  .find("a_position") != std::string::npos);
+
+        auto with_fragment_attribute = fake_outcome({mk_attr("a_position", 0)});
+        CHECK(Gles2RasterPass::prepare(
+                  fake_caps(), package, fade_like_pass(), vertex, with_fragment_attribute)
+                  .error()
+                  .find("must not reflect vertex attributes") != std::string::npos);
+
+        auto with_array = fake_vertex();
+        with_array.bindings.push_back(
+            mk_uniform("u_array", HYPRIMATE_GLES2_SCALAR_FLOAT, HYPRIMATE_GLES2_ROLE_PLAIN));
+        with_array.bindings.back().array_size = 2;
+        CHECK(Gles2RasterPass::prepare(fake_caps(), package, fade_like_pass(), with_array, fragment)
+                  .error()
+                  .find("uniform arrays") != std::string::npos);
+
+        auto with_uint_vector = fake_vertex();
+        with_uint_vector.bindings.push_back(mk_uniform("u_uint",
+            HYPRIMATE_GLES2_SCALAR_UNSIGNED_INTEGER,
+            HYPRIMATE_GLES2_ROLE_LOWERED_UINT32,
+            2));
+        CHECK(Gles2RasterPass::prepare(
+                  fake_caps(), package, fade_like_pass(), with_uint_vector, fragment)
+                  .error()
+                  .find("uint32 vector") != std::string::npos);
+
+        auto with_unknown = fake_vertex();
+        with_unknown.bindings.push_back(
+            mk_uniform("u_unknown", HYPRIMATE_GLES2_SCALAR_FLOAT, HYPRIMATE_GLES2_ROLE_PLAIN));
+        CHECK(
+            Gles2RasterPass::prepare(fake_caps(), package, fade_like_pass(), with_unknown, fragment)
+                .error()
+                .find("neither a served builtin nor a package parameter") != std::string::npos);
+
+        auto with_bad_builtin_type = fake_vertex();
+        with_bad_builtin_type.bindings.push_back(mk_uniform(
+            "hypr_progress", HYPRIMATE_GLES2_SCALAR_FLOAT, HYPRIMATE_GLES2_ROLE_PLAIN, 2));
+        CHECK(Gles2RasterPass::prepare(
+                  fake_caps(), package, fade_like_pass(), with_bad_builtin_type, fragment)
+                  .error()
+                  .find("does not match the builtin uniform type") != std::string::npos);
+
+        auto with_orphan_texsize = fake_vertex();
+        with_orphan_texsize.bindings.push_back(mk_uniform("hypr_texsize_hypr_source",
+            HYPRIMATE_GLES2_SCALAR_FLOAT,
+            HYPRIMATE_GLES2_ROLE_TEXTURE_SIZE,
+            2));
+        with_orphan_texsize.bindings.back().source = "hypr_source";
+        CHECK(Gles2RasterPass::prepare(
+                  fake_caps(), package, fade_like_pass(), with_orphan_texsize, fragment)
+                  .error()
+                  .find("names no reflected sampler") != std::string::npos);
+
+        auto with_destination_texsize = fake_vertex();
+        with_destination_texsize.bindings.push_back(mk_sampler("hypr_destination"));
+        with_destination_texsize.bindings.push_back(mk_uniform("hypr_texsize_hypr_destination",
+            HYPRIMATE_GLES2_SCALAR_FLOAT,
+            HYPRIMATE_GLES2_ROLE_TEXTURE_SIZE,
+            2));
+        with_destination_texsize.bindings.back().source = "hypr_destination";
+        CHECK(Gles2RasterPass::prepare(
+                  fake_caps(), package, fade_like_pass(), with_destination_texsize, fragment)
+                  .error()
+                  .find("requires the source extent") != std::string::npos);
+
+        auto with_odd_sampler = fake_vertex();
+        with_odd_sampler.bindings.push_back(mk_sampler("a_other_sampler"));
+        CHECK(Gles2RasterPass::prepare(
+                  fake_caps(), package, fade_like_pass(), with_odd_sampler, fragment)
+                  .error()
+                  .find("borrowed-texture contract") != std::string::npos);
+    }
+
+    // ---- the real Fade pair through the production sidecar loader ----
+
+    struct EglContext {
+        EGLDisplay display = EGL_NO_DISPLAY;
+        EGLSurface surface = EGL_NO_SURFACE;
+        EGLContext context = EGL_NO_CONTEXT;
+        bool valid = false;
+
+        explicit EglContext(EGLint version) {
+            display = eglGetDisplay(EGL_DEFAULT_DISPLAY);
+            EGLint major = 0, minor = 0;
+            if (display == EGL_NO_DISPLAY || eglInitialize(display, &major, &minor) == EGL_FALSE ||
+                eglBindAPI(EGL_OPENGL_ES_API) == EGL_FALSE)
+                return;
+            const EGLint config_attributes[] = {EGL_SURFACE_TYPE,
+                EGL_PBUFFER_BIT,
+                EGL_RENDERABLE_TYPE,
+                EGL_OPENGL_ES2_BIT,
+                EGL_RED_SIZE,
+                8,
+                EGL_GREEN_SIZE,
+                8,
+                EGL_BLUE_SIZE,
+                8,
+                EGL_ALPHA_SIZE,
+                8,
+                EGL_NONE};
+            EGLConfig config{};
+            EGLint count = 0;
+            if (eglChooseConfig(display, config_attributes, &config, 1, &count) == EGL_FALSE ||
+                count != 1)
+                return;
+            const EGLint surface_attributes[] = {EGL_WIDTH,
+                static_cast<EGLint>(WIDTH),
+                EGL_HEIGHT,
+                static_cast<EGLint>(HEIGHT),
+                EGL_NONE};
+            const EGLint context_attributes[] = {EGL_CONTEXT_CLIENT_VERSION, version, EGL_NONE};
+            surface = eglCreatePbufferSurface(display, config, surface_attributes);
+            context = eglCreateContext(display, config, EGL_NO_CONTEXT, context_attributes);
+            valid = surface != EGL_NO_SURFACE && context != EGL_NO_CONTEXT &&
+                    eglMakeCurrent(display, surface, surface, context) != EGL_FALSE;
+        }
+
+        ~EglContext() {
+            if (display == EGL_NO_DISPLAY) return;
+            eglMakeCurrent(display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
+            if (context != EGL_NO_CONTEXT) eglDestroyContext(display, context);
+            if (surface != EGL_NO_SURFACE) eglDestroySurface(display, surface);
+            eglTerminate(display);
+        }
+    };
+
+    // ---- caller state the executor must restore exactly ----
+
+    struct CallerSnapshot {
+        GLint program = 0;
+        GLint active_texture = 0;
+        GLint buffer_binding = 0;
+        bool culling = false;
+        bool blending = false;
+        GLint blend_source = 0, blend_destination = 0, blend_source_alpha = 0;
+        GLint blend_destination_alpha = 0, blend_equation_rgb = 0, blend_equation_alpha = 0;
+        GLint viewport[4] = {};
+        GLint vertex_array_binding = 0;
+        // Owned-location attribute state on the no-VAO path.
+        GLint attrib_enabled = 0, attrib_size = 0, attrib_type = 0, attrib_stride = 0;
+        GLint attrib_normalized = 0;
+        void *attrib_pointer = nullptr;
+        bool track_attrib = false;
+
+        void capture(const Gles2Capabilities &caps) {
+            glGetIntegerv(GL_CURRENT_PROGRAM, &program);
+            glGetIntegerv(GL_ACTIVE_TEXTURE, &active_texture);
+            glGetIntegerv(GL_ARRAY_BUFFER_BINDING, &buffer_binding);
+            culling = glIsEnabled(GL_CULL_FACE) == GL_TRUE;
+            blending = glIsEnabled(GL_BLEND) == GL_TRUE;
+            glGetIntegerv(GL_BLEND_SRC_RGB, &blend_source);
+            glGetIntegerv(GL_BLEND_DST_RGB, &blend_destination);
+            glGetIntegerv(GL_BLEND_SRC_ALPHA, &blend_source_alpha);
+            glGetIntegerv(GL_BLEND_DST_ALPHA, &blend_destination_alpha);
+            glGetIntegerv(GL_BLEND_EQUATION_RGB, &blend_equation_rgb);
+            glGetIntegerv(GL_BLEND_EQUATION_ALPHA, &blend_equation_alpha);
+            glGetIntegerv(GL_VIEWPORT, viewport);
+            vertex_array_binding = 0;
+            if (caps.vertex_array_object.available)
+                glGetIntegerv(GL_VERTEX_ARRAY_BINDING, &vertex_array_binding);
+            if (track_attrib) {
+                glGetVertexAttribiv(0, GL_VERTEX_ATTRIB_ARRAY_ENABLED, &attrib_enabled);
+                attrib_size = 0;
+                attrib_type = 0;
+                attrib_stride = 0;
+                attrib_normalized = 0;
+                attrib_pointer = nullptr;
+                if (attrib_enabled == GL_TRUE) {
+                    glGetVertexAttribiv(0, GL_VERTEX_ATTRIB_ARRAY_SIZE, &attrib_size);
+                    glGetVertexAttribiv(0, GL_VERTEX_ATTRIB_ARRAY_TYPE, &attrib_type);
+                    glGetVertexAttribiv(0, GL_VERTEX_ATTRIB_ARRAY_STRIDE, &attrib_stride);
+                    glGetVertexAttribiv(0, GL_VERTEX_ATTRIB_ARRAY_NORMALIZED, &attrib_normalized);
+                    glGetVertexAttribPointerv(0, GL_VERTEX_ATTRIB_ARRAY_POINTER, &attrib_pointer);
+                }
+            }
+        }
+    };
+
+    void check_restored(const CallerSnapshot &before, const CallerSnapshot &after) {
+        CHECK(after.program == before.program);
+        CHECK(after.active_texture == before.active_texture);
+        CHECK(after.buffer_binding == before.buffer_binding);
+        CHECK(after.culling == before.culling);
+        CHECK(after.blending == before.blending);
+        CHECK(after.blend_source == before.blend_source);
+        CHECK(after.blend_destination == before.blend_destination);
+        CHECK(after.blend_source_alpha == before.blend_source_alpha);
+        CHECK(after.blend_destination_alpha == before.blend_destination_alpha);
+        CHECK(after.blend_equation_rgb == before.blend_equation_rgb);
+        CHECK(after.blend_equation_alpha == before.blend_equation_alpha);
+        CHECK(std::equal(
+            std::begin(before.viewport), std::end(before.viewport), std::begin(after.viewport)));
+        CHECK(after.vertex_array_binding == before.vertex_array_binding);
+        CHECK(after.attrib_enabled == before.attrib_enabled);
+        CHECK(after.attrib_size == before.attrib_size);
+        CHECK(after.attrib_type == before.attrib_type);
+        CHECK(after.attrib_stride == before.attrib_stride);
+        CHECK(after.attrib_normalized == before.attrib_normalized);
+        CHECK(after.attrib_pointer == before.attrib_pointer);
+        CHECK(glGetError() == GL_NO_ERROR);
+    }
+
+    // ---- Fade texel model: one exact float per channel, uploaded as FLOAT ----
+
+    struct Texel {
+        float r, g, b, a;
+    };
+
+    [[nodiscard]] Texel source_texel(unsigned x, unsigned y) noexcept {
+        return {(x + 1) / 8.0F, (y + 1) / 8.0F, 0.25F, 1.0F};
+    }
+
+    [[nodiscard]] std::uint8_t byte(float value) noexcept {
+        return static_cast<std::uint8_t>(std::lround(255.0F * std::clamp(value, 0.0F, 1.0F)));
+    }
+
+    [[nodiscard]] std::array<std::uint8_t, PIXEL_BYTES> read_pixels() {
+        std::array<std::uint8_t, PIXEL_BYTES> pixels{};
+        glPixelStorei(GL_PACK_ALIGNMENT, 1);
+        glReadPixels(0, 0, WIDTH, HEIGHT, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
+        check(glGetError() == GL_NO_ERROR, "pixel readback failed");
+        return pixels;
+    }
+
+    // One pixel at (x, y), y counted from the bottom like glReadPixels rows.
+    [[nodiscard]] std::array<std::uint8_t, 4> pixel_at(
+        const std::array<std::uint8_t, PIXEL_BYTES> &pixels, unsigned x, unsigned y) noexcept {
+        const std::size_t offset = (y * WIDTH + x) * 4;
+        return {pixels[offset], pixels[offset + 1], pixels[offset + 2], pixels[offset + 3]};
+    }
+
+    // The fade fragment: color = vec4(source.rgb * tint, source.a) * coverage,
+    // or vec4(source.r * coverage) under the blur mask.
+    [[nodiscard]] std::array<std::uint8_t, 4> expected_fade_pixel(
+        unsigned x, unsigned y, float coverage, const std::array<float, 3> &tint, bool blur) {
+        const Texel texel = source_texel(x, y);
+        if (blur) {
+            const std::uint8_t weight = byte(texel.r * coverage);
+            return {weight, weight, weight, weight};
+        }
+        return {byte(texel.r * tint[0] * coverage),
+            byte(texel.g * tint[1] * coverage),
+            byte(texel.b * tint[2] * coverage),
+            byte(texel.a * coverage)};
+    }
+
+    const std::array<float, 3> TINT{1.0F, 0.5F, 0.25F};
+
+    [[nodiscard]] Values tint_values() {
+        return {Value{ValueType::Vec3, {TINT[0], TINT[1], TINT[2], 0}, 0}};
+    }
+
+    [[nodiscard]] Frame fade_frame(float progress, Event event) noexcept {
+        Frame frame;
+        frame.progress = progress;
+        frame.event = event;
+        return frame;
+    }
+
+    void run_fade_draws(const Gles2Capabilities &caps,
+        const Package &package,
+        const Pass &pass,
+        const Gles2SidecarOutcome &vertex,
+        const Gles2SidecarOutcome &fragment) {
+        // The borrowed source: one exact float per channel, NEAREST, identity
+        // rect (hypr_source_uv = hypr_domain = (0, 0, 1, 1)) so every pixel
+        // maps to its own texel center.
+        std::array<float, PIXELS * 4> texels{};
+        for (unsigned y = 0; y < HEIGHT; ++y) {
+            for (unsigned x = 0; x < WIDTH; ++x) {
+                const Texel texel = source_texel(x, y);
+                const std::size_t offset = (y * WIDTH + x) * 4;
+                texels[offset] = texel.r;
+                texels[offset + 1] = texel.g;
+                texels[offset + 2] = texel.b;
+                texels[offset + 3] = texel.a;
+            }
+        }
+        GLuint source_texture = 0;
+        glGenTextures(1, &source_texture);
+        check(source_texture != 0, "source texture generation failed");
+        glActiveTexture(GL_TEXTURE0);
+        glBindTexture(GL_TEXTURE_2D, source_texture);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, WIDTH, HEIGHT, 0, GL_RGBA, GL_FLOAT, texels.data());
+        check(glGetError() == GL_NO_ERROR, "source texture upload failed");
+
+        const auto prepared = Gles2RasterPass::prepare(caps, package, pass, vertex, fragment);
+        check(static_cast<bool>(prepared), prepared ? "" : prepared.error());
+
+        // Distinctive caller state around the draws.
+        const GLuint caller_program = glCreateProgram();
+        check(caller_program != 0, "caller program creation failed");
+        const char *const caller_vertex =
+            "attribute float a_caller;\nvoid main() { gl_Position = vec4(a_caller); }";
+        const char *const caller_fragment = "void main() { gl_FragColor = vec4(1.0); }";
+        const GLuint caller_shader_vertex = glCreateShader(GL_VERTEX_SHADER);
+        const GLuint caller_shader_fragment = glCreateShader(GL_FRAGMENT_SHADER);
+        glShaderSource(caller_shader_vertex, 1, &caller_vertex, nullptr);
+        glShaderSource(caller_shader_fragment, 1, &caller_fragment, nullptr);
+        glCompileShader(caller_shader_vertex);
+        glCompileShader(caller_shader_fragment);
+        glAttachShader(caller_program, caller_shader_vertex);
+        glAttachShader(caller_program, caller_shader_fragment);
+        glLinkProgram(caller_program);
+        glDeleteShader(caller_shader_vertex);
+        glDeleteShader(caller_shader_fragment);
+        GLint linked = GL_FALSE;
+        glGetProgramiv(caller_program, GL_LINK_STATUS, &linked);
+        check(linked == GL_TRUE, "caller program link failed");
+
+        GLuint caller_buffer = 0, caller_texture0 = 0, caller_texture1 = 0;
+        glGenBuffers(1, &caller_buffer);
+        glBindBuffer(GL_ARRAY_BUFFER, caller_buffer);
+        const std::array<float, 4> caller_data{0.25F, 0.5F, 0.75F, 1.0F};
+        glBufferData(GL_ARRAY_BUFFER, sizeof(caller_data), caller_data.data(), GL_STATIC_DRAW);
+        glGenTextures(1, &caller_texture0);
+        glBindTexture(GL_TEXTURE_2D, caller_texture0);
+        glTexImage2D(
+            GL_TEXTURE_2D, 0, GL_RGBA, WIDTH, HEIGHT, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+        glActiveTexture(GL_TEXTURE1);
+        glGenTextures(1, &caller_texture1);
+        glBindTexture(GL_TEXTURE_2D, caller_texture1);
+        glTexImage2D(
+            GL_TEXTURE_2D, 0, GL_RGBA, WIDTH, HEIGHT, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+        glActiveTexture(GL_TEXTURE1);
+        glUseProgram(caller_program);
+        glEnable(GL_CULL_FACE);
+        glEnable(GL_BLEND);
+        glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+        glBlendEquation(GL_FUNC_REVERSE_SUBTRACT);
+        glViewport(0, 0, WIDTH, HEIGHT);
+        glDisable(GL_DITHER);
+        glDisable(GL_DEPTH_TEST);
+        check(glGetError() == GL_NO_ERROR, "caller state setup failed");
+
+        Source source;
+        source.texture = source_texture;
+        source.width = WIDTH;
+        source.height = HEIGHT;
+        source.uv = {0, 0, 1, 1};
+        Target target;
+        target.width = WIDTH;
+        target.height = HEIGHT;
+        target.domain = {0, 0, 1, 1};
+
+        // Clear first (default mask), then the masked draw proves the executor
+        // respects and never rewrites the color mask: red stays at the clear
+        // value while green/blue/alpha carry the fade result.
+        glClearColor(0.0F, 0.2F, 0.4F, 1.0F);
+        glClear(GL_COLOR_BUFFER_BIT);
+        glColorMask(GL_FALSE, GL_TRUE, GL_TRUE, GL_TRUE);
+        CallerSnapshot before{};
+        before.capture(caps);
+        const auto drawn =
+            prepared->draw(fade_frame(0.25F, Event::Open), source, target, tint_values());
+        check(static_cast<bool>(drawn), drawn ? "" : drawn.error());
+        const auto pixels = read_pixels();
+        for (unsigned y = 0; y < HEIGHT; ++y) {
+            for (unsigned x = 0; x < WIDTH; ++x) {
+                const auto expected = expected_fade_pixel(x, y, 0.25F, TINT, false);
+                const auto actual = pixel_at(pixels, x, y);
+                CHECK(actual[0] == 0);  // red masked off through the draw
+                CHECK(actual[1] == expected[1]);
+                CHECK(actual[2] == expected[2]);
+                CHECK(actual[3] == expected[3]);
+            }
+        }
+        CallerSnapshot after{};
+        after.capture(caps);
+        check_restored(before, after);
+        glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+
+        // Event Close flips coverage to 1 - progress.
+        glClearColor(0.0F, 0.0F, 0.0F, 1.0F);
+        glClear(GL_COLOR_BUFFER_BIT);
+        before.capture(caps);
+        const auto drawn_closing =
+            prepared->draw(fade_frame(0.25F, Event::Close), source, target, tint_values());
+        check(static_cast<bool>(drawn_closing), drawn_closing ? "" : drawn_closing.error());
+        const auto closing_pixels = read_pixels();
+        for (unsigned y = 0; y < HEIGHT; ++y) {
+            for (unsigned x = 0; x < WIDTH; ++x) {
+                const auto expected = expected_fade_pixel(x, y, 0.75F, TINT, false);
+                const auto actual = pixel_at(closing_pixels, x, y);
+                CHECK(std::equal(actual.begin(), actual.end(), expected.begin()));
+            }
+        }
+        after.capture(caps);
+        check_restored(before, after);
+
+        // The blur mask path: premultiplied gray weighted by the source red.
+        target.blur_mask = true;
+        glClear(GL_COLOR_BUFFER_BIT);
+        before.capture(caps);
+        const auto drawn_blurred =
+            prepared->draw(fade_frame(0.5F, Event::Open), source, target, tint_values());
+        check(static_cast<bool>(drawn_blurred), drawn_blurred ? "" : drawn_blurred.error());
+        const auto blurred_pixels = read_pixels();
+        for (unsigned y = 0; y < HEIGHT; ++y) {
+            for (unsigned x = 0; x < WIDTH; ++x) {
+                const auto expected = expected_fade_pixel(x, y, 0.5F, TINT, true);
+                const auto actual = pixel_at(blurred_pixels, x, y);
+                CHECK(std::equal(actual.begin(), actual.end(), expected.begin()));
+            }
+        }
+        after.capture(caps);
+        check_restored(before, after);
+        target.blur_mask = false;
+
+        // Premultiplied blending over a cleared backdrop: src + dst * (1 - srcA).
+        Pass premultiplied = pass;
+        premultiplied.blend = BlendMode::Premultiplied;
+        const auto blended_pass =
+            Gles2RasterPass::prepare(caps, package, premultiplied, vertex, fragment);
+        check(static_cast<bool>(blended_pass), blended_pass ? "" : blended_pass.error());
+        glClearColor(0.0F, 0.2F, 0.4F, 1.0F);
+        glClear(GL_COLOR_BUFFER_BIT);
+        before.capture(caps);
+        const auto drawn_blended =
+            blended_pass->draw(fade_frame(0.5F, Event::Open), source, target, tint_values());
+        check(static_cast<bool>(drawn_blended), drawn_blended ? "" : drawn_blended.error());
+        const auto blended_pixels = read_pixels();
+        for (unsigned y = 0; y < HEIGHT; ++y) {
+            for (unsigned x = 0; x < WIDTH; ++x) {
+                const Texel texel = source_texel(x, y);
+                const float coverage = 0.5F;
+                const Texel source_pixel{texel.r * TINT[0] * coverage,
+                    texel.g * TINT[1] * coverage,
+                    texel.b * TINT[2] * coverage,
+                    texel.a * coverage};
+                const float backdrop[4] = {0.0F, 0.2F, 0.4F, 1.0F};
+                const auto actual = pixel_at(blended_pixels, x, y);
+                CHECK(actual[0] == byte(source_pixel.r + backdrop[0] * (1.0F - source_pixel.a)));
+                CHECK(actual[1] == byte(source_pixel.g + backdrop[1] * (1.0F - source_pixel.a)));
+                CHECK(actual[2] == byte(source_pixel.b + backdrop[2] * (1.0F - source_pixel.a)));
+                CHECK(actual[3] == byte(source_pixel.a + backdrop[3] * (1.0F - source_pixel.a)));
+            }
+        }
+        after.capture(caps);
+        check_restored(before, after);
+
+        // Draw-time declines run before the first GL call: state stays intact.
+        before.capture(caps);
+        CHECK(!prepared->draw(fade_frame(0.25F, Event::Open), source, target, Values{}));
+        after.capture(caps);
+        check_restored(before, after);
+
+        const std::vector<Clip> clips{
+            Clip{0, 0, static_cast<GLsizei>(WIDTH), static_cast<GLsizei>(HEIGHT)}};
+        Target clipped = target;
+        clipped.clips = clips;
+        before.capture(caps);
+        CHECK(!prepared->draw(fade_frame(0.25F, Event::Open), source, clipped, tint_values()));
+        after.capture(caps);
+        check_restored(before, after);
+
+        Source textureless = source;
+        textureless.texture = 0;
+        before.capture(caps);
+        CHECK(!prepared->draw(fade_frame(0.25F, Event::Open), textureless, target, tint_values()));
+        after.capture(caps);
+        check_restored(before, after);
+
+        Source extentless = source;
+        extentless.width = 0;
+        before.capture(caps);
+        CHECK(!prepared->draw(fade_frame(0.25F, Event::Open), extentless, target, tint_values()));
+        after.capture(caps);
+        check_restored(before, after);
+
+        const Values wrong_type{Value{ValueType::Int, {}, 1}};
+        before.capture(caps);
+        CHECK(!prepared->draw(fade_frame(0.25F, Event::Open), source, target, wrong_type));
+        after.capture(caps);
+        check_restored(before, after);
+
+        // A declined prepare leaves every GL query untouched.
+        Pass declined = pass;
+        declined.mesh = 0;
+        before.capture(caps);
+        CHECK(!Gles2RasterPass::prepare(caps, package, declined, vertex, fragment));
+        after.capture(caps);
+        check_restored(before, after);
+
+        // The ExplicitRebinding variant draws the same pixels and restores the
+        // caller array buffer binding and owned-location attribute state the
+        // VAO path never touches.
+        if (caps.vertex_array_object.available) {
+            auto rebinding_caps = caps;
+            rebinding_caps.vertex_array_object.available = false;
+            const auto rebinding_pass =
+                Gles2RasterPass::prepare(rebinding_caps, package, pass, vertex, fragment);
+            check(static_cast<bool>(rebinding_pass), rebinding_pass ? "" : rebinding_pass.error());
+            glClear(GL_COLOR_BUFFER_BIT);
+            before.track_attrib = !rebinding_caps.vertex_array_object.available;
+            before.capture(rebinding_caps);
+            const auto drawn_rebinding =
+                rebinding_pass->draw(fade_frame(0.25F, Event::Open), source, target, tint_values());
+            check(
+                static_cast<bool>(drawn_rebinding), drawn_rebinding ? "" : drawn_rebinding.error());
+            const auto rebinding_pixels = read_pixels();
+            for (unsigned y = 0; y < HEIGHT; ++y) {
+                for (unsigned x = 0; x < WIDTH; ++x) {
+                    const auto expected = expected_fade_pixel(x, y, 0.25F, TINT, false);
+                    const auto actual = pixel_at(rebinding_pixels, x, y);
+                    CHECK(actual[0] == expected[0]);
+                    CHECK(actual[1] == expected[1]);
+                    CHECK(actual[2] == expected[2]);
+                    CHECK(actual[3] == expected[3]);
+                }
+            }
+            CallerSnapshot rebinding_after{};
+            rebinding_after.track_attrib = true;
+            rebinding_after.capture(rebinding_caps);
+            check_restored(before, rebinding_after);
+        }
+
+        glDeleteProgram(caller_program);
+        glDeleteBuffers(1, &caller_buffer);
+        glDeleteTextures(1, &caller_texture0);
+        glDeleteTextures(1, &caller_texture1);
+        glDeleteTextures(1, &source_texture);
+    }
+
+    int runtime_tests(const char *manifest, const char *sidecar_path) {
+        EglContext context{2};
+        if (!context.valid) return 77;
+        // Real-context tests report the driver version so a harness can tell a
+        // genuine GLES 2.0 result from a fallback skip.
+        const char *const gl_version = reinterpret_cast<const char *>(glGetString(GL_VERSION));
+        std::cerr << "GL_VERSION: " << (gl_version ? gl_version : "?") << '\n';
+        if (!gl_version || !std::string_view{gl_version}.starts_with("OpenGL ES 2.")) return 77;
+        const auto caps = hyprimate::gl::current_gles2_capabilities();
+        if (!caps.gles2_admitted) return 77;
+
+        const auto package = load_package(manifest);
+        if (!package) {
+            std::cerr << "package load failed: " << package.error() << '\n';
+            return EXIT_FAILURE;
+        }
+        if (package->passes.size() != 1) {
+            std::cerr << "the fade manifest must have one pass\n";
+            return EXIT_FAILURE;
+        }
+        const Pass &pass = package->passes[0];
+        if (pass.name != "render") {
+            std::cerr << "the fade pass must be named render\n";
+            return EXIT_FAILURE;
+        }
+        const RasterSources sources = raster_sources(*package, pass);
+
+        // The production sidecar loader translates the authored ESSL 300 es
+        // pair; a missing library skips like any other unavailable capability.
+        Gles2SidecarLoader loader(sidecar_path[0] ? sidecar_path : std::string{});
+        Gles2SidecarSourceRequest request;
+        request.vertex_source = sources.vertex;
+        request.fragment_source = sources.fragment;
+        request.pass = pass.name;
+        request.vertex_label = "vertex";
+        request.fragment_label = "fragment";
+        request.is_es = caps.is_es;
+        request.major_version = caps.major_version;
+        request.minor_version = caps.minor_version;
+        request.fragment_highp_float = caps.fragment_highp_float;
+        request.standard_derivatives_available = caps.standard_derivatives.available;
+        request.shader_texture_lod_available = caps.shader_texture_lod.available;
+        request.draw_buffers_available = caps.draw_buffers.available;
+        const auto [vertex, fragment] = loader.translate_sources(request);
+        if (!vertex.admitted() || !fragment.admitted()) {
+            std::cerr << "sidecar decline: " << vertex.reason << '\n';
+            return 77;
+        }
+        run_fade_draws(caps, *package, pass, vertex, fragment);
+        return EXIT_SUCCESS;
+    }
+}  // namespace
+
+int main(int argc, char **argv) {
+    if (argc < 2) {
+        std::cerr << "usage: gles2-raster-execution-tests <effect.json> [sidecar-library]\n";
+        return EXIT_FAILURE;
+    }
+    int status = EXIT_SUCCESS;
+    try {
+        declines_before_gl();
+        status = runtime_tests(argv[1], argc > 2 ? argv[2] : "");
+    } catch (const std::exception &error) {
+        std::cerr << error.what() << '\n';
+        status = EXIT_FAILURE;
+    }
+    if (g_failures != 0) return EXIT_FAILURE;
+    return status;
+}

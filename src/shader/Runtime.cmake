@@ -190,6 +190,22 @@ if(BUILD_TESTING)
         add_test(NAME gles2-sidecar-tests COMMAND gles2-sidecar-tests
             $<TARGET_FILE:hyprimate-gles2-compat> "${CMAKE_CURRENT_SOURCE_DIR}/effects")
 
+        add_executable(gles2-raster-execution-tests
+            src/shader/tests/Gles2RasterExecutionTests.cpp
+            src/shader/Gles2RasterExecution.cpp
+            src/shader/Gles2SidecarLoader.cpp
+            src/gl/Gles2Resources.cpp)
+        target_include_directories(gles2-raster-execution-tests PRIVATE
+            ${CMAKE_CURRENT_SOURCE_DIR}/src ${CMAKE_CURRENT_SOURCE_DIR}/tests
+            ${CMAKE_CURRENT_SOURCE_DIR}/sdk/include)
+        target_link_libraries(gles2-raster-execution-tests PRIVATE
+            shader-package hyprimate-core PkgConfig::TEST_EGL ${CMAKE_DL_LIBS})
+        add_dependencies(gles2-raster-execution-tests hyprimate-gles2-compat)
+        add_test(NAME gles2-raster-execution-tests COMMAND gles2-raster-execution-tests
+            "${CMAKE_CURRENT_SOURCE_DIR}/effects/fade/effect.json"
+            $<TARGET_FILE:hyprimate-gles2-compat>)
+        hyprimate_configure_software_egl_test(2.0 gles2-raster-execution-tests)
+
     endif()
 
     add_executable(worker-handoff-witness-protocol-tests

@@ -1,0 +1,184 @@
+// Runtime execution half of P3 Phase C2/C3: one validated raster-only package
+// pass drawn on a strict GLES 2.0 context from a sidecar-translated ESSL 1.00
+// pair. This TU consumes the loader's Gles2SidecarOutcome records directly; it
+// includes neither glslang nor SPIRV-Cross and never touches the GLES 3.x
+// path. The host-facing draw boundary is the runtime's own Frame / Source /
+// Target / Values contracts (GlesRuntime.hpp); named values are derived
+// internally under the GlesRuntime.cpp builtin/parameter conventions, so
+// Program/Instance need no parallel request schema.
+//
+// Every decline happens before the first caller-visible GL mutation; the state
+// a draw touches is restored exactly on every exit path. Without a VAO, the
+// owned attribute location's array state is saved and restored through the
+// ES2-core per-index queries. abandon() covers context loss: after it the
+// destructor never touches GL again.
+
+#pragma once
+
+#include <cstddef>
+#include <expected>
+#include <string>
+#include <vector>
+
+#include <GLES3/gl3.h>
+
+#include "gl/Gles2Capabilities.hpp"
+#include "shader/Gles2SidecarLoader.hpp"
+#include "shader/GlesRuntime.hpp"
+
+namespace hyprimate::shader {
+    // Builtin uniform slots, mirroring the ES3 Uniform enum order
+    // (GlesRuntimePrivate.hpp) and the BUILTINS name table (GlesProgram.cpp),
+    // so gating ranges stay identical. Slots marked unservable below decline
+    // explicitly when the linked program activates them.
+    enum BuiltinUniform : std::size_t {
+        BuiltinProgress = 0,
+        BuiltinElapsed,
+        BuiltinDelta,
+        BuiltinDuration,
+        BuiltinScale,
+        BuiltinSizeXY,
+        BuiltinTargetSize,
+        BuiltinPointer,
+        BuiltinSeed,  // unservable: needs the runtime seed expansion
+        BuiltinSourceUV,
+        BuiltinDomain,
+        BuiltinPhysicalOrigin,  // unservable: final-pass host pixels
+        BuiltinPhysicalSource,  // unservable: final-pass host pixels
+        BuiltinEventID,
+        BuiltinPointerValid,
+        BuiltinFullscreen,
+        BuiltinIteration,  // unservable: not on Frame
+        BuiltinIterations,  // unservable: not on Frame
+        BuiltinDestinationUV,
+        BuiltinGeometry,
+        BuiltinPreviousGeometry,
+        BuiltinVelocity,
+        BuiltinDirection,
+        BuiltinHeld,
+        BuiltinSettling,
+        BuiltinBlurMask,
+        BuiltinOutputSize,
+        BuiltinOutputOrigin,
+        BuiltinOutputRect,
+        BuiltinOriginalUV,
+        BuiltinOriginalAvailable,
+        BuiltinProcessedAvailable,
+        BuiltinStateAvailable,
+        BuiltinDisturbancesAvailable,
+        BuiltinInteractionCount,
+        BuiltinWorkspaceLiveMix,
+        BuiltinWorkspaceSameWallpaper,
+        BuiltinSnapshotBacking,
+        BuiltinSnapshotCropOrigin,
+        BuiltinSnapshotRect,
+        BuiltinWindowBody,
+        BuiltinWindowGoalBody,
+        BuiltinWindowCursor,
+        BuiltinWindowCursorValid,
+        BuiltinDragVelocity,
+        BuiltinDragVelocityValid,
+        BuiltinLowerSceneAvailable,
+        BuiltinLowerSceneUV,
+        BuiltinWindowRounding,
+        BuiltinWindowRadii,
+        BuiltinWindowRoundingPower,
+        BuiltinSceneProjection,
+        BuiltinSceneInverse,
+        BuiltinSceneFrom,
+        BuiltinSceneTo,
+        BuiltinSceneCamera,
+        BuiltinSceneOrigin,
+        BuiltinSceneOptions,
+        BuiltinItemTransform,  // unservable: per-item card draws
+        BuiltinItemGeometry,  // unservable: per-item card draws
+        BuiltinItemMaterial,  // unservable: per-item card draws
+        BuiltinItemTint,  // unservable: per-item card draws
+        BuiltinCount,
+    };
+
+    // True when the slot has no direct-raster value source in Frame / Source /
+    // Target / Values; an active such uniform declines at prepare.
+    [[nodiscard]] constexpr bool builtin_unservable(std::size_t slot) noexcept {
+        return slot == BuiltinSeed || slot == BuiltinPhysicalOrigin ||
+               slot == BuiltinPhysicalSource || slot == BuiltinIteration ||
+               slot == BuiltinIterations || slot == BuiltinItemTransform ||
+               slot == BuiltinItemGeometry || slot == BuiltinItemMaterial ||
+               slot == BuiltinItemTint;
+    }
+
+    class Gles2RasterPass {
+      public:
+        Gles2RasterPass(const Gles2RasterPass &) = delete;
+        Gles2RasterPass &operator=(const Gles2RasterPass &) = delete;
+        Gles2RasterPass(Gles2RasterPass &&) noexcept;
+        Gles2RasterPass &operator=(Gles2RasterPass &&) noexcept;
+
+        // Deletes the program, buffer and VAO. Requires the owning context
+        // current; after abandon() it never touches GL.
+        ~Gles2RasterPass();
+
+        // Consumes one validated raster-only pass and the sidecar-admitted
+        // ESSL 1.00 pair. All declines (profile, pass layout, highp, required
+        // extensions, the generated default-quad contract, servable builtin /
+        // parameter / sampler / texture-size coverage) happen before any
+        // caller-visible GL state changes; GL-object creation failures clean
+        // up their own objects. The location-dependent coverage checks run
+        // after linking because active uniforms are only observable then.
+        [[nodiscard]] static std::expected<Gles2RasterPass, std::string> prepare(
+            const gl::Gles2Capabilities &capabilities,
+            const Package &package,
+            const Pass &pass,
+            const Gles2SidecarOutcome &vertex,
+            const Gles2SidecarOutcome &fragment);
+
+        // One default-quad draw into the caller's current framebuffer and
+        // viewport. The caller owns framebuffer binding, viewport and clears;
+        // this draw never sets them. Conservative Target contract: clipped
+        // submissions (clips, private clip, final viewport), physical
+        // placement and the destination extent decline explicitly instead of
+        // being approximated. Every input check runs before the first GL call.
+        [[nodiscard]] std::expected<void, std::string> draw(const Frame &frame,
+            const Source &source,
+            const Target &target,
+            const Values &values) const;
+
+        // Context loss: forgets the GL objects without releasing them.
+        void abandon() noexcept;
+
+      private:
+        Gles2RasterPass() = default;
+
+        // One reflected uniform resolved against the linked program: either a
+        // builtin slot, a package parameter (positional, GlesProgram.cpp
+        // convention), a derived texture size (binding.source sampler) or a
+        // lowered uint32 (integer value, float pair).
+        struct UniformSlot {
+            std::string name;
+            std::size_t builtin = 0;  // BuiltinUniform + 1; 0: not a builtin
+            std::size_t parameter = 0;  // parameter index + 1; 0: not a parameter
+            ValueType parameter_type = ValueType::Float;  // parameter slots only
+            std::string tex_source;  // TextureSize: the source sampler name
+            bool lowered_uint = false;
+            GLint location = -1;
+        };
+        struct SamplerSlot {
+            std::string name;
+            GLint location = -1;
+            GLuint unit = 0;
+        };
+
+        gl::Gles2Capabilities capabilities_;
+        bool vertex_array_path_ = false;
+        GLuint program_ = 0, buffer_ = 0, vertex_array_ = 0;
+        GLint vertex_id_location_ = -1;
+        bool blend_enabled_ = false;
+        GLenum blend_equation_ = GL_FUNC_ADD;
+        GLenum blend_source_ = GL_ONE;
+        GLenum blend_destination_ = GL_ZERO;
+        bool uses_environment_ = false;
+        std::size_t parameter_count_ = 0;
+        std::vector<UniformSlot> uniforms_;
+        std::vector<SamplerSlot> samplers_;
+    };
+}  // namespace hyprimate::shader

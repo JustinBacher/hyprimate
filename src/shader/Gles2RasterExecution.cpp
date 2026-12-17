@@ -1,0 +1,1067 @@
+// Runtime execution half of P3 Phase C2/C3: one validated raster-only package
+// pass drawn on a strict GLES 2.0 context from the sidecar-translated ESSL 1.00
+// pair. ES 2.0-era entry points only; no glslang, no SPIRV-Cross, no GLES 3.x
+// path. Named values are derived internally under the GlesRuntime.cpp
+// conventions (frame_uniforms fill, BUILTINS type table, positional package
+// parameters); every decline happens before the first caller-visible GL
+// mutation, and the state a draw touches is restored exactly.
+
+#include <algorithm>
+#include <array>
+#include <utility>
+
+#include "gl/Gles2Resources.hpp"
+#include "shader/Gles2RasterExecution.hpp"
+
+namespace hyprimate::shader {
+    namespace {
+        // The generated default-quad contract: C2 lowers gl_VertexID to this
+        // attribute (Gles2Compiler.hpp). The direct path draws exactly the
+        // four-vertex strip the generated vertex stage expects.
+        constexpr std::string_view kVertexIdAttribute = "a_vertex_id";
+
+        // The generated default quad: p = ((id << 1) & 2, id & 2) for ids
+        // 0..3 as one GL_TRIANGLE_STRIP (Package.hpp default_vertex).
+        constexpr std::array<float, 4> kQuadVertexIds = {0.0F, 1.0F, 2.0F, 3.0F};
+        constexpr GLsizei kQuadVertexCount = 4;
+
+        // The borrowed-texture contract: Source carries exactly these two.
+        constexpr std::string_view kSourceSampler = "hypr_source";
+        constexpr std::string_view kDestinationSampler = "hypr_destination";
+
+        struct BuiltinSpec {
+            std::string_view name;
+            std::int32_t scalar_type;
+            std::uint32_t components;
+            std::uint32_t columns;
+            std::size_t slot;
+        };
+        // Mirrors BUILTINS (GlesProgram.cpp) types for the served slots.
+        const std::vector<BuiltinSpec> kServed = {
+            {"hypr_progress", HYPRIMATE_GLES2_SCALAR_FLOAT, 1, 1, BuiltinProgress},
+            {"hypr_elapsed", HYPRIMATE_GLES2_SCALAR_FLOAT, 1, 1, BuiltinElapsed},
+            {"hypr_delta", HYPRIMATE_GLES2_SCALAR_FLOAT, 1, 1, BuiltinDelta},
+            {"hypr_duration", HYPRIMATE_GLES2_SCALAR_FLOAT, 1, 1, BuiltinDuration},
+            {"hypr_scale", HYPRIMATE_GLES2_SCALAR_FLOAT, 1, 1, BuiltinScale},
+            {"hypr_size", HYPRIMATE_GLES2_SCALAR_FLOAT, 2, 1, BuiltinSizeXY},
+            {"hypr_target_size", HYPRIMATE_GLES2_SCALAR_FLOAT, 2, 1, BuiltinTargetSize},
+            {"hypr_pointer", HYPRIMATE_GLES2_SCALAR_FLOAT, 2, 1, BuiltinPointer},
+            {"hypr_source_uv", HYPRIMATE_GLES2_SCALAR_FLOAT, 4, 1, BuiltinSourceUV},
+            {"hypr_domain", HYPRIMATE_GLES2_SCALAR_FLOAT, 4, 1, BuiltinDomain},
+            {"hypr_event", HYPRIMATE_GLES2_SCALAR_SIGNED_INTEGER, 1, 1, BuiltinEventID},
+            {"hypr_pointer_valid", HYPRIMATE_GLES2_SCALAR_BOOLEAN, 1, 1, BuiltinPointerValid},
+            {"hypr_fullscreen", HYPRIMATE_GLES2_SCALAR_BOOLEAN, 1, 1, BuiltinFullscreen},
+            {"hypr_destination_uv", HYPRIMATE_GLES2_SCALAR_FLOAT, 4, 1, BuiltinDestinationUV},
+            {"hypr_geometry", HYPRIMATE_GLES2_SCALAR_FLOAT, 4, 1, BuiltinGeometry},
+            {"hypr_previous_geometry", HYPRIMATE_GLES2_SCALAR_FLOAT, 4, 1, BuiltinPreviousGeometry},
+            {"hypr_velocity", HYPRIMATE_GLES2_SCALAR_FLOAT, 4, 1, BuiltinVelocity},
+            {"hypr_direction", HYPRIMATE_GLES2_SCALAR_FLOAT, 1, 1, BuiltinDirection},
+            {"hypr_held", HYPRIMATE_GLES2_SCALAR_BOOLEAN, 1, 1, BuiltinHeld},
+            {"hypr_settling", HYPRIMATE_GLES2_SCALAR_BOOLEAN, 1, 1, BuiltinSettling},
+            {"hypr_blur_mask", HYPRIMATE_GLES2_SCALAR_BOOLEAN, 1, 1, BuiltinBlurMask},
+            {"hypr_output_size", HYPRIMATE_GLES2_SCALAR_FLOAT, 2, 1, BuiltinOutputSize},
+            {"hypr_output_origin", HYPRIMATE_GLES2_SCALAR_FLOAT, 2, 1, BuiltinOutputOrigin},
+            {"hypr_output_rect", HYPRIMATE_GLES2_SCALAR_FLOAT, 4, 1, BuiltinOutputRect},
+            {"hypr_wallpaper_uv", HYPRIMATE_GLES2_SCALAR_FLOAT, 4, 1, BuiltinOriginalUV},
+            {"hypr_wallpaper_original_available",
+                HYPRIMATE_GLES2_SCALAR_BOOLEAN,
+                1,
+                1,
+                BuiltinOriginalAvailable},
+            {"hypr_wallpaper_processed_available",
+                HYPRIMATE_GLES2_SCALAR_BOOLEAN,
+                1,
+                1,
+                BuiltinProcessedAvailable},
+            {"hypr_environment_state_available",
+                HYPRIMATE_GLES2_SCALAR_BOOLEAN,
+                1,
+                1,
+                BuiltinStateAvailable},
+            {"hypr_disturbances_available",
+                HYPRIMATE_GLES2_SCALAR_BOOLEAN,
+                1,
+                1,
+                BuiltinDisturbancesAvailable},
+            {"hypr_interaction_count",
+                HYPRIMATE_GLES2_SCALAR_SIGNED_INTEGER,
+                1,
+                1,
+                BuiltinInteractionCount},
+            {"hypr_workspace_live_mix",
+                HYPRIMATE_GLES2_SCALAR_FLOAT,
+                2,
+                1,
+                BuiltinWorkspaceLiveMix},
+            {"hypr_workspace_same_wallpaper",
+                HYPRIMATE_GLES2_SCALAR_BOOLEAN,
+                1,
+                1,
+                BuiltinWorkspaceSameWallpaper},
+            {"hypr_snapshot_backing",
+                HYPRIMATE_GLES2_SCALAR_SIGNED_INTEGER,
+                2,
+                1,
+                BuiltinSnapshotBacking},
+            {"hypr_snapshot_crop_origin",
+                HYPRIMATE_GLES2_SCALAR_SIGNED_INTEGER,
+                2,
+                1,
+                BuiltinSnapshotCropOrigin},
+            {"hypr_snapshot_rect", HYPRIMATE_GLES2_SCALAR_FLOAT, 4, 1, BuiltinSnapshotRect},
+            {"hypr_window_body", HYPRIMATE_GLES2_SCALAR_FLOAT, 4, 1, BuiltinWindowBody},
+            {"hypr_window_goal_body", HYPRIMATE_GLES2_SCALAR_FLOAT, 4, 1, BuiltinWindowGoalBody},
+            {"hypr_window_cursor", HYPRIMATE_GLES2_SCALAR_FLOAT, 2, 1, BuiltinWindowCursor},
+            {"hypr_window_cursor_valid",
+                HYPRIMATE_GLES2_SCALAR_BOOLEAN,
+                1,
+                1,
+                BuiltinWindowCursorValid},
+            {"hypr_drag_velocity", HYPRIMATE_GLES2_SCALAR_FLOAT, 2, 1, BuiltinDragVelocity},
+            {"hypr_drag_velocity_valid",
+                HYPRIMATE_GLES2_SCALAR_BOOLEAN,
+                1,
+                1,
+                BuiltinDragVelocityValid},
+            {"hypr_lower_scene_available",
+                HYPRIMATE_GLES2_SCALAR_BOOLEAN,
+                1,
+                1,
+                BuiltinLowerSceneAvailable},
+            {"hypr_lower_scene_uv", HYPRIMATE_GLES2_SCALAR_FLOAT, 4, 1, BuiltinLowerSceneUV},
+            {"hypr_window_rounding", HYPRIMATE_GLES2_SCALAR_FLOAT, 1, 1, BuiltinWindowRounding},
+            {"hypr_window_radii", HYPRIMATE_GLES2_SCALAR_FLOAT, 4, 1, BuiltinWindowRadii},
+            {"hypr_window_rounding_power",
+                HYPRIMATE_GLES2_SCALAR_FLOAT,
+                1,
+                1,
+                BuiltinWindowRoundingPower},
+            {"hypr_scene_projection", HYPRIMATE_GLES2_SCALAR_FLOAT, 4, 4, BuiltinSceneProjection},
+            {"hypr_scene_inverse", HYPRIMATE_GLES2_SCALAR_FLOAT, 4, 4, BuiltinSceneInverse},
+            {"hypr_scene_from", HYPRIMATE_GLES2_SCALAR_FLOAT, 4, 1, BuiltinSceneFrom},
+            {"hypr_scene_to", HYPRIMATE_GLES2_SCALAR_FLOAT, 4, 1, BuiltinSceneTo},
+            {"hypr_scene_camera", HYPRIMATE_GLES2_SCALAR_FLOAT, 4, 1, BuiltinSceneCamera},
+            {"hypr_scene_origin", HYPRIMATE_GLES2_SCALAR_FLOAT, 4, 1, BuiltinSceneOrigin},
+            {"hypr_scene_options", HYPRIMATE_GLES2_SCALAR_FLOAT, 4, 1, BuiltinSceneOptions},
+            {"hypr_seed", HYPRIMATE_GLES2_SCALAR_FLOAT, 4, 1, BuiltinSeed},
+            {"hypr_iteration", HYPRIMATE_GLES2_SCALAR_SIGNED_INTEGER, 1, 1, BuiltinIteration},
+            {"hypr_iterations", HYPRIMATE_GLES2_SCALAR_SIGNED_INTEGER, 1, 1, BuiltinIterations},
+            {"hypr_physical_origin", HYPRIMATE_GLES2_SCALAR_FLOAT, 2, 1, BuiltinPhysicalOrigin},
+            {"hypr_physical_source", HYPRIMATE_GLES2_SCALAR_FLOAT, 4, 1, BuiltinPhysicalSource},
+        };
+
+        [[nodiscard]] std::string pass_prefix(const Pass &pass) {
+            return "pass '" + pass.name + "': ";
+        }
+
+        // Mirrors the admission mapping in Gles2Runtime.cpp; every other name
+        // fails closed as unavailable.
+        bool required_extension_available(
+            std::string_view extension, const gl::Gles2Capabilities &capabilities) noexcept {
+            if (extension == "GL_OES_standard_derivatives")
+                return capabilities.standard_derivatives.available;
+            if (extension == "GL_EXT_shader_texture_lod")
+                return capabilities.shader_texture_lod.available;
+            if (extension == "GL_EXT_draw_buffers") return capabilities.draw_buffers.available;
+            return false;
+        }
+
+        struct BlendSetup {
+            bool enabled;
+            GLenum equation;
+            GLenum source;
+            GLenum destination;
+        };
+
+        [[nodiscard]] BlendSetup blend_setup(BlendMode mode) noexcept {
+            switch (mode) {
+                case BlendMode::None:
+                    return {false, GL_FUNC_ADD, GL_ONE, GL_ZERO};
+                case BlendMode::Premultiplied:
+                case BlendMode::DestinationOver:
+                    return {true, GL_FUNC_ADD, GL_ONE, GL_ONE_MINUS_SRC_ALPHA};
+                case BlendMode::Additive:
+                    return {true, GL_FUNC_ADD, GL_ONE, GL_ONE};
+                case BlendMode::Maximum:
+                    return {true, GL_MAX, GL_ONE, GL_ONE};
+                case BlendMode::DestinationIn:
+                    return {true, GL_FUNC_ADD, GL_ZERO, GL_SRC_ALPHA};
+                case BlendMode::SourceIn:
+                    return {true, GL_FUNC_ADD, GL_SRC_ALPHA, GL_ZERO};
+            }
+            return {false, GL_FUNC_ADD, GL_ONE, GL_ZERO};  // unreachable: closed enum
+        }
+
+        [[nodiscard]] std::string info_log(GLenum object,
+            void (*query)(GLenum, GLenum, GLint *),
+            void (*info)(GLenum, GLsizei, GLsizei *, GLchar *)) {
+            GLint length = 0;
+            query(object, GL_INFO_LOG_LENGTH, &length);
+            std::string log(static_cast<std::size_t>(std::max(length, 0)), '\0');
+            if (!log.empty()) {
+                GLsizei written = 0;
+                info(object, static_cast<GLsizei>(log.size()), &written, log.data());
+                log.resize(static_cast<std::size_t>(written));
+            }
+            return log;
+        }
+
+        [[nodiscard]] std::expected<GLuint, std::string> compile_shader(
+            GLenum stage, std::string_view source, const std::string &prefix) {
+            const GLuint shader = glCreateShader(stage);
+            if (shader == 0) return std::unexpected(prefix + "shader object creation failed");
+            const GLchar *pointer = source.data();
+            const GLint length = static_cast<GLint>(source.size());
+            glShaderSource(shader, 1, &pointer, &length);
+            glCompileShader(shader);
+            GLint status = GL_FALSE;
+            glGetShaderiv(shader, GL_COMPILE_STATUS, &status);
+            if (status == GL_FALSE) {
+                std::string log = info_log(shader,
+                    glGetShaderiv,
+                    [](GLenum object, GLsizei max, GLsizei *len, GLchar *text) {
+                        glGetShaderInfoLog(object, max, len, text);
+                    });
+                glDeleteShader(shader);
+                return std::unexpected(prefix + "shader compilation failed:\n" + log);
+            }
+            return shader;
+        }
+
+        // Sets one plain uniform from the caller's value, mirroring the
+        // runtime's set_value convention (GlesContinuationState.cpp): Float
+        // reads numbers[0], Int and Bool read integer, vectors read numbers.
+        void set_plain_uniform(GLint location, const Value &value) {
+            switch (value.type) {
+                case ValueType::Float:
+                    glUniform1f(location, value.numbers[0]);
+                    break;
+                case ValueType::Int:
+                    glUniform1i(location, value.integer);
+                    break;
+                case ValueType::Bool:
+                    glUniform1i(location, value.integer);
+                    break;
+                case ValueType::Vec2:
+                    glUniform2fv(location, 1, value.numbers.data());
+                    break;
+                case ValueType::Vec3:
+                    glUniform3fv(location, 1, value.numbers.data());
+                    break;
+                case ValueType::Vec4:
+                    glUniform4fv(location, 1, value.numbers.data());
+                    break;
+            }
+        }
+
+        [[nodiscard]] const BuiltinSpec *find_builtin(std::string_view name) noexcept {
+            const auto found = std::find_if(kServed.begin(),
+                kServed.end(),
+                [&](const BuiltinSpec &spec) { return spec.name == name; });
+            return found == kServed.end() ? nullptr : &*found;
+        }
+
+        // The ES3 gates of GlesProgram.cpp:443-467, kept identical so a pass
+        // admitted by one path meets the same rules here.
+        [[nodiscard]] std::expected<void, std::string> gate_builtin(std::size_t slot,
+            const Package &package,
+            const Pass &pass,
+            const std::string &prefix,
+            std::string_view uniform) {
+            if (builtin_unservable(slot))
+                return std::unexpected(
+                    prefix + std::string{uniform} + " has no direct-raster value source");
+            if (slot >= BuiltinSnapshotBacking && slot <= BuiltinDragVelocityValid &&
+                !package.window_lifecycle)
+                return std::unexpected(
+                    prefix + std::string{uniform} + " requires window lifecycle");
+            if ((slot == BuiltinLowerSceneAvailable || slot == BuiltinLowerSceneUV) &&
+                (!package.window_lifecycle || pass.phase != Phase::Render ||
+                    pass.transform_feedback || pass.outputs.empty() ||
+                    pass.outputs.front().kind != ResourceKind::Output))
+                return std::unexpected(
+                    prefix + std::string{uniform} + " requires a window color raster pass");
+            if (slot >= BuiltinSceneProjection && slot <= BuiltinSceneOptions &&
+                package.workspace_capture.scene != WorkspaceScene::ItemCards)
+                return std::unexpected(
+                    prefix + std::string{uniform} + " requires a workspace scene raster pass");
+            if ((slot == BuiltinWorkspaceLiveMix || slot == BuiltinWorkspaceSameWallpaper) &&
+                package.workspace_capture.profile != WorkspaceCaptureProfile::SceneStack)
+                return std::unexpected(
+                    prefix + std::string{uniform} + " requires a scene_stack raster render pass");
+            return {};
+        }
+
+        // Parameter initial type -> required binding shape (VALUE_TYPES of
+        // GlesProgram.cpp: Float/VecN float data, Int signed, Bool boolean).
+        [[nodiscard]] bool parameter_type_matches(
+            const Parameter &parameter, const Gles2SidecarBinding &binding) noexcept {
+            switch (parameter.initial.type) {
+                case ValueType::Float:
+                    return binding.scalar_type == HYPRIMATE_GLES2_SCALAR_FLOAT &&
+                           binding.components == 1;
+                case ValueType::Int:
+                    return binding.scalar_type == HYPRIMATE_GLES2_SCALAR_SIGNED_INTEGER &&
+                           binding.components == 1;
+                case ValueType::Bool:
+                    return binding.scalar_type == HYPRIMATE_GLES2_SCALAR_BOOLEAN &&
+                           binding.components == 1;
+                case ValueType::Vec2:
+                    return binding.scalar_type == HYPRIMATE_GLES2_SCALAR_FLOAT &&
+                           binding.components == 2;
+                case ValueType::Vec3:
+                    return binding.scalar_type == HYPRIMATE_GLES2_SCALAR_FLOAT &&
+                           binding.components == 3;
+                case ValueType::Vec4:
+                    return binding.scalar_type == HYPRIMATE_GLES2_SCALAR_FLOAT &&
+                           binding.components == 4;
+            }
+            return false;
+        }
+
+    }  // namespace
+
+    Gles2RasterPass::Gles2RasterPass(Gles2RasterPass &&other) noexcept
+        : capabilities_(other.capabilities_),
+          vertex_array_path_(other.vertex_array_path_),
+          program_(other.program_),
+          buffer_(other.buffer_),
+          vertex_array_(other.vertex_array_),
+          vertex_id_location_(other.vertex_id_location_),
+          blend_enabled_(other.blend_enabled_),
+          blend_equation_(other.blend_equation_),
+          blend_source_(other.blend_source_),
+          blend_destination_(other.blend_destination_),
+          uses_environment_(other.uses_environment_),
+          parameter_count_(other.parameter_count_),
+          uniforms_(std::move(other.uniforms_)),
+          samplers_(std::move(other.samplers_)) {
+        // The source must not release the stolen handles on destruction.
+        other.program_ = 0;
+        other.buffer_ = 0;
+        other.vertex_array_ = 0;
+    }
+
+    Gles2RasterPass &Gles2RasterPass::operator=(Gles2RasterPass &&other) noexcept {
+        if (this == &other) return *this;
+        if (program_ != 0) glDeleteProgram(program_);
+        if (buffer_ != 0) {
+            GLuint buffer = buffer_;
+            glDeleteBuffers(1, &buffer);
+        }
+        gl::gles2_delete_vertex_array(capabilities_, vertex_array_);
+        capabilities_ = other.capabilities_;
+        vertex_array_path_ = other.vertex_array_path_;
+        program_ = other.program_;
+        buffer_ = other.buffer_;
+        vertex_array_ = other.vertex_array_;
+        vertex_id_location_ = other.vertex_id_location_;
+        blend_enabled_ = other.blend_enabled_;
+        blend_equation_ = other.blend_equation_;
+        blend_source_ = other.blend_source_;
+        blend_destination_ = other.blend_destination_;
+        uses_environment_ = other.uses_environment_;
+        parameter_count_ = other.parameter_count_;
+        uniforms_ = std::move(other.uniforms_);
+        samplers_ = std::move(other.samplers_);
+        other.program_ = 0;
+        other.buffer_ = 0;
+        other.vertex_array_ = 0;
+        return *this;
+    }
+
+    Gles2RasterPass::~Gles2RasterPass() {
+        if (program_ != 0) glDeleteProgram(program_);
+        if (buffer_ != 0) {
+            GLuint buffer = buffer_;
+            glDeleteBuffers(1, &buffer);
+        }
+        gl::gles2_delete_vertex_array(capabilities_, vertex_array_);
+    }
+
+    void Gles2RasterPass::abandon() noexcept {
+        program_ = 0;
+        buffer_ = 0;
+        vertex_array_ = 0;
+    }
+
+    std::expected<Gles2RasterPass, std::string> Gles2RasterPass::prepare(
+        const gl::Gles2Capabilities &capabilities,
+        const Package &package,
+        const Pass &pass,
+        const Gles2SidecarOutcome &vertex,
+        const Gles2SidecarOutcome &fragment) {
+        const std::string prefix = pass_prefix(pass);
+        if (!capabilities.is_es2_context())
+            return std::unexpected(std::string{"context is not an OpenGL ES 2.0 context"});
+        if (!vertex.admitted() || !fragment.admitted())
+            return std::unexpected(prefix + "both stages must be sidecar-admitted: " +
+                                   (vertex.admitted() ? fragment.reason : vertex.reason));
+        if (pass.phase != Phase::Render)
+            return std::unexpected(prefix + "only render-phase passes are direct raster draws");
+        if (pass.compute)
+            return std::unexpected(prefix + "compute passes are not direct raster draws");
+        if (pass.transform_feedback)
+            return std::unexpected(prefix + "transform feedback is not a direct raster draw");
+        if (!pass.kernel.empty() || !pass.cpu.empty() || !pass.cpu_parameters.empty())
+            return std::unexpected(prefix + "CPU-driven passes are not direct raster draws");
+        if (!pass.blocks.empty())
+            return std::unexpected(prefix +
+                                   "uniform blocks require binding state the direct "
+                                   "raster path does not own");
+        if (pass.workspace_items != WorkspaceItems::None)
+            return std::unexpected(prefix + "workspace item passes are not direct raster draws");
+        if (pass.mesh >= 0)
+            return std::unexpected(
+                prefix + "custom meshes are not part of the generated default quad contract");
+        if (pass.depth_test != DepthTest::Disabled)
+            return std::unexpected(prefix + "depth-tested passes are not direct raster draws");
+        if (!capabilities.fragment_highp_float)
+            return std::unexpected(prefix +
+                                   "fragment highp float is unsupported "
+                                   "(GL_FRAGMENT_PRECISION_HIGH / "
+                                   "glGetShaderPrecisionFormat)");
+        for (const Gles2SidecarOutcome *outcome : {&vertex, &fragment}) {
+            for (const auto &extension : outcome->required_extensions) {
+                if (!required_extension_available(extension, capabilities))
+                    return std::unexpected(prefix + "missing extension " + extension);
+            }
+        }
+
+        // The generated default-quad contract: exactly one float vertex-id
+        // attribute on the vertex stage, none on the fragment stage.
+        if (std::any_of(fragment.bindings.begin(),
+                fragment.bindings.end(),
+                [](const Gles2SidecarBinding &binding) {
+                    return binding.kind == Gles2SidecarBindingKind::Attribute;
+                }))
+            return std::unexpected(
+                prefix + "the fragment stage must not reflect vertex attributes");
+
+        std::vector<const Gles2SidecarBinding *> attribute_bindings;
+        std::vector<const Gles2SidecarBinding *> uniform_bindings;
+        std::vector<const Gles2SidecarBinding *> sampler_bindings;
+        for (const auto *outcome : {&vertex, &fragment}) {
+            for (const auto &binding : outcome->bindings) {
+                switch (binding.kind) {
+                    case Gles2SidecarBindingKind::Attribute:
+                        attribute_bindings.push_back(&binding);
+                        break;
+                    case Gles2SidecarBindingKind::Uniform:
+                        uniform_bindings.push_back(&binding);
+                        break;
+                    case Gles2SidecarBindingKind::Sampler:
+                        sampler_bindings.push_back(&binding);
+                        break;
+                }
+            }
+        }
+        if (attribute_bindings.size() != 1 || attribute_bindings[0]->name != kVertexIdAttribute) {
+            return std::unexpected(attribute_bindings.empty()
+                                       ? prefix +
+                                             "the vertex stage does not follow the generated "
+                                             "default quad contract (no vertex-id attribute)"
+                                       : prefix +
+                                             "the direct raster path supports only the generated "
+                                             "vertex-id attribute: " +
+                                             attribute_bindings[0]->name);
+        }
+        const Gles2SidecarBinding &vertex_id = *attribute_bindings[0];
+        if (vertex_id.scalar_type != HYPRIMATE_GLES2_SCALAR_FLOAT || vertex_id.components != 1 ||
+            vertex_id.array_size != 1)
+            return std::unexpected(prefix +
+                                   "the generated vertex-id attribute must be one "
+                                   "float component");
+        // Sampler names are checked here; units are assigned to active
+        // samplers in binding order after linking (GlesProgram.cpp sampler_unit).
+        for (const auto *binding : sampler_bindings) {
+            if (binding->name != kSourceSampler && binding->name != kDestinationSampler)
+                return std::unexpected(prefix + "the borrowed-texture contract covers only " +
+                                       std::string{kSourceSampler} + " and " +
+                                       std::string{kDestinationSampler} + ", got " + binding->name);
+        }
+        const auto find_sampler_binding =
+            [&](std::string_view name) -> const Gles2SidecarBinding * {
+            const auto found = std::find_if(sampler_bindings.begin(),
+                sampler_bindings.end(),
+                [&](const Gles2SidecarBinding *binding) { return binding->name == name; });
+            return found == sampler_bindings.end() ? nullptr : *found;
+        };
+
+        // Classify every uniform before touching GL: builtin table, package
+        // parameter, derived texture size, lowered uint32.
+        Gles2RasterPass prepared;
+        prepared.capabilities_ = capabilities;
+        prepared.parameter_count_ = package.parameters.size();
+        prepared.uses_environment_ = package.environment.used();
+        const BlendSetup blend = blend_setup(pass.blend);
+        prepared.blend_enabled_ = blend.enabled;
+        prepared.blend_equation_ = blend.equation;
+        prepared.blend_source_ = blend.source;
+        prepared.blend_destination_ = blend.destination;
+
+        for (const auto *binding : uniform_bindings) {
+            const std::string_view name = binding->name;
+            if (binding->array_size > 1)
+                return std::unexpected(
+                    prefix + "uniform arrays are not direct raster uniforms: " + std::string{name});
+            const int32_t role = binding->role;
+            if (role == HYPRIMATE_GLES2_ROLE_TEXTURE_SIZE) {
+                const Gles2SidecarBinding *source = find_sampler_binding(binding->source.c_str());
+                if (source == nullptr)
+                    return std::unexpected(prefix + "texture-size uniform " + std::string{name} +
+                                           " names no reflected sampler");
+                if (source->name != kSourceSampler)
+                    return std::unexpected(prefix + "texture-size uniform " + std::string{name} +
+                                           " requires the source extent: Source carries no "
+                                           "destination extent");
+                UniformSlot slot;
+                slot.name = std::string{name};
+                slot.tex_source = std::string{source->name};
+                prepared.uniforms_.push_back(std::move(slot));
+                continue;
+            }
+            if (role == HYPRIMATE_GLES2_ROLE_LOWERED_UINT32) {
+                if (binding->components > 1)
+                    return std::unexpected(prefix +
+                                           "uint32 vector emulation is not supported by "
+                                           "the direct raster path: " +
+                                           std::string{name});
+                const auto parameter =
+                    std::ranges::find(package.parameters, name, &Parameter::name);
+                if (parameter == package.parameters.end())
+                    return std::unexpected(prefix + "uint32 uniform " + std::string{name} +
+                                           " is not a package parameter");
+                UniformSlot slot;
+                slot.name = std::string{name};
+                slot.parameter_type = parameter->initial.type;
+                slot.parameter =
+                    static_cast<std::size_t>(parameter - package.parameters.begin()) + 1;
+                slot.lowered_uint = true;
+                prepared.uniforms_.push_back(std::move(slot));
+                continue;
+            }
+            if (const BuiltinSpec *spec = find_builtin(name)) {
+                if (binding->scalar_type != spec->scalar_type ||
+                    binding->components != spec->components)
+                    return std::unexpected(
+                        prefix + std::string{name} + " does not match the builtin uniform type");
+                UniformSlot slot;
+                slot.name = std::string{name};
+                slot.builtin = spec->slot + 1;
+                prepared.uniforms_.push_back(std::move(slot));
+                continue;
+            }
+            const auto parameter = std::ranges::find(package.parameters, name, &Parameter::name);
+            if (parameter != package.parameters.end()) {
+                if (!parameter_type_matches(*parameter, *binding))
+                    return std::unexpected(
+                        prefix + std::string{name} + " does not match the package parameter type");
+                UniformSlot slot;
+                slot.name = std::string{name};
+                slot.parameter_type = parameter->initial.type;
+                slot.parameter =
+                    static_cast<std::size_t>(parameter - package.parameters.begin()) + 1;
+                prepared.uniforms_.push_back(std::move(slot));
+                continue;
+            }
+            return std::unexpected(prefix + "uniform " + std::string{name} +
+                                   " is neither a served builtin nor a package parameter");
+        }
+
+        GLuint shaders[2] = {0, 0};
+        auto cleanup = [&prepared] {
+            if (prepared.program_ != 0) {
+                glDeleteProgram(prepared.program_);
+                prepared.program_ = 0;
+            }
+            if (prepared.buffer_ != 0) {
+                GLuint buffer = prepared.buffer_;
+                glDeleteBuffers(1, &buffer);
+                prepared.buffer_ = 0;
+            }
+            gl::gles2_delete_vertex_array(prepared.capabilities_, prepared.vertex_array_);
+            prepared.vertex_array_ = 0;
+        };
+
+        if (auto shader = compile_shader(GL_VERTEX_SHADER, vertex.source, prefix); !shader) {
+            return std::unexpected(shader.error());
+        } else {
+            shaders[0] = *shader;
+        }
+        if (auto shader = compile_shader(GL_FRAGMENT_SHADER, fragment.source, prefix); !shader) {
+            glDeleteShader(shaders[0]);
+            return std::unexpected(shader.error());
+        } else {
+            shaders[1] = *shader;
+        }
+
+        prepared.program_ = glCreateProgram();
+        if (prepared.program_ == 0) {
+            glDeleteShader(shaders[0]);
+            glDeleteShader(shaders[1]);
+            return std::unexpected(prefix + "program object creation failed");
+        }
+        glAttachShader(prepared.program_, shaders[0]);
+        glAttachShader(prepared.program_, shaders[1]);
+        glLinkProgram(prepared.program_);
+        glDeleteShader(shaders[0]);
+        glDeleteShader(shaders[1]);
+        GLint link_status = GL_FALSE;
+        glGetProgramiv(prepared.program_, GL_LINK_STATUS, &link_status);
+        if (link_status == GL_FALSE) {
+            std::string log = info_log(prepared.program_,
+                glGetProgramiv,
+                [](GLenum object, GLsizei max, GLsizei *len, GLchar *text) {
+                    glGetProgramInfoLog(object, max, len, text);
+                });
+            cleanup();
+            return std::unexpected(prefix + "program link failed:\n" + log);
+        }
+
+        // Locations resolve now; the coverage gates below are only decidable
+        // against the linked program. A decline here deletes our own objects
+        // and never binds anything, so caller state is untouched.
+        prepared.vertex_id_location_ = static_cast<GLint>(vertex_id.location);
+        for (auto &slot : prepared.uniforms_) {
+            slot.location = glGetUniformLocation(prepared.program_, slot.name.c_str());
+            if (slot.location < 0) continue;
+            if (slot.builtin != 0) {
+                if (const auto gate =
+                        gate_builtin(slot.builtin - 1, package, pass, prefix, slot.name);
+                    !gate) {
+                    cleanup();
+                    return std::unexpected(gate.error());
+                }
+            }
+        }
+        for (const auto &binding : sampler_bindings) {
+            const GLint location = glGetUniformLocation(prepared.program_, binding->name.c_str());
+            if (location < 0) continue;  // linker-stripped: no unit is assigned
+            SamplerSlot slot;
+            slot.name = binding->name;
+            slot.location = location;
+            slot.unit = static_cast<GLuint>(prepared.samplers_.size());
+            prepared.samplers_.push_back(std::move(slot));
+        }
+        GLint previous_program = 0;
+        glGetIntegerv(GL_CURRENT_PROGRAM, &previous_program);
+        GLint previous_buffer = 0;
+        glGetIntegerv(GL_ARRAY_BUFFER_BINDING, &previous_buffer);
+
+        glUseProgram(prepared.program_);
+        for (const auto &sampler : prepared.samplers_) {
+            glUniform1i(sampler.location, static_cast<GLint>(sampler.unit));
+        }
+
+        glGenBuffers(1, &prepared.buffer_);
+        if (prepared.buffer_ == 0) {
+            glBindBuffer(GL_ARRAY_BUFFER, previous_buffer);
+            glUseProgram(previous_program);
+            cleanup();
+            return std::unexpected(prefix + "vertex buffer generation failed");
+        }
+        glBindBuffer(GL_ARRAY_BUFFER, prepared.buffer_);
+        glBufferData(GL_ARRAY_BUFFER,
+            static_cast<GLsizeiptr>(kQuadVertexIds.size() * sizeof(float)),
+            kQuadVertexIds.data(),
+            GL_STATIC_DRAW);
+
+        prepared.vertex_array_path_ = gl::select_gles2_vertex_path(capabilities) ==
+                                      gl::Gles2VertexSourcePath::VertexArrayObject;
+        if (prepared.vertex_array_path_) {
+            prepared.vertex_array_ = gl::gles2_generate_vertex_array(capabilities);
+            if (prepared.vertex_array_ == 0) {
+                glBindBuffer(GL_ARRAY_BUFFER, previous_buffer);
+                glUseProgram(previous_program);
+                cleanup();
+                return std::unexpected(prefix + "vertex array generation failed");
+            }
+            gl::Gles2VertexArrayScope scope(capabilities, prepared.vertex_array_);
+            glEnableVertexAttribArray(prepared.vertex_id_location_);
+            glVertexAttribPointer(prepared.vertex_id_location_, 1, GL_FLOAT, GL_FALSE, 0, nullptr);
+        }
+
+        glBindBuffer(GL_ARRAY_BUFFER, previous_buffer);
+        glUseProgram(previous_program);
+        return prepared;
+    }
+
+    std::expected<void, std::string> Gles2RasterPass::draw(const Frame &frame,
+        const Source &source,
+        const Target &target,
+        const Values &values) const {
+        // Every check below runs before the first GL call of the draw.
+        if (values.size() != parameter_count_)
+            return std::unexpected(
+                "resolved values must match the package parameters "
+                "positionally: got " +
+                std::to_string(values.size()) + ", expected " + std::to_string(parameter_count_));
+        if (!target.clips.empty())
+            return std::unexpected("clip submissions are outside the direct raster path");
+        if (target.private_clip || target.final_viewport || target.physical_placement)
+            return std::unexpected(
+                "clipped or physically placed targets are outside the direct raster path");
+        for (const auto &slot : uniforms_) {
+            if (slot.location < 0 || slot.parameter == 0) continue;
+            const Value &value = values[slot.parameter - 1];
+            const bool matches = slot.lowered_uint ? value.type == ValueType::Int
+                                                   : value.type == slot.parameter_type;
+            if (!matches)
+                return std::unexpected(
+                    "uniform " + slot.name + ": value type does not match the package parameter");
+        }
+        for (const auto &sampler : samplers_) {
+            if (sampler.location < 0) continue;
+            const GLuint texture =
+                sampler.name == kSourceSampler ? source.texture : source.destination_texture;
+            if (texture == 0)
+                return std::unexpected(
+                    "the borrowed-texture contract requires a nonzero " + sampler.name);
+        }
+        for (const auto &slot : uniforms_) {
+            if (slot.location < 0 || slot.tex_source.empty()) continue;
+            if (source.width == 0 || source.height == 0)
+                return std::unexpected(slot.name + " needs the positive source extent from Source");
+        }
+
+        // Save exactly the state the draw touches.
+        GLint previous_program = 0;
+        glGetIntegerv(GL_CURRENT_PROGRAM, &previous_program);
+        GLint previous_active_texture = 0;
+        glGetIntegerv(GL_ACTIVE_TEXTURE, &previous_active_texture);
+        GLint previous_buffer = 0;
+        glGetIntegerv(GL_ARRAY_BUFFER_BINDING, &previous_buffer);
+        const bool culling = glIsEnabled(GL_CULL_FACE) == GL_TRUE;
+        const bool blending = glIsEnabled(GL_BLEND) == GL_TRUE;
+        GLint blend_source = 0, blend_destination = 0, blend_source_alpha = 0;
+        GLint blend_destination_alpha = 0, blend_equation_rgb = 0, blend_equation_alpha = 0;
+        glGetIntegerv(GL_BLEND_SRC_RGB, &blend_source);
+        glGetIntegerv(GL_BLEND_DST_RGB, &blend_destination);
+        glGetIntegerv(GL_BLEND_SRC_ALPHA, &blend_source_alpha);
+        glGetIntegerv(GL_BLEND_DST_ALPHA, &blend_destination_alpha);
+        glGetIntegerv(GL_BLEND_EQUATION_RGB, &blend_equation_rgb);
+        glGetIntegerv(GL_BLEND_EQUATION_ALPHA, &blend_equation_alpha);
+        const bool any_sampler_active = std::any_of(samplers_.begin(),
+            samplers_.end(),
+            [](const SamplerSlot &slot) { return slot.location >= 0; });
+        // Without a VAO the owned location's array state is caller-visible:
+        // save exactly it (ES2 core queries per index) plus the binding the
+        // pointer restore below needs.
+        GLint prior_enabled = 0;
+        GLint prior_size = 0, prior_stride = 0, prior_type = 0;
+        GLint prior_normalized = 0;
+        void *prior_pointer = nullptr;
+        if (!vertex_array_path_) {
+            glGetVertexAttribiv(
+                vertex_id_location_, GL_VERTEX_ATTRIB_ARRAY_ENABLED, &prior_enabled);
+            if (prior_enabled == GL_TRUE) {
+                glGetVertexAttribiv(vertex_id_location_, GL_VERTEX_ATTRIB_ARRAY_SIZE, &prior_size);
+                glGetVertexAttribiv(vertex_id_location_, GL_VERTEX_ATTRIB_ARRAY_TYPE, &prior_type);
+                glGetVertexAttribiv(
+                    vertex_id_location_, GL_VERTEX_ATTRIB_ARRAY_STRIDE, &prior_stride);
+                glGetVertexAttribiv(
+                    vertex_id_location_, GL_VERTEX_ATTRIB_ARRAY_NORMALIZED, &prior_normalized);
+                glGetVertexAttribPointerv(
+                    vertex_id_location_, GL_VERTEX_ATTRIB_ARRAY_POINTER, &prior_pointer);
+            }
+        }
+        std::vector<GLuint> unit_bindings;
+        std::vector<GLenum> unit_enums;
+        if (any_sampler_active) {
+            GLuint highest_unit = 0;
+            for (const auto &sampler : samplers_)
+                if (sampler.location >= 0) highest_unit = std::max(highest_unit, sampler.unit);
+            for (GLuint unit = 0; unit <= highest_unit; ++unit) {
+                glActiveTexture(GL_TEXTURE0 + unit);
+                GLint binding = 0;
+                glGetIntegerv(GL_TEXTURE_BINDING_2D, &binding);
+                unit_bindings.push_back(static_cast<GLuint>(binding));
+                unit_enums.push_back(GL_TEXTURE0 + unit);
+            }
+        }
+
+        glUseProgram(program_);
+        const WorkspaceSceneInputs *scene = source.workspace_scene;
+        const std::optional<IsolatedSnapshotSampling> &snapshot = source.snapshot_sampling;
+        const EnvironmentInputs &environment = source.environment;
+        for (const auto &slot : uniforms_) {
+            if (slot.location < 0) continue;
+            if (!slot.tex_source.empty()) {
+                glUniform2f(slot.location,
+                    static_cast<GLfloat>(source.width),
+                    static_cast<GLfloat>(source.height));
+                continue;
+            }
+            if (slot.builtin != 0) {
+                switch (slot.builtin - 1) {
+                    case BuiltinProgress:
+                        glUniform1f(slot.location, frame.progress);
+                        break;
+                    case BuiltinElapsed:
+                        glUniform1f(slot.location, frame.elapsed);
+                        break;
+                    case BuiltinDelta:
+                        glUniform1f(slot.location, frame.delta);
+                        break;
+                    case BuiltinDuration:
+                        glUniform1f(slot.location, frame.duration);
+                        break;
+                    case BuiltinScale:
+                        glUniform1f(slot.location, frame.scale);
+                        break;
+                    case BuiltinSizeXY:
+                        glUniform2f(slot.location, frame.width, frame.height);
+                        break;
+                    case BuiltinTargetSize:
+                        glUniform2f(slot.location,
+                            static_cast<GLfloat>(target.width),
+                            static_cast<GLfloat>(target.height));
+                        break;
+                    case BuiltinPointer:
+                        glUniform2f(slot.location, frame.pointer_x, frame.pointer_y);
+                        break;
+                    case BuiltinSourceUV:
+                        glUniform4fv(slot.location, 1, source.uv.data());
+                        break;
+                    case BuiltinDomain:
+                        glUniform4fv(slot.location, 1, target.domain.data());
+                        break;
+                    case BuiltinEventID:
+                        glUniform1i(slot.location, static_cast<GLint>(frame.event));
+                        break;
+                    case BuiltinPointerValid:
+                        glUniform1i(slot.location, frame.pointer_valid);
+                        break;
+                    case BuiltinFullscreen:
+                        glUniform1i(slot.location, frame.fullscreen);
+                        break;
+                    case BuiltinDestinationUV:
+                        glUniform4fv(slot.location, 1, source.destination_uv.data());
+                        break;
+                    case BuiltinGeometry:
+                        glUniform4fv(slot.location, 1, frame.geometry.data());
+                        break;
+                    case BuiltinPreviousGeometry:
+                        glUniform4fv(slot.location, 1, frame.previous_geometry.data());
+                        break;
+                    case BuiltinVelocity:
+                        glUniform4fv(slot.location, 1, frame.velocity.data());
+                        break;
+                    case BuiltinDirection:
+                        glUniform1f(slot.location, frame.direction);
+                        break;
+                    case BuiltinHeld:
+                        glUniform1i(slot.location, frame.held);
+                        break;
+                    case BuiltinSettling:
+                        glUniform1i(slot.location, frame.settling);
+                        break;
+                    case BuiltinBlurMask:
+                        glUniform1i(slot.location, target.blur_mask);
+                        break;
+                    case BuiltinWindowRounding:
+                        glUniform1f(slot.location, target.window_rounding.max());
+                        break;
+                    case BuiltinWindowRadii:
+                        glUniform4f(slot.location,
+                            target.window_rounding.topLeft,
+                            target.window_rounding.topRight,
+                            target.window_rounding.bottomRight,
+                            target.window_rounding.bottomLeft);
+                        break;
+                    case BuiltinWindowRoundingPower:
+                        glUniform1f(slot.location, target.window_rounding_power);
+                        break;
+                    case BuiltinWindowBody:
+                        glUniform4fv(slot.location, 1, frame.window_body.data());
+                        break;
+                    case BuiltinWindowGoalBody:
+                        glUniform4fv(slot.location, 1, frame.window_goal_body.data());
+                        break;
+                    case BuiltinWindowCursor:
+                        glUniform2fv(slot.location, 1, frame.window_cursor.data());
+                        break;
+                    case BuiltinWindowCursorValid:
+                        glUniform1i(slot.location, frame.window_cursor_valid);
+                        break;
+                    case BuiltinDragVelocity:
+                        glUniform2fv(slot.location, 1, frame.drag_velocity.data());
+                        break;
+                    case BuiltinDragVelocityValid:
+                        glUniform1i(slot.location, frame.drag_velocity_valid);
+                        break;
+                    case BuiltinLowerSceneAvailable:
+                        glUniform1i(slot.location, source.lower_scene != 0 && !target.blur_mask);
+                        break;
+                    case BuiltinLowerSceneUV:
+                        glUniform4fv(slot.location, 1, source.lower_scene_uv.data());
+                        break;
+                    case BuiltinWorkspaceLiveMix:
+                        glUniform2fv(slot.location, 1, source.workspace_view_mix.data());
+                        break;
+                    case BuiltinWorkspaceSameWallpaper:
+                        glUniform1i(slot.location, source.workspace_same_wallpaper);
+                        break;
+                    case BuiltinSnapshotBacking:
+                        if (snapshot)
+                            glUniform2iv(slot.location, 1, snapshot->backing_size.data());
+                        else
+                            glUniform2i(slot.location, 0, 0);
+                        break;
+                    case BuiltinSnapshotCropOrigin:
+                        if (snapshot)
+                            glUniform2iv(slot.location, 1, snapshot->crop_origin.data());
+                        else
+                            glUniform2i(slot.location, 0, 0);
+                        break;
+                    case BuiltinSnapshotRect:
+                        if (snapshot)
+                            glUniform4fv(slot.location, 1, snapshot->presentation.data());
+                        else
+                            glUniform4f(slot.location, 0, 0, 0, 0);
+                        break;
+                    case BuiltinSceneProjection:
+                        if (scene)
+                            glUniformMatrix4fv(
+                                slot.location, 1, GL_FALSE, scene->projection.data());
+                        break;
+                    case BuiltinSceneInverse:
+                        if (scene)
+                            glUniformMatrix4fv(slot.location, 1, GL_FALSE, scene->inverse.data());
+                        break;
+                    case BuiltinSceneFrom:
+                        if (scene) glUniform4fv(slot.location, 1, scene->from.data());
+                        break;
+                    case BuiltinSceneTo:
+                        if (scene) glUniform4fv(slot.location, 1, scene->to.data());
+                        break;
+                    case BuiltinSceneCamera:
+                        if (scene) glUniform4fv(slot.location, 1, scene->camera.data());
+                        break;
+                    case BuiltinSceneOrigin:
+                        if (scene) glUniform4fv(slot.location, 1, scene->origin.data());
+                        break;
+                    case BuiltinSceneOptions:
+                        if (scene) glUniform4fv(slot.location, 1, scene->options.data());
+                        break;
+                    default:
+                        break;  // environment slots below
+                }
+                if (slot.builtin - 1 >= BuiltinOutputSize) {
+                    // Environment slots mirror frame_uniforms' uses_environment gate.
+                    switch (slot.builtin - 1) {
+                        case BuiltinOutputSize:
+                            if (uses_environment_)
+                                glUniform2fv(slot.location, 1, environment.output_size.data());
+                            break;
+                        case BuiltinOutputOrigin:
+                            if (uses_environment_)
+                                glUniform2fv(slot.location, 1, environment.output_origin.data());
+                            break;
+                        case BuiltinOutputRect:
+                            if (uses_environment_)
+                                glUniform4fv(slot.location, 1, environment.output_rect.data());
+                            break;
+                        case BuiltinOriginalUV:
+                            if (uses_environment_)
+                                glUniform4fv(slot.location, 1, environment.original_uv.data());
+                            break;
+                        case BuiltinOriginalAvailable:
+                            if (uses_environment_)
+                                glUniform1i(slot.location, environment.original != 0);
+                            break;
+                        case BuiltinProcessedAvailable:
+                            if (uses_environment_)
+                                glUniform1i(slot.location, environment.processed != 0);
+                            break;
+                        case BuiltinStateAvailable:
+                            if (uses_environment_)
+                                glUniform1i(slot.location, environment.state != 0);
+                            break;
+                        case BuiltinDisturbancesAvailable:
+                            if (uses_environment_)
+                                glUniform1i(slot.location, environment.disturbances != 0);
+                            break;
+                        case BuiltinInteractionCount:
+                            if (uses_environment_)
+                                glUniform1i(slot.location,
+                                    static_cast<GLint>(environment.interactions.size()));
+                            break;
+                        default:
+                            break;
+                    }
+                }
+                continue;
+            }
+            const Value &value = values[slot.parameter - 1];
+            if (slot.lowered_uint) {
+                // C2 lowered one uint32 to a float pair (lo, hi) in Gles2UintLowering.
+                const std::uint32_t uint_value = static_cast<std::uint32_t>(value.integer);
+                glUniform2f(slot.location,
+                    static_cast<GLfloat>(uint_value & 0xFFFFU),
+                    static_cast<GLfloat>((uint_value >> 16) & 0xFFFFU));
+            } else {
+                set_plain_uniform(slot.location, value);
+            }
+        }
+        for (const auto &sampler : samplers_) {
+            if (sampler.location < 0) continue;
+            const GLuint texture =
+                sampler.name == kSourceSampler ? source.texture : source.destination_texture;
+            glActiveTexture(GL_TEXTURE0 + sampler.unit);
+            glBindTexture(GL_TEXTURE_2D, texture);
+        }
+
+        if (blend_enabled_) {
+            glEnable(GL_BLEND);
+            glBlendEquation(blend_equation_);
+            glBlendFunc(blend_source_, blend_destination_);
+        } else {
+            glDisable(GL_BLEND);
+        }
+        if (culling) glDisable(GL_CULL_FACE);
+
+        if (vertex_array_path_) {
+            gl::Gles2VertexArrayScope scope(capabilities_, vertex_array_);
+            glDrawArrays(GL_TRIANGLE_STRIP, 0, kQuadVertexCount);
+        } else {
+            glBindBuffer(GL_ARRAY_BUFFER, buffer_);
+            glEnableVertexAttribArray(vertex_id_location_);
+            glVertexAttribPointer(vertex_id_location_, 1, GL_FLOAT, GL_FALSE, 0, nullptr);
+            glDrawArrays(GL_TRIANGLE_STRIP, 0, kQuadVertexCount);
+        }
+
+        // Restore exactly what the draw touched, in reverse order.
+        for (std::size_t index = 0; index < unit_bindings.size(); ++index) {
+            glActiveTexture(unit_enums[index]);
+            glBindTexture(GL_TEXTURE_2D, unit_bindings[index]);
+        }
+        glActiveTexture(previous_active_texture);
+        if (culling) glEnable(GL_CULL_FACE);
+        if (blending) glEnable(GL_BLEND);
+        glBlendEquationSeparate(blend_equation_rgb, blend_equation_alpha);
+        glBlendFuncSeparate(
+            blend_source, blend_destination, blend_source_alpha, blend_destination_alpha);
+        if (!vertex_array_path_) {
+            glBindBuffer(GL_ARRAY_BUFFER, previous_buffer);
+            if (prior_enabled == GL_TRUE) {
+                glEnableVertexAttribArray(vertex_id_location_);
+                glVertexAttribPointer(vertex_id_location_,
+                    prior_size,
+                    static_cast<GLenum>(prior_type),
+                    prior_normalized != 0,
+                    prior_stride,
+                    prior_pointer);
+            } else {
+                glDisableVertexAttribArray(vertex_id_location_);
+            }
+        }
+        glUseProgram(previous_program);
+
+        const GLenum error = glGetError();
+        if (error != GL_NO_ERROR)
+            return std::unexpected("draw raised GL error " + std::to_string(error));
+        return {};
+    }
+}  // namespace hyprimate::shader
