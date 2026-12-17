@@ -5,8 +5,11 @@
 // it to ESSL 1.00 and reflects its bindings, and the result owns every heap
 // allocation it returns.
 //
-// ABI 4 adds paired volume-atlas bindings to hyprimate_gles2_source_request;
-// ABI 3 carried separate vertex and fragment numeric capability facts.
+// ABI 5 adds the paired-source MRT split operation
+// (hyprimate_gles2_translate_mrt_sources) on the unchanged ABI 4 request
+// shape; ABI 4 added paired volume-atlas bindings to
+// hyprimate_gles2_source_request; ABI 3 carried separate vertex and fragment
+// numeric capability facts.
 // A host rejects a sidecar whose reported ABI differs from the version it
 // was compiled against.
 #include <stddef.h>
@@ -16,7 +19,7 @@
 extern "C" {
 #endif
 
-#define HYPRIMATE_GLES2_ABI_VERSION 4
+#define HYPRIMATE_GLES2_ABI_VERSION 5
 
 #define HYPRIMATE_GLES2_OK 0
 #define HYPRIMATE_GLES2_ERR_BAD_REQUEST 1
@@ -178,6 +181,28 @@ typedef struct hyprimate_gles2_result {
     hyprimate_gles2_binding *bindings;
 } hyprimate_gles2_result;
 
+// One split fragment variant (ABI 5+): the original GLSL attachment
+// `location` and the variant's own single-output ESSL 1.00 fragment result,
+// owned and released exactly like any other result.
+typedef struct hyprimate_gles2_mrt_variant {
+    uint32_t location;
+    hyprimate_gles2_result fragment;
+} hyprimate_gles2_mrt_variant;
+
+// The paired-source MRT split result. On decline `vertex` is DECLINED with
+// the precise paired failure and `variant_count` is 0 with `variants` NULL.
+// On admit `vertex` is the admitted vertex result and `variants` carries
+// exactly one result per pass output, sorted by ascending original GLSL
+// attachment location (the renderer's multipass contract requires dense
+// 0..K-1). `hyprimate_gles2_mrt_result_destroy` releases everything.
+typedef struct hyprimate_gles2_mrt_result {
+    uint32_t struct_size;
+    int32_t abi_version;
+    hyprimate_gles2_result vertex;
+    uint32_t variant_count;
+    hyprimate_gles2_mrt_variant *variants;
+} hyprimate_gles2_mrt_result;
+
 #if defined(hyprimate_gles2_compat_EXPORTS)
 #define HYPRIMATE_GLES2_EXPORT __attribute__((visibility("default")))
 #else
@@ -205,9 +230,28 @@ HYPRIMATE_GLES2_EXPORT int32_t hyprimate_gles2_translate_sources(
     hyprimate_gles2_result *vertex_result,
     hyprimate_gles2_result *fragment_result);
 
+// Translates an ESSL 300 es pair whose fragment writes more than one output
+// (the MRT split): the frontend parses and links the pair once, the fragment
+// SPIR-V splits into one single-output module per original attachment
+// location, and every stage — the vertex and all split fragments — is
+// admitted under the same request facts. The split is atomic: returns
+// HYPRIMATE_GLES2_OK only when `result` was produced, and then either the
+// vertex is ADMITTED with exactly one variant per pass output (sorted by
+// ascending original location) or the vertex is DECLINED with the precise
+// paired failure and no variants. A negative error code means no result was
+// produced. The caller must call hyprimate_gles2_mrt_result_destroy on
+// `result` after an OK return.
+HYPRIMATE_GLES2_EXPORT int32_t hyprimate_gles2_translate_mrt_sources(
+    const hyprimate_gles2_source_request *request, hyprimate_gles2_mrt_result *result);
+
 // Releases every allocation owned by `result` and resets it. Safe on a
 // zero-initialized result and on a result produced by either entry point.
 HYPRIMATE_GLES2_EXPORT void hyprimate_gles2_result_destroy(hyprimate_gles2_result *result);
+
+// Releases every allocation owned by `result` — the vertex result, every
+// variant fragment result, and the variant array — and resets it. Safe on a
+// zero-initialized mrt result.
+HYPRIMATE_GLES2_EXPORT void hyprimate_gles2_mrt_result_destroy(hyprimate_gles2_mrt_result *result);
 
 #if defined(__cplusplus)
 }

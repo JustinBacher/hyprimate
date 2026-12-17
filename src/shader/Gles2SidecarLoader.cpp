@@ -1,3 +1,5 @@
+#include <expected>
+#include <memory>
 #include <utility>
 
 #include <dlfcn.h>
@@ -12,7 +14,10 @@ namespace hyprimate::shader {
         using TranslateSourcesFn = std::int32_t (*)(const hyprimate_gles2_source_request *,
             hyprimate_gles2_result *,
             hyprimate_gles2_result *);
+        using TranslateMrtSourcesFn = std::int32_t (*)(
+            const hyprimate_gles2_source_request *, hyprimate_gles2_mrt_result *);
         using ResultDestroyFn = void (*)(hyprimate_gles2_result *);
+        using MrtResultDestroyFn = void (*)(hyprimate_gles2_mrt_result *);
 
         [[nodiscard]] std::string resolve_default_path() {
             Dl_info info{};
@@ -71,6 +76,94 @@ namespace hyprimate::shader {
             }
             return outcome;
         }
+
+        // One source request marshalled into its ABI record. Every borrowed
+        // string the ABI needs NUL-terminated or array-backed is owned by the
+        // struct; the ABI request borrows from it. The volume-name strings are
+        // reserved to exact capacity before any record points at one, so no
+        // vector reallocation can dangle a borrowed sampler name.
+        struct MarshalledSourceRequest {
+            std::string pass;
+            std::string vertex_label;
+            std::string fragment_label;
+            std::vector<std::string> volume_names;
+            std::vector<hyprimate_gles2_volume_binding> volume_bindings;
+            hyprimate_gles2_source_request abi_request{};
+        };
+
+        // The ABI request borrows c_str() pointers into the owning strings, so
+        // the record must stay at one address: SSO pointers would dangle if it
+        // were moved.
+        [[nodiscard]] std::expected<std::unique_ptr<MarshalledSourceRequest>, std::string>
+        marshal_source_request(const Gles2SidecarSourceRequest &request) {
+            if (!std::in_range<std::uint32_t>(request.vertex_source.size()) ||
+                !std::in_range<std::uint32_t>(request.fragment_source.size()))
+                return std::unexpected("GLES2 source pair exceeds ABI length");
+            if (request.volume_atlases.size() > HYPRIMATE_GLES2_MAX_VOLUME_ATLASES)
+                return std::unexpected(
+                    "volume atlas count " + std::to_string(request.volume_atlases.size()) +
+                    " exceeds ABI maximum " + std::to_string(HYPRIMATE_GLES2_MAX_VOLUME_ATLASES));
+
+            auto owned = std::make_unique<MarshalledSourceRequest>();
+            auto &marshalled = *owned;
+            // Only stage labels need NUL termination; the ABI borrows the
+            // source views by length.
+            marshalled.pass = std::string{request.pass};
+            marshalled.vertex_label = std::string{request.vertex_label};
+            marshalled.fragment_label = std::string{request.fragment_label};
+            marshalled.volume_names.reserve(request.volume_atlases.size());
+            marshalled.volume_bindings.reserve(request.volume_atlases.size());
+            for (const auto &binding : request.volume_atlases) {
+                marshalled.volume_names.emplace_back(binding.sampler_name);
+                hyprimate_gles2_volume_binding record{};
+                record.sampler_name = marshalled.volume_names.back().c_str();
+                record.width = binding.volume.width;
+                record.height = binding.volume.height;
+                record.depth = binding.volume.depth;
+                record.filter = static_cast<std::uint8_t>(binding.volume.filter);
+                record.wrap_x = static_cast<std::uint8_t>(binding.volume.wrap[0]);
+                record.wrap_y = static_cast<std::uint8_t>(binding.volume.wrap[1]);
+                record.wrap_z = static_cast<std::uint8_t>(binding.volume.wrap[2]);
+                record.mipmapped = binding.volume.mipmapped ? 1 : 0;
+                record.tiles_per_row = binding.layout.tiles_per_row;
+                record.tiles_per_column = binding.layout.tiles_per_column;
+                record.tiles = binding.layout.tiles;
+                record.atlas_width = binding.layout.atlas_width;
+                record.atlas_height = binding.layout.atlas_height;
+                marshalled.volume_bindings.push_back(record);
+            }
+
+            auto &abi_request = marshalled.abi_request;
+            abi_request.struct_size = sizeof(abi_request);
+            abi_request.abi_version = HYPRIMATE_GLES2_ABI_VERSION;
+            abi_request.vertex_source =
+                request.vertex_source.empty() ? "" : request.vertex_source.data();
+            abi_request.vertex_length = static_cast<std::uint32_t>(request.vertex_source.size());
+            abi_request.fragment_source =
+                request.fragment_source.empty() ? "" : request.fragment_source.data();
+            abi_request.fragment_length =
+                static_cast<std::uint32_t>(request.fragment_source.size());
+            abi_request.pass = marshalled.pass.c_str();
+            abi_request.vertex_label = marshalled.vertex_label.c_str();
+            abi_request.fragment_label = marshalled.fragment_label.c_str();
+            abi_request.is_es = request.is_es ? 1 : 0;
+            abi_request.major_version = request.major_version;
+            abi_request.minor_version = request.minor_version;
+            abi_request.fragment_highp_float = request.fragment_highp_float ? 1 : 0;
+            abi_request.vertex_uint32_prelude_supported =
+                request.vertex_uint32_prelude_supported ? 1 : 0;
+            abi_request.fragment_uint32_prelude_supported =
+                request.fragment_uint32_prelude_supported ? 1 : 0;
+            abi_request.standard_derivatives_available =
+                request.standard_derivatives_available ? 1 : 0;
+            abi_request.shader_texture_lod_available = request.shader_texture_lod_available ? 1 : 0;
+            abi_request.draw_buffers_available = request.draw_buffers_available ? 1 : 0;
+            abi_request.volume_atlases =
+                marshalled.volume_bindings.empty() ? nullptr : marshalled.volume_bindings.data();
+            abi_request.volume_atlas_count =
+                static_cast<std::uint32_t>(marshalled.volume_bindings.size());
+            return owned;
+        }
     }  // namespace
 
     // One successfully loaded sidecar. The destructor closes the handle;
@@ -80,7 +173,9 @@ namespace hyprimate::shader {
         AbiVersionFn abi_version = nullptr;
         TranslateFn translate = nullptr;
         TranslateSourcesFn translate_sources = nullptr;
+        TranslateMrtSourcesFn translate_mrt_sources = nullptr;
         ResultDestroyFn destroy = nullptr;
+        MrtResultDestroyFn mrt_destroy = nullptr;
         ~Abi() {
             if (handle) dlclose(handle);
         }
@@ -122,15 +217,27 @@ namespace hyprimate::shader {
         abi->translate = reinterpret_cast<TranslateFn>(dlsym(handle, "hyprimate_gles2_translate"));
         abi->translate_sources = reinterpret_cast<TranslateSourcesFn>(
             dlsym(handle, "hyprimate_gles2_translate_sources"));
+        abi->translate_mrt_sources = reinterpret_cast<TranslateMrtSourcesFn>(
+            dlsym(handle, "hyprimate_gles2_translate_mrt_sources"));
         abi->destroy =
             reinterpret_cast<ResultDestroyFn>(dlsym(handle, "hyprimate_gles2_result_destroy"));
-        if (!abi->abi_version || !abi->translate || !abi->translate_sources || !abi->destroy) {
+        abi->mrt_destroy = reinterpret_cast<MrtResultDestroyFn>(
+            dlsym(handle, "hyprimate_gles2_mrt_result_destroy"));
+        if (!abi->abi_version || !abi->translate || !abi->translate_sources ||
+            !abi->translate_mrt_sources || !abi->destroy || !abi->mrt_destroy) {
             const std::string missing =
-                !abi->abi_version ? "hyprimate_gles2_abi_version"
-                                  : (!abi->translate ? "hyprimate_gles2_translate"
-                                                     : (!abi->translate_sources
-                                                               ? "hyprimate_gles2_translate_sources"
-                                                               : "hyprimate_gles2_result_destroy"));
+                !abi->abi_version
+                    ? "hyprimate_gles2_abi_version"
+                    : (!abi->translate
+                              ? "hyprimate_gles2_translate"
+                              : (!abi->translate_sources
+                                        ? "hyprimate_gles2_translate_sources"
+                                        : (!abi->translate_mrt_sources
+                                                  ? "hyprimate_gles2_translate_mrt_sources"
+                                                  : (!abi->destroy
+                                                            ? "hyprimate_gles2_result_destroy"
+                                                            : "hyprimate_gles2_mrt_result_"
+                                                              "destroy"))));
             delete abi;
             cached_load_failure_ = load_failure(Gles2SidecarStatus::SymbolMissing,
                 "sidecar '" + path_ + "' does not export " + missing);
@@ -196,73 +303,11 @@ namespace hyprimate::shader {
         const Gles2SidecarSourceRequest &request) {
         std::call_once(load_once_, [this] { translate_impl(); });
         if (!abi_) return {cached_load_failure_, cached_load_failure_};
-        if (!std::in_range<std::uint32_t>(request.vertex_source.size()) ||
-            !std::in_range<std::uint32_t>(request.fragment_source.size()))
-            return {load_failure(
-                        Gles2SidecarStatus::CallFailed, "GLES2 source pair exceeds ABI length"),
-                load_failure(
-                    Gles2SidecarStatus::CallFailed, "GLES2 source pair exceeds ABI length")};
-        if (request.volume_atlases.size() > HYPRIMATE_GLES2_MAX_VOLUME_ATLASES) {
-            const auto failure = load_failure(Gles2SidecarStatus::CallFailed,
-                "volume atlas count " + std::to_string(request.volume_atlases.size()) +
-                    " exceeds ABI maximum " + std::to_string(HYPRIMATE_GLES2_MAX_VOLUME_ATLASES));
+        const auto marshalled = marshal_source_request(request);
+        if (!marshalled) {
+            const auto failure = load_failure(Gles2SidecarStatus::CallFailed, marshalled.error());
             return {failure, failure};
         }
-
-        // Only stage labels need NUL termination; the ABI borrows the source views by length.
-        const std::string pass(request.pass);
-        const std::string vertex_label(request.vertex_label);
-        const std::string fragment_label(request.fragment_label);
-
-        std::vector<std::string> volume_names;
-        std::vector<hyprimate_gles2_volume_binding> volume_bindings;
-        volume_names.reserve(request.volume_atlases.size());
-        volume_bindings.reserve(request.volume_atlases.size());
-        for (const auto &binding : request.volume_atlases) {
-            volume_names.emplace_back(binding.sampler_name);
-            hyprimate_gles2_volume_binding record{};
-            record.sampler_name = volume_names.back().c_str();
-            record.width = binding.volume.width;
-            record.height = binding.volume.height;
-            record.depth = binding.volume.depth;
-            record.filter = static_cast<std::uint8_t>(binding.volume.filter);
-            record.wrap_x = static_cast<std::uint8_t>(binding.volume.wrap[0]);
-            record.wrap_y = static_cast<std::uint8_t>(binding.volume.wrap[1]);
-            record.wrap_z = static_cast<std::uint8_t>(binding.volume.wrap[2]);
-            record.mipmapped = binding.volume.mipmapped ? 1 : 0;
-            record.tiles_per_row = binding.layout.tiles_per_row;
-            record.tiles_per_column = binding.layout.tiles_per_column;
-            record.tiles = binding.layout.tiles;
-            record.atlas_width = binding.layout.atlas_width;
-            record.atlas_height = binding.layout.atlas_height;
-            volume_bindings.push_back(record);
-        }
-
-        hyprimate_gles2_source_request abi_request{};
-        abi_request.struct_size = sizeof(abi_request);
-        abi_request.abi_version = HYPRIMATE_GLES2_ABI_VERSION;
-        abi_request.vertex_source =
-            request.vertex_source.empty() ? "" : request.vertex_source.data();
-        abi_request.vertex_length = static_cast<std::uint32_t>(request.vertex_source.size());
-        abi_request.fragment_source =
-            request.fragment_source.empty() ? "" : request.fragment_source.data();
-        abi_request.fragment_length = static_cast<std::uint32_t>(request.fragment_source.size());
-        abi_request.pass = pass.c_str();
-        abi_request.vertex_label = vertex_label.c_str();
-        abi_request.fragment_label = fragment_label.c_str();
-        abi_request.is_es = request.is_es ? 1 : 0;
-        abi_request.major_version = request.major_version;
-        abi_request.minor_version = request.minor_version;
-        abi_request.fragment_highp_float = request.fragment_highp_float ? 1 : 0;
-        abi_request.vertex_uint32_prelude_supported =
-            request.vertex_uint32_prelude_supported ? 1 : 0;
-        abi_request.fragment_uint32_prelude_supported =
-            request.fragment_uint32_prelude_supported ? 1 : 0;
-        abi_request.standard_derivatives_available = request.standard_derivatives_available ? 1 : 0;
-        abi_request.shader_texture_lod_available = request.shader_texture_lod_available ? 1 : 0;
-        abi_request.draw_buffers_available = request.draw_buffers_available ? 1 : 0;
-        abi_request.volume_atlases = volume_bindings.empty() ? nullptr : volume_bindings.data();
-        abi_request.volume_atlas_count = static_cast<std::uint32_t>(volume_bindings.size());
 
         hyprimate_gles2_result vertex_result{};
         vertex_result.struct_size = sizeof(vertex_result);
@@ -270,8 +315,8 @@ namespace hyprimate::shader {
         fragment_result.struct_size = sizeof(fragment_result);
 
         try {
-            const std::int32_t status =
-                abi_->translate_sources(&abi_request, &vertex_result, &fragment_result);
+            const std::int32_t status = abi_->translate_sources(
+                &(*marshalled)->abi_request, &vertex_result, &fragment_result);
             if (status != HYPRIMATE_GLES2_OK) {
                 abi_->destroy(&vertex_result);
                 abi_->destroy(&fragment_result);
@@ -295,6 +340,53 @@ namespace hyprimate::shader {
         }
     }
 
+    Gles2SidecarMrtOutcome Gles2SidecarLoader::translate_mrt_sources(
+        const Gles2SidecarSourceRequest &request) {
+        std::call_once(load_once_, [this] { translate_impl(); });
+        Gles2SidecarMrtOutcome outcome;
+        if (!abi_) {
+            outcome.vertex = cached_load_failure_;
+            return outcome;
+        }
+        const auto marshalled = marshal_source_request(request);
+        if (!marshalled) {
+            outcome.vertex = load_failure(Gles2SidecarStatus::CallFailed, marshalled.error());
+            return outcome;
+        }
+
+        hyprimate_gles2_mrt_result abi_result{};
+        abi_result.struct_size = sizeof(abi_result);
+        try {
+            const std::int32_t status =
+                abi_->translate_mrt_sources(&(*marshalled)->abi_request, &abi_result);
+            if (status != HYPRIMATE_GLES2_OK) {
+                abi_->mrt_destroy(&abi_result);
+                outcome.vertex = load_failure(Gles2SidecarStatus::CallFailed,
+                    "hyprimate_gles2_translate_mrt_sources returned " + std::to_string(status));
+                return outcome;
+            }
+            outcome.vertex = outcome_from_result(abi_result.vertex);
+            outcome.variants.reserve(abi_result.variant_count);
+            for (std::uint32_t index = 0; index < abi_result.variant_count; ++index) {
+                const auto &record = abi_result.variants[index];
+                outcome.variants.push_back(Gles2SidecarMrtVariant{
+                    .location = record.location,
+                    .fragment = outcome_from_result(record.fragment),
+                });
+            }
+            abi_->mrt_destroy(&abi_result);
+            return outcome;
+        } catch (...) {
+            // The call or the deep copy threw: release whatever the sidecar
+            // allocated and report a uniform failure with no variants.
+            abi_->mrt_destroy(&abi_result);
+            Gles2SidecarMrtOutcome failed;
+            failed.vertex = load_failure(
+                Gles2SidecarStatus::CallFailed, "sidecar translation failed in the host loader");
+            return failed;
+        }
+    }
+
     Gles2SidecarLoader &default_gles2_sidecar_loader() {
         static Gles2SidecarLoader loader;
         return loader;
@@ -307,5 +399,10 @@ namespace hyprimate::shader {
     std::pair<Gles2SidecarOutcome, Gles2SidecarOutcome> translate_gles2_sources_via_sidecar(
         const Gles2SidecarSourceRequest &request) {
         return default_gles2_sidecar_loader().translate_sources(request);
+    }
+
+    Gles2SidecarMrtOutcome translate_gles2_mrt_sources_via_sidecar(
+        const Gles2SidecarSourceRequest &request) {
+        return default_gles2_sidecar_loader().translate_mrt_sources(request);
     }
 }  // namespace hyprimate::shader

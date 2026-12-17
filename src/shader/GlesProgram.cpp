@@ -839,19 +839,54 @@ namespace hyprimate::shader {
         // final default-quad pass with borrowed textures and named values.
         // Every other phase, resource or profile declines precisely; nothing
         // unsupported is approximated.
-        [[nodiscard]] std::expected<void, std::string> gles2_direct_gate(const Package &package) {
-            if (package.passes.size() != 1)
-                return std::unexpected("the GLES 2.0 direct raster path requires exactly one pass");
-            const auto &pass = package.passes.front();
-            if (pass.phase != Phase::Render)
-                return std::unexpected(
-                    pass.name + ": only render-phase passes are direct raster draws");
-            if (pass.iterations != 1)
-                return std::unexpected(
-                    pass.name + ": iterated passes are outside the GLES 2.0 direct raster path");
-            if (pass.outputs.size() != 1 || pass.outputs.front().kind != ResourceKind::Output)
-                return std::unexpected(
-                    pass.name + ": the GLES 2.0 direct raster pass must write the final output");
+        [[nodiscard]] std::expected<void, std::string> gles2_raster_gate(const Package &package) {
+            if (package.passes.empty()) return std::unexpected("GLES 2.0 requires a raster pass");
+            std::array<bool, MAX_TEXTURES> written{};
+            for (std::size_t i = 0; i < package.passes.size(); ++i) {
+                const auto &pass = package.passes[i];
+                if (pass.phase != Phase::Render || pass.compute || pass.transform_feedback ||
+                    pass.iterations != 1 || pass.depth_attachment ||
+                    pass.depth_test != DepthTest::Disabled)
+                    return std::unexpected(
+                        pass.name + ": GLES 2.0 requires a non-iterated render-only color pass");
+                for (const auto &input : pass.inputs) {
+                    if (input.resource.kind != ResourceKind::Texture) continue;
+                    const auto &texture = package.textures[input.resource.index];
+                    if (std::ranges::any_of(pass.outputs, [&](Ref output) {
+                            return output.kind == ResourceKind::Texture &&
+                                   output.index == input.resource.index;
+                        }))
+                        return std::unexpected(
+                            pass.name + ": GLES 2.0 cannot sample a texture it also writes");
+                    if (input.resource.side != Side::Single ||
+                        (!texture.image_depth && !written[input.resource.index]))
+                        return std::unexpected(
+                            pass.name + ": GLES 2.0 texture input '" + texture.name +
+                            "' must be an immutable volume or written by an earlier pass");
+                }
+                if (i == package.passes.size() - 1) {
+                    if (pass.outputs.size() != 1 ||
+                        pass.outputs.front().kind != ResourceKind::Output)
+                        return std::unexpected(
+                            pass.name + ": the last GLES 2.0 pass must write the final output");
+                    continue;
+                }
+                if (pass.outputs.empty())
+                    return std::unexpected(
+                        pass.name + ": an intermediate GLES 2.0 pass must write a texture");
+                for (const Ref output : pass.outputs) {
+                    if (output.kind != ResourceKind::Texture || output.side != Side::Single ||
+                        package.textures[output.index].image_depth)
+                        return std::unexpected(
+                            pass.name +
+                            ": an intermediate GLES 2.0 pass must write a single-sided 2D texture");
+                    if (!written[output.index] && !pass.clear)
+                        return std::unexpected(
+                            pass.name +
+                            ": the first write to a GLES 2.0 intermediate must clear it");
+                    written[output.index] = true;
+                }
+            }
             if (package.window_lifecycle)
                 return std::unexpected(
                     "window lifecycle is outside the GLES 2.0 direct raster path");
@@ -868,19 +903,18 @@ namespace hyprimate::shader {
             if (package.event_capabilities)
                 return std::unexpected(
                     "window event capabilities are outside the GLES 2.0 direct raster path");
-            if (pass.depth_attachment)
-                return std::unexpected(
-                    pass.name + ": depth attachments are outside the GLES 2.0 direct raster path");
             if (!package.wasm.empty())
                 return std::unexpected("CPU modules are outside the GLES 2.0 direct raster path");
             if (!package.fields.empty())
                 return std::unexpected(
                     "field resources are outside the GLES 2.0 direct raster path");
-            if (std::ranges::any_of(
-                    package.textures, [](const Texture &texture) { return !texture.image_depth; }))
-                return std::unexpected(
-                    "only immutable R8 volume assets are supported by the GLES 2.0 direct raster "
-                    "path");
+            for (const auto &texture : package.textures) {
+                if (texture.ping_pong || texture.first_owner_extent ||
+                    (!texture.image.empty() && !texture.image_depth))
+                    return std::unexpected(
+                        "GLES 2.0 texture '" + texture.name +
+                        "' is not a single-sided render target or immutable R8 volume");
+            }
             if (!package.buffers.empty())
                 return std::unexpected("buffers are outside the GLES 2.0 direct raster path");
             if (!package.meshes.empty())
@@ -892,17 +926,15 @@ namespace hyprimate::shader {
 
     }  // namespace
 
-    // ES 2.0 preparation: capability snapshot, trusted production source
-    // translation through the sidecar, the single direct raster pass and
-    // the owner identity. Publishes `out` only on success; every decline
-    // is precise and happens before caller-visible GL mutation.
-    bool Program::Impl::prepare_gles2_direct(Package &package,
+    // Prepare the actual authored pass graph and publish it only after each
+    // linked variant is ready. Intermediate color storage belongs to Instance.
+    bool Program::Impl::prepare_gles2_raster(Package &package,
         const Values &values,
         std::string &error,
         compute::GlResolver compute_resolver,
         std::shared_ptr<void> compute_owner,
         std::shared_ptr<Impl> &out) {
-        if (const auto gate = gles2_direct_gate(package); !gate) {
+        if (const auto gate = gles2_raster_gate(package); !gate) {
             return fail(error, gate.error());
         }
         const gl::EglContextId owner_context{eglGetCurrentDisplay(), eglGetCurrentContext()};
@@ -920,128 +952,162 @@ namespace hyprimate::shader {
         Limits limits;
         limits.texture = integer(GL_MAX_TEXTURE_SIZE);
         glGetIntegerv(GL_MAX_VIEWPORT_DIMS, limits.viewport.data());
-        if (!gl_ok(error, "querying GLES 2.0 draw limits")) return false;
-
-        const auto &pass = package.passes.front();
-        std::array<std::optional<gl::Gles2TextureAtlasLayout>, MAX_TEXTURES> volume_layouts;
-        std::vector<Gles2SidecarVolumeBinding> volume_bindings;
-        for (const auto &binding : pass.inputs) {
-            if (binding.resource.kind != ResourceKind::Texture) continue;
-            const auto index = binding.resource.index;
-            const auto &texture = package.textures[index];
-            const auto wrap =
-                texture.repeat ? gl::Gles2VolumeWrap::Repeat : gl::Gles2VolumeWrap::ClampToEdge;
-            const gl::Gles2VolumeDescriptor volume{.width = texture.image_width,
-                .height = texture.image_height,
-                .depth = texture.image_depth,
-                .filter =
-                    texture.linear ? gl::Gles2VolumeFilter::Linear : gl::Gles2VolumeFilter::Nearest,
-                .wrap = {wrap, wrap, wrap}};
-            auto &layout = volume_layouts[index];
-            if (!layout) {
-                auto planned = gl::plan_gles2_texture_atlas(
-                    volume, static_cast<std::uint32_t>(limits.texture));
-                if (!planned)
-                    return fail(
-                        error, "GLES 2.0 volume '" + texture.name + "': " + planned.error());
-                layout = *planned;
-            }
-            volume_bindings.push_back({binding.name, volume, *layout});
+        if (caps.draw_buffers.available) {
+            // ES2 queries the extension-specific limits, not the ES3 core
+            // tokens (the latter are invalid on a core ES2 context).
+            limits.draw_buffers = integer(0x8824);  // GL_MAX_DRAW_BUFFERS_EXT
+            limits.color_attachments = integer(0x8CDF);  // GL_MAX_COLOR_ATTACHMENTS_EXT
         }
-        const auto sources = raster_sources(package, pass);
-        Gles2SidecarSourceRequest request;
-        request.volume_atlases = volume_bindings;
-        request.vertex_source = sources.vertex;
-        request.fragment_source = sources.fragment;
-        request.pass = pass.name;
-        request.vertex_label = "vertex";
-        request.fragment_label = "fragment";
-        request.is_es = caps.is_es;
-        request.major_version = static_cast<std::uint8_t>(caps.major_version);
-        request.minor_version = static_cast<std::uint8_t>(caps.minor_version);
-        request.fragment_highp_float = caps.fragment_highp_float;
-        request.vertex_uint32_prelude_supported = caps.vertex_uint32_prelude_supported;
-        request.fragment_uint32_prelude_supported = caps.fragment_uint32_prelude_supported;
-        request.standard_derivatives_available = caps.standard_derivatives.available;
-        request.shader_texture_lod_available = caps.shader_texture_lod.available;
-        request.draw_buffers_available = caps.draw_buffers.available;
-        const auto [vertex, fragment] = translate_gles2_sources_via_sidecar(request);
-        if (!vertex.admitted()) return fail(error, "GLES 2.0 sidecar: " + vertex.reason);
-        if (!fragment.admitted()) return fail(error, "GLES 2.0 sidecar: " + fragment.reason);
-        if (!can_replace_bound_program(static_cast<GLuint>(integer(GL_CURRENT_PROGRAM)), error))
+        if (!gl_ok(error, "querying GLES 2.0 draw limits") ||
+            !can_replace_bound_program(static_cast<GLuint>(integer(GL_CURRENT_PROGRAM)), error))
             return false;
-        // Final draw facts, mirroring the ES3 reflection loop for this
-        // single pass, so direct() applies its unchanged criteria.
-        const auto builtin = default_vertex();
-        const bool fullscreen =
-            pass.mesh < 0 && (pass.vertex == builtin || (pass.vertex.size() == builtin.size() + 1 &&
-                                                            pass.vertex.front() == '\n' &&
-                                                            pass.vertex.ends_with(builtin)));
-        const bool source_over =
-            pass.blend == BlendMode::None || pass.blend == BlendMode::Premultiplied;
-        const unsigned final_draws = pass.iterations;
-        const bool final_source_over =
-            source_over &&
-            ((fullscreen && pass.iterations == 1) || pass.blend != BlendMode::None) &&
-            (!pass.clear || pass.iterations == 1);
-        const bool uses_frag_coord = pass.fragment.find("gl_FragCoord") != std::string::npos;
+
         auto impl = std::make_shared<Impl>(std::move(package), values, std::move(compute_owner));
         impl->owner_context = owner_context;
         impl->owner_resolver = compute_resolver;
         impl->non_egl_owner_proved = !owner_context.valid();
         impl->limits = limits;
-        const auto &prepared_pass = impl->package.passes.front();
+        auto &raster = impl->gles2_raster.emplace();
+        raster.capabilities = caps;
+        raster.variants.reserve(impl->package.passes.size());
+        std::array<std::optional<gl::Gles2TextureAtlasLayout>, MAX_TEXTURES> volume_layouts;
+        std::vector<Gles2SidecarVolumeBinding> volume_bindings;
         const auto reflects_sampler = [](const Gles2SidecarOutcome &stage, std::string_view name) {
             return std::ranges::any_of(stage.bindings, [&](const auto &binding) {
                 return binding.kind == Gles2SidecarBindingKind::Sampler && binding.name == name;
             });
         };
-        for (const auto &binding : prepared_pass.inputs) {
-            if (binding.resource.kind != ResourceKind::Texture ||
-                (!reflects_sampler(vertex, binding.name) &&
-                    !reflects_sampler(fragment, binding.name)))
-                continue;
-            const auto index = binding.resource.index;
-            auto &name = impl->assets[index];
-            if (name) continue;
-            const auto &texture = impl->package.textures[index];
-            const auto &layout = *volume_layouts[index];
-            const auto bytes = std::size_t{layout.atlas_width} * layout.atlas_height;
-            if (bytes > MAX_INSTANCE_BYTES - impl->immutable_asset_bytes)
-                return fail(error, "GLES 2.0 volume atlases exceed the shader storage budget");
-            std::vector<std::uint8_t> atlas(bytes);
-            if (auto repacked = gl::repack_gles2_volume_r8(texture.image,
-                    texture.image_width,
-                    texture.image_height,
-                    texture.image_depth,
-                    layout,
-                    atlas);
-                !repacked)
-                return fail(error, repacked.error());
-            const auto uploaded = gl::upload_gles2_texture_atlas(0, layout, atlas);
-            if (!uploaded) return fail(error, uploaded.error());
-            name = *uploaded;
-            count_storage(impl->stats, bytes);
-            impl->stats.upload_bytes += bytes;
-            impl->immutable_asset_bytes += bytes;
-        }
-        auto prepared = Gles2RasterPass::prepare(caps,
-            impl->package,
-            prepared_pass,
-            vertex,
-            fragment,
-            std::span<const GLuint>{impl->assets}.first(impl->package.textures.size()));
-        if (!prepared) {
-            (void)gl::clear_preexisting_gl_errors();
-            return fail(error, prepared.error());
+        for (std::size_t i = 0; i < impl->package.passes.size(); ++i) {
+            const auto &pass = impl->package.passes[i];
+            volume_bindings.clear();
+            for (const auto &binding : pass.inputs) {
+                if (binding.resource.kind != ResourceKind::Texture) continue;
+                const auto index = binding.resource.index;
+                const auto &texture = impl->package.textures[index];
+                if (!texture.image_depth) continue;
+                const auto wrap =
+                    texture.repeat ? gl::Gles2VolumeWrap::Repeat : gl::Gles2VolumeWrap::ClampToEdge;
+                const gl::Gles2VolumeDescriptor volume{.width = texture.image_width,
+                    .height = texture.image_height,
+                    .depth = texture.image_depth,
+                    .filter = texture.linear ? gl::Gles2VolumeFilter::Linear
+                                             : gl::Gles2VolumeFilter::Nearest,
+                    .wrap = {wrap, wrap, wrap}};
+                auto &layout = volume_layouts[index];
+                if (!layout) {
+                    auto planned = gl::plan_gles2_texture_atlas(
+                        volume, static_cast<std::uint32_t>(limits.texture));
+                    if (!planned)
+                        return fail(
+                            error, "GLES 2.0 volume '" + texture.name + "': " + planned.error());
+                    layout = *planned;
+                }
+                volume_bindings.push_back({binding.name, volume, *layout});
+            }
+            const auto sources = raster_sources(impl->package, pass);
+            Gles2SidecarSourceRequest request;
+            request.volume_atlases = volume_bindings;
+            request.vertex_source = sources.vertex;
+            request.fragment_source = sources.fragment;
+            request.pass = pass.name;
+            request.vertex_label = "vertex";
+            request.fragment_label = "fragment";
+            request.is_es = caps.is_es;
+            request.major_version = static_cast<std::uint8_t>(caps.major_version);
+            request.minor_version = static_cast<std::uint8_t>(caps.minor_version);
+            request.fragment_highp_float = caps.fragment_highp_float;
+            request.vertex_uint32_prelude_supported = caps.vertex_uint32_prelude_supported;
+            request.fragment_uint32_prelude_supported = caps.fragment_uint32_prelude_supported;
+            request.standard_derivatives_available = caps.standard_derivatives.available;
+            request.shader_texture_lod_available = caps.shader_texture_lod.available;
+            request.draw_buffers_available = caps.draw_buffers.available;
+            const auto prepare_variant = [&](const Gles2SidecarOutcome &vertex,
+                                             const Gles2SidecarOutcome &fragment) {
+                if (!vertex.admitted()) return fail(error, "GLES 2.0 sidecar: " + vertex.reason);
+                if (!fragment.admitted())
+                    return fail(error, "GLES 2.0 sidecar: " + fragment.reason);
+                for (const auto &binding : pass.inputs) {
+                    if (binding.resource.kind != ResourceKind::Texture ||
+                        !volume_layouts[binding.resource.index] ||
+                        (!reflects_sampler(vertex, binding.name) &&
+                            !reflects_sampler(fragment, binding.name)))
+                        continue;
+                    const auto index = binding.resource.index;
+                    auto &name = impl->assets[index];
+                    if (name) continue;
+                    const auto &texture = impl->package.textures[index];
+                    const auto &layout = *volume_layouts[index];
+                    const auto bytes = std::size_t{layout.atlas_width} * layout.atlas_height;
+                    if (bytes > MAX_INSTANCE_BYTES - impl->immutable_asset_bytes)
+                        return fail(
+                            error, "GLES 2.0 volume atlases exceed the shader storage budget");
+                    std::vector<std::uint8_t> atlas(bytes);
+                    if (auto repacked = gl::repack_gles2_volume_r8(texture.image,
+                            texture.image_width,
+                            texture.image_height,
+                            texture.image_depth,
+                            layout,
+                            atlas);
+                        !repacked)
+                        return fail(error, repacked.error());
+                    const auto uploaded = gl::upload_gles2_texture_atlas(0, layout, atlas);
+                    if (!uploaded) return fail(error, uploaded.error());
+                    name = *uploaded;
+                    count_storage(impl->stats, bytes);
+                    impl->stats.upload_bytes += bytes;
+                    impl->immutable_asset_bytes += bytes;
+                }
+                auto prepared = Gles2RasterPass::prepare(caps,
+                    impl->package,
+                    pass,
+                    vertex,
+                    fragment,
+                    std::span<const GLuint>{impl->assets}.first(impl->package.textures.size()));
+                if (!prepared) {
+                    (void)gl::clear_preexisting_gl_errors();
+                    return fail(error, prepared.error());
+                }
+                impl->uses_destination |= prepared->uses_destination();
+                raster.variants.push_back(std::move(*prepared));
+                ++raster.variant_counts[i];
+                return true;
+            };
+            const auto outputs = pass.outputs.size();
+            if (outputs > 1 && (!caps.draw_buffers.available ||
+                                   outputs > static_cast<std::size_t>(std::min(
+                                                 limits.draw_buffers, limits.color_attachments)))) {
+                request.draw_buffers_available = false;
+                const auto split = translate_gles2_mrt_sources_via_sidecar(request);
+                if (!split.vertex.admitted())
+                    return fail(error, "GLES 2.0 sidecar: " + split.vertex.reason);
+                if (split.variants.size() != outputs)
+                    return fail(error,
+                        pass.name +
+                            ": GLES 2.0 MRT output count does not match its declared attachments");
+                for (std::size_t j = 0; j < outputs; ++j) {
+                    if (split.variants[j].location != j)
+                        return fail(error,
+                            pass.name +
+                                ": GLES 2.0 MRT output locations must be contiguous from zero");
+                    if (!prepare_variant(split.vertex, split.variants[j].fragment)) return false;
+                }
+            } else {
+                const auto [vertex, fragment] = translate_gles2_sources_via_sidecar(request);
+                if (!prepare_variant(vertex, fragment)) return false;
+            }
         }
         if (!gl_ok(error, "restoring caller state after GLES 2.0 program preparation"))
             return false;
-        impl->gles2_pass = std::move(*prepared);
+        const auto &last = impl->package.passes.back();
+        const auto builtin = default_vertex();
+        const bool fullscreen = last.vertex == builtin ||
+                                (last.vertex.size() == builtin.size() + 1 &&
+                                    last.vertex.front() == '\n' && last.vertex.ends_with(builtin));
         impl->final_is_last = true;
-        impl->final_draws = final_draws;
-        impl->final_source_over = final_source_over;
-        impl->uses_frag_coord = uses_frag_coord;
+        impl->final_draws = 1;
+        impl->final_source_over =
+            last.blend == BlendMode::Premultiplied || (last.blend == BlendMode::None && fullscreen);
+        impl->uses_frag_coord = last.fragment.find("gl_FragCoord") != std::string::npos;
         out = std::move(impl);
         return true;
     }
@@ -1062,9 +1128,8 @@ namespace hyprimate::shader {
     void Program::Impl::abandon_owner_resources() noexcept {
         armed = false;
         if (compute_device) compute_device->abandon();
-        // Context loss: the ES2 pass forgets its objects, so its destructor
-        // never touches GL again.
-        if (gles2_pass) gles2_pass->abandon();
+        if (gles2_raster)
+            for (auto &pass : gles2_raster->variants) pass.abandon();
     }
     Program::Impl::~Impl() {
         if (!armed || !owner_context_is_current()) abandon_owner_resources();
@@ -1072,10 +1137,10 @@ namespace hyprimate::shader {
         if (!armed) {
             return;
         }
-        if (gles2_pass) {
+        if (gles2_raster) {
             if (!package.textures.empty())
                 glDeleteTextures(static_cast<GLsizei>(package.textures.size()), assets.data());
-            // The prepared ES2 pass releases its own program and vertex data.
+            // The prepared ES2 variants release their own program and vertex data.
             return;
         }
         for (const auto program : owned_programs) {
@@ -1505,7 +1570,7 @@ namespace hyprimate::shader {
         }
         // GL_MAJOR_VERSION itself is not a valid GLES 2.0 query.
         if (std::string_view(version).starts_with("OpenGL ES 2.")) {
-            return Impl::prepare_gles2_direct(
+            return Impl::prepare_gles2_raster(
                 package, values, error, compute_resolver, std::move(compute_owner), m_impl);
         }
         if (integer(GL_MAJOR_VERSION) < 3) {

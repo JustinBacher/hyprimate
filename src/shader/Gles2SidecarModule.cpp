@@ -1,9 +1,10 @@
 // Implementation of the GLES 2.0 sidecar ABI (libhyprimate-gles2-compat.so).
 // Only the hyprimate_gles2_* symbols are exported; build with hidden
 // visibility. Single-stage translation goes through the Phase B compiler and
-// admission through the C2 admit_gles2_package; paired-source translation first
-// runs the production frontend (compile_gles2_sources) and then the same
-// admission, so this unit adds no policy of its own.
+// admission through the C2 admit_gles2_package; paired-source translation
+// first runs the production frontend (compile_gles2_sources) and then the
+// same admission, so this unit adds no policy of its own. The MRT split
+// additionally lowers the paired fragment through split_gles2_mrt.
 
 #include <cstdint>
 #include <cstring>
@@ -16,6 +17,7 @@
 #include <utility>
 #include <vector>
 
+#include "shader/Gles2MrtSplit.hpp"
 #include "shader/Gles2Runtime.hpp"
 #include "shader/Gles2ShaderCache.hpp"
 #include "shader/Gles2Sidecar.h"
@@ -46,6 +48,7 @@ namespace {
     using hyprimate::shader::Gles2Uniform;
     using hyprimate::shader::Gles2UniformRole;
     using hyprimate::shader::Gles2VolumeAtlasInput;
+    using hyprimate::shader::split_gles2_mrt;
 
     // Sidecar-owned heap strings. result_destroy (also compiled into this
     // library) releases them; keeping both sides in one module keeps the
@@ -205,6 +208,14 @@ namespace {
         result.bindings = nullptr;
     }
 
+    void reset_mrt_result(hyprimate_gles2_mrt_result &result) {
+        result.struct_size = static_cast<uint32_t>(sizeof(hyprimate_gles2_mrt_result));
+        result.abi_version = HYPRIMATE_GLES2_ABI_VERSION;
+        reset_result(result.vertex);
+        result.variant_count = 0;
+        result.variants = nullptr;
+    }
+
     // Owns the flattened payload while it is copied into the result.
     struct PendingPayload {
         std::vector<char *> owned_extensions;
@@ -253,9 +264,10 @@ namespace {
     }
 
     // Hands the cloned payload over to `result`: the arrays take the
-    // payload's strings, so the payload is abandoned without releasing. On
-    // allocation failure everything is released, `result` is left exactly
-    // as the caller reset it, and false is returned.
+    // payload's strings and the payload is left empty, so one payload can
+    // serve every stage of a split. On allocation failure everything is
+    // released, `result` is left exactly as the caller reset it, and false
+    // is returned.
     bool publish_result(char *source, hyprimate_gles2_result &result, PendingPayload &payload) {
         const auto extensions = payload.owned_extensions.empty()
                                     ? nullptr
@@ -288,6 +300,8 @@ namespace {
         result.required_extensions = extensions;
         result.binding_count = static_cast<uint32_t>(payload.bindings.size());
         result.bindings = bindings;
+        payload.owned_extensions.clear();
+        payload.bindings.clear();
         return true;
     }
 
@@ -679,6 +693,127 @@ HYPRIMATE_GLES2_EXPORT int32_t hyprimate_gles2_translate_sources(
     }
 }
 
+HYPRIMATE_GLES2_EXPORT int32_t hyprimate_gles2_translate_mrt_sources(
+    const hyprimate_gles2_source_request *request, hyprimate_gles2_mrt_result *result) {
+    if (!request || !result) return HYPRIMATE_GLES2_ERR_BAD_REQUEST;
+    if (request->struct_size < sizeof(hyprimate_gles2_source_request))
+        return HYPRIMATE_GLES2_ERR_BAD_REQUEST;
+    if (request->abi_version != HYPRIMATE_GLES2_ABI_VERSION) return HYPRIMATE_GLES2_ERR_BAD_REQUEST;
+    if (!request->pass || !request->vertex_label || !request->fragment_label)
+        return HYPRIMATE_GLES2_ERR_BAD_REQUEST;
+    if (!request->vertex_source || !request->fragment_source)
+        return HYPRIMATE_GLES2_ERR_BAD_REQUEST;
+    if (result->struct_size < sizeof(hyprimate_gles2_mrt_result))
+        return HYPRIMATE_GLES2_ERR_BAD_REQUEST;
+
+    reset_mrt_result(*result);
+
+    // Declines the whole split with one precise reason on `vertex` and no
+    // variants; resets everything if the reason string cannot be allocated so
+    // a half-declined split is never published.
+    const auto decline_mrt = [&](const std::string &reason) -> int32_t {
+        result->vertex.status = HYPRIMATE_GLES2_RESULT_DECLINED;
+        result->vertex.decline_reason = clone_string(reason);
+        if (!result->vertex.decline_reason) {
+            hyprimate_gles2_mrt_result_destroy(result);
+            return HYPRIMATE_GLES2_ERR_INTERNAL;
+        }
+        return HYPRIMATE_GLES2_OK;
+    };
+
+    try {
+        const std::string_view vertex_source(request->vertex_source, request->vertex_length);
+        const std::string_view fragment_source(request->fragment_source, request->fragment_length);
+
+        // The paired volume-atlas associations are wire-validated before any
+        // shader work; the compiler declines descriptor/layout semantics
+        // precisely.
+        const auto volume_inputs = to_volume_inputs(*request);
+        if (!volume_inputs) return decline_mrt(volume_inputs.error());
+
+        // The frontend parses and links the pair once; the fragment module
+        // then splits into one single-output module per original attachment.
+        // The splitter declines unsupported side effects (discard, built-in
+        // or depth writes, buffer/image/atomic side effects) precisely, and
+        // that decline is the paired failure.
+        const auto compiled = compile_gles2_sources(vertex_source, fragment_source);
+        if (!compiled) return decline_mrt(compiled.error());
+
+        const std::span<const std::uint32_t> fragment_spirv(compiled->fragment);
+        const auto split = split_gles2_mrt(fragment_spirv);
+        if (!split) return decline_mrt(split.error());
+
+        // Admission precision, required extensions and volume-atlas options
+        // apply to the vertex and every split fragment alike (ABI4 request
+        // shape). Each variant stage is labelled with its original output so
+        // a decline names exactly which variant failed.
+        std::vector<Gles2PackageShader> package;
+        package.reserve(split->size() + 1);
+        package.push_back(Gles2PackageShader{
+            .pass = request->pass,
+            .source = request->vertex_label,
+            .stage = Gles2Stage::Vertex,
+            .spirv = std::span<const std::uint32_t>(compiled->vertex),
+        });
+        std::vector<std::string> variant_labels;
+        variant_labels.reserve(split->size());
+        for (const auto &variant : *split) {
+            std::string label{request->fragment_label};
+            label += " MRT variant '";
+            label += variant.name;
+            label += "' (location ";
+            label += std::to_string(variant.location);
+            label += ")";
+            variant_labels.push_back(std::move(label));
+            package.push_back(Gles2PackageShader{
+                .pass = request->pass,
+                .source = variant_labels.back(),
+                .stage = Gles2Stage::Fragment,
+                .spirv = std::span<const std::uint32_t>(variant.spirv),
+            });
+        }
+        const auto admitted =
+            admit_gles2_package(package, to_capabilities(*request), *volume_inputs);
+        if (!admitted) return decline_mrt(admitted.error());
+        if (admitted->size() != split->size() + 1)
+            return decline_mrt("paired translation did not produce every split stage");
+
+        // Publish atomically through the same bounded reflection/output
+        // publication as the pair path: the vertex and every variant slot are
+        // filled from their admitted stage, and any allocation failure
+        // releases everything and publishes nothing. The paired-source cache
+        // is deliberately not consulted or written here: its schema stores
+        // exactly one fragment stage per key, and extending it to result
+        // arrays is out of scope, so every split call is a live translation.
+        hyprimate_gles2_mrt_variant *slots =
+            new (std::nothrow) hyprimate_gles2_mrt_variant[split->size()]();
+        if (!slots) {
+            hyprimate_gles2_mrt_result_destroy(result);
+            return HYPRIMATE_GLES2_ERR_INTERNAL;
+        }
+        result->variants = slots;
+        result->variant_count = static_cast<uint32_t>(split->size());
+
+        PendingPayload payload;
+        if (!fill_result((*admitted)[0], result->vertex, payload)) {
+            hyprimate_gles2_mrt_result_destroy(result);
+            return HYPRIMATE_GLES2_ERR_INTERNAL;
+        }
+        for (std::size_t index = 0; index < split->size(); ++index) {
+            slots[index].location = (*split)[index].location;
+            reset_result(slots[index].fragment);
+            if (!fill_result((*admitted)[index + 1], slots[index].fragment, payload)) {
+                hyprimate_gles2_mrt_result_destroy(result);
+                return HYPRIMATE_GLES2_ERR_INTERNAL;
+            }
+        }
+        return HYPRIMATE_GLES2_OK;
+    } catch (...) {
+        hyprimate_gles2_mrt_result_destroy(result);
+        return HYPRIMATE_GLES2_ERR_INTERNAL;
+    }
+}
+
 HYPRIMATE_GLES2_EXPORT void hyprimate_gles2_result_destroy(hyprimate_gles2_result *result) {
     if (!result) return;
     release_string(result->decline_reason);
@@ -696,5 +831,16 @@ HYPRIMATE_GLES2_EXPORT void hyprimate_gles2_result_destroy(hyprimate_gles2_resul
         delete[] result->bindings;
     }
     reset_result(*result);
+}
+
+HYPRIMATE_GLES2_EXPORT void hyprimate_gles2_mrt_result_destroy(hyprimate_gles2_mrt_result *result) {
+    if (!result) return;
+    hyprimate_gles2_result_destroy(&result->vertex);
+    if (result->variants) {
+        for (uint32_t index = 0; index < result->variant_count; ++index)
+            hyprimate_gles2_result_destroy(&result->variants[index].fragment);
+        delete[] result->variants;
+    }
+    reset_mrt_result(*result);
 }
 }

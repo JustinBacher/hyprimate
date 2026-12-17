@@ -87,6 +87,7 @@ target_sources(shader-gles PRIVATE
     src/shader/GlesWasm.cpp
     src/shader/ContinuationConsumer.cpp
     src/shader/Gles2RasterExecution.cpp
+    src/shader/Gles2RasterTargets.cpp
     src/gl/Gles2Resources.cpp
     src/gl/Gles2TextureAtlas.cpp)
 target_link_libraries(shader-gles PRIVATE shader-wasm shader-package-wasm hyprimate-plugin-options
@@ -275,6 +276,13 @@ if(BUILD_TESTING)
         hyprimate_configure_software_egl_test(2.0 gles2-raster-execution-tests)
         set_property(TEST gles2-raster-execution-tests APPEND PROPERTY ENVIRONMENT
             "XDG_CACHE_HOME=${CMAKE_CURRENT_BINARY_DIR}/test-cache/gles2-raster")
+        add_test(NAME gles2-raster-mrt-split-tests COMMAND gles2-raster-execution-tests
+            "${CMAKE_CURRENT_SOURCE_DIR}/effects/fade/effect.json"
+            $<TARGET_FILE:hyprimate-gles2-compat> --require-mrt-split)
+        hyprimate_configure_software_egl_test(2.0 gles2-raster-mrt-split-tests)
+        set_property(TEST gles2-raster-mrt-split-tests APPEND PROPERTY ENVIRONMENT
+            "MESA_EXTENSION_OVERRIDE=-GL_EXT_draw_buffers"
+            "XDG_CACHE_HOME=${CMAKE_CURRENT_BINARY_DIR}/test-cache/gles2-raster-split")
 
     endif()
 

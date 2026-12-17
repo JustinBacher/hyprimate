@@ -1,11 +1,9 @@
-// Runtime execution half of P3 Phase C2/C3: one validated raster-only package
-// pass drawn on a strict GLES 2.0 context from a sidecar-translated ESSL 1.00
-// pair. This TU consumes the loader's Gles2SidecarOutcome records directly; it
-// includes neither glslang nor SPIRV-Cross and never touches the GLES 3.x
-// path. The host-facing draw boundary is the runtime's own Frame / Source /
-// Target / Values contracts (GlesRuntime.hpp); named values are derived
-// internally under the GlesRuntime.cpp builtin/parameter conventions, so
-// Program/Instance need no parallel request schema.
+// One prepared raster variant drawn on a GLES 2.0 context from a
+// sidecar-translated ESSL 1.00 pair. This TU consumes the loader's Gles2SidecarOutcome records
+// directly; it includes neither glslang nor SPIRV-Cross and never touches the GLES 3.x path. The
+// host-facing draw boundary is the runtime's own Frame / Source / Target / Values contracts
+// (GlesRuntime.hpp); named values are derived internally under the GlesRuntime.cpp
+// builtin/parameter conventions, so Program/Instance need no parallel request schema.
 //
 // Every decline happens before the first caller-visible GL mutation; the state
 // a draw touches is restored exactly on every exit path. Without a VAO, the
@@ -17,6 +15,7 @@
 
 #include <cstddef>
 #include <expected>
+#include <optional>
 #include <span>
 #include <string>
 #include <vector>
@@ -28,6 +27,8 @@
 #include "shader/GlesRuntime.hpp"
 
 namespace hyprimate::shader {
+    class Gles2RasterTargets;
+
     // Builtin uniform slots, mirroring the ES3 Uniform enum order
     // (GlesRuntimePrivate.hpp) and the BUILTINS name table (GlesProgram.cpp),
     // so gating ranges stay identical. Slots marked unservable below decline
@@ -143,7 +144,8 @@ namespace hyprimate::shader {
         [[nodiscard]] std::expected<void, std::string> draw(const Frame &frame,
             const Source &source,
             const Target &target,
-            const Values &values) const;
+            const Values &values,
+            const Gles2RasterTargets *resources = nullptr) const;
 
         [[nodiscard]] bool uses_destination() const noexcept;
 
@@ -162,7 +164,7 @@ namespace hyprimate::shader {
             std::size_t builtin = 0;  // BuiltinUniform + 1; 0: not a builtin
             std::size_t parameter = 0;  // parameter index + 1; 0: not a parameter
             ValueType parameter_type = ValueType::Float;  // parameter slots only
-            std::string tex_source;  // TextureSize: the source sampler name
+            std::optional<Ref> tex_source;
             bool lowered_uint = false;
             GLint location = -1;
         };
@@ -170,6 +172,7 @@ namespace hyprimate::shader {
             std::string name;
             GLint location = -1;
             GLuint unit = 0;
+            Ref source;
             GLuint volume = 0;
         };
 

@@ -471,7 +471,10 @@ void main() {
                       fragment.status == Gles2SidecarStatus::Declined &&
                       vertex.reason.find("highp precision profile") != std::string::npos,
                 "weaker numeric profile declines uint instead of reusing its qualified cached "
-                "pair");
+                "pair: statuses " +
+                    std::to_string(static_cast<int>(vertex.status)) + "/" +
+                    std::to_string(static_cast<int>(fragment.status)) + "; " + vertex.reason +
+                    " / " + fragment.reason);
         }
     }
 
@@ -837,6 +840,94 @@ void main() {
             check(entries.size() == 3, "the filter change stores a third entry");
         }
     }
+    // An authored ESSL 300 es pair whose fragment writes two outputs at
+    // explicit locations: the MRT split translates the vertex once and the
+    // fragment into one single-output variant per original attachment.
+    constexpr const char *kMrtPairVertex = R"(#version 300 es
+in vec2 hypr_position;
+layout(location = 0) out float hypr_a;
+layout(location = 1) out float hypr_b;
+void main() {
+    gl_Position = vec4(hypr_position, 0.0, 1.0);
+    hypr_a = hypr_position.x;
+    hypr_b = hypr_position.y;
+}
+)";
+
+    constexpr const char *kMrtPairFragment = R"(#version 300 es
+precision highp float;
+in float hypr_a;
+in float hypr_b;
+layout(location = 0) out vec4 hypr_color_a;
+layout(location = 1) out vec4 hypr_color_b;
+void main() {
+    hypr_color_a = vec4(hypr_a, hypr_a, 0.0, 1.0);
+    hypr_color_b = vec4(hypr_b, hypr_b, 0.0, 1.0);
+}
+)";
+
+    constexpr const char *kMrtPairFragmentDiscard = R"(#version 300 es
+precision highp float;
+in float hypr_a;
+in float hypr_b;
+layout(location = 0) out vec4 hypr_color_a;
+layout(location = 1) out vec4 hypr_color_b;
+void main() {
+    if (hypr_a < 0.0) discard;
+    hypr_color_a = vec4(hypr_a, hypr_a, 0.0, 1.0);
+    hypr_color_b = vec4(hypr_b, hypr_b, 0.0, 1.0);
+}
+)";
+
+    void mrt_pair_split_translation(const std::string &sidecar_path) {
+        Gles2SidecarLoader loader(sidecar_path);
+        {
+            const auto outcome = loader.translate_mrt_sources(
+                capable_source_request(kMrtPairVertex, kMrtPairFragment));
+            check(outcome.vertex.status == Gles2SidecarStatus::Admitted,
+                outcome.vertex.status == Gles2SidecarStatus::Declined
+                    ? outcome.vertex.reason
+                    : "the split vertex is admitted");
+            check(outcome.vertex.source.starts_with("#version 100"),
+                "the split vertex translation is ESSL 1.00");
+            check(outcome.variants.size() == 2, "the two-output fragment splits into two variants");
+            check(outcome.variants[0].location == 0 && outcome.variants[1].location == 1,
+                "the variants carry the original attachment locations in ascending order");
+            for (const auto &variant : outcome.variants) {
+                check(variant.fragment.status == Gles2SidecarStatus::Admitted,
+                    "every split variant fragment is admitted");
+                check(variant.fragment.source.starts_with("#version 100"),
+                    "every split variant translation is ESSL 1.00");
+                check(variant.fragment.source.find("gl_FragData[0]") != std::string::npos ||
+                          variant.fragment.source.find("gl_FragColor") != std::string::npos,
+                    "each variant writes exactly the single color output");
+                check(std::find(variant.fragment.required_extensions.begin(),
+                          variant.fragment.required_extensions.end(),
+                          "GL_EXT_draw_buffers") == variant.fragment.required_extensions.end(),
+                    "a single-output variant does not require draw buffers");
+            }
+            check(outcome.variants[0].fragment.source != outcome.variants[1].fragment.source,
+                "the two variants carry different single-output translations");
+        }
+        {
+            const auto declined = loader.translate_mrt_sources(
+                capable_source_request(kMrtPairVertex, kMrtPairFragmentDiscard));
+            check(declined.vertex.status == Gles2SidecarStatus::Declined,
+                "a discard declines the whole split");
+            check(declined.variants.empty(), "a declined split carries no variants");
+            check(declined.vertex.reason.find("OpKill") != std::string::npos,
+                "the discard decline names the splitter's precise reason");
+        }
+        {
+            const auto declined =
+                loader.translate_mrt_sources(capable_source_request(kPairVertex, kPairFragment));
+            check(declined.vertex.status == Gles2SidecarStatus::Declined,
+                "a single-output fragment declines the split");
+            check(declined.variants.empty(), "the single-output decline carries no variants");
+            check(declined.vertex.reason.find("more than one output") != std::string::npos,
+                "the single-output decline names the output-count requirement");
+        }
+    }
 }  // namespace
 
 int main(int argc, char **argv) {
@@ -871,6 +962,7 @@ int main(int argc, char **argv) {
         pair_source_cache_corruption_rejected(sidecar_path);
         pair_source_cache_concurrent_writers(sidecar_path);
         volume_atlas_pair_translation(sidecar_path);
+        mrt_pair_split_translation(sidecar_path);
     } catch (const std::exception &error) {
         std::cerr << error.what() << '\n';
         result = EXIT_FAILURE;

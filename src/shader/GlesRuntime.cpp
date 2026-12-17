@@ -1460,7 +1460,7 @@ namespace hyprimate::shader {
             return fail(error, "no prepared GLES shader program");
         }
         const auto &prepared = *program.m_impl;
-        if (prepared.gles2_pass) {
+        if (prepared.gles2_raster) {
             if (continuation)
                 return fail(error, "GLES 2.0 does not support continuation instances");
             if (!prepared.owner_context_is_current())
@@ -1470,10 +1470,30 @@ namespace hyprimate::shader {
                 return fail(error, "invalid GLES 2.0 capture dimensions");
             if (ancillary_bytes > MAX_INSTANCE_BYTES - prepared.immutable_asset_bytes)
                 return fail(error, "shader instance exceeds its 128 MiB storage budget");
-            // The program owns any volume atlases; this instance allocates no GL storage.
-            if (!m_impl || m_impl->owner != program.m_impl || m_impl->transaction.faulted) {
+            const auto budget =
+                MAX_INSTANCE_BYTES - prepared.immutable_asset_bytes - ancillary_bytes;
+            const bool reuse =
+                m_impl && m_impl->owner == program.m_impl && !m_impl->transaction.faulted &&
+                (prepared.package.passes.size() == 1 || m_impl->gpu.capture == capture);
+            if (reuse) {
+                if (m_impl->gpu.gles2_targets && m_impl->gpu.gles2_targets->bytes() > budget)
+                    return fail(error, "shader instance exceeds its 128 MiB storage budget");
+            } else {
                 auto instance = std::make_shared<Impl>();
                 instance->owner = program.m_impl;
+                if (prepared.package.passes.size() > 1) {
+                    const auto &raster = *prepared.gles2_raster;
+                    auto targets = Gles2RasterTargets::create(prepared.package,
+                        raster.capabilities,
+                        std::span{raster.variant_counts}.first(prepared.package.passes.size()),
+                        capture,
+                        prepared.limits,
+                        budget);
+                    if (!targets) return fail(error, targets.error());
+                    instance->stats.allocated_bytes = targets->bytes();
+                    instance->stats.allocations = targets->storage_allocations();
+                    instance->gpu.gles2_targets.emplace(std::move(*targets));
+                }
                 m_impl = std::move(instance);
             }
             m_impl->gpu.capture = capture;
@@ -3338,13 +3358,12 @@ namespace hyprimate::shader {
         if (!target.window_rounding.valid() || !std::isfinite(target.window_rounding_power) ||
             target.window_rounding_power <= 0)
             return fail(error, "invalid native window rounding metadata");
-        const auto &pass = *owner->gles2_pass;
-        const GLuint destination = pass.uses_destination() ? source.destination_texture : 0;
+        const GLuint destination = owner->uses_destination ? source.destination_texture : 0;
         if (!source.texture || source.texture == target.texture || !source.width ||
             !source.height || source.width > static_cast<unsigned>(owner->limits.texture) ||
             source.height > static_cast<unsigned>(owner->limits.texture) ||
             !valid_source_uv(source.uv) ||
-            (pass.uses_destination() && (!destination || destination == target.texture ||
+            (owner->uses_destination && (!destination || destination == target.texture ||
                                             !valid_source_uv(source.destination_uv))) ||
             (!target.framebuffer && target.texture))
             return fail(error, "invalid or aliased borrowed shader texture/framebuffer");
@@ -3364,6 +3383,8 @@ namespace hyprimate::shader {
                 glBindTexture(GL_TEXTURE_2D, destination);
             if (!gl_ok(error, "validating borrowed GLES 2.0 sample textures")) return false;
         }
+        const auto &raster = *owner->gles2_raster;
+        const auto *resources = gpu.gles2_targets ? &*gpu.gles2_targets : nullptr;
         const bool commit = live && (!transaction.primed || transaction.pending);
         const Frame &frame =
             commit ? transaction.pending_frame.frame : transaction.committed_frame.frame;
@@ -3386,7 +3407,17 @@ namespace hyprimate::shader {
                             GL_FRAMEBUFFER_ATTACHMENT_OBJECT_NAME,
                             &name);
                     const auto texture = static_cast<GLuint>(name);
-                    if ((texture && (texture == source.texture || texture == destination)) ||
+                    bool owned = false;
+                    if (texture) {
+                        for (std::size_t i = 0; i < owner->package.textures.size(); ++i)
+                            if (owner->assets[i] == texture ||
+                                (resources && resources->texture(i) == texture)) {
+                                owned = true;
+                                break;
+                            }
+                    }
+                    if ((texture &&
+                            (owned || texture == source.texture || texture == destination)) ||
                         (attachment == GL_COLOR_ATTACHMENT0 && target.texture &&
                             target.texture != texture))
                         return fail(
@@ -3408,22 +3439,57 @@ namespace hyprimate::shader {
                 glScissor(scissor[0], scissor[1], scissor[2], scissor[3]);
                 glViewport(viewport[0], viewport[1], viewport[2], viewport[3]);
             }};
-            glViewport(target.origin_x, target.origin_y, extent.width, extent.height);
-            glScissor(target.origin_x, target.origin_y, extent.width, extent.height);
             if (!scissor_enabled) glEnable(GL_SCISSOR_TEST);
             if (depth) glDisable(GL_DEPTH_TEST);
             if (stencil) glDisable(GL_STENCIL_TEST);
-            if (!target.composite &&
-                (owner->package.passes.front().clear || target.clear_before_render)) {
-                std::array<GLfloat, 4> clear{};
-                glGetFloatv(GL_COLOR_CLEAR_VALUE, clear.data());
-                glClearColor(0, 0, 0, 0);
-                if (target.submitted) *target.submitted = true;
-                glClear(GL_COLOR_BUFFER_BIT);
-                glClearColor(clear[0], clear[1], clear[2], clear[3]);
+            const auto draw = [&](const Gles2RasterPass &pass, const Target &output, bool clear) {
+                glBindFramebuffer(GL_FRAMEBUFFER, output.framebuffer);
+                glViewport(output.origin_x, output.origin_y, output.width, output.height);
+                glScissor(output.origin_x, output.origin_y, output.width, output.height);
+                if (clear) {
+                    std::array<GLfloat, 4> previous_clear{};
+                    glGetFloatv(GL_COLOR_CLEAR_VALUE, previous_clear.data());
+                    glClearColor(0, 0, 0, 0);
+                    if (output.submitted) *output.submitted = true;
+                    glClear(GL_COLOR_BUFFER_BIT);
+                    glClearColor(
+                        previous_clear[0], previous_clear[1], previous_clear[2], previous_clear[3]);
+                }
+                if (const auto drawn = pass.draw(frame, source, output, owner->values, resources);
+                    !drawn)
+                    return fail(error, drawn.error());
+                return true;
+            };
+            const auto &passes = owner->package.passes;
+            std::size_t variant = 0;
+            if (resources) {
+                // Reconstruct intermediates independently of the caller's
+                // presentation color mask. The final draw still respects it.
+                std::array<GLboolean, 4> color_mask{};
+                glGetBooleanv(GL_COLOR_WRITEMASK, color_mask.data());
+                glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+                const hyprimate::ScopeExit restore_color{[&]() noexcept {
+                    glColorMask(color_mask[0], color_mask[1], color_mask[2], color_mask[3]);
+                }};
+                for (std::size_t i = 0; i + 1 < passes.size(); ++i) {
+                    for (unsigned j = 0; j < raster.variant_counts[i]; ++j) {
+                        const auto &lease = resources->target(i, j);
+                        const Target intermediate{.framebuffer = lease.framebuffer,
+                            .width = lease.width,
+                            .height = lease.height,
+                            .blur_mask = target.blur_mask,
+                            .window_rounding = target.window_rounding,
+                            .window_rounding_power = target.window_rounding_power};
+                        if (!draw(raster.variants[variant++], intermediate, passes[i].clear))
+                            return false;
+                    }
+                }
+                if (!gl_ok(error, "executing GLES 2.0 intermediate raster passes")) return false;
             }
-            if (const auto drawn = pass.draw(frame, source, target, owner->values); !drawn)
-                return fail(error, drawn.error());
+            if (!draw(raster.variants[variant],
+                    target,
+                    !target.composite && (passes.back().clear || target.clear_before_render)))
+                return false;
         }
         if (!gl_ok(error, "restoring GLES 2.0 shader target state")) return false;
         if (commit) {
@@ -3431,8 +3497,8 @@ namespace hyprimate::shader {
             transaction.pending = false;
             transaction.primed = true;
         }
-        ++stats.render_passes;
-        ++stats.draws;
+        stats.render_passes += owner->package.passes.size();
+        stats.draws += raster.variants.size();
         return true;
     }
 
@@ -3441,7 +3507,7 @@ namespace hyprimate::shader {
         const gles_detail::OrdinaryRequest &request,
         std::string &error) {
         error.clear();
-        if (owner->gles2_pass)
+        if (owner->gles2_raster)
             return execute_gles2(source, target, request.advance_simulation, error);
         RasterNeeds needs;
         needs.advance_simulation = request.advance_simulation;
@@ -3478,7 +3544,7 @@ namespace hyprimate::shader {
         const gles_detail::SourceFreeRequest &request,
         std::string &error) {
         error.clear();
-        if (owner->gles2_pass)
+        if (owner->gles2_raster)
             return fail(error, "GLES 2.0 direct raster requires a borrowed source");
         RasterNeeds needs;
         needs.sample_source = false;

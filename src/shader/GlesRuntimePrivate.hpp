@@ -23,6 +23,7 @@
 #include "../wasm/WasmRuntime.hpp"
 #include "../wasm/WindowWorker.hpp"
 #include "Gles2RasterExecution.hpp"
+#include "Gles2RasterTargets.hpp"
 #include "GlesRenderExecution.hpp"
 #ifdef HYPRIMATE_SMOKE_DIAGNOSTICS
 #include "GlesSmokeDiagnostics.hpp"
@@ -348,10 +349,12 @@ namespace hyprimate::shader {
         std::array<std::vector<std::uint32_t>, MAX_MESHES> prefix_max_indices;
         std::shared_ptr<void> compute_owner;
         std::unique_ptr<compute::Device> compute_device;
-        // Present exactly when prepared on a GLES 2.0 context: the single
-        // sidecar-translated direct raster pass. Its destructor deletes the
-        // pass objects; ES3-only teardown never runs for ES2.
-        std::optional<Gles2RasterPass> gles2_pass;
+        struct Gles2RasterProgram {
+            gl::Gles2Capabilities capabilities;
+            std::array<std::uint8_t, MAX_PASSES> variant_counts{};
+            std::vector<Gles2RasterPass> variants;
+        };
+        std::optional<Gles2RasterProgram> gles2_raster;
         gl::EglContextId owner_context;
         bool non_egl_owner_proved = false;
         compute::GlResolver owner_resolver;
@@ -376,7 +379,7 @@ namespace hyprimate::shader {
         bool final_depth = false;
         bool source_free = false;
 
-        static bool prepare_gles2_direct(Package &package,
+        static bool prepare_gles2_raster(Package &package,
             const Values &values,
             std::string &error,
             compute::GlResolver compute_resolver,
@@ -668,6 +671,7 @@ namespace hyprimate::shader {
         std::unique_ptr<ContinuationState> continuation_state;
         struct GpuResourceStore {
             gles_detail::Extent capture;
+            std::optional<Gles2RasterTargets> gles2_targets;
             bool armed = true;
             bool capture_storage_allocated = false;
             bool index_stream_needs_tick = false;

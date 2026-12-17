@@ -63,6 +63,7 @@ namespace hyprimate::shader {
 
     void Instance::Impl::GpuResourceStore::abandon() noexcept {
         armed = false;
+        if (gles2_targets) gles2_targets->abandon();
         // Retire these fields without invalidating siblings on the shared device.
         for (auto &pair : fields)
             for (auto &field : pair.sides) field.abandon();
@@ -71,6 +72,7 @@ namespace hyprimate::shader {
 
     void Instance::Impl::GpuResourceStore::release_names() noexcept {
         if (!std::exchange(armed, false)) return;
+        gles2_targets.reset();
         if (window_depth.framebuffer) glDeleteFramebuffers(1, &window_depth.framebuffer);
         if (window_depth.renderbuffer) glDeleteRenderbuffers(1, &window_depth.renderbuffer);
         if (private_output_framebuffer) glDeleteFramebuffers(1, &private_output_framebuffer);

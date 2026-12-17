@@ -5,12 +5,12 @@
 // never touches the GLES 3.x path. Every load failure maps to a distinct
 // observable Gles2SidecarStatus; a decline here is never fatal to the caller.
 //
-// Thread safety: one loader instance is safe for concurrent translate() and
-// translate_sources() calls. The dlopen/symbol-resolution load is attempted at
-// most once per instance and its outcome (success or the exact failure) is
-// cached; the failure is not retried. The process-wide
-// default_gles2_sidecar_loader instance is thread-safe by C++11 static
-// initialization.
+// Thread safety: one loader instance is safe for concurrent translate(),
+// translate_sources() and translate_mrt_sources() calls. The dlopen/symbol-
+// resolution load is attempted at most once per instance and its outcome
+// (success or the exact failure) is cached; the failure is not retried. The
+// process-wide default_gles2_sidecar_loader instance is thread-safe by C++11
+// static initialization.
 
 #include <cstddef>
 #include <cstdint>
@@ -132,6 +132,24 @@ namespace hyprimate::shader {
         }
     };
 
+    // One split fragment variant of a paired-source MRT translation: the
+    // original GLSL attachment `location` and the variant's single-output
+    // fragment outcome.
+    struct Gles2SidecarMrtVariant {
+        std::uint32_t location = 0;
+        Gles2SidecarOutcome fragment;
+    };
+
+    // The paired-source MRT split outcome. On admit `vertex` is admitted and
+    // `variants` carries exactly one entry per pass output, sorted by
+    // ascending original location; on any decline `variants` is empty and
+    // `vertex` carries the precise paired failure (a load failure yields the
+    // same failure for the vertex).
+    struct Gles2SidecarMrtOutcome {
+        Gles2SidecarOutcome vertex;
+        std::vector<Gles2SidecarMrtVariant> variants;
+    };
+
     class Gles2SidecarLoader {
       public:
         // `path` selects the sidecar library; empty resolves it next to the
@@ -153,6 +171,15 @@ namespace hyprimate::shader {
         // are Admitted or both are Declined (a load failure yields the same
         // failure for both). Never throws.
         [[nodiscard]] std::pair<Gles2SidecarOutcome, Gles2SidecarOutcome> translate_sources(
+            const Gles2SidecarSourceRequest &request);
+
+        // Loads at most once, then translates an ESSL 300 es pair whose
+        // fragment writes more than one output through the ABI's MRT split.
+        // The split is atomic: on admit the vertex and every variant are
+        // admitted with variants sorted by original attachment location; on
+        // any decline `variants` is empty and `vertex` carries the failure (a
+        // load failure yields the same failure for the vertex). Never throws.
+        [[nodiscard]] Gles2SidecarMrtOutcome translate_mrt_sources(
             const Gles2SidecarSourceRequest &request);
 
       private:
@@ -178,4 +205,8 @@ namespace hyprimate::shader {
     // Translates an ESSL 300 es pair through the default loader.
     [[nodiscard]] std::pair<Gles2SidecarOutcome, Gles2SidecarOutcome>
     translate_gles2_sources_via_sidecar(const Gles2SidecarSourceRequest &request);
+
+    // Translates a split MRT pair through the default loader.
+    [[nodiscard]] Gles2SidecarMrtOutcome translate_gles2_mrt_sources_via_sidecar(
+        const Gles2SidecarSourceRequest &request);
 }  // namespace hyprimate::shader

@@ -277,14 +277,14 @@ namespace {
         CHECK(Gles2RasterPass::prepare(
                   fake_caps(), package, fade_like_pass(), with_destination_texsize, fragment)
                   .error()
-                  .find("requires the source extent") != std::string::npos);
+                  .find("needs a 2D input with a known extent") != std::string::npos);
 
         auto with_odd_sampler = fake_vertex();
         with_odd_sampler.bindings.push_back(mk_sampler("a_other_sampler"));
         CHECK(Gles2RasterPass::prepare(
                   fake_caps(), package, fade_like_pass(), with_odd_sampler, fragment)
                   .error()
-                  .find("borrowed-texture contract") != std::string::npos);
+                  .find("unsupported GLES 2.0 sampler") != std::string::npos);
     }
 
     // ---- the real Fade pair through the production sidecar loader ----
@@ -912,6 +912,7 @@ void main() {
             }
         }
 
+        glUseProgram(0);
         glDeleteProgram(caller_program);
         glDeleteBuffers(1, &caller_buffer);
         glDeleteTextures(1, &caller_texture0);
@@ -919,7 +920,120 @@ void main() {
         glDeleteTextures(1, &source_texture);
     }
 
-    int runtime_tests(const char *manifest, const char *sidecar_path) {
+    void run_mrt_draws(const Gles2Capabilities &caps, bool require_split) {
+        check(!require_split || !caps.draw_buffers.available,
+            "--require-mrt-split needs GL_EXT_draw_buffers disabled");
+        Package package;
+        package.version = 2;
+        Texture first, second;
+        first.name = "first";
+        second.name = "second";
+        first.lifetime = second.lifetime = Lifetime::Transient;
+        first.size.width = second.size.width = WIDTH;
+        first.size.height = second.size.height = HEIGHT;
+        package.textures = {first, second};
+
+        Pass produce;
+        produce.name = "produce";
+        produce.vertex = default_vertex();
+        produce.outputs = {{ResourceKind::Texture, 0}, {ResourceKind::Texture, 1}};
+        produce.fragment = R"GLSL(
+layout(location = 0) out vec4 first_color;
+layout(location = 1) out vec4 second_color;
+void main() {
+    vec4 source = hypr_sample_source(hypr_window_uv());
+    first_color = vec4(source.r, 0.25, 0.0, 1.0);
+    second_color = vec4(0.0, source.g, 0.5, 1.0);
+}
+)GLSL";
+        Pass combine;
+        combine.name = "combine";
+        combine.vertex = default_vertex();
+        combine.inputs = {
+            {"first", {ResourceKind::Texture, 0}}, {"second", {ResourceKind::Texture, 1}}};
+        combine.outputs = {{ResourceKind::Output}};
+        combine.fragment = R"GLSL(
+uniform sampler2D first;
+uniform sampler2D second;
+layout(location = 0) out vec4 color;
+void main() {
+    vec4 a = texture(first, hypr_window_uv());
+    vec4 b = texture(second, hypr_window_uv());
+    color = vec4(a.r, b.g, a.g + b.b, 1.0);
+}
+)GLSL";
+        package.passes = {produce, combine};
+
+        std::array<std::uint8_t, PIXEL_BYTES> texels{};
+        for (unsigned y = 0; y < HEIGHT; ++y)
+            for (unsigned x = 0; x < WIDTH; ++x) {
+                const auto offset = (y * WIDTH + x) * 4;
+                texels[offset] = byte(source_texel(x, y).r);
+                texels[offset + 1] = byte(source_texel(x, y).g);
+                texels[offset + 2] = 0;
+                texels[offset + 3] = 255;
+            }
+        GLuint source_texture = 0;
+        glGenTextures(1, &source_texture);
+        glBindTexture(GL_TEXTURE_2D, source_texture);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        glTexImage2D(
+            GL_TEXTURE_2D, 0, GL_RGBA, WIDTH, HEIGHT, 0, GL_RGBA, GL_UNSIGNED_BYTE, texels.data());
+        check(glGetError() == GL_NO_ERROR, "MRT source upload failed");
+
+        Program program;
+        Instance instance;
+        std::string error;
+        const bool program_ready = program.initialize(package, {}, error);
+        check(program_ready, error);
+        const bool instance_ready = instance.initialize(program, WIDTH, HEIGHT, error);
+        check(instance_ready, error);
+        Frame frame;
+        frame.tick = 1;
+        frame.width = WIDTH;
+        frame.height = HEIGHT;
+        instance.advance(frame);
+        Source source;
+        source.texture = source_texture;
+        source.width = WIDTH;
+        source.height = HEIGHT;
+        source.uv = {0, 0, 1, 1};
+        Target target;
+        target.width = WIDTH;
+        target.height = HEIGHT;
+        target.domain = {0, 0, 1, 1};
+        check(instance.render(source, target, true, error), error);
+        const auto pixels = read_pixels();
+        for (unsigned y = 0; y < HEIGHT; ++y)
+            for (unsigned x = 0; x < WIDTH; ++x) {
+                // Blue is the sum of two RGBA8-quantized constants (64 + 128) / 255.
+                const std::array<std::uint8_t, 4> expected{
+                    byte(source_texel(x, y).r), byte(source_texel(x, y).g), 192, 255};
+                CHECK(pixel_at(pixels, x, y) == expected);
+            }
+        CHECK(instance.statistics().render_passes == 2);
+        CHECK(instance.statistics().draws == (caps.draw_buffers.available ? 2 : 3));
+
+        Program alias;
+        auto feedback = package;
+        feedback.passes[0].inputs.push_back({"first", {ResourceKind::Texture, 0}});
+        CHECK(!alias.initialize(feedback, {}, error));
+        CHECK(error.find("read before producer") != std::string::npos);
+
+        Program volume;
+        auto volume_output = package;
+        volume_output.textures[0].image_depth = 1;
+        CHECK(!volume.initialize(volume_output, {}, error));
+        CHECK(error.find("invalid R8 volume asset") != std::string::npos);
+        if (error.find("single-sided 2D texture") == std::string::npos)
+            glDeleteTextures(1, &source_texture);
+        check(glGetError() == GL_NO_ERROR, "MRT runtime test left a GL error");
+    }
+
+    int runtime_tests(const char *manifest, const char *sidecar_path, bool require_split) {
         EglContext context{2};
         if (!context.valid) return 77;
         // Real-context tests report the driver version so a harness can tell a
@@ -969,6 +1083,7 @@ void main() {
             return EXIT_FAILURE;
         }
         run_fade_draws(caps, *package, pass, vertex, fragment);
+        run_mrt_draws(caps, require_split);
         return EXIT_SUCCESS;
     }
 }  // namespace
@@ -981,7 +1096,10 @@ int main(int argc, char **argv) {
     int status = EXIT_SUCCESS;
     try {
         declines_before_gl();
-        status = runtime_tests(argv[1], argc > 2 ? argv[2] : "");
+        status = runtime_tests(argv[1],
+            argc > 2 ? argv[2] : "",
+            std::ranges::any_of(std::span(argv, argc),
+                [](const char *arg) { return std::string_view{arg} == "--require-mrt-split"; }));
     } catch (const std::exception &error) {
         std::cerr << error.what() << '\n';
         status = EXIT_FAILURE;
