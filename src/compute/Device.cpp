@@ -442,7 +442,9 @@ namespace hyprimate::compute {
                 caps.slibs.inputs = std::min(
                     static_cast<unsigned>(std::max(integer(GL_MAX_TEXTURE_IMAGE_UNITS), 0)),
                     caps.combined_samplers);
-                caps.slibs.outputs = std::numeric_limits<unsigned>::max();
+                // Each output is its own pass, so the count is not hardware
+                // bound; keep the per-dispatch binding scope small and finite.
+                caps.slibs.outputs = 8;
                 caps.slibs.combined_output_resources = caps.slibs.outputs;
                 caps.slibs.parameter_components =
                     4U *
@@ -559,6 +561,8 @@ namespace hyprimate::compute {
                     if (slot.type.scalar != Element::Uint && list != &desc.parameters)
                         return std::unexpected("kernel '" + desc.name + "': binding '" + slot.name +
                                                "' is not an unsigned packed GLES 2.0 field");
+            if (auto limit = candidate_limit(state.caps.slibs, desc); !limit.empty())
+                return std::unexpected("kernel '" + desc.name + "': " + limit);
             auto plan = gles2_compute_plan(desc, Domain{}, state.caps.width, state.caps.height);
             if (!plan) return std::unexpected("kernel '" + desc.name + "': " + plan.error());
             auto executor = std::make_shared<Gles2ComputeExecutor>();

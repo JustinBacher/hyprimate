@@ -192,6 +192,25 @@ namespace {
             .outputs = {{"result", {Element::Float, 1}}},
             .parameters = {}});
         check(!unsupported, "ES2 accepted a non-packed float field");
+
+        KernelDesc many{.name = "too-many-outputs",
+            .source = {},
+            .inputs = {},
+            .outputs = {},
+            .parameters = {}};
+        std::string signature = "void kernel(ivec3 id";
+        std::string body;
+        for (unsigned i = 0; i < 9; ++i) {
+            const auto name = "o" + std::to_string(i);
+            many.outputs.push_back({name, {Element::Uint, 1}});
+            signature += ", inout uint " + name;
+            body += name + " = 1u; ";
+        }
+        many.source = signature + ") { " + body + "}";
+        const auto bounded = device.prepare(many);
+        check(!bounded && bounded.error().find("output count exceeds") != std::string::npos,
+            "ES2 accepted more outputs than its finite binding scope: " +
+                (bounded ? std::string{"accepted"} : bounded.error()));
         check(!device.sample(*input), "packed uint field was exposed as a native integer sampler");
 
         auto copied = device.allocate({{Element::Uint, 2}, domain});
