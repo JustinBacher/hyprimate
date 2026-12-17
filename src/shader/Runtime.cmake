@@ -294,6 +294,25 @@ if(BUILD_TESTING)
             "MESA_EXTENSION_OVERRIDE=-GL_EXT_draw_buffers"
             "XDG_CACHE_HOME=${CMAKE_CURRENT_BINARY_DIR}/test-cache/gles2-raster-split")
 
+        # The GLES 3.0 runtime renders the authored effects; the GLES 2.0 path
+        # must reproduce them.
+        set(GLES2_EFFECT_REFERENCE "${CMAKE_CURRENT_BINARY_DIR}/gles2-effect-reference.bin")
+        add_test(NAME gles2-effect-es30-ref COMMAND gles2-raster-execution-tests
+            "${CMAKE_CURRENT_SOURCE_DIR}/effects/fade/effect.json"
+            $<TARGET_FILE:hyprimate-gles2-compat> --parity-reference "${GLES2_EFFECT_REFERENCE}")
+        hyprimate_configure_software_egl_test(3.0 gles2-effect-es30-ref)
+        set_tests_properties(gles2-effect-es30-ref PROPERTIES FIXTURES_SETUP gles2-effect-reference)
+        set_property(TEST gles2-effect-es30-ref APPEND PROPERTY ENVIRONMENT
+            "XDG_CACHE_HOME=${CMAKE_CURRENT_BINARY_DIR}/test-cache/gles2-effect-ref")
+        add_test(NAME gles2-effect-parity-tests COMMAND gles2-raster-execution-tests
+            "${CMAKE_CURRENT_SOURCE_DIR}/effects/fade/effect.json"
+            $<TARGET_FILE:hyprimate-gles2-compat> --parity "${GLES2_EFFECT_REFERENCE}")
+        hyprimate_configure_software_egl_test(2.0 gles2-effect-parity-tests)
+        set_tests_properties(gles2-effect-parity-tests PROPERTIES
+            FIXTURES_REQUIRED gles2-effect-reference)
+        set_property(TEST gles2-effect-parity-tests APPEND PROPERTY ENVIRONMENT
+            "XDG_CACHE_HOME=${CMAKE_CURRENT_BINARY_DIR}/test-cache/gles2-effect-parity")
+
     endif()
 
     add_executable(worker-handoff-witness-protocol-tests

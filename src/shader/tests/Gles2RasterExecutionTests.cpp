@@ -14,7 +14,10 @@
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
+#include <fstream>
 #include <iostream>
+#include <iterator>
 #include <optional>
 #include <span>
 #include <stdexcept>
@@ -1165,6 +1168,148 @@ void main() { color = texture(state, hypr_window_uv()); }
         check(glGetError() == GL_NO_ERROR, "ping-pong runtime test left a GL error");
     }
 
+    // ---- authored-effect parity: the GLES 3.0 runtime is the reference ----
+
+    constexpr std::array<const char *, 3> PARITY_EFFECTS{"fade", "motion", "diffusion"};
+    constexpr unsigned PARITY_SIZE = 32, PARITY_TICKS = 8;
+    constexpr std::size_t PARITY_FRAME_BYTES = std::size_t{PARITY_SIZE} * PARITY_SIZE * 4;
+
+    // Renders one authored effect for several committed ticks into a private
+    // framebuffer and returns every tick's pixels. The source is half
+    // transparent so alpha-dependent effects (diffusion glow) are visible.
+    std::vector<std::uint8_t> render_effect_frames(const std::string &manifest) {
+        const auto package = load_package(manifest);
+        if (!package) throw std::runtime_error(manifest + ": " + package.error());
+        const auto values = parameter_values(*package);
+        if (!values) throw std::runtime_error(manifest + ": " + values.error());
+        Program program;
+        std::string error;
+        const bool program_ready = program.initialize(*package, *values, error, eglGetProcAddress);
+        check(program_ready, manifest + ": " + error);
+        Instance instance;
+        const bool instance_ready = instance.initialize(program, PARITY_SIZE, PARITY_SIZE, error);
+        check(instance_ready, manifest + ": " + error);
+
+        std::vector<std::uint8_t> texels(PARITY_FRAME_BYTES);
+        for (unsigned y = 0; y < PARITY_SIZE; ++y)
+            for (unsigned x = 0; x < PARITY_SIZE; ++x) {
+                const auto offset = (y * PARITY_SIZE + x) * 4;
+                texels[offset] = static_cast<std::uint8_t>(x * 8);
+                texels[offset + 1] = static_cast<std::uint8_t>(y * 8);
+                texels[offset + 2] = static_cast<std::uint8_t>((x ^ y) * 8);
+                texels[offset + 3] = x < PARITY_SIZE / 2 ? 0 : 255;
+            }
+        std::array<GLuint, 2> textures{};
+        glGenTextures(2, textures.data());
+        for (unsigned i = 0; i < 2; ++i) {
+            glBindTexture(GL_TEXTURE_2D, textures[i]);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+            glTexImage2D(GL_TEXTURE_2D,
+                0,
+                GL_RGBA,
+                PARITY_SIZE,
+                PARITY_SIZE,
+                0,
+                GL_RGBA,
+                GL_UNSIGNED_BYTE,
+                i == 0 ? texels.data() : nullptr);
+        }
+        GLuint framebuffer = 0;
+        glGenFramebuffers(1, &framebuffer);
+        glBindFramebuffer(GL_FRAMEBUFFER, framebuffer);
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, textures[1], 0);
+        check(glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE,
+            "parity framebuffer is incomplete");
+        Source source;
+        source.texture = textures[0];
+        source.width = source.height = PARITY_SIZE;
+        source.uv = {0, 0, 1, 1};
+        Target target;
+        target.framebuffer = framebuffer;
+        target.texture = textures[1];
+        target.width = target.height = PARITY_SIZE;
+        target.domain = {0, 0, 1, 1};
+
+        std::vector<std::uint8_t> frames;
+        frames.reserve(PARITY_FRAME_BYTES * PARITY_TICKS);
+        std::vector<std::uint8_t> pixels(PARITY_FRAME_BYTES);
+        for (unsigned tick = 1; tick <= PARITY_TICKS; ++tick) {
+            Frame frame;
+            frame.tick = tick;
+            frame.width = frame.height = PARITY_SIZE;
+            frame.delta = 1.0F / 60.0F;
+            frame.elapsed = static_cast<float>(tick) / 60.0F;
+            frame.duration = 1.0F;
+            frame.progress = static_cast<float>(tick) / PARITY_TICKS;
+            instance.advance(frame);
+            const bool drawn = instance.render(source, target, true, error);
+            check(drawn, manifest + " tick " + std::to_string(tick) + ": " + error);
+            glReadPixels(0, 0, PARITY_SIZE, PARITY_SIZE, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
+            frames.insert(frames.end(), pixels.begin(), pixels.end());
+        }
+        check(glGetError() == GL_NO_ERROR, manifest + " left a GL error");
+        glBindFramebuffer(GL_FRAMEBUFFER, 0);
+        glDeleteFramebuffers(1, &framebuffer);
+        glDeleteTextures(2, textures.data());
+        return frames;
+    }
+
+    int parity_reference(const std::filesystem::path &effects, const std::string &output) {
+        EglContext context{3};
+        if (!context.valid) return 77;
+        const char *const version = reinterpret_cast<const char *>(glGetString(GL_VERSION));
+        if (!version || !std::string_view{version}.starts_with("OpenGL ES 3.")) return 77;
+        std::vector<std::uint8_t> reference;
+        for (const char *effect : PARITY_EFFECTS) {
+            const auto frames = render_effect_frames((effects / effect / "effect.json").string());
+            reference.insert(reference.end(), frames.begin(), frames.end());
+        }
+        std::ofstream file(output, std::ios::binary);
+        file.write(reinterpret_cast<const char *>(reference.data()),
+            static_cast<std::streamsize>(reference.size()));
+        check(static_cast<bool>(file), "cannot write the parity reference " + output);
+        return EXIT_SUCCESS;
+    }
+
+    int parity_check(const std::filesystem::path &effects, const std::string &reference_path) {
+        EglContext context{2};
+        if (!context.valid) return 77;
+        const char *const version = reinterpret_cast<const char *>(glGetString(GL_VERSION));
+        if (!version || !std::string_view{version}.starts_with("OpenGL ES 2.")) return 77;
+        std::ifstream file(reference_path, std::ios::binary);
+        const std::vector<std::uint8_t> reference{
+            std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>()};
+        check(reference.size() == PARITY_EFFECTS.size() * PARITY_FRAME_BYTES * PARITY_TICKS,
+            "the GLES 3.0 parity reference is missing or truncated");
+        std::size_t offset = 0;
+        std::vector<std::vector<std::uint8_t>> rendered;
+        for (const char *effect : PARITY_EFFECTS) {
+            const auto frames = render_effect_frames((effects / effect / "effect.json").string());
+            int worst = 0;
+            for (std::size_t i = 0; i < frames.size(); ++i)
+                worst = std::max(worst, std::abs(int{frames[i]} - int{reference[offset + i]}));
+            // The same Mesa rasterizer executes both paths; one LSB is the
+            // slack for ESSL 1.00 lowering, anything more is a real divergence.
+            check(worst <= 1,
+                std::string{effect} + ": GLES 2.0 output differs from the GLES 3.0 reference by " +
+                    std::to_string(worst) + " LSB");
+            offset += frames.size();
+            rendered.push_back(frames);
+        }
+        // Diffusion must actually evolve: its state advances between ticks and
+        // its glow differs from the plain fade of the same source.
+        const auto &fade = rendered[0];
+        const auto &diffusion = rendered[2];
+        CHECK(!std::equal(diffusion.begin(),
+            diffusion.begin() + PARITY_FRAME_BYTES,
+            diffusion.end() - PARITY_FRAME_BYTES));
+        CHECK(diffusion != fade);
+        return EXIT_SUCCESS;
+    }
+
     int runtime_tests(const char *manifest, const char *sidecar_path, bool require_split) {
         EglContext context{2};
         if (!context.valid) return 77;
@@ -1227,6 +1372,23 @@ int main(int argc, char **argv) {
         return EXIT_FAILURE;
     }
     int status = EXIT_SUCCESS;
+    const auto flag_value = [&](std::string_view flag) -> const char * {
+        for (int i = 2; i + 1 < argc; ++i)
+            if (std::string_view{argv[i]} == flag) return argv[i + 1];
+        return nullptr;
+    };
+    const auto effects_directory = std::filesystem::path(argv[1]).parent_path().parent_path();
+    try {
+        if (const char *output = flag_value("--parity-reference"))
+            return parity_reference(effects_directory, output);
+        if (const char *reference = flag_value("--parity")) {
+            const int result = parity_check(effects_directory, reference);
+            return g_failures != 0 ? EXIT_FAILURE : result;
+        }
+    } catch (const std::exception &error) {
+        std::cerr << error.what() << '\n';
+        return EXIT_FAILURE;
+    }
     try {
         declines_before_gl();
         status = runtime_tests(argv[1],
