@@ -1,0 +1,222 @@
+// Public Device acceptance on a real GLES 2.0 context. The sidecar is built
+// beside this executable; the argument makes that dependency explicit.
+#include <array>
+#include <cstdint>
+#include <cstring>
+#include <exception>
+#include <filesystem>
+#include <iostream>
+#include <stdexcept>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include <EGL/egl.h>
+#include <GLES3/gl3.h>
+
+#include "compute/Compute.hpp"
+
+namespace {
+    using namespace hyprimate::compute;
+
+    void check(bool condition, const std::string &message) {
+        if (!condition) throw std::runtime_error(std::string{message});
+    }
+
+    struct EglContext {
+        EGLDisplay display = EGL_NO_DISPLAY;
+        EGLSurface surface = EGL_NO_SURFACE;
+        EGLContext context = EGL_NO_CONTEXT;
+        bool valid = false;
+
+        EglContext() {
+            display = eglGetDisplay(EGL_DEFAULT_DISPLAY);
+            EGLint major = 0, minor = 0;
+            if (display == EGL_NO_DISPLAY || eglInitialize(display, &major, &minor) == EGL_FALSE ||
+                eglBindAPI(EGL_OPENGL_ES_API) == EGL_FALSE)
+                return;
+            constexpr EGLint attributes[] = {EGL_SURFACE_TYPE,
+                EGL_PBUFFER_BIT,
+                EGL_RENDERABLE_TYPE,
+                EGL_OPENGL_ES2_BIT,
+                EGL_RED_SIZE,
+                8,
+                EGL_GREEN_SIZE,
+                8,
+                EGL_BLUE_SIZE,
+                8,
+                EGL_ALPHA_SIZE,
+                8,
+                EGL_NONE};
+            EGLConfig config{};
+            EGLint count = 0;
+            if (eglChooseConfig(display, attributes, &config, 1, &count) == EGL_FALSE || count != 1)
+                return;
+            constexpr EGLint surface_attributes[] = {EGL_WIDTH, 16, EGL_HEIGHT, 16, EGL_NONE};
+            constexpr EGLint context_attributes[] = {EGL_CONTEXT_CLIENT_VERSION, 2, EGL_NONE};
+            surface = eglCreatePbufferSurface(display, config, surface_attributes);
+            context = eglCreateContext(display, config, EGL_NO_CONTEXT, context_attributes);
+            valid = surface != EGL_NO_SURFACE && context != EGL_NO_CONTEXT &&
+                    eglMakeCurrent(display, surface, surface, context) == EGL_TRUE;
+        }
+        ~EglContext() {
+            if (display == EGL_NO_DISPLAY) return;
+            eglMakeCurrent(display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
+            if (context != EGL_NO_CONTEXT) eglDestroyContext(display, context);
+            if (surface != EGL_NO_SURFACE) eglDestroySurface(display, surface);
+            eglTerminate(display);
+        }
+    };
+
+    struct Owner {
+        EGLContext context = EGL_NO_CONTEXT;
+        bool live = true;
+    };
+    bool current(void *opaque) noexcept {
+        const auto *owner = static_cast<const Owner *>(opaque);
+        return owner && owner->live && eglGetCurrentContext() == owner->context;
+    }
+    GlResolver::Proc resolve(const char *name, void *) noexcept {
+        return eglGetProcAddress(name);
+    }
+
+    template <typename T>
+    std::vector<std::byte> bytes(const std::vector<T> &values) {
+        std::vector<std::byte> result(values.size() * sizeof(T));
+        std::memcpy(result.data(), values.data(), result.size());
+        return result;
+    }
+
+    std::vector<std::uint32_t> read(Device &device, const Field &field) {
+        const auto layout = field.layout();
+        std::vector<std::uint32_t> values(layout.elements * field.descriptor().type.lanes);
+        const auto data = std::as_writable_bytes(std::span(values));
+        check(static_cast<bool>(device.readback(field, data)), "public Device readback failed");
+        return values;
+    }
+
+    KernelDesc descriptor(std::string name, std::string body) {
+        return {.name = std::move(name),
+            .source = std::move(body),
+            .inputs = {{"a", {Element::Uint, 2}}, {"b", {Element::Uint, 2}}},
+            .outputs = {{"result", {Element::Uint, 2}}},
+            .parameters = {}};
+    }
+
+    void run() {
+        EglContext egl;
+        if (!egl.valid) throw std::runtime_error("no ES2 test context");
+        const auto *version = reinterpret_cast<const char *>(glGetString(GL_VERSION));
+        if (!version || !std::string_view{version}.starts_with("OpenGL ES 2."))
+            throw std::runtime_error("test context is not ES2");
+        Owner owner{egl.context};
+        Device device;
+        const auto initialized = device.initialize({resolve, current, &owner});
+        check(static_cast<bool>(initialized),
+            "public Device ES2 initialization failed: " +
+                (initialized ? std::string{} : initialized.error()));
+        check(device.capabilities().major == 2 && device.capabilities().slibs.available,
+            "ES2 packed backend was not advertised");
+        check(device.capabilities().formats[2] && device.capabilities().formats[3],
+            "ES2 unsigned storage was not advertised");
+
+        constexpr Domain domain{5, 2, 1};
+        auto input = device.allocate({{Element::Uint, 2}, domain});
+        auto intermediate = device.allocate({{Element::Uint, 2}, domain});
+        auto output = device.allocate({{Element::Uint, 2}, domain});
+        check(input && intermediate && output, "uvec2 field allocation failed");
+        std::vector<std::uint32_t> source(20);
+        for (std::size_t i = 0; i < source.size(); ++i)
+            source[i] = static_cast<std::uint32_t>(i) * 0x01020304U + 0xF1234567U;
+        check(static_cast<bool>(device.upload(*input, bytes(source))), "uvec2 upload failed");
+
+        auto add = descriptor("device-add",
+            "void kernel(ivec3 id, inout uvec2 result) { result = hc_read_a(id) + hc_read_b(id); "
+            "}");
+        auto twice = descriptor("device-twice",
+            "void kernel(ivec3 id, inout uvec2 result) { result = hc_read_a(id) ^ hc_read_b(id); "
+            "}");
+        auto add_kernel = device.prepare(add);
+        auto twice_kernel = device.prepare(twice);
+        check(add_kernel && twice_kernel, "public Device uint preparation failed");
+        check(add_kernel->backend() == Backend::Slibs, "ES2 did not use the raster backend");
+        check(static_cast<bool>(device.prepare(add)), "cached public Device preparation failed");
+        check(device.statistics().compiles == 2, "kernel cache recompiled a descriptor");
+
+        GLuint caller_texture = 0;
+        glGenTextures(1, &caller_texture);
+        glActiveTexture(GL_TEXTURE1);
+        glBindTexture(GL_TEXTURE_2D, caller_texture);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 1, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+        glColorMask(GL_FALSE, GL_TRUE, GL_FALSE, GL_TRUE);
+        glClearColor(0.25F, 0.5F, 0.75F, 1.0F);
+        std::array<GLint, 4> viewport{0, 0, 16, 16};
+        glViewport(0, 0, 16, 16);
+        const std::array<std::reference_wrapper<const Kernel>, 2> kernels{
+            std::cref(*add_kernel), std::cref(*twice_kernel)};
+        {
+            auto batch = device.begin(kernels);
+            check(static_cast<bool>(batch), "public Device batch creation failed");
+            const std::array<const Field *, 2> inputs{&*input, &*input};
+            std::array<Field *, 1> first_output{&*intermediate};
+            check(static_cast<bool>(batch->dispatch(*add_kernel, inputs, first_output, {})),
+                "repeated-input uvec2 dispatch failed");
+            const std::array<const Field *, 2> second_inputs{&*intermediate, &*input};
+            std::array<Field *, 1> second_output{&*output};
+            check(
+                static_cast<bool>(batch->dispatch(*twice_kernel, second_inputs, second_output, {})),
+                "chained uvec2 dispatch failed");
+        }
+        const auto actual = read(device, *output);
+        for (std::size_t i = 0; i < source.size(); ++i)
+            check(actual[i] == ((source[i] + source[i]) ^ source[i]),
+                "uvec2 GPU-resident result differs from uint32 semantics");
+
+        std::array<GLboolean, 4> mask{};
+        std::array<GLfloat, 4> clear{};
+        std::array<GLint, 4> actual_viewport{};
+        glGetBooleanv(GL_COLOR_WRITEMASK, mask.data());
+        glGetFloatv(GL_COLOR_CLEAR_VALUE, clear.data());
+        glGetIntegerv(GL_VIEWPORT, actual_viewport.data());
+        check(
+            mask[0] == GL_FALSE && mask[1] == GL_TRUE && mask[2] == GL_FALSE && mask[3] == GL_TRUE,
+            "public Device changed the caller color mask");
+        check(clear[0] == 0.25F && clear[1] == 0.5F && clear[2] == 0.75F && clear[3] == 1.0F,
+            "public Device changed the caller clear color");
+        check(actual_viewport == viewport, "public Device changed the caller viewport");
+        check(glGetError() == GL_NO_ERROR, "public Device left a GL error");
+
+        auto unsupported = device.prepare({.name = "float-not-packed",
+            .source = "void kernel(ivec3 id, inout float result) { result = 1.0; }",
+            .inputs = {},
+            .outputs = {{"result", {Element::Float, 1}}},
+            .parameters = {}});
+        check(!unsupported, "ES2 accepted a non-packed float field");
+        check(!device.sample(*input), "packed uint field was exposed as a native integer sampler");
+
+        auto copied = device.allocate({{Element::Uint, 2}, domain});
+        check(copied && device.copy(*output, *copied), "packed uint copy failed");
+        check(read(device, *copied) == actual, "packed uint copy changed values");
+
+        // Programs may outlive Device. release() destroys GL objects while the
+        // context is live; the retained kernel remains a harmless value.
+        Kernel retained = std::move(*add_kernel);
+        check(static_cast<bool>(device.release()), "public Device release failed");
+        check(retained.backend() == Backend::Slibs, "retained kernel lost its backend metadata");
+        glDeleteTextures(1, &caller_texture);
+    }
+}  // namespace
+
+int main(int argc, char **argv) {
+    if (argc != 2 || !std::filesystem::is_regular_file(argv[1])) {
+        std::cerr << "usage: gles2-compute-device-tests <gles2-sidecar-library>\n";
+        return EXIT_FAILURE;
+    }
+    try {
+        run();
+    } catch (const std::exception &error) {
+        std::cerr << error.what() << '\n';
+        return EXIT_FAILURE;
+    }
+    return EXIT_SUCCESS;
+}

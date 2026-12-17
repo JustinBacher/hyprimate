@@ -67,7 +67,29 @@
 // (issuance into the nonaliased output textures is ordered by the GL command
 // stream) and readback_output() is the explicit verification transfer, where
 // glReadPixels is the synchronization point; run() keeps the float path's
-// explicit per-pass synchronization.
+// explicit per-pass synchronization. No glFinish is issued on the typed uint
+// route.
+//
+// GPU-to-GPU chaining: initialize_gpu() binds caller-supplied, nonaliased
+// RGBA8 textures (e.g. another executor's output_texture()) as the plan's
+// inputs instead of uploading CPU-packed texels, so a second exact executor
+// consumes a prior run's outputs with no raw readback/upload. Every name is
+// validated before any GL state or output is touched: nonzero, a live texture
+// object, and pairwise distinct. ES 2.0 has no texture-size introspection, so
+// each binding declares the producer's texel grid, and it is validated
+// against the planned input grid (input_layouts[i].width * lanes wide,
+// input_layouts[i].height tall). The CPU codec route (initialize +
+// gles2_pack_input) stays for actual CPU transfer callers; both routes share
+// the planner, shaders, and dispatch.
+//
+// Borrowed GL state: every entry point restores what it borrows — framebuffer
+// bindings, viewport, the active texture unit and the touched units' 2D
+// bindings, the array-buffer binding and attrib-0 state (the caller may have
+// attrib 0 disabled), the raster fixed-function flags and color mask, and the
+// pack/unpack alignment. Dither is disabled for exact packed bytes and
+// restored. State the ES 2.0 profile does not accept (dither, color mask,
+// attrib-pointer queries) is probed and managed only where the context
+// supports it.
 
 #include <cstddef>
 #include <cstdint>
@@ -108,6 +130,18 @@ namespace hyprimate::compute {
         std::vector<std::byte> texels;
     };
 
+    // One GPU-resident input binding for initialize_gpu: the caller's texture
+    // name plus the producer's texel grid (width * lanes wide, height tall,
+    // exactly as the producer plan stores it). ES 2.0 has no texture-size
+    // introspection, so initialize_gpu validates the declared grid against
+    // the planned input geometry and lane count instead of querying the
+    // texture; the name must still be live and nonaliased; repeated read-only inputs are legal.
+    struct Gles2ComputeGpuBinding {
+        std::uint32_t texture = 0;
+        unsigned width = 0, height = 0;
+        Domain domain{};
+    };
+
     // Plans `desc` for GLES 2.0 execution over a uniform `domain`. `width`/`height` bound the
     // physical field extents exactly as the compute device does (defaults: MAX_EXTENT).
     [[nodiscard]] Result<Gles2ComputePlan> gles2_compute_plan(const KernelDesc &desc,
@@ -146,6 +180,33 @@ namespace hyprimate::compute {
         [[nodiscard]] Result<void> initialize(
             const Gles2ComputePlan &plan, std::span<const Gles2ComputeBinding> bindings);
 
+        // GPU-to-GPU route: the same plan, programs, and dispatch, with the
+        // inputs bound from caller-supplied texture names instead of CPU
+        // uploads. Every name is validated (nonzero, a live texture object,
+        // pairwise distinct) and each binding's declared producer grid is
+        // validated against the planned input geometry and lane count before
+        // any GL state or output is touched; the supplied textures are
+        // borrowed, never owned or deleted. Use it to chain a second exact executor onto
+        // run_gpu's outputs without a raw readback/upload round-trip.
+        [[nodiscard]] Result<void> initialize_gpu(
+            const Gles2ComputePlan &plan, std::span<const Gles2ComputeGpuBinding> bindings);
+
+        // Prepares reusable programs for public Device dispatch. Inputs and
+        // outputs are borrowed per dispatch; this path owns no field texture.
+        [[nodiscard]] Result<void> prepare_gpu(const Gles2ComputePlan &plan,
+            unsigned max_width = MAX_EXTENT,
+            unsigned max_height = MAX_EXTENT);
+        [[nodiscard]] Result<void> dispatch_gpu(std::span<const Gles2ComputeGpuBinding> inputs,
+            std::span<const std::uint32_t> outputs,
+            std::span<const ParameterValue> parameters,
+            Domain domain,
+            unsigned width,
+            unsigned height);
+
+        // Releases objects on a live context, or forgets them after loss.
+        void release() noexcept;
+        void abandon() noexcept;
+
         // Runs every pass in order with explicit synchronization and returns
         // each output's decoded logical bytes in desc.outputs order. The
         // float plan keeps its per-pass glFinish; the typed uint plan issues
@@ -173,6 +234,8 @@ namespace hyprimate::compute {
       private:
         struct State;
         Result<void> issue_pass(std::size_t pass, std::span<const ParameterValue> parameters);
+        Result<void> build_targets(const Gles2ComputePlan &plan, bool own_outputs = true);
+        Result<std::vector<std::byte>> readback_texels(std::size_t pass);
         std::shared_ptr<State> state_;
     };
 }  // namespace hyprimate::compute

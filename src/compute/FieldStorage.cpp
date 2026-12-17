@@ -1,9 +1,11 @@
 #include <algorithm>
 #include <cstring>
 #include <new>
+#include <optional>
 
 #include "DevicePrivate.hpp"
 #include "gl/GlScopes.hpp"
+#include "gl/Gles2PixelTransfer.hpp"
 #include "gl/PixelPack.hpp"
 #include "gl/Storage.hpp"
 #include "shared/ScopeExit.hpp"
@@ -29,13 +31,14 @@ namespace hyprimate::compute {
             Attachment(GLenum target, GLuint fbo, GLuint texture)
                 : target(target),
                   previous(static_cast<GLuint>(
-                      integer(target == GL_READ_FRAMEBUFFER ? GL_READ_FRAMEBUFFER_BINDING
-                                                            : GL_DRAW_FRAMEBUFFER_BINDING))) {
+                      integer(target == GL_FRAMEBUFFER        ? GL_FRAMEBUFFER_BINDING
+                              : target == GL_READ_FRAMEBUFFER ? GL_READ_FRAMEBUFFER_BINDING
+                                                              : GL_DRAW_FRAMEBUFFER_BINDING))) {
                 glBindFramebuffer(target, fbo);
                 glFramebufferTexture2D(target, COLOR_ATTACHMENT, GL_TEXTURE_2D, texture, 0);
                 if (target == GL_READ_FRAMEBUFFER)
                     glReadBuffer(COLOR_ATTACHMENT);
-                else
+                else if (target == GL_DRAW_FRAMEBUFFER)
                     glDrawBuffers(1, &COLOR_ATTACHMENT);
             }
             ~Attachment() {
@@ -46,14 +49,40 @@ namespace hyprimate::compute {
                 return glCheckFramebufferStatus(target) == GL_FRAMEBUFFER_COMPLETE;
             }
         };
-        Result<GLuint> texture_2d(GLenum format, unsigned width, unsigned height) {
+        Result<void> packed_gl_status(std::string_view operation) {
+            if (const GLenum error = glGetError(); error != GL_NO_ERROR)
+                return std::unexpected(
+                    std::string(operation) + ": GLES 2.0 error " + std::to_string(error));
+            return {};
+        }
+        Result<GLuint> texture_2d(GLenum format,
+            unsigned width,
+            unsigned height,
+            const gl::Gles2PixelTransferCaps *packed = nullptr) {
             const gl::ScopedTextureBinding save;
             GLuint name{};
             glGenTextures(1, &name);
             if (!name) return std::unexpected("cannot generate a compute field texture");
             glBindTexture(GL_TEXTURE_2D, name);
-            if (!gl::allocate_texture_2d(
-                    format, static_cast<GLsizei>(width), static_cast<GLsizei>(height))) {
+            if (packed) {
+                const gl::Gles2ClientPixelTransfer unpack(
+                    *packed, gl::Gles2ClientPixelTransfer::Direction::Unpack);
+                glTexImage2D(GL_TEXTURE_2D,
+                    0,
+                    GL_RGBA,
+                    width,
+                    height,
+                    0,
+                    GL_RGBA,
+                    GL_UNSIGNED_BYTE,
+                    nullptr);
+                if (auto status = packed_gl_status("allocating byte-exact compute storage");
+                    !status) {
+                    glDeleteTextures(1, &name);
+                    return std::unexpected(std::move(status.error()));
+                }
+            } else if (!gl::allocate_texture_2d(
+                           format, static_cast<GLsizei>(width), static_cast<GLsizei>(height))) {
                 glDeleteTextures(1, &name);
                 return std::unexpected("cannot allocate immutable compute texture storage");
             }
@@ -102,7 +131,7 @@ namespace hyprimate::compute {
     }
 
     Result<void> State::initialize_storage(std::span<const std::string_view> extensions) {
-        const bool core = caps.major > 3 || caps.minor >= 2;
+        const bool core = caps.major > 3 || (caps.major == 3 && caps.minor >= 2);
         const bool ext = std::ranges::find(extensions,
                              std::string_view("GL_EXT_draw_buffers_indexed")) != extensions.end();
         const bool oes = std::ranges::find(extensions,
@@ -148,6 +177,21 @@ namespace hyprimate::compute {
                     "indices");
         }
         glGenFramebuffers(1, &draw_fb);
+        if (gles2) {
+            gles2_pixel_transfer = gl::Gles2PixelTransferCaps{extensions};
+            if (!draw_fb || !caps.width || !caps.height)
+                return std::unexpected("cannot create the GLES 2.0 compute transfer framebuffer");
+            const auto probe = texture_2d(GL_RGBA, 1, 1, &gles2_pixel_transfer);
+            if (!probe) return std::unexpected(probe.error());
+            const hyprimate::ScopeExit release{[&]() noexcept { glDeleteTextures(1, &*probe); }};
+            const Attachment test(GL_FRAMEBUFFER, draw_fb, *probe);
+            if (!test.complete())
+                return std::unexpected("GLES 2.0 compute requires a renderable RGBA8 texture");
+            if (auto status = packed_gl_status("probing GLES 2.0 compute storage"); !status)
+                return status;
+            caps.formats[2] = caps.formats[3] = true;
+            return {};
+        }
         glGenFramebuffers(1, &read_fb);
         if (!draw_fb || !read_fb || !caps.width || !caps.height)
             return std::unexpected("cannot create private compute transfer framebuffers");
@@ -205,8 +249,10 @@ namespace hyprimate::compute {
     }
 
     Result<std::unique_ptr<Storage>> State::acquire(Type type, Layout layout) {
-        const auto sized_format = detail::format(type);
-        const auto index = std::ranges::find(FORMATS, sized_format) - FORMATS.begin();
+        const auto native_format = detail::format(type);
+        const auto index = std::ranges::find(FORMATS, native_format) - FORMATS.begin();
+        const GLenum sized_format = gles2 ? GL_RGBA : native_format;
+        const unsigned width = gles2 ? layout.width * type.lanes : layout.width;
         if (!caps.formats[index])
             return std::unexpected(
                 "requested compute storage format is not framebuffer renderable");
@@ -216,7 +262,7 @@ namespace hyprimate::compute {
         drain_retirements();
         std::unique_ptr<Storage> storage;
         const auto match = std::ranges::find_if(idle, [&](const auto &candidate) {
-            return candidate->format == sized_format && candidate->width == layout.width &&
+            return candidate->format == sized_format && candidate->width == width &&
                    candidate->height == layout.height;
         });
         if (match != idle.end()) {
@@ -226,11 +272,12 @@ namespace hyprimate::compute {
             ++stats.pool_hits;
         } else {
             storage = std::make_unique<Storage>();
-            const auto tex = texture_2d(sized_format, layout.width, layout.height);
+            const auto tex = texture_2d(
+                sized_format, width, layout.height, gles2 ? &gles2_pixel_transfer : nullptr);
             if (!tex) return std::unexpected(tex.error());
             storage->name = *tex;
             storage->format = sized_format;
-            storage->width = layout.width;
+            storage->width = width;
             storage->height = layout.height;
             storage->bytes = layout.storage_bytes;
             names.insert(*tex);
@@ -272,19 +319,30 @@ namespace hyprimate::compute {
         }
     }
     Result<void> State::scrub(Storage &storage) {
-        const Attachment target(GL_DRAW_FRAMEBUFFER, draw_fb, storage.name);
+        const Attachment target(
+            gles2 ? GL_FRAMEBUFFER : GL_DRAW_FRAMEBUFFER, draw_fb, storage.name);
         if (!target.complete()) return std::unexpected("compute clear framebuffer is not complete");
         const gl::ScissorDisabledScope scissor{scissor_enabled, enable_scissor, disable_scissor, 0};
-        const gl::RasterizerDiscardDisabledScope discard;
         const gl::ColorMaskScope mask{std::array<GLboolean, 4>{GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE},
             gl::ColorMaskScope::SExactRoute{indexed_mask}};
-        synchronize(write_hazard(storage, FRAMEBUFFER_BARRIER));
-        if (signed_format(storage.format)) {
-            constexpr std::array<GLint, 4> zero{};
-            glClearBufferiv(GL_COLOR, 0, zero.data());
+        if (gles2) {
+            std::array<GLfloat, 4> clear{};
+            glGetFloatv(GL_COLOR_CLEAR_VALUE, clear.data());
+            glClearColor(0, 0, 0, 0);
+            glClear(GL_COLOR_BUFFER_BIT);
+            glClearColor(clear[0], clear[1], clear[2], clear[3]);
+            if (auto status = packed_gl_status("scrubbing packed compute storage"); !status)
+                return status;
         } else {
-            constexpr std::array<GLuint, 4> zero{};
-            glClearBufferuiv(GL_COLOR, 0, zero.data());
+            const gl::RasterizerDiscardDisabledScope discard;
+            synchronize(write_hazard(storage, FRAMEBUFFER_BARRIER));
+            if (signed_format(storage.format)) {
+                constexpr std::array<GLint, 4> zero{};
+                glClearBufferiv(GL_COLOR, 0, zero.data());
+            } else {
+                constexpr std::array<GLuint, 4> zero{};
+                glClearBufferuiv(GL_COLOR, 0, zero.data());
+            }
         }
         storage.access = ++serial;
         storage.image_write = 0;
@@ -294,6 +352,29 @@ namespace hyprimate::compute {
         Storage &storage, FieldDesc desc, Layout layout, std::span<const std::byte> data) {
         if (data.size() != layout.logical_bytes)
             return std::unexpected("upload size does not match field's logical bytes");
+        if (gles2) {
+            const gl::ScopedTextureBinding saved;
+            const gl::Gles2ClientPixelTransfer unpack(
+                gles2_pixel_transfer, gl::Gles2ClientPixelTransfer::Direction::Unpack);
+            glBindTexture(GL_TEXTURE_2D, storage.name);
+            const auto lanes = desc.type.lanes;
+            strips(layout, layout.height, [&](unsigned y, unsigned w, unsigned h) {
+                glTexSubImage2D(GL_TEXTURE_2D,
+                    0,
+                    0,
+                    y,
+                    w * lanes,
+                    h,
+                    GL_RGBA,
+                    GL_UNSIGNED_BYTE,
+                    data.data() + std::size_t{y} * layout.width * lanes * 4);
+            });
+            if (auto status = packed_gl_status("uploading packed compute storage"); !status)
+                return status;
+            storage.access = ++serial;
+            stats.upload_bytes += layout.logical_bytes;
+            return {};
+        }
         const bool pad = desc.type.lanes == 2 || desc.type.lanes == 3;
         if (pad && !staging)
             staging = std::make_unique_for_overwrite<std::uint32_t[]>(STAGING_WORDS);
@@ -335,6 +416,28 @@ namespace hyprimate::compute {
         Storage &storage, FieldDesc desc, Layout layout, std::span<std::byte> data) {
         if (data.size() != layout.logical_bytes)
             return std::unexpected("readback size does not match field's logical bytes");
+        if (gles2) {
+            const Attachment source(GL_FRAMEBUFFER, draw_fb, storage.name);
+            if (!source.complete())
+                return std::unexpected("packed compute read framebuffer is not complete");
+            const gl::Gles2ClientPixelTransfer pack(
+                gles2_pixel_transfer, gl::Gles2ClientPixelTransfer::Direction::Pack);
+            const auto lanes = desc.type.lanes;
+            strips(layout, layout.height, [&](unsigned y, unsigned w, unsigned h) {
+                glReadPixels(0,
+                    y,
+                    w * lanes,
+                    h,
+                    GL_RGBA,
+                    GL_UNSIGNED_BYTE,
+                    data.data() + std::size_t{y} * layout.width * lanes * 4);
+            });
+            if (auto status = packed_gl_status("reading packed compute storage"); !status)
+                return status;
+            storage.access = ++serial;
+            stats.readback_bytes += layout.logical_bytes;
+            return {};
+        }
         const Attachment source(GL_READ_FRAMEBUFFER, read_fb, storage.name);
         if (!source.complete()) return std::unexpected("compute read framebuffer is not complete");
         const gl::ClientPixelPack pack(reverse_pack_rows);
@@ -367,6 +470,18 @@ namespace hyprimate::compute {
     Result<void> State::copy(Storage &source, Storage &target) {
         if (rectangles_active())
             return std::unexpected("cannot blit a compute field with active EXT_window_rectangles");
+        if (gles2) {
+            const Attachment read(GL_FRAMEBUFFER, draw_fb, source.name);
+            if (!read.complete())
+                return std::unexpected("packed compute copy framebuffer is not complete");
+            const gl::Texture2DBindingScope texture(target.name);
+            glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 0, 0, source.width, source.height);
+            if (auto status = packed_gl_status("copying packed compute storage"); !status)
+                return status;
+            source.access = target.access = ++serial;
+            stats.copy_bytes += source.bytes;
+            return {};
+        }
         const Attachment read(GL_READ_FRAMEBUFFER, read_fb, source.name);
         const Attachment draw(GL_DRAW_FRAMEBUFFER, draw_fb, target.name);
         if (!read.complete() || !draw.complete())
@@ -424,8 +539,23 @@ namespace hyprimate::compute {
         auto &state = *state_;
         if (auto entered = state.enter(); !entered)
             return std::unexpected(std::move(entered.error()));
-        const auto layout =
-            field_layout(desc, state.caps.width, state.caps.height, state.caps.max_field_bytes);
+        auto layout = [&]() -> Result<Layout> {
+            if (!state.gles2)
+                return field_layout(
+                    desc, state.caps.width, state.caps.height, state.caps.max_field_bytes);
+            if (desc.type.scalar != Element::Uint || type_name(desc.type).empty())
+                return std::unexpected("GLES 2.0 compute storage requires unsigned 32-bit fields");
+            const auto lanes = desc.type.lanes;
+            auto packed = field_layout({{Element::Uint, 1}, desc.domain},
+                state.caps.width / lanes,
+                state.caps.height,
+                state.caps.max_field_bytes / lanes);
+            if (packed) {
+                packed->logical_bytes *= lanes;
+                packed->storage_bytes *= lanes;
+            }
+            return packed;
+        }();
         if (!layout) return std::unexpected(layout.error());
         auto storage = state.acquire(desc.type, *layout);
         if (!storage) return std::unexpected(std::move(storage.error()));
@@ -471,6 +601,9 @@ namespace hyprimate::compute {
             return std::unexpected(
                 "sampled field is faulted, expired or belongs to another device");
         auto &state = *state_;
+        if (state.gles2)
+            return std::unexpected(
+                "packed GLES 2.0 fields cannot be borrowed as native integer samplers");
         state.synchronize(state.write_hazard(*field.storage_, FETCH_BARRIER));
         field.storage_->access = ++state.serial;
         ++state.stats.samples;

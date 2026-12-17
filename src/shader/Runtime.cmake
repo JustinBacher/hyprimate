@@ -175,6 +175,16 @@ if(HYPRIMATE_BUILD_GLES2_COMPILER)
         set_tests_properties(gles2-compute-uint-tests PROPERTIES FIXTURES_REQUIRED gles2-compute-uint-reference)
         set_property(TEST gles2-compute-uint-tests APPEND PROPERTY ENVIRONMENT
             "XDG_CACHE_HOME=${CMAKE_CURRENT_BINARY_DIR}/test-cache/gles2-compute-uint")
+
+        add_executable(gles2-compute-device-tests src/compute/tests/Gles2DeviceTests.cpp)
+        target_link_libraries(gles2-compute-device-tests PRIVATE compute-gles PkgConfig::TEST_EGL)
+        target_include_directories(gles2-compute-device-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
+        add_dependencies(gles2-compute-device-tests hyprimate-gles2-compat)
+        add_test(NAME gles2-compute-device-tests COMMAND gles2-compute-device-tests
+            $<TARGET_FILE:hyprimate-gles2-compat>)
+        hyprimate_configure_software_egl_test(2.0 gles2-compute-device-tests)
+        set_property(TEST gles2-compute-device-tests APPEND PROPERTY ENVIRONMENT
+            "XDG_CACHE_HOME=${CMAKE_CURRENT_BINARY_DIR}/test-cache/gles2-compute-device")
     endif()
 endif()
 

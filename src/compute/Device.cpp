@@ -1,8 +1,10 @@
 #include <algorithm>
+#include <limits>
 #include <type_traits>
 
 #include "DevicePrivate.hpp"
 #include "KernelSource.hpp"
+#include "gl/Gles2Capabilities.hpp"
 #include "gl/ShaderCompile.hpp"
 #include "gl/Storage.hpp"
 
@@ -78,6 +80,18 @@ namespace hyprimate::compute {
         return {};
     }
     Result<void> State::can_change_program() const {
+        if (gles2) {
+            const auto program = integer(GL_CURRENT_PROGRAM);
+            if (program) {
+                GLint pending{}, linked{};
+                glGetProgramiv(static_cast<GLuint>(program), GL_DELETE_STATUS, &pending);
+                glGetProgramiv(static_cast<GLuint>(program), GL_LINK_STATUS, &linked);
+                if (pending || !linked)
+                    return std::unexpected(
+                        "compute cannot replace a delete-pending or unlinked caller program");
+            }
+            return {};
+        }
         if (integer(GL_TRANSFORM_FEEDBACK_ACTIVE) && !integer(GL_TRANSFORM_FEEDBACK_PAUSED))
             return std::unexpected("compute cannot run during active unpaused transform feedback");
         constexpr GLenum pipeline_binding = 0x825A, primitives_generated = 0x8C87;
@@ -117,14 +131,14 @@ namespace hyprimate::compute {
     }
     void State::end_batch() noexcept {
         if (!scope.active) return;
-        if (scope.raster_outputs) end_raster(*raster);
+        if (scope.raster_outputs && !gles2) end_raster(*raster);
         if (scope.native_outputs)
             native.restore(std::span(scope.images).first(scope.native_outputs));
         for (unsigned i = 0; i < scope.samplers; ++i) {
             if (!scope.units[i].used) continue;
             glActiveTexture(GL_TEXTURE0 + i);
             glBindTexture(GL_TEXTURE_2D, static_cast<GLuint>(scope.units[i].texture));
-            glBindSampler(i, static_cast<GLuint>(scope.units[i].sampler));
+            if (!gles2) glBindSampler(i, static_cast<GLuint>(scope.units[i].sampler));
         }
         if (scope.uses_samplers) glActiveTexture(scope.active_texture);
         glUseProgram(scope.program);
@@ -132,7 +146,12 @@ namespace hyprimate::compute {
     }
     void State::release_gl() noexcept {
         end_batch();
-        for (const auto &kernel : kernels) glDeleteProgram(kernel->name);
+        for (auto &kernel : kernels) {
+            // A live context permits normal destruction. Abandon is used by
+            // Device::abandon instead, when no GL call is legal.
+            if (kernel->gles2_executor) kernel->gles2_executor->release();
+            glDeleteProgram(kernel->name);
+        }
         if (raster) release_raster(*raster);
         if (draw_fb) glDeleteFramebuffers(1, &draw_fb);
         if (read_fb) glDeleteFramebuffers(1, &read_fb);
@@ -154,7 +173,9 @@ namespace hyprimate::compute {
         return storage.image_write > visible ? consumer : 0;
     }
     void State::synchronize(GLbitfield bits) {
-        if (!bits) return;
+        // ES2 orders framebuffer writes and subsequent texture reads in the
+        // same command stream; the ES3 memory-barrier entry point is absent.
+        if (gles2 || !bits) return;
         native.barrier(bits);
         ++stats.barriers;
         if (bits & FETCH_BARRIER) {
@@ -234,10 +255,16 @@ namespace hyprimate::compute {
         for (std::size_t i = 0; i < inputs.size(); ++i) {
             if (!valid_field(inputs[i], program.desc.inputs[i].type))
                 return fail("invalid input field type, ownership or liveness");
-            if (program.inputs[i].sampler >= 0)
+            if (program.gles2 || program.inputs[i].sampler >= 0)
                 barriers |= state->write_hazard(*inputs[i]->storage_, FETCH_BARRIER);
-            if (program.inputs[i].sampler >= 0 && !scope.units[i].used)
+            if (program.gles2) {
+                scope.gles2_inputs[i] = {inputs[i]->storage_->name,
+                    inputs[i]->storage_->width,
+                    inputs[i]->storage_->height,
+                    inputs[i]->desc_.domain};
+            } else if (program.inputs[i].sampler >= 0 && !scope.units[i].used) {
                 return fail("sampler was not declared by the batch");
+            }
         }
         for (std::size_t i = 0; i < outputs.size(); ++i) {
             const auto *field = outputs[i];
@@ -251,48 +278,65 @@ namespace hyprimate::compute {
             barriers |= native ? state->image_hazard(*field->storage_)
                                : state->write_hazard(*field->storage_, FRAMEBUFFER_BARRIER);
             scope.outputs[i] = {field->storage_->name, field->storage_->format};
+            if (program.gles2) scope.gles2_outputs[i] = field->storage_->name;
         }
         for (std::size_t i = 0; i < parameters.size(); ++i)
             if (parameters[i].type() != program.desc.parameters[i].type)
                 return fail("wrong parameter type");
 
         state->synchronize(barriers);
-        glUseProgram(program.name);
-        set_domain(program.domain, outputs[0]->desc_.domain, state->stats);
-        if (program.width >= 0) {
-            glUniform1i(program.width, static_cast<GLint>(outputs[0]->layout_.width));
-            ++state->stats.uniform_updates;
-        }
-        for (std::size_t i = 0; i < inputs.size(); ++i) {
-            const auto [sampler, size] = program.inputs[i];
-            if (sampler >= 0) {
-                glActiveTexture(GL_TEXTURE0 + static_cast<GLenum>(i));
-                glBindTexture(GL_TEXTURE_2D, inputs[i]->storage_->name);
-                glBindSampler(static_cast<GLuint>(i), 0);
-                glUniform1i(sampler, static_cast<GLint>(i));
+        if (program.gles2) {
+            const auto submitted = program.gles2_executor->dispatch_gpu(
+                std::span(scope.gles2_inputs).first(inputs.size()),
+                std::span(scope.gles2_outputs).first(outputs.size()),
+                parameters,
+                outputs[0]->desc_.domain,
+                outputs[0]->layout_.width,
+                outputs[0]->layout_.height);
+            if (!submitted) {
+                scope.faulted = true;
+                for (auto *field : outputs) field->storage_->faulted = true;
+                return fail(submitted.error());
+            }
+        } else {
+            glUseProgram(program.name);
+            set_domain(program.domain, outputs[0]->desc_.domain, state->stats);
+            if (program.width >= 0) {
+                glUniform1i(program.width, static_cast<GLint>(outputs[0]->layout_.width));
                 ++state->stats.uniform_updates;
             }
-            set_domain(size, inputs[i]->desc_.domain, state->stats);
-        }
-        for (std::size_t i = 0; i < parameters.size(); ++i)
-            set_parameter(program.parameters[i], parameters[i], state->stats);
-        const auto bindings = std::span(scope.outputs).first(outputs.size());
-        const auto layout = outputs[0]->layout_;
-        Result<void> submitted = native ? state->native.submit(layout, bindings, state->caps)
-                                        : submit_raster(*state->raster, layout, bindings);
-        if (!submitted) {
-            scope.faulted = true;
-            for (auto *field : outputs) field->storage_->faulted = true;
-            return fail(submitted.error());
-        }
-        if (const GLenum error = glGetError(); error != GL_NO_ERROR) {
-            scope.faulted = true;
-            for (auto *field : outputs) field->storage_->faulted = true;
-            return fail("GLES error " + std::to_string(error) + " during dispatch");
+            for (std::size_t i = 0; i < inputs.size(); ++i) {
+                const auto [sampler, size] = program.inputs[i];
+                if (sampler >= 0) {
+                    glActiveTexture(GL_TEXTURE0 + static_cast<GLenum>(i));
+                    glBindTexture(GL_TEXTURE_2D, inputs[i]->storage_->name);
+                    glBindSampler(static_cast<GLuint>(i), 0);
+                    glUniform1i(sampler, static_cast<GLint>(i));
+                    ++state->stats.uniform_updates;
+                }
+                set_domain(size, inputs[i]->desc_.domain, state->stats);
+            }
+            for (std::size_t i = 0; i < parameters.size(); ++i)
+                set_parameter(program.parameters[i], parameters[i], state->stats);
+            const auto bindings = std::span(scope.outputs).first(outputs.size());
+            const auto layout = outputs[0]->layout_;
+            Result<void> submitted = native ? state->native.submit(layout, bindings, state->caps)
+                                            : submit_raster(*state->raster, layout, bindings);
+            if (!submitted) {
+                scope.faulted = true;
+                for (auto *field : outputs) field->storage_->faulted = true;
+                return fail(submitted.error());
+            }
+            if (const GLenum error = glGetError(); error != GL_NO_ERROR) {
+                scope.faulted = true;
+                for (auto *field : outputs) field->storage_->faulted = true;
+                return fail("GLES error " + std::to_string(error) + " during dispatch");
+            }
         }
         const auto serial = ++state->serial;
         for (std::size_t i = 0; i < inputs.size(); ++i)
-            if (program.inputs[i].sampler >= 0) inputs[i]->storage_->access = serial;
+            if (program.gles2 || program.inputs[i].sampler >= 0)
+                inputs[i]->storage_->access = serial;
         for (auto *field : outputs) {
             field->storage_->access = serial;
             field->storage_->image_write = native ? serial : 0;
@@ -332,13 +376,17 @@ namespace hyprimate::compute {
         state->thread = std::this_thread::get_id();
         state->preference = preference;
         auto &caps = state->caps;
+        const auto gles2 = gl::current_gles2_capabilities(nullptr);
+        state->gles2 = gles2.is_es2_context();
         caps.version = gl_string(GL_VERSION);
-        if (!caps.version.starts_with("OpenGL ES ") || caps.version.size() < 11 ||
-            caps.version[10] < '3')
+        if (!state->gles2 && (!caps.version.starts_with("OpenGL ES ") || caps.version.size() < 11 ||
+                                 caps.version[10] < '3'))
             return std::unexpected(
-                "portable compute requires OpenGL ES 3.0+; current API: " + caps.version);
-        caps.major = static_cast<unsigned>(std::max(integer(GL_MAJOR_VERSION), 0));
-        caps.minor = static_cast<unsigned>(std::max(integer(GL_MINOR_VERSION), 0));
+                "portable compute requires OpenGL ES 2.0+; current API: " + caps.version);
+        caps.major = state->gles2 ? static_cast<unsigned>(gles2.major_version)
+                                  : static_cast<unsigned>(std::max(integer(GL_MAJOR_VERSION), 0));
+        caps.minor = state->gles2 ? static_cast<unsigned>(gles2.minor_version)
+                                  : static_cast<unsigned>(std::max(integer(GL_MINOR_VERSION), 0));
         caps.vendor = gl_string(GL_VENDOR);
         caps.renderer = gl_string(GL_RENDERER);
         caps.texture_size = static_cast<unsigned>(std::max(integer(GL_MAX_TEXTURE_SIZE), 0));
@@ -351,29 +399,71 @@ namespace hyprimate::compute {
         caps.combined_samplers =
             static_cast<unsigned>(std::max(integer(GL_MAX_COMBINED_TEXTURE_IMAGE_UNITS), 0));
         std::vector<std::string_view> extensions;
-        const auto extension_count = std::max(integer(GL_NUM_EXTENSIONS), 0);
-        extensions.reserve(static_cast<std::size_t>(extension_count));
-        for (GLint i = 0; i < extension_count; ++i) {
-            const auto *ext = glGetStringi(GL_EXTENSIONS, static_cast<GLuint>(i));
-            if (ext) extensions.emplace_back(reinterpret_cast<const char *>(ext));
+        std::string extension_storage;
+        if (state->gles2) {
+            extension_storage = gl_string(GL_EXTENSIONS);
+            std::size_t begin = 0;
+            while (begin < extension_storage.size()) {
+                const auto end = extension_storage.find(' ', begin);
+                const auto length =
+                    (end == std::string::npos ? extension_storage.size() : end) - begin;
+                if (length)
+                    extensions.emplace_back(
+                        std::string_view{extension_storage}.substr(begin, length));
+                if (end == std::string::npos) break;
+                begin = end + 1;
+            }
+        } else {
+            const auto extension_count = std::max(integer(GL_NUM_EXTENSIONS), 0);
+            extensions.reserve(static_cast<std::size_t>(extension_count));
+            for (GLint i = 0; i < extension_count; ++i) {
+                const auto *ext = glGetStringi(GL_EXTENSIONS, static_cast<GLuint>(i));
+                if (ext) extensions.emplace_back(reinterpret_cast<const char *>(ext));
+            }
         }
-        state->primitives_query = caps.major > 3 || caps.minor >= 2 ||
-                                  has(extensions, "GL_EXT_geometry_shader") ||
-                                  has(extensions, "GL_OES_geometry_shader");
-        state->window_rectangles = has(extensions, "GL_EXT_window_rectangles");
-        state->reverse_pack_rows = has(extensions, "GL_ANGLE_pack_reverse_row_order");
+        state->primitives_query = !state->gles2 && (caps.major > 3 || caps.minor >= 2 ||
+                                                       has(extensions, "GL_EXT_geometry_shader") ||
+                                                       has(extensions, "GL_OES_geometry_shader"));
+        state->window_rectangles = !state->gles2 && has(extensions, "GL_EXT_window_rectangles");
+        state->reverse_pack_rows =
+            !state->gles2 && has(extensions, "GL_ANGLE_pack_reverse_row_order");
         if (auto safe = state->can_change_program(); !safe) return safe;
         if (auto storage = state->initialize_storage(extensions); !storage) {
             state->release_gl();
             return storage;
         }
-        auto raster = configure_raster(resolver, caps, extensions);
-        if (raster) {
-            state->raster = std::move(*raster);
-            caps.slibs.available = true;
-        } else
-            caps.slibs.reason = std::move(raster.error());
-        if (caps.major == 3 && caps.minor == 0) {
+        if (state->gles2) {
+            caps.native.reason = "native requires OpenGL ES 3.1 or newer";
+            if (!gles2.fragment_highp_float || !gles2.fragment_uint32_prelude_supported) {
+                caps.slibs.reason =
+                    "GLES 2.0 exact packed-uint compute requires the queried highp uint32 "
+                    "profile";
+            } else {
+                caps.slibs.inputs = std::min(
+                    static_cast<unsigned>(std::max(integer(GL_MAX_TEXTURE_IMAGE_UNITS), 0)),
+                    caps.combined_samplers);
+                caps.slibs.outputs = std::numeric_limits<unsigned>::max();
+                caps.slibs.combined_output_resources = caps.slibs.outputs;
+                caps.slibs.parameter_components =
+                    4U *
+                    static_cast<unsigned>(std::max(integer(GL_MAX_FRAGMENT_UNIFORM_VECTORS), 0));
+                caps.slibs.available =
+                    caps.slibs.inputs != 0 && caps.slibs.parameter_components != 0;
+                if (!caps.slibs.available)
+                    caps.slibs.reason = "GLES 2.0 has no usable compute sampler or uniform limits";
+            }
+        } else {
+            auto raster = configure_raster(resolver, caps, extensions);
+            if (raster) {
+                state->raster = std::move(*raster);
+                caps.slibs.available = true;
+            } else
+                caps.slibs.reason = std::move(raster.error());
+        }
+        if (state->gles2) {
+            // The strict ES2 profile and RGBA8 storage probe are the native
+            // substitute; no ES3 backend is probed on this context.
+        } else if (caps.major == 3 && caps.minor == 0) {
             caps.native.reason = "native requires OpenGL ES 3.1 or newer";
         } else if (preference == Backend::Slibs) {
             caps.native.reason = "native probe disabled by strict SLIBS preference";
@@ -411,8 +501,8 @@ namespace hyprimate::compute {
     Statistics Device::statistics() const noexcept {
         if (!state_) return {};
         auto stats = state_->stats;
-        // Logical held bytes update atomically when Field ownership ends off-thread; physical pool
-        // accounting settles on owner-thread drain.
+        // Logical held bytes update atomically when Field ownership ends off-thread; physical
+        // pool accounting settles on owner-thread drain.
         stats.live_bytes = state_->held_bytes.load(std::memory_order_relaxed);
         return stats;
     }
@@ -431,6 +521,8 @@ namespace hyprimate::compute {
     }
     void Device::abandon() noexcept {
         if (!state_) return;
+        for (auto &kernel : state_->kernels)
+            if (kernel->gles2_executor) kernel->gles2_executor->abandon();
         state_->alive = false;
         state_.reset();
     }
@@ -458,6 +550,32 @@ namespace hyprimate::compute {
                         "': field format is not framebuffer/transfer compatible for '" + slot.name +
                         "'");
             }
+        }
+        if (state.gles2) {
+            // Device storage on ES2 is byte-exact packed unsigned only; a float
+            // kernel could be planned but never bound to any allocatable field.
+            for (const auto *list : {&desc.inputs, &desc.outputs, &desc.parameters})
+                for (const auto &slot : *list)
+                    if (slot.type.scalar != Element::Uint && list != &desc.parameters)
+                        return std::unexpected("kernel '" + desc.name + "': binding '" + slot.name +
+                                               "' is not an unsigned packed GLES 2.0 field");
+            auto plan = gles2_compute_plan(desc, Domain{}, state.caps.width, state.caps.height);
+            if (!plan) return std::unexpected("kernel '" + desc.name + "': " + plan.error());
+            auto executor = std::make_shared<Gles2ComputeExecutor>();
+            if (auto prepared = executor->prepare_gpu(*plan, state.caps.width, state.caps.height);
+                !prepared)
+                return std::unexpected("kernel '" + desc.name + "': " + prepared.error());
+            auto program = std::make_shared<Program>();
+            program->desc = desc;
+            program->backend = Backend::Slibs;
+            program->gles2 = true;
+            program->gles2_executor = std::move(executor);
+            state.kernels.push_back(program);
+            ++state.stats.compiles;
+            Kernel result;
+            result.state_ = state_;
+            result.program_ = std::move(program);
+            return result;
         }
         std::string error;
         const auto validation =
@@ -528,7 +646,13 @@ namespace hyprimate::compute {
             if (!kernel.program_ || kernel.state_.lock() != state_)
                 return std::unexpected("batch kernel belongs to another device generation");
             const auto &program = *kernel.program_;
-            scope.samplers = std::max(scope.samplers, static_cast<unsigned>(program.inputs.size()));
+            const auto input_count =
+                program.gles2 ? program.desc.inputs.size() : program.inputs.size();
+            scope.samplers = std::max(scope.samplers, static_cast<unsigned>(input_count));
+            if (program.gles2) {
+                for (unsigned i = 0; i < input_count; ++i) scope.units[i].used = true;
+                scope.uses_samplers |= input_count != 0;
+            }
             for (std::size_t i = 0; i < program.inputs.size(); ++i) {
                 if (program.inputs[i].sampler < 0) continue;
                 scope.units[i].used = true;
@@ -554,13 +678,16 @@ namespace hyprimate::compute {
             for (unsigned i = 0; i < scope.samplers; ++i) {
                 if (!scope.units[i].used) continue;
                 glActiveTexture(GL_TEXTURE0 + i);
-                scope.units[i] = {
-                    integer(GL_TEXTURE_BINDING_2D), integer(GL_SAMPLER_BINDING), true};
+                scope.units[i] = {integer(GL_TEXTURE_BINDING_2D),
+                    state.gles2 ? 0 : integer(GL_SAMPLER_BINDING),
+                    true};
             }
         }
         if (scope.native_outputs)
             state.native.capture(std::span(scope.images).first(scope.native_outputs));
-        if (scope.raster_outputs) begin_raster(*state.raster, scope.raster_outputs);
+        if (scope.raster_outputs && !state.gles2) begin_raster(*state.raster, scope.raster_outputs);
+        scope.gles2_inputs.resize(scope.samplers);
+        scope.gles2_outputs.resize(scope.raster_outputs);
         scope.active = true;
         scope.faulted = false;
         Batch result;

@@ -767,6 +767,450 @@ namespace {
         return bytes;
     }
 
+    // ---- GPU-to-GPU chain edge -------------------------------------------------------
+    // kernel1's output texture feeds kernel2's input with no CPU readback or
+    // upload; the explicit verification readback matches the CPU exact byte
+    // oracle, and the caller's nondefault state is fully restored.
+
+    // A snapshot of the caller's nondefault GL state around the chain: every
+    // token the executor borrows. All queries are ES 2.0 core, so no probe or
+    // error drain compensates for them.
+    struct CallerState {
+        std::array<GLint, 4> viewport{};
+        GLint fbo = 0;
+        GLenum active_texture = GL_TEXTURE0;
+        std::array<GLuint, 4> unit_bindings{};
+        bool blend = false, depth = false, scissor = false;
+        GLint pack_alignment = 4, unpack_alignment = 4;
+        GLint array_buffer = 0;
+        bool attrib0_enabled = false;
+        GLint pointer_size = 0, pointer_stride = 0, pointer_type = 0;
+        GLint pointer_normalized = 0;
+        void *pointer_data = nullptr;
+        std::array<GLboolean, 4> color_mask{};
+        bool dither_enabled = false;
+
+        static CallerState capture() {
+            CallerState state;
+            glGetIntegerv(GL_VIEWPORT, state.viewport.data());
+            glGetIntegerv(GL_FRAMEBUFFER_BINDING, &state.fbo);
+            GLint active_texture_now = 0;
+            glGetIntegerv(GL_ACTIVE_TEXTURE, &active_texture_now);
+            state.active_texture = static_cast<GLenum>(active_texture_now);
+            for (std::size_t u = 0; u < state.unit_bindings.size(); ++u) {
+                glActiveTexture(GL_TEXTURE0 + static_cast<GLenum>(u));
+                GLint binding = 0;
+                glGetIntegerv(GL_TEXTURE_BINDING_2D, &binding);
+                state.unit_bindings[u] = static_cast<GLuint>(binding);
+            }
+            glActiveTexture(state.active_texture);
+            state.blend = glIsEnabled(GL_BLEND) != GL_FALSE;
+            state.depth = glIsEnabled(GL_DEPTH_TEST) != GL_FALSE;
+            state.scissor = glIsEnabled(GL_SCISSOR_TEST) != GL_FALSE;
+            glGetIntegerv(GL_PACK_ALIGNMENT, &state.pack_alignment);
+            glGetIntegerv(GL_UNPACK_ALIGNMENT, &state.unpack_alignment);
+            glGetIntegerv(GL_ARRAY_BUFFER_BINDING, &state.array_buffer);
+            GLint enabled = 0;
+            glGetVertexAttribiv(0, GL_VERTEX_ATTRIB_ARRAY_ENABLED, &enabled);
+            state.attrib0_enabled = enabled != 0;
+            glGetVertexAttribiv(0, GL_VERTEX_ATTRIB_ARRAY_SIZE, &state.pointer_size);
+            glGetVertexAttribiv(0, GL_VERTEX_ATTRIB_ARRAY_TYPE, &state.pointer_type);
+            glGetVertexAttribiv(0, GL_VERTEX_ATTRIB_ARRAY_NORMALIZED, &state.pointer_normalized);
+            glGetVertexAttribiv(0, GL_VERTEX_ATTRIB_ARRAY_STRIDE, &state.pointer_stride);
+            glGetVertexAttribPointerv(0, GL_VERTEX_ATTRIB_ARRAY_POINTER, &state.pointer_data);
+            glGetBooleanv(GL_COLOR_WRITEMASK, state.color_mask.data());
+            state.dither_enabled = glIsEnabled(GL_DITHER) == GL_TRUE;
+            return state;
+        }
+
+        void verify_restored(const std::string &what) const {
+            check(glGetError() == GL_NO_ERROR, what + ": a GL error was left pending");
+            std::array<GLint, 4> viewport_now{};
+            glGetIntegerv(GL_VIEWPORT, viewport_now.data());
+            check(viewport_now == viewport, what + ": viewport leaked");
+            GLint fbo_now = 0;
+            glGetIntegerv(GL_FRAMEBUFFER_BINDING, &fbo_now);
+            check(fbo_now == fbo, what + ": framebuffer binding leaked");
+            GLint active_now = 0;
+            glGetIntegerv(GL_ACTIVE_TEXTURE, &active_now);
+            check(static_cast<GLenum>(active_now) == active_texture,
+                what + ": active texture unit leaked");
+            for (std::size_t u = 0; u < unit_bindings.size(); ++u) {
+                glActiveTexture(GL_TEXTURE0 + static_cast<GLenum>(u));
+                GLint binding_now = 0;
+                glGetIntegerv(GL_TEXTURE_BINDING_2D, &binding_now);
+                check(static_cast<GLuint>(binding_now) == unit_bindings[u],
+                    what + ": a texture unit binding leaked");
+            }
+            glActiveTexture(active_texture);
+            check((glIsEnabled(GL_BLEND) != GL_FALSE) == blend, what + ": blend flag leaked");
+            check((glIsEnabled(GL_DEPTH_TEST) != GL_FALSE) == depth, what + ": depth flag leaked");
+            check((glIsEnabled(GL_SCISSOR_TEST) != GL_FALSE) == scissor,
+                what + ": scissor flag leaked");
+            GLint pack_alignment_now = 0, unpack_alignment_now = 0;
+            glGetIntegerv(GL_PACK_ALIGNMENT, &pack_alignment_now);
+            glGetIntegerv(GL_UNPACK_ALIGNMENT, &unpack_alignment_now);
+            check(pack_alignment_now == pack_alignment, what + ": pack alignment leaked");
+            check(unpack_alignment_now == unpack_alignment, what + ": unpack alignment leaked");
+            GLint array_buffer_now = 0;
+            glGetIntegerv(GL_ARRAY_BUFFER_BINDING, &array_buffer_now);
+            check(array_buffer_now == array_buffer, what + ": array buffer binding leaked");
+            GLint enabled_now = 0;
+            glGetVertexAttribiv(0, GL_VERTEX_ATTRIB_ARRAY_ENABLED, &enabled_now);
+            check((enabled_now != 0) == attrib0_enabled, what + ": attrib 0 state leaked");
+            GLint size_now = 0, stride_now = 0, type_now = 0;
+            GLint normalized_now = 0;
+            void *data_now = nullptr;
+            glGetVertexAttribiv(0, GL_VERTEX_ATTRIB_ARRAY_SIZE, &size_now);
+            glGetVertexAttribiv(0, GL_VERTEX_ATTRIB_ARRAY_TYPE, &type_now);
+            glGetVertexAttribiv(0, GL_VERTEX_ATTRIB_ARRAY_NORMALIZED, &normalized_now);
+            glGetVertexAttribiv(0, GL_VERTEX_ATTRIB_ARRAY_STRIDE, &stride_now);
+            glGetVertexAttribPointerv(0, GL_VERTEX_ATTRIB_ARRAY_POINTER, &data_now);
+            check(size_now == pointer_size && type_now == pointer_type &&
+                      stride_now == pointer_stride && normalized_now == pointer_normalized &&
+                      data_now == pointer_data,
+                what + ": attrib 0 pointer leaked");
+            std::array<GLboolean, 4> mask_now{};
+            glGetBooleanv(GL_COLOR_WRITEMASK, mask_now.data());
+            check(mask_now == color_mask, what + ": color mask leaked");
+            check((glIsEnabled(GL_DITHER) == GL_TRUE) == dither_enabled,
+                what + ": dither state leaked");
+        }
+    };
+
+    void gpu_chain_parity() {
+        const auto first_kernel = uint_kernel("gpu-chain-first", "out_val = hc_read_val(id);", 4);
+        const auto second_kernel =
+            uint_kernel("gpu-chain-second", "out_val = hc_read_val(id) + uvec4(1u);", 4);
+        auto plan_first = gles2_compute_plan(first_kernel, kDomain);
+        auto plan_second = gles2_compute_plan(second_kernel, kDomain);
+        if (!plan_first.has_value() || !plan_second.has_value()) {
+            const std::string reason =
+                plan_first.has_value() ? plan_second.error() : plan_first.error();
+            check(reason.find("sidecar") != std::string::npos,
+                "the typed chain decline names the sidecar: " + reason);
+            return;
+        }
+
+        // Nondefault caller state around the whole chain.
+        GLuint fbo = 0, caller_texture = 0, caller_buffer = 0;
+        glGenFramebuffers(1, &fbo);
+        glGenTextures(1, &caller_texture);
+        glGenBuffers(1, &caller_buffer);
+        glBindFramebuffer(GL_FRAMEBUFFER, fbo);
+        glViewport(3, 5, 17, 19);
+        glEnable(GL_BLEND);
+        glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+        glEnable(GL_DEPTH_TEST);
+        glEnable(GL_SCISSOR_TEST);
+        glScissor(1, 1, 8, 8);
+        glPixelStorei(GL_PACK_ALIGNMENT, 1);
+        glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+        glActiveTexture(GL_TEXTURE2);
+        glBindTexture(GL_TEXTURE_2D, caller_texture);
+        glActiveTexture(GL_TEXTURE3);
+        glBindTexture(GL_TEXTURE_2D, caller_texture);
+        glActiveTexture(GL_TEXTURE0);
+        glBindBuffer(GL_ARRAY_BUFFER, caller_buffer);
+        glDisableVertexAttribArray(0);
+        glColorMask(GL_FALSE, GL_TRUE, GL_TRUE, GL_TRUE);
+        glEnable(GL_DITHER);
+        const CallerState before = CallerState::capture();
+
+        // The chain's first input uploads through the CPU codec; the second
+        // executor binds the first executor's output texture instead.
+        // Byte-boundary values with +1 never wrapping, so the oracle is the
+        // exact CPU expectation and the edge tests the chain, not add semantics.
+        std::vector<std::uint32_t> chain_inputs;
+        chain_inputs.reserve(kElements * 4);
+        for (std::size_t i = 0; i < kElements; ++i)
+            for (unsigned lane = 0; lane < 4; ++lane) {
+                const auto value = uint_boundary(i * 4 + lane);
+                chain_inputs.push_back(value == 0xFFFFFFFFU ? 0x7FFFFFFFU : value);
+            }
+        const FieldDesc field{Type{Element::Uint, 4}, kDomain};
+        const auto &layout = plan_first->input_layouts[0];
+        auto texels = gles2_pack_input(field, layout, bytes_of(chain_inputs));
+        check(texels.has_value(), "the chain input packs");
+        const Gles2ComputeBinding input_binding{
+            .width = layout.width * 4, .height = layout.height, .texels = std::move(*texels)};
+        Gles2ComputeExecutor first_executor;
+        auto first_initialized = first_executor.initialize(*plan_first, std::array{input_binding});
+        check(first_initialized.has_value(),
+            "the first executor initializes: " +
+                (first_initialized.has_value() ? std::string{} : first_initialized.error()));
+        auto first_issued = first_executor.run_gpu(std::span<const ParameterValue>{});
+        check(first_issued.has_value(),
+            "the first executor issues: " +
+                (first_issued.has_value() ? std::string{} : first_issued.error()));
+        const GLuint chained = static_cast<GLuint>(first_executor.output_texture(0));
+        check(chained != 0, "the first executor exposes its output texture");
+
+        Gles2ComputeExecutor second_executor;
+        const Gles2ComputeGpuBinding chained_binding{.texture = chained,
+            .width = plan_second->passes[0].texel_width,
+            .height = plan_second->passes[0].texel_height,
+            .domain = plan_second->domain};
+        auto second_initialized = second_executor.initialize_gpu(
+            *plan_second, std::array<Gles2ComputeGpuBinding, 1>{chained_binding});
+        check(second_initialized.has_value(),
+            "the chained executor binds the first executor's output texture: " +
+                (second_initialized.has_value() ? std::string{} : second_initialized.error()));
+        auto second_issued = second_executor.run_gpu(std::span<const ParameterValue>{});
+        check(second_issued.has_value(),
+            "the chained executor issues: " +
+                (second_issued.has_value() ? std::string{} : second_issued.error()));
+        auto chained_bytes = second_executor.readback_output(0);
+        check(chained_bytes.has_value(),
+            "the chained readback: " +
+                (chained_bytes.has_value() ? std::string{} : chained_bytes.error()));
+        std::vector<std::uint32_t> oracle;
+        for (const auto value : chain_inputs) oracle.push_back(value + 1U);
+        check(*chained_bytes == bytes_of(oracle),
+            "the chained GPU readback differs from the CPU exact byte oracle");
+
+        // Refusals happen before any GL state or output is touched.
+        Gles2ComputeExecutor refuser;
+        auto rejected = refuser.initialize_gpu(*plan_second,
+            std::array<Gles2ComputeGpuBinding, 1>{Gles2ComputeGpuBinding{.texture = 0,
+                .width = chained_binding.width,
+                .height = chained_binding.height,
+                .domain = chained_binding.domain}});
+        check(!rejected.has_value() &&
+                  rejected.error().find("live texture object") != std::string::npos,
+            "a zero texture name is refused");
+        auto mismatched_binding = chained_binding;
+        ++mismatched_binding.width;
+        rejected = refuser.initialize_gpu(
+            *plan_second, std::array<Gles2ComputeGpuBinding, 1>{mismatched_binding});
+        check(!rejected.has_value() &&
+                  rejected.error().find("planned input grid") != std::string::npos,
+            "a mismatched producer grid is refused");
+        const KernelDesc alias_kernel{"gpu-chain-alias",
+            "void kernel(ivec3 id, inout uvec4 out_val) { "
+            "out_val = hc_read_val(id) ^ hc_read_other(id); }",
+            {{"val", Type{Element::Uint, 4}}, {"other", Type{Element::Uint, 4}}},
+            {{"out_val", Type{Element::Uint, 4}}},
+            {}};
+        auto plan_alias = gles2_compute_plan(alias_kernel, kDomain);
+        check(plan_alias.has_value() || plan_alias.error().find("sidecar") != std::string::npos,
+            "the alias kernel plans or declines on the sidecar");
+        if (plan_alias.has_value()) {
+            Gles2ComputeExecutor alias_executor;
+            const Gles2ComputeGpuBinding repeated{.texture = chained,
+                .width = plan_alias->passes[0].texel_width,
+                .height = plan_alias->passes[0].texel_height,
+                .domain = plan_alias->domain};
+            auto initialized = alias_executor.initialize_gpu(
+                *plan_alias, std::array<Gles2ComputeGpuBinding, 2>{repeated, repeated});
+            check(initialized.has_value(), "repeated read-only GPU input names are accepted");
+            auto issued = alias_executor.run_gpu(std::span<const ParameterValue>{});
+            check(issued.has_value(), "the repeated-input GPU kernel issues");
+            auto decoded = alias_executor.readback_output(0);
+            check(decoded.has_value(), "the repeated-input GPU output reads back");
+            const std::vector<std::uint32_t> zeros(kElements * 4, 0);
+            check(decoded.has_value() && *decoded == bytes_of(zeros),
+                "XOR of a repeated input differs from the exact zero oracle");
+        }
+        before.verify_restored("gpu-chain");
+
+        // Attrib 0 enabled with a caller pointer: the executor restores the
+        // enabled state and the pointer spec.
+        glBindBuffer(GL_ARRAY_BUFFER, caller_buffer);
+        glEnableVertexAttribArray(0);
+        glVertexAttribPointer(0, 4, GL_FLOAT, GL_FALSE, 0, reinterpret_cast<void *>(0x1234));
+        const CallerState enabled_before = CallerState::capture();
+        Gles2ComputeExecutor third_executor;
+        auto third_initialized = third_executor.initialize_gpu(
+            *plan_second, std::array<Gles2ComputeGpuBinding, 1>{chained_binding});
+        check(third_initialized.has_value(),
+            "the third executor initializes: " +
+                (third_initialized.has_value() ? std::string{} : third_initialized.error()));
+        auto third_issued = third_executor.run_gpu(std::span<const ParameterValue>{});
+        check(third_issued.has_value(),
+            "the third executor issues: " +
+                (third_issued.has_value() ? std::string{} : third_issued.error()));
+        enabled_before.verify_restored("gpu-chain attrib-0");
+
+        glDeleteFramebuffers(1, &fbo);
+        glDeleteTextures(1, &caller_texture);
+        glDeleteBuffers(1, &caller_buffer);
+    }
+
+    // ---- borrowed dispatch edge -----------------------------------------------------
+    // prepare_gpu + dispatch_gpu run a typed uint kernel entirely over
+    // caller-owned textures: the dispatched readback matches the CPU exact
+    // byte oracle, output_texture names the borrowed output, and the
+    // caller's nondefault state is fully restored.
+    void gpu_dispatch_parity() {
+        const auto desc = uint_kernel("gpu-dispatch", "out_val = hc_read_val(id) + uvec4(1u);", 4);
+        auto plan = gles2_compute_plan(desc, kDomain);
+        check(plan.has_value() || plan.error().find("sidecar") != std::string::npos,
+            "the dispatch kernel plans or declines on the sidecar");
+        if (!plan.has_value()) return;
+        Gles2ComputeExecutor executor;
+        auto prepared = executor.prepare_gpu(*plan);
+        check(prepared.has_value(), "the dispatch prepare succeeds");
+
+        // Byte-boundary values with +1 never wrapping: the oracle is the
+        // exact CPU expectation. The producer texture is caller-owned and
+        // follows the FieldStorage contract; dispatch never deletes it.
+        std::vector<std::uint32_t> values;
+        values.reserve(kElements * 4);
+        for (std::size_t i = 0; i < kElements; ++i)
+            for (unsigned lane = 0; lane < 4; ++lane) {
+                const auto value = uint_boundary(i * 4 + lane);
+                values.push_back(value == 0xFFFFFFFFU ? 0x7FFFFFFFU : value);
+            }
+        const FieldDesc field{Type{Element::Uint, 4}, kDomain};
+        const auto &layout = plan->input_layouts[0];
+        auto texels = gles2_pack_input(field, layout, bytes_of(values));
+        check(texels.has_value(), "the dispatch input packs");
+        GLuint producer = 0, target = 0;
+        glGenTextures(1, &producer);
+        glGenTextures(1, &target);
+        for (const GLuint texture : {producer, target}) {
+            glBindTexture(GL_TEXTURE_2D, texture);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+            glTexImage2D(GL_TEXTURE_2D,
+                0,
+                GL_RGBA,
+                static_cast<GLsizei>(layout.width * 4),
+                static_cast<GLsizei>(layout.height),
+                0,
+                GL_RGBA,
+                GL_UNSIGNED_BYTE,
+                texture == producer ? texels->data() : nullptr);
+        }
+        glBindTexture(GL_TEXTURE_2D, 0);
+
+        // Nondefault caller state around the dispatch.
+        GLuint fbo = 0;
+        glGenFramebuffers(1, &fbo);
+        glBindFramebuffer(GL_FRAMEBUFFER, fbo);
+        glViewport(3, 5, 17, 19);
+        glEnable(GL_BLEND);
+        glEnable(GL_DEPTH_TEST);
+        glEnable(GL_SCISSOR_TEST);
+        glScissor(1, 1, 8, 8);
+        glPixelStorei(GL_PACK_ALIGNMENT, 1);
+        glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+        glActiveTexture(GL_TEXTURE2);
+        glBindTexture(GL_TEXTURE_2D, producer);
+        glActiveTexture(GL_TEXTURE0);
+        glDisableVertexAttribArray(0);
+        glColorMask(GL_FALSE, GL_TRUE, GL_TRUE, GL_TRUE);
+        glEnable(GL_DITHER);
+        const CallerState before = CallerState::capture();
+
+        const Gles2ComputeGpuBinding input{.texture = producer,
+            .width = layout.width * 4,
+            .height = layout.height,
+            .domain = kDomain};
+        const std::array<std::uint32_t, 1> output{target};
+        auto dispatched = executor.dispatch_gpu(std::array<Gles2ComputeGpuBinding, 1>{input},
+            output,
+            std::span<const ParameterValue>{},
+            kDomain,
+            layout.width,
+            layout.height);
+        check(dispatched.has_value(),
+            "the dispatch runs: " + (dispatched.has_value() ? std::string{} : dispatched.error()));
+        check(executor.output_texture(0) == 0,
+            "dispatch clears its temporary borrowed output binding");
+        glBindFramebuffer(GL_FRAMEBUFFER, fbo);
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, target, 0);
+        check(glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE,
+            "the borrowed output framebuffer is complete");
+        std::vector<std::byte> raw_texels(std::size_t{layout.width} * 4 * layout.height * 4);
+        glReadPixels(0,
+            0,
+            static_cast<GLsizei>(layout.width * 4),
+            static_cast<GLsizei>(layout.height),
+            GL_RGBA,
+            GL_UNSIGNED_BYTE,
+            raw_texels.data());
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, 0, 0);
+        auto bytes = gles2_unpack_output(field, layout, raw_texels);
+        check(bytes.has_value(), "the borrowed output decodes");
+        if (bytes.has_value()) {
+            std::vector<std::uint32_t> oracle;
+            for (const auto value : values) oracle.push_back(value + 1U);
+            check(*bytes == bytes_of(oracle),
+                "the dispatched readback differs from the CPU exact byte oracle");
+        }
+        before.verify_restored("gpu-dispatch");
+
+        // Refusals happen before any GL state or output is touched.
+        auto zero = input;
+        zero.texture = 0;
+        auto rejected = executor.dispatch_gpu(std::array<Gles2ComputeGpuBinding, 1>{zero},
+            output,
+            std::span<const ParameterValue>{},
+            kDomain,
+            layout.width,
+            layout.height);
+        check(!rejected.has_value() &&
+                  rejected.error().find("invalid GPU-resident input") != std::string::npos,
+            "a zero binding name is refused");
+        auto aliased = input;
+        aliased.texture = target;
+        rejected = executor.dispatch_gpu(std::array<Gles2ComputeGpuBinding, 1>{aliased},
+            output,
+            std::span<const ParameterValue>{},
+            kDomain,
+            layout.width,
+            layout.height);
+        check(!rejected.has_value() && rejected.error().find("alias") != std::string::npos,
+            "an aliased input/output name is refused");
+        auto wrong_domain = input;
+        ++wrong_domain.domain.y;
+        rejected = executor.dispatch_gpu(std::array<Gles2ComputeGpuBinding, 1>{wrong_domain},
+            output,
+            std::span<const ParameterValue>{},
+            kDomain,
+            layout.width,
+            layout.height);
+        check(!rejected.has_value() &&
+                  rejected.error().find("invalid GPU-resident input") != std::string::npos,
+            "a mismatched input domain is refused");
+        auto wrong_width = input;
+        ++wrong_width.width;
+        rejected = executor.dispatch_gpu(std::array<Gles2ComputeGpuBinding, 1>{wrong_width},
+            output,
+            std::span<const ParameterValue>{},
+            kDomain,
+            layout.width,
+            layout.height);
+        check(!rejected.has_value(), "a mismatched input width is refused");
+        const std::array<std::uint32_t, 1> zero_output{0};
+        rejected = executor.dispatch_gpu(std::array<Gles2ComputeGpuBinding, 1>{input},
+            zero_output,
+            std::span<const ParameterValue>{},
+            kDomain,
+            layout.width,
+            layout.height);
+        check(!rejected.has_value(), "a zero output name is refused");
+
+        // abandon(): no GL calls from the destructor or any entry point.
+        executor.abandon();
+        rejected = executor.dispatch_gpu(std::array<Gles2ComputeGpuBinding, 1>{input},
+            output,
+            std::span<const ParameterValue>{},
+            kDomain,
+            layout.width,
+            layout.height);
+        check(!rejected.has_value(), "an abandoned executor refuses dispatch");
+        check(glGetError() == GL_NO_ERROR, "the abandoned executor left no GL error");
+
+        glDeleteFramebuffers(1, &fbo);
+        glDeleteTextures(1, &producer);
+        glDeleteTextures(1, &target);
+    }
+
     // --parity: an ES 2.0 context runs the lowering and compares against the ES 3.1
     // reference. Returns 77 only when the context is not GLES 2.x.
     int es2_parity(const std::string &ref_path, const std::string &suite) {
@@ -824,6 +1268,12 @@ namespace {
                 want / 4);
         }
         check(offset == reference.size(), "reference has trailing bytes beyond the parity cases");
+        // The GPU-to-GPU chain edge is uint-only: the typed plans need the
+        // sidecar, so the float suite stays runnable without the compiler.
+        if (suite.empty() || suite == "uint") {
+            gpu_chain_parity();
+            gpu_dispatch_parity();
+        }
         std::printf("gles2-compute-tests: GLES 2.0 parity confirmed against ES 3.1\n");
         return 0;
     }
