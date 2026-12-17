@@ -116,6 +116,12 @@ Extracting helper types into header-only files kept logic modular, but widened t
 - **Runtime behavior:** Works transparently across **GLES 2.0 (GLSL ES 1.00 `#version 100`), GLES 3.0 (`#version 300 es`), and GLES 3.1 (`#version 310 es` + compute)** regardless of host compositor.
 - **Zero cost on GLES 3.0+:** Keep all GLES 2.0 translation and fallback machinery strictly inside compositor-independent `src/gl/`, `src/compute/`, and `src/shader/` (ADR 0002), never statically linked into the GLES 3.x fast path.
 
+**Host constraint:** Hyprland 0.57.0 requests GLES 3.2, retries GLES 3.0, and
+aborts if neither context can be created. GLES 2.0 compatibility in this roadmap
+applies to the compositor-independent runtime when a caller supplies a live ES2
+context. It does not let the Hyprland plugin run on GLES2-only hardware. Keep the
+portable-runtime and compositor acceptance criteria separate.
+
 ### Minimal Library Stack for GLES 2.0 Support
 1. **`glslang` + `SPIRV-Cross`** (only in `hyprimate-validate` / `sdk/build-package.py` and/or a lazily `dlopen`'d `libhyprimate-gles2-compat.so` sidecar with an on-disk shader cache keyed by package hash):
    - `glslang` parses author GLES 3.1/3.0 GLSL to SPIR-V (also giving `hyprimate-validate` offline AST/type diagnostics without needing an EGL context).
