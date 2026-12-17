@@ -123,7 +123,7 @@ context. It does not let the Hyprland plugin run on GLES2-only hardware. Keep th
 portable-runtime and compositor acceptance criteria separate.
 
 ### Minimal Library Stack for GLES 2.0 Support
-1. **`glslang` + `SPIRV-Cross`** (only in `hyprimate-validate` / `sdk/build-package.py` and/or a lazily `dlopen`'d `libhyprimate-gles2-compat.so` sidecar with an on-disk shader cache keyed by package hash):
+1. **`glslang` + `SPIRV-Cross`** (only in `hyprimate-validate` / `sdk/build-package.py` and/or a lazily `dlopen`'d `libhyprimate-gles2-compat.so` sidecar with an on-disk cache keyed by paired sources, capability facts, and translator revision):
    - `glslang` parses author GLES 3.1/3.0 GLSL to SPIR-V (also giving `hyprimate-validate` offline AST/type diagnostics without needing an EGL context).
    - A small (~250–350L) **`Gles2Compiler : public spirv_cross::CompilerGLSL`** subclass compiles SPIR-V with `options.version = 100; options.es = true;` and handles the few constructs `SPIRV-Cross` does not lower automatically.
 2. **Keep & extend `src/compute/KernelSource.cpp` + `SlibsBackend.cpp`:** No third-party library turns compute shaders into multi-pass GLES 2.0 FBO fragment passes; extending your existing 660-line portable compute backend is smaller and faster than any generic alternative.
@@ -139,9 +139,9 @@ Rather than rejecting `uint`/bitwise shaders on GLES 2.0, `Gles2Compiler` emits 
 - **Add/Sub/Not:** 1–4 ALU ops (`65535 + 65535 = 131,070 < 2^24`, exact).
 - **Exact 32×32 → 32-bit Multiply:** ~12 ALU ops, zero loops (8-bit split of `a.x` keeps every partial product `≤ 255 × 65535 = 16,711,425 < 2^24`).
 - **Bitwise `AND`/`OR`/`XOR`:** constant 16-iteration parallel `vec2` loop (zero lookup textures, branchless, strict GLES 2.0 Appendix A compliant).
-- **`RGBA8` texture storage:** `R32UI` packs 1:1 into a single `RGBA8` texture (4 ops); `RGBA32UI` splits across 4 `RGBA8` textures (1 pass with `GL_EXT_draw_buffers`, or 4 passes on strict ES 2.0).
+- **`RGBA8` texture storage:** The packed compute executor uses one RGBA8 texel per unsigned lane. A multi-lane field stores adjacent lanes in a wider row rather than issuing a draw per lane. The ES2 and ES3.1 tests compare the logical bytes for scalar and four-lane fields.
 
-**Capability floor:** GLES 2.0 compatibility requires **`GL_FRAGMENT_PRECISION_HIGH`** (supported by all realistic desktop/laptop Mesa/NVIDIA/AMD/Intel drivers and modern Linux SBCs like Pi 4/5, Freedreno, Panfrost, and Asahi). Ancient `mediump`-only fragment GPUs (e.g., Pi 1–3 VideoCore IV, Mali-400) decline GLES 2.0 packages cleanly and fall back to ordinary compositor presentation. Document this limitation in the GitHub Wiki (`JustinBacher/hyprimate.wiki.git`) when GLES 2.0 lands.
+**Capability floor:** The portable GLES2 runtime requires **`GL_FRAGMENT_PRECISION_HIGH`**. A `mediump`-only context declines the effect so its caller can fall back to ordinary presentation. Shaders that need uint emulation additionally require the queried highp range and precision for the stage that uses it; ordinary Fade does not require that stronger profile. Hyprland itself still requires GLES3. Document those distinct requirements in the GitHub Wiki (`JustinBacher/hyprimate.wiki.git`).
 
 ### Phased Implementation Plan
 
@@ -184,7 +184,7 @@ Rather than rejecting `uint`/bitwise shaders on GLES 2.0, `Gles2Compiler` emits 
 - [x] **9. P2-1 — Add dev/bench-only opt-in `Tracy` integration** (`src/perf/`, `CMakeLists.txt` · Risk: low)
 - [x] **10. P2-2 — Switch first-party WASM guests and native oracles to a pinned musl libm subset** (`third_party/musl-math`, `effects/`, `sdk/`, `src/wasm/` · Risk: low–med)
 - [x] **11. P3 Phase A — Offline `glslang` + `SPIRV-Cross` spike & capability analysis in `hyprimate-validate`** (`sdk/` · Risk: low)
-- [ ] **12. P3 Phase B — Implement `Gles2Compiler` (`SPIRV-Cross` subclass) with `gl_VertexID`, `texelFetch`/`textureSize`, and `highp vec2` `uint` lowering** (`src/shader/` · Risk: medium)
+- [x] **12. P3 Phase B — Implement `Gles2Compiler` (`SPIRV-Cross` subclass) with `gl_VertexID`, `texelFetch`/`textureSize`, and `highp vec2` `uint` lowering** (`src/shader/` · Risk: medium)
 - [ ] **13. P3 Phase C — Build GLES 2.0 + extensions runtime backend (`libhyprimate-gles2-compat.so`, `GL_FRAGMENT_PRECISION_HIGH` gate, disk cache, optional `glad2`, `MESA_GLES_VERSION_OVERRIDE=2.0` CTest)** (`src/gl/`, `src/shader/` · Risk: medium–high)
 - [ ] **14. P3 Phase D — Implement strict GLES 2.0 lowering passes (multi-pass FBO `SlibsBackend` compute with `RGBA8` packing, MRT split, 3D-to-2D tile atlas)** (`src/compute/`, `src/shader/` · Risk: medium–high)
 - [ ] **15. P3 Docs — Document the GLES 2.0 `GL_FRAGMENT_PRECISION_HIGH` requirement and `mediump`-only GPU fallback in the GitHub Wiki** (`JustinBacher/hyprimate.wiki.git` · Risk: none)
