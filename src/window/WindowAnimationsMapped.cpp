@@ -1237,10 +1237,18 @@ namespace hyprimate::animation {
                         domain.x - pad, domain.y - pad, domain.w + 2 * pad, domain.h + 2 * pad};
                     const auto origin = detail::mapped_capture(*actual);
                     const auto placed = detail::translated(canvas, {origin.x, origin.y});
+                    // The host clips transformer output before allocating a backing buffer.
+                    // Budget only that visible part, but keep the full pose and validate its
+                    // coordinates before it reaches compositor geometry and damage handling.
+                    const auto &screen = actual->screen;
+                    const auto visible = detail::clip_output_bounds(
+                        detail::translated(placed, {pad - screen.x, pad - screen.y}),
+                        {screen.w + 2 * pad, screen.h + 2 * pad});
                     const bool PROJECTION_ALLOWED = projected_ok &&
                                                     detail::finite_box(projected.rest_capture) &&
                                                     detail::raster_safe(placed, actual->scale) &&
-                                                    capture_allowed(canvas, actual->scale);
+                                                    (!is_usable(visible) ||
+                                                        capture_allowed(visible, actual->scale));
                     if (!refresh_frame()) return;
                     if (!PROJECTION_ALLOWED) {
                         retire(ATTEMPTED);

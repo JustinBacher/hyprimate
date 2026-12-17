@@ -529,8 +529,8 @@ namespace {
             resources.lifecycle.motions_started.push_back(kind);
             return true;
         }
-        static bool accepts_mapped_capture(const Box &, double) noexcept {
-            return true;
+        static bool accepts_mapped_capture(const Box &box, double scale) noexcept {
+            return std::ceil(box.w * scale) * std::ceil(box.h * scale) <= 16'777'216;
         }
         static bool supports_mapped_capture(const State &, Resources &resources) noexcept {
             return resources.lifecycle.capture_projection;
@@ -7143,6 +7143,33 @@ namespace {
         CHECK(fixture.handle() != rejected_handle);
     }
 
+    void mapped_lifecycle_budgets_the_visible_canvas_without_changing_the_pose() {
+        for (const bool opening : {true, false}) {
+            LifecycleFixture fixture;
+            auto &monitor = fixture.port.monitors.at(1);
+            monitor.screen = monitor.work_area = {-1512, 0, 1512, 982};
+            monitor.scale = 2;
+            fixture.window(1, 1, opening);
+            auto &window = fixture.port.windows.at(1);
+            window.scale = monitor.scale;
+            window.body = window.capture = window.goal_body = {-1490, 22, 1468, 938};
+            fixture.probe().project_bounds = {-780, -780, 3072, 2542};
+            fixture.frame();
+            if (!opening) {
+                window.body.x += 30;
+                window.capture.x += 30;
+                window.goal_body = window.body;
+                fixture.frame();
+            }
+
+            CHECK(fixture.port.transformers.contains(1));
+            if (!fixture.port.transformers.contains(1)) continue;
+            const auto view = fixture.module.mapped_view(fixture.handle());
+            CHECK(view && view->running && !view->native_presentation);
+            CHECK(view && detail::same_box(view->bounds, fixture.probe().project_bounds));
+        }
+    }
+
     void mapped_lifecycle_rejects_giant_project_bounds_without_damage() {
         LifecycleFixture fixture;
         fixture.window();
@@ -10475,6 +10502,7 @@ int main() try {
     mapped_worker_readonly_replay_rejects_changed_owner_without_revoking();
     mapped_worker_old_owner_tick_revokes_before_destination_tick();
     mapped_lifecycle_rejects_giant_drive_without_reacquiring_held_motion();
+    mapped_lifecycle_budgets_the_visible_canvas_without_changing_the_pose();
     mapped_lifecycle_rejects_giant_project_bounds_without_damage();
     stable_close_canvas_keeps_one_extent_and_covers_the_visible_box();
     rest_capture_preserves_integral_decoration_margins();
