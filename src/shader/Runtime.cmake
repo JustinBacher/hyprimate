@@ -161,6 +161,20 @@ if(HYPRIMATE_BUILD_GLES2_COMPILER)
         CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON
         LINK_DEPENDS "${sidecar_exports}")
     target_link_options(hyprimate-gles2-compat PRIVATE "LINKER:--version-script,${sidecar_exports}")
+    if(TARGET gles2-compute-tests)
+        add_dependencies(gles2-compute-tests hyprimate-gles2-compat)
+        set(GLES2_COMPUTE_UINT_REF "${CMAKE_CURRENT_BINARY_DIR}/gles2-compute-uint-ref.bin")
+        add_test(NAME gles2-compute-uint-es31-ref COMMAND gles2-compute-tests
+            --ref "${GLES2_COMPUTE_UINT_REF}" --suite uint)
+        hyprimate_configure_software_egl_test(3.1 gles2-compute-uint-es31-ref)
+        set_tests_properties(gles2-compute-uint-es31-ref PROPERTIES FIXTURES_SETUP gles2-compute-uint-reference)
+        add_test(NAME gles2-compute-uint-tests COMMAND gles2-compute-tests
+            --parity "${GLES2_COMPUTE_UINT_REF}" --suite uint)
+        hyprimate_configure_software_egl_test(2.0 gles2-compute-uint-tests)
+        set_tests_properties(gles2-compute-uint-tests PROPERTIES FIXTURES_REQUIRED gles2-compute-uint-reference)
+        set_property(TEST gles2-compute-uint-tests APPEND PROPERTY ENVIRONMENT
+            "XDG_CACHE_HOME=${CMAKE_CURRENT_BINARY_DIR}/test-cache/gles2-compute-uint")
+    endif()
 endif()
 
 # Build installable packages even when no compositor plugin is enabled.

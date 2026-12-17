@@ -13,6 +13,13 @@
 //                      through the GLES 2.0 multi-pass lowering, and compares the
 //                      decoded bytes against <path> produced by the ES 3.1 run.
 //
+//   --suite float|uint : restricts both lanes to one case family. The float family
+//                      needs no sidecar (runnable with HYPRIMATE_BUILD_GLES2_COMPILER
+//                      =OFF); the uint family plans through the GLES 2.0 sidecar and
+//                      its parity lane needs libhyprimate-gles2-compat.so next to the
+//                      executable. Both lanes must select the same suite so the
+//                      reference file matches.
+//
 // The acceptance contract is byte-for-byte parity between the ES 3.x compute
 // readback and the ES 2.0 multi-pass readback on real software contexts; the
 // CPU-expected comparison is a secondary check. A GLES 2.0 parity run returns 77
@@ -151,19 +158,12 @@ namespace {
         return values;
     }
 
-    [[nodiscard]] std::vector<std::byte> bytes_of(const std::vector<float> &values) {
-        std::vector<std::byte> bytes(values.size() * 4);
+    template <typename T>
+    [[nodiscard]] std::vector<std::byte> bytes_of(const std::vector<T> &values) {
+        std::vector<std::byte> bytes(values.size() * sizeof(T));
         for (std::size_t i = 0; i < values.size(); ++i)
-            std::memcpy(bytes.data() + i * 4, &values[i], 4);
+            std::memcpy(bytes.data() + i * sizeof(T), &values[i], sizeof(T));
         return bytes;
-    }
-
-    [[nodiscard]] std::vector<float> floats_of(std::span<const std::byte> bytes) {
-        check(bytes.size() % 4 == 0, "float bytes are a multiple of four");
-        std::vector<float> values(bytes.size() / 4);
-        for (std::size_t i = 0; i < values.size(); ++i)
-            std::memcpy(&values[i], bytes.data() + i * 4, 4);
-        return values;
     }
 
     // ---- CPU-only cases: subset declines and codec round-trips -----------------------
@@ -259,7 +259,17 @@ namespace {
         check(source.find("void kernel(highp vec3 id") != std::string::npos,
             "the kernel signature is ESSL 1.00 (highp vec3 id)");
 
-        // Non-float bindings need 32-bit integer targets (ES 3.0 features).
+        const auto narrow = gles2_compute_plan(cases[0].desc, kDomain, 16, 8);
+        check(narrow && narrow->passes.front().texel_width <= 16 &&
+                  narrow->passes.front().layout.elements == 18,
+            "packed fields wrap rows against the physical texture width");
+        const auto too_narrow = gles2_compute_plan(cases[0].desc, kDomain, 3, 8);
+        check(!too_narrow && too_narrow.error().find("packed texel width") != std::string::npos,
+            "reject when one logical vector cannot fit in a packed row");
+
+        // A uint input on a float-family plan is a mixed plan; signed bindings
+        // need 32-bit integer targets (ES 3.0 features); a uint parameter needs
+        // the lowered-uniform binding the typed path does not provide.
         {
             auto desc = cases[0].desc;
             desc.inputs[0].type.scalar = Element::Uint;
@@ -269,12 +279,12 @@ namespace {
             auto desc = cases[0].desc;
             desc.outputs[0].type.scalar = Element::Int;
             desc.source = "void kernel(ivec3 id, inout ivec4 color_out) { color_out = ivec4(0); }";
-            expect_decline(desc, kDomain, "float-family");
+            expect_decline(desc, kDomain, "signed integer");
         }
         {
             auto desc = cases[0].desc;
             desc.parameters.push_back(Slot{"scale", Type{Element::Uint, 1}});
-            expect_decline(desc, kDomain, "float-family");
+            expect_decline(desc, kDomain, "uint parameters");
         }
 
         // ES 3.0-only body spellings have no ESSL 1.00 equivalent.
@@ -330,7 +340,7 @@ namespace {
     struct ParityCase {
         std::string name;
         KernelDesc desc;
-        std::vector<std::vector<float>> inputs;  // per desc.inputs, Device-convention floats
+        std::vector<std::vector<std::byte>> inputs;  // per desc.inputs, Device-convention bytes
     };
 
     [[nodiscard]] std::vector<ParityCase> parity_cases() {
@@ -343,7 +353,7 @@ namespace {
                 {{"color", Type{Element::Float, 4}}},
                 {{"out_color", Type{Element::Float, 4}}},
                 {}};
-            copy4.inputs = {grid(kElements, 4)};
+            copy4.inputs = {bytes_of(grid(kElements, 4))};
             cases.push_back(std::move(copy4));
         }
         {
@@ -354,7 +364,7 @@ namespace {
                 {{"val", Type{Element::Float, 1}}},
                 {{"out_val", Type{Element::Float, 1}}},
                 {}};
-            copy1.inputs = {grid(kElements, 1)};
+            copy1.inputs = {bytes_of(grid(kElements, 1))};
             cases.push_back(std::move(copy1));
         }
         {
@@ -369,22 +379,192 @@ namespace {
                 {{"gain", Type{Element::Float, 1}}},
                 {{"pos", Type{Element::Float, 2}}, {"val", Type{Element::Float, 1}}},
                 {}};
-            multi.inputs = {grid(kElements, 1)};
+            multi.inputs = {bytes_of(grid(kElements, 1))};
             cases.push_back(std::move(multi));
         }
         return cases;
     }
 
-    [[nodiscard]] std::size_t output_floats(const ParityCase &test) {
+    // ---- typed uint parity cases: byte-boundary values through the sidecar path ----
+    [[nodiscard]] std::uint32_t uint_boundary(std::size_t index) {
+        constexpr std::array<std::uint32_t, 6> boundaries{
+            0x00000000U, 0x000000FFU, 0x00000100U, 0x00010000U, 0x80000000U, 0xFFFFFFFFU};
+        return boundaries[index % boundaries.size()];
+    }
+
+    [[nodiscard]] std::vector<std::uint32_t> uint_inputs(unsigned lanes) {
+        std::vector<std::uint32_t> values;
+        values.reserve(kElements * lanes);
+        for (std::size_t i = 0; i < kElements; ++i)
+            for (unsigned lane = 0; lane < lanes; ++lane)
+                values.push_back(uint_boundary(i * lanes + lane));
+        return values;
+    }
+
+    [[nodiscard]] KernelDesc uint_kernel(std::string name,
+        std::string body,
+        unsigned lanes,
+        std::vector<std::string> output_names = {}) {
+        const auto type = lanes == 1 ? std::string("uint") : "uvec" + std::to_string(lanes);
+        std::string signature = "void kernel(ivec3 id, inout " + type + " " +
+                                (output_names.empty() ? std::string("out_val") : output_names[0]);
+        for (std::size_t n = 1; n < output_names.size(); ++n)
+            signature += ", inout " + type + " " + output_names[n];
+        signature += ") { " + std::move(body) + " }";
+        std::vector<Slot> outputs;
+        for (const auto &output_name :
+            output_names.empty() ? std::vector<std::string>{"out_val"} : output_names)
+            outputs.push_back(Slot{output_name, Type{Element::Uint, lanes}});
+        return KernelDesc{std::move(name),
+            std::move(signature),
+            {{"val", Type{Element::Uint, lanes}}},
+            std::move(outputs),
+            {}};
+    }
+
+    [[nodiscard]] std::vector<ParityCase> uint_parity_cases() {
+        std::vector<ParityCase> cases;
+        {
+            ParityCase copy4;
+            copy4.name = "parity-uint-copy4";
+            copy4.desc = uint_kernel("parity-uint-copy4", "out_val = hc_read_val(id);", 4);
+            copy4.inputs = {bytes_of(uint_inputs(4))};
+            cases.push_back(std::move(copy4));
+        }
+        {
+            // Every lane carries 0x0000FFFF, so +1 must carry across the
+            // sidecar's 16-bit limb pair (g_u_add) to 0x00010000.
+            ParityCase carry;
+            carry.name = "parity-uint-carry";
+            carry.desc =
+                uint_kernel("parity-uint-carry", "out_val = hc_read_val(id) + uvec4(1u);", 4);
+            carry.inputs = {bytes_of(std::vector<std::uint32_t>(kElements * 4, 0x0000FFFFU))};
+            cases.push_back(std::move(carry));
+        }
+        {
+            ParityCase shift;
+            shift.name = "parity-uint-shift";
+            shift.desc = uint_kernel(
+                "parity-uint-shift", "out_val = (hc_read_val(id) << 3u) | uvec4(0xF0000000u);", 4);
+            shift.inputs = {bytes_of(uint_inputs(4))};
+            cases.push_back(std::move(shift));
+        }
+        {
+            ParityCase copy1;
+            copy1.name = "parity-uint-copy1";
+            copy1.desc =
+                uint_kernel("parity-uint-copy1", "out_val = hc_read_val(id) ^ 0xFFFFFFFFu;", 1);
+            copy1.inputs = {bytes_of(uint_inputs(1))};
+            cases.push_back(std::move(copy1));
+        }
+        {
+            ParityCase multi;
+            multi.name = "parity-uint-multi";
+            multi.desc = uint_kernel("parity-uint-multi",
+                "out_a = hc_read_val(id); out_b = hc_read_val(id) + uvec4(2u);",
+                4,
+                {"out_a", "out_b"});
+            multi.inputs = {bytes_of(uint_inputs(4))};
+            cases.push_back(std::move(multi));
+        }
+        return cases;
+    }
+
+    // Both lanes select the same suite so the reference file matches: float
+    // cases first, then uint cases.
+    [[nodiscard]] std::vector<ParityCase> selected_parity_cases(const std::string &suite) {
+        std::vector<ParityCase> cases;
+        if (suite.empty() || suite == "float") {
+            const auto floats = parity_cases();
+            cases.insert(cases.end(), floats.begin(), floats.end());
+        }
+        if (suite.empty() || suite == "uint") {
+            const auto uints = uint_parity_cases();
+            cases.insert(cases.end(), uints.begin(), uints.end());
+        }
+        return cases;
+    }
+
+    // CPU-only typed uint cases: codec round-trips, sidecar-independent declines,
+    // and the typed plan itself (sidecar-present converts; absent declines cleanly).
+    void uint_plans() {
+        {
+            const FieldDesc field{Type{Element::Uint, 4}, kDomain};
+            const auto layout = *field_layout(field);
+            const auto logical = bytes_of(uint_inputs(4));
+            const auto texels = gles2_pack_input(field, layout, logical);
+            check(texels.has_value(), "uint values pack");
+            const auto unpacked = gles2_unpack_output(field, layout, *texels);
+            check(unpacked.has_value(), "packed uint values unpack");
+            check(*unpacked == logical, "the uint codec round-trips every boundary value");
+        }
+        {
+            // A texel whose alpha byte is 3 would be a float-path sentinel; the
+            // uint decode accepts it as data.
+            const FieldDesc field{Type{Element::Uint, 1}, kDomain};
+            const auto layout = *field_layout(field);
+            const std::vector<std::uint32_t> values(kElements, 0x03FFFFFFU);
+            const auto texels = gles2_pack_input(field, layout, bytes_of(values));
+            check(texels.has_value(), "alpha-3 uint values pack");
+            check((*texels)[3] == std::byte{3}, "the alpha byte carries the high bits");
+            const auto unpacked = gles2_unpack_output(field, layout, *texels);
+            check(unpacked.has_value(), "an alpha-3 texel is data, not a sentinel");
+            check(*unpacked == bytes_of(values), "the alpha-3 value round-trips");
+        }
+        expect_decline(
+            uint_kernel("uint-bitcast", "out_val = floatBitsToUint(hc_read_val(id.x));", 1),
+            kDomain,
+            "bit-cast");
+        expect_decline(uint_kernel("uint-ivec",
+                           "out_val = hc_read_val(id); ivec2 q = ivec2(1, 2); "
+                           "out_val = uvec4(uint(q.x), uint(q.y), 0u, 0u);",
+                           4),
+            kDomain,
+            "signed integer vector");
+        expect_decline(uint_kernel("uint-switch",
+                           "out_val = hc_read_val(id); switch (int(out_val.x)) { "
+                           "case 0: out_val = uvec4(0u); break; }",
+                           4),
+            kDomain,
+            "ESSL 1.00 statement");
+        {
+            auto desc = uint_kernel("uint-param", "out_val = hc_read_val(id);", 4);
+            desc.parameters.push_back(Slot{"seed", Type{Element::Uint, 1}});
+            expect_decline(desc, kDomain, "uint parameters");
+        }
+        {
+            auto desc = uint_kernel("uint-mixed", "out_val = hc_read_val(id);", 4);
+            desc.inputs[0].type.scalar = Element::Float;
+            expect_decline(desc, kDomain, "float-family");
+        }
+        {
+            const auto desc = uint_kernel("uint-copy", "out_val = hc_read_val(id);", 4);
+            auto plan = gles2_compute_plan(desc, kDomain);
+            if (plan.has_value()) {
+                check(plan->passes.size() == 1, "the typed kernel plans one pass");
+                const auto &source = plan->passes[0].source;
+                check(source.find("texture2D") != std::string::npos,
+                    "the converted typed pass samples with texture2D");
+                check(source.find("#version 300") == std::string::npos,
+                    "the converted typed pass is ESSL 1.00");
+            } else {
+                check(plan.error().find("sidecar") != std::string::npos,
+                    "the typed decline names the sidecar: " + plan.error());
+            }
+        }
+    }
+
+    [[nodiscard]] std::size_t output_bytes(const ParityCase &test) {
         std::size_t total = 0;
-        for (const auto &output : test.desc.outputs) total += kElements * output.type.lanes;
+        for (const auto &output : test.desc.outputs) total += kElements * output.type.lanes * 4;
         return total;
     }
 
     // Runs one parity case through the production ES 3.x compute device and returns
-    // the readback output floats (every output, concatenated in order). Throws on any
+    // the readback output bytes (every output, concatenated in order). Throws on any
     // compute failure.
-    [[nodiscard]] std::vector<float> production_compute(Device &device, const ParityCase &test) {
+    [[nodiscard]] std::vector<std::byte> production_compute(
+        Device &device, const ParityCase &test) {
         std::vector<Field> inputs;
         inputs.reserve(test.desc.inputs.size());
         for (std::size_t i = 0; i < test.desc.inputs.size(); ++i) {
@@ -393,7 +573,7 @@ namespace {
             check(input.has_value(),
                 test.name + " allocates input " + std::to_string(i) + ": " +
                     (input.has_value() ? std::string{} : input.error()));
-            const auto uploaded = device.upload(*input, bytes_of(test.inputs[i]));
+            const auto uploaded = device.upload(*input, test.inputs[i]);
             check(uploaded.has_value(),
                 test.name + " uploads input " + std::to_string(i) + ": " +
                     (uploaded.has_value() ? std::string{} : uploaded.error()));
@@ -432,7 +612,7 @@ namespace {
                 test.name + " dispatches: " +
                     (dispatched.has_value() ? std::string{} : dispatched.error()));
         }  // the batch ends here; readback is not allowed inside a compute batch
-        std::vector<float> values;
+        std::vector<std::byte> values;
         for (std::size_t p = 0; p < outputs.size(); ++p) {
             const auto lanes = test.desc.outputs[p].type.lanes;
             std::vector<std::byte> raw(kElements * lanes * 4);
@@ -440,14 +620,13 @@ namespace {
             check(read.has_value(),
                 test.name + " reads back output " + std::to_string(p) + ": " +
                     (read.has_value() ? std::string{} : read.error()));
-            const auto floats = floats_of(std::span<const std::byte>(raw));
-            values.insert(values.end(), floats.begin(), floats.end());
+            values.insert(values.end(), raw.begin(), raw.end());
         }
         return values;
     }
 
     // --ref: an ES 3.1 context runs the production compute path and writes the reference.
-    int es31_reference(const std::string &path) {
+    int es31_reference(const std::string &path, const std::string &suite) {
         EglContext context{3};
         if (!context.valid) {
             std::cerr << "SKIP: an EGL GLES context is unavailable; use EGL_PLATFORM=surfaceless\n";
@@ -479,20 +658,20 @@ namespace {
             return 1;
         }
         std::size_t total = 0;
-        for (const auto &test : parity_cases()) {
-            const auto values = production_compute(device, test);
-            check(values.size() == output_floats(test),
+        for (const auto &test : selected_parity_cases(suite)) {
+            const auto bytes = production_compute(device, test);
+            check(bytes.size() == output_bytes(test),
                 test.name + " readback length differs from the case");
-            const auto bytes = bytes_of(values);
             out.write(reinterpret_cast<const char *>(bytes.data()),
                 static_cast<std::streamsize>(bytes.size()));
-            total += values.size();
-            std::printf(
-                "gles2-compute-es31-ref: %s wrote %zu floats\n", test.name.c_str(), values.size());
+            total += bytes.size() / 4;
+            std::printf("gles2-compute-es31-ref: %s wrote %zu values\n",
+                test.name.c_str(),
+                bytes.size() / 4);
         }
         out.close();
         std::printf(
-            "gles2-compute-es31-ref: wrote %zu reference floats to %s\n", total, path.c_str());
+            "gles2-compute-es31-ref: wrote %zu reference values to %s\n", total, path.c_str());
         return 0;
     }
 
@@ -556,7 +735,7 @@ namespace {
         for (std::size_t i = 0; i < test.desc.inputs.size(); ++i) {
             const FieldDesc field{test.desc.inputs[i].type, kDomain};
             const auto &layout = plan->input_layouts[i];
-            auto texels = gles2_pack_input(field, layout, bytes_of(test.inputs[i]));
+            auto texels = gles2_pack_input(field, layout, test.inputs[i]);
             check(texels.has_value(),
                 test.name + " packs input " + std::to_string(i) + ": " +
                     (texels.has_value() ? std::string{} : texels.error()));
@@ -570,20 +749,29 @@ namespace {
         check(initialized.has_value(),
             test.name +
                 " initializes: " + (initialized.has_value() ? std::string{} : initialized.error()));
-        auto results = executor.run(std::span<const ParameterValue>{});
-        check(results.has_value(),
-            test.name + " runs: " + (results.has_value() ? std::string{} : results.error()));
-        check(results->size() == test.desc.outputs.size(),
-            test.name + " returns one result per output");
+        // GPU-resident issuance plus the explicit verification transfer: the
+        // typed uint path never calls glFinish.
+        auto issued = executor.run_gpu(std::span<const ParameterValue>{});
+        check(issued.has_value(),
+            test.name + " issues: " + (issued.has_value() ? std::string{} : issued.error()));
+        std::vector<std::vector<std::byte>> results;
+        for (std::size_t p = 0; p < test.desc.outputs.size(); ++p) {
+            auto decoded = executor.readback_output(p);
+            check(decoded.has_value(),
+                test.name + " reads back output " + std::to_string(p) + ": " +
+                    (decoded.has_value() ? std::string{} : decoded.error()));
+            results.push_back(std::move(*decoded));
+        }
         std::vector<std::byte> bytes;
-        for (const auto &output : *results) bytes.insert(bytes.end(), output.begin(), output.end());
+        for (const auto &output : results) bytes.insert(bytes.end(), output.begin(), output.end());
         return bytes;
     }
 
     // --parity: an ES 2.0 context runs the lowering and compares against the ES 3.1
     // reference. Returns 77 only when the context is not GLES 2.x.
-    int es2_parity(const std::string &ref_path) {
+    int es2_parity(const std::string &ref_path, const std::string &suite) {
         declines_and_codec();
+        if (suite.empty() || suite == "uint") uint_plans();
 
         EglContext context{2};
         if (!context.valid) {
@@ -616,9 +804,9 @@ namespace {
         if (!contents.empty()) std::memcpy(reference.data(), contents.data(), contents.size());
 
         std::size_t offset = 0;
-        for (const auto &test : parity_cases()) {
+        for (const auto &test : selected_parity_cases(suite)) {
             const auto actual = gles2_parity_output(test);
-            const std::size_t want = output_floats(test) * 4;
+            const std::size_t want = output_bytes(test);
             check(actual.size() == want,
                 test.name + " decoded " + std::to_string(actual.size()) + " bytes, expected " +
                     std::to_string(want));
@@ -631,7 +819,7 @@ namespace {
                     " GLES 2.0 output differs from the ES 3.1 "
                     "compute readback byte-for-byte");
             offset += want;
-            std::printf("gles2-compute-tests: %s matches the ES 3.1 reference (%zu floats)\n",
+            std::printf("gles2-compute-tests: %s matches the ES 3.1 reference (%zu values)\n",
                 test.name.c_str(),
                 want / 4);
         }
@@ -644,23 +832,32 @@ namespace {
 int main(int argc, char **argv) {
     std::string mode;
     std::string ref_path;
+    std::string suite;
     for (int i = 1; i < argc; ++i) {
         const std::string_view arg(argv[i]);
         if ((arg == "--ref" || arg == "--parity") && i + 1 < argc) {
             mode = (arg == "--ref") ? "ref" : "parity";
             ref_path = argv[++i];
+        } else if (arg == "--suite" && i + 1 < argc) {
+            suite = argv[++i];
+            if (suite != "float" && suite != "uint") {
+                std::cerr << "usage: --suite float | uint\n";
+                return 2;
+            }
         } else {
-            std::cerr << "usage: gles2-compute-tests --ref <path> | --parity <path>\n";
+            std::cerr << "usage: gles2-compute-tests --ref <path> | --parity <path> "
+                         "[--suite float|uint]\n";
             return 2;
         }
     }
     if (mode.empty()) {
-        std::cerr << "usage: gles2-compute-tests --ref <path> | --parity <path>\n";
+        std::cerr << "usage: gles2-compute-tests --ref <path> | --parity <path> "
+                     "[--suite float|uint]\n";
         return 2;
     }
     try {
-        if (mode == "ref") return es31_reference(ref_path);
-        return es2_parity(ref_path);
+        if (mode == "ref") return es31_reference(ref_path, suite);
+        return es2_parity(ref_path, suite);
     } catch (const std::exception &error) {
         std::cerr << error.what() << '\n';
         return EXIT_FAILURE;

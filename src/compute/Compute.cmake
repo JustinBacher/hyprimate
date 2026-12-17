@@ -9,7 +9,7 @@ add_library(compute-gles STATIC
     src/compute/NativeBackend.cpp
     src/compute/SlibsBackend.cpp)
 target_link_libraries(compute-gles PUBLIC compute-source PkgConfig::GLES)
-target_link_libraries(compute-gles PRIVATE hyprimate-plugin-options)
+target_link_libraries(compute-gles PRIVATE hyprimate-plugin-options gles2-sidecar-loader)
 
 if(BUILD_TESTING)
     add_executable(compute-example examples/compute/main.cpp)
@@ -39,9 +39,9 @@ if(BUILD_TESTING)
     target_link_options(gles2-compute-tests PRIVATE "LINKER:--wrap=glGetShaderPrecisionFormat")
     target_include_directories(gles2-compute-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
     set(GLES2_COMPUTE_REF "${CMAKE_CURRENT_BINARY_DIR}/gles2-compute-ref.bin")
-    add_test(NAME gles2-compute-es31-ref COMMAND gles2-compute-tests --ref "${GLES2_COMPUTE_REF}")
+    add_test(NAME gles2-compute-es31-ref COMMAND gles2-compute-tests --ref "${GLES2_COMPUTE_REF}" --suite float)
     hyprimate_configure_software_egl_test(3.1 gles2-compute-es31-ref)
-    add_test(NAME gles2-compute-tests COMMAND gles2-compute-tests --parity "${GLES2_COMPUTE_REF}")
+    add_test(NAME gles2-compute-tests COMMAND gles2-compute-tests --parity "${GLES2_COMPUTE_REF}" --suite float)
     # The ES 2.0 lane compares against bytes the ES 3.1 lane writes; a fixture
     # makes the reference run whenever the parity test is selected.
     set_tests_properties(gles2-compute-es31-ref PROPERTIES FIXTURES_SETUP gles2-compute-reference)

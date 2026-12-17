@@ -10,7 +10,9 @@
 #include <GLES3/gl3.h>
 
 #include "compute/Gles2Compute.hpp"
+#include "gl/Gles2Capabilities.hpp"
 #include "gl/GlslTokens.hpp"
+#include "shader/Gles2SidecarLoader.hpp"
 
 namespace hyprimate::compute {
     namespace {
@@ -92,17 +94,41 @@ namespace hyprimate::compute {
         // already rejects most ES 3.0 surface (texture*, sampler types, gl_*,
         // image*, discard, layout, ...); this set covers the gaps that pass
         // kernel validation but have no ESSL 1.00 equivalent.
-        [[nodiscard]] bool es3_only_token(std::string_view token) noexcept {
-            constexpr std::array words{"uint",
-                "uvec2",
-                "uvec3",
-                "uvec4",
-                "floatBitsToUint",
+        // Fail-closed token sets. The float path declines every ES 3.0-only
+        // spelling (unsigned integers have no ESSL 1.00 equivalent); the typed
+        // uint path compiles its generated ESSL 300 es source through the
+        // sidecar, so uint/uvec spellings and unsigned literal suffixes are
+        // legal input, while signed integer vectors stay declined (ESSL 1.00
+        // has none and the sidecar does not lower them).
+        [[nodiscard]] bool declined_token(std::string_view token, bool unsigned_path) noexcept {
+            if (!unsigned_path) {
+                constexpr std::array words{"uint",
+                    "uvec2",
+                    "uvec3",
+                    "uvec4",
+                    "floatBitsToUint",
+                    "uintBitsToFloat",
+                    "intBitsToFloat",
+                    "floatBitsToInt",
+                    "uintBitsToInt",
+                    "intBitsToUint",
+                    "switch",
+                    "do",
+                    "flat",
+                    "smooth",
+                    "subroutine",
+                    "precise"};
+                return std::ranges::find(words, token) != words.end();
+            }
+            constexpr std::array words{"floatBitsToUint",
                 "uintBitsToFloat",
                 "intBitsToFloat",
                 "floatBitsToInt",
                 "uintBitsToInt",
                 "intBitsToUint",
+                "ivec2",
+                "ivec3",
+                "ivec4",
                 "switch",
                 "do",
                 "flat",
@@ -193,7 +219,8 @@ namespace hyprimate::compute {
 
         [[nodiscard]] Result<void> scan_kernel_body(const KernelDesc &desc,
             const BodyRange &body,
-            const std::unordered_set<std::string> &allowed_helpers) {
+            const std::unordered_set<std::string> &allowed_helpers,
+            bool unsigned_path = false) {
             auto fail = [&](unsigned line, std::string reason) -> Result<void> {
                 return std::unexpected("kernel '" + desc.name + "': line " + std::to_string(line) +
                                        ": " + std::move(reason));
@@ -207,22 +234,28 @@ namespace hyprimate::compute {
                 const auto [token, offset] = tokens[i];
                 const unsigned line = source_line(desc.source, offset);
                 const auto next = i + 1 < tokens.size() ? tokens[i + 1].first : std::string_view{};
-                if (es3_only_token(token)) {
+                if (declined_token(token, unsigned_path)) {
                     std::string reason;
                     if (token.starts_with("floatBitsTo") || token.starts_with("uintBitsTo") ||
                         token.starts_with("intBitsTo"))
                         reason = "'" + std::string(token) + "' is an ES 3.0 bit-cast builtin";
+                    else if (token.starts_with("ivec"))
+                        reason = "'" + std::string(token) +
+                                 "' is a signed integer vector; the typed GLES 2.0 uint path "
+                                 "declines signed integer vectors";
                     else if (token == "switch" || token == "do")
                         reason = "'" + std::string(token) + "' is not an ESSL 1.00 statement";
                     else if (token == "flat" || token == "smooth" || token == "subroutine" ||
                              token == "precise")
                         reason = "'" + std::string(token) + "' is not an ESSL 1.00 qualifier";
+                    else if (unsigned_path)
+                        reason = "'" + std::string(token) + "' has no typed uint equivalent";
                     else
                         reason = "'" + std::string(token) +
                                  "' has no ESSL 1.00 equivalent (unsigned integers are ES 3.0)";
                     return fail(line, std::move(reason));
                 }
-                if (literal_with_suffix(token)) {
+                if (!unsigned_path && literal_with_suffix(token)) {
                     const char back = token.back();
                     const std::string reason =
                         (back == 'u' || back == 'U')
@@ -374,6 +407,138 @@ namespace hyprimate::compute {
             return result;
         }
 
+        // ---- typed uint path: generated ESSL 300 es scaffolding -------------------------
+        // The kernel body is authored for the ES 3.x path (ivec3 id, uint/uvec
+        // values). The typed scaffolding generates ESSL 300 es that the sidecar
+        // lowers to proven ESSL 1.00: plain texture() sampling, byte
+        // reconstruction of each lane (R = bits 0-7 ... A = bits 24-31), and
+        // uint assembly. Every value crosses the RGBA8 grid exactly, so there
+        // is no sentinel and no range decline.
+
+        [[nodiscard]] std::string uint_zero_literal(Type type) {
+            if (type.lanes == 1) return "0u";
+            return "uvec" + std::to_string(type.lanes) + "(0u)";
+        }
+
+        [[nodiscard]] std::string uint_input_helpers(const KernelDesc &desc) {
+            std::string result;
+            for (const auto &slot : desc.inputs) {
+                const auto lanes = slot.type.lanes;
+                const auto type = std::string(type_name(slot.type));
+                result += "highp uint hc_texel_" + slot.name +
+                          "(highp float i, highp float lane) {\n"
+                          "    highp float w = hc_w_" +
+                          slot.name + ";\n    highp float h = hc_h_" + slot.name +
+                          ";\n    highp float py = floor(i / w);\n"
+                          "    highp float px = i - w * py;\n"
+                          "    highp vec4 t = texture(hc_tex_" +
+                          slot.name + ", vec2((lane * w + px + 0.5) / (w * " +
+                          float_literal(lanes) +
+                          "), (py + 0.5) / h));\n"
+                          "    return hc_u8(t.r) | (hc_u8(t.g) << 8u) | (hc_u8(t.b) << 16u) | "
+                          "(hc_u8(t.a) << 24u);\n}\n";
+                result += "highp " + type + " hc_read_" + slot.name + "(highp float i) {\n";
+                result += "    highp float n = hc_dm_" + slot.name + ".x * hc_dm_" + slot.name +
+                          ".y * " + "hc_dm_" + slot.name + ".z;\n";
+                result +=
+                    "    if (i < 0.0 || i >= n) return " + uint_zero_literal(slot.type) + ";\n";
+                if (lanes == 1) {
+                    result += "    return hc_texel_" + slot.name + "(i, 0.0);\n";
+                } else {
+                    result += "    return uvec" + std::to_string(lanes) + "(";
+                    for (unsigned lane = 0; lane < lanes; ++lane) {
+                        if (lane) result += ", ";
+                        result += "hc_texel_" + slot.name + "(i, " + float_literal(lane) + ")";
+                    }
+                    result += ");\n";
+                }
+                result += "}\n";
+                result += "highp " + type + " hc_read_" + slot.name +
+                          "(highp int i) { return hc_read_" + slot.name + "(float(i)); }\n";
+                result += "highp " + type + " hc_read_" + slot.name + "(highp vec3 p) {\n";
+                result += "    if (any(lessThan(p, vec3(0.0))) || any(greaterThanEqual(p, hc_dm_" +
+                          slot.name + "))) return " + uint_zero_literal(slot.type) + ";\n";
+                result += "    return hc_read_" + slot.name + "(p.x + hc_dm_" + slot.name +
+                          ".x * (p.y + hc_dm_" + slot.name + ".y * p.z));\n}\n";
+            }
+            return result;
+        }
+
+        [[nodiscard]] std::string typed_vertex_source() {
+            return "#version 300 es\nin vec4 hc_position;\n"
+                   "void main() { gl_Position = hc_position; }\n";
+        }
+
+        [[nodiscard]] std::string uint_pass_source(
+            const KernelDesc &desc, const BodyRange &body, std::size_t pass) {
+            const auto &output = desc.outputs[pass];
+            const auto lanes = output.type.lanes;
+            std::string result = "#version 300 es\n";
+            result += "// hyprimate GLES 2.0 compute lowering (typed uint path): kernel '" +
+                      desc.name + "', pass " + std::to_string(pass) + " of " +
+                      std::to_string(desc.outputs.size()) + " (output '" + output.name +
+                      "').\nprecision highp float;\nprecision highp int;\n"
+                      "uniform vec3 hc_domain;\nuniform float hc_width;\n";
+            for (const auto &slot : desc.inputs)
+                result += "uniform sampler2D hc_tex_" + slot.name + ";\nuniform vec3 hc_dm_" +
+                          slot.name + ";\nuniform float hc_w_" + slot.name +
+                          ";\nuniform float hc_h_" + slot.name + ";\n";
+            for (const auto &slot : desc.parameters)
+                result += "uniform " + std::string(type_name(slot.type)) + " " + slot.name + ";\n";
+            result +=
+                "highp uint hc_u8(highp float t) {\n"
+                "    return uint(floor(t * 255.0 + 0.5));\n}\n";
+            result += uint_input_helpers(desc);
+            result +=
+                "highp float hc_index(highp vec3 p) { return p.x + hc_domain.x * (p.y + "
+                "hc_domain.y * p.z); }\n";
+            result += "void kernel(highp vec3 id";
+            for (const auto &slot : desc.outputs)
+                result += ", inout " + std::string(type_name(slot.type)) + " " + slot.name;
+            result += ") {\n";
+            result += body.text;
+            result += "}\nout vec4 hc_out;\n";
+            result += "void main() {\n";
+            result += "    highp float px = floor(gl_FragCoord.x);\n";
+            result += "    highp float py = floor(gl_FragCoord.y);\n";
+            result += "    highp float lane = floor(px / hc_width);\n";
+            result += "    highp float ex = px - hc_width * lane;\n";
+            result += "    highp float i = ex + hc_width * py;\n";
+            result += "    if (i >= hc_domain.x * hc_domain.y * hc_domain.z) discard;\n";
+            result += "    highp float yz = floor(i / hc_domain.x);\n";
+            result += "    highp float ix = i - hc_domain.x * yz;\n";
+            result += "    highp float iy = yz - hc_domain.y * floor(yz / hc_domain.y);\n";
+            result += "    highp float iz = floor(yz / hc_domain.y);\n";
+            result += "    highp vec3 hc_id = vec3(ix, iy, iz);\n";
+            for (std::size_t n = 0; n < desc.outputs.size(); ++n)
+                result += "    highp " + std::string(type_name(desc.outputs[n].type)) +
+                          " hc_value" + std::to_string(n) + " = " +
+                          uint_zero_literal(desc.outputs[n].type) + ";\n";
+            result += "    kernel(hc_id";
+            for (std::size_t n = 0; n < desc.outputs.size(); ++n)
+                result += ", hc_value" + std::to_string(n);
+            result += ");\n";
+            constexpr std::array components{"x", "y", "z", "w"};
+            if (lanes == 1) {
+                result += "    highp uint s = hc_value" + std::to_string(pass) + ";\n";
+            } else {
+                result += "    highp uint s;\n";
+                for (unsigned lane = 0; lane < lanes; ++lane) {
+                    result += lane == 0 ? "    if (lane < 0.5) "
+                                        : (lane + 1 == lanes ? "    else "
+                                                             : "    else if (lane < " +
+                                                                   float_literal(lane + 1) + ") ");
+                    result +=
+                        "s = hc_value" + std::to_string(pass) + "." + components[lane] + ";\n";
+                }
+            }
+            result +=
+                "    hc_out = vec4(float(s & 255u) / 255.0, float((s >> 8u) & 255u) / 255.0, "
+                "float((s >> 16u) & 255u) / 255.0, float(s >> 24u) / 255.0);\n";
+            result += "}\n";
+            return result;
+        }
+
         // ---- program building ----------------------------------------------------------
         [[nodiscard]] Result<GLuint> compile_shader(GLenum kind, const std::string &source) {
             const GLuint shader = glCreateShader(kind);
@@ -410,6 +575,7 @@ namespace hyprimate::compute {
         GLuint vertex_buffer = 0;
         std::size_t parameter_count = 0;
         std::vector<Pass> passes;
+        bool typed_uint = false;
     };
 
     Result<Gles2ComputePlan> gles2_compute_plan(
@@ -419,18 +585,38 @@ namespace hyprimate::compute {
         };
         if (auto validated = validate_kernel(desc); !validated)
             return std::unexpected(validated.error());
+        bool typed_uint = false;
         for (const auto *slots : {&desc.inputs, &desc.outputs, &desc.parameters})
-            for (const auto &slot : *slots)
-                if (slot.type.scalar != Element::Float)
+            for (const auto &slot : *slots) {
+                if (slot.type.scalar == Element::Uint) {
+                    if (slots == &desc.parameters)
+                        return fail("parameter '" + slot.name + "' is " +
+                                    std::string(type_name(slot.type)) +
+                                    ": uint parameters need the lowered-uniform binding the "
+                                    "typed GLES 2.0 path does not provide");
+                    typed_uint = true;
+                } else if (slot.type.scalar != Element::Float) {
                     return fail("binding '" + slot.name + "' is " +
                                 std::string(type_name(slot.type)) +
-                                ": the GLES 2.0 lowering supports float-family bindings only; "
-                                "integer render targets and integer samplers are ES 3.0 features");
+                                ": signed integer bindings need 32-bit integer render targets "
+                                "and samplers (ES 3.0 features)");
+                }
+            }
+        if (typed_uint)
+            for (const auto *slots : {&desc.inputs, &desc.outputs})
+                for (const auto &slot : *slots)
+                    if (slot.type.scalar == Element::Float)
+                        return fail("binding '" + slot.name +
+                                    "' is float-family: the typed GLES 2.0 uint path requires "
+                                    "every input and output to be unsigned; a pure float-family "
+                                    "plan is supported without the sidecar");
         std::vector<Slot> inputs;
         std::vector<Layout> input_layouts;
         for (const auto &slot : desc.inputs) {
             const FieldDesc field{slot.type, domain};
-            auto layout = field_layout(field, width, height);
+            if (width < slot.type.lanes)
+                return fail("field '" + slot.name + "': packed texel width cannot fit one element");
+            auto layout = field_layout(field, width / slot.type.lanes, height);
             if (!layout) return std::unexpected(layout.error());
             if (layout->elements > static_cast<std::uint64_t>(kGles2FixedLimit))
                 return fail("field '" + slot.name + "': " + std::to_string(layout->elements) +
@@ -445,7 +631,9 @@ namespace hyprimate::compute {
         std::vector<Layout> output_layouts;
         for (const auto &slot : desc.outputs) {
             const FieldDesc field{slot.type, domain};
-            auto layout = field_layout(field, width, height);
+            if (width < slot.type.lanes)
+                return fail("field '" + slot.name + "': packed texel width cannot fit one element");
+            auto layout = field_layout(field, width / slot.type.lanes, height);
             if (!layout) return std::unexpected(layout.error());
             if (layout->elements > static_cast<std::uint64_t>(kGles2FixedLimit))
                 return fail("field '" + slot.name + "': " + std::to_string(layout->elements) +
@@ -466,13 +654,64 @@ namespace hyprimate::compute {
         }
         auto body = extract_kernel_body(desc);
         if (!body) return std::unexpected(body.error());
-        if (auto scanned = scan_kernel_body(desc, *body, allowed_helpers); !scanned)
+        if (auto scanned = scan_kernel_body(desc, *body, allowed_helpers, typed_uint); !scanned)
             return std::unexpected(scanned.error());
         std::vector<Gles2ComputePass> passes;
+        const std::string typed_vertex = typed_uint ? typed_vertex_source() : std::string{};
         for (std::size_t p = 0; p < desc.outputs.size(); ++p) {
             const auto &slot = desc.outputs[p];
             const auto &layout = output_layouts[p];
-            passes.push_back(Gles2ComputePass{.source = pass_source(desc, *body, output_layouts, p),
+            std::string source;
+            if (typed_uint) {
+                // The generated ESSL 300 es pair is lowered through the sidecar;
+                // its uint32 pair emulation is the proven ESSL 1.00 arithmetic.
+                const std::string vertex_label = desc.name + ".vert";
+                const std::string fragment_label =
+                    desc.name + ".pass" + std::to_string(p) + ".frag";
+                shader::Gles2SidecarSourceRequest request;
+                const std::string fragment = uint_pass_source(desc, *body, p);
+                request.vertex_source = typed_vertex;
+                request.fragment_source = fragment;
+                request.pass = desc.name;
+                request.vertex_label = vertex_label;
+                request.fragment_label = fragment_label;
+                request.is_es = true;
+                request.major_version = 2;
+                request.minor_version = 0;
+                request.fragment_highp_float = true;
+                request.standard_derivatives_available = false;
+                request.shader_texture_lod_available = false;
+                request.draw_buffers_available = false;
+                // The typed translation claims fragment uint32 prelude support;
+                // the executor rejects a real context without the qualified
+                // uint32 floor before executing. The trivial vertex emits no
+                // unsigned operations, so it requests no uint prelude.
+                request.fragment_uint32_prelude_supported = true;
+                auto [vertex_out, fragment_out] =
+                    shader::default_gles2_sidecar_loader().translate_sources(request);
+                if (!fragment_out.admitted()) {
+                    if (fragment_out.status == shader::Gles2SidecarStatus::Declined)
+                        return fail(
+                            "typed uint pass " + std::to_string(p) +
+                            " was declined by the GLES 2.0 sidecar: " + fragment_out.reason);
+                    return fail("the GLES 2.0 sidecar is unavailable for pass " +
+                                std::to_string(p) + ": " + fragment_out.reason);
+                }
+                if (!fragment_out.required_extensions.empty()) {
+                    std::string extensions;
+                    for (const auto &extension : fragment_out.required_extensions) {
+                        if (!extensions.empty()) extensions += ", ";
+                        extensions += extension;
+                    }
+                    return fail(
+                        "typed uint pass " + std::to_string(p) +
+                        " requires GLES extensions outside the compute subset: " + extensions);
+                }
+                source = std::move(fragment_out.source);
+            } else {
+                source = pass_source(desc, *body, output_layouts, p);
+            }
+            passes.push_back(Gles2ComputePass{.source = std::move(source),
                 .output = FieldDesc{slot.type, domain},
                 .layout = layout,
                 .lanes = slot.type.lanes,
@@ -495,6 +734,18 @@ namespace hyprimate::compute {
         std::vector<std::byte> texels(row_stride * layout.height);
         for (std::size_t i = 0; i < layout.elements; ++i)
             for (unsigned lane = 0; lane < lanes; ++lane) {
+                if (desc.type.scalar == Element::Uint) {
+                    // Typed uint encoding: the uint32 crosses the RGBA8 texel
+                    // as four little-endian bytes; every value is representable.
+                    std::uint32_t value;
+                    std::memcpy(&value, logical.data() + i * lanes * 4 + lane * 4, sizeof(value));
+                    auto *texel = texels.data() + texel_offset(i, lane, layout.width, row_stride);
+                    texel[0] = static_cast<std::byte>(value & 0xff);
+                    texel[1] = static_cast<std::byte>((value >> 8) & 0xff);
+                    texel[2] = static_cast<std::byte>((value >> 16) & 0xff);
+                    texel[3] = static_cast<std::byte>((value >> 24) & 0xff);
+                    continue;
+                }
                 float value;
                 std::memcpy(&value, logical.data() + i * lanes * 4 + lane * 4, sizeof(value));
                 long long scaled;
@@ -518,8 +769,20 @@ namespace hyprimate::compute {
         std::vector<std::byte> logical(layout.logical_bytes);
         for (std::size_t i = 0; i < layout.elements; ++i)
             for (unsigned lane = 0; lane < lanes; ++lane) {
-                long long scaled;
                 const auto *texel = texels.data() + texel_offset(i, lane, layout.width, row_stride);
+                if (desc.type.scalar == Element::Uint) {
+                    // Typed uint decoding: the four texel bytes are the uint32
+                    // little-endian; A = 3 is data, never a sentinel.
+                    const auto byte_at = [&](unsigned index) {
+                        return static_cast<std::uint32_t>(
+                            std::to_integer<std::uint8_t>(texel[index]));
+                    };
+                    const std::uint32_t value =
+                        byte_at(0) | (byte_at(1) << 8) | (byte_at(2) << 16) | (byte_at(3) << 24);
+                    std::memcpy(logical.data() + i * lanes * 4 + lane * 4, &value, sizeof(value));
+                    continue;
+                }
+                long long scaled;
                 if (!fixed_from_texel(texel, scaled))
                     return std::unexpected("output sample " + std::to_string(i) + " lane " +
                                            std::to_string(lane) +
@@ -546,15 +809,23 @@ namespace hyprimate::compute {
         if (state_) return std::unexpected("executor is already initialized");
         // highp is optional in ES 2.0 fragments and its minimum float precision
         // cannot represent all of the fixed-point codec's intermediates.
-        GLint float_range[2]{}, int_range[2]{}, precision = 0;
-        glGetShaderPrecisionFormat(GL_FRAGMENT_SHADER, GL_HIGH_FLOAT, float_range, &precision);
+        std::array<GLint, 2> float_range{}, int_range{};
+        GLint precision = 0, int_precision = 0;
+        glGetShaderPrecisionFormat(
+            GL_FRAGMENT_SHADER, GL_HIGH_FLOAT, float_range.data(), &precision);
         if (precision < 23 || float_range[0] < 23 || float_range[1] < 24)
             return std::unexpected(
                 "GLES 2.0 compute requires at least 23 bits of fragment highp float precision "
                 "and an exponent range covering -23 through 24");
-        glGetShaderPrecisionFormat(GL_FRAGMENT_SHADER, GL_HIGH_INT, int_range, &precision);
+        const bool typed_uint = plan.passes[0].output.type.scalar == Element::Uint;
+        glGetShaderPrecisionFormat(
+            GL_FRAGMENT_SHADER, GL_HIGH_INT, int_range.data(), &int_precision);
         if (int_range[0] < 31 || int_range[1] < 30)
             return std::unexpected("GLES 2.0 compute requires signed 32-bit fragment highp int");
+        if (typed_uint &&
+            !gl::gles2_detail::supports_uint32_prelude(precision, float_range, int_range))
+            return std::unexpected(
+                "packed uint compute requires the qualified GLES 2.0 uint32 precision profile");
         if (bindings.size() != plan.inputs.size())
             return std::unexpected("one binding per planned input is required");
         for (std::size_t i = 0; i < plan.inputs.size(); ++i) {
@@ -568,6 +839,7 @@ namespace hyprimate::compute {
         }
         state_ = std::make_shared<State>();
         auto &state = *state_;
+        state.typed_uint = typed_uint;
         state.input_textures.resize(plan.inputs.size());
         for (std::size_t i = 0; i < plan.inputs.size(); ++i) {
             glGenTextures(1, &state.input_textures[i]);
@@ -702,8 +974,54 @@ namespace hyprimate::compute {
         return {};
     }
 
-    Result<std::vector<std::vector<std::byte>>> Gles2ComputeExecutor::run(
-        std::span<const ParameterValue> parameters) {
+    Result<void> Gles2ComputeExecutor::issue_pass(
+        std::size_t pass_index, std::span<const ParameterValue> parameters) {
+        auto &state = *state_;
+        const auto &pass = state.passes[pass_index];
+        glUseProgram(pass.program);
+        for (std::size_t k = 0; k < parameters.size(); ++k) {
+            const auto &value = parameters[k];
+            if (value.type() != Type{Element::Float, pass.parameter_lanes[k]})
+                return std::unexpected("parameter " + std::to_string(k) +
+                                       " does not match the planned parameter type");
+            const auto location = pass.parameter_locations[k];
+            if (location < 0) continue;
+            const auto &data = std::get<0>(value.data);
+            switch (pass.parameter_lanes[k]) {
+                case 1:
+                    glUniform1f(location, data[0]);
+                    break;
+                case 2:
+                    glUniform2f(location, data[0], data[1]);
+                    break;
+                case 3:
+                    glUniform3f(location, data[0], data[1], data[2]);
+                    break;
+                default:
+                    glUniform4f(location, data[0], data[1], data[2], data[3]);
+                    break;
+            }
+        }
+        glBindFramebuffer(GL_FRAMEBUFFER, state.framebuffer);
+        glFramebufferTexture2D(GL_FRAMEBUFFER,
+            GL_COLOR_ATTACHMENT0,
+            GL_TEXTURE_2D,
+            state.output_textures[pass_index],
+            0);
+        glViewport(0, 0, pass.texel_width, pass.texel_height);
+        glDisable(GL_DEPTH_TEST);
+        glDisable(GL_BLEND);
+        glDisable(GL_SCISSOR_TEST);
+        glClearColor(1.0F, 1.0F, 1.0F, 3.0F / 255.0F);
+        glClear(GL_COLOR_BUFFER_BIT);
+        glBindBuffer(GL_ARRAY_BUFFER, state.vertex_buffer);
+        glEnableVertexAttribArray(0);
+        glVertexAttribPointer(0, 4, GL_FLOAT, GL_FALSE, 0, nullptr);
+        glDrawArrays(GL_TRIANGLES, 0, 6);
+        return {};
+    }
+
+    Result<void> Gles2ComputeExecutor::run_gpu(std::span<const ParameterValue> parameters) {
         if (!state_) return std::unexpected("executor is not initialized");
         auto &state = *state_;
         if (parameters.size() != state.parameter_count)
@@ -712,47 +1030,76 @@ namespace hyprimate::compute {
             glActiveTexture(GL_TEXTURE0 + static_cast<GLenum>(i));
             glBindTexture(GL_TEXTURE_2D, state.input_textures[i]);
         }
+        // No synchronization and no readback: issuance into the nonaliased
+        // output textures is ordered by the GL command stream.
+        for (std::size_t p = 0; p < state.passes.size(); ++p)
+            if (auto issued = issue_pass(p, parameters); !issued)
+                return std::unexpected(issued.error());
+        if (const GLenum error = glGetError(); error != GL_NO_ERROR)
+            return std::unexpected("GLES error " + std::to_string(error) + " during pass issuance");
+        return {};
+    }
+
+    Result<std::vector<std::byte>> Gles2ComputeExecutor::readback_output(std::size_t pass_index) {
+        if (!state_) return std::unexpected("executor is not initialized");
+        auto &state = *state_;
+        if (pass_index >= state.passes.size())
+            return std::unexpected("pass index " + std::to_string(pass_index) + " is out of range");
+        const auto &pass = state.passes[pass_index];
+        glBindFramebuffer(GL_FRAMEBUFFER, state.framebuffer);
+        glFramebufferTexture2D(GL_FRAMEBUFFER,
+            GL_COLOR_ATTACHMENT0,
+            GL_TEXTURE_2D,
+            state.output_textures[pass_index],
+            0);
+        std::vector<std::byte> texels(std::size_t{pass.texel_width} * pass.texel_height * 4);
+        // glReadPixels is the synchronization point; no glFinish precedes it.
+        glReadPixels(0,
+            0,
+            static_cast<GLsizei>(pass.texel_width),
+            static_cast<GLsizei>(pass.texel_height),
+            GL_RGBA,
+            GL_UNSIGNED_BYTE,
+            texels.data());
+        if (const GLenum error = glGetError(); error != GL_NO_ERROR)
+            return std::unexpected("GLES error " + std::to_string(error) +
+                                   " during readback of pass " + std::to_string(pass_index));
+        return gles2_unpack_output(pass.output, pass.layout, texels);
+    }
+
+    std::uint32_t Gles2ComputeExecutor::output_texture(std::size_t pass) const {
+        if (!state_ || pass >= state_->passes.size()) return 0;
+        return static_cast<std::uint32_t>(state_->output_textures[pass]);
+    }
+
+    Result<std::vector<std::vector<std::byte>>> Gles2ComputeExecutor::run(
+        std::span<const ParameterValue> parameters) {
+        if (!state_) return std::unexpected("executor is not initialized");
+        auto &state = *state_;
+        if (parameters.size() != state.parameter_count)
+            return std::unexpected("wrong parameter arity for the planned kernel");
         std::vector<std::vector<std::byte>> results;
         results.reserve(state.passes.size());
+        if (state.typed_uint) {
+            // GPU-resident issuance, then the explicit verification transfer
+            // per pass. The shared queried precision floor was required at
+            // initialize, before any mutation.
+            if (auto issued = run_gpu(parameters); !issued) return std::unexpected(issued.error());
+            for (std::size_t p = 0; p < state.passes.size(); ++p) {
+                auto decoded = readback_output(p);
+                if (!decoded) return std::unexpected(decoded.error());
+                results.push_back(std::move(*decoded));
+            }
+            return results;
+        }
+        for (std::size_t i = 0; i < state.input_textures.size(); ++i) {
+            glActiveTexture(GL_TEXTURE0 + static_cast<GLenum>(i));
+            glBindTexture(GL_TEXTURE_2D, state.input_textures[i]);
+        }
         for (std::size_t p = 0; p < state.passes.size(); ++p) {
             const auto &pass = state.passes[p];
-            glUseProgram(pass.program);
-            for (std::size_t k = 0; k < parameters.size(); ++k) {
-                const auto &value = parameters[k];
-                if (value.type() != Type{Element::Float, pass.parameter_lanes[k]})
-                    return std::unexpected("parameter " + std::to_string(k) +
-                                           " does not match the planned parameter type");
-                const auto location = pass.parameter_locations[k];
-                if (location < 0) continue;
-                const auto &data = std::get<0>(value.data);
-                switch (pass.parameter_lanes[k]) {
-                    case 1:
-                        glUniform1f(location, data[0]);
-                        break;
-                    case 2:
-                        glUniform2f(location, data[0], data[1]);
-                        break;
-                    case 3:
-                        glUniform3f(location, data[0], data[1], data[2]);
-                        break;
-                    default:
-                        glUniform4f(location, data[0], data[1], data[2], data[3]);
-                        break;
-                }
-            }
-            glBindFramebuffer(GL_FRAMEBUFFER, state.framebuffer);
-            glFramebufferTexture2D(
-                GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, state.output_textures[p], 0);
-            glViewport(0, 0, pass.texel_width, pass.texel_height);
-            glDisable(GL_DEPTH_TEST);
-            glDisable(GL_BLEND);
-            glDisable(GL_SCISSOR_TEST);
-            glClearColor(1.0F, 1.0F, 1.0F, 3.0F / 255.0F);
-            glClear(GL_COLOR_BUFFER_BIT);
-            glBindBuffer(GL_ARRAY_BUFFER, state.vertex_buffer);
-            glEnableVertexAttribArray(0);
-            glVertexAttribPointer(0, 4, GL_FLOAT, GL_FALSE, 0, nullptr);
-            glDrawArrays(GL_TRIANGLES, 0, 6);
+            if (auto issued = issue_pass(p, parameters); !issued)
+                return std::unexpected(issued.error());
             // GLES 2.0 has no barriers: the explicit finish orders this pass
             // against the next one and against the readback below.
             glFinish();
