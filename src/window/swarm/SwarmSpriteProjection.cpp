@@ -2,6 +2,7 @@
 #include <cmath>
 #include <numbers>
 
+#include "hm_math.h"
 #include "shared/NumericDomain.hpp"
 #include "window/swarm/SwarmSprite.hpp"
 
@@ -50,7 +51,7 @@ namespace hyprimate {
         if (LOG_SIZE >= std::log(MAX_SPRITE_SIZE)) {
             return MAX_SPRITE_SIZE;
         }
-        return std::exp(LOG_SIZE);
+        return hm_exp(LOG_SIZE);
     }
 
 }  // namespace hyprimate

@@ -7,6 +7,7 @@
 #include <numbers>
 #include <span>
 
+#include "hm_math.h"
 #include "shared/Core.hpp"
 #include "window/swarm/Swarm.hpp"
 #include "window/swarm/SwarmDetail.hpp"
@@ -179,7 +180,7 @@ namespace hyprimate {
                 agent.tile = {.x = TX0, .y = TY0, .w = TX1 - TX0, .h = TY1 - TY0};
                 agent.home = {.x = midpoint(LEFT, RIGHT), .y = midpoint(TOP, BOTTOM)};
                 agent.fit = 0.5 * std::min(RIGHT - LEFT, BOTTOM - TOP);
-                agent.reach = std::hypot(std::max(agent.home.x - TX0, TX1 - agent.home.x),
+                agent.reach = hm_hypot(std::max(agent.home.x - TX0, TX1 - agent.home.x),
                     std::max(agent.home.y - TY0, TY1 - agent.home.y));
                 if (agent.docked) {
                     agent.position = agent.home;
@@ -312,7 +313,7 @@ namespace hyprimate {
                 DISTANCE_HOME > 0.0
                     ? TO_HOME * (ENTRY_SPEED * CRUISE * entering_agent.pace / DISTANCE_HOME)
                     : Vec2{};
-            entering_agent.heading = std::atan2(TO_HOME.y, TO_HOME.x);
+            entering_agent.heading = hm_atan2(TO_HOME.y, TO_HOME.x);
             entering_agent.turn = 1.0;
             entering_agent.lock = 0.0;
             entering_agent.docked = false;
@@ -499,7 +500,7 @@ namespace hyprimate {
                     // after the window.
                     agent.docked = false;
                     agent.velocity = {};
-                    agent.heading = std::atan2(m_shift.y, m_shift.x);
+                    agent.heading = hm_atan2(m_shift.y, m_shift.x);
                     agent.pause = agent.reaction;
                     agent.settle_wait = -1.0;
                 }
@@ -511,7 +512,7 @@ namespace hyprimate {
         if (WANDERING) {
             m_still = 0.0;
         }
-        m_window_speed = std::max(SPEED, m_window_speed * std::exp(-ELAPSED / WINDOW_SPEED_HOLD));
+        m_window_speed = std::max(SPEED, m_window_speed * hm_exp(-ELAPSED / WINDOW_SPEED_HOLD));
         m_shift = {};
 
         m_accumulator += DELTA_TIME;

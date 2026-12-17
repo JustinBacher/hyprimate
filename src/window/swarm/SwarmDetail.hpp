@@ -1,7 +1,6 @@
 #pragma once
 
-#include <cmath>
-
+#include "hm_math.h"
 #include "window/swarm/Swarm.hpp"
 
 namespace hyprimate::swarm_detail {
@@ -23,8 +22,10 @@ namespace hyprimate::swarm_detail {
     inline constexpr Vec2 operator*(Vec2 vector, double factor) noexcept {
         return hyprimate::vec_scale(vector, factor);
     }
+    // hm_hypot directly, not hyprimate::vec_length: Core.hpp std::hypot would resolve to the
+    // platform libm, and guest and oracle must compute identical values.
     inline double length(Vec2 vector) noexcept {
-        return hyprimate::vec_length(vector);
+        return hm_hypot(vector.x, vector.y);
     }
     inline double lerp(double start, double end, double fraction) noexcept {
         return start + ((end - start) * fraction);
@@ -35,7 +36,7 @@ namespace hyprimate::swarm_detail {
         if (agent.leaving && agent.docked) {
             agent.docked = false;
             agent.heading =
-                std::atan2(agent.exit.y - agent.position.y, agent.exit.x - agent.position.x);
+                hm_atan2(agent.exit.y - agent.position.y, agent.exit.x - agent.position.x);
         }
     }
 

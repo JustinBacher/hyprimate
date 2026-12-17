@@ -2,32 +2,10 @@
 
 #include "hm_math.h"
 
-// Steering compounds tiny libm differences into different crowd interactions.
-// The guest and the native oracle both bind these libm symbols to the same
-// vendored musl subset (third_party/musl-math), so neither depends on its
-// platform libm or on a host import.
-extern "C" double sin(double value) {
-    return hm_sin(value);
-}
-extern "C" double cos(double value) {
-    return hm_cos(value);
-}
-extern "C" double atan2(double y, double x) {
-    return hm_atan2(y, x);
-}
-extern "C" double hypot(double x, double y) {
-    return hm_hypot(x, y);
-}
-extern "C" double exp(double value) {
-    return hm_exp(value);
-}
-// GCC fuses sin and cos of one argument into a single sincos call; bind it to
-// the same musl pair so the fused path cannot reach the platform libm.
-extern "C" void sincos(double value, double *sine, double *cosine) {
-    *sine = hm_sin(value);
-    *cosine = hm_cos(value);
-}
-
+// Steering compounds tiny libm differences into different crowd interactions, so the shared
+// Swarm sources call the vendored musl subset (hm_*) directly and no TU in the guest or the
+// native oracle binds a bare libm symbol. The guest-only batch helper below is the sole
+// exception, and it stays package-local behind a hyprimate_ prefix.
 #if defined(__wasi__)
 #ifndef HYPRIMATE_SWARM_MATH_MODE
 #define HYPRIMATE_SWARM_MATH_MODE 5

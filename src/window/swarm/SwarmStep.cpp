@@ -9,6 +9,7 @@
 #include <ranges>
 #include <span>
 
+#include "hm_math.h"
 #include "shared/Core.hpp"
 #include "window/swarm/Swarm.hpp"
 #include "window/swarm/SwarmDetail.hpp"
@@ -114,8 +115,8 @@ namespace hyprimate {
 
         // `vector` turned clockwise on screen (y down) by `angle`.
         Vec2 turned(Vec2 vector, double angle) noexcept {
-            const double COSINE = std::cos(angle);
-            const double SINE = std::sin(angle);
+            const double COSINE = hm_cos(angle);
+            const double SINE = hm_sin(angle);
             return {
                 .x = (vector.x * COSINE) - (vector.y * SINE),
                 .y = (vector.x * SINE) + (vector.y * COSINE),
@@ -149,15 +150,15 @@ namespace hyprimate {
             return static_cast<std::uint32_t>((CELL_Y * HASH_SIDE) + CELL_X);
         }
 #if HYPRIMATE_SWARM_MATH_MODE == 2 || HYPRIMATE_SWARM_MATH_MODE == 5
-        // The sole backend split: guests batch through the host math import;
-        // native computes the identical std::hypot values element-wise, so no
-        // hyprimate_swarm_hypot_batch symbol is referenced on native.
+        // The sole backend split: guests batch through the package-local musl helper defined in
+        // effects/wasm-swarm/math.cpp; native computes the identical hm_hypot values element-wise,
+        // so no hyprimate_swarm_hypot_batch symbol is referenced on native.
         void hypot_batch(const double *inputs, double *outputs, std::uint32_t count) {
 #if defined(__wasi__)
             hyprimate_swarm_hypot_batch(inputs, outputs, count);
 #else
             for (std::uint32_t i = 0; i < count; ++i) {
-                outputs[i] = std::hypot(inputs[2 * i], inputs[(2 * i) + 1]);
+                outputs[i] = hm_hypot(inputs[2 * i], inputs[(2 * i) + 1]);
             }
 #endif
         }
@@ -404,8 +405,8 @@ namespace hyprimate {
             const Vec2 FORWARD = PACE > HEADING_SPEED * CRUISE
                                      ? moving_agent.velocity * (1.0 / PACE)
                                      : Vec2{
-                                           .x = std::cos(moving_agent.heading),
-                                           .y = std::sin(moving_agent.heading),
+                                           .x = hm_cos(moving_agent.heading),
+                                           .y = hm_sin(moving_agent.heading),
                                        };
             const Crowd CROWD = this->crowd(AGENT_INDEX, FORWARD, LIMIT);
             moving_agent.position = moving_agent.position + CROWD.shove * SOLID;
@@ -425,11 +426,11 @@ namespace hyprimate {
             const Vec2 TARGET =
                 moving_agent.leaving
                     ? moving_agent.exit
-                    : moving_agent.home + Vec2{
-                                              .x = RADIUS * std::cos(moving_agent.weave),
-                                              .y = RADIUS * std::sin((0.73 * moving_agent.weave) +
-                                                                     moving_agent.gait),
-                                          };
+                    : moving_agent.home +
+                          Vec2{
+                              .x = RADIUS * hm_cos(moving_agent.weave),
+                              .y = RADIUS * hm_sin((0.73 * moving_agent.weave) + moving_agent.gait),
+                          };
             const Vec2 OFFSET = TARGET - moving_agent.position;
             const double DISTANCE = length(OFFSET);
             const Vec2 TOWARD = DISTANCE > 1e-9 ? OFFSET * (1.0 / DISTANCE) : Vec2{};
@@ -440,14 +441,14 @@ namespace hyprimate {
                     ? 1.0
                     : smoothstep(ROUTE_NEAR * m_spacing, ROUTE_FAR * m_spacing, DISTANCE) *
                           (1.0 - URGENCY);
-            const double SWAY = (std::sin(moving_agent.weave) +
-                                    (0.5 * std::sin((2.3 * moving_agent.weave) + 1.7))) /
-                                1.5;
+            const double SWAY =
+                (hm_sin(moving_agent.weave) + (0.5 * hm_sin((2.3 * moving_agent.weave) + 1.7))) /
+                1.5;
             const double OFF =
                 std::clamp((moving_agent.arc + (MEANDER_ANGLE * m_params.wander * SWAY)) * FADE,
                     -ROUTE_LIMIT,
                     ROUTE_LIMIT);
-            const double HESITATION = smoothstep(GAIT_FROM, GAIT_FULL, std::sin(moving_agent.gait));
+            const double HESITATION = smoothstep(GAIT_FROM, GAIT_FULL, hm_sin(moving_agent.gait));
 
             // Walk the route at the gait's speed; arriving agents brake over their stopping
             // distance.
@@ -493,7 +494,7 @@ namespace hyprimate {
                 STEP;
             if (SPEED > HEADING_SPEED * CRUISE) {
                 const double SWING =
-                    wrap_angle(std::atan2(moving_agent.velocity.y, moving_agent.velocity.x) -
+                    wrap_angle(hm_atan2(moving_agent.velocity.y, moving_agent.velocity.x) -
                                moving_agent.heading);
                 moving_agent.heading = wrap_angle(
                     moving_agent.heading + std::clamp(SWING, -TURN_RATE * STEP, TURN_RATE * STEP));

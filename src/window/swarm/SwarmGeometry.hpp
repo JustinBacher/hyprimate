@@ -9,6 +9,7 @@
 #include <span>
 #include <vector>
 
+#include "hm_math.h"
 #include "window/swarm/Swarm.hpp"
 #include "window/swarm/SwarmMeshData.hpp"
 #include "window/swarm/SwarmSprite.hpp"
@@ -280,8 +281,8 @@ namespace hyprimate {
                 const double angle = kind == RotationKind::Silhouette
                                          ? silhouette_angle(agent, forward)
                                          : piece_angle(agent);
-                const double cosine = std::cos(angle);
-                const double sine = std::sin(angle);
+                const double cosine = hm_cos(angle);
+                const double sine = hm_sin(angle);
                 return {cosine, sine};
             }
         };

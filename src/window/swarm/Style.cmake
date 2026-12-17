@@ -42,6 +42,9 @@ add_library(swarm-sprite-assets STATIC "${swarm_sprite_source}" src/window/swarm
     src/window/swarm/SwarmSprite.cpp)
 add_dependencies(swarm-sprite-assets generate-swarm-sprites)
 target_include_directories(swarm-sprite-assets PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src")
+# SwarmGeometry.hpp includes hm_math.h; consumers (swarm-atlas, the hyprland plugin) only
+# link this target.
+target_include_directories(swarm-sprite-assets PUBLIC "${HYPRIMATE_MUSL_MATH_INCLUDE_DIR}")
 target_link_libraries(swarm-sprite-assets PRIVATE PNG::PNG hyprimate-plugin-options)
 if(TARGET clang-tidy-check)
     add_dependencies(clang-tidy-check generate-swarm-sprites)
@@ -52,14 +55,16 @@ if(BUILD_TESTING OR HYPRIMATE_BUILD_BENCH)
     # so the native swarm-tests exercise the same axis-cull/batch path the
     # production guest runs. The parity probes below still override the mode
     # per guest (0/4/2/5) to preserve the alternate-mode benchmarks.
-    # effects/wasm-swarm/math.cpp binds libm to the vendored musl subset here
-    # exactly as it does in the guests, so native and WASM agree bit for bit.
+    # The shared sources call the vendored musl subset (hm_*) directly here and
+    # in the guests, so native and WASM agree bit for bit without binding any
+    # bare libm symbol.
     add_library(swarm-oracle STATIC
         src/window/swarm/Swarm.cpp
         src/window/swarm/SwarmStep.cpp
-        src/window/swarm/SwarmSpriteProjection.cpp
-        effects/wasm-swarm/math.cpp)
-    target_link_libraries(swarm-oracle PUBLIC hyprimate-core PRIVATE hyprimate-musl-math)
+        src/window/swarm/SwarmSpriteProjection.cpp)
+    # PUBLIC: header inlines instantiated by consumers (SwarmGeometry.hpp fill) reference
+    # hm_* symbols and need the hm_math.h include directory.
+    target_link_libraries(swarm-oracle PUBLIC hyprimate-core hyprimate-musl-math)
     target_compile_options(swarm-oracle PRIVATE -ffp-contract=off)
 endif()
 

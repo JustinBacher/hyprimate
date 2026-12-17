@@ -55,10 +55,10 @@ else()
 endif()
 
 find_package(Threads REQUIRED)
+include(third_party/musl-math/MuslMath.cmake)
 if(BUILD_TESTING OR HYPRIMATE_BUILD_BENCH)
     # Vendored musl libm subset is C; top-level project is CXX-only.
     enable_language(C)
-    include(third_party/musl-math/MuslMath.cmake)
     hyprimate_add_musl_math_library()
 endif()
 add_library(shader-wasm STATIC src/wasm/WasmRuntime.cpp src/wasm/WindowWorker.cpp)
