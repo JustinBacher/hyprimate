@@ -154,7 +154,13 @@ namespace hyprimate::shader {
             record_diagnostic(lowered.error());
             return spirv_cross::CompilerGLSL::type_to_glsl(type, id);
         }
-        return *lowered ? emitted : spirv_cross::CompilerGLSL::type_to_glsl(type, id);
+        if (*lowered) return emitted;
+        const auto volume = lower_gles2_volume_sampler_type(*this, type, id, emitted);
+        if (!volume) {
+            record_diagnostic(volume.error());
+            return spirv_cross::CompilerGLSL::type_to_glsl(type, id);
+        }
+        return *volume ? emitted : spirv_cross::CompilerGLSL::type_to_glsl(type, id);
     }
 
     std::string Gles2CompilerGLSL::builtin_to_glsl(
@@ -235,7 +241,7 @@ namespace hyprimate::shader {
                 spirv_cross::CompilerGLSL::Options::Highp;
             compiler.set_common_options(compiler_options);
 
-            if (auto configured = configure_gles2_features(compiler, stage); !configured)
+            if (auto configured = configure_gles2_features(compiler, stage, options); !configured)
                 return std::unexpected(prefix + configured.error());
             if (auto configured = configure_gles2_uint32(compiler, options.emulate_uint32);
                 !configured)

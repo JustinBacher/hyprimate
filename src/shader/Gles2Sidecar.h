@@ -5,12 +5,9 @@
 // it to ESSL 1.00 and reflects its bindings, and the result owns every heap
 // allocation it returns.
 //
-// ABI version 2 adds the paired-source entry point
-// hyprimate_gles2_translate_sources (an ESSL 300 es vertex + fragment pair
-// translated together through the production frontend) and the synthetic
-// uniform source name on every binding record. Versions 1 and 2 are not
-// interchangeable: a host rejects a sidecar whose hyprimate_gles2_abi_version
-// differs from the version it was compiled against.
+// ABI 3 carries separate vertex and fragment numeric capability facts.
+// A host rejects a sidecar whose reported ABI differs from the version it
+// was compiled against.
 #include <stddef.h>
 #include <stdint.h>
 
@@ -18,7 +15,7 @@
 extern "C" {
 #endif
 
-#define HYPRIMATE_GLES2_ABI_VERSION 2
+#define HYPRIMATE_GLES2_ABI_VERSION 3
 
 #define HYPRIMATE_GLES2_OK 0
 #define HYPRIMATE_GLES2_ERR_BAD_REQUEST 1
@@ -65,6 +62,8 @@ typedef struct hyprimate_gles2_request {
     uint8_t major_version;
     uint8_t minor_version;
     uint8_t fragment_highp_float;
+    uint8_t vertex_uint32_prelude_supported;
+    uint8_t fragment_uint32_prelude_supported;
     uint8_t standard_derivatives_available;
     uint8_t shader_texture_lod_available;
     uint8_t draw_buffers_available;
@@ -91,6 +90,8 @@ typedef struct hyprimate_gles2_source_request {
     uint8_t major_version;
     uint8_t minor_version;
     uint8_t fragment_highp_float;
+    uint8_t vertex_uint32_prelude_supported;
+    uint8_t fragment_uint32_prelude_supported;
     uint8_t standard_derivatives_available;
     uint8_t shader_texture_lod_available;
     uint8_t draw_buffers_available;

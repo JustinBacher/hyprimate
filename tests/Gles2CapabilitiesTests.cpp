@@ -19,6 +19,9 @@ namespace {
     GLint highp_range_min = 127;
     GLint highp_range_max = 127;
     GLint highp_precision = 23;
+    GLint highp_int_range_min = 31;
+    GLint highp_int_range_max = 30;
+    GLint vertex_highp_precision = 23;
     GLint vertex_texture_units = 4;
     int string_queries = 0;
     int extension_queries = 0;
@@ -49,6 +52,17 @@ namespace {
             range[0] = highp_range_min;
             range[1] = highp_range_max;
             *precision = highp_precision;
+        } else if (shader == GL_VERTEX_SHADER && precision_type == GL_HIGH_FLOAT) {
+            range[0] = range[1] = 127;
+            *precision = vertex_highp_precision;
+        } else if (shader == GL_VERTEX_SHADER && precision_type == GL_HIGH_INT) {
+            range[0] = 31;
+            range[1] = 30;
+            *precision = 0;
+        } else if (shader == GL_FRAGMENT_SHADER && precision_type == GL_HIGH_INT) {
+            range[0] = highp_int_range_min;
+            range[1] = highp_int_range_max;
+            *precision = 0;
         } else {
             range[0] = 0;
             range[1] = 0;
@@ -72,6 +86,9 @@ namespace {
         highp_range_min = 127;
         highp_range_max = 127;
         highp_precision = 23;
+        highp_int_range_min = 31;
+        highp_int_range_max = 30;
+        vertex_highp_precision = 23;
         vertex_texture_units = 4;
         string_queries = 0;
         extension_queries = 0;
@@ -83,6 +100,11 @@ namespace {
     [[nodiscard]] Gles2Capabilities snapshot() {
         return hyprimate::gl::query_gles2_capabilities(
             {&fake_get_string, &fake_get_integer, &fake_get_shader_precision}, &fake_resolver);
+    }
+
+    [[nodiscard]] Gles2Capabilities snapshot_without_precision() {
+        return hyprimate::gl::query_gles2_capabilities(
+            {&fake_get_string, &fake_get_integer, nullptr}, &fake_resolver);
     }
 
     void full_es2_with_extensions() {
@@ -99,6 +121,8 @@ namespace {
         CHECK(caps.major_version == 2);
         CHECK(caps.minor_version == 0);
         CHECK(caps.fragment_highp_float);
+        CHECK(caps.fragment_uint32_prelude_supported);
+        CHECK(caps.vertex_uint32_prelude_supported);
         CHECK(caps.gles2_admitted);
         CHECK(caps.max_vertex_texture_image_units == 4);
 
@@ -120,7 +144,7 @@ namespace {
         CHECK(caps.shader_texture_lod.advertised && caps.shader_texture_lod.available);
         CHECK(caps.draw_buffers.advertised && caps.draw_buffers.available);
         CHECK(caps.draw_buffers_entry_points.valid());
-        CHECK(precision_queries == 1);
+        CHECK(precision_queries == 4);
         CHECK(integer_queries == 1);
     }
 
@@ -159,12 +183,73 @@ namespace {
         CHECK(no_range.is_es2_context());
         CHECK(!no_range.fragment_highp_float);
         CHECK(!no_range.gles2_admitted);
+        CHECK(!no_range.fragment_uint32_prelude_supported);
 
         reset();
         highp_precision = 0;
         const auto no_precision = snapshot();
         CHECK(!no_precision.fragment_highp_float);
         CHECK(!no_precision.gles2_admitted);
+        CHECK(!no_precision.fragment_uint32_prelude_supported);
+    }
+
+    void uint32_prelude_qualification() {
+        // Mesa-like defaults qualify the prelude.
+        reset();
+        CHECK(snapshot().fragment_uint32_prelude_supported);
+
+        // Each fact one below its floor disqualifies the prelude while the
+        // plain-shader admission floor stays untouched.
+        reset();
+        highp_precision = 22;
+        const auto low_precision = snapshot();
+        CHECK(low_precision.fragment_highp_float);
+        CHECK(low_precision.gles2_admitted);
+        CHECK(!low_precision.fragment_uint32_prelude_supported);
+
+        reset();
+        highp_range_min = 15;
+        CHECK(!snapshot().fragment_uint32_prelude_supported);
+
+        reset();
+        highp_range_max = 31;
+        CHECK(!snapshot().fragment_uint32_prelude_supported);
+
+        reset();
+        highp_int_range_min = 30;
+        CHECK(!snapshot().fragment_uint32_prelude_supported);
+
+        reset();
+        highp_int_range_max = 29;
+        CHECK(!snapshot().fragment_uint32_prelude_supported);
+
+        // Exact floors qualify.
+        reset();
+        highp_precision = 23;
+        highp_range_min = 16;
+        highp_range_max = 32;
+        highp_int_range_min = 31;
+        highp_int_range_max = 30;
+        const auto at_floor = snapshot();
+        CHECK(at_floor.fragment_highp_float);
+        CHECK(at_floor.gles2_admitted);
+        CHECK(at_floor.fragment_uint32_prelude_supported);
+
+        reset();
+        vertex_highp_precision = 22;
+        const auto low_vertex = snapshot();
+        CHECK(low_vertex.gles2_admitted);
+        CHECK(low_vertex.fragment_uint32_prelude_supported);
+        CHECK(!low_vertex.vertex_uint32_prelude_supported);
+
+        // A missing precision API fails closed on every precision fact.
+        reset();
+        const auto without_api = snapshot_without_precision();
+        CHECK(precision_queries == 0);
+        CHECK(!without_api.fragment_highp_float);
+        CHECK(!without_api.gles2_admitted);
+        CHECK(!without_api.fragment_uint32_prelude_supported);
+        CHECK(!without_api.vertex_uint32_prelude_supported);
     }
 
     void es3_context_skips_es2_queries() {
@@ -176,6 +261,8 @@ namespace {
         CHECK(caps.minor_version == 0);
         CHECK(!caps.is_es2_context());
         CHECK(!caps.gles2_admitted);
+        CHECK(!caps.fragment_uint32_prelude_supported);
+        CHECK(!caps.vertex_uint32_prelude_supported);
         CHECK(string_queries == 1);
         CHECK(extension_queries == 0);
         CHECK(precision_queries == 0);
@@ -192,6 +279,7 @@ int main() {
     full_es2_with_extensions();
     advertised_missing_procedure_fails_closed();
     no_fragment_highp_rejects_es2_admission();
+    uint32_prelude_qualification();
     es3_context_skips_es2_queries();
     return g_failures == 0 ? 0 : 1;
 }

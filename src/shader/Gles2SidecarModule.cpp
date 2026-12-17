@@ -15,6 +15,7 @@
 #include <vector>
 
 #include "shader/Gles2Runtime.hpp"
+#include "shader/Gles2ShaderCache.hpp"
 #include "shader/Gles2Sidecar.h"
 #include "shader/Gles2SourceFrontend.hpp"
 
@@ -28,6 +29,11 @@ namespace {
     using hyprimate::shader::Gles2AdmittedShader;
     using hyprimate::shader::Gles2Attribute;
     using hyprimate::shader::Gles2PackageShader;
+    using hyprimate::shader::Gles2PairBindingRecord;
+    using hyprimate::shader::Gles2PairSourceCache;
+    using hyprimate::shader::Gles2PairSourceCacheEntry;
+    using hyprimate::shader::Gles2PairSourceCacheKey;
+    using hyprimate::shader::Gles2PairStageEntry;
     using hyprimate::shader::Gles2Reflection;
     using hyprimate::shader::Gles2Sampler;
     using hyprimate::shader::Gles2Stage;
@@ -58,6 +64,8 @@ namespace {
         uint8_t major_version,
         uint8_t minor_version,
         uint8_t fragment_highp_float,
+        uint8_t vertex_uint32_prelude_supported,
+        uint8_t fragment_uint32_prelude_supported,
         uint8_t standard_derivatives_available,
         uint8_t shader_texture_lod_available,
         uint8_t draw_buffers_available) {
@@ -66,6 +74,8 @@ namespace {
         capabilities.major_version = major_version;
         capabilities.minor_version = minor_version;
         capabilities.fragment_highp_float = fragment_highp_float != 0;
+        capabilities.vertex_uint32_prelude_supported = vertex_uint32_prelude_supported != 0;
+        capabilities.fragment_uint32_prelude_supported = fragment_uint32_prelude_supported != 0;
         const auto available = [](uint8_t fact) {
             const Gles2ExtensionCapability capability{fact != 0, fact != 0};
             return capability;
@@ -81,6 +91,8 @@ namespace {
             request.major_version,
             request.minor_version,
             request.fragment_highp_float,
+            request.vertex_uint32_prelude_supported,
+            request.fragment_uint32_prelude_supported,
             request.standard_derivatives_available,
             request.shader_texture_lod_available,
             request.draw_buffers_available);
@@ -91,6 +103,8 @@ namespace {
             request.major_version,
             request.minor_version,
             request.fragment_highp_float,
+            request.vertex_uint32_prelude_supported,
+            request.fragment_uint32_prelude_supported,
             request.standard_derivatives_available,
             request.shader_texture_lod_available,
             request.draw_buffers_available);
@@ -205,6 +219,8 @@ namespace {
     // failure the payload is released, `result` is left exactly as the caller
     // reset it, and false is returned so the caller declines without publishing
     // a partial result. On success the payload's strings belong to `result`.
+    bool publish_result(char *source, hyprimate_gles2_result &result, PendingPayload &payload);
+
     bool fill_result(const Gles2AdmittedShader &shader,
         hyprimate_gles2_result &result,
         PendingPayload &payload) {
@@ -227,7 +243,14 @@ namespace {
             release_payload(payload);
             return false;
         }
+        return publish_result(source, result, payload);
+    }
 
+    // Hands the cloned payload over to `result`: the arrays take the
+    // payload's strings, so the payload is abandoned without releasing. On
+    // allocation failure everything is released, `result` is left exactly
+    // as the caller reset it, and false is returned.
+    bool publish_result(char *source, hyprimate_gles2_result &result, PendingPayload &payload) {
         const auto extensions = payload.owned_extensions.empty()
                                     ? nullptr
                                     : new (std::nothrow)
@@ -253,8 +276,6 @@ namespace {
         for (std::size_t index = 0; index < payload.bindings.size(); ++index)
             bindings[index] = payload.bindings[index];
 
-        // Hand the payload over: the vectors' strings now belong to the result,
-        // so the payload is abandoned without releasing.
         result.status = HYPRIMATE_GLES2_RESULT_ADMITTED;
         result.source = source;
         result.extension_count = static_cast<uint32_t>(payload.owned_extensions.size());
@@ -262,6 +283,140 @@ namespace {
         result.binding_count = static_cast<uint32_t>(payload.bindings.size());
         result.bindings = bindings;
         return true;
+    }
+
+    // The paired-source cache is wired only when the build defined a
+    // non-empty HYPRIMATE_GLES2_TRANSLATOR_REVISION; an unwired build (or
+    // an unusable cache base) behaves as if no cache existed.
+#if defined(HYPRIMATE_GLES2_TRANSLATOR_REVISION)
+    constexpr std::string_view k_pair_cache_revision = HYPRIMATE_GLES2_TRANSLATOR_REVISION;
+#else
+    constexpr std::string_view k_pair_cache_revision{};
+#endif
+
+    [[nodiscard]] std::string pair_cache_base_dir() {
+        if (k_pair_cache_revision.empty()) return {};
+        return hyprimate::shader::Gles2ShaderCache::resolve_base_dir();
+    }
+
+    [[nodiscard]] Gles2PairSourceCacheKey make_pair_cache_key(
+        const hyprimate_gles2_source_request &request) {
+        Gles2PairSourceCacheKey key;
+        key.vertex_source = std::span<const std::uint8_t>(
+            reinterpret_cast<const std::uint8_t *>(request.vertex_source), request.vertex_length);
+        key.fragment_source = std::span<const std::uint8_t>(
+            reinterpret_cast<const std::uint8_t *>(request.fragment_source),
+            request.fragment_length);
+        key.is_es = request.is_es;
+        key.major_version = request.major_version;
+        key.minor_version = request.minor_version;
+        key.fragment_highp_float = request.fragment_highp_float;
+        key.vertex_uint32_prelude_supported = request.vertex_uint32_prelude_supported;
+        key.fragment_uint32_prelude_supported = request.fragment_uint32_prelude_supported;
+        key.standard_derivatives_available = request.standard_derivatives_available;
+        key.shader_texture_lod_available = request.shader_texture_lod_available;
+        key.draw_buffers_available = request.draw_buffers_available;
+        key.translator_revision = k_pair_cache_revision;
+        return key;
+    }
+
+    // Flattens one admitted stage into the cache record in the same order
+    // and kinds fill_bindings emits.
+    [[nodiscard]] Gles2PairStageEntry make_pair_stage_entry(const Gles2AdmittedShader &shader) {
+        const Gles2Translation &translation = shader.translation;
+        Gles2PairStageEntry stage;
+        stage.source = translation.source;
+        stage.required_extensions = translation.required_extensions;
+        const Gles2Reflection &reflection = translation.reflection;
+        stage.bindings.reserve(
+            reflection.attributes.size() + reflection.uniforms.size() + reflection.samplers.size());
+        for (const auto &attribute : reflection.attributes) {
+            Gles2PairBindingRecord record;
+            record.kind = HYPRIMATE_GLES2_BINDING_ATTRIBUTE;
+            record.name = attribute.name;
+            record.location = attribute.location;
+            record.scalar_type = static_cast<std::uint32_t>(scalar_kind(attribute.type));
+            record.components = attribute.components;
+            record.columns = attribute.columns;
+            record.array_size = attribute.array_size;
+            stage.bindings.push_back(std::move(record));
+        }
+        for (const auto &uniform : reflection.uniforms) {
+            Gles2PairBindingRecord record;
+            record.kind = HYPRIMATE_GLES2_BINDING_UNIFORM;
+            record.name = uniform.name;
+            record.scalar_type = static_cast<std::uint32_t>(scalar_kind(uniform.type));
+            record.role = static_cast<std::uint32_t>(uniform_role(uniform.role));
+            record.components = uniform.components;
+            record.array_size = uniform.array_size;
+            record.source = uniform.source;
+            stage.bindings.push_back(std::move(record));
+        }
+        for (const auto &sampler : reflection.samplers) {
+            Gles2PairBindingRecord record;
+            record.kind = HYPRIMATE_GLES2_BINDING_SAMPLER;
+            record.name = sampler.name;
+            record.descriptor_set = sampler.descriptor_set;
+            record.binding = sampler.binding;
+            stage.bindings.push_back(std::move(record));
+        }
+        return stage;
+    }
+
+    [[nodiscard]] Gles2PairSourceCacheEntry make_pair_cache_entry(
+        const Gles2AdmittedShader &vertex, const Gles2AdmittedShader &fragment) {
+        Gles2PairSourceCacheEntry entry;
+        entry.vertex = make_pair_stage_entry(vertex);
+        entry.fragment = make_pair_stage_entry(fragment);
+        return entry;
+    }
+
+    // Rebuilds one stage's result from a cache entry. Same allocation
+    // discipline as fill_result: on failure the payload is released and the
+    // result is left exactly as the caller reset it.
+    bool fill_result_from_pair(const Gles2PairStageEntry &stage_entry,
+        hyprimate_gles2_result &result,
+        PendingPayload &payload) {
+        for (const auto &extension : stage_entry.required_extensions) {
+            char *clone = clone_string(extension);
+            if (!clone) {
+                release_payload(payload);
+                return false;
+            }
+            payload.owned_extensions.push_back(clone);
+        }
+        for (const auto &record : stage_entry.bindings) {
+            hyprimate_gles2_binding binding{};
+            binding.kind = record.kind;
+            binding.name = clone_string(record.name);
+            if (!binding.name) {
+                release_payload(payload);
+                return false;
+            }
+            binding.location = record.location;
+            binding.descriptor_set = static_cast<int32_t>(record.descriptor_set);
+            binding.binding = record.binding;
+            binding.scalar_type = static_cast<int32_t>(record.scalar_type);
+            binding.role = static_cast<int32_t>(record.role);
+            binding.components = record.components;
+            binding.columns = record.columns;
+            binding.array_size = record.array_size;
+            if (!record.source.empty()) {
+                binding.source = clone_string(record.source);
+                if (!binding.source) {
+                    release_string(binding.name);
+                    release_payload(payload);
+                    return false;
+                }
+            }
+            payload.bindings.push_back(binding);
+        }
+        char *source = clone_string(stage_entry.source);
+        if (!source) {
+            release_payload(payload);
+            return false;
+        }
+        return publish_result(source, result, payload);
     }
 }  // namespace
 
@@ -352,6 +507,28 @@ HYPRIMATE_GLES2_EXPORT int32_t hyprimate_gles2_translate_sources(
         const std::string_view vertex_source(request->vertex_source, request->vertex_length);
         const std::string_view fragment_source(request->fragment_source, request->fragment_length);
 
+        // Paired-source cache: a hit publishes the stored pair directly;
+        // any miss (including an unusable cache base) falls through to the
+        // live frontend + admission path below. Capability gating is part
+        // of the key, so a hit was admitted under these same facts.
+        const std::string cache_base = pair_cache_base_dir();
+        if (!cache_base.empty()) {
+            const Gles2PairSourceCache cache(cache_base);
+            const auto key = make_pair_cache_key(*request);
+            if (const auto cached = cache.lookup(key)) {
+                PendingPayload vertex_payload;
+                PendingPayload fragment_payload;
+                const bool vertex_ok =
+                    fill_result_from_pair(cached->vertex, *vertex_result, vertex_payload);
+                const bool fragment_ok =
+                    fill_result_from_pair(cached->fragment, *fragment_result, fragment_payload);
+                if (vertex_ok && fragment_ok) return HYPRIMATE_GLES2_OK;
+                // Reconstruction ran out of memory: behave as if no cache.
+                hyprimate_gles2_result_destroy(vertex_result);
+                hyprimate_gles2_result_destroy(fragment_result);
+            }
+        }
+
         const auto compiled = compile_gles2_sources(vertex_source, fragment_source);
         if (!compiled) return decline_pair(compiled.error());
 
@@ -386,6 +563,12 @@ HYPRIMATE_GLES2_EXPORT int32_t hyprimate_gles2_translate_sources(
             hyprimate_gles2_result_destroy(vertex_result);
             hyprimate_gles2_result_destroy(fragment_result);
             return HYPRIMATE_GLES2_ERR_INTERNAL;
+        }
+        // Best-effort store: a cache write failure never changes the outcome.
+        if (!cache_base.empty()) {
+            Gles2PairSourceCache cache(cache_base);
+            (void)cache.store(make_pair_cache_key(*request),
+                make_pair_cache_entry((*admitted)[0], (*admitted)[1]));
         }
         return HYPRIMATE_GLES2_OK;
     } catch (...) {

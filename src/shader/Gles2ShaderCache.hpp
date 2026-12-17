@@ -91,4 +91,94 @@ namespace hyprimate::shader {
         std::string m_base_dir;
     };
 
+    // ---- Paired-source translation cache ----
+    //
+    // The sidecar's hyprimate_gles2_translate_sources path caches the
+    // admitted ESSL 1.00 pair (both stages' source, required extensions
+    // and flattened reflection) keyed on a canonical serialization of
+    // every input that can change the result: the exact bytes of both
+    // ESSL 300 es sources, every semantic request option (ES-ness,
+    // version, precision profile per stage, extension facts) and the
+    // translator revision the build wired
+    // (HYPRIMATE_GLES2_TRANSLATOR_REVISION). Pass names and shader
+    // labels are deliberately excluded: they reach decline reasons only,
+    // and declines are never cached.
+    //
+    // Layout: <base>/hyprimate/gles2-pair-v1/<first-two-key-hex>/<full-key>.bin.
+    // Validation and atomic publication follow Gles2ShaderCache: any read
+    // problem (missing, truncated, corrupt, wrong magic/schema/key,
+    // unreadable, oversized, incompatible record) is a miss that the
+    // caller regenerates, never an error; write problems are reported,
+    // never fatal. Entries above max_entry_bytes are refused on write and
+    // treated as a miss on read, and parsing is bounds-checked end to
+    // end, so a crafted file cannot drive unbounded work.
+    struct Gles2PairSourceCacheKey {
+        std::span<const std::uint8_t> vertex_source;
+        std::span<const std::uint8_t> fragment_source;
+        std::uint8_t is_es = 0;
+        std::uint8_t major_version = 0;
+        std::uint8_t minor_version = 0;
+        std::uint8_t fragment_highp_float = 0;
+        std::uint8_t vertex_uint32_prelude_supported = 0;
+        std::uint8_t fragment_uint32_prelude_supported = 0;
+        std::uint8_t standard_derivatives_available = 0;
+        std::uint8_t shader_texture_lod_available = 0;
+        std::uint8_t draw_buffers_available = 0;
+        std::string translator_revision;
+    };
+
+    // One flattened ABI binding record; `source` is the synthetic-uniform
+    // source name and empty when the record has none.
+    struct Gles2PairBindingRecord {
+        std::uint32_t kind = 0;
+        std::uint32_t location = 0;
+        std::uint32_t descriptor_set = 0;
+        std::uint32_t binding = 0;
+        std::uint32_t scalar_type = 0;
+        std::uint32_t role = 0;
+        std::uint32_t components = 1;
+        std::uint32_t columns = 1;
+        std::uint32_t array_size = 1;
+        std::string name;
+        std::string source;
+    };
+
+    struct Gles2PairStageEntry {
+        std::string source;  // the admitted ESSL 1.00 translation
+        std::vector<std::string> required_extensions;
+        std::vector<Gles2PairBindingRecord> bindings;
+    };
+
+    struct Gles2PairSourceCacheEntry {
+        Gles2PairStageEntry vertex;
+        Gles2PairStageEntry fragment;
+    };
+
+    class Gles2PairSourceCache {
+      public:
+        static constexpr std::size_t max_entry_bytes = 4U * 1024U * 1024U;
+        static constexpr std::uint32_t schema_version = 1U;
+
+        // `<base>` follows Gles2ShaderCache's resolution rule.
+        explicit Gles2PairSourceCache(std::string base_dir);
+
+        // The full lowercase hex key for `key`.
+        [[nodiscard]] static std::string key_hex(const Gles2PairSourceCacheKey &key);
+
+        // The entry for `key`, or nullopt on any read problem. Never throws.
+        [[nodiscard]] std::optional<Gles2PairSourceCacheEntry> lookup(
+            const Gles2PairSourceCacheKey &key) const;
+
+        // Stores `entry` under `key`, atomically. Fails only on I/O or
+        // size-cap problems; the failure is reported, never fatal.
+        [[nodiscard]] std::expected<void, std::string> store(
+            const Gles2PairSourceCacheKey &key, const Gles2PairSourceCacheEntry &entry);
+
+      private:
+        [[nodiscard]] static std::array<std::uint8_t, 32> key_digest(
+            const Gles2PairSourceCacheKey &key);
+        [[nodiscard]] std::string entry_path(const std::string &key_hex) const;
+        std::string m_base_dir;
+    };
+
 }  // namespace hyprimate::shader

@@ -121,13 +121,18 @@ void main() {
     uniform highp uint b;
     uniform highp uint seed;
     layout(location = 0) out vec4 color;
+    highp uint add_split(highp uint lhs, highp uint rhs) { return lhs + rhs; }
+    void subtract_split(inout highp uint value, highp uint rhs) { value -= rhs; }
     void main() {
         vec2 p = gl_FragCoord.xy;
         float x = p.x;
         uint s = seed & 31u;
         uint v = 0u;
-        if (x < 1.0) v = a + b;
-        else if (x < 2.0) v = a - b;
+        if (x < 1.0) v = add_split(a, b);
+        else if (x < 2.0) {
+            v = a;
+            subtract_split(v, b);
+        }
         else if (x < 3.0) v = a * b;
         else if (x < 4.0) v = a & b;
         else if (x < 5.0) v = a | b;

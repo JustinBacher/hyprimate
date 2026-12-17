@@ -73,6 +73,8 @@ namespace hyprimate::shader {
         std::uint8_t major_version = 0;
         std::uint8_t minor_version = 0;
         bool fragment_highp_float = false;
+        bool vertex_uint32_prelude_supported = false;
+        bool fragment_uint32_prelude_supported = false;
         bool standard_derivatives_available = false;
         bool shader_texture_lod_available = false;
         bool draw_buffers_available = false;
@@ -93,6 +95,8 @@ namespace hyprimate::shader {
         std::uint8_t major_version = 0;
         std::uint8_t minor_version = 0;
         bool fragment_highp_float = false;
+        bool vertex_uint32_prelude_supported = false;
+        bool fragment_uint32_prelude_supported = false;
         bool standard_derivatives_available = false;
         bool shader_texture_lod_available = false;
         bool draw_buffers_available = false;

@@ -12,6 +12,7 @@
 #include <spirv_glsl.hpp>
 
 #include "Gles2FeatureLowering.hpp"
+#include "gl/Gles2VolumeAtlas.hpp"
 
 namespace hyprimate::shader {
     namespace {
@@ -21,9 +22,17 @@ namespace hyprimate::shader {
             std::string texture_size_name;
         };
 
+        struct VolumeSamplerInfo {
+            std::uint32_t variable_id = 0;
+            std::string name;
+            std::string function_name;
+        };
+
         struct FeatureState {
             std::map<std::uint32_t, SamplerInfo> used_samplers;
             std::unordered_map<std::uint32_t, SamplerInfo> operation_samplers;
+            std::unordered_map<std::uint32_t, VolumeSamplerInfo> volume_samplers;
+            std::unordered_map<std::uint32_t, VolumeSamplerInfo> volume_samples;
             std::unordered_map<std::uint32_t, std::uint32_t> vertex_id_left_shifts;
             bool vertex_id_used = false;
         };
@@ -94,6 +103,93 @@ namespace hyprimate::shader {
             return op == spv::Op::OpImageFetch || op == spv::Op::OpImageSparseFetch;
         }
 
+        // Index of the image operand for every instruction that consumes a
+        // sampler image, or nullopt when the instruction does not. OpImageWrite
+        // has no result id (the image is operand 0); OpImageSparseTexelsResident
+        // takes only the image (operand 1).
+        [[nodiscard]] std::optional<std::uint32_t> image_operand_index(spv::Op op) noexcept {
+            switch (op) {
+                case spv::Op::OpImageTexelPointer:
+                case spv::Op::OpImageSampleImplicitLod:
+                case spv::Op::OpImageSampleExplicitLod:
+                case spv::Op::OpImageSampleDrefImplicitLod:
+                case spv::Op::OpImageSampleDrefExplicitLod:
+                case spv::Op::OpImageSampleProjImplicitLod:
+                case spv::Op::OpImageSampleProjExplicitLod:
+                case spv::Op::OpImageSampleProjDrefImplicitLod:
+                case spv::Op::OpImageSampleProjDrefExplicitLod:
+                case spv::Op::OpImageFetch:
+                case spv::Op::OpImageGather:
+                case spv::Op::OpImageDrefGather:
+                case spv::Op::OpImageRead:
+                case spv::Op::OpImageQueryFormat:
+                case spv::Op::OpImageQueryOrder:
+                case spv::Op::OpImageQuerySizeLod:
+                case spv::Op::OpImageQuerySize:
+                case spv::Op::OpImageQueryLod:
+                case spv::Op::OpImageQueryLevels:
+                case spv::Op::OpImageQuerySamples:
+                case spv::Op::OpImageSparseSampleImplicitLod:
+                case spv::Op::OpImageSparseSampleExplicitLod:
+                case spv::Op::OpImageSparseSampleDrefImplicitLod:
+                case spv::Op::OpImageSparseSampleDrefExplicitLod:
+                case spv::Op::OpImageSparseSampleProjImplicitLod:
+                case spv::Op::OpImageSparseSampleProjExplicitLod:
+                case spv::Op::OpImageSparseSampleProjDrefImplicitLod:
+                case spv::Op::OpImageSparseSampleProjDrefExplicitLod:
+                case spv::Op::OpImageSparseFetch:
+                case spv::Op::OpImageSparseGather:
+                case spv::Op::OpImageSparseDrefGather:
+                case spv::Op::OpImageSparseRead:
+                    return 2;
+                case spv::Op::OpImageWrite:
+                    return 0;
+                case spv::Op::OpImageSparseTexelsResident:
+                    return 1;
+                default:
+                    return std::nullopt;
+            }
+        }
+
+        [[nodiscard]] std::string image_op_construct(spv::Op op) {
+            switch (op) {
+                case spv::Op::OpImageSampleExplicitLod:
+                    return "textureLod";
+                case spv::Op::OpImageFetch:
+                case spv::Op::OpImageSparseFetch:
+                    return "texelFetch";
+                case spv::Op::OpImageGather:
+                case spv::Op::OpImageDrefGather:
+                case spv::Op::OpImageSparseGather:
+                case spv::Op::OpImageSparseDrefGather:
+                    return "textureGather";
+                case spv::Op::OpImageRead:
+                case spv::Op::OpImageSparseRead:
+                    return "textureRead";
+                case spv::Op::OpImageWrite:
+                    return "imageStore";
+                case spv::Op::OpImageQuerySize:
+                case spv::Op::OpImageQuerySizeLod:
+                    return "textureSize";
+                case spv::Op::OpImageQueryLod:
+                    return "textureQueryLod";
+                case spv::Op::OpImageQueryLevels:
+                    return "textureQueryLevels";
+                case spv::Op::OpImageQuerySamples:
+                    return "textureQuerySamples";
+                case spv::Op::OpImageQueryFormat:
+                    return "textureQueryFormat";
+                case spv::Op::OpImageQueryOrder:
+                    return "textureQueryOrder";
+                case spv::Op::OpImageTexelPointer:
+                    return "texelPointer";
+                case spv::Op::OpImageSparseTexelsResident:
+                    return "sparseTexelsResident";
+                default:
+                    return "texture";
+            }
+        }
+
         [[nodiscard]] bool is_vertex_derivative(spv::Op op) noexcept {
             return op == spv::Op::OpDPdx || op == spv::Op::OpDPdy || op == spv::Op::OpFwidth ||
                    op == spv::Op::OpDPdxFine || op == spv::Op::OpDPdyFine ||
@@ -128,7 +224,7 @@ namespace hyprimate::shader {
     }  // namespace
 
     std::expected<void, std::string> configure_gles2_features(
-        Gles2CompilerGLSL &compiler, Gles2Stage stage) {
+        Gles2CompilerGLSL &compiler, Gles2Stage stage, const Gles2Options &options) {
         auto &state = feature_state(compiler);
         state = FeatureState{};
         if (stage != compiler.stage())
@@ -138,6 +234,34 @@ namespace hyprimate::shader {
         const auto active = compiler.get_active_interface_variables();
         if (stage == Gles2Stage::Fragment && resources.stage_outputs.size() > 1)
             compiler.require_extension_internal("GL_EXT_draw_buffers");
+
+        std::map<std::string, hyprimate::gl::Gles2VolumeSamplerRewrite> volume_inputs;
+        std::unordered_set<std::string> volume_helper_names;
+        for (const auto &input : options.volume_atlases) {
+            if (volume_inputs.contains(input.sampler_name))
+                return std::unexpected(
+                    diagnostic("volume atlas", input.sampler_name, "duplicate sampler name"));
+            const auto rewrite = hyprimate::gl::generate_gles2_volume_sampler(
+                input.volume, input.layout, input.sampler_name);
+            if (!rewrite)
+                return std::unexpected(
+                    diagnostic("volume atlas", input.sampler_name, rewrite.error()));
+            if (!volume_helper_names.insert(rewrite->function_name).second)
+                return std::unexpected(diagnostic("volume atlas",
+                    input.sampler_name,
+                    "helper name collides after GLSL identifier sanitization"));
+            for (const auto &uniform : resources.gl_plain_uniforms) {
+                if (fallback_sampler_name(compiler, uniform.id) == rewrite->function_name)
+                    return std::unexpected(diagnostic("volume atlas",
+                        input.sampler_name,
+                        "helper name conflicts with a user uniform"));
+            }
+            volume_inputs.emplace(input.sampler_name, std::move(*rewrite));
+        }
+        auto volume_input_for = [&](const std::string &name) {
+            const auto entry = volume_inputs.find(name);
+            return entry == volume_inputs.end() ? nullptr : &entry->second;
+        };
 
         for (const auto id : active) {
             const auto &variable = compiler.get<spirv_cross::SPIRVariable>(id);
@@ -187,9 +311,13 @@ namespace hyprimate::shader {
             if (image.image.arrayed)
                 return std::unexpected(
                     diagnostic(construct, name, "array samplers are not supported in GLES 2.0"));
-            if (image.image.dim == spv::Dim3D)
+            if (image.image.dim == spv::Dim3D) {
+                if (volume_input_for(name))
+                    return std::unexpected(diagnostic(
+                        construct, name, "is not served by the 3D texture atlas lowering"));
                 return std::unexpected(diagnostic(
                     construct, name, "sampler3D requires the Phase D texture-atlas lowering"));
+            }
             if (image.image.ms)
                 return std::unexpected(diagnostic(
                     construct, name, "multisample samplers are not supported in GLES 2.0"));
@@ -278,6 +406,53 @@ namespace hyprimate::shader {
                             operands[1], load != image_sources.end() ? load->second : operands[2]);
                         continue;
                     }
+                    // 3D images are only admissible through the volume-atlas
+                    // lowering; classify every other image use here so fetch
+                    // and size keep their dedicated messages below.
+                    const auto image_index = image_operand_index(op);
+                    if (image_index && instruction.length > *image_index &&
+                        !is_texture_fetch_operation(op) && !is_texture_size_operation(op)) {
+                        auto image_id = operands[*image_index];
+                        if (auto it = image_sources.find(image_id); it != image_sources.end())
+                            image_id = it->second;
+                        const auto &image_type = compiler.expression_type(image_id);
+                        if ((image_type.basetype == spirv_cross::SPIRType::Image ||
+                                image_type.basetype == spirv_cross::SPIRType::SampledImage) &&
+                            image_type.image.dim == spv::Dim3D) {
+                            const auto construct = image_op_construct(op);
+                            auto *variable = compiler.maybe_get_backing_variable(image_id);
+                            if (!variable || variable->storage != spv::StorageClassUniformConstant)
+                                return std::unexpected(diagnostic(construct,
+                                    fallback_sampler_name(compiler, image_id),
+                                    "non-global samplers are not supported"));
+                            const std::string name =
+                                fallback_sampler_name(compiler, variable->self);
+                            if (!volume_input_for(name))
+                                return std::unexpected(diagnostic(
+                                    construct, name, "requires an admitted volume atlas input"));
+                            // The vertex stage lowers texture() to an explicit LOD of zero and
+                            // the atlas is single-level, so that sampling is served as-is.
+                            const bool implicit_lod = (op == spv::Op::OpImageSampleImplicitLod &&
+                                                       instruction.length == 4);
+                            auto *lod_constant =
+                                (op == spv::Op::OpImageSampleExplicitLod && instruction.length >= 6)
+                                    ? compiler.maybe_get<spirv_cross::SPIRConstant>(operands[5])
+                                    : nullptr;
+                            const bool explicit_lod_zero =
+                                (op == spv::Op::OpImageSampleExplicitLod &&
+                                    instruction.length >= 6 &&
+                                    (operands[4] & ~std::uint32_t{spv::ImageOperandsLodMask}) ==
+                                        0 &&
+                                    lod_constant != nullptr && lod_constant->scalar() == 0U);
+                            if (!implicit_lod && !explicit_lod_zero)
+                                return std::unexpected(diagnostic(construct,
+                                    name,
+                                    "is not served by the 3D texture atlas lowering"));
+                            state.volume_samples[operands[1]] = VolumeSamplerInfo{
+                                variable->self, name, volume_input_for(name)->function_name};
+                            continue;
+                        }
+                    }
                     if (!is_texture_fetch_operation(op) && !is_texture_size_operation(op)) continue;
                     if (instruction.length < 3)
                         return std::unexpected(
@@ -330,6 +505,17 @@ namespace hyprimate::shader {
             }
         }
 
+        for (const auto &[name, rewrite] : volume_inputs) {
+            for (const auto &sampler : resources.sampled_images) {
+                if (fallback_sampler_name(compiler, sampler.id) != name) continue;
+                const auto &image = compiler.get<spirv_cross::SPIRType>(sampler.base_type_id);
+                if (image.image.dim != spv::Dim3D)
+                    return std::unexpected(
+                        diagnostic("volume atlas", name, "declared sampler is not a sampler3D"));
+                break;
+            }
+        }
+
         for (const auto &sampler : resources.sampled_images) {
             if (!active.contains(sampler.id)) continue;
             const auto &image = compiler.get<spirv_cross::SPIRType>(sampler.base_type_id);
@@ -339,6 +525,16 @@ namespace hyprimate::shader {
                 return std::unexpected(diagnostic("texture",
                     fallback_sampler_name(compiler, sampler.id),
                     "integer samplers require integer texture packing (Phase D)"));
+            if (image.image.dim == spv::Dim3D) {
+                const std::string name = fallback_sampler_name(compiler, sampler.id);
+                const auto admitted = volume_inputs.find(name);
+                if (admitted == volume_inputs.end())
+                    return std::unexpected(diagnostic(
+                        "sampler3D", name, "requires the Phase D texture-atlas lowering"));
+                state.volume_samplers[sampler.id] =
+                    VolumeSamplerInfo{sampler.id, name, admitted->second.function_name};
+                compiler.add_header_line("precision highp float;\n" + admitted->second.source);
+            }
         }
 
         return {};
@@ -354,6 +550,20 @@ namespace hyprimate::shader {
                 diagnostic("gl_VertexID", {}, "is only supported as a vertex-stage input"));
         feature_state(compiler).vertex_id_used = true;
         emitted = "int(a_vertex_id)";
+        return true;
+    }
+
+    std::expected<bool, std::string> lower_gles2_volume_sampler_type(Gles2CompilerGLSL &compiler,
+        const spirv_cross::SPIRType &type,
+        std::uint32_t variable_id,
+        std::string &emitted) {
+        if (type.basetype != spirv_cross::SPIRType::Image &&
+            type.basetype != spirv_cross::SPIRType::SampledImage)
+            return false;
+        if (type.image.dim != spv::Dim3D) return false;
+        const auto &state = feature_state(compiler);
+        if (!state.volume_samplers.contains(variable_id)) return false;
+        emitted = "sampler2D";
         return true;
     }
 
@@ -430,10 +640,10 @@ namespace hyprimate::shader {
             if (!constant) return std::nullopt;
             return constant->scalar_i64();
         };
-        auto mask_exponent = [](std::uint64_t mask) -> std::optional<std::uint32_t> {
+        auto mask_exponent = [](std::uint64_t mask) -> std::optional<std::uint64_t> {
             const std::uint64_t next = mask + 1U;
             if (next == 0 || (next & (next - 1U)) != 0) return std::nullopt;
-            std::uint32_t exponent = 0;
+            std::uint64_t exponent = 0;
             for (std::uint64_t value = next; value > 1U; value >>= 1U) ++exponent;
             return exponent;
         };
@@ -503,6 +713,30 @@ namespace hyprimate::shader {
     std::expected<bool, std::string> lower_gles2_feature_texture(
         Gles2CompilerGLSL &compiler, const spirv_cross::Instruction &instruction, bool sparse) {
         const auto op = static_cast<spv::Op>(instruction.op);
+        if ((op == spv::Op::OpImageSampleImplicitLod || op == spv::Op::OpImageSampleExplicitLod) &&
+            !sparse) {
+            const auto *operands = compiler.stream(instruction);
+            const std::uint32_t expected_length = op == spv::Op::OpImageSampleImplicitLod ? 4U : 6U;
+            if (!operands || instruction.length < expected_length)
+                return std::unexpected(diagnostic("texture", {}, "malformed image operation"));
+            const auto &state = feature_state(compiler);
+            const auto sample = state.volume_samples.find(operands[1]);
+            if (sample == state.volume_samples.end()) return false;
+            const auto &sampler = sample->second;
+            const auto &coord_type = compiler.expression_type(operands[3]);
+            if (coord_type.basetype != spirv_cross::SPIRType::Float || coord_type.vecsize != 3)
+                return std::unexpected(
+                    diagnostic("texture", sampler.name, "3D texture coordinates must be vec3"));
+            const auto &result_type = compiler.get<spirv_cross::SPIRType>(operands[0]);
+            if (result_type.vecsize != 4)
+                return std::unexpected(
+                    diagnostic("texture", sampler.name, "volume sampling expects a vec4 result"));
+            const std::string expression = "vec4(" + sampler.function_name + "(" +
+                                           compiler.to_expression(operands[2]) + ", " +
+                                           compiler.to_expression(operands[3]) + "))";
+            compiler.emit_op(operands[0], operands[1], expression, false);
+            return true;
+        }
         if (!is_texture_fetch_operation(op)) return false;
         const auto *operands = compiler.stream(instruction);
         if (!operands || instruction.length < 4)

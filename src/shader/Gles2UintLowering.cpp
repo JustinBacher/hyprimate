@@ -520,6 +520,7 @@ namespace hyprimate::shader {
 
     std::expected<void, std::string> configure_gles2_uint32(
         Gles2CompilerGLSL &compiler, bool emulate) {
+        compiler.emulate_uint32_ = emulate;
         bool has_uint = false;
         bool has_unsupported_width = false;
         for (const auto id : compiler.ir.ids_for_type[spirv_cross::TypeType]) {
@@ -534,9 +535,6 @@ namespace hyprimate::shader {
                     "four components only");
         }
         if (!has_uint) return {};
-        if (!emulate)
-            return std::unexpected(
-                "uint use requires GLES2 uint32 emulation, but emulation is disabled");
         if (has_unsupported_width)
             return std::unexpected(
                 "GLES2 uint32 emulation does not support unsigned integer types with widths other "
@@ -551,9 +549,15 @@ namespace hyprimate::shader {
         return remap_uint_constants(compiler.ir);
     }
 
+    namespace {
+        constexpr auto uint_precision_decline =
+            "uint32 emulation is disabled: uint use requires a qualified highp precision profile";
+    }
+
     std::expected<bool, std::string> lower_gles2_uint_type(
-        Gles2CompilerGLSL &, const SPIRType &type, std::uint32_t, std::string &emitted) {
+        Gles2CompilerGLSL &compiler, const SPIRType &type, std::uint32_t, std::string &emitted) {
         if (type.basetype != SPIRType::UInt) return false;
+        if (!compiler.emulate_uint32_) return std::unexpected(uint_precision_decline);
         if (type.width != 32)
             return std::unexpected(
                 "GLES2 uint lowering only supports 32-bit unsigned integer types");
@@ -591,10 +595,32 @@ namespace hyprimate::shader {
     std::expected<bool, std::string> lower_gles2_uint_instruction(
         Gles2CompilerGLSL &compiler, const spirv_cross::Instruction &instruction) {
         const auto *ops = compiler.stream(instruction);
-        if (!ops || instruction.length == 0 || !uses_logical_uint(compiler.ir, instruction))
-            return false;
+        if (!ops || instruction.length == 0) return false;
         const auto opcode = static_cast<Op>(instruction.op);
-        if (opcode == Op::OpBitcast) return false;
+        // A logical vector component is a column of the packed matrix, not
+        // a scalar swizzle. Let the backend record the pointer dependencies
+        // before replacing just its expression with the packed lvalue.
+        if ((opcode == Op::OpAccessChain || opcode == Op::OpInBoundsAccessChain) &&
+            instruction.length == 4) {
+            const auto *base = logical_value_type(compiler.ir, ops[2]);
+            const auto lanes = base ? uint_lane_count(compiler.ir, *base) : std::nullopt;
+            if (lanes && *lanes > 1) {
+                const auto *index = compiler.maybe_get<SPIRConstant>(ops[3]);
+                if (!index || index->specialization || index->scalar() >= *lanes)
+                    return std::unexpected(
+                        "GLES2 needs a static component index in a packed uint vector");
+                compiler.spirv_cross::CompilerGLSL::emit_instruction(instruction);
+                const auto expression = compiler.to_expression(ops[2]);
+                compiler.get<SPIRExpression>(ops[1]).expression =
+                    expression + "[" + std::to_string(index->scalar()) + "].xy";
+                return true;
+            }
+        }
+        // These operations preserve the lowered representation. The backend
+        // must track both reads and writes to infer and invalidate inout args.
+        if (opcode == Op::OpBitcast || opcode == Op::OpFunctionCall || opcode == Op::OpLoad ||
+            opcode == Op::OpStore || !uses_logical_uint(compiler.ir, instruction))
+            return false;
 
         const auto result_type = ops[0];
         const auto result_id = ops[1];
@@ -849,10 +875,6 @@ namespace hyprimate::shader {
                     !lowered)
                     return std::unexpected(lowered.error());
                 return true;
-            case Op::OpLoad:
-                if (!result_is_uint) break;
-                compiler.emit_op(result_type, result_id, compiler.to_expression(ops[2]), true);
-                return true;
             default:
                 break;
         }
@@ -941,6 +963,7 @@ namespace hyprimate::shader {
             if (needed) break;
         }
         if (!needed) return {};
+        if (!compiler.emulate_uint32_) return std::unexpected(uint_precision_decline);
 
         const std::string helpers = R"GLSL(precision highp float;
 

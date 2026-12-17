@@ -79,13 +79,16 @@ if(BUILD_TESTING AND HYPRIMATE_CONTINUATION_WITNESS)
     target_compile_definitions(shader-gles PRIVATE HYPRIMATE_WORKER_TIMING_TRACE=1)
 endif()
 
+add_library(gles2-sidecar-loader STATIC src/shader/Gles2SidecarLoader.cpp)
+target_include_directories(gles2-sidecar-loader PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
+target_link_libraries(gles2-sidecar-loader PRIVATE hyprimate-plugin-options ${CMAKE_DL_LIBS})
+
 target_sources(shader-gles PRIVATE
     src/shader/GlesWasm.cpp
     src/shader/ContinuationConsumer.cpp
     src/shader/Gles2RasterExecution.cpp
-    src/shader/Gles2SidecarLoader.cpp
     src/gl/Gles2Resources.cpp)
-target_link_libraries(shader-gles PRIVATE shader-wasm shader-package-wasm hyprimate-plugin-options ${CMAKE_DL_LIBS})
+target_link_libraries(shader-gles PRIVATE shader-wasm shader-package-wasm hyprimate-plugin-options gles2-sidecar-loader)
 
 option(HYPRIMATE_INSTALL_GLES2_COMPAT "Install the optional GLES 2.0 compatibility sidecar" OFF)
 set(_hyprimate_build_gles2_compiler_default ${BUILD_TESTING})
@@ -97,6 +100,11 @@ option(HYPRIMATE_BUILD_GLES2_COMPILER
 if(HYPRIMATE_INSTALL_GLES2_COMPAT AND NOT HYPRIMATE_BUILD_GLES2_COMPILER)
     message(FATAL_ERROR "HYPRIMATE_INSTALL_GLES2_COMPAT requires HYPRIMATE_BUILD_GLES2_COMPILER=ON")
 endif()
+if(BUILD_TESTING OR HYPRIMATE_BUILD_GLES2_COMPILER)
+    add_library(gles2-volume-atlas STATIC src/gl/Gles2VolumeAtlas.cpp)
+    target_include_directories(gles2-volume-atlas PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
+    target_link_libraries(gles2-volume-atlas PRIVATE hyprimate-plugin-options)
+endif()
 if(HYPRIMATE_BUILD_GLES2_COMPILER)
     include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/HyprimateShaderToolchain.cmake")
     hyprimate_fetch_shader_toolchain()
@@ -107,7 +115,7 @@ if(HYPRIMATE_BUILD_GLES2_COMPILER)
         src/shader/Gles2Runtime.cpp
         src/shader/Gles2MrtSplit.cpp)
     target_include_directories(hyprimate-gles2-compiler PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
-    target_link_libraries(hyprimate-gles2-compiler PUBLIC spirv-cross-glsl)
+    target_link_libraries(hyprimate-gles2-compiler PUBLIC spirv-cross-glsl PRIVATE gles2-volume-atlas)
     set_target_properties(hyprimate-gles2-compiler PROPERTIES POSITION_INDEPENDENT_CODE ON)
 
     add_library(hyprimate-gles2-source-frontend STATIC src/shader/Gles2SourceFrontend.cpp)
@@ -115,7 +123,37 @@ if(HYPRIMATE_BUILD_GLES2_COMPILER)
     target_link_libraries(hyprimate-gles2-source-frontend PRIVATE glslang::SPIRV glslang-default-resource-limits)
     set_target_properties(hyprimate-gles2-source-frontend PROPERTIES POSITION_INDEPENDENT_CODE ON)
 
-    add_library(hyprimate-gles2-compat SHARED src/shader/Gles2SidecarModule.cpp)
+    add_library(hyprimate-gles2-compat SHARED
+        src/shader/Gles2SidecarModule.cpp
+        src/shader/Gles2ShaderCache.cpp)
+
+    # The sidecar cache must not reuse results from a different translator.
+    get_target_property(gles2_compiler_sources hyprimate-gles2-compiler SOURCES)
+    get_target_property(gles2_frontend_sources hyprimate-gles2-source-frontend SOURCES)
+    get_target_property(gles2_sidecar_sources hyprimate-gles2-compat SOURCES)
+    set(gles2_revision_inputs
+        ${gles2_compiler_sources} ${gles2_frontend_sources} ${gles2_sidecar_sources}
+        src/shader/Gles2Compiler.hpp
+        src/shader/Gles2FeatureLowering.hpp
+        src/shader/Gles2UintLowering.hpp
+        src/shader/Gles2Runtime.hpp
+        src/shader/Gles2MrtSplit.hpp
+        src/shader/Gles2SourceFrontend.hpp
+        src/shader/Gles2Sidecar.h
+        src/shader/Gles2ShaderCache.hpp
+        src/gl/Gles2Capabilities.hpp
+        src/gl/Gles2VolumeAtlas.hpp
+        src/gl/Gles2VolumeAtlas.cpp
+        cmake/HyprimateShaderToolchain.cmake)
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${gles2_revision_inputs})
+    set(gles2_revision_material "")
+    foreach(input IN LISTS gles2_revision_inputs)
+        file(SHA256 "${CMAKE_CURRENT_SOURCE_DIR}/${input}" digest)
+        string(APPEND gles2_revision_material "${digest}")
+    endforeach()
+    string(SHA256 gles2_revision "${gles2_revision_material}")
+    target_compile_definitions(hyprimate-gles2-compat PRIVATE
+        HYPRIMATE_GLES2_TRANSLATOR_REVISION="${gles2_revision}")
     target_link_libraries(hyprimate-gles2-compat PRIVATE
         hyprimate-gles2-compiler hyprimate-gles2-source-frontend)
     set(sidecar_exports "${CMAKE_CURRENT_SOURCE_DIR}/src/shader/Gles2Sidecar.exports")
@@ -196,12 +234,19 @@ if(BUILD_TESTING)
         hyprimate_configure_software_egl_test(2.0 gles2-mrt-split-tests)
 
         add_executable(gles2-sidecar-tests
-            src/shader/tests/Gles2SidecarTests.cpp src/shader/Gles2SidecarLoader.cpp)
+            src/shader/tests/Gles2SidecarTests.cpp)
         target_link_libraries(gles2-sidecar-tests PRIVATE
-            shader-package glslang::SPIRV glslang-default-resource-limits ${CMAKE_DL_LIBS})
+            shader-package glslang::SPIRV glslang-default-resource-limits gles2-sidecar-loader)
         add_dependencies(gles2-sidecar-tests hyprimate-gles2-compat)
         add_test(NAME gles2-sidecar-tests COMMAND gles2-sidecar-tests
             $<TARGET_FILE:hyprimate-gles2-compat> "${CMAKE_CURRENT_SOURCE_DIR}/effects")
+
+        add_executable(gles2-volume-lowering-tests src/shader/tests/Gles2VolumeLoweringTests.cpp
+            src/gl/Gles2TextureAtlas.cpp)
+        target_link_libraries(gles2-volume-lowering-tests PRIVATE hyprimate-gles2-compiler
+            glslang::SPIRV glslang-default-resource-limits PkgConfig::TEST_EGL)
+        add_test(NAME gles2-volume-lowering-tests COMMAND gles2-volume-lowering-tests)
+        hyprimate_configure_software_egl_test(2.0 gles2-volume-lowering-tests)
 
         add_executable(gles2-raster-execution-tests
             src/shader/tests/Gles2RasterExecutionTests.cpp)

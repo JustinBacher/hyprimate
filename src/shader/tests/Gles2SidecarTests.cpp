@@ -6,8 +6,14 @@
 // dependency. argv[1] is the sidecar library; argv[2] (or HYPRIMATE_EFFECTS_DIR)
 // is the effects root for the authored Fade pair.
 
+#include <algorithm>
+#include <cstdint>
 #include <cstdlib>
+#include <filesystem>
+#include <fstream>
 #include <iostream>
+#include <iterator>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -18,6 +24,9 @@
 #include <glslang/Public/ResourceLimits.h>
 #include <glslang/Public/ShaderLang.h>
 #include <glslang/SPIRV/GlslangToSpv.h>
+#include <sys/stat.h>
+#include <sys/wait.h>
+#include <unistd.h>
 
 #include "shader/Gles2Sidecar.h"
 #include "shader/Gles2SidecarLoader.hpp"
@@ -26,6 +35,7 @@
 namespace {
     using hyprimate::shader::Gles2SidecarBindingKind;
     using hyprimate::shader::Gles2SidecarLoader;
+    using hyprimate::shader::Gles2SidecarOutcome;
     using hyprimate::shader::Gles2SidecarRequest;
     using hyprimate::shader::Gles2SidecarSourceRequest;
     using hyprimate::shader::Gles2SidecarStage;
@@ -67,6 +77,28 @@ layout(location = 0) out vec4 color;
 void main() { color = vec4(dFdx(gl_FragCoord.x), dFdy(gl_FragCoord.y), fwidth(gl_FragCoord.x), 1.0); }
 )";
 
+    // A minimal hand-authored ESSL 300 es pair: the frontend trusts sources
+    // that open with the generated '#version 300 es' line, and the matched
+    // hypr_value varying links cleanly.
+    constexpr const char *kPairVertex = R"(#version 300 es
+in vec2 hypr_position;
+out float hypr_value;
+void main() { gl_Position = vec4(hypr_position, 0.0, 1.0); hypr_value = hypr_position.x; }
+)";
+
+    constexpr const char *kPairFragment = R"(#version 300 es
+precision highp float;
+in float hypr_value;
+out vec4 hypr_color;
+void main() { hypr_color = vec4(hypr_value); }
+)";
+
+    // The same pair with different fragment bytes: a valid program, a
+    // different cache key.
+    constexpr std::string_view kPairFragmentTouch =
+        "#version 300 es\nprecision highp float;\nin float hypr_value;\n"
+        "out vec4 hypr_color;\nvoid main() { hypr_color = vec4(hypr_value); }\n// touched\n";
+
     // A request against a fully capable GLES 2.0 context snapshot. The caller
     // owns `spirv`; the request only borrows it.
     [[nodiscard]] Gles2SidecarRequest capable_request(
@@ -80,6 +112,8 @@ void main() { color = vec4(dFdx(gl_FragCoord.x), dFdy(gl_FragCoord.y), fwidth(gl
         request.major_version = 2;
         request.minor_version = 0;
         request.fragment_highp_float = true;
+        request.vertex_uint32_prelude_supported = true;
+        request.fragment_uint32_prelude_supported = true;
         request.standard_derivatives_available = true;
         request.shader_texture_lod_available = true;
         request.draw_buffers_available = true;
@@ -100,6 +134,8 @@ void main() { color = vec4(dFdx(gl_FragCoord.x), dFdy(gl_FragCoord.y), fwidth(gl
         request.major_version = 2;
         request.minor_version = 0;
         request.fragment_highp_float = true;
+        request.vertex_uint32_prelude_supported = true;
+        request.fragment_uint32_prelude_supported = true;
         request.standard_derivatives_available = true;
         request.shader_texture_lod_available = true;
         request.draw_buffers_available = true;
@@ -129,6 +165,84 @@ void main() { color = vec4(dFdx(gl_FragCoord.x), dFdy(gl_FragCoord.y), fwidth(gl
         check(static_cast<bool>(validated), validated ? "" : validated.error().c_str());
         check(loaded->passes.size() == 1, "fade declares one render pass");
         return std::move(*loaded);
+    }
+
+    // Points $XDG_CACHE_HOME at `dir` for the duration; the sidecar
+    // resolves its cache base per call, so each case sees only its own
+    // entries.
+    struct ScopedCacheEnv {
+        std::optional<std::string> previous;
+
+        explicit ScopedCacheEnv(const std::string &dir) {
+            if (const char *old = std::getenv("XDG_CACHE_HOME")) previous = old;
+            setenv("XDG_CACHE_HOME", dir.c_str(), 1);
+        }
+
+        ~ScopedCacheEnv() {
+            if (previous)
+                setenv("XDG_CACHE_HOME", previous->c_str(), 1);
+            else
+                unsetenv("XDG_CACHE_HOME");
+        }
+
+        ScopedCacheEnv(const ScopedCacheEnv &) = delete;
+        ScopedCacheEnv &operator=(const ScopedCacheEnv &) = delete;
+    };
+
+    [[nodiscard]] std::string make_temp_cache_dir() {
+        char pattern[] = "/tmp/hyprimate-gles2-pair-cache-XXXXXX";
+        if (mkdtemp(pattern) == nullptr)
+            throw std::runtime_error("mkdtemp failed for the test cache directory");
+        return pattern;
+    }
+
+    [[nodiscard]] std::vector<std::string> pair_cache_entries(const std::string &dir) {
+        std::vector<std::string> found;
+        std::error_code error;
+        for (const auto &entry : std::filesystem::recursive_directory_iterator(dir, error)) {
+            if (error) break;
+            if (entry.is_regular_file() && entry.path().extension() == ".bin")
+                found.push_back(entry.path().string());
+        }
+        std::sort(found.begin(), found.end());
+        return found;
+    }
+
+    [[nodiscard]] std::uint64_t file_inode(const std::string &path) {
+        struct stat info{};
+        if (stat(path.c_str(), &info) != 0) throw std::runtime_error("cannot stat " + path);
+        return static_cast<std::uint64_t>(info.st_ino);
+    }
+
+    [[nodiscard]] std::string read_whole_file(const std::string &path) {
+        std::ifstream file(path, std::ios::binary);
+        if (!file) throw std::runtime_error("cannot read " + path);
+        return std::string(std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>());
+    }
+
+    void write_whole_file(const std::string &path, const std::string &bytes) {
+        std::ofstream file(path, std::ios::binary | std::ios::trunc);
+        if (!file) throw std::runtime_error("cannot write " + path);
+        file.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
+    }
+
+    [[nodiscard]] bool same_outcome(
+        const Gles2SidecarOutcome &lhs, const Gles2SidecarOutcome &rhs) {
+        return lhs.status == rhs.status && lhs.reason == rhs.reason && lhs.source == rhs.source &&
+               lhs.required_extensions == rhs.required_extensions &&
+               lhs.bindings.size() == rhs.bindings.size() &&
+               std::equal(lhs.bindings.begin(),
+                   lhs.bindings.end(),
+                   rhs.bindings.begin(),
+                   [](const auto &left, const auto &right) {
+                       return left.kind == right.kind && left.name == right.name &&
+                              left.source == right.source && left.location == right.location &&
+                              left.descriptor_set == right.descriptor_set &&
+                              left.binding == right.binding &&
+                              left.scalar_type == right.scalar_type && left.role == right.role &&
+                              left.components == right.components &&
+                              left.columns == right.columns && left.array_size == right.array_size;
+                   });
     }
 
     void supported_shader_admitted(const std::string &sidecar_path) {
@@ -263,6 +377,57 @@ void main() { color = vec4(dFdx(gl_FragCoord.x), dFdy(gl_FragCoord.y), fwidth(gl
         check(!vertex.bindings.empty(), "the vertex stage reflects bindings");
     }
 
+    void numeric_profiles_admit_only_supported_operations(
+        const std::string &sidecar_path, const std::string &effects_root) {
+        const auto package = load_fade(effects_root);
+        const auto sources = raster_sources(package, package.passes.front());
+        Gles2SidecarLoader loader(sidecar_path);
+        auto plain = capable_source_request(sources.vertex, sources.fragment);
+        plain.vertex_uint32_prelude_supported = false;
+        plain.fragment_uint32_prelude_supported = false;
+        const auto [plain_v, plain_f] = loader.translate_sources(plain);
+        check(plain_v.admitted() && plain_f.admitted(),
+            "ordinary Fade does not require uint emulation");
+
+        constexpr std::string_view uint_fragment = R"(#version 300 es
+precision highp float;
+precision highp int;
+uniform uint u_input;
+out vec4 hypr_color;
+void main() { hypr_color = vec4(float((u_input >> 24u) & 255u) / 255.0); }
+)";
+        constexpr std::string_view uint_vertex = R"(#version 300 es
+precision highp float;
+precision highp int;
+uniform uint u_input;
+out float hypr_value;
+void main() {
+    hypr_value = float((u_input >> 24u) & 255u) / 255.0;
+    gl_Position = vec4(0.0, 0.0, 0.0, 1.0);
+}
+)";
+        auto frag = capable_source_request(kPairVertex, uint_fragment);
+        auto vert = capable_source_request(uint_vertex, kPairFragment);
+        frag.vertex_uint32_prelude_supported = false;
+        vert.fragment_uint32_prelude_supported = false;
+        const auto [strong_fv, strong_ff] = loader.translate_sources(frag);
+        check(strong_fv.admitted() && strong_ff.admitted(),
+            "qualified fragment can use uint emulation");
+        const auto [strong_vv, strong_vf] = loader.translate_sources(vert);
+        check(strong_vv.admitted() && strong_vf.admitted(),
+            "qualified vertex can use uint emulation");
+        frag.fragment_uint32_prelude_supported = false;
+        vert.vertex_uint32_prelude_supported = false;
+        for (const auto *request : {&frag, &vert}) {
+            const auto [vertex, fragment] = loader.translate_sources(*request);
+            check(vertex.status == Gles2SidecarStatus::Declined &&
+                      fragment.status == Gles2SidecarStatus::Declined &&
+                      vertex.reason.find("highp precision profile") != std::string::npos,
+                "weaker numeric profile declines uint instead of reusing its qualified cached "
+                "pair");
+        }
+    }
+
     // A malformed shader or a broken vertex/fragment interface declines the
     // whole pair: one stage is never published alone.
     void malformed_pair_declined(const std::string &sidecar_path, const std::string &effects_root) {
@@ -312,6 +477,177 @@ void main() { color = vec4(dFdx(gl_FragCoord.x), dFdy(gl_FragCoord.y), fwidth(gl
                 "both stages carry the same decline reason for the embedded NUL");
         }
     }
+
+    // A cold paired-source call stores one entry; an identical hit returns
+    // the same pair without rewriting, pass and labels stay out of the key,
+    // and changed source bytes or a semantic option change start a new
+    // entry.
+    void pair_source_cache_round_trip(const std::string &sidecar_path) {
+        const std::string dir = make_temp_cache_dir();
+        const ScopedCacheEnv env(dir);
+        Gles2SidecarLoader loader(sidecar_path);
+        const auto request = capable_source_request(kPairVertex, kPairFragment);
+
+        const auto [vertex_cold, fragment_cold] = loader.translate_sources(request);
+        check(vertex_cold.status == Gles2SidecarStatus::Admitted,
+            vertex_cold.status == Gles2SidecarStatus::Declined ? vertex_cold.reason
+                                                               : "the cold pair is admitted");
+        check(fragment_cold.status == Gles2SidecarStatus::Admitted,
+            fragment_cold.status == Gles2SidecarStatus::Declined ? fragment_cold.reason
+                                                                 : "the cold fragment is admitted");
+        check(vertex_cold.source.starts_with("#version 100"),
+            "the cold pair translates to ESSL 1.00");
+        auto entries = pair_cache_entries(dir);
+        check(entries.size() == 1, "the cold call stored exactly one pair-cache entry");
+        const std::uint64_t inode = file_inode(entries[0]);
+
+        const auto [vertex_hit, fragment_hit] = loader.translate_sources(request);
+        check(same_outcome(vertex_hit, vertex_cold) && same_outcome(fragment_hit, fragment_cold),
+            "the cache hit returns the cold pair unchanged");
+        entries = pair_cache_entries(dir);
+        check(entries.size() == 1 && file_inode(entries[0]) == inode, "the hit rewrote nothing");
+
+        // Pass and labels are not semantic: they reach decline reasons only.
+        auto relabeled = request;
+        relabeled.pass = "elsewhere";
+        relabeled.vertex_label = "other.vert";
+        relabeled.fragment_label = "other.frag";
+        const auto [vertex_relabel, fragment_relabel] = loader.translate_sources(relabeled);
+        check(same_outcome(vertex_relabel, vertex_cold) &&
+                  same_outcome(fragment_relabel, fragment_cold),
+            "relabeled requests hit the same entry");
+        entries = pair_cache_entries(dir);
+        check(entries.size() == 1 && file_inode(entries[0]) == inode,
+            "the relabeled hit rewrote nothing");
+
+        // Different fragment bytes are a different key.
+        const auto [vertex_src, fragment_src] =
+            loader.translate_sources(capable_source_request(kPairVertex, kPairFragmentTouch));
+        check(vertex_src.status == Gles2SidecarStatus::Admitted &&
+                  fragment_src.status == Gles2SidecarStatus::Admitted,
+            "the touched pair is admitted");
+        entries = pair_cache_entries(dir);
+        check(entries.size() == 2, "changed source bytes store a second entry");
+
+        // A semantic option the pair does not exercise changes the key but
+        // not the result.
+        auto flipped = request;
+        flipped.draw_buffers_available = false;
+        const auto [vertex_flip, fragment_flip] = loader.translate_sources(flipped);
+        check(same_outcome(vertex_flip, vertex_cold) && same_outcome(fragment_flip, fragment_cold),
+            "the capability flip returns the same pair");
+        entries = pair_cache_entries(dir);
+        check(entries.size() == 3, "a semantic option change stores another entry");
+    }
+
+    // Every corrupt shape of the entry file is a miss: the pair still
+    // publishes identically, regenerated through the live path.
+    void pair_source_cache_corruption_rejected(const std::string &sidecar_path) {
+        const std::string dir = make_temp_cache_dir();
+        const ScopedCacheEnv env(dir);
+        Gles2SidecarLoader loader(sidecar_path);
+        const auto request = capable_source_request(kPairVertex, kPairFragment);
+        const auto [vertex_ref, fragment_ref] = loader.translate_sources(request);
+        check(vertex_ref.status == Gles2SidecarStatus::Admitted &&
+                  fragment_ref.status == Gles2SidecarStatus::Admitted,
+            "the reference pair is admitted");
+        auto entries = pair_cache_entries(dir);
+        check(entries.size() == 1, "the reference call stored exactly one entry");
+        const std::string original = read_whole_file(entries[0]);
+        check(original.size() > 84, "the entry carries a payload past the header");
+
+        // Header layout: magic 0..7, schema 8..11, key echo 12..43,
+        // payload length 44..51, checksum 52..83, payload from 84.
+        std::vector<std::string> corrupt;
+        {
+            auto bytes = original;
+            bytes.resize(bytes.size() - 5);
+            corrupt.push_back(std::move(bytes));  // truncated payload
+        }
+        {
+            auto bytes = original;
+            const std::size_t at = 84 + (bytes.size() - 84) / 2;
+            bytes[at] = static_cast<char>(static_cast<unsigned char>(bytes[at]) ^ 0xffU);
+            corrupt.push_back(std::move(bytes));  // payload bit flip
+        }
+        {
+            auto bytes = original;
+            bytes[0] = static_cast<char>(static_cast<unsigned char>(bytes[0]) ^ 0xffU);
+            corrupt.push_back(std::move(bytes));  // wrong magic
+        }
+        {
+            auto bytes = original;
+            bytes[8] = static_cast<char>(static_cast<unsigned char>(bytes[8]) ^ 0xffU);
+            corrupt.push_back(std::move(bytes));  // wrong schema
+        }
+        {
+            auto bytes = original;
+            bytes[12] = static_cast<char>(static_cast<unsigned char>(bytes[12]) ^ 0xffU);
+            corrupt.push_back(std::move(bytes));  // wrong key echo
+        }
+        {
+            auto bytes = original;
+            bytes.append(4U * 1024U * 1024U + 1U, '\0');
+            corrupt.push_back(std::move(bytes));  // oversized
+        }
+
+        for (std::size_t index = 0; index < corrupt.size(); ++index) {
+            write_whole_file(entries[0], corrupt[index]);
+            const auto [vertex, fragment] = loader.translate_sources(request);
+            check(same_outcome(vertex, vertex_ref) && same_outcome(fragment, fragment_ref),
+                "variant " + std::to_string(index) +
+                    ": a corrupt entry falls back to the live translation");
+            const auto after = pair_cache_entries(dir);
+            check(after.size() == 1,
+                "variant " + std::to_string(index) + ": the fallback regenerates one entry");
+        }
+    }
+
+    // Two processes racing the cold store leave exactly one complete entry
+    // and no temporaries; the next call is a hit.
+    void pair_source_cache_concurrent_writers(const std::string &sidecar_path) {
+        const std::string dir = make_temp_cache_dir();
+        const ScopedCacheEnv env(dir);
+        Gles2SidecarLoader loader(sidecar_path);
+        const auto request = capable_source_request(kPairVertex, kPairFragment);
+
+        constexpr int kWriters = 2;
+        for (int writer = 0; writer < kWriters; ++writer) {
+            const pid_t pid = fork();
+            if (pid < 0) throw std::runtime_error("fork failed");
+            if (pid == 0) {
+                const auto [vertex, fragment] = loader.translate_sources(request);
+                _exit(vertex.status == Gles2SidecarStatus::Admitted &&
+                              fragment.status == Gles2SidecarStatus::Admitted
+                          ? EXIT_SUCCESS
+                          : EXIT_FAILURE);
+            }
+        }
+        int status = 0;
+        for (int writer = 0; writer < kWriters; ++writer) {
+            const pid_t pid = wait(&status);
+            check(pid > 0 && WIFEXITED(status) && WEXITSTATUS(status) == EXIT_SUCCESS,
+                "both concurrent writers admitted the pair");
+        }
+
+        auto entries = pair_cache_entries(dir);
+        check(entries.size() == 1, "concurrent writers leave exactly one entry");
+        std::error_code error;
+        for (const auto &entry : std::filesystem::recursive_directory_iterator(dir, error)) {
+            if (error) break;
+            check(entry.path().string().find(".tmp.") == std::string::npos,
+                "no temporary file survived the race");
+        }
+
+        const std::uint64_t inode = file_inode(entries[0]);
+        const auto [vertex, fragment] = loader.translate_sources(request);
+        check(vertex.status == Gles2SidecarStatus::Admitted &&
+                  fragment.status == Gles2SidecarStatus::Admitted,
+            "the post-race pair is admitted");
+        entries = pair_cache_entries(dir);
+        check(entries.size() == 1 && file_inode(entries[0]) == inode,
+            "the post-race call hits the surviving entry");
+    }
 }  // namespace
 
 int main(int argc, char **argv) {
@@ -328,6 +664,11 @@ int main(int argc, char **argv) {
     }
     int result = EXIT_SUCCESS;
     try {
+        // Keep every case hermetic: the sidecar resolves its caches under
+        // $XDG_CACHE_HOME; point it at a per-run temporary directory so no
+        // case can touch the real user cache.
+        const std::string cache_root = make_temp_cache_dir();
+        const ScopedCacheEnv cache_env(cache_root);
         supported_shader_admitted(sidecar_path);
         declined_shader_reason(sidecar_path);
         absent_library_declined(sidecar_path);
@@ -336,6 +677,10 @@ int main(int argc, char **argv) {
         const std::string effects_root = effects_root_from_arguments(argc, argv);
         fade_pair_admitted_and_reflected(sidecar_path, effects_root);
         malformed_pair_declined(sidecar_path, effects_root);
+        numeric_profiles_admit_only_supported_operations(sidecar_path, effects_root);
+        pair_source_cache_round_trip(sidecar_path);
+        pair_source_cache_corruption_rejected(sidecar_path);
+        pair_source_cache_concurrent_writers(sidecar_path);
     } catch (const std::exception &error) {
         std::cerr << error.what() << '\n';
         result = EXIT_FAILURE;

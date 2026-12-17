@@ -9,7 +9,7 @@
 
 namespace hyprimate::shader {
     [[nodiscard]] std::expected<void, std::string> configure_gles2_features(
-        Gles2CompilerGLSL &compiler, Gles2Stage stage);
+        Gles2CompilerGLSL &compiler, Gles2Stage stage, const Gles2Options &options);
 
     [[nodiscard]] std::expected<bool, std::string> lower_gles2_feature_builtin(
         Gles2CompilerGLSL &compiler,
@@ -25,4 +25,10 @@ namespace hyprimate::shader {
 
     [[nodiscard]] std::expected<void, std::string> collect_gles2_feature_resources(
         Gles2CompilerGLSL &compiler, Gles2Reflection &reflection);
+
+    [[nodiscard]] std::expected<bool, std::string> lower_gles2_volume_sampler_type(
+        Gles2CompilerGLSL &compiler,
+        const spirv_cross::SPIRType &type,
+        std::uint32_t variable_id,
+        std::string &emitted);
 }  // namespace hyprimate::shader

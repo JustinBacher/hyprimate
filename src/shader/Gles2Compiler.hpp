@@ -10,6 +10,8 @@
 
 #include <spirv_glsl.hpp>
 
+#include "gl/Gles2VolumeAtlas.hpp"
+
 namespace hyprimate::shader {
     enum class Gles2Stage : std::uint8_t { Vertex, Fragment };
     enum class Gles2ScalarType : std::uint8_t {
@@ -21,9 +23,23 @@ namespace hyprimate::shader {
     };
     enum class Gles2UniformRole : std::uint8_t { Plain, TextureSize, LoweredUint32 };
 
+    // One admitted 3D-texture atlas per sampler (P3 Phase D3b): the runtime
+    // declares that the reflected sampler `sampler_name` is a single-level R8
+    // volume whose repacked atlas it uploads. The compiler validates the
+    // descriptor/layout pair, declares the sampler as sampler2D under the same
+    // name and lowers ordinary implicit texture() samples to the generated
+    // ESSL 1.00 atlas helper. Samplers without a matching input keep declining
+    // sampler3D; every other use of a lowered sampler3D is declined.
+    struct Gles2VolumeAtlasInput {
+        std::string sampler_name;
+        hyprimate::gl::Gles2VolumeDescriptor volume;
+        hyprimate::gl::Gles2TextureAtlasLayout layout;
+    };
+
     struct Gles2Options {
         bool emulate_uint32 = true;
         bool require_fragment_highp = true;
+        std::vector<Gles2VolumeAtlasInput> volume_atlases;
     };
 
     struct Gles2Attribute {
@@ -92,10 +108,11 @@ namespace hyprimate::shader {
 
       private:
         Gles2Stage stage_;
+        bool emulate_uint32_ = true;
         std::optional<std::string> diagnostic_;
 
         friend std::expected<void, std::string> configure_gles2_features(
-            Gles2CompilerGLSL &, Gles2Stage);
+            Gles2CompilerGLSL &, Gles2Stage, const Gles2Options &);
         friend std::expected<bool, std::string> lower_gles2_feature_builtin(
             Gles2CompilerGLSL &, spirv_cross::BuiltIn, spirv_cross::StorageClass, std::string &);
         friend std::expected<bool, std::string> lower_gles2_feature_instruction(
@@ -104,6 +121,8 @@ namespace hyprimate::shader {
             Gles2CompilerGLSL &, const spirv_cross::Instruction &, bool);
         friend std::expected<void, std::string> collect_gles2_feature_resources(
             Gles2CompilerGLSL &, Gles2Reflection &);
+        friend std::expected<bool, std::string> lower_gles2_volume_sampler_type(
+            Gles2CompilerGLSL &, const spirv_cross::SPIRType &, std::uint32_t, std::string &);
 
         friend std::expected<void, std::string> configure_gles2_uint32(Gles2CompilerGLSL &, bool);
         friend std::expected<bool, std::string> lower_gles2_uint_type(

@@ -911,6 +911,8 @@ namespace {
         request.major_version = caps.major_version;
         request.minor_version = caps.minor_version;
         request.fragment_highp_float = caps.fragment_highp_float;
+        request.vertex_uint32_prelude_supported = caps.vertex_uint32_prelude_supported;
+        request.fragment_uint32_prelude_supported = caps.fragment_uint32_prelude_supported;
         request.standard_derivatives_available = caps.standard_derivatives.available;
         request.shader_texture_lod_available = caps.shader_texture_lod.available;
         request.draw_buffers_available = caps.draw_buffers.available;

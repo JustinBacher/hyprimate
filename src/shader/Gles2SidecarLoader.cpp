@@ -165,6 +165,10 @@ namespace hyprimate::shader {
             abi_request.major_version = request.major_version;
             abi_request.minor_version = request.minor_version;
             abi_request.fragment_highp_float = request.fragment_highp_float ? 1 : 0;
+            abi_request.vertex_uint32_prelude_supported =
+                request.vertex_uint32_prelude_supported ? 1 : 0;
+            abi_request.fragment_uint32_prelude_supported =
+                request.fragment_uint32_prelude_supported ? 1 : 0;
             abi_request.standard_derivatives_available =
                 request.standard_derivatives_available ? 1 : 0;
             abi_request.shader_texture_lod_available = request.shader_texture_lod_available ? 1 : 0;
@@ -220,6 +224,10 @@ namespace hyprimate::shader {
         abi_request.major_version = request.major_version;
         abi_request.minor_version = request.minor_version;
         abi_request.fragment_highp_float = request.fragment_highp_float ? 1 : 0;
+        abi_request.vertex_uint32_prelude_supported =
+            request.vertex_uint32_prelude_supported ? 1 : 0;
+        abi_request.fragment_uint32_prelude_supported =
+            request.fragment_uint32_prelude_supported ? 1 : 0;
         abi_request.standard_derivatives_available = request.standard_derivatives_available ? 1 : 0;
         abi_request.shader_texture_lod_available = request.shader_texture_lod_available ? 1 : 0;
         abi_request.draw_buffers_available = request.draw_buffers_available ? 1 : 0;

@@ -46,7 +46,11 @@ namespace hyprimate::shader {
                                        "fragment highp float is unsupported "
                                        "(GL_FRAGMENT_PRECISION_HIGH / glGetShaderPrecisionFormat)");
 
-            const auto translation = translate_gles2(entry.spirv, entry.stage);
+            Gles2Options options;
+            options.emulate_uint32 = entry.stage == Gles2Stage::Vertex
+                                         ? capabilities.vertex_uint32_prelude_supported
+                                         : capabilities.fragment_uint32_prelude_supported;
+            const auto translation = translate_gles2(entry.spirv, entry.stage, options);
             if (!translation) return std::unexpected(origin + translation.error());
 
             for (const auto &extension : translation->required_extensions) {

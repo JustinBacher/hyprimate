@@ -27,6 +27,8 @@ namespace hyprimate::gl {
         GLint major_version = 0;
         GLint minor_version = 0;
         bool fragment_highp_float = false;
+        bool vertex_uint32_prelude_supported = false;
+        bool fragment_uint32_prelude_supported = false;
         GLint max_vertex_texture_image_units = 0;
         bool gles2_admitted = false;
 
@@ -78,6 +80,32 @@ namespace hyprimate::gl {
             const bool advertised = has_extension(extensions, name);
             return {advertised, advertised};
         }
+
+        struct ShaderPrecision {
+            bool highp_float = false;
+            bool uint32_prelude = false;
+        };
+
+        inline bool supports_uint32_prelude(GLint float_precision,
+            const std::array<GLint, 2> &float_range,
+            const std::array<GLint, 2> &int_range) noexcept {
+            // Uint-to-float needs the GLES3 highp significand, not just the
+            // 16-bit limbs. Conversions also span the full signed int range.
+            return float_precision >= 23 && float_range[0] >= 16 && float_range[1] >= 32 &&
+                   int_range[0] >= 31 && int_range[1] >= 30;
+        }
+
+        inline ShaderPrecision shader_precision(
+            SGles2GlApi::GetShaderPrecisionFormat query, GLenum stage) noexcept {
+            if (!query) return {};
+            std::array<GLint, 2> float_range{}, int_range{};
+            GLint float_precision = 0, int_precision = 0;
+            query(stage, GL_HIGH_FLOAT, float_range.data(), &float_precision);
+            const bool highp = float_range[0] > 0 && float_range[1] > 0 && float_precision > 0;
+            if (!highp) return {};
+            query(stage, GL_HIGH_INT, int_range.data(), &int_precision);
+            return {true, supports_uint32_prelude(float_precision, float_range, int_range)};
+        }
     }  // namespace gles2_detail
 
     // This explicit query path does no work beyond version detection for ES 3.x
@@ -101,13 +129,15 @@ namespace hyprimate::gl {
             raw_extensions ? std::string_view(reinterpret_cast<const char *>(raw_extensions))
                            : std::string_view{};
 
-        std::array<GLint, 2> highp_range{};
-        GLint highp_precision = 0;
-        if (api.get_shader_precision_format != nullptr) {
-            api.get_shader_precision_format(
-                GL_FRAGMENT_SHADER, GL_HIGH_FLOAT, highp_range.data(), &highp_precision);
+        const auto fragment =
+            gles2_detail::shader_precision(api.get_shader_precision_format, GL_FRAGMENT_SHADER);
+        caps.fragment_highp_float = fragment.highp_float;
+        caps.fragment_uint32_prelude_supported = fragment.uint32_prelude;
+        if (fragment.highp_float) {
+            caps.vertex_uint32_prelude_supported =
+                gles2_detail::shader_precision(api.get_shader_precision_format, GL_VERTEX_SHADER)
+                    .uint32_prelude;
         }
-        caps.fragment_highp_float = highp_range[0] > 0 && highp_range[1] > 0 && highp_precision > 0;
         if (api.get_integer != nullptr) {
             api.get_integer(
                 GL_MAX_VERTEX_TEXTURE_IMAGE_UNITS, &caps.max_vertex_texture_image_units);

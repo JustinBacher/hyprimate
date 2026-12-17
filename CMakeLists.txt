@@ -261,7 +261,7 @@ if(BUILD_TESTING)
 
     add_executable(gles2-texture-atlas-tests src/gl/tests/Gles2TextureAtlasTests.cpp src/gl/Gles2TextureAtlas.cpp)
     target_include_directories(gles2-texture-atlas-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src ${CMAKE_CURRENT_SOURCE_DIR}/tests)
-    target_link_libraries(gles2-texture-atlas-tests PRIVATE PkgConfig::TEST_EGL)
+    target_link_libraries(gles2-texture-atlas-tests PRIVATE gles2-volume-atlas PkgConfig::TEST_EGL)
     add_test(NAME gles2-texture-atlas-tests COMMAND gles2-texture-atlas-tests)
     add_test(NAME gles2-texture-atlas-es2-tests COMMAND gles2-texture-atlas-tests --atlas-es2)
     hyprimate_configure_software_egl_test(2.0 gles2-texture-atlas-es2-tests)
