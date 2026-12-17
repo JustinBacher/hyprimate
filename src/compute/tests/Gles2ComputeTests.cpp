@@ -39,6 +39,21 @@
 #include "compute/Gles2Compute.hpp"
 
 namespace {
+    GLenum limited_fragment_precision = 0;
+}
+
+extern "C" void __real_glGetShaderPrecisionFormat(GLenum, GLenum, GLint *, GLint *);
+extern "C" void __wrap_glGetShaderPrecisionFormat(
+    GLenum stage, GLenum type, GLint *range, GLint *precision) {
+    if (stage == GL_FRAGMENT_SHADER && type == limited_fragment_precision) {
+        range[0] = range[1] = 16;
+        *precision = type == GL_HIGH_FLOAT ? 16 : 0;
+        return;
+    }
+    __real_glGetShaderPrecisionFormat(stage, type, range, precision);
+}
+
+namespace {
     using namespace hyprimate::compute;
 
     constexpr int WIDTH = 64;
@@ -502,6 +517,15 @@ namespace {
                         .texels = std::move(*texels)});
             }
             Gles2ComputeExecutor executor;
+            for (const GLenum type : {GL_HIGH_FLOAT, GL_HIGH_INT}) {
+                limited_fragment_precision = type;
+                const auto declined = executor.initialize(*plan, bindings);
+                limited_fragment_precision = 0;
+                check(!declined && declined.error().find(
+                                       type == GL_HIGH_FLOAT ? "highp float" : "highp int") !=
+                                       std::string::npos,
+                    test.name + " declines insufficient fragment precision before initialization");
+            }
             auto initialized = executor.initialize(*plan, bindings);
             check(initialized.has_value(),
                 test.name + " initializes: " +

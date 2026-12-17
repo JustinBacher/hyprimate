@@ -36,6 +36,7 @@ if(BUILD_TESTING)
 
     add_executable(gles2-compute-tests src/compute/tests/Gles2ComputeTests.cpp)
     target_link_libraries(gles2-compute-tests PRIVATE compute-gles PkgConfig::TEST_EGL)
+    target_link_options(gles2-compute-tests PRIVATE "LINKER:--wrap=glGetShaderPrecisionFormat")
     target_include_directories(gles2-compute-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
     set(GLES2_COMPUTE_REF "${CMAKE_CURRENT_BINARY_DIR}/gles2-compute-ref.bin")
     add_test(NAME gles2-compute-es31-ref COMMAND gles2-compute-tests --ref "${GLES2_COMPUTE_REF}")

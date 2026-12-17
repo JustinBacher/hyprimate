@@ -36,8 +36,9 @@
 // discarded (value off the 2^-16 grid or out of range) is detected on the CPU
 // and reported instead of silently accepted. All arithmetic stays below 2^24,
 // where highp float with IEEE 754 single-precision semantics is exact; the
-// executor requires GL_FRAGMENT_PRECISION_HIGH. Spec-minimum GLES 2.0 highp
-// float (16-bit mantissa) is outside this subset and cannot be queried.
+// executor requires a queried highp float precision of at least 23 bits, with
+// an exponent range covering -23 through 24. Kernel-local ints and index conversions
+// use highp signed 32-bit ints, matching the GLES 3.x kernel preamble.
 //
 // Execution model: one pass per declared output. Each pass re-executes the
 // full kernel body (intra-kernel data dependencies such as a velocity update
@@ -104,7 +105,7 @@ namespace hyprimate::compute {
         const FieldDesc &desc, const Layout &layout, std::span<const std::byte> texels);
 
     // Owns the GL objects of one planned execution. Every call requires a
-    // current GLES 2.0 context with fragment highp support; the destructor
+    // current GLES 2.0 context meeting the precision floor above; the destructor
     // deletes its objects and must run while that context is still current.
     class Gles2ComputeExecutor {
       public:

@@ -12,12 +12,6 @@
 #include "compute/Gles2Compute.hpp"
 #include "gl/GlslTokens.hpp"
 
-// GL_FRAGMENT_PRECISION_HIGH is an ES 3.0 token that ES 2.0 headers may not
-// declare; the value is fixed by the GLES 3.0 specification.
-#ifndef GL_FRAGMENT_PRECISION_HIGH
-#define GL_FRAGMENT_PRECISION_HIGH 0x8DF2
-#endif
-
 namespace hyprimate::compute {
     namespace {
         // ---- fixed-point RGBA8 codec (host side) -------------------------------------
@@ -306,7 +300,7 @@ namespace hyprimate::compute {
             std::string result = "// hyprimate GLES 2.0 compute lowering: kernel '" + desc.name +
                                  "', pass " + std::to_string(pass) + " of " +
                                  std::to_string(desc.outputs.size()) + " (output '" + output.name +
-                                 "').\n" + "precision highp float;\n" +
+                                 "').\nprecision highp float;\nprecision highp int;\n" +
                                  "uniform vec3 hc_domain;\nuniform float hc_width;\n";
             for (const auto &slot : desc.inputs)
                 result += "uniform sampler2D hc_tex_" + slot.name + ";\nuniform vec3 hc_dm_" +
@@ -550,30 +544,17 @@ namespace hyprimate::compute {
     Result<void> Gles2ComputeExecutor::initialize(
         const Gles2ComputePlan &plan, std::span<const Gles2ComputeBinding> bindings) {
         if (state_) return std::unexpected("executor is already initialized");
-        state_ = std::make_shared<State>();
-        auto &state = *state_;
-        // ES 2.0 makes fragment highp optional and exposes no integer query for it
-        // (GL_FRAGMENT_PRECISION_HIGH is a shader macro, not a glGetIntegerv pname). Probe
-        // via the preprocessor: the macro is defined only when fragment highp is supported,
-        // and the #else branch deliberately fails to compile, so an implementation without
-        // fragment highp is declined here with a precise reason.
-        {
-            auto probe = compile_shader(GL_FRAGMENT_SHADER,
-                "precision highp float;\n"
-                "void main() {\n"
-                "#ifdef GL_FRAGMENT_PRECISION_HIGH\n"
-                "    gl_FragColor = vec4(1.0);\n"
-                "#else\n"
-                "    gl_FragColor = gles2_highp_fragment_unsupported;\n"
-                "#endif\n"
-                "}\n");
-            if (!probe)
-                return std::unexpected(
-                    "GLES 2.0 fragment highp float is required for exact fixed-point "
-                    "arithmetic: " +
-                    probe.error());
-            glDeleteShader(*probe);
-        }
+        // highp is optional in ES 2.0 fragments and its minimum float precision
+        // cannot represent all of the fixed-point codec's intermediates.
+        GLint float_range[2]{}, int_range[2]{}, precision = 0;
+        glGetShaderPrecisionFormat(GL_FRAGMENT_SHADER, GL_HIGH_FLOAT, float_range, &precision);
+        if (precision < 23 || float_range[0] < 23 || float_range[1] < 24)
+            return std::unexpected(
+                "GLES 2.0 compute requires at least 23 bits of fragment highp float precision "
+                "and an exponent range covering -23 through 24");
+        glGetShaderPrecisionFormat(GL_FRAGMENT_SHADER, GL_HIGH_INT, int_range, &precision);
+        if (int_range[0] < 31 || int_range[1] < 30)
+            return std::unexpected("GLES 2.0 compute requires signed 32-bit fragment highp int");
         if (bindings.size() != plan.inputs.size())
             return std::unexpected("one binding per planned input is required");
         for (std::size_t i = 0; i < plan.inputs.size(); ++i) {
@@ -585,6 +566,8 @@ namespace hyprimate::compute {
                 return std::unexpected("binding " + std::to_string(i) +
                                        " does not match the planned input texel grid");
         }
+        state_ = std::make_shared<State>();
+        auto &state = *state_;
         state.input_textures.resize(plan.inputs.size());
         for (std::size_t i = 0; i < plan.inputs.size(); ++i) {
             glGenTextures(1, &state.input_textures[i]);
