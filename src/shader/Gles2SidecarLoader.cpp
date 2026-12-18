@@ -88,6 +88,8 @@ namespace hyprimate::shader {
             std::string fragment_label;
             std::vector<std::string> volume_names;
             std::vector<hyprimate_gles2_volume_binding> volume_bindings;
+            std::vector<std::string> packed_names;
+            std::vector<hyprimate_gles2_packed_field_binding> packed_bindings;
             hyprimate_gles2_source_request abi_request{};
         };
 
@@ -103,6 +105,10 @@ namespace hyprimate::shader {
                 return std::unexpected(
                     "volume atlas count " + std::to_string(request.volume_atlases.size()) +
                     " exceeds ABI maximum " + std::to_string(HYPRIMATE_GLES2_MAX_VOLUME_ATLASES));
+            if (request.packed_fields.size() > HYPRIMATE_GLES2_MAX_PACKED_FIELDS)
+                return std::unexpected(
+                    "packed field count " + std::to_string(request.packed_fields.size()) +
+                    " exceeds ABI maximum " + std::to_string(HYPRIMATE_GLES2_MAX_PACKED_FIELDS));
 
             auto owned = std::make_unique<MarshalledSourceRequest>();
             auto &marshalled = *owned;
@@ -131,6 +137,15 @@ namespace hyprimate::shader {
                 record.atlas_width = binding.layout.atlas_width;
                 record.atlas_height = binding.layout.atlas_height;
                 marshalled.volume_bindings.push_back(record);
+            }
+            marshalled.packed_names.reserve(request.packed_fields.size());
+            marshalled.packed_bindings.reserve(request.packed_fields.size());
+            for (const auto &binding : request.packed_fields) {
+                marshalled.packed_names.emplace_back(binding.sampler_name);
+                hyprimate_gles2_packed_field_binding record{};
+                record.sampler_name = marshalled.packed_names.back().c_str();
+                record.lanes = binding.lanes;
+                marshalled.packed_bindings.push_back(record);
             }
 
             auto &abi_request = marshalled.abi_request;
@@ -162,6 +177,10 @@ namespace hyprimate::shader {
                 marshalled.volume_bindings.empty() ? nullptr : marshalled.volume_bindings.data();
             abi_request.volume_atlas_count =
                 static_cast<std::uint32_t>(marshalled.volume_bindings.size());
+            abi_request.packed_fields =
+                marshalled.packed_bindings.empty() ? nullptr : marshalled.packed_bindings.data();
+            abi_request.packed_field_count =
+                static_cast<std::uint32_t>(marshalled.packed_bindings.size());
             return owned;
         }
     }  // namespace

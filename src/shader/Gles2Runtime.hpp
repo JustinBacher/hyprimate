@@ -42,9 +42,12 @@ namespace hyprimate::shader {
     // in input order and the first decline wins; the decline reason names the
     // pass, stage, source, and the missing requirement. `volume_atlases` are
     // the paired volume-atlas associations applied to every stage translation
-    // (Gles2Options::volume_atlases); empty by default.
+    // (Gles2Options::volume_atlases); empty by default. `packed_fields` are the packed-field
+    // associations applied to every stage translation (Gles2Options::packed_fields); empty by
+    // default.
     [[nodiscard]] std::expected<std::vector<Gles2AdmittedShader>, std::string> admit_gles2_package(
         std::span<const Gles2PackageShader> shaders,
         const gl::Gles2Capabilities &capabilities,
-        std::span<const Gles2VolumeAtlasInput> volume_atlases = {});
+        std::span<const Gles2VolumeAtlasInput> volume_atlases = {},
+        std::span<const Gles2PackedFieldInput> packed_fields = {});
 }  // namespace hyprimate::shader

@@ -10,8 +10,10 @@
 // shape; ABI 4 added paired volume-atlas bindings to
 // hyprimate_gles2_source_request; ABI 3 carried separate vertex and fragment
 // numeric capability facts.
-// A host rejects a sidecar whose reported ABI differs from the version it
-// was compiled against.
+// ABI 6 adds the paired packed-uint field association (hyprimate_gles2_packed_field_binding) on the
+// unchanged ABI 5 entry points; a host rejects a sidecar whose reported ABI differs from the
+// version it was compiled against.
+
 #include <stddef.h>
 #include <stdint.h>
 
@@ -19,7 +21,7 @@
 extern "C" {
 #endif
 
-#define HYPRIMATE_GLES2_ABI_VERSION 5
+#define HYPRIMATE_GLES2_ABI_VERSION 6
 
 #define HYPRIMATE_GLES2_OK 0
 #define HYPRIMATE_GLES2_ERR_BAD_REQUEST 1
@@ -59,6 +61,10 @@ extern "C" {
 // carry. The loader and the sidecar both enforce this bound.
 #define HYPRIMATE_GLES2_MAX_VOLUME_ATLASES 64
 
+// The largest number of packed fields one paired request may carry. The loader and the sidecar both
+// enforce this bound.
+#define HYPRIMATE_GLES2_MAX_PACKED_FIELDS 64
+
 // One paired volume-atlas association: the reflected sampler `sampler_name`
 // is a single-level R8 volume described by the dimension, filter, per-axis
 // wrap and mipmapped facts, served through the repacked 2D atlas described
@@ -82,6 +88,15 @@ typedef struct hyprimate_gles2_volume_binding {
     uint32_t atlas_width;
     uint32_t atlas_height;
 } hyprimate_gles2_volume_binding;
+
+// One packed-uint field association: the reflected sampler `sampler_name` is a usampler2D served
+// through a packed RGBA8 byte-decode lowering; `lanes` is the physical texels per logical texel
+// (1..4). Borrowed, must outlive the call. NULL with a zero count keeps the pre-ABI-6 behaviour: a
+// usampler2D without a matching association declines.
+typedef struct hyprimate_gles2_packed_field_binding {
+    const char *sampler_name;
+    uint32_t lanes;
+} hyprimate_gles2_packed_field_binding;
 
 // The GLES 2.0 context snapshot the caller observed. The extension facts are
 // each a single supported-and-enabled bit; the sidecar only admits a stage when
@@ -123,6 +138,12 @@ typedef struct hyprimate_gles2_request {
 // stages of the pair receive the same associations. NULL with a zero count
 // keeps the pre-ABI-4 behaviour: a sampler3D without a matching association
 // declines. The array is borrowed and every record must outlive the call.
+//
+// `packed_fields` (ABI 6+) carries zero or more packed-uint field associations, each naming one
+// usampler2D the host serves through a packed RGBA8 byte-decode lowering; both stages of the pair
+// receive the same associations. NULL with a zero count keeps the pre-ABI-6 behaviour: a usampler2D
+// without a matching association declines. The array is borrowed and every record must outlive the
+// call.
 typedef struct hyprimate_gles2_source_request {
     uint32_t struct_size;
     int32_t abi_version;
@@ -144,6 +165,8 @@ typedef struct hyprimate_gles2_source_request {
     uint8_t draw_buffers_available;
     const hyprimate_gles2_volume_binding *volume_atlases;
     uint32_t volume_atlas_count;
+    const hyprimate_gles2_packed_field_binding *packed_fields;
+    uint32_t packed_field_count;
 } hyprimate_gles2_source_request;
 
 // One reflected binding. `source` is the exact synthetic-uniform source name

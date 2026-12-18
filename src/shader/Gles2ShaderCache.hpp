@@ -100,10 +100,10 @@ namespace hyprimate::shader {
     // ESSL 300 es sources, every semantic request option (ES-ness,
     // version, precision profile per stage, extension facts), every
     // volume-atlas association (sampler name and every descriptor/layout
-    // semantic field in fixed order) and the translator revision the build
-    // wired (HYPRIMATE_GLES2_TRANSLATOR_REVISION). Pass names and shader
-    // labels are deliberately excluded: they reach decline reasons only,
-    // and declines are never cached.
+    // semantic field in fixed order), every packed-field association (sampler name and lanes) and
+    // the translator revision the build wired (HYPRIMATE_GLES2_TRANSLATOR_REVISION). Pass names and
+    // shader labels are deliberately excluded: they reach decline reasons only, and declines are
+    // never cached.
     //
     // Layout: <base>/hyprimate/gles2-pair-v1/<first-two-key-hex>/<full-key>.bin.
     // Validation and atomic publication follow Gles2ShaderCache: any read
@@ -134,6 +134,11 @@ namespace hyprimate::shader {
         std::uint32_t atlas_width = 0;
         std::uint32_t atlas_height = 0;
     };
+    // One packed-field binding record; sampler_name and lanes only.
+    struct Gles2PairPackedFieldRecord {
+        std::string sampler_name;
+        std::uint32_t lanes = 0;
+    };
 
     struct Gles2PairSourceCacheKey {
         std::span<const std::uint8_t> vertex_source;
@@ -148,6 +153,7 @@ namespace hyprimate::shader {
         std::uint8_t shader_texture_lod_available = 0;
         std::uint8_t draw_buffers_available = 0;
         std::span<const Gles2PairVolumeRecord> volume_atlases;
+        std::span<const Gles2PairPackedFieldRecord> packed_fields;
         std::string translator_revision;
     };
 

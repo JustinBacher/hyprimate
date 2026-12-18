@@ -20,6 +20,8 @@ namespace hyprimate::shader {
             std::uint32_t variable_id = 0;
             std::string name;
             std::string texture_size_name;
+            bool packed = false;
+            std::uint32_t lanes = 0;
         };
 
         struct VolumeSamplerInfo {
@@ -33,6 +35,7 @@ namespace hyprimate::shader {
             std::unordered_map<std::uint32_t, SamplerInfo> operation_samplers;
             std::unordered_map<std::uint32_t, VolumeSamplerInfo> volume_samplers;
             std::unordered_map<std::uint32_t, VolumeSamplerInfo> volume_samples;
+            std::unordered_map<std::uint32_t, std::uint32_t> packed_samplers;
             std::unordered_map<std::uint32_t, std::uint32_t> vertex_id_left_shifts;
             bool vertex_id_used = false;
         };
@@ -70,6 +73,19 @@ namespace hyprimate::shader {
             }
             if (result.empty()) result = "sampler";
             return result;
+        }
+
+        [[nodiscard]] bool is_glsl_identifier(std::string_view name) noexcept {
+            if (name.empty()) return false;
+            if (!((name[0] >= 'a' && name[0] <= 'z') || (name[0] >= 'A' && name[0] <= 'Z') ||
+                    name[0] == '_'))
+                return false;
+            for (size_t i = 1; i < name.size(); ++i) {
+                if (!((name[i] >= 'a' && name[i] <= 'z') || (name[i] >= 'A' && name[i] <= 'Z') ||
+                        (name[i] >= '0' && name[i] <= '9') || name[i] == '_'))
+                    return false;
+            }
+            return true;
         }
 
         [[nodiscard]] std::string texture_size_uniform_name(std::string_view sampler_name) {
@@ -148,6 +164,33 @@ namespace hyprimate::shader {
                     return 1;
                 default:
                     return std::nullopt;
+            }
+        }
+
+        // Every opcode that CompilerGLSL::emit_instruction routes to
+        // emit_texture_op: image sampling (sample/fetch/gather, dref/proj,
+        // sparse variants). Derived from image_operand_index, not hand-copied.
+        // Excludes OpImageWrite/Read/Query*/TexelPointer/TexelsResident and
+        // OpImageFetch (the one served path for packed fields).
+        [[nodiscard]] bool is_image_sampling_operation(spv::Op op) noexcept {
+            if (!image_operand_index(op)) return false;
+            switch (op) {
+                case spv::Op::OpImageWrite:
+                case spv::Op::OpImageRead:
+                case spv::Op::OpImageSparseRead:
+                case spv::Op::OpImageQueryFormat:
+                case spv::Op::OpImageQueryOrder:
+                case spv::Op::OpImageQuerySizeLod:
+                case spv::Op::OpImageQuerySize:
+                case spv::Op::OpImageQueryLod:
+                case spv::Op::OpImageQueryLevels:
+                case spv::Op::OpImageQuerySamples:
+                case spv::Op::OpImageTexelPointer:
+                case spv::Op::OpImageSparseTexelsResident:
+                case spv::Op::OpImageFetch:
+                    return false;
+                default:
+                    return true;
             }
         }
 
@@ -263,6 +306,24 @@ namespace hyprimate::shader {
             return entry == volume_inputs.end() ? nullptr : &entry->second;
         };
 
+        std::map<std::string, std::uint32_t> packed_inputs;
+        for (const auto &input : options.packed_fields) {
+            if (packed_inputs.contains(input.sampler_name))
+                return std::unexpected(
+                    diagnostic("packed field", input.sampler_name, "duplicate sampler name"));
+            if (input.lanes < 1 || input.lanes > 4)
+                return std::unexpected(
+                    diagnostic("packed field", input.sampler_name, "lane count out of range 1..4"));
+            if (input.sampler_name.empty() || !is_glsl_identifier(input.sampler_name))
+                return std::unexpected(
+                    diagnostic("packed field", input.sampler_name, "not a valid GLSL identifier"));
+            packed_inputs.emplace(input.sampler_name, input.lanes);
+        }
+        auto packed_input_for = [&](const std::string &name) {
+            const auto entry = packed_inputs.find(name);
+            return entry == packed_inputs.end() ? nullptr : &entry->second;
+        };
+
         for (const auto id : active) {
             const auto &variable = compiler.get<spirv_cross::SPIRVariable>(id);
             if (variable.storage != spv::StorageClassInput ||
@@ -331,9 +392,13 @@ namespace hyprimate::shader {
             if (component_type.basetype == spirv_cross::SPIRType::Int)
                 return std::unexpected(diagnostic(
                     construct, name, "isampler types require integer texture packing (Phase D)"));
-            if (component_type.basetype == spirv_cross::SPIRType::UInt)
+            if (component_type.basetype == spirv_cross::SPIRType::UInt) {
+                if (auto *packed = packed_input_for(name); packed && image.image.dim == spv::Dim2D)
+                    return SamplerInfo{
+                        variable->self, name, texture_size_uniform_name(name), true, *packed};
                 return std::unexpected(diagnostic(
                     construct, name, "usampler types require integer texture packing (Phase D)"));
+            }
             if (component_type.basetype != spirv_cross::SPIRType::Float)
                 return std::unexpected(
                     diagnostic(construct, name, "only floating-point samplers are supported"));
@@ -521,10 +586,15 @@ namespace hyprimate::shader {
             const auto &image = compiler.get<spirv_cross::SPIRType>(sampler.base_type_id);
             const auto &component = compiler.get<spirv_cross::SPIRType>(image.image.type);
             if (component.basetype == spirv_cross::SPIRType::Int ||
-                component.basetype == spirv_cross::SPIRType::UInt)
-                return std::unexpected(diagnostic("texture",
-                    fallback_sampler_name(compiler, sampler.id),
-                    "integer samplers require integer texture packing (Phase D)"));
+                component.basetype == spirv_cross::SPIRType::UInt) {
+                const std::string name = fallback_sampler_name(compiler, sampler.id);
+                if (auto *packed = packed_input_for(name)) {
+                    state.packed_samplers[sampler.id] = *packed;
+                    continue;
+                }
+                return std::unexpected(diagnostic(
+                    "texture", name, "integer samplers require integer texture packing (Phase D)"));
+            }
             if (image.image.dim == spv::Dim3D) {
                 const std::string name = fallback_sampler_name(compiler, sampler.id);
                 const auto admitted = volume_inputs.find(name);
@@ -560,6 +630,10 @@ namespace hyprimate::shader {
         if (type.basetype != spirv_cross::SPIRType::Image &&
             type.basetype != spirv_cross::SPIRType::SampledImage)
             return false;
+        if (feature_state(compiler).packed_samplers.contains(variable_id)) {
+            emitted = "sampler2D";
+            return true;
+        }
         if (type.image.dim != spv::Dim3D) return false;
         const auto &state = feature_state(compiler);
         if (!state.volume_samplers.contains(variable_id)) return false;
@@ -731,6 +805,17 @@ namespace hyprimate::shader {
     std::expected<bool, std::string> lower_gles2_feature_texture(
         Gles2CompilerGLSL &compiler, const spirv_cross::Instruction &instruction, bool sparse) {
         const auto op = static_cast<spv::Op>(instruction.op);
+        // Packed-sampler guard: every image-sampling opcode except OpImageFetch
+        // declines on a packed backing variable.
+        if (is_image_sampling_operation(op)) {
+            const auto *operands = compiler.stream(instruction);
+            if (operands) {
+                auto *var = compiler.maybe_get_backing_variable(operands[2]);
+                if (var && feature_state(compiler).packed_samplers.contains(var->self))
+                    return std::unexpected(
+                        diagnostic("texture", {}, "packed fields are served by texelFetch only"));
+            }
+        }
         if ((op == spv::Op::OpImageSampleImplicitLod || op == spv::Op::OpImageSampleExplicitLod) &&
             !sparse) {
             const auto *operands = compiler.stream(instruction);
@@ -738,6 +823,10 @@ namespace hyprimate::shader {
             if (!operands || instruction.length < expected_length)
                 return std::unexpected(diagnostic("texture", {}, "malformed image operation"));
             const auto &state = feature_state(compiler);
+            if (auto *var = compiler.maybe_get_backing_variable(operands[2]);
+                var && state.packed_samplers.contains(var->self))
+                return std::unexpected(
+                    diagnostic("texture", {}, "packed fields are served by texelFetch only"));
             const auto sample = state.volume_samples.find(operands[1]);
             if (sample == state.volume_samples.end()) return false;
             const auto &sampler = sample->second;
@@ -768,6 +857,80 @@ namespace hyprimate::shader {
         if (sparse || op == spv::Op::OpImageSparseFetch)
             return std::unexpected(diagnostic(
                 "sparse texelFetch", sampler.name, "sparse texture operations are not supported"));
+
+        if (sampler.packed) {
+            std::optional<std::uint32_t> packed_lod_id;
+            if (instruction.length >= 5) {
+                const std::uint32_t flags = operands[4];
+                const std::uint32_t OFFSET_FLAGS = spv::ImageOperandsConstOffsetMask |
+                                                   spv::ImageOperandsOffsetMask |
+                                                   spv::ImageOperandsConstOffsetsMask;
+                if ((flags & OFFSET_FLAGS) != 0)
+                    return std::unexpected(
+                        diagnostic("texelFetch", sampler.name, "texel offsets are not supported"));
+                if ((flags & ~std::uint32_t{spv::ImageOperandsLodMask}) != 0)
+                    return std::unexpected(
+                        diagnostic("texelFetch", sampler.name, "unsupported image operands"));
+                if ((flags & spv::ImageOperandsLodMask) != 0) {
+                    if (instruction.length != 6)
+                        return std::unexpected(
+                            diagnostic("texelFetch", sampler.name, "malformed LOD image operand"));
+                    packed_lod_id = operands[5];
+                } else if (instruction.length != 5) {
+                    return std::unexpected(
+                        diagnostic("texelFetch", sampler.name, "malformed image operands"));
+                }
+            }
+            if (packed_lod_id) {
+                auto *lod_constant = compiler.maybe_get<spirv_cross::SPIRConstant>(*packed_lod_id);
+                if (!(lod_constant && lod_constant->scalar_i64() == 0))
+                    return std::unexpected(
+                        diagnostic("texelFetch", sampler.name, "packed fields support LOD 0 only"));
+            }
+            const std::string tex = compiler.to_expression(operands[2]);
+            const std::string size = sampler.texture_size_name;
+            const std::string coord = compiler.to_expression(operands[3]);
+            const auto texel = [&](std::uint32_t k) {
+                const std::string u = "(" + std::to_string(k) + ".0 * " + size +
+                                      ".x + clamp(vec2(" + coord + ").x, 0.0, " + size +
+                                      ".x - 1.0) + 0.5) / (" + size + ".x * " +
+                                      std::to_string(sampler.lanes) + ".0)";
+                const std::string v = "(clamp(vec2(" + coord + ").y, 0.0, " + size +
+                                      ".y - 1.0) + 0.5) / " + size + ".y";
+                return "texture2D(" + tex + ", vec2(" + u + ", " + v + "))";
+            };
+            const auto byte = [&](const std::string &texel_expr, std::string_view ch) {
+                return "floor(" + texel_expr + "." + std::string{ch} + " * 255.0 + 0.5)";
+            };
+            const auto lane_pair = [&](std::uint32_t k) {
+                const std::string t = texel(k);
+                const std::string lo = byte(t, "r") + " + " + byte(t, "g") + " * 256.0";
+                const std::string hi = byte(t, "b") + " + " + byte(t, "a") + " * 256.0";
+                return "vec2(" + lo + ", " + hi + ")";
+            };
+            const auto &result_type = compiler.get<spirv_cross::SPIRType>(operands[0]);
+            const std::uint32_t result_lanes = result_type.vecsize;
+            std::vector<std::string> columns;
+            for (std::uint32_t k = 0; k < result_lanes; ++k) {
+                columns.push_back(lane_pair(k));
+            }
+            std::string expression;
+            if (result_lanes <= 1) {
+                expression = columns.front();
+            } else {
+                expression = "mat" + std::to_string(result_lanes) + "(";
+                const std::string column = "vec" + std::to_string(result_lanes);
+                for (std::uint32_t lane = 0; lane < result_lanes; ++lane) {
+                    if (lane != 0) expression += ", ";
+                    expression += column + "(" + columns[lane];
+                    for (std::uint32_t c = 2; c < result_lanes; ++c) expression += ", 0.0";
+                    expression += ")";
+                }
+                expression += ")";
+            }
+            compiler.emit_op(operands[0], operands[1], expression, false);
+            return true;
+        }
 
         std::optional<std::uint32_t> lod_id;
         if (instruction.length >= 5) {

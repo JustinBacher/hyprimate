@@ -36,6 +36,7 @@ namespace {
     using hyprimate::shader::Gles2SidecarBindingKind;
     using hyprimate::shader::Gles2SidecarLoader;
     using hyprimate::shader::Gles2SidecarOutcome;
+    using hyprimate::shader::Gles2SidecarPackedFieldBinding;
     using hyprimate::shader::Gles2SidecarRequest;
     using hyprimate::shader::Gles2SidecarSourceRequest;
     using hyprimate::shader::Gles2SidecarStage;
@@ -111,6 +112,18 @@ uniform sampler3D hypr_volume;
 out vec4 hypr_color;
 void main() { hypr_color = texture(hypr_volume, vec3(hypr_value, 0.0, 0.0)); }
 )";
+
+    // A hand-authored ESSL 300 es pair whose fragment samples a usampler2D:
+    // admitted only when the request pairs the sampler with a packed-field
+    // binding.
+    constexpr std::string_view kPairFragmentPacked = R"(#version 300 es
+    precision highp float;
+    precision highp usampler2D;
+    in float hypr_value;
+    uniform usampler2D hypr_packed;
+    out vec4 hypr_color;
+    void main() { hypr_color = vec4(float(texelFetch(hypr_packed, ivec2(0, 0), 0).x)); }
+    )";
 
     // A consistent binding for a 4x4x2 volume: tiles_per_row x
     // tiles_per_column 4x4 tiles, atlas tiles_per_row*4 by tiles_per_column*4.
@@ -800,6 +813,7 @@ void main() {
                 volume_binding("hypr_volume", 2, 1, hyprimate::gl::Gles2VolumeFilter::Nearest);
             request.volume_atlases = std::span<const Gles2SidecarVolumeBinding>(&layout_a, 1);
             const auto [vertex_a, fragment_a] = loader.translate_sources(request);
+
             check(vertex_a.status == Gles2SidecarStatus::Admitted &&
                       fragment_a.status == Gles2SidecarStatus::Admitted,
                 "the cold paired call is admitted");
@@ -928,6 +942,115 @@ void main() {
                 "the single-output decline names the output-count requirement");
         }
     }
+    // The packed-field association: the ABI gate refuses a mismatched
+    // sidecar on the paired entry point, an unregistered integer sampler
+    // declines, the binding is wire-validated precisely, and the association
+    // is part of the pair-cache key so two different associations never share
+    // an entry.
+    void packed_field_association_translation(const std::string &sidecar_path) {
+        {
+            // ABI gate: a host demanding a newer ABI refuses the sidecar on
+            // every entry point, not just the single-stage one.
+            Gles2SidecarLoader mismatched(sidecar_path, HYPRIMATE_GLES2_ABI_VERSION + 1);
+            const auto [vertex, fragment] = mismatched.translate_sources(
+                capable_source_request(kPairVertex, kPairFragmentPacked));
+            check(vertex.status == Gles2SidecarStatus::AbiMismatch &&
+                      fragment.status == Gles2SidecarStatus::AbiMismatch,
+                "a mismatched-ABI sidecar declines the paired entry point");
+        }
+        {
+            // No association: the integer sampler declines.
+            Gles2SidecarLoader loader(sidecar_path);
+            const auto [vertex, fragment] =
+                loader.translate_sources(capable_source_request(kPairVertex, kPairFragmentPacked));
+            check(vertex.status == Gles2SidecarStatus::Declined &&
+                      fragment.status == Gles2SidecarStatus::Declined,
+                "a usampler2D without a registered association declines");
+        }
+        {
+            // Wire validation of the binding itself.
+            const std::string dir = make_temp_cache_dir();
+            const ScopedCacheEnv env(dir);
+            Gles2SidecarLoader loader(sidecar_path);
+            auto request = capable_source_request(kPairVertex, kPairFragmentPacked);
+            Gles2SidecarPackedFieldBinding zero_lanes;
+            zero_lanes.sampler_name = "hypr_packed";
+            zero_lanes.lanes = 0;
+            request.packed_fields = std::span<const Gles2SidecarPackedFieldBinding>(&zero_lanes, 1);
+            const auto [v0, f0] = loader.translate_sources(request);
+            check(v0.status == Gles2SidecarStatus::Declined &&
+                      f0.status == Gles2SidecarStatus::Declined,
+                "a zero-lane binding declines");
+
+            auto duplicate = request;
+            std::vector<Gles2SidecarPackedFieldBinding> twice(2);
+            twice[0] = zero_lanes;  // lanes 0 would decline first; use a valid pair below
+            twice[0].lanes = 1;
+            twice[1] = twice[0];
+            duplicate.packed_fields =
+                std::span<const Gles2SidecarPackedFieldBinding>(twice.data(), 2);
+            const auto [v1, f1] = loader.translate_sources(duplicate);
+            check(v1.status == Gles2SidecarStatus::Declined &&
+                      f1.status == Gles2SidecarStatus::Declined,
+                "a duplicate sampler name declines");
+
+            auto oversized = request;
+            std::vector<Gles2SidecarPackedFieldBinding> too_many(
+                HYPRIMATE_GLES2_MAX_PACKED_FIELDS + 1);
+            for (std::size_t index = 0; index < too_many.size(); ++index)
+                too_many[index] = Gles2SidecarPackedFieldBinding{"s" + std::to_string(index), 1};
+            oversized.packed_fields =
+                std::span<const Gles2SidecarPackedFieldBinding>(too_many.data(), too_many.size());
+            const auto [v2, f2] = loader.translate_sources(oversized);
+            check(v2.status == Gles2SidecarStatus::CallFailed &&
+                      f2.status == Gles2SidecarStatus::CallFailed,
+                "an oversized association array fails at the loader bound");
+        }
+        {
+            // Cache identity: the association is semantic. The registered
+            // binding is admitted and stored; the identical request hits the
+            // stored entry; a different lane count stores a second entry with
+            // a different inode.
+            const std::string dir = make_temp_cache_dir();
+            const ScopedCacheEnv env(dir);
+            Gles2SidecarLoader loader(sidecar_path);
+            auto request = capable_source_request(kPairVertex, kPairFragmentPacked);
+            Gles2SidecarPackedFieldBinding binding_a;
+            binding_a.sampler_name = "hypr_packed";
+            binding_a.lanes = 1;
+            request.packed_fields = std::span<const Gles2SidecarPackedFieldBinding>(&binding_a, 1);
+            const auto [vertex_a, fragment_a] = loader.translate_sources(request);
+
+            check(vertex_a.status == Gles2SidecarStatus::Admitted &&
+                      fragment_a.status == Gles2SidecarStatus::Admitted,
+                "the registered binding admits the pair");
+            auto entries = pair_cache_entries(dir);
+            check(entries.size() == 1, "the cold call stored exactly one pair-cache entry");
+            const std::uint64_t inode_a = file_inode(entries[0]);
+
+            const auto [vertex_hit, fragment_hit] = loader.translate_sources(request);
+            entries = pair_cache_entries(dir);
+            check(same_outcome(vertex_hit, vertex_a) && same_outcome(fragment_hit, fragment_a) &&
+                      entries.size() == 1 && file_inode(entries[0]) == inode_a,
+                "the identical request hits the stored entry without rewriting");
+
+            auto lanes_request = request;
+            Gles2SidecarPackedFieldBinding binding_b;
+            binding_b.sampler_name = "hypr_packed";
+            binding_b.lanes = 2;
+            lanes_request.packed_fields =
+                std::span<const Gles2SidecarPackedFieldBinding>(&binding_b, 1);
+            const auto [vertex_b, fragment_b] = loader.translate_sources(lanes_request);
+
+            check(vertex_b.status == Gles2SidecarStatus::Admitted &&
+                      fragment_b.status == Gles2SidecarStatus::Admitted,
+                "the second association is also admitted");
+            entries = pair_cache_entries(dir);
+
+            check(entries.size() == 2 && file_inode(entries[0]) != file_inode(entries[1]),
+                "a different association never shares a cache entry");
+        }
+    }
 }  // namespace
 
 int main(int argc, char **argv) {
@@ -962,6 +1085,7 @@ int main(int argc, char **argv) {
         pair_source_cache_corruption_rejected(sidecar_path);
         pair_source_cache_concurrent_writers(sidecar_path);
         volume_atlas_pair_translation(sidecar_path);
+        packed_field_association_translation(sidecar_path);
         mrt_pair_split_translation(sidecar_path);
     } catch (const std::exception &error) {
         std::cerr << error.what() << '\n';

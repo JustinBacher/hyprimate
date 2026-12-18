@@ -619,7 +619,25 @@ namespace hyprimate::shader {
         // These operations preserve the lowered representation. The backend
         // must track both reads and writes to infer and invalidate inout args.
         if (opcode == Op::OpBitcast || opcode == Op::OpFunctionCall || opcode == Op::OpLoad ||
-            opcode == Op::OpStore || !uses_logical_uint(compiler.ir, instruction))
+            opcode == Op::OpStore || opcode == Op::OpImageFetch ||
+            // Image-sampling opcodes are routed to emit_texture_op by the base
+            // emit_instruction; the uint lowering must not intercept them.
+            opcode == Op::OpImageSampleExplicitLod || opcode == Op::OpImageSampleProjExplicitLod ||
+            opcode == Op::OpImageSampleDrefExplicitLod ||
+            opcode == Op::OpImageSampleProjDrefExplicitLod ||
+            opcode == Op::OpImageSampleImplicitLod || opcode == Op::OpImageSampleProjImplicitLod ||
+            opcode == Op::OpImageSampleDrefImplicitLod ||
+            opcode == Op::OpImageSampleProjDrefImplicitLod || opcode == Op::OpImageGather ||
+            opcode == Op::OpImageDrefGather || opcode == Op::OpImageSparseSampleExplicitLod ||
+            opcode == Op::OpImageSparseSampleProjExplicitLod ||
+            opcode == Op::OpImageSparseSampleDrefExplicitLod ||
+            opcode == Op::OpImageSparseSampleProjDrefExplicitLod ||
+            opcode == Op::OpImageSparseSampleImplicitLod ||
+            opcode == Op::OpImageSparseSampleProjImplicitLod ||
+            opcode == Op::OpImageSparseSampleDrefImplicitLod ||
+            opcode == Op::OpImageSparseSampleProjDrefImplicitLod ||
+            opcode == Op::OpImageSparseGather || opcode == Op::OpImageSparseDrefGather ||
+            !uses_logical_uint(compiler.ir, instruction))
             return false;
 
         const auto result_type = ops[0];

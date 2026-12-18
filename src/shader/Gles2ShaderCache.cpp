@@ -601,7 +601,8 @@ namespace hyprimate::shader {
         // (a translator change invalidates every entry regardless of the
         // sources), then the semantic request options, then every volume-
         // atlas association (count, then name and descriptor/layout fields
-        // in fixed order), then both sources as exact length-prefixed bytes.
+        // in fixed order), then every packed-field association (count, then name and lanes), then
+        // both sources as exact length-prefixed bytes.
         std::string canonical;
         canonical.append("hyprimate-gles2-pair-cache-v2\n");
         append_string(canonical, key.translator_revision);
@@ -630,6 +631,11 @@ namespace hyprimate::shader {
             append_u32(canonical, record.tiles);
             append_u32(canonical, record.atlas_width);
             append_u32(canonical, record.atlas_height);
+        }
+        append_u32(canonical, static_cast<std::uint32_t>(key.packed_fields.size()));
+        for (const auto &record : key.packed_fields) {
+            append_string(canonical, record.sampler_name);
+            append_u32(canonical, record.lanes);
         }
         append_u64(canonical, static_cast<std::uint64_t>(key.vertex_source.size()));
         canonical.append(

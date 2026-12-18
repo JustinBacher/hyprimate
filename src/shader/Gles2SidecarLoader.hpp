@@ -73,6 +73,13 @@ namespace hyprimate::shader {
         gl::Gles2TextureAtlasLayout layout;
     };
 
+    // One packed-field association: the reflected sampler `sampler_name` is served through `lanes`
+    // packed texel sub-fields. Borrowed; must outlive the call.
+    struct Gles2SidecarPackedFieldBinding {
+        std::string_view sampler_name;
+        std::uint32_t lanes;
+    };
+
     // One shader stage plus the plain capability facts admission needs (the
     // subset of a Gles2Capabilities snapshot the sidecar consumes).
     struct Gles2SidecarRequest {
@@ -99,6 +106,8 @@ namespace hyprimate::shader {
     // `volume_atlases` pairs each volume sampler the shaders declare with
     // the host-prepared descriptor/layout it is served through; empty keeps
     // the no-atlas behaviour (an unpaired sampler3D declines).
+    // `packed_fields` pairs each packed sampler the shaders declare with the lane count it is
+    // served through; empty keeps the no-packed behaviour.
     struct Gles2SidecarSourceRequest {
         std::string_view vertex_source;
         std::string_view fragment_source;
@@ -115,6 +124,7 @@ namespace hyprimate::shader {
         bool shader_texture_lod_available = false;
         bool draw_buffers_available = false;
         std::span<const Gles2SidecarVolumeBinding> volume_atlases;
+        std::span<const Gles2SidecarPackedFieldBinding> packed_fields;
     };
 
     struct Gles2SidecarOutcome {

@@ -35,7 +35,9 @@ namespace {
     using hyprimate::shader::Gles2AdmittedShader;
     using hyprimate::shader::Gles2Attribute;
     using hyprimate::shader::Gles2PackageShader;
+    using hyprimate::shader::Gles2PackedFieldInput;
     using hyprimate::shader::Gles2PairBindingRecord;
+    using hyprimate::shader::Gles2PairPackedFieldRecord;
     using hyprimate::shader::Gles2PairSourceCache;
     using hyprimate::shader::Gles2PairSourceCacheEntry;
     using hyprimate::shader::Gles2PairSourceCacheKey;
@@ -395,6 +397,49 @@ namespace {
         return inputs;
     }
 
+    [[nodiscard]] std::expected<std::vector<Gles2PackedFieldInput>, std::string>
+    to_packed_field_inputs(const hyprimate_gles2_source_request &request) {
+        if (request.packed_field_count == 0) {
+            if (request.packed_fields)
+                return std::unexpected("packed_fields pointer set with zero packed_field_count");
+            return std::vector<Gles2PackedFieldInput>{};
+        }
+        if (request.packed_field_count > HYPRIMATE_GLES2_MAX_PACKED_FIELDS)
+            return std::unexpected(
+                "packed field count " + std::to_string(request.packed_field_count) +
+                " exceeds the ABI maximum " + std::to_string(HYPRIMATE_GLES2_MAX_PACKED_FIELDS));
+        if (!request.packed_fields)
+            return std::unexpected("packed_field_count " +
+                                   std::to_string(request.packed_field_count) +
+                                   " set without a packed_fields array");
+
+        std::vector<Gles2PackedFieldInput> inputs;
+        inputs.reserve(request.packed_field_count);
+        for (uint32_t index = 0; index < request.packed_field_count; ++index) {
+            const auto &record = request.packed_fields[index];
+            const std::string label = "packed field " + std::to_string(index);
+            if (!record.sampler_name) return std::unexpected(label + " has no sampler name");
+            const std::string_view name(record.sampler_name);
+            if (name.empty()) return std::unexpected(label + " has an empty sampler name");
+            if (!is_glsl_identifier(name))
+                return std::unexpected(
+                    label + " sampler name '" + std::string{name} + "' is not a GLSL identifier");
+            if (record.lanes < 1 || record.lanes > 4)
+                return std::unexpected(
+                    label + " lanes " + std::to_string(record.lanes) + " is outside 1..4");
+            for (const auto &existing : inputs)
+                if (existing.sampler_name == name)
+                    return std::unexpected(
+                        "duplicate packed field sampler name '" + std::string{name} + "'");
+
+            Gles2PackedFieldInput input;
+            input.sampler_name = name;
+            input.lanes = record.lanes;
+            inputs.push_back(std::move(input));
+        }
+        return inputs;
+    }
+
     // The validated associations as pair-cache key records: name plus every
     // descriptor/layout semantic field in fixed order.
     [[nodiscard]] std::vector<Gles2PairVolumeRecord> to_pair_volume_records(
@@ -422,9 +467,23 @@ namespace {
         return records;
     }
 
+    [[nodiscard]] std::vector<Gles2PairPackedFieldRecord> to_pair_packed_records(
+        std::span<const Gles2PackedFieldInput> inputs) {
+        std::vector<Gles2PairPackedFieldRecord> records;
+        records.reserve(inputs.size());
+        for (const auto &input : inputs) {
+            Gles2PairPackedFieldRecord record;
+            record.sampler_name = input.sampler_name;
+            record.lanes = input.lanes;
+            records.push_back(std::move(record));
+        }
+        return records;
+    }
+
     [[nodiscard]] Gles2PairSourceCacheKey make_pair_cache_key(
         const hyprimate_gles2_source_request &request,
-        std::span<const Gles2PairVolumeRecord> volume_records) {
+        std::span<const Gles2PairVolumeRecord> volume_records,
+        std::span<const Gles2PairPackedFieldRecord> packed_records) {
         Gles2PairSourceCacheKey key;
         key.vertex_source = std::span<const std::uint8_t>(
             reinterpret_cast<const std::uint8_t *>(request.vertex_source), request.vertex_length);
@@ -441,6 +500,7 @@ namespace {
         key.shader_texture_lod_available = request.shader_texture_lod_available;
         key.draw_buffers_available = request.draw_buffers_available;
         key.volume_atlases = volume_records;
+        key.packed_fields = packed_records;
         key.translator_revision = k_pair_cache_revision;
         return key;
     }
@@ -615,6 +675,10 @@ HYPRIMATE_GLES2_EXPORT int32_t hyprimate_gles2_translate_sources(
         if (!volume_inputs) return decline_pair(volume_inputs.error());
         const std::vector<Gles2PairVolumeRecord> volume_records =
             to_pair_volume_records(*volume_inputs);
+        const auto packed_inputs = to_packed_field_inputs(*request);
+        if (!packed_inputs) return decline_pair(packed_inputs.error());
+        const std::vector<Gles2PairPackedFieldRecord> packed_records =
+            to_pair_packed_records(*packed_inputs);
 
         // Paired-source cache: a hit publishes the stored pair directly;
         // any miss (including an unusable cache base) falls through to the
@@ -623,7 +687,7 @@ HYPRIMATE_GLES2_EXPORT int32_t hyprimate_gles2_translate_sources(
         const std::string cache_base = pair_cache_base_dir();
         if (!cache_base.empty()) {
             const Gles2PairSourceCache cache(cache_base);
-            const auto key = make_pair_cache_key(*request, volume_records);
+            const auto key = make_pair_cache_key(*request, volume_records, packed_records);
             if (const auto cached = cache.lookup(key)) {
                 PendingPayload vertex_payload;
                 PendingPayload fragment_payload;
@@ -658,7 +722,7 @@ HYPRIMATE_GLES2_EXPORT int32_t hyprimate_gles2_translate_sources(
             },
         };
         const auto admitted =
-            admit_gles2_package(package, to_capabilities(*request), *volume_inputs);
+            admit_gles2_package(package, to_capabilities(*request), *volume_inputs, *packed_inputs);
         if (!admitted) return decline_pair(admitted.error());
         if (admitted->size() < 2)
             return decline_pair("paired translation did not produce both stages");
@@ -678,7 +742,7 @@ HYPRIMATE_GLES2_EXPORT int32_t hyprimate_gles2_translate_sources(
         if (!cache_base.empty()) {
             try {
                 Gles2PairSourceCache cache(cache_base);
-                (void)cache.store(make_pair_cache_key(*request, volume_records),
+                (void)cache.store(make_pair_cache_key(*request, volume_records, packed_records),
                     {make_pair_stage_entry(*vertex_result),
                         make_pair_stage_entry(*fragment_result)});
             } catch (const std::exception &) {
@@ -730,6 +794,10 @@ HYPRIMATE_GLES2_EXPORT int32_t hyprimate_gles2_translate_mrt_sources(
         // precisely.
         const auto volume_inputs = to_volume_inputs(*request);
         if (!volume_inputs) return decline_mrt(volume_inputs.error());
+        const auto packed_inputs = to_packed_field_inputs(*request);
+        if (!packed_inputs) return decline_mrt(packed_inputs.error());
+        const std::vector<Gles2PairPackedFieldRecord> packed_records =
+            to_pair_packed_records(*packed_inputs);
 
         // The frontend parses and links the pair once; the fragment module
         // then splits into one single-output module per original attachment.
@@ -773,7 +841,7 @@ HYPRIMATE_GLES2_EXPORT int32_t hyprimate_gles2_translate_mrt_sources(
             });
         }
         const auto admitted =
-            admit_gles2_package(package, to_capabilities(*request), *volume_inputs);
+            admit_gles2_package(package, to_capabilities(*request), *volume_inputs, *packed_inputs);
         if (!admitted) return decline_mrt(admitted.error());
         if (admitted->size() != split->size() + 1)
             return decline_mrt("paired translation did not produce every split stage");

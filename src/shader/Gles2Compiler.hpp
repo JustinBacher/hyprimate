@@ -36,10 +36,18 @@ namespace hyprimate::shader {
         hyprimate::gl::Gles2TextureAtlasLayout layout;
     };
 
+    // One admitted packed-field input per sampler: the runtime declares that the reflected sampler
+    // `sampler_name` is a packed multi-lane field with the given number of lanes.
+    struct Gles2PackedFieldInput {
+        std::string sampler_name;
+        std::uint32_t lanes;
+    };
+
     struct Gles2Options {
         bool emulate_uint32 = true;
         bool require_fragment_highp = true;
         std::vector<Gles2VolumeAtlasInput> volume_atlases;
+        std::vector<Gles2PackedFieldInput> packed_fields;
     };
 
     struct Gles2Attribute {
