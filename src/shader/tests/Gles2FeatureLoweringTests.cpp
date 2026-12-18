@@ -645,6 +645,60 @@ void main() {
             "bytes");
         return EXIT_SUCCESS;
     }
+    // The int-vertex-varying / constant-array / integer-modulo patterns must
+    // survive translation into real, compilable ESSL 1.00: the translated pair
+    // is compiled and linked on a genuine GLES 2.0 context, not merely matched
+    // as text.
+    void int_varying_array_constant_and_modulo() {
+        constexpr const char *VERTEX_SOURCE = R"(#version 310 es
+precision highp float;
+precision highp int;
+out vec2 uv;
+flat out int panel;
+const vec2 corners[6] = vec2[6](vec2(0, 0), vec2(1, 0), vec2(0, 1),
+                                vec2(0, 1), vec2(1, 0), vec2(1, 1));
+void main() {
+    panel = gl_VertexID / 6;
+    uv = corners[gl_VertexID % 6];
+    vec2 lo = panel == 0 ? vec2(0.0) : vec2(1.0);
+    vec2 hi = panel == 0 ? vec2(0.5) : vec2(1.0);
+    gl_Position = vec4(mix(lo, hi, uv) * 2.0 - 1.0, 0.0, 1.0);
+}
+)";
+        constexpr const char *FRAGMENT_SOURCE = R"(#version 310 es
+precision highp float;
+precision highp int;
+flat in int panel;
+out vec4 color;
+void main() {
+    color = panel == 0 ? vec4(1.0, 0.0, 0.0, 1.0) : vec4(0.0, 0.0, 1.0, 1.0);
+}
+)";
+        const auto vertex = translate_gles2(compile_vertex(VERTEX_SOURCE), Gles2Stage::Vertex);
+        check(static_cast<bool>(vertex), vertex ? "" : vertex.error());
+        const auto fragment =
+            translate_gles2(compile_fragment(FRAGMENT_SOURCE), Gles2Stage::Fragment);
+        check(static_cast<bool>(fragment), fragment ? "" : fragment.error());
+        EglContext context{2};
+        if (!context.valid) return;
+        const GLuint vertex_shader = compile_gl_shader(GL_VERTEX_SHADER, vertex->source.c_str());
+        const GLuint fragment_shader =
+            compile_gl_shader(GL_FRAGMENT_SHADER, fragment->source.c_str());
+        check(vertex_shader != 0 && fragment_shader != 0,
+            "the translated int-varying/array-constant/modulo pair compiles under ESSL 1.00");
+        const GLuint program = glCreateProgram();
+        glAttachShader(program, vertex_shader);
+        glAttachShader(program, fragment_shader);
+        for (const auto &attribute : vertex->reflection.attributes)
+            glBindAttribLocation(program, attribute.location, attribute.name.c_str());
+        glLinkProgram(program);
+        GLint linked = GL_FALSE;
+        glGetProgramiv(program, GL_LINK_STATUS, &linked);
+        check(linked == GL_TRUE, "the translated program links on a GLES 2.0 context");
+        glDeleteProgram(program);
+        check(glGetError() == GL_NO_ERROR, "no GL error after compiling the translated pair");
+    }
+
 }  // namespace
 
 int main(int argc, char **argv) {
@@ -661,6 +715,7 @@ int main(int argc, char **argv) {
         unsupported_samplers_and_offsets();
         ordinary_texture_and_cube_size();
         multiple_fragment_outputs_require_draw_buffers();
+        int_varying_array_constant_and_modulo();
         result = runtime_equivalence(argv[0]);
     } catch (const std::exception &error) {
         std::cerr << error.what() << '\n';

@@ -185,12 +185,6 @@ namespace {
                   .error()
                   .find("mesh") != std::string::npos);
 
-        pass = fade_like_pass();
-        pass.depth_test = DepthTest::Less;
-        CHECK(Gles2RasterPass::prepare(fake_caps(), package, pass, vertex, fragment)
-                  .error()
-                  .find("depth") != std::string::npos);
-
         auto extended = fake_outcome({});
         extended.required_extensions.push_back("GL_OES_standard_derivatives");
         CHECK(Gles2RasterPass::prepare(fake_caps(), package, fade_like_pass(), vertex, extended)
@@ -1168,10 +1162,325 @@ void main() { color = texture(state, hypr_window_uv()); }
         check(glGetError() == GL_NO_ERROR, "ping-pong runtime test left a GL error");
     }
 
+    // ---- static mesh + depth: the admitted GLES 2.0 raster contract ----
+
+    // One named depth attachment shared by three passes: the first clears and
+    // writes it, the second and third load it without writing. Every claim is
+    // a pixel: the nearer quad wins, the farther one is hidden, and the
+    // write-disabled passes leave the stored depth exactly where the first
+    // pass put it (a third pass over the same near geometry stays hidden only
+    // while the depth buffer still holds the near value).
+    [[nodiscard]] Package depth_package() {
+        Package package;
+        package.version = 2;
+        Texture scene;
+        scene.name = "scene";
+        scene.lifetime = Lifetime::Transient;
+        scene.size.width = WIDTH;
+        scene.size.height = HEIGHT;
+        package.textures = {scene};
+        Mesh near_mesh, far_mesh;
+        near_mesh.name = "near";
+        near_mesh.primitive = Primitive::TriangleStrip;
+        near_mesh.count = 4;
+        far_mesh = near_mesh;
+        far_mesh.name = "far";
+        package.meshes = {near_mesh, far_mesh};
+
+        // gl_VertexID is the only geometry source: a four-vertex strip traces
+        // one fullscreen quad, and the vertex stage places it at an explicit
+        // NDC depth so the ordering is the fixture's, not the driver's. The
+        // UV decomposition avoids '%': the ES2 sidecar does not lower integer
+        // modulo, and floor-based arithmetic is ES2-core either way.
+        constexpr const char *NEAR_VERTEX = R"GLSL(
+out vec2 hypr_uv;
+void main() {
+    float id = float(gl_VertexID);
+    hypr_uv = vec2(id - 2.0 * floor(id / 2.0),
+                   floor(id / 2.0) - 2.0 * floor(floor(id / 2.0) / 2.0));
+    gl_Position = vec4(hypr_uv * 2.0 - 1.0, -0.5, 1.0);
+}
+)GLSL";
+        constexpr const char *FAR_VERTEX = R"GLSL(
+out vec2 hypr_uv;
+void main() {
+    float id = float(gl_VertexID);
+    hypr_uv = vec2(id - 2.0 * floor(id / 2.0),
+                   floor(id / 2.0) - 2.0 * floor(floor(id / 2.0) / 2.0));
+    gl_Position = vec4(hypr_uv * 2.0 - 1.0, 0.5, 1.0);
+}
+)GLSL";
+        constexpr const char *NEAR_FRAGMENT = R"GLSL(
+layout(location = 0) out vec4 color;
+void main() { color = vec4(1.0, 0.0, 0.0, 1.0); }
+)GLSL";
+        constexpr const char *FAR_FRAGMENT = R"GLSL(
+layout(location = 0) out vec4 color;
+void main() { color = vec4(0.0, 1.0, 0.0, 1.0); }
+)GLSL";
+        constexpr const char *AGAIN_FRAGMENT = R"GLSL(
+layout(location = 0) out vec4 color;
+void main() { color = vec4(0.0, 0.0, 1.0, 1.0); }
+)GLSL";
+        constexpr const char *PRESENT_FRAGMENT = R"GLSL(
+uniform sampler2D scene;
+layout(location = 0) out vec4 color;
+void main() { color = texture(scene, hypr_uv); }
+)GLSL";
+
+        Pass depth_near;
+        depth_near.name = "depth_near";
+        depth_near.vertex = NEAR_VERTEX;
+        depth_near.fragment = NEAR_FRAGMENT;
+        depth_near.mesh = 0;
+        depth_near.outputs = {{ResourceKind::Texture, 0}};
+        depth_near.depth_test = DepthTest::Less;
+        depth_near.depth_attachment = DepthAttachmentOptions{"scene_depth", true, true};
+        depth_near.clear = true;
+        Pass depth_far;
+        depth_far.name = "depth_far";
+        depth_far.vertex = FAR_VERTEX;
+        depth_far.fragment = FAR_FRAGMENT;
+        depth_far.mesh = 1;
+        depth_far.outputs = {{ResourceKind::Texture, 0}};
+        depth_far.depth_test = DepthTest::Less;
+        depth_far.depth_attachment = DepthAttachmentOptions{"scene_depth", false, false};
+        depth_far.clear = false;
+        Pass depth_again;
+        depth_again.name = "depth_again";
+        depth_again.vertex = NEAR_VERTEX;
+        depth_again.fragment = AGAIN_FRAGMENT;
+        depth_again.mesh = 0;
+        depth_again.outputs = {{ResourceKind::Texture, 0}};
+        depth_again.depth_test = DepthTest::Less;
+        depth_again.depth_attachment = DepthAttachmentOptions{"scene_depth", false, false};
+        depth_again.clear = false;
+        Pass present;
+        present.name = "present";
+        present.vertex = default_vertex();
+        present.fragment = PRESENT_FRAGMENT;
+        present.inputs = {{"scene", {ResourceKind::Texture, 0}}};
+        present.outputs = {{ResourceKind::Output}};
+        package.passes = {depth_near, depth_far, depth_again, present};
+        return package;
+    }
+
+    void run_depth_draws(const Gles2Capabilities &caps) {
+        const Package package = depth_package();
+
+        std::array<std::uint8_t, PIXEL_BYTES> texels{};
+        for (unsigned y = 0; y < HEIGHT; ++y)
+            for (unsigned x = 0; x < WIDTH; ++x) texels[(y * WIDTH + x) * 4 + 3] = 255;
+        GLuint source_texture = 0;
+        glGenTextures(1, &source_texture);
+        glBindTexture(GL_TEXTURE_2D, source_texture);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+        glTexImage2D(
+            GL_TEXTURE_2D, 0, GL_RGBA, WIDTH, HEIGHT, 0, GL_RGBA, GL_UNSIGNED_BYTE, texels.data());
+        check(glGetError() == GL_NO_ERROR, "depth source upload failed");
+
+        GLuint output = 0, framebuffer = 0;
+        glGenTextures(1, &output);
+        glBindTexture(GL_TEXTURE_2D, output);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+        glTexImage2D(
+            GL_TEXTURE_2D, 0, GL_RGBA, WIDTH, HEIGHT, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+        glGenFramebuffers(1, &framebuffer);
+        glBindFramebuffer(GL_FRAMEBUFFER, framebuffer);
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, output, 0);
+        check(glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE,
+            "depth framebuffer is incomplete");
+
+        Program program;
+        Instance instance;
+        std::string error;
+        const bool program_ready = program.initialize(package, {}, error);
+        check(program_ready, error);
+        const bool instance_ready = instance.initialize(program, WIDTH, HEIGHT, error);
+        check(instance_ready, error);
+        Frame frame;
+        frame.tick = 1;
+        frame.width = WIDTH;
+        frame.height = HEIGHT;
+        instance.advance(frame);
+        Source source;
+        source.texture = source_texture;
+        source.width = WIDTH;
+        source.height = HEIGHT;
+        source.uv = {0, 0, 1, 1};
+        Target target;
+        target.framebuffer = framebuffer;
+        target.texture = output;
+        target.width = WIDTH;
+        target.height = HEIGHT;
+        target.domain = {0, 0, 1, 1};
+
+        // The caller owns a depth attachment and distinctive depth state around
+        // the draw; none of it may survive the render.
+        GLuint caller_depth = 0;
+        glGenRenderbuffers(1, &caller_depth);
+        glBindRenderbuffer(GL_RENDERBUFFER, caller_depth);
+        glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT16, WIDTH, HEIGHT);
+        glBindFramebuffer(GL_FRAMEBUFFER, framebuffer);
+        glFramebufferRenderbuffer(
+            GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, caller_depth);
+        glDepthFunc(GL_GREATER);
+        glDepthMask(GL_FALSE);
+        glEnable(GL_DEPTH_TEST);
+        glClearDepthf(0.25F);
+        GLint depth_func_before = 0, depth_attachment_before = 0;
+        GLboolean depth_mask_before = GL_TRUE;
+        GLfloat depth_clear_before = 0;
+        glGetIntegerv(GL_DEPTH_FUNC, &depth_func_before);
+        glGetBooleanv(GL_DEPTH_WRITEMASK, &depth_mask_before);
+        glGetFloatv(GL_DEPTH_CLEAR_VALUE, &depth_clear_before);
+        glGetFramebufferAttachmentParameteriv(GL_FRAMEBUFFER,
+            GL_DEPTH_ATTACHMENT,
+            GL_FRAMEBUFFER_ATTACHMENT_OBJECT_NAME,
+            &depth_attachment_before);
+
+        const bool rendered = instance.render(source, target, true, error);
+        check(rendered, error);
+
+        GLint depth_func_after = 0, depth_attachment_after = 0;
+        GLboolean depth_mask_after = GL_TRUE;
+        GLfloat depth_clear_after = 0;
+        glGetIntegerv(GL_DEPTH_FUNC, &depth_func_after);
+        glGetBooleanv(GL_DEPTH_WRITEMASK, &depth_mask_after);
+        glGetFloatv(GL_DEPTH_CLEAR_VALUE, &depth_clear_after);
+        glGetFramebufferAttachmentParameteriv(GL_FRAMEBUFFER,
+            GL_DEPTH_ATTACHMENT,
+            GL_FRAMEBUFFER_ATTACHMENT_OBJECT_NAME,
+            &depth_attachment_after);
+        CHECK(glIsEnabled(GL_DEPTH_TEST) == GL_TRUE);
+        CHECK(depth_func_after == depth_func_before);
+        CHECK(depth_mask_after == depth_mask_before);
+        CHECK(depth_clear_after == depth_clear_before);
+        CHECK(depth_attachment_after == depth_attachment_before);
+        glDeleteRenderbuffers(1, &caller_depth);
+
+        glBindFramebuffer(GL_FRAMEBUFFER, framebuffer);
+        const auto pixels = read_pixels();
+        glBindFramebuffer(GL_FRAMEBUFFER, 0);
+        const std::array<std::uint8_t, 4> expected{255, 0, 0, 255};
+        for (unsigned y = 0; y < HEIGHT; ++y)
+            for (unsigned x = 0; x < WIDTH; ++x) {
+                const auto actual = pixel_at(pixels, x, y);
+                CHECK(std::equal(actual.begin(), actual.end(), expected.begin()));
+                // The farther quad never reaches a pixel, and neither does the
+                // replayed near quad: the depth buffer still holds the first
+                // pass's value, so Less rejects the equal depth.
+                CHECK(actual[1] == 0);
+                CHECK(actual[2] == 0);
+            }
+        glDeleteFramebuffers(1, &framebuffer);
+        glDeleteTextures(1, &output);
+        glDeleteTextures(1, &source_texture);
+        check(glGetError() == GL_NO_ERROR, "depth runtime test left a GL error");
+    }
+
+    // Every mesh and depth decline names its reason at the boundary that owns
+    // it: the package gate refuses the mesh shapes before any GL call, and the
+    // final-depth-on-default-framebuffer rule refuses at render time. The exact
+    // "transform feedback" substring is pinned by declines_before_gl at the
+    // prepare boundary; here the same pass is only shown to be refused.
+    void run_depth_declines() {
+        const Package base = depth_package();
+        const auto declined = [](Package package, std::string_view reason) {
+            Program program;
+            std::string error;
+            CHECK(!program.initialize(std::move(package), {}, error));
+            CHECK(error.find(reason) != std::string::npos);
+        };
+
+        auto bad = base;
+        bad.meshes[0].attributes.push_back(Attribute{});
+        declined(std::move(bad), "attribute requires readable buffer");
+
+        bad = base;
+        bad.meshes[0].indices = {0, 1, 2};
+        declined(std::move(bad), "indexed meshes");
+
+        bad = base;
+        bad.meshes[0].instances = 2;
+        declined(std::move(bad), "instanced meshes");
+
+        bad = base;
+        bad.meshes[0].drawCountParameter = 0;
+        declined(std::move(bad), "invalid mesh count parameter");
+
+        bad = base;
+        bad.passes[0].transform_feedback = true;
+        {
+            Program program;
+            std::string error;
+            CHECK(!program.initialize(std::move(bad), {}, error));
+            CHECK(error.find("depth test requires a version 2 raster pass with private texture or "
+                             "window lifecycle outputs") != std::string::npos);
+        }
+
+        // A final pass with depth_test cannot borrow the default framebuffer.
+        Package final_depth;
+        final_depth.version = 2;
+        Pass present;
+        present.name = "present";
+        present.vertex = default_vertex();
+        present.fragment =
+            "layout(location = 0) out vec4 color;\nvoid main() { color = vec4(1.0); }\n";
+        present.outputs = {{ResourceKind::Output}};
+        present.depth_test = DepthTest::Less;
+        final_depth.passes = {present};
+        {
+            Program program;
+            Instance instance;
+            std::string error;
+            CHECK(program.initialize(std::move(final_depth), {}, error));
+            CHECK(instance.initialize(program, WIDTH, HEIGHT, error));
+            std::array<std::uint8_t, PIXEL_BYTES> texels{};
+            for (unsigned i = 0; i < PIXELS; ++i) texels[i * 4 + 3] = 255;
+            GLuint source_texture = 0;
+            glGenTextures(1, &source_texture);
+            glBindTexture(GL_TEXTURE_2D, source_texture);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+            glTexImage2D(GL_TEXTURE_2D,
+                0,
+                GL_RGBA,
+                WIDTH,
+                HEIGHT,
+                0,
+                GL_RGBA,
+                GL_UNSIGNED_BYTE,
+                texels.data());
+            Source source;
+            source.texture = source_texture;
+            source.width = WIDTH;
+            source.height = HEIGHT;
+            source.uv = {0, 0, 1, 1};
+            Target target;
+            target.framebuffer = 0;
+            target.width = WIDTH;
+            target.height = HEIGHT;
+            target.domain = {0, 0, 1, 1};
+            CHECK(!instance.render(source, target, true, error));
+            CHECK(error.find("default framebuffer") != std::string::npos);
+            glDeleteTextures(1, &source_texture);
+        }
+        check(glGetError() == GL_NO_ERROR, "depth decline test left a GL error");
+    }
+
     // ---- authored-effect parity: the GLES 3.0 runtime is the reference ----
 
-    constexpr std::array<const char *, 5> PARITY_EFFECTS{
-        "fade", "motion", "diffusion", "private-blend", "wallpaper"};
+    // "depth" is last: the diffusion-vs-fade divergence checks below index
+    // rendered[0] and rendered[2], which stay put. Its 16- vs 24-bit depth
+    // ordering needs no per-effect tolerance: the authored panels sit at
+    // +-|progress - 0.5|, whose separation is at least 1/16 of the depth range
+    // at every parity tick except the exact tie at progress 0.5, where both
+    // paths resolve the same Less rejection.
+    constexpr std::array<const char *, 6> PARITY_EFFECTS{
+        "fade", "motion", "diffusion", "private-blend", "wallpaper", "depth"};
     constexpr unsigned PARITY_SIZE = 32, PARITY_TICKS = 8;
     constexpr std::size_t PARITY_FRAME_BYTES = std::size_t{PARITY_SIZE} * PARITY_SIZE * 4;
 
@@ -1370,6 +1679,8 @@ void main() { color = texture(state, hypr_window_uv()); }
         run_fade_draws(caps, *package, pass, vertex, fragment);
         run_mrt_draws(caps, require_split);
         run_ping_pong_draws();
+        run_depth_draws(caps);
+        run_depth_declines();
         return EXIT_SUCCESS;
     }
 }  // namespace

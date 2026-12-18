@@ -1,5 +1,6 @@
 #include <algorithm>
 #include <array>
+#include <limits>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -16,24 +17,26 @@ namespace hyprimate::shader {
             return value != 0 && (value & (value - 1)) == 0;
         }
 
-        // Restores exactly the two bindings create() mutates, on every exit
-        // path. Queried before the first mutation; no pixel-store state is
-        // touched beyond the shared client-transfer scope.
+        // Restores exactly the bindings create() mutates, on every exit path.
+        // Queried before the first mutation; no pixel-store state is touched
+        // beyond the shared client-transfer scope.
         class BindingScope {
           public:
             BindingScope() noexcept {
                 glGetIntegerv(GL_FRAMEBUFFER_BINDING, &framebuffer_);
                 glGetIntegerv(GL_TEXTURE_BINDING_2D, &texture_);
+                glGetIntegerv(GL_RENDERBUFFER_BINDING, &renderbuffer_);
             }
             ~BindingScope() noexcept {
                 glBindFramebuffer(GL_FRAMEBUFFER, static_cast<GLuint>(framebuffer_));
                 glBindTexture(GL_TEXTURE_2D, static_cast<GLuint>(texture_));
+                glBindRenderbuffer(GL_RENDERBUFFER, static_cast<GLuint>(renderbuffer_));
             }
             BindingScope(const BindingScope &) = delete;
             BindingScope &operator=(const BindingScope &) = delete;
 
           private:
-            GLint framebuffer_ = 0, texture_ = 0;
+            GLint framebuffer_ = 0, texture_ = 0, renderbuffer_ = 0;
         };
     }  // namespace
 
@@ -45,6 +48,7 @@ namespace hyprimate::shader {
           attachments_(std::move(other.attachments_)),
           pass_ping_pong_writes_(std::move(other.pass_ping_pong_writes_)),
           pass_offsets_(std::move(other.pass_offsets_)),
+          depth_names_(std::move(other.depth_names_)),
           bytes_(other.bytes_),
           allocations_(other.allocations_) {
         other.bytes_ = 0;
@@ -61,6 +65,7 @@ namespace hyprimate::shader {
         attachments_ = std::move(other.attachments_);
         pass_ping_pong_writes_ = std::move(other.pass_ping_pong_writes_);
         pass_offsets_ = std::move(other.pass_offsets_);
+        depth_names_ = std::move(other.depth_names_);
         bytes_ = other.bytes_;
         allocations_ = other.allocations_;
         other.bytes_ = 0;
@@ -75,6 +80,14 @@ namespace hyprimate::shader {
     void Gles2RasterTargets::release() noexcept {
         for (const auto &lease : targets_)
             if (lease.framebuffer) glDeleteFramebuffers(1, &lease.framebuffer);
+        {
+            // A named depth group is shared by several passes; delete once.
+            std::vector<GLuint> unique;
+            for (GLuint name : depth_names_)
+                if (name && !std::ranges::contains(unique, name)) unique.push_back(name);
+            if (!unique.empty())
+                glDeleteRenderbuffers(static_cast<GLsizei>(unique.size()), unique.data());
+        }
         for (const auto &sides : texture_names_)
             for (GLuint name : sides)
                 if (name) glDeleteTextures(1, &name);
@@ -89,6 +102,7 @@ namespace hyprimate::shader {
         attachments_.clear();
         pass_ping_pong_writes_.clear();
         pass_offsets_.clear();
+        depth_names_.clear();
         bytes_ = 0;
         allocations_ = 0;
     }
@@ -116,6 +130,11 @@ namespace hyprimate::shader {
 
     void Gles2RasterTargets::swap_writes(std::size_t pass) noexcept {
         for (const std::size_t index : pass_ping_pong_writes_[pass]) read_side_[index] ^= 1U;
+    }
+
+    GLuint Gles2RasterTargets::output_depth(std::size_t pass) const noexcept {
+        if (pass >= depth_names_.size()) return 0;
+        return depth_names_[pass];
     }
 
     gles_detail::Extent Gles2RasterTargets::texture_extent(std::size_t index) const {
@@ -277,6 +296,63 @@ namespace hyprimate::shader {
                 if (const auto declined = plan_texture(pass.name, binding.resource.index))
                     return std::unexpected(*declined);
             }
+        // Depth renderbuffer planning: one GL_DEPTH_COMPONENT16 buffer per
+        // named group (shared by group name, extents must agree) or per
+        // distinct extent for unnamed passes. Declines happen before any GL
+        // mutation; depth bytes count as width*height*2 per unique buffer.
+        struct DepthPlan {
+            Extent extent{};
+            bool claimed = false;
+            bool allocated = false;
+            bool named = false;
+            std::string group;
+            GLuint name = 0;
+        };
+        std::vector<DepthPlan> depth_plans;
+        std::size_t max_renderbuffer = 0;
+        const auto plan_depth = [&](const std::string &pass_name,
+                                    std::size_t pass_index,
+                                    Extent extent,
+                                    const std::string &group,
+                                    bool named) -> std::optional<std::string> {
+            if (max_renderbuffer == 0)
+                max_renderbuffer = gles_detail::integer(GL_MAX_RENDERBUFFER_SIZE);
+            if (max_renderbuffer <= 0 || extent.width > static_cast<unsigned>(max_renderbuffer) ||
+                extent.height > static_cast<unsigned>(max_renderbuffer))
+                return std::optional<std::string>(
+                    pass_name + ": depth dimensions exceed the GLES renderbuffer limit");
+            for (auto &plan : depth_plans) {
+                if (!plan.claimed || plan.named != named) continue;
+                // Named groups share one buffer; unnamed groups share by extent.
+                const bool same = named ? (plan.group == group) : (plan.extent == extent);
+                if (same) {
+                    if (plan.extent != extent)
+                        return std::optional<std::string>(
+                            "named depth attachment has incompatible color extents: " + group);
+                    return std::nullopt;
+                }
+            }
+            depth_plans.push_back(DepthPlan{extent, true, false, named, group, 0});
+            return std::nullopt;
+        };
+        for (std::size_t i = 0; i < passes.size(); ++i) {
+            const auto &pass = passes[i];
+            if (pass.depth_test == DepthTest::Disabled) continue;
+            const bool final = (i == final_index);
+            Extent extent{};
+            if (final) {
+                extent = capture;
+            } else {
+                const auto &tex = package.textures[pass.outputs.front().index];
+                extent = gles_detail::texture_extent(tex.size, capture);
+            }
+            const bool named = pass.depth_attachment.has_value();
+            const std::string group = named ? pass.depth_attachment->name : std::string{};
+            if (const auto declined = plan_depth(pass.name, i, extent, group, named))
+                return std::unexpected(*declined);
+        }
+        for (auto &plan : depth_plans)
+            total_bytes += std::size_t{plan.extent.width} * plan.extent.height * 2;
         if (total_bytes > budget)
             return std::unexpected("shader instance exceeds its GLES 2.0 storage budget");
 
@@ -287,18 +363,22 @@ namespace hyprimate::shader {
         result.texture_extents_.assign(package.textures.size(), {});
         result.pass_ping_pong_writes_.assign(passes.size(), {});
         result.pass_offsets_.assign(passes.size() + 1, 0);
+        result.depth_names_.assign(passes.size(), 0);
         std::size_t leases = 0;
         for (const std::uint8_t count : variant_counts) leases += count;
         result.targets_.reserve(leases);
 
         const BindingScope bindings;
-        std::vector<GLuint> created_textures, created_framebuffers;
+        std::vector<GLuint> created_textures, created_framebuffers, created_renderbuffers;
         const auto decline =
-            [&error, &created_textures, &created_framebuffers](
+            [&error, &created_textures, &created_framebuffers, &created_renderbuffers](
                 std::string message) -> std::expected<Gles2RasterTargets, std::string> {
             if (!created_framebuffers.empty())
                 glDeleteFramebuffers(
                     static_cast<GLsizei>(created_framebuffers.size()), created_framebuffers.data());
+            if (!created_renderbuffers.empty())
+                glDeleteRenderbuffers(static_cast<GLsizei>(created_renderbuffers.size()),
+                    created_renderbuffers.data());
             if (!created_textures.empty())
                 glDeleteTextures(
                     static_cast<GLsizei>(created_textures.size()), created_textures.data());
@@ -353,6 +433,59 @@ namespace hyprimate::shader {
             }
         }
 
+        // Allocate the planned depth renderbuffers before any framebuffer uses them.
+        {
+            std::vector<std::pair<std::size_t, GLuint>> pass_depth;  // (pass index, renderbuffer)
+            for (std::size_t i = 0; i < passes.size(); ++i) {
+                const auto &pass = passes[i];
+                if (pass.depth_test == DepthTest::Disabled) continue;
+                const bool final = (i == final_index);
+                Extent extent{};
+                if (final) {
+                    extent = capture;
+                } else {
+                    const auto &tex = package.textures[pass.outputs.front().index];
+                    extent = gles_detail::texture_extent(tex.size, capture);
+                }
+                const bool named = pass.depth_attachment.has_value();
+                const std::string group = named ? pass.depth_attachment->name : std::string{};
+                // Find the matching planned depth buffer.
+                std::size_t plan_index = std::numeric_limits<std::size_t>::max();
+                for (std::size_t p = 0; p < depth_plans.size(); ++p) {
+                    const auto &plan = depth_plans[p];
+                    if (plan.named != named) continue;
+                    const bool same = named ? (plan.group == group) : (plan.extent == extent);
+                    if (same && plan.extent == extent) {
+                        plan_index = p;
+                        break;
+                    }
+                }
+                if (plan_index == std::numeric_limits<std::size_t>::max())
+                    return decline("internal: depth plan not found");
+                auto &plan = depth_plans[plan_index];
+                GLuint name = plan.name;
+                if (!name) {
+                    glGenRenderbuffers(1, &name);
+                    if (!name) return decline("cannot create depth renderbuffer");
+                    glBindRenderbuffer(GL_RENDERBUFFER, name);
+                    glRenderbufferStorage(GL_RENDERBUFFER,
+                        GL_DEPTH_COMPONENT16,
+                        static_cast<GLsizei>(plan.extent.width),
+                        static_cast<GLsizei>(plan.extent.height));
+                    if (!gles_detail::gl_ok(error, "allocating GLES 2.0 depth renderbuffer")) {
+                        glDeleteRenderbuffers(1, &name);
+                        return decline(error);
+                    }
+                    plan.name = name;
+                    plan.allocated = true;
+                    created_renderbuffers.push_back(name);
+                }
+                pass_depth.emplace_back(i, name);
+            }
+            for (const auto &[pass_index, name] : pass_depth)
+                result.depth_names_[pass_index] = name;
+        }
+
         for (std::size_t i = 0; i < passes.size(); ++i) {
             result.pass_offsets_[i] = result.targets_.size();
             const auto &pass = passes[i];
@@ -394,6 +527,12 @@ namespace hyprimate::shader {
                     capabilities.draw_buffers_entry_points.draw_buffers(
                         static_cast<GLsizei>(outputs), buffers.data());
                 }
+                if (pass.depth_test != DepthTest::Disabled) {
+                    const GLuint depth_rb = result.depth_names_[i];
+                    if (depth_rb)
+                        glFramebufferRenderbuffer(
+                            GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, depth_rb);
+                }
                 if (!gles_detail::gl_ok(
                         error, "configuring the GLES 2.0 framebuffer of '" + pass.name + "'") ||
                     glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE)
@@ -410,7 +549,8 @@ namespace hyprimate::shader {
         }
         result.pass_offsets_[passes.size()] = result.targets_.size();
         result.bytes_ = total_bytes;
-        result.allocations_ = created_textures.size() + created_framebuffers.size();
+        result.allocations_ =
+            created_textures.size() + created_framebuffers.size() + created_renderbuffers.size();
         return result;
     }
 }  // namespace hyprimate::shader

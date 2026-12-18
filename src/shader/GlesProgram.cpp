@@ -848,8 +848,7 @@ namespace hyprimate::shader {
             for (std::size_t i = 0; i < package.passes.size(); ++i) {
                 const auto &pass = package.passes[i];
                 if (pass.compute || pass.transform_feedback || !pass.cpu.empty() ||
-                    !pass.kernel.empty() || pass.depth_attachment ||
-                    pass.depth_test != DepthTest::Disabled)
+                    !pass.kernel.empty())
                     return std::unexpected(
                         pass.name + ": GLES 2.0 requires a color-only raster pass");
                 if (i == final_index && (pass.phase != Phase::Render || pass.iterations != 1))
@@ -924,8 +923,22 @@ namespace hyprimate::shader {
             }
             if (!package.buffers.empty())
                 return std::unexpected("buffers are outside the GLES 2.0 direct raster path");
-            if (!package.meshes.empty())
-                return std::unexpected("meshes are outside the GLES 2.0 direct raster path");
+            for (const auto &mesh : package.meshes) {
+                if (!mesh.attributes.empty())
+                    return std::unexpected("mesh '" + mesh.name + "' has vertex attributes");
+                if (!mesh.indices.empty() || mesh.index_stream)
+                    return std::unexpected("mesh '" + mesh.name +
+                                           "': indexed meshes are outside the GLES 2.0 direct "
+                                           "raster path");
+                if (mesh.instances != 1)
+                    return std::unexpected("mesh '" + mesh.name +
+                                           "': instanced meshes are outside the GLES 2.0 direct "
+                                           "raster path");
+                if (mesh.drawCountParameter >= 0 || mesh.drawInstancesParameter >= 0)
+                    return std::unexpected("mesh '" + mesh.name +
+                                           "': draw-count meshes are outside the GLES 2.0 direct "
+                                           "raster path");
+            }
             if (!package.continuations.empty())
                 return std::unexpected("continuations are outside the GLES 2.0 direct raster path");
             return {};

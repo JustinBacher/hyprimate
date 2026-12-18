@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <array>
+#include <numeric>
 #include <optional>
 #include <utility>
 
@@ -341,6 +342,11 @@ namespace hyprimate::shader {
           blend_equation_(other.blend_equation_),
           blend_source_(other.blend_source_),
           blend_destination_(other.blend_destination_),
+          primitive_(other.primitive_),
+          vertex_count_(other.vertex_count_),
+          depth_test_(other.depth_test_),
+          depth_clear_(other.depth_clear_),
+          depth_write_(other.depth_write_),
           uses_environment_(other.uses_environment_),
           parameter_count_(other.parameter_count_),
           uniforms_(std::move(other.uniforms_)),
@@ -369,6 +375,11 @@ namespace hyprimate::shader {
         blend_equation_ = other.blend_equation_;
         blend_source_ = other.blend_source_;
         blend_destination_ = other.blend_destination_;
+        primitive_ = other.primitive_;
+        vertex_count_ = other.vertex_count_;
+        depth_test_ = other.depth_test_;
+        depth_clear_ = other.depth_clear_;
+        depth_write_ = other.depth_write_;
         uses_environment_ = other.uses_environment_;
         parameter_count_ = other.parameter_count_;
         uniforms_ = std::move(other.uniforms_);
@@ -419,11 +430,63 @@ namespace hyprimate::shader {
                                    "raster path does not own");
         if (pass.workspace_items != WorkspaceItems::None)
             return std::unexpected(prefix + "workspace item passes are not direct raster draws");
-        if (pass.mesh >= 0)
-            return std::unexpected(
-                prefix + "custom meshes are not part of the generated default quad contract");
-        if (pass.depth_test != DepthTest::Disabled)
-            return std::unexpected(prefix + "depth-tested passes are not direct raster draws");
+        // Static mesh admission: a referenced package Mesh must carry no
+        // attributes, no indices, no instancing and no draw-count parameter;
+        // its count must be a whole number of primitives. pass.mesh < 0 keeps
+        // the generated default-quad contract unchanged.
+        GLenum primitive = GL_TRIANGLE_STRIP;
+        GLsizei vertex_count = kQuadVertexCount;
+        std::vector<float> vertex_ids(kQuadVertexIds.begin(), kQuadVertexIds.end());
+        if (pass.mesh >= 0) {
+            const std::size_t mesh_index = static_cast<std::size_t>(pass.mesh);
+            if (mesh_index >= package.meshes.size())
+                return std::unexpected(prefix + "pass references a mesh outside the package");
+            const Mesh &mesh = package.meshes[mesh_index];
+            if (!mesh.attributes.empty())
+                return std::unexpected(prefix + "mesh has vertex attributes");
+            if (!mesh.indices.empty() || mesh.index_stream)
+                return std::unexpected(
+                    prefix + "indexed meshes are outside the GLES 2.0 direct raster path");
+            if (mesh.instances != 1)
+                return std::unexpected(
+                    prefix + "instanced meshes are outside the GLES 2.0 direct raster path");
+            if (mesh.drawCountParameter >= 0 || mesh.drawInstancesParameter >= 0)
+                return std::unexpected(
+                    prefix + "draw-count meshes are outside the GLES 2.0 direct raster path");
+            if (mesh.count == 0) return std::unexpected(prefix + "mesh declares no vertices");
+            const std::uint32_t per_primitive = mesh.primitive == Primitive::Triangles ? 3U
+                                                : mesh.primitive == Primitive::Lines   ? 2U
+                                                                                       : 1U;
+            if (mesh.count % per_primitive != 0)
+                return std::unexpected(prefix + "mesh does not contain complete primitives");
+            switch (mesh.primitive) {
+                case Primitive::Points:
+                    primitive = GL_POINTS;
+                    break;
+                case Primitive::Lines:
+                    primitive = GL_LINES;
+                    break;
+                case Primitive::Triangles:
+                    primitive = GL_TRIANGLES;
+                    break;
+                case Primitive::TriangleStrip:
+                    primitive = GL_TRIANGLE_STRIP;
+                    break;
+            }
+            vertex_count = static_cast<GLsizei>(mesh.count);
+            vertex_ids.assign(mesh.count, 0.0F);
+            std::iota(vertex_ids.begin(), vertex_ids.end(), 0.0F);
+        }
+        // Depth contract: the validator guarantees Less/LessEqual with a
+        // private depth_attachment or final-output depth; the mask follows
+        // depth_attachment->write (default true) and clear follows its clear
+        // flag (default: the pass color clear).
+        DepthTest depth_test = pass.depth_test;
+        bool depth_clear = false, depth_write = true;
+        if (depth_test != DepthTest::Disabled) {
+            depth_write = pass.depth_attachment ? pass.depth_attachment->write : true;
+            depth_clear = pass.depth_attachment ? pass.depth_attachment->clear : pass.clear;
+        }
         if (!capabilities.fragment_highp_float)
             return std::unexpected(prefix +
                                    "fragment highp float is unsupported "
@@ -523,6 +586,11 @@ namespace hyprimate::shader {
         prepared.blend_equation_ = blend->equation;
         prepared.blend_source_ = blend->source;
         prepared.blend_destination_ = blend->destination;
+        prepared.primitive_ = primitive;
+        prepared.vertex_count_ = vertex_count;
+        prepared.depth_test_ = depth_test;
+        prepared.depth_clear_ = depth_clear;
+        prepared.depth_write_ = depth_write;
 
         for (const auto *binding : uniform_bindings) {
             const std::string_view name = binding->name;
@@ -696,8 +764,8 @@ namespace hyprimate::shader {
         }
         glBindBuffer(GL_ARRAY_BUFFER, prepared.buffer_);
         glBufferData(GL_ARRAY_BUFFER,
-            static_cast<GLsizeiptr>(kQuadVertexIds.size() * sizeof(float)),
-            kQuadVertexIds.data(),
+            static_cast<GLsizeiptr>(vertex_ids.size() * sizeof(float)),
+            vertex_ids.data(),
             GL_STATIC_DRAW);
 
         prepared.vertex_array_path_ = gl::select_gles2_vertex_path(capabilities) ==
@@ -792,6 +860,15 @@ namespace hyprimate::shader {
             glGetIntegerv(GL_BLEND_DST_ALPHA, &blend_destination_alpha);
             glGetIntegerv(GL_BLEND_EQUATION_RGB, &blend_equation_rgb);
             glGetIntegerv(GL_BLEND_EQUATION_ALPHA, &blend_equation_alpha);
+        }
+        GLboolean prior_depth_test = glIsEnabled(GL_DEPTH_TEST) == GL_TRUE ? GL_TRUE : GL_FALSE;
+        GLint prior_depth_func = 0;
+        GLboolean prior_depth_mask = GL_TRUE;
+        GLfloat prior_depth_clear = 0;
+        if (depth_test_ != DepthTest::Disabled) {
+            glGetIntegerv(GL_DEPTH_FUNC, &prior_depth_func);
+            glGetBooleanv(GL_DEPTH_WRITEMASK, &prior_depth_mask);
+            glGetFloatv(GL_DEPTH_CLEAR_VALUE, &prior_depth_clear);
         }
         // A disabled array still has its own pointer descriptor and buffer binding.
         GLint prior_enabled = 0, prior_attrib_buffer = 0;
@@ -1077,14 +1154,30 @@ namespace hyprimate::shader {
         if (culling) glDisable(GL_CULL_FACE);
         if (target.submitted) *target.submitted = true;
 
+        if (depth_test_ != DepthTest::Disabled) {
+            glEnable(GL_DEPTH_TEST);
+            glDepthFunc(depth_test_ == DepthTest::Less ? GL_LESS : GL_LEQUAL);
+            glDepthMask(depth_write_ ? GL_TRUE : GL_FALSE);
+            if (depth_clear_) {
+                glDepthMask(GL_TRUE);
+                glClearDepthf(1.0F);
+                glClear(GL_DEPTH_BUFFER_BIT);
+            }
+        }
         if (vertex_array_path_) {
             gl::Gles2VertexArrayScope scope(capabilities_, vertex_array_);
-            glDrawArrays(GL_TRIANGLE_STRIP, 0, kQuadVertexCount);
+            glDrawArrays(primitive_, 0, vertex_count_);
         } else {
             glBindBuffer(GL_ARRAY_BUFFER, buffer_);
             glEnableVertexAttribArray(vertex_id_location_);
             glVertexAttribPointer(vertex_id_location_, 1, GL_FLOAT, GL_FALSE, 0, nullptr);
-            glDrawArrays(GL_TRIANGLE_STRIP, 0, kQuadVertexCount);
+            glDrawArrays(primitive_, 0, vertex_count_);
+        }
+        if (depth_test_ != DepthTest::Disabled) {
+            glDepthFunc(static_cast<GLenum>(prior_depth_func));
+            glDepthMask(prior_depth_mask);
+            glClearDepthf(prior_depth_clear);
+            if (!prior_depth_test) glDisable(GL_DEPTH_TEST);
         }
 
         // Unwind in reverse in case both uniforms borrow the same texture.

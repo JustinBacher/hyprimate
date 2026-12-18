@@ -95,6 +95,13 @@ namespace hyprimate::shader {
         void emit_texture_op(const spirv_cross::Instruction &instr, bool sparse) override;
         void emit_header() override;
         bool emit_complex_bitcast(uint32_t result_type, uint32_t id, uint32_t op0) override;
+        std::string to_interpolation_qualifiers(const spirv_cross::Bitset &flags) override;
+        std::string variable_decl(
+            const spirv_cross::SPIRType &type, const std::string &name, uint32_t id = 0) override;
+        void cast_to_variable_store(
+            uint32_t target_id, std::string &expr, const spirv_cross::SPIRType &expr_type) override;
+        void cast_from_variable_load(
+            uint32_t source_id, std::string &expr, const spirv_cross::SPIRType &expr_type) override;
 
         [[nodiscard]] Gles2Stage stage() const noexcept {
             return stage_;

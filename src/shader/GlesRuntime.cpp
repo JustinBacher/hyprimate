@@ -3533,12 +3533,89 @@ namespace hyprimate::shader {
                     return false;
                 }
             }
-            if (!draw(raster.variants[variant_base[passes.size() - 1]],
-                    target,
-                    !target.composite && (passes.back().clear || target.clear_before_render),
-                    0,
-                    1))
-                return false;
+            {
+                // A final pass with depth_test owns a runtime depth renderbuffer
+                // sized to the output extent: attach it around the draw, detach
+                // after on every path. The default framebuffer cannot host it.
+                // The borrowed FBO's own depth attachment must survive the
+                // draw untouched: capture it before attaching, restore it after.
+                struct DepthLease {
+                    GLuint framebuffer = 0;
+                    GLenum object_type = GL_NONE;
+                    GLuint object_name = 0;
+                    GLint level = 0;
+                    void restore() noexcept {
+                        glBindFramebuffer(GL_FRAMEBUFFER, framebuffer);
+                        switch (object_type) {
+                            case GL_RENDERBUFFER:
+                                glFramebufferRenderbuffer(GL_FRAMEBUFFER,
+                                    GL_DEPTH_ATTACHMENT,
+                                    GL_RENDERBUFFER,
+                                    object_name);
+                                break;
+                            case GL_TEXTURE:
+                                glFramebufferTexture2D(GL_FRAMEBUFFER,
+                                    GL_DEPTH_ATTACHMENT,
+                                    GL_TEXTURE_2D,
+                                    object_name,
+                                    level);
+                                break;
+                            default:
+                                glFramebufferRenderbuffer(
+                                    GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, 0);
+                                break;
+                        }
+                    }
+                };
+                struct DepthRestore {
+                    DepthLease lease;
+                    void operator()() noexcept {
+                        lease.restore();
+                    }
+                };
+                std::optional<hyprimate::ScopeExit<DepthRestore>> depth_lease;
+                if (passes.back().depth_test != DepthTest::Disabled) {
+                    if (!target.framebuffer)
+                        return fail(error,
+                            "depth on the default framebuffer is outside the GLES 2.0 direct "
+                            "raster path");
+                    const GLuint depth = resources ? resources->output_depth(passes.size() - 1) : 0;
+                    if (!depth)
+                        return fail(error, "final depth pass has no runtime-owned depth buffer");
+                    DepthLease lease;
+                    lease.framebuffer = target.framebuffer;
+                    glBindFramebuffer(GL_FRAMEBUFFER, target.framebuffer);
+                    GLint param = 0;
+                    glGetFramebufferAttachmentParameteriv(GL_FRAMEBUFFER,
+                        GL_DEPTH_ATTACHMENT,
+                        GL_FRAMEBUFFER_ATTACHMENT_OBJECT_TYPE,
+                        &param);
+                    lease.object_type = static_cast<GLenum>(param);
+                    if (lease.object_type != GL_NONE) {
+                        glGetFramebufferAttachmentParameteriv(GL_FRAMEBUFFER,
+                            GL_DEPTH_ATTACHMENT,
+                            GL_FRAMEBUFFER_ATTACHMENT_OBJECT_NAME,
+                            &param);
+                        lease.object_name = static_cast<GLuint>(param);
+                        if (lease.object_type == GL_TEXTURE) {
+                            // 0x8CD2 is GL_FRAMEBUFFER_ATTACHMENT_OBJECT_LEVEL,
+                            // absent from this system's ES3 header.
+                            glGetFramebufferAttachmentParameteriv(
+                                GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, 0x8CD2, &param);
+                            lease.level = param;
+                        }
+                    }
+                    glFramebufferRenderbuffer(
+                        GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, depth);
+                    depth_lease.emplace(DepthRestore{std::move(lease)});
+                }
+                if (!draw(raster.variants[variant_base[passes.size() - 1]],
+                        target,
+                        !target.composite && (passes.back().clear || target.clear_before_render),
+                        0,
+                        1))
+                    return false;
+            }
             ++stats.render_passes;
         }
         if (!gl_ok(error, "restoring GLES 2.0 shader target state")) return false;

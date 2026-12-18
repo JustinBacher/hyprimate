@@ -613,6 +613,24 @@ namespace hyprimate::shader {
             return true;
         }
 
+        if (op == spv::Op::OpSMod) {
+            const auto *operands = compiler.stream(instruction);
+            if (!operands || instruction.length < 4) return false;
+            const auto &result_type = compiler.get<spirv_cross::SPIRType>(operands[0]);
+            if (result_type.basetype != spirv_cross::SPIRType::Int) return false;
+            // ESSL 1.00 reserves the '%' operator for integer operands. SPIR-V
+            // OpSMod takes the sign of the divisor, which is exactly GLSL
+            // mod()'s semantics (x - y * floor(x / y)), so the float
+            // round-trip preserves the result for every sign combination; the
+            // magnitudes involved are small vertex/panel indices where float
+            // representation is exact.
+            const std::string lhs = compiler.to_expression(operands[2]);
+            const std::string rhs = compiler.to_expression(operands[3]);
+            compiler.emit_op(
+                operands[0], operands[1], "int(mod(float(" + lhs + "), float(" + rhs + ")))", true);
+            return true;
+        }
+
         if (op != spv::Op::OpBitwiseAnd && op != spv::Op::OpBitwiseOr &&
             op != spv::Op::OpBitwiseXor && op != spv::Op::OpShiftRightLogical &&
             op != spv::Op::OpShiftRightArithmetic && op != spv::Op::OpShiftLeftLogical)

@@ -144,6 +144,153 @@ namespace hyprimate::shader {
                     {resource_name(compiler, resource), descriptor_set, binding});
             }
         }
+
+        [[nodiscard]] std::size_t skip_blank(std::string_view text, std::size_t pos) {
+            while (
+                pos < text.size() && (text[pos] == ' ' || text[pos] == '\t' || text[pos] == '\n'))
+                ++pos;
+            return pos;
+        }
+
+        [[nodiscard]] std::vector<std::string> split_top_level_commas(std::string_view text) {
+            std::vector<std::string> parts;
+            std::size_t depth = 0;
+            std::size_t start = 0;
+            for (std::size_t index = 0; index < text.size(); ++index) {
+                const char character = text[index];
+                if (character == '(' || character == '[')
+                    ++depth;
+                else if (character == ')' || character == ']')
+                    --depth;
+                else if (character == ',' && depth == 0) {
+                    parts.emplace_back(text.substr(start, index - start));
+                    start = index + 1;
+                }
+            }
+            parts.emplace_back(text.substr(start));
+            for (std::string &part : parts) {
+                const std::size_t begin = part.find_first_not_of(" \t\n");
+                const std::size_t end = part.find_last_not_of(" \t\n");
+                part = begin == std::string::npos ? "" : part.substr(begin, end - begin + 1);
+            }
+            return parts;
+        }
+
+        // ESSL 1.00 has no const arrays and no array constructors: a global
+        // constant array becomes a plain global array whose elements are
+        // assigned individually at the start of main.
+        void normalize_gles2_array_constants(std::string &source) {
+            struct Rewrite {
+                std::size_t start;
+                std::size_t end;
+                std::string replacement;
+                std::string name;
+                std::vector<std::string> elements;
+            };
+            std::vector<Rewrite> rewrites;
+            std::size_t scan = 0;
+            while ((scan = source.find("const ", scan)) != std::string::npos) {
+                const std::size_t pos = scan;
+                std::size_t type_start = skip_blank(source, pos + 6);
+                std::size_t type_end = type_start;
+                while (
+                    type_end < source.size() && source[type_end] != ' ' && source[type_end] != '\t')
+                    ++type_end;
+                std::size_t name_start = skip_blank(source, type_end);
+                std::size_t name_end = name_start;
+                while (name_end < source.size() && source[name_end] != '[') ++name_end;
+                std::size_t size_start = name_end + 1;
+                std::size_t size_end = size_start;
+                while (
+                    size_end < source.size() && source[size_end] >= '0' && source[size_end] <= '9')
+                    ++size_end;
+                if (size_end == size_start) {
+                    scan = pos + 6;
+                    continue;
+                }
+                if (size_end >= source.size() || source[size_end] != ']') {
+                    scan = pos + 6;
+                    continue;
+                }
+                const std::size_t size_digits_end = size_end;
+                ++size_end;
+                if (source.compare(size_end, 3, " = ") != 0) {
+                    scan = pos + 6;
+                    continue;
+                }
+                const std::size_t init_start = size_end + 3;
+                std::size_t end = init_start;
+                std::size_t depth = 0;
+                while (end < source.size()) {
+                    const char character = source[end];
+                    if (character == '(' || character == '[')
+                        ++depth;
+                    else if (character == ')' || character == ']')
+                        --depth;
+                    else if (character == ';' && depth == 0)
+                        break;
+                    ++end;
+                }
+                if (end >= source.size()) {
+                    scan = pos + 6;
+                    continue;
+                }
+                ++end;
+                const std::string init = source.substr(init_start, end - 1 - init_start);
+                const std::size_t paren_open = init.find('(');
+                if (paren_open == std::string::npos) {
+                    scan = pos + 6;
+                    continue;
+                }
+                std::size_t paren_depth = 0;
+                std::size_t paren_close = std::string::npos;
+                for (std::size_t index = paren_open; index < init.size(); ++index) {
+                    if (init[index] == '(')
+                        ++paren_depth;
+                    else if (init[index] == ')') {
+                        --paren_depth;
+                        if (paren_depth == 0) {
+                            paren_close = index;
+                            break;
+                        }
+                    }
+                }
+                if (paren_close == std::string::npos) {
+                    scan = pos + 6;
+                    continue;
+                }
+                const auto elements = split_top_level_commas(
+                    std::string_view{init}.substr(paren_open + 1, paren_close - paren_open - 1));
+                const std::uint32_t size = static_cast<std::uint32_t>(
+                    std::stoul(source.substr(size_start, size_digits_end - size_start)));
+                if (elements.size() != size) {
+                    scan = pos + 6;
+                    continue;
+                }
+                rewrites.push_back({pos,
+                    end,
+                    source.substr(type_start, type_end - type_start) + " " +
+                        source.substr(name_start, name_end - name_start) + "[" +
+                        std::to_string(size) + "];",
+                    source.substr(name_start, name_end - name_start),
+                    elements});
+                scan = end;
+            }
+            if (rewrites.empty()) return;
+            for (auto it = rewrites.rbegin(); it != rewrites.rend(); ++it)
+                source.replace(it->start, it->end - it->start, it->replacement);
+            const std::size_t main_position = source.find("void main()");
+            if (main_position == std::string::npos) return;
+            const std::size_t brace = source.find('{', main_position);
+            if (brace == std::string::npos) return;
+            std::string prologue;
+            for (const auto &rewrite : rewrites)
+                for (std::size_t index = 0; index < rewrite.elements.size(); ++index)
+                    prologue += "    " + rewrite.name + "[" + std::to_string(index) +
+                                "] = " + rewrite.elements[index] + ";\n";
+            source.insert(brace + 1, "\n" + prologue);
+        }
+
     }  // namespace
 
     std::string Gles2CompilerGLSL::type_to_glsl(
@@ -206,6 +353,60 @@ namespace hyprimate::shader {
         spirv_cross::CompilerGLSL::emit_header();
     }
 
+    std::string Gles2CompilerGLSL::to_interpolation_qualifiers(const spirv_cross::Bitset &flags) {
+        (void)flags;
+        // ESSL 1.00 has no flat/noperspective/smooth/centroid qualifiers: they
+        // are reserved words there, so every interpolated interface variable
+        // declines to the plain per-vertex varying spelling.
+        return {};
+    }
+
+    std::string Gles2CompilerGLSL::variable_decl(
+        const spirv_cross::SPIRType &type, const std::string &name, std::uint32_t id) {
+        // ESSL 1.00 varyings must be float-typed. A vertex-shader int output
+        // varying is therefore declared float; the store site casts to float
+        // (cast_to_variable_store) and every load reconstructs the int
+        // (cast_from_variable_load, plus spirv-cross's legacy int-input
+        // lowering on the fragment side).
+        if (type.basetype == spirv_cross::SPIRType::Int && stage_ == Gles2Stage::Vertex &&
+            id != 0) {
+            if (const auto *var = maybe_get<spirv_cross::SPIRVariable>(id);
+                var && var->storage == spirv_cross::StorageClassOutput) {
+                spirv_cross::SPIRType float_type = type;
+                float_type.basetype = spirv_cross::SPIRType::Float;
+                return spirv_cross::CompilerGLSL::variable_decl(float_type, name, id);
+            }
+        }
+        return spirv_cross::CompilerGLSL::variable_decl(type, name, id);
+    }
+
+    void Gles2CompilerGLSL::cast_to_variable_store(
+        std::uint32_t target_id, std::string &expr, const spirv_cross::SPIRType &expr_type) {
+        spirv_cross::CompilerGLSL::cast_to_variable_store(target_id, expr, expr_type);
+        // ESSL 1.00 has no implicit int->float assignment: a vertex output
+        // varying that is declared float but carries an int value needs an
+        // explicit cast at the store site.
+        if (expr_type.basetype != spirv_cross::SPIRType::Int || stage_ != Gles2Stage::Vertex)
+            return;
+        const auto *var = maybe_get_backing_variable(target_id);
+        if (!var || var->storage != spirv_cross::StorageClassOutput) return;
+        expr = "float(" + expr + ")";
+    }
+
+    void Gles2CompilerGLSL::cast_from_variable_load(
+        std::uint32_t source_id, std::string &expr, const spirv_cross::SPIRType &expr_type) {
+        spirv_cross::CompilerGLSL::cast_from_variable_load(source_id, expr, expr_type);
+        // Mirror of cast_to_variable_store: a load from a vertex output
+        // varying that is declared float but carries an int value must
+        // reconstruct the int explicitly. The fragment side is already handled
+        // by spirv-cross's legacy int-input lowering.
+        if (expr_type.basetype != spirv_cross::SPIRType::Int || stage_ != Gles2Stage::Vertex)
+            return;
+        const auto *var = maybe_get_backing_variable(source_id);
+        if (!var || var->storage != spirv_cross::StorageClassOutput) return;
+        expr = "int(" + expr + ")";
+    }
+
     bool Gles2CompilerGLSL::emit_complex_bitcast(
         std::uint32_t result_type, std::uint32_t id, std::uint32_t op0) {
         const auto lowered = lower_gles2_uint_bitcast(*this, result_type, id, op0);
@@ -254,6 +455,7 @@ namespace hyprimate::shader {
             reflect_uniforms(compiler, resources, result.reflection);
             reflect_samplers(compiler, resources, result.reflection);
             result.source = compiler.compile();
+            normalize_gles2_array_constants(result.source);
             if (compiler.diagnostic()) return std::unexpected(prefix + *compiler.diagnostic());
             resolve_gles2_uint_types(result.source);
             if (auto collected = collect_gles2_feature_resources(compiler, result.reflection);

@@ -192,6 +192,14 @@ namespace hyprimate::shader {
         GLenum blend_equation_ = GL_FUNC_ADD;
         GLenum blend_source_ = GL_ONE;
         GLenum blend_destination_ = GL_ZERO;
+        // Mesh draw contract (primitive mode, vertex count) and depth contract
+        // (test, clear, write) captured from the pass at prepare so draw()
+        // reproduces the admitted geometry and restores every state it touches.
+        GLenum primitive_ = GL_TRIANGLE_STRIP;
+        GLsizei vertex_count_ = 4;
+        DepthTest depth_test_ = DepthTest::Disabled;
+        bool depth_clear_ = false;
+        bool depth_write_ = true;
         bool uses_environment_ = false;
         std::size_t parameter_count_ = 0;
         std::vector<UniformSlot> uniforms_;
