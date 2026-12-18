@@ -217,6 +217,49 @@ namespace {
         check(copied && device.copy(*output, *copied), "packed uint copy failed");
         check(read(device, *copied) == actual, "packed uint copy changed values");
 
+        // Lane-layout probe: upload/readback must bridge the Device-convention
+        // interleaved logical bytes and the planar per-lane texel grid, and the
+        // kernel must see the planar order a raster sampler would address.
+        {
+            auto probe_field = device.allocate({{Element::Uint, 2}, domain});
+            check(static_cast<bool>(probe_field), "lane probe field allocation failed");
+            std::vector<std::uint32_t> probe_source(20);
+            for (std::size_t i = 0; i < probe_source.size(); ++i)
+                probe_source[i] = static_cast<std::uint32_t>(i) * 0x11111111U + 0x22222222U;
+            check(static_cast<bool>(device.upload(*probe_field, bytes(probe_source))),
+                "lane probe upload failed");
+            const auto probe_round = read(device, *probe_field);
+            for (std::size_t i = 0; i < probe_source.size(); ++i)
+                check(probe_round[i] == probe_source[i],
+                    "lane probe round-trip changed a per-lane value");
+
+            KernelDesc swap{.name = "device-lane-swap",
+                .source =
+                    "void kernel(ivec3 id, inout uvec2 result) { "
+                    "result = uvec2(hc_read_a(id).y, hc_read_a(id).x); }",
+                .inputs = {{"a", {Element::Uint, 2}}},
+                .outputs = {{"result", {Element::Uint, 2}}},
+                .parameters = {}};
+            auto swap_kernel = device.prepare(swap);
+            check(static_cast<bool>(swap_kernel), "lane probe kernel preparation failed");
+            auto swap_output = device.allocate({{Element::Uint, 2}, domain});
+            check(static_cast<bool>(swap_output), "lane probe output allocation failed");
+            {
+                const std::array<std::reference_wrapper<const Kernel>, 1> swap_kernels{
+                    std::cref(*swap_kernel)};
+                auto batch = device.begin(swap_kernels);
+                check(static_cast<bool>(batch), "lane probe batch creation failed");
+                const std::array<const Field *, 1> swap_inputs{&*probe_field};
+                std::array<Field *, 1> swap_out{&*swap_output};
+                check(static_cast<bool>(batch->dispatch(*swap_kernel, swap_inputs, swap_out, {})),
+                    "lane probe dispatch failed");
+            }
+            const auto swapped = read(device, *swap_output);
+            for (std::size_t i = 0; i < probe_source.size(); ++i)
+                check(swapped[i] == probe_source[i ^ 1U],
+                    "lane probe swap did not permute lane 0 and lane 1");
+        }
+
         // Programs may outlive Device. release() destroys GL objects while the
         // context is live; the retained kernel remains a harmless value.
         Kernel retained = std::move(*add_kernel);

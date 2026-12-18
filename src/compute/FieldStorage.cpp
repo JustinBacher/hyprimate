@@ -4,6 +4,7 @@
 #include <optional>
 
 #include "DevicePrivate.hpp"
+#include "Gles2Compute.hpp"
 #include "gl/GlScopes.hpp"
 #include "gl/Gles2PixelTransfer.hpp"
 #include "gl/PixelPack.hpp"
@@ -358,17 +359,34 @@ namespace hyprimate::compute {
                 gles2_pixel_transfer, gl::Gles2ClientPixelTransfer::Direction::Unpack);
             glBindTexture(GL_TEXTURE_2D, storage.name);
             const auto lanes = desc.type.lanes;
-            strips(layout, layout.height, [&](unsigned y, unsigned w, unsigned h) {
+            if (lanes == 1) {
+                // Logical bytes already equal the planar texel order.
+                strips(layout, layout.height, [&](unsigned y, unsigned w, unsigned h) {
+                    glTexSubImage2D(GL_TEXTURE_2D,
+                        0,
+                        0,
+                        y,
+                        w,
+                        h,
+                        GL_RGBA,
+                        GL_UNSIGNED_BYTE,
+                        data.data() + std::size_t{y} * layout.width * 4);
+                });
+            } else {
+                // The texel grid is planar per lane; bridge the Device-convention
+                // interleaved logical bytes through the shared pack codec.
+                auto packed = gles2_pack_input(desc, layout, data);
+                if (!packed) return std::unexpected(std::move(packed.error()));
                 glTexSubImage2D(GL_TEXTURE_2D,
                     0,
                     0,
-                    y,
-                    w * lanes,
-                    h,
+                    0,
+                    static_cast<GLsizei>(layout.width * lanes),
+                    static_cast<GLsizei>(layout.height),
                     GL_RGBA,
                     GL_UNSIGNED_BYTE,
-                    data.data() + std::size_t{y} * layout.width * lanes * 4);
-            });
+                    packed->data());
+            }
             if (auto status = packed_gl_status("uploading packed compute storage"); !status)
                 return status;
             storage.access = ++serial;
@@ -423,15 +441,33 @@ namespace hyprimate::compute {
             const gl::Gles2ClientPixelTransfer pack(
                 gles2_pixel_transfer, gl::Gles2ClientPixelTransfer::Direction::Pack);
             const auto lanes = desc.type.lanes;
-            strips(layout, layout.height, [&](unsigned y, unsigned w, unsigned h) {
+            if (lanes == 1) {
+                // Physical texel order already equals the logical bytes.
+                strips(layout, layout.height, [&](unsigned y, unsigned w, unsigned h) {
+                    glReadPixels(0,
+                        y,
+                        w,
+                        h,
+                        GL_RGBA,
+                        GL_UNSIGNED_BYTE,
+                        data.data() + std::size_t{y} * layout.width * 4);
+                });
+            } else {
+                // Read the planar texel grid, then bridge back to the Device-
+                // convention interleaved logical bytes with the shared unpack codec.
+                std::vector<std::byte> texels(
+                    std::size_t{layout.width} * lanes * 4 * layout.height);
                 glReadPixels(0,
-                    y,
-                    w * lanes,
-                    h,
+                    0,
+                    static_cast<GLsizei>(layout.width * lanes),
+                    static_cast<GLsizei>(layout.height),
                     GL_RGBA,
                     GL_UNSIGNED_BYTE,
-                    data.data() + std::size_t{y} * layout.width * lanes * 4);
-            });
+                    texels.data());
+                auto logical = gles2_unpack_output(desc, layout, texels);
+                if (!logical) return std::unexpected(std::move(logical.error()));
+                std::memcpy(data.data(), logical->data(), logical->size());
+            }
             if (auto status = packed_gl_status("reading packed compute storage"); !status)
                 return status;
             storage.access = ++serial;
