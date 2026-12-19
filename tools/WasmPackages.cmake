@@ -6,6 +6,34 @@ if(NOT HYPRIMATE_SOURCE_DIR)
     set(HYPRIMATE_SOURCE_DIR "${CMAKE_SOURCE_DIR}")
 endif()
 
+# Probe the selected SDK once per configure, including its C++ header search.
+# Some SDKs accept both target spellings but only have headers for one of them.
+function(hyprimate_wasi_target sdk result)
+    string(SHA256 sdk_key "${sdk}")
+    get_property(target GLOBAL PROPERTY "hyprimate_wasi_target_${sdk_key}")
+    if(NOT target)
+        set(probe "${CMAKE_CURRENT_BINARY_DIR}/CMakeFiles/hyprimate-wasi-target.cpp")
+        file(WRITE "${probe}" "#include <algorithm>\n#include <bit>\n")
+        set(errors "")
+        foreach(candidate wasm32-wasip1 wasm32-wasi)
+            execute_process(COMMAND "${sdk}/bin/clang++" "--target=${candidate}"
+                "--sysroot=${sdk}/share/wasi-sysroot" -std=c++2c -fsyntax-only "${probe}"
+                RESULT_VARIABLE status ERROR_VARIABLE diagnostics)
+            if(status STREQUAL "0")
+                set(target "${candidate}")
+                break()
+            endif()
+            string(APPEND errors "\n${candidate}: ${diagnostics}")
+        endforeach()
+        if(NOT target)
+            message(FATAL_ERROR "No usable WASI Preview 1 target in ${sdk}:${errors}")
+        endif()
+        set_property(GLOBAL PROPERTY "hyprimate_wasi_target_${sdk_key}" "${target}")
+        message(STATUS "WASI SDK ${sdk}: ${target}")
+    endif()
+    set(${result} "${target}" PARENT_SCOPE)
+endfunction()
+
 # These recipes share the root build graph; the WASI tools are independent of
 # the host compiler and the objects never live in an installable package.
 function(hyprimate_add_wasm_module output)
@@ -16,7 +44,8 @@ function(hyprimate_add_wasm_module output)
     endif()
     get_filename_component(sdk "${module_SDK}" ABSOLUTE BASE_DIR "${HYPRIMATE_SOURCE_DIR}")
     set(cxx "${sdk}/bin/clang++")
-    set(target_flags --target=wasm32-wasi "--sysroot=${sdk}/share/wasi-sysroot")
+    hyprimate_wasi_target("${sdk}" wasi_target)
+    set(target_flags "--target=${wasi_target}" "--sysroot=${sdk}/share/wasi-sysroot")
     # C++ guests keep the exact flag set they always had; vendored C sources
     # (e.g. third_party/musl-math) compile as C11 with module C_OPTIONS.
     set(cxx_flags -std=c++2c -fno-exceptions -fno-rtti -fno-threadsafe-statics -fno-use-cxa-atexit
