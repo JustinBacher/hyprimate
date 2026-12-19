@@ -11,6 +11,7 @@
 #include <GLES3/gl3.h>
 
 #include "compute/Gles2Compute.hpp"
+#include "compute/KernelSource.hpp"
 #include "gl/Gles2Capabilities.hpp"
 #include "gl/GlslTokens.hpp"
 #include "shader/Gles2SidecarLoader.hpp"
@@ -460,8 +461,8 @@ namespace hyprimate::compute {
                           slot.name + ";\n    highp float h = hc_h_" + slot.name +
                           ";\n    highp float py = floor(i / w);\n"
                           "    highp float px = i - w * py;\n"
-                          "    return hc_decode(texture2D(hc_tex_" +
-                          slot.name + ", vec2((lane * w + px + 0.5) / (w * " +
+                          "    return hc_decode(texture2D(" +
+                          detail::sampler_name(slot.name) + ", vec2((lane * w + px + 0.5) / (w * " +
                           float_literal(lanes) + "), (py + 0.5) / h)));\n}\n";
                 result += "highp " + type + " hc_read_" + slot.name + "(highp float i) {\n";
                 result += "    highp float n = hc_dm_" + slot.name + ".x * hc_dm_" + slot.name +
@@ -502,9 +503,9 @@ namespace hyprimate::compute {
                                  "').\nprecision highp float;\nprecision highp int;\n" +
                                  "uniform vec3 hc_domain;\nuniform float hc_width;\n";
             for (const auto &slot : desc.inputs)
-                result += "uniform sampler2D hc_tex_" + slot.name + ";\nuniform vec3 hc_dm_" +
-                          slot.name + ";\nuniform float hc_w_" + slot.name +
-                          ";\nuniform float hc_h_" + slot.name + ";\n";
+                result += "uniform sampler2D " + detail::sampler_name(slot.name) +
+                          ";\nuniform vec3 hc_dm_" + slot.name + ";\nuniform float hc_w_" +
+                          slot.name + ";\nuniform float hc_h_" + slot.name + ";\n";
             for (const auto &slot : desc.parameters)
                 result += "uniform " + std::string(type_name(slot.type)) + " " + slot.name + ";\n";
             result +=
@@ -597,8 +598,8 @@ namespace hyprimate::compute {
                           slot.name + ";\n    highp float h = hc_h_" + slot.name +
                           ";\n    highp float py = floor(i / w);\n"
                           "    highp float px = i - w * py;\n"
-                          "    highp vec4 t = texture(hc_tex_" +
-                          slot.name + ", vec2((lane * w + px + 0.5) / (w * " +
+                          "    highp vec4 t = texture(" +
+                          detail::sampler_name(slot.name) + ", vec2((lane * w + px + 0.5) / (w * " +
                           float_literal(lanes) +
                           "), (py + 0.5) / h));\n"
                           "    return hc_u8(t.r) | (hc_u8(t.g) << 8u) | (hc_u8(t.b) << 16u) | "
@@ -646,9 +647,9 @@ namespace hyprimate::compute {
                       "').\nprecision highp float;\nprecision highp int;\n"
                       "uniform vec3 hc_domain;\nuniform float hc_width;\n";
             for (const auto &slot : desc.inputs)
-                result += "uniform sampler2D hc_tex_" + slot.name + ";\nuniform vec3 hc_dm_" +
-                          slot.name + ";\nuniform float hc_w_" + slot.name +
-                          ";\nuniform float hc_h_" + slot.name + ";\n";
+                result += "uniform sampler2D " + detail::sampler_name(slot.name) +
+                          ";\nuniform vec3 hc_dm_" + slot.name + ";\nuniform float hc_w_" +
+                          slot.name + ";\nuniform float hc_h_" + slot.name + ";\n";
             for (const auto &slot : desc.parameters)
                 result += "uniform " + std::string(type_name(slot.type)) + " " + slot.name + ";\n";
             result +=
@@ -827,7 +828,7 @@ namespace hyprimate::compute {
         std::unordered_set<std::string> allowed_helpers{"hc_domain", "hc_index"};
         for (const auto &slot : desc.inputs) {
             allowed_helpers.insert("hc_read_" + slot.name);
-            allowed_helpers.insert("hc_size_" + slot.name);
+            allowed_helpers.insert(detail::size_name(slot.name));
         }
         auto body = extract_kernel_body(desc);
         if (!body) return std::unexpected(body.error());
@@ -1159,7 +1160,8 @@ namespace hyprimate::compute {
             for (std::size_t i = 0; i < plan.inputs.size(); ++i) {
                 const auto &slot = plan.inputs[i];
                 const auto &layout = plan.input_layouts[i];
-                const auto sampler = glGetUniformLocation(program, ("hc_tex_" + slot.name).c_str());
+                const auto sampler =
+                    glGetUniformLocation(program, detail::sampler_name(slot.name).c_str());
                 if (sampler >= 0) glUniform1i(sampler, static_cast<GLint>(i));
                 const auto domain = glGetUniformLocation(program, ("hc_dm_" + slot.name).c_str());
                 pass.input_domains.push_back(domain);

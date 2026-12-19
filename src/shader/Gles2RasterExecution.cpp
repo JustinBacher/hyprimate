@@ -663,12 +663,12 @@ namespace hyprimate::shader {
                 if (source == nullptr)
                     return std::unexpected(prefix + "texture-size uniform " + std::string{name} +
                                            " names no reflected sampler");
+                if (binding->scalar_type != HYPRIMATE_GLES2_SCALAR_FLOAT ||
+                    binding->components != 2)
+                    return std::unexpected(prefix + "texture-size uniform " + std::string{name} +
+                                           " has reflected type " + reflected_type(*binding) +
+                                           ", expected float x 2");
                 if (const auto *view = find_field_view(source->name)) {
-                    if (binding->scalar_type != HYPRIMATE_GLES2_SCALAR_FLOAT ||
-                        binding->components != 2)
-                        return std::unexpected(prefix + "texture-size uniform " +
-                                               std::string{name} + " has reflected type " +
-                                               reflected_type(*binding) + ", expected float x 2");
                     UniformSlot slot;
                     slot.name = std::string{name};
                     slot.field_texsize = view->logical;

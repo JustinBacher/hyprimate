@@ -341,6 +341,35 @@ namespace {
                           "hypr_texsize_hc_tex_x has reflected type int x 2, expected float x 2") !=
                           std::string::npos);
         }
+        {
+            auto outcome = fake_outcome({mk_sampler("hypr_source")});
+            outcome.bindings.push_back(mk_uniform("hypr_texsize_hypr_source",
+                HYPRIMATE_GLES2_SCALAR_SIGNED_INTEGER,
+                HYPRIMATE_GLES2_ROLE_TEXTURE_SIZE,
+                2));
+            outcome.bindings.back().source = "hypr_source";
+            const auto r =
+                Gles2RasterPass::prepare(fake_caps(), package, fade_like_pass(), vertex, outcome);
+            CHECK(!r &&
+                  r.error().find(
+                      "hypr_texsize_hypr_source has reflected type int x 2, expected float x 2") !=
+                      std::string::npos);
+        }
+        {
+            auto outcome = fake_outcome({mk_sampler("hypr_source")});
+            outcome.bindings.push_back(mk_uniform("hypr_texsize_hypr_source",
+                HYPRIMATE_GLES2_SCALAR_FLOAT,
+                HYPRIMATE_GLES2_ROLE_TEXTURE_SIZE,
+                3));
+            outcome.bindings.back().source = "hypr_source";
+            const auto r =
+                Gles2RasterPass::prepare(fake_caps(), package, fade_like_pass(), vertex, outcome);
+            CHECK(
+                !r &&
+                r.error().find(
+                    "hypr_texsize_hypr_source has reflected type float x 3, expected float x 2") !=
+                    std::string::npos);
+        }
     }
 
     // ---- the real Fade pair through the production sidecar loader ----
