@@ -847,6 +847,58 @@ void main() { color = vec4(float(texelFetch(hypr_packed, ivec2(0, 0), 0).x)); }
 
 }  // namespace
 
+void packed_sampler_declared_only_in_vertex_stage() {
+    // The raster source appends the field helpers to every stage, so the vertex
+    // stage declares the packed sampler and size without ever sampling it.
+    constexpr const char *VERTEX_SOURCE = R"(#version 310 es
+precision highp float;
+precision highp int;
+uniform highp usampler2D hc_tex_packed2;
+uniform highp ivec3 hc_size_packed2;
+highp uvec2 hc_read_packed2(highp int i){
+    if(i<0 || i>=hc_size_packed2.x*hc_size_packed2.y*hc_size_packed2.z) return uvec2(0);
+    highp int w=textureSize(hc_tex_packed2,0).x;
+    return texelFetch(hc_tex_packed2,ivec2(i%w,i/w),0).xy;
+}
+void main() { gl_Position = vec4(0.0, 0.0, 0.0, 1.0); }
+)";
+    Gles2Options options;
+    options.packed_fields = {{"hc_tex_packed2", 2}};
+    const auto vertex = translate_gles2(compile_vertex(VERTEX_SOURCE), Gles2Stage::Vertex, options);
+    check(static_cast<bool>(vertex), vertex ? "" : vertex.error());
+    check(vertex->source.find("uniform highp sampler2D hc_tex_packed2;") != std::string::npos,
+        "a vertex stage that only declares the packed sampler lowers its declaration");
+    check(vertex->source.find("usampler2D") == std::string::npos,
+        "no usampler2D token survives in the vertex stage");
+}
+
+void packed_sampler_function_use() {
+    // Exact S6 shape: packed sampler used inside a helper function via
+    // textureSize + texelFetch, with an ivec3 size uniform.
+    constexpr const char *FRAGMENT_SOURCE = R"(#version 310 es
+precision highp float;
+precision highp int;
+uniform highp usampler2D hc_tex_packed2;
+uniform highp ivec3 hc_size_packed2;
+highp uvec2 hc_read_packed2(highp int i){
+    if(i<0 || i>=hc_size_packed2.x*hc_size_packed2.y*hc_size_packed2.z) return uvec2(0);
+    highp int w=textureSize(hc_tex_packed2,0).x;
+    return texelFetch(hc_tex_packed2,ivec2(i%w,i/w),0).xy;
+}
+layout(location = 0) out vec4 color;
+void main() { color = vec4(float(hc_read_packed2(0).x), 0.0, 0.0, 1.0); }
+)";
+    Gles2Options options;
+    options.packed_fields = {{"hc_tex_packed2", 2}};
+    const auto fragment =
+        translate_gles2(compile_fragment(FRAGMENT_SOURCE), Gles2Stage::Fragment, options);
+    check(static_cast<bool>(fragment), fragment ? "" : fragment.error());
+    check(fragment->source.find("uniform highp sampler2D hc_tex_packed2;") != std::string::npos,
+        "the packed sampler is declared as highp sampler2D, not usampler2D");
+    check(fragment->source.find("usampler2D") == std::string::npos,
+        "no usampler2D token appears in the emitted source");
+}
+
 int main(int argc, char **argv) {
     if (argc > 1 && std::string_view{argv[1]} == "--gles3-reference") return reference_process();
     if (!glslang::InitializeProcess()) {
@@ -863,6 +915,8 @@ int main(int argc, char **argv) {
         multiple_fragment_outputs_require_draw_buffers();
         int_varying_array_constant_and_modulo();
         packed_texel_fetch_lowering();
+        packed_sampler_function_use();
+        packed_sampler_declared_only_in_vertex_stage();
         result = runtime_equivalence(argv[0]);
     } catch (const std::exception &error) {
         std::cerr << error.what() << '\n';

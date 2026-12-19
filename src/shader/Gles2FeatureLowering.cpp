@@ -581,6 +581,16 @@ namespace hyprimate::shader {
             }
         }
 
+        // Register every DECLARED packed sampler by name, independent of whether
+        // this stage actively samples it. A stage that only declares the sampler
+        // (e.g. the vertex shader) must still lower its declaration; the
+        // use-driven analysis below only covers active samplers.
+        for (const auto &sampler : resources.sampled_images) {
+            const std::string name = fallback_sampler_name(compiler, sampler.id);
+            if (const auto *packed = packed_input_for(name))
+                state.packed_samplers[sampler.id] = *packed;
+        }
+
         for (const auto &sampler : resources.sampled_images) {
             if (!active.contains(sampler.id)) continue;
             const auto &image = compiler.get<spirv_cross::SPIRType>(sampler.base_type_id);
