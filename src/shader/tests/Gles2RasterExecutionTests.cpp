@@ -1895,6 +1895,202 @@ void main() { color = texture(scene, hypr_uv); }
         check(glGetError() == GL_NO_ERROR, "packed field left a GL error");
     }
 
+    void run_packed_field_lifetime_tests() {
+        constexpr unsigned FW = 3, FH = 2;
+        EglContext context{2};
+        check(context.valid, "packed field lifetime EGL context");
+        const compute::GlResolver resolver{
+            packed_field_resolve, packed_field_is_current, &context.context};
+
+        Package package;
+        package.version = 2;
+        Field field_decl;
+        field_decl.name = "packed";
+        field_decl.type = compute::Type{compute::Element::Uint, 1};
+        field_decl.domain = compute::Domain{FW, FH, 1};
+        field_decl.lifetime = Lifetime::Persistent;
+        package.fields = {field_decl};
+        Pass pass;
+        pass.name = "render";
+        pass.vertex = default_vertex();
+        pass.fragment =
+            "layout(location = 0) out vec4 color;\nvoid main() {\n"
+            "    uint v = hc_read_packed(ivec3(0, 0, 0));\n"
+            "    color = vec4(float(v & 255u) / 255.0, 0.0, 0.0, 1.0);\n}\n";
+        pass.inputs = {{"packed", {ResourceKind::Field, 0}}};
+        pass.outputs = {{ResourceKind::Output}};
+        package.passes = {pass};
+
+        GLuint output = 0, framebuffer = 0, source_texture = 0;
+        glGenTextures(1, &output);
+        glBindTexture(GL_TEXTURE_2D, output);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, FW, FH, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+        glGenFramebuffers(1, &framebuffer);
+        glBindFramebuffer(GL_FRAMEBUFFER, framebuffer);
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, output, 0);
+        check(glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE,
+            "lifetime fbo complete");
+        glGenTextures(1, &source_texture);
+        glBindTexture(GL_TEXTURE_2D, source_texture);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 1, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+
+        Source source;
+        source.texture = source_texture;
+        source.width = 1;
+        source.height = 1;
+        Target target;
+        target.framebuffer = framebuffer;
+        target.texture = output;
+        target.width = FW;
+        target.height = FH;
+        target.domain = {0, 0, 1, 1};
+        Frame frame;
+        frame.tick = 1;
+        frame.width = FW;
+        frame.height = FH;
+
+        const compute::FieldDesc desc{
+            compute::Type{compute::Element::Uint, 1}, compute::Domain{FW, FH, 1}};
+
+        {
+            compute::Device device;
+            check(device.initialize(resolver, compute::Backend::Auto).has_value(),
+                "lifetime device initialize");
+
+            // (a) destroyed Field before Program::initialize is declined.
+            compute::SampledField expired;
+            {
+                auto f = device.allocate(desc);
+                check(bool(f), f ? "" : f.error());
+                auto s = device.sample(*f);
+                check(bool(s), s ? "" : s.error());
+                CHECK(s->alive());
+                expired = *s;
+            }
+            CHECK(!expired.alive());
+            {
+                Program program;
+                std::string error;
+                CHECK(program.bind_field("packed", expired, error));
+                CHECK(!program.initialize(package, {}, error));
+                CHECK(error.find("expired or released") != std::string::npos);
+            }
+
+            // (b) manually constructed SampledField (no live Field lease) is declined.
+            {
+                compute::SampledField forged;
+                forged.texture = expired.texture;
+                forged.width = FW;
+                forged.height = FH;
+                forged.physical_width = FW;
+                forged.lanes = 1;
+                forged.desc = desc;
+                CHECK(!forged.alive());
+                Program program;
+                std::string error;
+                CHECK(program.bind_field("packed", forged, error));
+                CHECK(!program.initialize(package, {}, error));
+                CHECK(error.find("expired or released") != std::string::npos);
+            }
+
+            // (c) Field destroyed between Program::initialize and Instance::initialize.
+            {
+                Program program;
+                Instance instance;
+                std::string error;
+                {
+                    auto f = device.allocate(desc);
+                    check(bool(f), f ? "" : f.error());
+                    auto s = device.sample(*f);
+                    check(bool(s), s ? "" : s.error());
+                    CHECK(program.bind_field("packed", *s, error));
+                    CHECK(program.initialize(package, {}, error));
+                }
+                CHECK(!instance.initialize(program, FW, FH, error));
+                CHECK(error.find("expired or released") != std::string::npos);
+            }
+
+            // (d) Field reallocated (same size -> pool hit reusing the exact GL texture name)
+            // invalidates render on a live Program/Instance.
+            {
+                auto f = device.allocate(desc);
+                check(bool(f), f ? "" : f.error());
+                auto s = device.sample(*f);
+                check(bool(s), s ? "" : s.error());
+                const unsigned original_texture = s->texture;
+                Program program;
+                Instance instance;
+                std::string error;
+                CHECK(program.bind_field("packed", *s, error));
+                CHECK(program.initialize(package, {}, error));
+                CHECK(instance.initialize(program, FW, FH, error));
+                instance.advance(frame);
+                CHECK(instance.render(source, target, true, error));
+
+                // Release *f into the pool and immediately reallocate the same descriptor so
+                // the pool hands back the exact same GL texture name to a new Field lease.
+                *f = compute::Field{};
+                auto f_reused = device.allocate(desc);
+                check(bool(f_reused), f_reused ? "" : f_reused.error());
+                auto s_reused = device.sample(*f_reused);
+                check(bool(s_reused), s_reused ? "" : s_reused.error());
+                CHECK(s_reused->texture == original_texture);
+                CHECK(device.owns_texture(original_texture));
+                CHECK(!s->alive());
+                CHECK(!instance.render(source, target, true, error));
+                CHECK(error.find("expired or released") != std::string::npos);
+            }
+
+            // (e) Field abandoned before render is declined.
+            {
+                auto f = device.allocate(desc);
+                check(bool(f), f ? "" : f.error());
+                auto s = device.sample(*f);
+                check(bool(s), s ? "" : s.error());
+                Program program;
+                Instance instance;
+                std::string error;
+                CHECK(program.bind_field("packed", *s, error));
+                CHECK(program.initialize(package, {}, error));
+                CHECK(instance.initialize(program, FW, FH, error));
+                f->abandon();
+                CHECK(!s->alive());
+                CHECK(!instance.render(source, target, true, error));
+                CHECK(error.find("expired or released") != std::string::npos);
+            }
+
+            (void)device.release();
+        }
+
+        // (f) Device released while Field C++ object is still in scope declines render.
+        {
+            compute::Device device;
+            check(device.initialize(resolver, compute::Backend::Auto).has_value(),
+                "lifetime device release initialize");
+            auto f = device.allocate(desc);
+            check(bool(f), f ? "" : f.error());
+            auto s = device.sample(*f);
+            check(bool(s), s ? "" : s.error());
+            Program program;
+            Instance instance;
+            std::string error;
+            CHECK(program.bind_field("packed", *s, error));
+            CHECK(program.initialize(package, {}, error));
+            CHECK(instance.initialize(program, FW, FH, error));
+            check(device.release().has_value(), "device release");
+            CHECK(!s->alive());
+            CHECK(!instance.render(source, target, true, error));
+            CHECK(error.find("expired or released") != std::string::npos);
+        }
+
+        glDeleteFramebuffers(1, &framebuffer);
+        glDeleteTextures(1, &output);
+        glDeleteTextures(1, &source_texture);
+        check(glGetError() == GL_NO_ERROR, "packed field lifetime left a GL error");
+    }
+
     // ---- authored-effect parity: the GLES 3.0 runtime is the reference ----
 
     // "depth" is last: the diffusion-vs-fade divergence checks below index
@@ -1996,6 +2192,42 @@ void main() { color = texture(scene, hypr_uv); }
         if (!context.valid) return 77;
         const char *const version = reinterpret_cast<const char *>(glGetString(GL_VERSION));
         if (!version || !std::string_view{version}.starts_with("OpenGL ES 3.")) return 77;
+        // Program::bind_field is GLES 2.0-only and must decline on GLES 3.0+.
+        {
+            Program program;
+            std::string error;
+            const compute::SampledField dummy{};
+            check(!program.bind_field("packed", dummy, error),
+                "Program::bind_field must decline on GLES 3.0+");
+            check(error.find("only supported on GLES 2.0 contexts") != std::string::npos,
+                "unexpected ES3 bind_field error: " + error);
+        }
+        {
+            // Also verify Program::initialize on ES3 declines if a field binding was queued
+            // while no GL context was current.
+            const EGLDisplay display = eglGetCurrentDisplay();
+            const EGLSurface draw_surface = eglGetCurrentSurface(EGL_DRAW);
+            const EGLSurface read_surface = eglGetCurrentSurface(EGL_READ);
+            const EGLContext saved_context = eglGetCurrentContext();
+            check(
+                eglMakeCurrent(display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT) == EGL_TRUE,
+                "unbind ES3 context");
+            Program program;
+            std::string error;
+            const compute::SampledField dummy{};
+            check(program.bind_field("packed", dummy, error),
+                "bind_field without a current context should queue");
+            check(eglMakeCurrent(display, draw_surface, read_surface, saved_context) == EGL_TRUE,
+                "restore ES3 context");
+            const auto fade = load_package((effects / "fade" / "effect.json").string());
+            check(bool(fade), fade ? "" : fade.error());
+            const auto fade_values = parameter_values(*fade);
+            check(bool(fade_values), fade_values ? "" : fade_values.error());
+            check(!program.initialize(*fade, *fade_values, error, eglGetProcAddress),
+                "ES3 Program::initialize must decline queued field bindings");
+            check(error.find("only supported on GLES 2.0 contexts") != std::string::npos,
+                "unexpected ES3 initialize error: " + error);
+        }
         std::vector<std::uint8_t> reference;
         for (const char *effect : PARITY_EFFECTS) {
             const auto frames = render_effect_frames((effects / effect / "effect.json").string());
@@ -2106,6 +2338,7 @@ void main() { color = texture(scene, hypr_uv); }
         run_depth_draws(caps);
         run_depth_declines();
         run_packed_field_draws();
+        run_packed_field_lifetime_tests();
         return EXIT_SUCCESS;
     }
 }  // namespace

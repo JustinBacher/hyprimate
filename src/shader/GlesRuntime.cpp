@@ -1466,6 +1466,10 @@ namespace hyprimate::shader {
                 return fail(error, "GLES 2.0 does not support continuation instances");
             if (!prepared.owner_context_is_current())
                 return fail(error, "GLES 2.0 instance requires its prepared owner context");
+            for (const auto &[name, field] : prepared.gles2_raster->bound_fields) {
+                if (!field.alive())
+                    return fail(error, "bound field '" + name + "' is expired or released");
+            }
             const Extent capture{width, height};
             if (!capture.bounded() || !prepared.limits.viewport_fits(width, height))
                 return fail(error, "invalid GLES 2.0 capture dimensions");
@@ -3340,6 +3344,10 @@ namespace hyprimate::shader {
         if (!admit_nonwindow_raster(false, error)) return false;
         if (!gpu.armed || !owner->owner_context_is_current())
             return fail(error, "GLES 2.0 draw requires its prepared owner context");
+        for (const auto &[name, field] : owner->gles2_raster->bound_fields) {
+            if (!field.alive())
+                return fail(error, "bound field '" + name + "' is expired or released");
+        }
         if (!live && !transaction.primed)
             return fail(error, "read-only shader draw requires a live initialization");
         if (!target.clips.empty() || target.private_clip || target.final_viewport ||

@@ -247,9 +247,12 @@ namespace hyprimate::shader {
         compute::Statistics compute_statistics() const noexcept;
         const compute::Capabilities *compute_capabilities() const noexcept;
         // Borrows one live packed uint field for a package field name. `sampled` must be the exact
-        // Device::sample output for the caller's live Field matching the declaration; the caller
-        // keeps the Field alive and uploads to it before every draw. Consumed by the next
-        // initialize.
+        // Bind a caller-owned GLES 2.0 packed compute field for raster sampling.
+        // `sampled` must be a live Device::sample output matching the package declaration;
+        // the caller keeps the Field and Device alive across initialize and every draw.
+        // Lifetime is revalidated at initialize and render. GLES 2.0 only: declines on
+        // GLES 3.0+ contexts (where Program manages compute fields internally).
+        // Consumed by the next initialize.
         bool bind_field(
             std::string_view name, const compute::SampledField &sampled, std::string &error);
 

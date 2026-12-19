@@ -358,6 +358,7 @@ namespace hyprimate::shader {
             gl::Gles2Capabilities capabilities;
             std::array<std::uint8_t, MAX_PASSES> variant_counts{};
             std::vector<Gles2RasterPass> variants;
+            std::vector<std::pair<std::string, compute::SampledField>> bound_fields;
         };
         std::optional<Gles2RasterProgram> gles2_raster;
         gl::EglContextId owner_context;

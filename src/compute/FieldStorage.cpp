@@ -533,6 +533,12 @@ namespace hyprimate::compute {
         return {};
     }
 
+    bool SampledField::alive() const noexcept {
+        if (!texture || lease_.expired()) return false;
+        const auto state = state_.lock();
+        return state && state->alive && state->names.contains(texture);
+    }
+
     Field::Field() noexcept = default;
     Field::~Field() {
         reset();
@@ -543,12 +549,14 @@ namespace hyprimate::compute {
             reset();
             state_ = std::move(other.state_);
             storage_ = std::move(other.storage_);
+            lease_ = std::move(other.lease_);
             desc_ = other.desc_;
             layout_ = other.layout_;
         }
         return *this;
     }
     void Field::reset() noexcept {
+        lease_.reset();
         if (!storage_) return;
         if (const auto state = state_.lock()) {
             state->release_held(*storage_);
@@ -561,6 +569,7 @@ namespace hyprimate::compute {
         state_.reset();
     }
     void Field::abandon() noexcept {
+        lease_.reset();
         if (!storage_) return;
         if (const auto state = state_.lock()) {
             state->release_held(*storage_);
@@ -598,6 +607,7 @@ namespace hyprimate::compute {
         Field field;
         field.state_ = state_;
         field.storage_ = std::move(*storage);
+        field.lease_ = std::make_shared<int>(0);
         field.layout_ = *layout;
         field.desc_ = desc;
         return field;
@@ -641,11 +651,15 @@ namespace hyprimate::compute {
         field.storage_->access = ++state.serial;
         ++state.stats.samples;
         const auto lanes = field.desc_.type.lanes;
-        return SampledField{field.storage_->name,
-            field.layout_.width,
-            field.layout_.height,
-            field.layout_.width * lanes,
-            lanes,
-            field.desc_};
+        SampledField sampled;
+        sampled.texture = field.storage_->name;
+        sampled.width = field.layout_.width;
+        sampled.height = field.layout_.height;
+        sampled.physical_width = field.layout_.width * lanes;
+        sampled.lanes = lanes;
+        sampled.desc = field.desc_;
+        sampled.state_ = state_;
+        sampled.lease_ = field.lease_;
+        return sampled;
     }
 }  // namespace hyprimate::compute

@@ -972,6 +972,8 @@ namespace hyprimate::shader {
         for (const auto &[name, record] : field_bindings) {
             if (!bound_field_names.insert(name).second)
                 return fail(error, "field '" + name + "' is bound twice");
+            if (!record.alive())
+                return fail(error, "bound field '" + name + "' is expired or released");
             const auto field = std::ranges::find_if(
                 package.fields, [&](const auto &candidate) { return candidate.name == name; });
             if (field == package.fields.end())
@@ -1019,6 +1021,7 @@ namespace hyprimate::shader {
         impl->limits = limits;
         auto &raster = impl->gles2_raster.emplace();
         raster.capabilities = caps;
+        raster.bound_fields.assign(field_bindings.begin(), field_bindings.end());
         raster.variants.reserve(impl->package.passes.size());
         std::array<std::optional<gl::Gles2TextureAtlasLayout>, MAX_TEXTURES> volume_layouts;
         std::vector<Gles2SidecarVolumeBinding> volume_bindings;
@@ -1644,6 +1647,8 @@ namespace hyprimate::shader {
         if (!version || !std::string_view(version).starts_with("OpenGL ES ")) {
             return fail(error, "native effects require a current GLES 3.0 context");
         }
+        auto field_bindings = std::move(pending_field_bindings);
+        pending_field_bindings.clear();
         // GL_MAJOR_VERSION itself is not a valid GLES 2.0 query.
         if (std::string_view(version).starts_with("OpenGL ES 2.")) {
             return Impl::prepare_gles2_raster(package,
@@ -1652,11 +1657,13 @@ namespace hyprimate::shader {
                 compute_resolver,
                 std::move(compute_owner),
                 m_impl,
-                std::span<const std::pair<std::string, compute::SampledField>>{
-                    pending_field_bindings});
+                std::span<const std::pair<std::string, compute::SampledField>>{field_bindings});
         }
         if (integer(GL_MAJOR_VERSION) < 3) {
             return fail(error, "native effects require a current GLES 3.0 context");
+        }
+        if (!field_bindings.empty()) {
+            return fail(error, "Program::bind_field is only supported on GLES 2.0 contexts");
         }
         if (!gl_ok(error, "entering program preparation")) {
             return false;
@@ -1695,7 +1702,11 @@ namespace hyprimate::shader {
 
     bool Program::bind_field(
         std::string_view name, const compute::SampledField &sampled, std::string &error) {
-        (void)error;
+        const auto *version = reinterpret_cast<const char *>(glGetString(GL_VERSION));
+        if (version && std::string_view(version).starts_with("OpenGL ES ") &&
+            !std::string_view(version).starts_with("OpenGL ES 2.")) {
+            return fail(error, "Program::bind_field is only supported on GLES 2.0 contexts");
+        }
         pending_field_bindings.emplace_back(std::string{name}, sampled);
         return true;
     }

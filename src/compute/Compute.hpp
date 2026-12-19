@@ -39,13 +39,6 @@ namespace hyprimate::compute {
         std::uint64_t upload_bytes{}, copy_bytes{}, readback_bytes{}, uniform_updates{};
         std::size_t live_bytes{}, idle_bytes{};
     };
-    struct SampledField {
-        // width/height are the logical extent; physical_width is the packed physical
-        // row stride (width * lanes); lanes is the per-element lane count.
-        unsigned texture{}, width{}, height{}, physical_width{}, lanes{};
-        FieldDesc desc;
-    };
-
     namespace detail {
         struct State;
         struct Program;
@@ -54,6 +47,21 @@ namespace hyprimate::compute {
     }  // namespace detail
     class Device;
     class Batch;
+
+    struct SampledField {
+        // width/height are the logical extent; physical_width is the packed physical
+        // row stride (width * lanes); lanes is the per-element lane count.
+        unsigned texture{}, width{}, height{}, physical_width{}, lanes{};
+        FieldDesc desc;
+
+        // True while the sampled Field lease and its owning Device still hold texture.
+        [[nodiscard]] bool alive() const noexcept;
+
+      private:
+        friend Device;
+        std::weak_ptr<const detail::State> state_;
+        std::weak_ptr<const void> lease_;
+    };
 
     class Kernel {
       public:
@@ -90,6 +98,7 @@ namespace hyprimate::compute {
         void reset() noexcept;
         std::weak_ptr<detail::State> state_;
         std::unique_ptr<detail::Storage> storage_;
+        std::shared_ptr<const void> lease_;
         FieldDesc desc_;
         Layout layout_{};
     };
