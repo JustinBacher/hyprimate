@@ -1,11 +1,14 @@
 # Generated build trees
 /build/
 **/build/
+/build-*/
 /cmake-build-*/
-/build-wasm/
+/roadmap-build/
+/build-*.log
 
 # Generated benchmark and profiler output
 /.benchmarks/
+/review.html
 
 
 # Captured demo and test videos
@@ -22,6 +25,8 @@ __pycache__/
 # AI
 /.hermes/
 /.claude/
+/.gemini/
+/.omp/
 /.project-manager/
 /graft/
 /local:

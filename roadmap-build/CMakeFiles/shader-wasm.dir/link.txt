@@ -1,2 +1,0 @@
-/usr/bin/ar qc libshader-wasm.a "CMakeFiles/shader-wasm.dir/src/wasm/WasmRuntime.cpp.o" "CMakeFiles/shader-wasm.dir/src/wasm/WindowWorker.cpp.o"
-/usr/bin/ranlib libshader-wasm.a

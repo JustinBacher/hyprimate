@@ -1,2 +1,0 @@
-/usr/bin/ar qc libshader-gles.a "CMakeFiles/shader-gles.dir/src/shader/GlesRuntime.cpp.o" "CMakeFiles/shader-gles.dir/src/shader/GlesWindowLifecycle.cpp.o" "CMakeFiles/shader-gles.dir/src/shader/GlesState.cpp.o" "CMakeFiles/shader-gles.dir/src/shader/GlesProgram.cpp.o" "CMakeFiles/shader-gles.dir/src/shader/GlesInstanceStorage.cpp.o" "CMakeFiles/shader-gles.dir/src/shader/GlesWasm.cpp.o" "CMakeFiles/shader-gles.dir/src/shader/ContinuationConsumer.cpp.o"
-/usr/bin/ranlib libshader-gles.a

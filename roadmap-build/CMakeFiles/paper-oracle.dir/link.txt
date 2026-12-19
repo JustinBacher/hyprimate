@@ -1,2 +1,0 @@
-/usr/bin/ar qc libpaper-oracle.a "CMakeFiles/paper-oracle.dir/src/window/paper/PaperBounds.cpp.o" "CMakeFiles/paper-oracle.dir/src/window/paper/PaperCrumple.cpp.o" "CMakeFiles/paper-oracle.dir/src/window/paper/PaperInteraction.cpp.o" "CMakeFiles/paper-oracle.dir/src/window/paper/PaperTopology.cpp.o" "CMakeFiles/paper-oracle.dir/src/window/paper/PaperContact.cpp.o"
-/usr/bin/ranlib libpaper-oracle.a

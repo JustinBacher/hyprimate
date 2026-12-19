@@ -1,1 +1,0 @@
-/home/justin/checkouts/roadmap-p0/src/window/swarm/sprites/spider.png

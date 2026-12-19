@@ -1,3 +1,0 @@
---pressure-iterations;22;--capture-state
-
-WRITE_PROJECT=project_cpu;WRITE_OBSERVE=observe;WRITE_CAPTURE=project_cpu+@capture_history

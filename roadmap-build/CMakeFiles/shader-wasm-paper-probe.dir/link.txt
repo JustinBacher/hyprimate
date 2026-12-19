@@ -1,2 +1,0 @@
-/usr/bin/ar qc libshader-wasm-paper-probe.a "CMakeFiles/shader-wasm-paper-probe.dir/src/wasm/WasmRuntime.cpp.o"
-/usr/bin/ranlib libshader-wasm-paper-probe.a

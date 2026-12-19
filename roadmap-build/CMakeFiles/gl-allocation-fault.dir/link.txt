@@ -1,2 +1,0 @@
-/usr/bin/ar qc libgl-allocation-fault.a "CMakeFiles/gl-allocation-fault.dir/tests/GlAllocationFault.cpp.o"
-/usr/bin/ranlib libgl-allocation-fault.a

@@ -1,2 +1,0 @@
-/usr/bin/ar qc libcompute-gles.a "CMakeFiles/compute-gles.dir/src/compute/Device.cpp.o" "CMakeFiles/compute-gles.dir/src/compute/FieldStorage.cpp.o" "CMakeFiles/compute-gles.dir/src/compute/NativeBackend.cpp.o" "CMakeFiles/compute-gles.dir/src/compute/SlibsBackend.cpp.o"
-/usr/bin/ranlib libcompute-gles.a
