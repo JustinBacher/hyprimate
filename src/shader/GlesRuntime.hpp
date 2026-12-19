@@ -503,6 +503,12 @@ namespace hyprimate::shader {
             std::string &error,
             std::size_t ancillary_bytes,
             std::optional<unsigned> continuation);
+        bool initialize_gles2(Program &program,
+            unsigned width,
+            unsigned height,
+            std::string &error,
+            std::size_t ancillary_bytes,
+            std::optional<unsigned> continuation);
         bool update_continuation_impl(const HyprimateContinuationScreenV1 &screen,
             const HyprimateContinuationOutputV1 &output,
             std::span<const ContinuationInput> inputs,

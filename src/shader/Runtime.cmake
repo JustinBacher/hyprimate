@@ -79,13 +79,10 @@ if(BUILD_TESTING AND HYPRIMATE_CONTINUATION_WITNESS)
     target_compile_definitions(shader-gles PRIVATE HYPRIMATE_WORKER_TIMING_TRACE=1)
 endif()
 
-add_library(gles2-sidecar-loader STATIC src/shader/Gles2SidecarLoader.cpp)
-target_include_directories(gles2-sidecar-loader PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
-target_link_libraries(gles2-sidecar-loader PRIVATE hyprimate-plugin-options ${CMAKE_DL_LIBS})
-
 target_sources(shader-gles PRIVATE
     src/shader/GlesWasm.cpp
     src/shader/ContinuationConsumer.cpp
+    src/shader/Gles2InstanceExecution.cpp
     src/shader/Gles2RasterExecution.cpp
     src/shader/Gles2RasterTargets.cpp
     src/gl/Gles2Resources.cpp
@@ -140,7 +137,7 @@ if(HYPRIMATE_BUILD_GLES2_COMPILER)
         src/shader/Gles2Runtime.hpp
         src/shader/Gles2MrtSplit.hpp
         src/shader/Gles2SourceFrontend.hpp
-        src/shader/Gles2Sidecar.h
+        src/gl/Gles2Sidecar.h
         src/shader/Gles2ShaderCache.hpp
         src/gl/Gles2Capabilities.hpp
         src/gl/Gles2VolumeAtlas.hpp

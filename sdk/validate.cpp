@@ -185,6 +185,7 @@ int main(int argc, char **argv) {
         std::printf("  \"counts\": {\"stages\": %zu", stages.size());
         for (const std::string_view key : {"bitwise",
                  "compute",
+                 "flat_varying",
                  "gl_vertex_id",
                  "mrt",
                  "texel_fetch",

@@ -283,6 +283,13 @@ namespace hyprimate::shader::gles_detail {
         }
     };
 
+    inline bool valid_source_uv(const std::array<float, 4> &r) {
+        // Permit float rounding at the far edge of a host-computed rect.
+        constexpr float ONE = 1.000001F;
+        return std::ranges::all_of(r, [](float f) { return std::isfinite(f); }) && r[0] >= 0 &&
+               r[1] >= 0 && r[2] > 0 && r[3] > 0 && r[0] + r[2] <= ONE && r[1] + r[3] <= ONE;
+    }
+
     struct TexturePair {
         Extent size;
         std::array<GLuint, 2> names{};

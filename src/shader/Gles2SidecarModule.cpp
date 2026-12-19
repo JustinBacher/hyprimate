@@ -17,10 +17,10 @@
 #include <utility>
 #include <vector>
 
+#include "gl/Gles2Sidecar.h"
 #include "shader/Gles2MrtSplit.hpp"
 #include "shader/Gles2Runtime.hpp"
 #include "shader/Gles2ShaderCache.hpp"
-#include "shader/Gles2Sidecar.h"
 #include "shader/Gles2SourceFrontend.hpp"
 
 #define HYPRIMATE_GLES2_EXPORT __attribute__((visibility("default")))
@@ -797,8 +797,45 @@ HYPRIMATE_GLES2_EXPORT int32_t hyprimate_gles2_translate_mrt_sources(
         if (!volume_inputs) return decline_mrt(volume_inputs.error());
         const auto packed_inputs = to_packed_field_inputs(*request);
         if (!packed_inputs) return decline_mrt(packed_inputs.error());
+        const std::vector<Gles2PairVolumeRecord> volume_records =
+            to_pair_volume_records(*volume_inputs);
         const std::vector<Gles2PairPackedFieldRecord> packed_records =
             to_pair_packed_records(*packed_inputs);
+
+        // Consult the MRT-split disk cache (HYPG2MC1) before invoking glslang /
+        // SPIRV-Cross. Any read error or schema mismatch is a miss.
+        const std::string cache_base = hyprimate::shader::Gles2ShaderCache::resolve_base_dir();
+        const Gles2PairSourceCacheKey cache_key =
+            make_pair_cache_key(*request, volume_records, packed_records);
+        if (!cache_base.empty()) {
+            const hyprimate::shader::Gles2MrtSourceCache cache(cache_base);
+            if (const auto cached = cache.lookup(cache_key)) {
+                hyprimate_gles2_mrt_variant *slots =
+                    new (std::nothrow) hyprimate_gles2_mrt_variant[cached->variants.size()]();
+                if (!slots) {
+                    hyprimate_gles2_mrt_result_destroy(result);
+                    return HYPRIMATE_GLES2_ERR_INTERNAL;
+                }
+                result->variants = slots;
+                result->variant_count = static_cast<uint32_t>(cached->variants.size());
+
+                PendingPayload payload;
+                if (!fill_result_from_pair(cached->vertex, result->vertex, payload)) {
+                    hyprimate_gles2_mrt_result_destroy(result);
+                    return HYPRIMATE_GLES2_ERR_INTERNAL;
+                }
+                for (std::size_t index = 0; index < cached->variants.size(); ++index) {
+                    slots[index].location = cached->variants[index].location;
+                    reset_result(slots[index].fragment);
+                    if (!fill_result_from_pair(
+                            cached->variants[index].fragment, slots[index].fragment, payload)) {
+                        hyprimate_gles2_mrt_result_destroy(result);
+                        return HYPRIMATE_GLES2_ERR_INTERNAL;
+                    }
+                }
+                return HYPRIMATE_GLES2_OK;
+            }
+        }
 
         // The frontend parses and links the pair once; the fragment module
         // then splits into one single-output module per original attachment.
@@ -850,10 +887,7 @@ HYPRIMATE_GLES2_EXPORT int32_t hyprimate_gles2_translate_mrt_sources(
         // Publish atomically through the same bounded reflection/output
         // publication as the pair path: the vertex and every variant slot are
         // filled from their admitted stage, and any allocation failure
-        // releases everything and publishes nothing. The paired-source cache
-        // is deliberately not consulted or written here: its schema stores
-        // exactly one fragment stage per key, and extending it to result
-        // arrays is out of scope, so every split call is a live translation.
+        // releases everything and publishes nothing.
         hyprimate_gles2_mrt_variant *slots =
             new (std::nothrow) hyprimate_gles2_mrt_variant[split->size()]();
         if (!slots) {
@@ -875,6 +909,19 @@ HYPRIMATE_GLES2_EXPORT int32_t hyprimate_gles2_translate_mrt_sources(
                 hyprimate_gles2_mrt_result_destroy(result);
                 return HYPRIMATE_GLES2_ERR_INTERNAL;
             }
+        }
+        if (!cache_base.empty()) {
+            hyprimate::shader::Gles2MrtSourceCacheEntry entry;
+            entry.vertex = make_pair_stage_entry(result->vertex);
+            entry.variants.reserve(split->size());
+            for (std::size_t index = 0; index < split->size(); ++index) {
+                entry.variants.push_back(hyprimate::shader::Gles2MrtVariantEntry{
+                    .location = slots[index].location,
+                    .fragment = make_pair_stage_entry(slots[index].fragment),
+                });
+            }
+            hyprimate::shader::Gles2MrtSourceCache cache(cache_base);
+            (void)cache.store(cache_key, entry);
         }
         return HYPRIMATE_GLES2_OK;
     } catch (...) {

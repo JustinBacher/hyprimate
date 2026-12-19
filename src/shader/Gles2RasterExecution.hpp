@@ -25,7 +25,7 @@
 #include <GLES3/gl3.h>
 
 #include "gl/Gles2Capabilities.hpp"
-#include "shader/Gles2SidecarLoader.hpp"
+#include "gl/Gles2SidecarLoader.hpp"
 #include "shader/GlesRuntime.hpp"
 #include "shader/GlesRuntimePrivate.hpp"
 #include "shader/PackedFieldUniformNames.hpp"

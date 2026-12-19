@@ -113,7 +113,8 @@ namespace {
             "GL_EXT_instanced_arrays GL_ANGLE_instanced_arrays "
             "GL_OES_texture_half_float GL_OES_texture_half_float_linear "
             "GL_OES_texture_float GL_EXT_color_buffer_half_float "
-            "GL_OES_standard_derivatives GL_EXT_shader_texture_lod GL_EXT_draw_buffers");
+            "GL_OES_standard_derivatives GL_EXT_shader_texture_lod GL_EXT_draw_buffers "
+            "GL_OES_texture_npot GL_EXT_blend_minmax");
 
         const auto caps = snapshot();
         CHECK(caps.is_es);
@@ -144,6 +145,8 @@ namespace {
         CHECK(caps.shader_texture_lod.advertised && caps.shader_texture_lod.available);
         CHECK(caps.draw_buffers.advertised && caps.draw_buffers.available);
         CHECK(caps.draw_buffers_entry_points.valid());
+        CHECK(caps.texture_npot.advertised && caps.texture_npot.available);
+        CHECK(caps.blend_minmax.advertised && caps.blend_minmax.available);
         CHECK(precision_queries == 4);
         CHECK(integer_queries == 1);
     }
@@ -174,6 +177,8 @@ namespace {
         CHECK(!caps.color_buffer_half_float.advertised && !caps.color_buffer_half_float.available);
         CHECK(!caps.standard_derivatives.advertised && !caps.standard_derivatives.available);
         CHECK(!caps.shader_texture_lod.advertised && !caps.shader_texture_lod.available);
+        CHECK(!caps.texture_npot.advertised && !caps.texture_npot.available);
+        CHECK(!caps.blend_minmax.advertised && !caps.blend_minmax.available);
     }
 
     void no_fragment_highp_rejects_es2_admission() {

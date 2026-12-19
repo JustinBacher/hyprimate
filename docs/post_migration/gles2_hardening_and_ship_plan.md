@@ -193,7 +193,7 @@ None of these block pushing `main`; tackle them as small, independent follow-up 
 - [ ] **9. P1-4 — Verify `clang-format` + `.githooks/pre-push` and push `main` (with user approval)** (git · Risk: none)
 
 ### Post-Push Structural Cleanup (Optional Follow-Up PRs)
-- [ ] **10. P2-1 — Relocate `Gles2Sidecar.h` + `Gles2SidecarLoader.*` into `src/gl/` to eliminate the `src/compute` ↔ `src/shader` directory cycle** (`src/gl/`, `src/compute/`, `src/shader/` · Risk: low)
-- [ ] **11. P2-2 — Extract ES2 instance execution out of `GlesRuntime.cpp` and share the builtin uniform table** (`src/shader/` · Risk: low–med)
-- [ ] **12. P2-3 — Capture `GL_OES_texture_npot` and `GL_EXT_blend_minmax` once in `Gles2Capabilities`** (`src/gl/Gles2Capabilities.hpp`, `src/shader/Gles2RasterTargets.cpp`, `src/shader/Gles2RasterExecution.cpp`, `tests/Gles2CapabilitiesTests.cpp` · Risk: very low)
-- [ ] **13. P2-4 — Optional: cache MRT-split sidecar translations on disk and flag `flat` varying caveats in `hyprimate-validate --capabilities`** (`src/shader/Gles2ShaderCache.cpp`, `src/shader/Gles2SidecarModule.cpp`, `sdk/` · Risk: low)
+- [x] **10. P2-1 — Relocate `Gles2Sidecar.h` + `Gles2SidecarLoader.*` into `src/gl/` to eliminate the `src/compute` ↔ `src/shader` directory cycle** (`src/gl/`, `src/compute/`, `src/shader/` · Risk: low)
+- [x] **11. P2-2 — Extract ES2 instance execution out of `GlesRuntime.cpp` and share the builtin uniform table** (`src/shader/` · Risk: low–med)
+- [x] **12. P2-3 — Capture `GL_OES_texture_npot` and `GL_EXT_blend_minmax` once in `Gles2Capabilities`** (`src/gl/Gles2Capabilities.hpp`, `src/shader/Gles2RasterTargets.cpp`, `src/shader/Gles2RasterExecution.cpp`, `tests/Gles2CapabilitiesTests.cpp` · Risk: very low)
+- [x] **13. P2-4 — Optional: cache MRT-split sidecar translations on disk and flag `flat` varying caveats in `hyprimate-validate --capabilities`** (`src/shader/Gles2ShaderCache.cpp`, `src/shader/Gles2SidecarModule.cpp`, `sdk/` · Risk: low)

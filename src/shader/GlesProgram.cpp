@@ -11,7 +11,7 @@
 #include <vector>
 
 #include "Gles2RasterExecution.hpp"
-#include "Gles2SidecarLoader.hpp"
+#include "GlesBuiltinTable.hpp"
 #include "GlesRuntimePrivate.hpp"
 #include "PackageValidationPrivate.hpp"
 #include "PackageWasm.hpp"
@@ -24,72 +24,6 @@ namespace hyprimate::shader {
     using namespace gles_detail;
 
     namespace {
-        struct Builtin {
-            std::string_view name;
-            GLenum type;
-        };
-        constexpr std::array<Builtin, UniformCount> BUILTINS{{{"hypr_progress", GL_FLOAT},
-            {"hypr_elapsed", GL_FLOAT},
-            {"hypr_delta", GL_FLOAT},
-            {"hypr_duration", GL_FLOAT},
-            {"hypr_scale", GL_FLOAT},
-            {"hypr_size", GL_FLOAT_VEC2},
-            {"hypr_target_size", GL_FLOAT_VEC2},
-            {"hypr_pointer", GL_FLOAT_VEC2},
-            {"hypr_seed", GL_FLOAT_VEC4},
-            {"hypr_source_uv", GL_FLOAT_VEC4},
-            {"hypr_domain", GL_FLOAT_VEC4},
-            {"hypr_physical_origin", GL_FLOAT_VEC2},
-            {"hypr_physical_source", GL_FLOAT_VEC4},
-            {"hypr_event", GL_INT},
-            {"hypr_pointer_valid", GL_BOOL},
-            {"hypr_fullscreen", GL_BOOL},
-            {"hypr_iteration", GL_INT},
-            {"hypr_iterations", GL_INT},
-            {"hypr_destination_uv", GL_FLOAT_VEC4},
-            {"hypr_geometry", GL_FLOAT_VEC4},
-            {"hypr_previous_geometry", GL_FLOAT_VEC4},
-            {"hypr_velocity", GL_FLOAT_VEC4},
-            {"hypr_direction", GL_FLOAT},
-            {"hypr_held", GL_BOOL},
-            {"hypr_settling", GL_BOOL},
-            {"hypr_blur_mask", GL_BOOL},
-            {"hypr_output_size", GL_FLOAT_VEC2},
-            {"hypr_output_origin", GL_FLOAT_VEC2},
-            {"hypr_output_rect", GL_FLOAT_VEC4},
-            {"hypr_wallpaper_uv", GL_FLOAT_VEC4},
-            {"hypr_wallpaper_original_available", GL_BOOL},
-            {"hypr_wallpaper_processed_available", GL_BOOL},
-            {"hypr_environment_state_available", GL_BOOL},
-            {"hypr_disturbances_available", GL_BOOL},
-            {"hypr_interaction_count", GL_INT},
-            {"hypr_workspace_live_mix", GL_FLOAT_VEC2},
-            {"hypr_workspace_same_wallpaper", GL_BOOL},
-            {"hypr_snapshot_backing", GL_INT_VEC2},
-            {"hypr_snapshot_crop_origin", GL_INT_VEC2},
-            {"hypr_snapshot_rect", GL_FLOAT_VEC4},
-            {"hypr_window_body", GL_FLOAT_VEC4},
-            {"hypr_window_goal_body", GL_FLOAT_VEC4},
-            {"hypr_window_cursor", GL_FLOAT_VEC2},
-            {"hypr_window_cursor_valid", GL_BOOL},
-            {"hypr_drag_velocity", GL_FLOAT_VEC2},
-            {"hypr_drag_velocity_valid", GL_BOOL},
-            {"hypr_lower_scene_available", GL_BOOL},
-            {"hypr_lower_scene_uv", GL_FLOAT_VEC4},
-            {"hypr_window_rounding", GL_FLOAT},
-            {"hypr_window_radii", GL_FLOAT_VEC4},
-            {"hypr_window_rounding_power", GL_FLOAT},
-            {"hypr_scene_projection", GL_FLOAT_MAT4},
-            {"hypr_scene_inverse", GL_FLOAT_MAT4},
-            {"hypr_scene_from", GL_FLOAT_VEC4},
-            {"hypr_scene_to", GL_FLOAT_VEC4},
-            {"hypr_scene_camera", GL_FLOAT_VEC4},
-            {"hypr_scene_origin", GL_FLOAT_VEC4},
-            {"hypr_scene_options", GL_FLOAT_VEC4},
-            {"hypr_item_transform", GL_FLOAT_MAT4},
-            {"hypr_item_geometry", GL_FLOAT_VEC4},
-            {"hypr_item_material", GL_FLOAT_VEC4},
-            {"hypr_item_tint", GL_FLOAT_VEC4}}};
         constexpr std::array<GLenum, 6> VALUE_TYPES{
             GL_FLOAT, GL_INT, GL_BOOL, GL_FLOAT_VEC2, GL_FLOAT_VEC3, GL_FLOAT_VEC4};
         unsigned float_columns(GLenum type) {
@@ -446,36 +380,12 @@ namespace hyprimate::shader {
                     gpu.interaction_vectors = elements;
                     continue;
                 }
-                const auto builtin = std::ranges::find(BUILTINS, uniform, &Builtin::name);
-                if (builtin != BUILTINS.end() && type == builtin->type && elements == 1) {
-                    if ((uniform == "hypr_workspace_live_mix" ||
-                            uniform == "hypr_workspace_same_wallpaper") &&
-                        (package.workspace_capture.profile != WorkspaceCaptureProfile::SceneStack ||
-                            pass.phase != Phase::Render || pass.transform_feedback))
-                        return fail(
-                            error, "workspace metadata requires a scene_stack raster render pass");
-                    if (builtin >= BUILTINS.begin() + SnapshotBacking &&
-                        builtin <= BUILTINS.begin() + DragVelocityValid &&
-                        !package.window_lifecycle)
-                        return fail(
-                            error, "window input and snapshot uniforms require window lifecycle");
-                    if ((builtin == BUILTINS.begin() + LowerSceneAvailable ||
-                            builtin == BUILTINS.begin() + LowerSceneUV) &&
-                        (!package.window_lifecycle || pass.phase != Phase::Render ||
-                            pass.transform_feedback || pass.outputs.empty() ||
-                            pass.outputs.front().kind != ResourceKind::Output))
-                        return fail(error, "lower scene requires a window color raster pass");
-                    if (builtin >= BUILTINS.begin() + SceneProjection &&
-                        (package.workspace_capture.scene != WorkspaceScene::ItemCards ||
-                            pass.phase != Phase::Render || pass.transform_feedback))
-                        return fail(error, "scene uniforms require a workspace scene raster pass");
-                    if ((uniform == "hypr_physical_origin" || uniform == "hypr_physical_source") &&
-                        (pass.phase != Phase::Render || pass.transform_feedback ||
-                            pass.outputs.empty() ||
-                            pass.outputs.front().kind != ResourceKind::Output))
-                        return fail(error,
-                            "physical window coordinates require a final raster output pass");
-                    gpu.uniforms[static_cast<std::size_t>(builtin - BUILTINS.begin())] = location;
+                const auto *builtin = find_builtin_uniform(uniform);
+                if (builtin && type == builtin->gl_type && elements == 1) {
+                    if (const auto gate = gate_builtin_uniform(builtin->slot, package, pass, false);
+                        !gate)
+                        return fail(error, gate.error());
+                    gpu.uniforms[builtin->slot] = location;
                     continue;
                 }
                 const auto parameter =

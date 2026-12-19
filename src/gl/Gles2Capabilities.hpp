@@ -44,6 +44,8 @@ namespace hyprimate::gl {
         Gles2ExtensionCapability standard_derivatives;
         Gles2ExtensionCapability shader_texture_lod;
         Gles2ExtensionCapability draw_buffers;
+        Gles2ExtensionCapability texture_npot;
+        Gles2ExtensionCapability blend_minmax;
 
         SVertexArrayObjectEntryPoints vertex_array_object_entry_points;
         SInstancedArraysEntryPoints instanced_arrays_entry_points;
@@ -181,6 +183,10 @@ namespace hyprimate::gl {
         const bool draw_buffers_resolved = resolve_draw_buffers(
             caps.draw_buffers_entry_points, caps.draw_buffers.advertised, resolve);
         caps.draw_buffers.available = caps.draw_buffers.advertised && draw_buffers_resolved;
+        caps.texture_npot =
+            gles2_detail::extension_without_procedures(extensions, "GL_OES_texture_npot");
+        caps.blend_minmax =
+            gles2_detail::extension_without_procedures(extensions, "GL_EXT_blend_minmax");
         return caps;
     }
 

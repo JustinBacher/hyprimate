@@ -6,8 +6,8 @@
 
 #include <unistd.h>
 
+#include "gl/Gles2Sidecar.h"
 #include "shader/Gles2ShaderCache.hpp"
-#include "shader/Gles2Sidecar.h"
 
 namespace hyprimate::shader {
     namespace {
@@ -307,6 +307,8 @@ namespace hyprimate::shader {
         //            u32 fields, then the name and source strings).
         constexpr std::array<std::uint8_t, 8> k_pair_entry_magic{
             'H', 'Y', 'P', 'G', '2', 'P', 'C', '1'};
+        constexpr std::array<std::uint8_t, 8> k_mrt_entry_magic{
+            'H', 'Y', 'P', 'G', '2', 'M', 'C', '1'};
 
         void append_pair_stage(std::string &payload, const Gles2PairStageEntry &stage) {
             append_u64(payload, static_cast<std::uint64_t>(stage.source.size()));
@@ -343,6 +345,30 @@ namespace hyprimate::shader {
             out.reserve(8 + 4 + 32 + 8 + 32 + payload.size());
             for (const std::uint8_t byte : k_pair_entry_magic) out.push_back(char(byte));
             append_u32(out, Gles2PairSourceCache::schema_version);
+            out.append(reinterpret_cast<const char *>(key.data()), key.size());
+            append_u64(out, static_cast<std::uint64_t>(payload.size()));
+            out.append(reinterpret_cast<const char *>(checksum.data()), checksum.size());
+            out.append(payload);
+            return out;
+        }
+
+        [[nodiscard]] std::string serialize_mrt_entry(
+            const std::array<std::uint8_t, 32> &key, const Gles2MrtSourceCacheEntry &entry) {
+            std::string payload;
+            append_pair_stage(payload, entry.vertex);
+            append_u32(payload, static_cast<std::uint32_t>(entry.variants.size()));
+            for (const auto &variant : entry.variants) {
+                append_u32(payload, variant.location);
+                append_pair_stage(payload, variant.fragment);
+            }
+
+            const auto checksum = gles2_sha256(std::as_bytes(std::span<const std::uint8_t>(
+                reinterpret_cast<const std::uint8_t *>(payload.data()), payload.size())));
+
+            std::string out;
+            out.reserve(8 + 4 + 32 + 8 + 32 + payload.size());
+            for (const std::uint8_t byte : k_mrt_entry_magic) out.push_back(char(byte));
+            append_u32(out, Gles2MrtSourceCache::schema_version);
             out.append(reinterpret_cast<const char *>(key.data()), key.size());
             append_u64(out, static_cast<std::uint64_t>(payload.size()));
             out.append(reinterpret_cast<const char *>(checksum.data()), checksum.size());
@@ -719,6 +745,102 @@ namespace hyprimate::shader {
             const auto digest = key_digest(key);
             const std::string hex = to_hex(digest);
             const std::string serialized = serialize_pair_entry(digest, entry);
+            if (serialized.size() > max_entry_bytes)
+                return std::unexpected(
+                    "cache entry exceeds the " + std::to_string(max_entry_bytes) + "-byte cap");
+            const std::filesystem::path final_path = entry_path(hex);
+            return write_entry_atomically(final_path.parent_path(), hex, final_path, serialized);
+        } catch (const std::exception &error) {
+            return std::unexpected(std::string("cache store failed: ") + error.what());
+        }
+    }
+
+    Gles2MrtSourceCache::Gles2MrtSourceCache(std::string base_dir)
+        : m_base_dir(std::move(base_dir)) {
+    }
+
+    std::string Gles2MrtSourceCache::key_hex(const Gles2PairSourceCacheKey &key) {
+        return to_hex(Gles2PairSourceCache::key_digest(key));
+    }
+
+    std::string Gles2MrtSourceCache::entry_path(const std::string &hex) const {
+        return m_base_dir + "/hyprimate/gles2-mrt-v1/" + hex.substr(0, 2) + "/" + hex + ".bin";
+    }
+
+    std::optional<Gles2MrtSourceCacheEntry> Gles2MrtSourceCache::lookup(
+        const Gles2PairSourceCacheKey &key) const {
+        try {
+            const std::string hex = key_hex(key);
+            const std::string path = entry_path(hex);
+            std::error_code error;
+            const auto size = std::filesystem::file_size(path, error);
+            if (error || size > static_cast<std::uintmax_t>(max_entry_bytes)) return std::nullopt;
+
+            std::ifstream file(path, std::ios::binary);
+            if (!file) return std::nullopt;
+            std::string raw;
+            raw.resize(static_cast<std::size_t>(size));
+            file.read(raw.data(), static_cast<std::streamsize>(raw.size()));
+            const std::streamsize read_count = file.gcount();
+            if (read_count != static_cast<std::streamsize>(raw.size())) return std::nullopt;
+            raw.resize(static_cast<std::size_t>(read_count));
+
+            const std::span<const std::uint8_t> bytes(
+                reinterpret_cast<const std::uint8_t *>(raw.data()), raw.size());
+            BufferReader reader(bytes);
+
+            std::string magic(8, '\0');
+            if (!reader.read_bytes(8, magic) ||
+                std::memcmp(magic.data(), k_mrt_entry_magic.data(), k_mrt_entry_magic.size()) != 0)
+                return std::nullopt;
+
+            std::uint32_t schema = 0;
+            if (!reader.read_u32(schema) || schema != schema_version) return std::nullopt;
+
+            std::string stored_key_raw(32, '\0');
+            if (!reader.read_bytes(32, stored_key_raw)) return std::nullopt;
+            if (to_hex(std::span<const std::uint8_t>(
+                    reinterpret_cast<const std::uint8_t *>(stored_key_raw.data()), 32)) != hex)
+                return std::nullopt;
+
+            std::uint64_t payload_length = 0;
+            if (!reader.read_u64(payload_length)) return std::nullopt;
+            std::string checksum(32, '\0');
+            if (!reader.read_bytes(32, checksum)) return std::nullopt;
+            if (payload_length > max_entry_bytes) return std::nullopt;
+            const std::span<const std::uint8_t> payload = bytes.subspan(reader.offset());
+            if (payload.size() != payload_length) return std::nullopt;
+            std::array<std::uint8_t, 32> stored_digest{};
+            std::memcpy(stored_digest.data(), checksum.data(), stored_digest.size());
+            if (stored_digest != gles2_sha256(std::as_bytes(payload))) return std::nullopt;
+
+            Gles2MrtSourceCacheEntry entry;
+            BufferReader payload_reader(payload);
+            if (!read_pair_stage(payload_reader, entry.vertex)) return std::nullopt;
+            std::uint32_t variant_count = 0;
+            if (!payload_reader.read_u32(variant_count) || variant_count == 0 ||
+                variant_count > 16U)
+                return std::nullopt;
+            entry.variants.reserve(variant_count);
+            for (std::uint32_t i = 0; i < variant_count; ++i) {
+                Gles2MrtVariantEntry variant;
+                if (!payload_reader.read_u32(variant.location)) return std::nullopt;
+                if (!read_pair_stage(payload_reader, variant.fragment)) return std::nullopt;
+                entry.variants.push_back(std::move(variant));
+            }
+            if (!payload_reader.at_end()) return std::nullopt;
+            return entry;
+        } catch (const std::exception &) {
+            return std::nullopt;
+        }
+    }
+
+    std::expected<void, std::string> Gles2MrtSourceCache::store(
+        const Gles2PairSourceCacheKey &key, const Gles2MrtSourceCacheEntry &entry) {
+        try {
+            const auto digest = Gles2PairSourceCache::key_digest(key);
+            const std::string hex = to_hex(digest);
+            const std::string serialized = serialize_mrt_entry(digest, entry);
             if (serialized.size() > max_entry_bytes)
                 return std::unexpected(
                     "cache entry exceeds the " + std::to_string(max_entry_bytes) + "-byte cap");

@@ -21,8 +21,8 @@
 #include <utility>
 #include <vector>
 
+#include "gl/Gles2Sidecar.h"
 #include "gl/Gles2VolumeAtlas.hpp"
-#include "shader/Gles2Sidecar.h"
 
 namespace hyprimate::shader {
     // Distinct observable outcomes of one sidecar translation attempt.

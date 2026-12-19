@@ -4,7 +4,7 @@
 
 #include <dlfcn.h>
 
-#include "shader/Gles2SidecarLoader.hpp"
+#include "gl/Gles2SidecarLoader.hpp"
 
 namespace hyprimate::shader {
     namespace {

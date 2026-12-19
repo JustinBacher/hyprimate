@@ -215,6 +215,7 @@ namespace hyprimate::sdk {
             bool uint_used = false;
             bool bitwise = false;
             bool texture_3d = false;
+            bool flat_varying = false;
             std::set<std::string> fragment_outputs;
         };
 
@@ -231,7 +232,12 @@ namespace hyprimate::sdk {
             void visitSymbol(glslang::TIntermSymbol *symbol) override {
                 if (symbol->getName() == "gl_VertexID") scan.gl_vertex_id = true;
                 check_type(symbol->getType());
-                if (fragment && symbol->getQualifier().storage == glslang::EvqVaryingOut)
+                const auto &qualifier = symbol->getQualifier();
+                if ((qualifier.storage == glslang::EvqVaryingIn ||
+                        qualifier.storage == glslang::EvqVaryingOut) &&
+                    qualifier.flat)
+                    scan.flat_varying = true;
+                if (fragment && qualifier.storage == glslang::EvqVaryingOut)
                     scan.fragment_outputs.insert(symbol->getName().c_str());
             }
 
@@ -590,6 +596,7 @@ namespace hyprimate::sdk {
             if (scan.bitwise) features.push_back("bitwise");
             if (scan.fragment_outputs.size() > 1) features.push_back("mrt");
             if (scan.texture_3d) features.push_back("texture_3d");
+            if (scan.flat_varying) features.push_back("flat_varying");
             if (stage.transform_feedback) features.push_back("transform_feedback");
             std::sort(features.begin(), features.end());
             capabilities.features = std::move(features);

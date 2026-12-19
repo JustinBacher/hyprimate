@@ -168,13 +168,7 @@ namespace hyprimate::shader {
         if (variant_counts.size() != passes.size())
             return std::unexpected("variant counts must cover every authored pass exactly once");
 
-        // The capability snapshot does not track GL_OES_texture_npot; the
-        // live extension string is the only proof of full NPOT support.
-        const auto *raw_extensions = glGetString(GL_EXTENSIONS);
-        const std::string_view extensions =
-            raw_extensions ? std::string_view(reinterpret_cast<const char *>(raw_extensions))
-                           : std::string_view{};
-        const bool npot_full = gl::has_extension(extensions, "GL_OES_texture_npot");
+        const bool npot_full = capabilities.texture_npot.available;
 
         struct TexturePlan {
             Extent extent{};

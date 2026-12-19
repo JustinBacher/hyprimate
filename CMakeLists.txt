@@ -216,7 +216,8 @@ endif()
 
 include(CTest)
 
-# Compositor-independent GPU compute, WASM worker, and shader package runtimes.
+# Compositor-independent GL helpers, GPU compute, WASM worker, and shader package runtimes.
+include(${CMAKE_CURRENT_SOURCE_DIR}/src/gl/Gl.cmake)
 include(${CMAKE_CURRENT_SOURCE_DIR}/src/compute/Compute.cmake)
 include(${CMAKE_CURRENT_SOURCE_DIR}/src/wasm/Wasm.cmake)
 include(${CMAKE_CURRENT_SOURCE_DIR}/src/shader/Runtime.cmake)

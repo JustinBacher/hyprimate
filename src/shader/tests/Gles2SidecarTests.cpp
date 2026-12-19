@@ -28,8 +28,8 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
-#include "shader/Gles2Sidecar.h"
-#include "shader/Gles2SidecarLoader.hpp"
+#include "gl/Gles2Sidecar.h"
+#include "gl/Gles2SidecarLoader.hpp"
 #include "shader/Package.hpp"
 
 namespace {
@@ -894,10 +894,12 @@ void main() {
 )";
 
     void mrt_pair_split_translation(const std::string &sidecar_path) {
+        const std::string dir = make_temp_cache_dir();
+        const ScopedCacheEnv env(dir);
         Gles2SidecarLoader loader(sidecar_path);
         {
-            const auto outcome = loader.translate_mrt_sources(
-                capable_source_request(kMrtPairVertex, kMrtPairFragment));
+            const auto request = capable_source_request(kMrtPairVertex, kMrtPairFragment);
+            const auto outcome = loader.translate_mrt_sources(request);
             check(outcome.vertex.status == Gles2SidecarStatus::Admitted,
                 outcome.vertex.status == Gles2SidecarStatus::Declined
                     ? outcome.vertex.reason
@@ -922,6 +924,27 @@ void main() {
             }
             check(outcome.variants[0].fragment.source != outcome.variants[1].fragment.source,
                 "the two variants carry different single-output translations");
+
+            // Verify MRT-split disk cache (HYPG2MC1): cold call writes one entry,
+            // identical second call hits the stored entry without rewriting.
+            const auto mrt_root = std::filesystem::path(dir) / "hyprimate" / "gles2-mrt-v1";
+            std::vector<std::filesystem::path> mrt_entries;
+            if (std::filesystem::exists(mrt_root)) {
+                for (const auto &entry : std::filesystem::recursive_directory_iterator(mrt_root))
+                    if (entry.is_regular_file()) mrt_entries.push_back(entry.path());
+            }
+            check(mrt_entries.size() == 1, "the cold MRT-split call stored one gles2-mrt-v1 entry");
+            const std::uint64_t mrt_inode = file_inode(mrt_entries[0]);
+
+            const auto hit = loader.translate_mrt_sources(request);
+            check(same_outcome(hit.vertex, outcome.vertex) &&
+                      hit.variants.size() == outcome.variants.size() &&
+                      hit.variants[0].location == outcome.variants[0].location &&
+                      hit.variants[1].location == outcome.variants[1].location &&
+                      same_outcome(hit.variants[0].fragment, outcome.variants[0].fragment) &&
+                      same_outcome(hit.variants[1].fragment, outcome.variants[1].fragment) &&
+                      file_inode(mrt_entries[0]) == mrt_inode,
+                "the MRT-split cache hit returns the identical split without rewriting");
         }
         {
             const auto declined = loader.translate_mrt_sources(

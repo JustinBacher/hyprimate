@@ -31,8 +31,8 @@
 
 #include "Check.hpp"
 #include "gl/Gles2Capabilities.hpp"
+#include "gl/Gles2SidecarLoader.hpp"
 #include "shader/Gles2RasterExecution.hpp"
-#include "shader/Gles2SidecarLoader.hpp"
 #include "shader/Package.hpp"
 
 namespace {

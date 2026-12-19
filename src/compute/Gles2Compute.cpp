@@ -13,8 +13,8 @@
 #include "compute/Gles2Compute.hpp"
 #include "compute/KernelSource.hpp"
 #include "gl/Gles2Capabilities.hpp"
+#include "gl/Gles2SidecarLoader.hpp"
 #include "gl/GlslTokens.hpp"
-#include "shader/Gles2SidecarLoader.hpp"
 #include "shared/ScopeExit.hpp"
 
 namespace hyprimate::compute {

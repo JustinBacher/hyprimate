@@ -358,7 +358,11 @@ namespace hyprimate::shader {
         (void)flags;
         // ESSL 1.00 has no flat/noperspective/smooth/centroid qualifiers: they
         // are reserved words there, so every interpolated interface variable
-        // declines to the plain per-vertex varying spelling.
+        // lowers to the plain per-vertex varying spelling. Stripping `flat`
+        // assumes the vertex shader emits a uniform value across all vertices
+        // of each triangle (e.g. per-panel IDs in effects/depth); shaders with
+        // non-uniform provoking-vertex `flat` values are flagged as
+        // `flat_varying` by `hyprimate-validate --capabilities`.
         return {};
     }
 

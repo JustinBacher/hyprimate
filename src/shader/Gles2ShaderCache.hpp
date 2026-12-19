@@ -204,9 +204,45 @@ namespace hyprimate::shader {
         [[nodiscard]] std::expected<void, std::string> store(
             const Gles2PairSourceCacheKey &key, const Gles2PairSourceCacheEntry &entry);
 
-      private:
         [[nodiscard]] static std::array<std::uint8_t, 32> key_digest(
             const Gles2PairSourceCacheKey &key);
+
+      private:
+        [[nodiscard]] std::string entry_path(const std::string &key_hex) const;
+        std::string m_base_dir;
+    };
+
+    // ---- MRT-split translation cache ----
+    //
+    // Caches admitted hyprimate_gles2_translate_mrt_sources results under
+    // `<base>/hyprimate/gles2-mrt-v1/<first-two-key-hex>/<full-key>.bin` using
+    // magic `HYPG2MC1` and the exact same canonical key as Gles2PairSourceCache.
+    struct Gles2MrtVariantEntry {
+        std::uint32_t location = 0;
+        Gles2PairStageEntry fragment;
+    };
+
+    struct Gles2MrtSourceCacheEntry {
+        Gles2PairStageEntry vertex;
+        std::vector<Gles2MrtVariantEntry> variants;
+    };
+
+    class Gles2MrtSourceCache {
+      public:
+        static constexpr std::size_t max_entry_bytes = 4U * 1024U * 1024U;
+        static constexpr std::uint32_t schema_version = 1U;
+
+        explicit Gles2MrtSourceCache(std::string base_dir);
+
+        [[nodiscard]] static std::string key_hex(const Gles2PairSourceCacheKey &key);
+
+        [[nodiscard]] std::optional<Gles2MrtSourceCacheEntry> lookup(
+            const Gles2PairSourceCacheKey &key) const;
+
+        [[nodiscard]] std::expected<void, std::string> store(
+            const Gles2PairSourceCacheKey &key, const Gles2MrtSourceCacheEntry &entry);
+
+      private:
         [[nodiscard]] std::string entry_path(const std::string &key_hex) const;
         std::string m_base_dir;
     };

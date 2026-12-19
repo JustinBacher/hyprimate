@@ -16,6 +16,7 @@
 #include "gl/Gles2Resources.hpp"
 #include "shader/Gles2RasterExecution.hpp"
 #include "shader/Gles2RasterTargets.hpp"
+#include "shader/GlesBuiltinTable.hpp"
 #include "shader/GlesRuntimePrivate.hpp"
 #include "shader/GlesState.hpp"
 
@@ -34,127 +35,6 @@ namespace hyprimate::shader {
         // The borrowed-texture contract: Source carries exactly these two.
         constexpr std::string_view kSourceSampler = "hypr_source";
         constexpr std::string_view kDestinationSampler = "hypr_destination";
-
-        struct BuiltinSpec {
-            std::string_view name;
-            std::int32_t scalar_type;
-            std::uint32_t components;
-            std::uint32_t columns;
-            std::size_t slot;
-        };
-        // Mirrors BUILTINS (GlesProgram.cpp) types for the served slots.
-        const std::vector<BuiltinSpec> kServed = {
-            {"hypr_progress", HYPRIMATE_GLES2_SCALAR_FLOAT, 1, 1, BuiltinProgress},
-            {"hypr_elapsed", HYPRIMATE_GLES2_SCALAR_FLOAT, 1, 1, BuiltinElapsed},
-            {"hypr_delta", HYPRIMATE_GLES2_SCALAR_FLOAT, 1, 1, BuiltinDelta},
-            {"hypr_duration", HYPRIMATE_GLES2_SCALAR_FLOAT, 1, 1, BuiltinDuration},
-            {"hypr_scale", HYPRIMATE_GLES2_SCALAR_FLOAT, 1, 1, BuiltinScale},
-            {"hypr_size", HYPRIMATE_GLES2_SCALAR_FLOAT, 2, 1, BuiltinSizeXY},
-            {"hypr_target_size", HYPRIMATE_GLES2_SCALAR_FLOAT, 2, 1, BuiltinTargetSize},
-            {"hypr_pointer", HYPRIMATE_GLES2_SCALAR_FLOAT, 2, 1, BuiltinPointer},
-            {"hypr_source_uv", HYPRIMATE_GLES2_SCALAR_FLOAT, 4, 1, BuiltinSourceUV},
-            {"hypr_domain", HYPRIMATE_GLES2_SCALAR_FLOAT, 4, 1, BuiltinDomain},
-            {"hypr_event", HYPRIMATE_GLES2_SCALAR_SIGNED_INTEGER, 1, 1, BuiltinEventID},
-            {"hypr_pointer_valid", HYPRIMATE_GLES2_SCALAR_BOOLEAN, 1, 1, BuiltinPointerValid},
-            {"hypr_fullscreen", HYPRIMATE_GLES2_SCALAR_BOOLEAN, 1, 1, BuiltinFullscreen},
-            {"hypr_destination_uv", HYPRIMATE_GLES2_SCALAR_FLOAT, 4, 1, BuiltinDestinationUV},
-            {"hypr_geometry", HYPRIMATE_GLES2_SCALAR_FLOAT, 4, 1, BuiltinGeometry},
-            {"hypr_previous_geometry", HYPRIMATE_GLES2_SCALAR_FLOAT, 4, 1, BuiltinPreviousGeometry},
-            {"hypr_velocity", HYPRIMATE_GLES2_SCALAR_FLOAT, 4, 1, BuiltinVelocity},
-            {"hypr_direction", HYPRIMATE_GLES2_SCALAR_FLOAT, 1, 1, BuiltinDirection},
-            {"hypr_held", HYPRIMATE_GLES2_SCALAR_BOOLEAN, 1, 1, BuiltinHeld},
-            {"hypr_settling", HYPRIMATE_GLES2_SCALAR_BOOLEAN, 1, 1, BuiltinSettling},
-            {"hypr_blur_mask", HYPRIMATE_GLES2_SCALAR_BOOLEAN, 1, 1, BuiltinBlurMask},
-            {"hypr_output_size", HYPRIMATE_GLES2_SCALAR_FLOAT, 2, 1, BuiltinOutputSize},
-            {"hypr_output_origin", HYPRIMATE_GLES2_SCALAR_FLOAT, 2, 1, BuiltinOutputOrigin},
-            {"hypr_output_rect", HYPRIMATE_GLES2_SCALAR_FLOAT, 4, 1, BuiltinOutputRect},
-            {"hypr_wallpaper_uv", HYPRIMATE_GLES2_SCALAR_FLOAT, 4, 1, BuiltinOriginalUV},
-            {"hypr_wallpaper_original_available",
-                HYPRIMATE_GLES2_SCALAR_BOOLEAN,
-                1,
-                1,
-                BuiltinOriginalAvailable},
-            {"hypr_wallpaper_processed_available",
-                HYPRIMATE_GLES2_SCALAR_BOOLEAN,
-                1,
-                1,
-                BuiltinProcessedAvailable},
-            {"hypr_environment_state_available",
-                HYPRIMATE_GLES2_SCALAR_BOOLEAN,
-                1,
-                1,
-                BuiltinStateAvailable},
-            {"hypr_disturbances_available",
-                HYPRIMATE_GLES2_SCALAR_BOOLEAN,
-                1,
-                1,
-                BuiltinDisturbancesAvailable},
-            {"hypr_interaction_count",
-                HYPRIMATE_GLES2_SCALAR_SIGNED_INTEGER,
-                1,
-                1,
-                BuiltinInteractionCount},
-            {"hypr_workspace_live_mix",
-                HYPRIMATE_GLES2_SCALAR_FLOAT,
-                2,
-                1,
-                BuiltinWorkspaceLiveMix},
-            {"hypr_workspace_same_wallpaper",
-                HYPRIMATE_GLES2_SCALAR_BOOLEAN,
-                1,
-                1,
-                BuiltinWorkspaceSameWallpaper},
-            {"hypr_snapshot_backing",
-                HYPRIMATE_GLES2_SCALAR_SIGNED_INTEGER,
-                2,
-                1,
-                BuiltinSnapshotBacking},
-            {"hypr_snapshot_crop_origin",
-                HYPRIMATE_GLES2_SCALAR_SIGNED_INTEGER,
-                2,
-                1,
-                BuiltinSnapshotCropOrigin},
-            {"hypr_snapshot_rect", HYPRIMATE_GLES2_SCALAR_FLOAT, 4, 1, BuiltinSnapshotRect},
-            {"hypr_window_body", HYPRIMATE_GLES2_SCALAR_FLOAT, 4, 1, BuiltinWindowBody},
-            {"hypr_window_goal_body", HYPRIMATE_GLES2_SCALAR_FLOAT, 4, 1, BuiltinWindowGoalBody},
-            {"hypr_window_cursor", HYPRIMATE_GLES2_SCALAR_FLOAT, 2, 1, BuiltinWindowCursor},
-            {"hypr_window_cursor_valid",
-                HYPRIMATE_GLES2_SCALAR_BOOLEAN,
-                1,
-                1,
-                BuiltinWindowCursorValid},
-            {"hypr_drag_velocity", HYPRIMATE_GLES2_SCALAR_FLOAT, 2, 1, BuiltinDragVelocity},
-            {"hypr_drag_velocity_valid",
-                HYPRIMATE_GLES2_SCALAR_BOOLEAN,
-                1,
-                1,
-                BuiltinDragVelocityValid},
-            {"hypr_lower_scene_available",
-                HYPRIMATE_GLES2_SCALAR_BOOLEAN,
-                1,
-                1,
-                BuiltinLowerSceneAvailable},
-            {"hypr_lower_scene_uv", HYPRIMATE_GLES2_SCALAR_FLOAT, 4, 1, BuiltinLowerSceneUV},
-            {"hypr_window_rounding", HYPRIMATE_GLES2_SCALAR_FLOAT, 1, 1, BuiltinWindowRounding},
-            {"hypr_window_radii", HYPRIMATE_GLES2_SCALAR_FLOAT, 4, 1, BuiltinWindowRadii},
-            {"hypr_window_rounding_power",
-                HYPRIMATE_GLES2_SCALAR_FLOAT,
-                1,
-                1,
-                BuiltinWindowRoundingPower},
-            {"hypr_scene_projection", HYPRIMATE_GLES2_SCALAR_FLOAT, 4, 4, BuiltinSceneProjection},
-            {"hypr_scene_inverse", HYPRIMATE_GLES2_SCALAR_FLOAT, 4, 4, BuiltinSceneInverse},
-            {"hypr_scene_from", HYPRIMATE_GLES2_SCALAR_FLOAT, 4, 1, BuiltinSceneFrom},
-            {"hypr_scene_to", HYPRIMATE_GLES2_SCALAR_FLOAT, 4, 1, BuiltinSceneTo},
-            {"hypr_scene_camera", HYPRIMATE_GLES2_SCALAR_FLOAT, 4, 1, BuiltinSceneCamera},
-            {"hypr_scene_origin", HYPRIMATE_GLES2_SCALAR_FLOAT, 4, 1, BuiltinSceneOrigin},
-            {"hypr_scene_options", HYPRIMATE_GLES2_SCALAR_FLOAT, 4, 1, BuiltinSceneOptions},
-            {"hypr_seed", HYPRIMATE_GLES2_SCALAR_FLOAT, 4, 1, BuiltinSeed},
-            {"hypr_iteration", HYPRIMATE_GLES2_SCALAR_SIGNED_INTEGER, 1, 1, BuiltinIteration},
-            {"hypr_iterations", HYPRIMATE_GLES2_SCALAR_SIGNED_INTEGER, 1, 1, BuiltinIterations},
-            {"hypr_physical_origin", HYPRIMATE_GLES2_SCALAR_FLOAT, 2, 1, BuiltinPhysicalOrigin},
-            {"hypr_physical_source", HYPRIMATE_GLES2_SCALAR_FLOAT, 4, 1, BuiltinPhysicalSource},
-        };
 
         [[nodiscard]] std::string pass_prefix(const Pass &pass) {
             return "pass '" + pass.name + "': ";
@@ -263,44 +143,6 @@ namespace hyprimate::shader {
                     glUniform4fv(location, 1, value.numbers.data());
                     break;
             }
-        }
-
-        [[nodiscard]] const BuiltinSpec *find_builtin(std::string_view name) noexcept {
-            const auto found = std::find_if(kServed.begin(),
-                kServed.end(),
-                [&](const BuiltinSpec &spec) { return spec.name == name; });
-            return found == kServed.end() ? nullptr : &*found;
-        }
-
-        // The ES3 gates of GlesProgram.cpp:443-467, kept identical so a pass
-        // admitted by one path meets the same rules here.
-        [[nodiscard]] std::expected<void, std::string> gate_builtin(std::size_t slot,
-            const Package &package,
-            const Pass &pass,
-            const std::string &prefix,
-            std::string_view uniform) {
-            if (builtin_unservable(slot))
-                return std::unexpected(
-                    prefix + std::string{uniform} + " has no direct-raster value source");
-            if (slot >= BuiltinSnapshotBacking && slot <= BuiltinDragVelocityValid &&
-                !package.window_lifecycle)
-                return std::unexpected(
-                    prefix + std::string{uniform} + " requires window lifecycle");
-            if ((slot == BuiltinLowerSceneAvailable || slot == BuiltinLowerSceneUV) &&
-                (!package.window_lifecycle || pass.phase != Phase::Render ||
-                    pass.transform_feedback || pass.outputs.empty() ||
-                    pass.outputs.front().kind != ResourceKind::Output))
-                return std::unexpected(
-                    prefix + std::string{uniform} + " requires a window color raster pass");
-            if (slot >= BuiltinSceneProjection && slot <= BuiltinSceneOptions &&
-                package.workspace_capture.scene != WorkspaceScene::ItemCards)
-                return std::unexpected(
-                    prefix + std::string{uniform} + " requires a workspace scene raster pass");
-            if ((slot == BuiltinWorkspaceLiveMix || slot == BuiltinWorkspaceSameWallpaper) &&
-                package.workspace_capture.profile != WorkspaceCaptureProfile::SceneStack)
-                return std::unexpected(
-                    prefix + std::string{uniform} + " requires a scene_stack raster render pass");
-            return {};
         }
 
         // Parameter initial type -> required binding shape (VALUE_TYPES of
@@ -634,11 +476,7 @@ namespace hyprimate::shader {
         prepared.parameter_count_ = package.parameters.size();
         prepared.field_views_.assign(field_views.begin(), field_views.end());
         prepared.uses_environment_ = package.environment.used();
-        const auto *raw_extensions = glGetString(GL_EXTENSIONS);
-        const bool minmax = gl::has_extension(
-            raw_extensions ? std::string_view(reinterpret_cast<const char *>(raw_extensions))
-                           : std::string_view{},
-            "GL_EXT_blend_minmax");
+        const bool minmax = capabilities.blend_minmax.available;
         const auto blend = blend_setup(pass.blend, minmax);
         if (!blend)
             return std::unexpected(
@@ -743,7 +581,8 @@ namespace hyprimate::shader {
                     return std::unexpected(prefix + "field size uniform " + std::string{name} +
                                            " has no bound field input");
             }
-            if (const BuiltinSpec *spec = find_builtin(name)) {
+            if (const gles_detail::BuiltinUniformSpec *spec =
+                    gles_detail::find_builtin_uniform(name)) {
                 if (binding->scalar_type != spec->scalar_type ||
                     binding->components != spec->components || binding->columns != spec->columns)
                     return std::unexpected(
@@ -844,8 +683,8 @@ namespace hyprimate::shader {
             slot.location = glGetUniformLocation(prepared.program_, slot.name.c_str());
             if (slot.location < 0) continue;
             if (slot.builtin != 0) {
-                if (const auto gate =
-                        gate_builtin(slot.builtin - 1, package, pass, prefix, slot.name);
+                if (const auto gate = gles_detail::gate_builtin_uniform(
+                        slot.builtin - 1, package, pass, true, prefix, slot.name);
                     !gate) {
                     cleanup();
                     return std::unexpected(gate.error());
