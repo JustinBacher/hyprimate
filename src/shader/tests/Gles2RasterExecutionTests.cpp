@@ -1576,46 +1576,38 @@ void main() { color = texture(scene, hypr_uv); }
     }
 
     void run_packed_field_draws() {
-        constexpr unsigned FW = 3, FH = 2;
-        // Distinct per-element, per-lane values. The four mandated constants
-        // exercise all four bytes of a uint and the lo/hi split:
-        // 0x00FFFFFF -> lo 0xFFFF, hi 0x00.
-        const std::array<std::uint32_t, 12> V2{0x01020304,
-            0x80FF00AA,
-            0xDEADBEEF,
-            0x00FFFFFF,
-            0x11223344,
-            0x55667788,
-            0x99AABBCC,
-            0xDDEEFF00,
-            0x12345678,
-            0x76543210,
-            0x0A0B0C0D,
-            0x0E0F1011};
-        const std::array<std::uint32_t, 24> W4{0x01020304,
-            0x80FF00AA,
-            0xDEADBEEF,
-            0x00FFFFFF,
-            0x20000000,
-            0x20000001,
-            0x20000002,
-            0x20000003,
-            0x20000004,
-            0x20000005,
-            0x20000006,
-            0x20000007,
-            0x20000008,
-            0x20000009,
-            0x2000000A,
-            0x2000000B,
-            0x2000000C,
-            0x2000000D,
-            0x2000000E,
-            0x2000000F,
-            0x20000010,
-            0x20000011,
-            0x20000012,
-            0x20000013};
+        // Non-multiple prime width and odd height so physical widths (7, 14, 21, 28)
+        // never align to powers of two or lane counts.
+        constexpr unsigned FW = 7, FH = 3;
+        constexpr std::size_t ELEMENTS = FW * FH;
+        // Distinct per-element, per-lane values across all four lane widths.
+        // The first four values exercise all four bytes and the lo/hi split
+        // (0x00FFFFFF -> lo 0xFFFF, hi 0x00).
+        constexpr std::array<std::uint32_t, 4> EDGE_CONSTANTS{
+            0x01020304U, 0x80FF00AAU, 0xDEADBEEFU, 0x00FFFFFFU};
+        const auto cell_value = [&](unsigned lanes, unsigned x, unsigned y, unsigned lane) {
+            const std::uint32_t idx = y * FW + x;
+            if (idx == 0 && lane < EDGE_CONSTANTS.size()) return EDGE_CONSTANTS[lane];
+            if (idx == 1 && lanes == 1) return EDGE_CONSTANTS[1];
+            if (idx == 2 && lanes == 1) return EDGE_CONSTANTS[2];
+            if (idx == 3 && lanes == 1) return EDGE_CONSTANTS[3];
+            return ((lanes * 0x11U + lane * 0x23U + 1U) << 24) |
+                   ((y * 0x37U + x * 0x13U + lane * 0x07U) << 16) |
+                   ((x * 0x29U + lane * 0x41U + lanes) << 8) |
+                   ((idx * 0x1DU + lane * 0x53U + 0x0AU) & 0xFFU);
+        };
+        auto fill_field = [&](unsigned lanes) {
+            std::vector<std::uint32_t> data(ELEMENTS * lanes);
+            for (unsigned y = 0; y < FH; ++y)
+                for (unsigned x = 0; x < FW; ++x)
+                    for (unsigned l = 0; l < lanes; ++l)
+                        data[(y * FW + x) * lanes + l] = cell_value(lanes, x, y, l);
+            return data;
+        };
+        const auto V1 = fill_field(1);
+        const auto V2 = fill_field(2);
+        const auto V3 = fill_field(3);
+        const auto V4 = fill_field(4);
 
         auto pack = [](const std::span<const std::uint32_t> values) {
             std::vector<std::byte> bytes(values.size() * 4);
@@ -1635,52 +1627,72 @@ void main() { color = texture(scene, hypr_uv); }
         const compute::GlResolver resolver{
             packed_field_resolve, packed_field_is_current, &context.context};
         check(device.initialize(resolver, compute::Backend::Auto).has_value(), "device initialize");
+        auto f1 = device.allocate(compute::FieldDesc{
+            compute::Type{compute::Element::Uint, 1}, compute::Domain{FW, FH, 1}});
         auto f2 = device.allocate(compute::FieldDesc{
             compute::Type{compute::Element::Uint, 2}, compute::Domain{FW, FH, 1}});
+        auto f3 = device.allocate(compute::FieldDesc{
+            compute::Type{compute::Element::Uint, 3}, compute::Domain{FW, FH, 1}});
         auto f4 = device.allocate(compute::FieldDesc{
             compute::Type{compute::Element::Uint, 4}, compute::Domain{FW, FH, 1}});
+        check(bool(f1), f1 ? "" : f1.error());
         check(bool(f2), f2 ? "" : f2.error());
+        check(bool(f3), f3 ? "" : f3.error());
         check(bool(f4), f4 ? "" : f4.error());
+        check(device.upload(*f1, pack(V1)).has_value(), "upload field1");
         check(device.upload(*f2, pack(V2)).has_value(), "upload field2");
-        check(device.upload(*f4, pack(W4)).has_value(), "upload field4");
+        check(device.upload(*f3, pack(V3)).has_value(), "upload field3");
+        check(device.upload(*f4, pack(V4)).has_value(), "upload field4");
+        auto s1 = device.sample(*f1);
         auto s2 = device.sample(*f2);
+        auto s3 = device.sample(*f3);
         auto s4 = device.sample(*f4);
+        check(bool(s1), s1 ? "" : s1.error());
         check(bool(s2), s2 ? "" : s2.error());
+        check(bool(s3), s3 ? "" : s3.error());
         check(bool(s4), s4 ? "" : s4.error());
 
         Package package;
         package.version = 2;
-        Field field2, field4;
+        Field field1, field2, field3, field4;
+        field1.name = "packed1";
+        field1.type = compute::Type{compute::Element::Uint, 1};
+        field1.domain = compute::Domain{FW, FH, 1};
+        field1.lifetime = Lifetime::Persistent;
+        field2 = field1;
         field2.name = "packed2";
         field2.type = compute::Type{compute::Element::Uint, 2};
-        field2.domain = compute::Domain{FW, FH, 1};
-        field2.lifetime = Lifetime::Persistent;
-        field4 = field2;
+        field3 = field1;
+        field3.name = "packed3";
+        field3.type = compute::Type{compute::Element::Uint, 3};
+        field4 = field1;
         field4.name = "packed4";
         field4.type = compute::Type{compute::Element::Uint, 4};
-        package.fields = {field2, field4};
+        package.fields = {field1, field2, field3, field4};
 
-        auto make_fragment = [](const std::array<std::uint32_t, 12> &v2,
-                                 const std::array<std::uint32_t, 24> &w4,
-                                 bool swap_lanes) {
+        auto make_fragment = [&](bool swap_lanes) {
             std::string fragment =
                 "layout(location = 0) out vec4 color;\nvoid main() {\n"
                 "    ivec2 p = ivec2(gl_FragCoord.xy);\n"
-                "    uvec2 a = texelFetch(hc_tex_packed2, p, 0).xy;\n"
-                "    uvec4 b = texelFetch(hc_tex_packed4, p, 0);\n"
+                "    uint a1 = texelFetch(hc_tex_packed1, p, 0).x;\n"
+                "    uvec2 a2 = texelFetch(hc_tex_packed2, p, 0).xy;\n"
+                "    uvec3 a3 = texelFetch(hc_tex_packed3, p, 0).xyz;\n"
+                "    uvec4 a4 = texelFetch(hc_tex_packed4, p, 0);\n"
                 "    bool ok = false;\n";
             for (unsigned y = 0; y < FH; ++y)
                 for (unsigned x = 0; x < FW; ++x) {
                     const std::size_t e = y * FW + x;
-                    const std::uint32_t l0 = swap_lanes ? v2[2 * e + 1] : v2[2 * e];
-                    const std::uint32_t l1 = swap_lanes ? v2[2 * e] : v2[2 * e + 1];
+                    const std::uint32_t l2_0 = swap_lanes ? V2[2 * e + 1] : V2[2 * e];
+                    const std::uint32_t l2_1 = swap_lanes ? V2[2 * e] : V2[2 * e + 1];
                     fragment += "    if (p == ivec2(" + std::to_string(x) + ", " +
-                                std::to_string(y) + ")) ok = a.x == " + std::to_string(l0) +
-                                "u && a.y == " + std::to_string(l1) +
-                                "u && b.x == " + std::to_string(w4[4 * e]) +
-                                "u && b.y == " + std::to_string(w4[4 * e + 1]) +
-                                "u && b.z == " + std::to_string(w4[4 * e + 2]) +
-                                "u && b.w == " + std::to_string(w4[4 * e + 3]) + "u;\n";
+                                std::to_string(y) + ")) ok = a1 == " + std::to_string(V1[e]) +
+                                "u && a2 == uvec2(" + std::to_string(l2_0) + "u, " +
+                                std::to_string(l2_1) + "u) && a3 == uvec3(" +
+                                std::to_string(V3[3 * e]) + "u, " + std::to_string(V3[3 * e + 1]) +
+                                "u, " + std::to_string(V3[3 * e + 2]) + "u) && a4 == uvec4(" +
+                                std::to_string(V4[4 * e]) + "u, " + std::to_string(V4[4 * e + 1]) +
+                                "u, " + std::to_string(V4[4 * e + 2]) + "u, " +
+                                std::to_string(V4[4 * e + 3]) + "u);\n";
                 }
             fragment +=
                 "    color = ok ? vec4(1.0, 0.0, 0.0, 1.0) : vec4(0.0, 1.0, 0.0, 1.0);\n}\n";
@@ -1707,18 +1719,20 @@ void main() { color = texture(scene, hypr_uv); }
             pass.name = "render";
             pass.vertex = default_vertex();
             pass.fragment = fragment;
-            pass.inputs = {
-                {"packed2", {ResourceKind::Field, 0}}, {"packed4", {ResourceKind::Field, 1}}};
+            pass.inputs = {{"packed1", {ResourceKind::Field, 0}},
+                {"packed2", {ResourceKind::Field, 1}},
+                {"packed3", {ResourceKind::Field, 2}},
+                {"packed4", {ResourceKind::Field, 3}}};
             pass.outputs = {{ResourceKind::Output}};
             auto pkg = package;
             pkg.passes = {pass};
             Program program;
             Instance instance;
             std::string error;
-            const bool bound2 = program.bind_field("packed2", *s2, error);
-            check(bound2, error);
-            const bool bound4 = program.bind_field("packed4", *s4, error);
-            check(bound4, error);
+            check(program.bind_field("packed1", *s1, error), error);
+            check(program.bind_field("packed2", *s2, error), error);
+            check(program.bind_field("packed3", *s3, error), error);
+            check(program.bind_field("packed4", *s4, error), error);
             const bool initialized = program.initialize(pkg, {}, error);
             check(initialized, error);
             const bool instance_ready = instance.initialize(program, FW, FH, error);
@@ -1747,9 +1761,9 @@ void main() { color = texture(scene, hypr_uv); }
             check(glGetError() == GL_NO_ERROR, "readback");
         };
 
-        // (a) every texel passes with the exact expected uints.
+        // (a) every texel passes with the exact expected uints across uvec1/uvec2/uvec3/uvec4.
         std::array<std::uint8_t, FW * FH * 4> good{};
-        render_into(make_fragment(V2, W4, false), good);
+        render_into(make_fragment(false), good);
         for (unsigned y = 0; y < FH; ++y)
             for (unsigned x = 0; x < FW; ++x) {
                 const std::size_t off = (y * FW + x) * 4;
@@ -1758,7 +1772,7 @@ void main() { color = texture(scene, hypr_uv); }
 
         // (b) negative: a swapped lane order fails at the same texels.
         std::array<std::uint8_t, FW * FH * 4> swapped{};
-        render_into(make_fragment(V2, W4, true), swapped);
+        render_into(make_fragment(true), swapped);
         for (unsigned y = 0; y < FH; ++y)
             for (unsigned x = 0; x < FW; ++x) {
                 const std::size_t off = (y * FW + x) * 4;
@@ -1773,18 +1787,20 @@ void main() { color = texture(scene, hypr_uv); }
             pass.phase = Phase::Render;
             pass.vertex = default_vertex();
             pass.fragment = "void main() {}";
-            pass.inputs = {
-                {"packed2", {ResourceKind::Field, 0}}, {"packed4", {ResourceKind::Field, 1}}};
+            pass.inputs = {{"packed1", {ResourceKind::Field, 0}},
+                {"packed2", {ResourceKind::Field, 1}},
+                {"packed3", {ResourceKind::Field, 2}},
+                {"packed4", {ResourceKind::Field, 3}}};
             pass.outputs = {{ResourceKind::Output}};
             pkg.passes = {pass};
             Program program;
             std::string error;
             auto wrong_desc = *s2;
             wrong_desc.desc.type.lanes = 1;
-            const bool bound2 = program.bind_field("packed2", wrong_desc, error);
-            check(bound2, error);
-            const bool bound4 = program.bind_field("packed4", *s4, error);
-            check(bound4, error);
+            check(program.bind_field("packed1", *s1, error), error);
+            check(program.bind_field("packed2", wrong_desc, error), error);
+            check(program.bind_field("packed3", *s3, error), error);
+            check(program.bind_field("packed4", *s4, error), error);
             CHECK(!program.initialize(pkg, {}, error));
             CHECK(error.find("does not match the declared type and extent") != std::string::npos);
         }
@@ -1795,18 +1811,20 @@ void main() { color = texture(scene, hypr_uv); }
             pass.phase = Phase::Render;
             pass.vertex = default_vertex();
             pass.fragment = "void main() {}";
-            pass.inputs = {
-                {"packed2", {ResourceKind::Field, 0}}, {"packed4", {ResourceKind::Field, 1}}};
+            pass.inputs = {{"packed1", {ResourceKind::Field, 0}},
+                {"packed2", {ResourceKind::Field, 1}},
+                {"packed3", {ResourceKind::Field, 2}},
+                {"packed4", {ResourceKind::Field, 3}}};
             pass.outputs = {{ResourceKind::Output}};
             pkg.passes = {pass};
             Program program;
             std::string error;
             auto wrong_extent = *s2;
             wrong_extent.width = FW + 1;
-            const bool bound2 = program.bind_field("packed2", wrong_extent, error);
-            check(bound2, error);
-            const bool bound4 = program.bind_field("packed4", *s4, error);
-            check(bound4, error);
+            check(program.bind_field("packed1", *s1, error), error);
+            check(program.bind_field("packed2", wrong_extent, error), error);
+            check(program.bind_field("packed3", *s3, error), error);
+            check(program.bind_field("packed4", *s4, error), error);
             CHECK(!program.initialize(pkg, {}, error));
             CHECK(error.find("extent or lanes do not match the declaration") != std::string::npos);
         }
@@ -1825,8 +1843,10 @@ void main() { color = texture(scene, hypr_uv); }
             pass.phase = Phase::Render;
             pass.vertex = default_vertex();
             pass.fragment = "void main() {}";
-            pass.inputs = {
-                {"packed2", {ResourceKind::Field, 0}}, {"packed4", {ResourceKind::Field, 1}}};
+            pass.inputs = {{"packed1", {ResourceKind::Field, 0}},
+                {"packed2", {ResourceKind::Field, 1}},
+                {"packed3", {ResourceKind::Field, 2}},
+                {"packed4", {ResourceKind::Field, 3}}};
             pass.outputs = {{ResourceKind::Output}};
             float_package.passes = {pass};
             Program program;
@@ -1835,22 +1855,149 @@ void main() { color = texture(scene, hypr_uv); }
             CHECK(error.find("not a packed unsigned 32-bit field") != std::string::npos);
         }
 
-        // (e) hc_read_packed2 bounds guard: out-of-domain linear indices return
-        // the typed zero; an in-domain index decodes to the exact expected uint.
+        // (e) hc_read_* bounds guard (linear and 3D) and texelFetch clamping
+        // hold for every lane count (1, 2, 3, 4) without bleeding across lanes.
         {
+            const std::size_t last = ELEMENTS - 1;
+            const std::size_t row0_end = FW - 1;
+            const std::size_t col0_end = (FH - 1) * FW;
             std::string fragment =
                 "layout(location = 0) out vec4 color;\nvoid main() {\n"
-                "    uvec2 o1 = hc_read_packed2(" +
-                std::to_string(FW * FH) +
-                ");\n"
-                "    uvec2 o2 = hc_read_packed2(" +
-                std::to_string(FW * FH + 64) +
-                ");\n"
-                "    uvec2 v = hc_read_packed2(0);\n"
-                "    bool ok = o1 == uvec2(0u) && o2 == uvec2(0u) &&\n"
-                "        v == uvec2(" +
+                "    bool ok1 =\n"
+                "        hc_read_packed1(-1) == 0u &&\n"
+                "        hc_read_packed1(" +
+                std::to_string(ELEMENTS) +
+                ") == 0u &&\n"
+                "        hc_read_packed1(ivec3(-1, 0, 0)) == 0u &&\n"
+                "        hc_read_packed1(ivec3(" +
+                std::to_string(FW) +
+                ", 0, 0)) == 0u &&\n"
+                "        hc_read_packed1(ivec3(0, " +
+                std::to_string(FH) +
+                ", 0)) == 0u &&\n"
+                "        hc_read_packed1(ivec3(0, 0, 1)) == 0u &&\n"
+                "        hc_read_packed1(0) == " +
+                std::to_string(V1[0]) +
+                "u &&\n"
+                "        hc_read_packed1(ivec3(" +
+                std::to_string(FW - 1) + ", " + std::to_string(FH - 1) +
+                ", 0)) == " + std::to_string(V1[last]) +
+                "u &&\n"
+                "        texelFetch(hc_tex_packed1, ivec2(-3, 0), 0).x == " +
+                std::to_string(V1[0]) +
+                "u &&\n"
+                "        texelFetch(hc_tex_packed1, ivec2(" +
+                std::to_string(FW + 3) + ", 0), 0).x == " + std::to_string(V1[row0_end]) +
+                "u &&\n"
+                "        texelFetch(hc_tex_packed1, ivec2(0, " +
+                std::to_string(FH + 2) + "), 0).x == " + std::to_string(V1[col0_end]) +
+                "u;\n"
+                "    bool ok2 =\n"
+                "        hc_read_packed2(-1) == uvec2(0u) &&\n"
+                "        hc_read_packed2(" +
+                std::to_string(ELEMENTS) +
+                ") == uvec2(0u) &&\n"
+                "        hc_read_packed2(ivec3(-1, 0, 0)) == uvec2(0u) &&\n"
+                "        hc_read_packed2(ivec3(" +
+                std::to_string(FW) +
+                ", 0, 0)) == uvec2(0u) &&\n"
+                "        hc_read_packed2(ivec3(0, " +
+                std::to_string(FH) +
+                ", 0)) == uvec2(0u) &&\n"
+                "        hc_read_packed2(ivec3(0, 0, 1)) == uvec2(0u) &&\n"
+                "        hc_read_packed2(0) == uvec2(" +
                 std::to_string(V2[0]) + "u, " + std::to_string(V2[1]) +
+                "u) &&\n"
+                "        hc_read_packed2(ivec3(" +
+                std::to_string(FW - 1) + ", " + std::to_string(FH - 1) + ", 0)) == uvec2(" +
+                std::to_string(V2[2 * last]) + "u, " + std::to_string(V2[2 * last + 1]) +
+                "u) &&\n"
+                "        texelFetch(hc_tex_packed2, ivec2(-3, 0), 0).xy == uvec2(" +
+                std::to_string(V2[0]) + "u, " + std::to_string(V2[1]) +
+                "u) &&\n"
+                "        texelFetch(hc_tex_packed2, ivec2(" +
+                std::to_string(FW + 3) + ", 0), 0).xy == uvec2(" +
+                std::to_string(V2[2 * row0_end]) + "u, " + std::to_string(V2[2 * row0_end + 1]) +
+                "u) &&\n"
+                "        texelFetch(hc_tex_packed2, ivec2(0, " +
+                std::to_string(FH + 2) + "), 0).xy == uvec2(" + std::to_string(V2[2 * col0_end]) +
+                "u, " + std::to_string(V2[2 * col0_end + 1]) +
                 "u);\n"
+                "    bool ok3 =\n"
+                "        hc_read_packed3(-1) == uvec3(0u) &&\n"
+                "        hc_read_packed3(" +
+                std::to_string(ELEMENTS) +
+                ") == uvec3(0u) &&\n"
+                "        hc_read_packed3(ivec3(-1, 0, 0)) == uvec3(0u) &&\n"
+                "        hc_read_packed3(ivec3(" +
+                std::to_string(FW) +
+                ", 0, 0)) == uvec3(0u) &&\n"
+                "        hc_read_packed3(ivec3(0, " +
+                std::to_string(FH) +
+                ", 0)) == uvec3(0u) &&\n"
+                "        hc_read_packed3(ivec3(0, 0, 1)) == uvec3(0u) &&\n"
+                "        hc_read_packed3(0) == uvec3(" +
+                std::to_string(V3[0]) + "u, " + std::to_string(V3[1]) + "u, " +
+                std::to_string(V3[2]) +
+                "u) &&\n"
+                "        hc_read_packed3(ivec3(" +
+                std::to_string(FW - 1) + ", " + std::to_string(FH - 1) + ", 0)) == uvec3(" +
+                std::to_string(V3[3 * last]) + "u, " + std::to_string(V3[3 * last + 1]) + "u, " +
+                std::to_string(V3[3 * last + 2]) +
+                "u) &&\n"
+                "        texelFetch(hc_tex_packed3, ivec2(-3, 0), 0).xyz == uvec3(" +
+                std::to_string(V3[0]) + "u, " + std::to_string(V3[1]) + "u, " +
+                std::to_string(V3[2]) +
+                "u) &&\n"
+                "        texelFetch(hc_tex_packed3, ivec2(" +
+                std::to_string(FW + 3) + ", 0), 0).xyz == uvec3(" +
+                std::to_string(V3[3 * row0_end]) + "u, " + std::to_string(V3[3 * row0_end + 1]) +
+                "u, " + std::to_string(V3[3 * row0_end + 2]) +
+                "u) &&\n"
+                "        texelFetch(hc_tex_packed3, ivec2(0, " +
+                std::to_string(FH + 2) + "), 0).xyz == uvec3(" + std::to_string(V3[3 * col0_end]) +
+                "u, " + std::to_string(V3[3 * col0_end + 1]) + "u, " +
+                std::to_string(V3[3 * col0_end + 2]) +
+                "u);\n"
+                "    bool ok4 =\n"
+                "        hc_read_packed4(-1) == uvec4(0u) &&\n"
+                "        hc_read_packed4(" +
+                std::to_string(ELEMENTS) +
+                ") == uvec4(0u) &&\n"
+                "        hc_read_packed4(ivec3(-1, 0, 0)) == uvec4(0u) &&\n"
+                "        hc_read_packed4(ivec3(" +
+                std::to_string(FW) +
+                ", 0, 0)) == uvec4(0u) &&\n"
+                "        hc_read_packed4(ivec3(0, " +
+                std::to_string(FH) +
+                ", 0)) == uvec4(0u) &&\n"
+                "        hc_read_packed4(ivec3(0, 0, 1)) == uvec4(0u) &&\n"
+                "        hc_read_packed4(0) == uvec4(" +
+                std::to_string(V4[0]) + "u, " + std::to_string(V4[1]) + "u, " +
+                std::to_string(V4[2]) + "u, " + std::to_string(V4[3]) +
+                "u) &&\n"
+                "        hc_read_packed4(ivec3(" +
+                std::to_string(FW - 1) + ", " + std::to_string(FH - 1) + ", 0)) == uvec4(" +
+                std::to_string(V4[4 * last]) + "u, " + std::to_string(V4[4 * last + 1]) + "u, " +
+                std::to_string(V4[4 * last + 2]) + "u, " + std::to_string(V4[4 * last + 3]) +
+                "u) &&\n"
+                "        texelFetch(hc_tex_packed4, ivec2(-3, 0), 0) == uvec4(" +
+                std::to_string(V4[0]) + "u, " + std::to_string(V4[1]) + "u, " +
+                std::to_string(V4[2]) + "u, " + std::to_string(V4[3]) +
+                "u) &&\n"
+                "        texelFetch(hc_tex_packed4, ivec2(" +
+                std::to_string(FW + 3) + ", 0), 0) == uvec4(" + std::to_string(V4[4 * row0_end]) +
+                "u, " + std::to_string(V4[4 * row0_end + 1]) + "u, " +
+                std::to_string(V4[4 * row0_end + 2]) + "u, " +
+                std::to_string(V4[4 * row0_end + 3]) +
+                "u) &&\n"
+                "        texelFetch(hc_tex_packed4, ivec2(0, " +
+                std::to_string(FH + 2) + "), 0) == uvec4(" + std::to_string(V4[4 * col0_end]) +
+                "u, " + std::to_string(V4[4 * col0_end + 1]) + "u, " +
+                std::to_string(V4[4 * col0_end + 2]) + "u, " +
+                std::to_string(V4[4 * col0_end + 3]) +
+                "u);\n"
+                "    bool ok = ok1 && ok2 && ok3 && ok4;\n"
                 "    color = ok ? vec4(1.0, 0.0, 0.0, 1.0) : vec4(0.0, 1.0, 0.0, 1.0);\n}\n";
             std::array<std::uint8_t, FW * FH * 4> out{};
             render_into(fragment, out);
@@ -1861,20 +2008,23 @@ void main() { color = texture(scene, hypr_uv); }
                 }
         }
 
-        // (f) hc_size_<alias> carries the LOGICAL extent, never the physical one.
+        // (f) hc_size_<alias> carries the LOGICAL extent, never the physical one,
+        // for every lane count (1, 2, 3, 4).
         {
             std::string fragment =
                 "layout(location = 0) out vec4 color;\nvoid main() {\n"
-                "    bool logical = hc_size_packed2 == ivec3(" +
-                std::to_string(FW) + ", " + std::to_string(FH) +
-                ", 1) &&\n"
-                "                   hc_size_packed4 == ivec3(" +
+                "    ivec3 want = ivec3(" +
                 std::to_string(FW) + ", " + std::to_string(FH) +
                 ", 1);\n"
+                "    bool logical = hc_size_packed1 == want && hc_size_packed2 == want &&\n"
+                "                   hc_size_packed3 == want && hc_size_packed4 == want;\n"
                 "    bool physical = hc_size_packed2 == ivec3(" +
                 std::to_string(2 * FW) + ", " + std::to_string(FH) +
                 ", 1) ||\n"
-                "                   hc_size_packed4 == ivec3(" +
+                "                    hc_size_packed3 == ivec3(" +
+                std::to_string(3 * FW) + ", " + std::to_string(FH) +
+                ", 1) ||\n"
+                "                    hc_size_packed4 == ivec3(" +
                 std::to_string(4 * FW) + ", " + std::to_string(FH) +
                 ", 1);\n"
                 "    bool ok = logical && !physical;\n"
@@ -2187,6 +2337,228 @@ void main() { color = texture(scene, hypr_uv); }
         return frames;
     }
 
+    // Renders the real authored examples/shaders/wasm-window-compute/reveal.frag
+    // (driven by advance.glsl on GLES 3.0, and by an uploaded packed uvec2 field
+    // with the identical integer progression on GLES 2.0) for PARITY_TICKS ticks.
+    std::vector<std::uint8_t> render_packed_reveal_frames(
+        const std::filesystem::path &repo_root, bool es2, EGLContext egl_context) {
+        constexpr unsigned GRID = 64;
+        constexpr int FRONT = 400;
+        constexpr int SEED_OFFSET = 7;
+        const auto example_dir = repo_root / "examples" / "shaders" / "wasm-window-compute";
+        const auto read_text = [](const std::filesystem::path &path) {
+            std::ifstream in(path);
+            check(static_cast<bool>(in), "cannot open authored shader " + path.string());
+            return std::string{
+                std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+        };
+        const std::string reveal_frag = read_text(example_dir / "reveal.frag");
+        const std::string advance_glsl = read_text(example_dir / "advance.glsl");
+
+        std::vector<std::uint8_t> texels(PARITY_FRAME_BYTES);
+        for (unsigned y = 0; y < PARITY_SIZE; ++y)
+            for (unsigned x = 0; x < PARITY_SIZE; ++x) {
+                const auto offset = (y * PARITY_SIZE + x) * 4;
+                texels[offset] = static_cast<std::uint8_t>(x * 8);
+                texels[offset + 1] = static_cast<std::uint8_t>(y * 8);
+                texels[offset + 2] = static_cast<std::uint8_t>((x ^ y) * 8);
+                texels[offset + 3] = 255;
+            }
+        std::array<GLuint, 2> textures{};
+        glGenTextures(2, textures.data());
+        for (unsigned i = 0; i < 2; ++i) {
+            glBindTexture(GL_TEXTURE_2D, textures[i]);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+            glTexImage2D(GL_TEXTURE_2D,
+                0,
+                GL_RGBA,
+                PARITY_SIZE,
+                PARITY_SIZE,
+                0,
+                GL_RGBA,
+                GL_UNSIGNED_BYTE,
+                i == 0 ? texels.data() : nullptr);
+        }
+        GLuint framebuffer = 0;
+        glGenFramebuffers(1, &framebuffer);
+        glBindFramebuffer(GL_FRAMEBUFFER, framebuffer);
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, textures[1], 0);
+        check(glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE,
+            "packed reveal parity framebuffer is incomplete");
+        Source source;
+        source.texture = textures[0];
+        source.width = source.height = PARITY_SIZE;
+        source.uv = {0, 0, 1, 1};
+        Target target;
+        target.framebuffer = framebuffer;
+        target.texture = textures[1];
+        target.width = target.height = PARITY_SIZE;
+        target.domain = {0, 0, 1, 1};
+
+        std::vector<std::uint8_t> frames;
+        frames.reserve(PARITY_FRAME_BYTES * PARITY_TICKS);
+        std::vector<std::uint8_t> pixels(PARITY_FRAME_BYTES);
+        std::string error;
+
+        if (!es2) {
+            Package pkg;
+            pkg.version = 2;
+            Parameter front_param;
+            front_param.name = "front";
+            front_param.initial.type = ValueType::Int;
+            front_param.initial.integer = FRONT;
+            Parameter seed_param;
+            seed_param.name = "seed_offset";
+            seed_param.initial.type = ValueType::Int;
+            seed_param.initial.integer = SEED_OFFSET;
+            pkg.parameters = {front_param, seed_param};
+            Field veil;
+            veil.name = "veil";
+            veil.type = compute::Type{compute::Element::Uint, 2};
+            veil.domain = compute::Domain{GRID, GRID, 1};
+            veil.ping_pong = true;
+            veil.lifetime = Lifetime::Persistent;
+            pkg.fields = {veil};
+            Pass adv;
+            adv.name = "advance_aperture";
+            adv.phase = Phase::Update;
+            adv.compute = true;
+            adv.clear = false;
+            adv.kernel = advance_glsl;
+            adv.inputs = {{"history", {ResourceKind::Field, 0, Side::Read}}};
+            adv.outputs = {{ResourceKind::Field, 0, Side::Write}};
+            Pass rev;
+            rev.name = "reveal";
+            rev.phase = Phase::Render;
+            rev.vertex = default_vertex();
+            rev.fragment = reveal_frag;
+            rev.inputs = {{"mask", {ResourceKind::Field, 0, Side::Read}}};
+            rev.outputs = {{ResourceKind::Output}};
+            pkg.passes = {adv, rev};
+
+            const auto values = parameter_values(pkg);
+            check(bool(values), values ? "" : values.error());
+            const compute::GlResolver compute_resolver{
+                packed_field_resolve, packed_field_is_current, &egl_context};
+            Program program;
+            const bool program_ready =
+                program.initialize(pkg, *values, error, eglGetProcAddress, compute_resolver);
+            check(program_ready, "ES3 packed reveal program: " + error);
+            Instance instance;
+            const bool instance_ready =
+                instance.initialize(program, PARITY_SIZE, PARITY_SIZE, error);
+            check(instance_ready, "ES3 packed reveal instance: " + error);
+            for (unsigned tick = 1; tick <= PARITY_TICKS; ++tick) {
+                Frame frame;
+                frame.tick = tick;
+                frame.width = frame.height = PARITY_SIZE;
+                frame.delta = 1.0F / 60.0F;
+                frame.elapsed = static_cast<float>(tick) / 60.0F;
+                frame.duration = 1.0F;
+                frame.progress = static_cast<float>(tick) / PARITY_TICKS;
+                instance.advance(frame);
+                check(instance.render(source, target, true, error),
+                    "ES3 packed reveal tick " + std::to_string(tick) + ": " + error);
+                glBindFramebuffer(GL_FRAMEBUFFER, framebuffer);
+                glPixelStorei(GL_PACK_ALIGNMENT, 1);
+                glReadPixels(
+                    0, 0, PARITY_SIZE, PARITY_SIZE, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
+                frames.insert(frames.end(), pixels.begin(), pixels.end());
+            }
+        } else {
+            compute::Device device;
+            const compute::GlResolver resolver{
+                packed_field_resolve, packed_field_is_current, &egl_context};
+            check(device.initialize(resolver, compute::Backend::Auto).has_value(),
+                "ES2 packed reveal device initialize");
+            auto veil_field = device.allocate(compute::FieldDesc{
+                compute::Type{compute::Element::Uint, 2}, compute::Domain{GRID, GRID, 1}});
+            check(bool(veil_field), veil_field ? "" : veil_field.error());
+            auto sampled = device.sample(*veil_field);
+            check(bool(sampled), sampled ? "" : sampled.error());
+
+            Package pkg;
+            pkg.version = 2;
+            Field mask;
+            mask.name = "mask";
+            mask.type = compute::Type{compute::Element::Uint, 2};
+            mask.domain = compute::Domain{GRID, GRID, 1};
+            mask.lifetime = Lifetime::Persistent;
+            pkg.fields = {mask};
+            Pass rev;
+            rev.name = "reveal";
+            rev.phase = Phase::Render;
+            rev.vertex = default_vertex();
+            rev.fragment = reveal_frag;
+            rev.inputs = {{"mask", {ResourceKind::Field, 0}}};
+            rev.outputs = {{ResourceKind::Output}};
+            pkg.passes = {rev};
+
+            Program program;
+            check(program.bind_field("mask", *sampled, error),
+                "ES2 packed reveal bind_field: " + error);
+            check(program.initialize(pkg, {}, error), "ES2 packed reveal program: " + error);
+            Instance instance;
+            check(instance.initialize(program, PARITY_SIZE, PARITY_SIZE, error),
+                "ES2 packed reveal instance: " + error);
+
+            std::vector<std::uint32_t> state(GRID * GRID * 2, 0U);
+            std::vector<std::byte> bytes(state.size() * 4);
+            for (unsigned tick = 1; tick <= PARITY_TICKS; ++tick) {
+                for (unsigned y = 0; y < GRID; ++y)
+                    for (unsigned x = 0; x < GRID; ++x) {
+                        const std::size_t idx = (y * GRID + x) * 2;
+                        std::uint32_t jitter = state[idx + 1];
+                        if (jitter == 0U)
+                            jitter =
+                                1U +
+                                ((x * 17U + y * 23U + static_cast<unsigned>(SEED_OFFSET)) % 13U);
+                        const int edge = static_cast<int>(x) * 12 + static_cast<int>(y) * 2 +
+                                         static_cast<int>(jitter) * 2;
+                        const std::uint32_t goal =
+                            static_cast<std::uint32_t>(std::clamp((FRONT - edge) * 6, 0, 255));
+                        state[idx] = std::min(goal, state[idx] + 40U);
+                        state[idx + 1] = jitter;
+                    }
+                for (std::size_t i = 0; i < state.size(); ++i) {
+                    const std::uint32_t v = state[i];
+                    bytes[i * 4 + 0] = static_cast<std::byte>(v & 0xff);
+                    bytes[i * 4 + 1] = static_cast<std::byte>((v >> 8) & 0xff);
+                    bytes[i * 4 + 2] = static_cast<std::byte>((v >> 16) & 0xff);
+                    bytes[i * 4 + 3] = static_cast<std::byte>((v >> 24) & 0xff);
+                }
+                check(device.upload(*veil_field, bytes).has_value(), "ES2 packed reveal upload");
+                Frame frame;
+                frame.tick = tick;
+                frame.width = frame.height = PARITY_SIZE;
+                frame.delta = 1.0F / 60.0F;
+                frame.elapsed = static_cast<float>(tick) / 60.0F;
+                frame.duration = 1.0F;
+                frame.progress = static_cast<float>(tick) / PARITY_TICKS;
+                instance.advance(frame);
+                check(instance.render(source, target, true, error),
+                    "ES2 packed reveal tick " + std::to_string(tick) + ": " + error);
+                glBindFramebuffer(GL_FRAMEBUFFER, framebuffer);
+                glPixelStorei(GL_PACK_ALIGNMENT, 1);
+                glReadPixels(
+                    0, 0, PARITY_SIZE, PARITY_SIZE, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
+                frames.insert(frames.end(), pixels.begin(), pixels.end());
+            }
+            instance.release();
+            program.release();
+            *veil_field = compute::Field{};
+            (void)device.release();
+        }
+        check(glGetError() == GL_NO_ERROR, "packed reveal left a GL error");
+        glBindFramebuffer(GL_FRAMEBUFFER, 0);
+        glDeleteFramebuffers(1, &framebuffer);
+        glDeleteTextures(2, textures.data());
+        return frames;
+    }
+
     int parity_reference(const std::filesystem::path &effects, const std::string &output) {
         EglContext context{3};
         if (!context.valid) return 77;
@@ -2233,6 +2605,11 @@ void main() { color = texture(scene, hypr_uv); }
             const auto frames = render_effect_frames((effects / effect / "effect.json").string());
             reference.insert(reference.end(), frames.begin(), frames.end());
         }
+        {
+            const auto reveal_frames =
+                render_packed_reveal_frames(effects.parent_path(), false, context.context);
+            reference.insert(reference.end(), reveal_frames.begin(), reveal_frames.end());
+        }
         std::ofstream file(output, std::ios::binary);
         file.write(reinterpret_cast<const char *>(reference.data()),
             static_cast<std::streamsize>(reference.size()));
@@ -2248,7 +2625,7 @@ void main() { color = texture(scene, hypr_uv); }
         std::ifstream file(reference_path, std::ios::binary);
         const std::vector<std::uint8_t> reference{
             std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>()};
-        check(reference.size() == PARITY_EFFECTS.size() * PARITY_FRAME_BYTES * PARITY_TICKS,
+        check(reference.size() == (PARITY_EFFECTS.size() + 1) * PARITY_FRAME_BYTES * PARITY_TICKS,
             "the GLES 3.0 parity reference is missing or truncated");
         std::size_t offset = 0;
         std::vector<std::vector<std::uint8_t>> rendered;
@@ -2279,6 +2656,27 @@ void main() { color = texture(scene, hypr_uv); }
             for (std::size_t i = 0; i < rendered[effect].size(); ++i)
                 visible = visible || (i % 4 != 3 && rendered[effect][i] != 0);
             check(visible, std::string{PARITY_EFFECTS[effect]} + " rendered only black");
+        }
+        // Authored wasm-window-compute/reveal.frag reading a packed uvec2 field
+        // on the GLES 2.0 path must match the GLES 3.0 compute+raster reference.
+        {
+            const auto reveal_frames =
+                render_packed_reveal_frames(effects.parent_path(), true, context.context);
+            int worst = 0;
+            for (std::size_t i = 0; i < reveal_frames.size(); ++i)
+                worst =
+                    std::max(worst, std::abs(int{reveal_frames[i]} - int{reference[offset + i]}));
+            check(worst <= 1,
+                "wasm-window-compute/reveal.frag: GLES 2.0 packed-field output differs from the "
+                "GLES 3.0 reference by " +
+                    std::to_string(worst) + " LSB");
+            CHECK(!std::equal(reveal_frames.begin(),
+                reveal_frames.begin() + PARITY_FRAME_BYTES,
+                reveal_frames.end() - PARITY_FRAME_BYTES));
+            bool visible = false;
+            for (std::size_t i = 0; i < reveal_frames.size(); ++i)
+                visible = visible || (i % 4 != 3 && reveal_frames[i] != 0);
+            check(visible, "wasm-window-compute/reveal.frag rendered only black");
         }
         return EXIT_SUCCESS;
     }
