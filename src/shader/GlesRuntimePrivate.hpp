@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <memory>
 #include <ranges>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -22,9 +23,9 @@
 #include "../compute/Compute.hpp"
 #include "../wasm/WasmRuntime.hpp"
 #include "../wasm/WindowWorker.hpp"
-#include "Gles2RasterExecution.hpp"
 #include "Gles2RasterTargets.hpp"
 #include "GlesRenderExecution.hpp"
+#include "gl/Gles2Capabilities.hpp"
 #ifdef HYPRIMATE_SMOKE_DIAGNOSTICS
 #include "GlesSmokeDiagnostics.hpp"
 #endif
@@ -35,6 +36,10 @@
 #ifdef HYPRIMATE_COMPUTE_BENCH_ADAPTER
 #include "compute/tests/NestedCpuAdapter.hpp"
 #endif
+
+namespace hyprimate::shader {
+    class Gles2RasterPass;
+}  // namespace hyprimate::shader
 
 namespace hyprimate::shader::gles_detail {
     inline constexpr unsigned MAX_EXTENT = 8192;
@@ -384,7 +389,8 @@ namespace hyprimate::shader {
             std::string &error,
             compute::GlResolver compute_resolver,
             std::shared_ptr<void> compute_owner,
-            std::shared_ptr<Impl> &out);
+            std::shared_ptr<Impl> &out,
+            std::span<const std::pair<std::string, compute::SampledField>> field_bindings);
         bool direct() const noexcept;
         bool owner_context_is_current() const noexcept;
         void abandon_owner_resources() noexcept;

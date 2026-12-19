@@ -3050,6 +3050,44 @@ namespace {
                 "both scene spellings preserve workspace item binding names");
         }
     }
+    void generated_helper_names() {
+        Fixture f;
+        Json j = {{"version", 1},
+            {"textures", {{"scratch", {{"lifetime", "transient"}}}}},
+            {"passes",
+                Json::array(
+                    {raster("fill", "render", "scratch"), raster("present", "render", "output")})}};
+        j["passes"][1]["inputs"] = {{"plain", "scratch"}};
+        check(bool(f.load(j)), "ordinary input name validates");
+        for (const auto *name : {"hc_tex_x", "hc_size_x"}) {
+            j["passes"][1]["inputs"] = {{name, "scratch"}};
+            auto rejected = f.load(j);
+            check(
+                !rejected && rejected.error().find("generated helper prefix") != std::string::npos,
+                "generated helper prefix rejected for pass inputs");
+        }
+        auto v2 = Json{{"version", 2},
+            {"textures", {{"scene", {{"lifetime", "transient"}}}}},
+            {"passes",
+                Json::array({
+                    {{"name", "opaque"},
+                        {"phase", "render"},
+                        {"fragment", "simple.frag"},
+                        {"outputs", Json::array({"scene"})},
+                        {"depth_test", "less_equal"},
+                        {"depth_attachment", {{"name", "scene_depth"}}}},
+                    {{"name", "present"},
+                        {"phase", "render"},
+                        {"fragment", "simple.frag"},
+                        {"outputs", Json::array({"output"})}},
+                })}};
+        check(bool(f.load(v2)), "ordinary depth attachment name validates");
+        auto bad = v2;
+        bad["passes"][0]["depth_attachment"]["name"] = "hc_size_depth";
+        auto rejected = f.load(bad);
+        check(!rejected && rejected.error().find("generated helper prefix") != std::string::npos,
+            "generated helper prefix rejected for depth attachments");
+    }
     void error_paths() {
         Fixture f;
         const auto contains = [](const std::string &text, const char *needle) {
@@ -3194,6 +3232,7 @@ int main() {
         window_gpu_update_contract();
         workspace_capture_contract();
         workspace_item_scene();
+        generated_helper_names();
         error_paths();
         std::cout << "PackageTests passed\n";
         return 0;

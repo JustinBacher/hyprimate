@@ -12,6 +12,7 @@
 #include <optional>
 #include <utility>
 
+#include "../compute/KernelSource.hpp"
 #include "gl/Gles2Resources.hpp"
 #include "shader/Gles2RasterExecution.hpp"
 #include "shader/Gles2RasterTargets.hpp"
@@ -329,6 +330,26 @@ namespace hyprimate::shader {
             return false;
         }
 
+        [[nodiscard]] std::string_view scalar_name(int32_t scalar_type) noexcept {
+            switch (scalar_type) {
+                case HYPRIMATE_GLES2_SCALAR_FLOAT:
+                    return "float";
+                case HYPRIMATE_GLES2_SCALAR_SIGNED_INTEGER:
+                    return "int";
+                case HYPRIMATE_GLES2_SCALAR_UNSIGNED_INTEGER:
+                    return "uint";
+                case HYPRIMATE_GLES2_SCALAR_BOOLEAN:
+                    return "bool";
+                default:
+                    return "opaque";
+            }
+        }
+
+        [[nodiscard]] std::string reflected_type(const Gles2SidecarBinding &binding) {
+            return std::string{scalar_name(binding.scalar_type)} + " x " +
+                   std::to_string(binding.components);
+        }
+
     }  // namespace
 
     Gles2RasterPass::Gles2RasterPass(Gles2RasterPass &&other) noexcept
@@ -350,7 +371,8 @@ namespace hyprimate::shader {
           uses_environment_(other.uses_environment_),
           parameter_count_(other.parameter_count_),
           uniforms_(std::move(other.uniforms_)),
-          samplers_(std::move(other.samplers_)) {
+          samplers_(std::move(other.samplers_)),
+          field_views_(std::move(other.field_views_)) {
         // The source must not release the stolen handles on destruction.
         other.program_ = 0;
         other.buffer_ = 0;
@@ -384,6 +406,7 @@ namespace hyprimate::shader {
         parameter_count_ = other.parameter_count_;
         uniforms_ = std::move(other.uniforms_);
         samplers_ = std::move(other.samplers_);
+        field_views_ = std::move(other.field_views_);
         other.program_ = 0;
         other.buffer_ = 0;
         other.vertex_array_ = 0;
@@ -411,7 +434,8 @@ namespace hyprimate::shader {
         const Pass &pass,
         const Gles2SidecarOutcome &vertex,
         const Gles2SidecarOutcome &fragment,
-        std::span<const GLuint> volume_textures) {
+        std::span<const GLuint> volume_textures,
+        std::span<const SampledFieldView> field_views) {
         const std::string prefix = pass_prefix(pass);
         if (!capabilities.is_es2_context())
             return std::unexpected(std::string{"context is not an OpenGL ES 2.0 context"});
@@ -555,7 +579,42 @@ namespace hyprimate::shader {
             if (ref.kind != ResourceKind::Texture || ref.index >= volume_textures.size()) return 0;
             return volume_textures[ref.index];
         };
+        // Typed sampled-field views: one record per admitted packed uint field
+        // sampler, matched to the reflected sampler by NAME (hc_tex_<alias>).
+        // Validated in full before any active sampler is admitted.
+        const auto find_field_view = [&](std::string_view name) -> const SampledFieldView * {
+            const auto found = std::ranges::find_if(
+                field_views, [&](const SampledFieldView &view) { return view.name == name; });
+            return found == field_views.end() ? nullptr : &*found;
+        };
+        for (const auto &view : field_views) {
+            if (!view.texture)
+                return std::unexpected(
+                    prefix + "sampled field view " + view.name + " carries a zero texture");
+            if (!view.logical.width || !view.logical.height)
+                return std::unexpected(
+                    prefix + "sampled field view " + view.name + " has a zero logical extent");
+            if (!view.physical.width || !view.physical.height)
+                return std::unexpected(
+                    prefix + "sampled field view " + view.name + " has a zero physical extent");
+            if (view.lanes < 1 || view.lanes > 4)
+                return std::unexpected(
+                    prefix + "sampled field view " + view.name + " has a lane count outside 1..4");
+            if (view.physical.width != view.logical.width * view.lanes)
+                return std::unexpected(prefix + "sampled field view " + view.name +
+                                       " has a physical width that is not logical width * lanes");
+        }
+
         for (const auto *binding : sampler_bindings) {
+            const bool is_field = find_field_view(binding->name) != nullptr;
+            if (is_field) {
+                // A view admits only a field-kind sampler: never a borrowed or
+                // package-input one.
+                if (sampler_source(binding->name))
+                    return std::unexpected(prefix + "sampled field view " + binding->name +
+                                           " matches a non-field sampler");
+                continue;
+            }
             if (!sampler_source(binding->name))
                 return std::unexpected(prefix + "unsupported GLES 2.0 sampler: " + binding->name);
         }
@@ -572,6 +631,7 @@ namespace hyprimate::shader {
         Gles2RasterPass prepared;
         prepared.capabilities_ = capabilities;
         prepared.parameter_count_ = package.parameters.size();
+        prepared.field_views_.assign(field_views.begin(), field_views.end());
         prepared.uses_environment_ = package.environment.used();
         const auto *raw_extensions = glGetString(GL_EXTENSIONS);
         const bool minmax = gl::has_extension(
@@ -603,6 +663,18 @@ namespace hyprimate::shader {
                 if (source == nullptr)
                     return std::unexpected(prefix + "texture-size uniform " + std::string{name} +
                                            " names no reflected sampler");
+                if (const auto *view = find_field_view(source->name)) {
+                    if (binding->scalar_type != HYPRIMATE_GLES2_SCALAR_FLOAT ||
+                        binding->components != 2)
+                        return std::unexpected(prefix + "texture-size uniform " +
+                                               std::string{name} + " has reflected type " +
+                                               reflected_type(*binding) + ", expected float x 2");
+                    UniformSlot slot;
+                    slot.name = std::string{name};
+                    slot.field_texsize = view->logical;
+                    prepared.uniforms_.push_back(std::move(slot));
+                    continue;
+                }
                 const Ref sampled = *sampler_source(source->name);
                 if (sampled.kind == ResourceKind::Destination || volume_texture(sampled))
                     return std::unexpected(prefix + "texture-size uniform " + std::string{name} +
@@ -632,6 +704,43 @@ namespace hyprimate::shader {
                 slot.lowered_uint = true;
                 prepared.uniforms_.push_back(std::move(slot));
                 continue;
+            }
+            // Packed field logical-size uniform: hc_size_<alias> carries the
+            // field's logical extent, matched by NAME to the declared field
+            // input — the same contract the GLES 3.0 path serves via
+            // field_size(). The sidecar reflects it as a plain declared
+            // uniform, so the role-based TEXTURE_SIZE branch never sees it.
+            {
+                const auto field_target =
+                    std::ranges::find_if(pass.inputs, [&](const Binding &input) {
+                        return input.resource.kind == ResourceKind::Field &&
+                               name == packed_field_size_name(input.name);
+                    });
+                if (field_target != pass.inputs.end()) {
+                    const auto *view =
+                        find_field_view(packed_field_sampler_name(field_target->name));
+                    if (view == nullptr)
+                        return std::unexpected(prefix + "field size uniform " + std::string{name} +
+                                               " has no sampled field view");
+                    if (binding->scalar_type != HYPRIMATE_GLES2_SCALAR_SIGNED_INTEGER ||
+                        binding->components != 3)
+                        return std::unexpected(prefix + "field size uniform " + std::string{name} +
+                                               " has reflected type " + reflected_type(*binding) +
+                                               ", expected int x 3");
+                    UniformSlot slot;
+                    slot.name = std::string{name};
+                    slot.field_extent = view->logical;
+                    prepared.uniforms_.push_back(std::move(slot));
+                    continue;
+                }
+                // An hc_size_<alias> uniform with no declared Field input of
+                // that alias is a reflected helper the package never declared:
+                // decline precisely instead of falling through to the generic
+                // builtin/parameter miss. Only the hc_size_ shape declines; an
+                // unrelated uniform keeps the normal builtin/parameter path.
+                if (name.starts_with(compute::detail::SIZE_PREFIX))
+                    return std::unexpected(prefix + "field size uniform " + std::string{name} +
+                                           " has no bound field input");
             }
             if (const BuiltinSpec *spec = find_builtin(name)) {
                 if (binding->scalar_type != spec->scalar_type ||
@@ -741,8 +850,16 @@ namespace hyprimate::shader {
             slot.name = binding->name;
             slot.location = location;
             slot.unit = static_cast<GLuint>(prepared.samplers_.size());
-            slot.source = *sampler_source(binding->name);
-            slot.volume = volume_texture(slot.source);
+            if (find_field_view(binding->name)) {
+                slot.field_view = static_cast<std::size_t>(
+                    std::ranges::find(
+                        prepared.field_views_, binding->name, &SampledFieldView::name) -
+                    prepared.field_views_.begin());
+            } else {
+                slot.source = *sampler_source(binding->name);
+                slot.volume = volume_texture(slot.source);
+                slot.borrows_sampling_scope = slot.source.kind != ResourceKind::Texture;
+            }
             prepared.samplers_.push_back(std::move(slot));
         }
         GLint previous_program = 0;
@@ -800,6 +917,7 @@ namespace hyprimate::shader {
         const Gles2RasterTargets *resources,
         const Gles2DrawContext &context) const {
         const auto sampled_texture = [&](const SamplerSlot &slot) -> GLuint {
+            if (slot.field_view) return field_views_[*slot.field_view].texture;
             if (slot.volume) return slot.volume;
             if (slot.source.kind == ResourceKind::Source) return source.texture;
             if (slot.source.kind == ResourceKind::Destination) return source.destination_texture;
@@ -836,7 +954,8 @@ namespace hyprimate::shader {
                 return std::unexpected("missing or aliased GLES 2.0 sampler " + sampler.name);
         }
         for (const auto &slot : uniforms_) {
-            if (slot.location < 0 || !slot.tex_source) continue;
+            if (slot.location < 0) continue;
+            if (!slot.tex_source) continue;
             const auto extent = sampled_extent(*slot.tex_source);
             if (!extent.width || !extent.height)
                 return std::unexpected(slot.name + " needs a positive sampled extent");
@@ -895,6 +1014,19 @@ namespace hyprimate::shader {
         const EnvironmentInputs &environment = source.environment;
         for (const auto &slot : uniforms_) {
             if (slot.location < 0) continue;
+            if (slot.field_extent) {
+                glUniform3i(slot.location,
+                    static_cast<GLint>(slot.field_extent->width),
+                    static_cast<GLint>(slot.field_extent->height),
+                    1);
+                continue;
+            }
+            if (slot.field_texsize) {
+                glUniform2f(slot.location,
+                    static_cast<GLfloat>(slot.field_texsize->width),
+                    static_cast<GLfloat>(slot.field_texsize->height));
+                continue;
+            }
             if (slot.tex_source) {
                 const auto extent = sampled_extent(*slot.tex_source);
                 glUniform2f(slot.location,
@@ -1123,6 +1255,7 @@ namespace hyprimate::shader {
                 set_plain_uniform(slot.location, value);
             }
         }
+
         std::array<GLint, gles_detail::MAX_SHADER_SAMPLERS> previous_textures{};
         // Only the two borrowed images need texture-state overrides; the
         // owned atlases already have the sampling policy baked into their layout.
@@ -1133,7 +1266,11 @@ namespace hyprimate::shader {
             glActiveTexture(GL_TEXTURE0 + sampler.unit);
             glGetIntegerv(GL_TEXTURE_BINDING_2D, &previous_textures[sampler.unit]);
             glBindTexture(GL_TEXTURE_2D, texture);
-            if (sampler.source.kind != ResourceKind::Texture) {
+            // FieldStorage allocation already bakes NEAREST/CLAMP_TO_EDGE into
+            // the texture (FieldStorage.cpp:89-93); field slots keep that policy
+            // and take no sampling-scope override. One predicate, shared by bind
+            // and restore: SamplerSlot::borrows_sampling_scope.
+            if (sampler.borrows_sampling_scope) {
                 // Same sampling policy as the GLES3 borrowed-image sampler objects.
                 borrowed_sampling[borrowed_count++].emplace(
                     GL_TEXTURE_2D, gl::Gles2SamplerState{GL_LINEAR, GL_LINEAR});
@@ -1183,8 +1320,7 @@ namespace hyprimate::shader {
         // Unwind in reverse in case both uniforms borrow the same texture.
         for (auto sampler = samplers_.rbegin(); sampler != samplers_.rend(); ++sampler) {
             glActiveTexture(GL_TEXTURE0 + sampler->unit);
-            if (sampler->source.kind != ResourceKind::Texture)
-                borrowed_sampling[--borrowed_count].reset();
+            if (sampler->borrows_sampling_scope) borrowed_sampling[--borrowed_count].reset();
             glBindTexture(GL_TEXTURE_2D, previous_textures[sampler->unit]);
         }
         if (!samplers_.empty()) glActiveTexture(previous_active_texture);

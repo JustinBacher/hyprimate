@@ -294,10 +294,10 @@ namespace hyprimate::compute {
 
     namespace detail {
         std::string sampler_name(std::string_view alias) {
-            return "hc_tex_" + std::string(alias);
+            return std::string(SAMPLER_PREFIX) + std::string(alias);
         }
         std::string size_name(std::string_view alias) {
-            return "hc_size_" + std::string(alias);
+            return std::string(SIZE_PREFIX) + std::string(alias);
         }
         std::string_view slibs_vertex_source() noexcept {
             return R"glsl(#version 300 es

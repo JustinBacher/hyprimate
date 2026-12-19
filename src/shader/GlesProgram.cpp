@@ -1,6 +1,7 @@
 #include <algorithm>
 #include <charconv>
 #include <cmath>
+#include <deque>
 #include <expected>
 #include <optional>
 #include <ranges>
@@ -160,7 +161,7 @@ namespace hyprimate::shader {
             const Package &package, const Pass &pass, std::string_view name) {
             for (const auto &input : pass.inputs) {
                 if (input.resource.kind != ResourceKind::Field) continue;
-                if (name == "hc_tex_" + input.name) {
+                if (name == packed_field_sampler_name(input.name)) {
                     return std::pair{input.resource, package.fields[input.resource.index].type};
                 }
             }
@@ -171,7 +172,7 @@ namespace hyprimate::shader {
             const Package &package, const Pass &pass, std::string_view name) {
             for (const auto &input : pass.inputs) {
                 if (input.resource.kind != ResourceKind::Field) continue;
-                if (name == "hc_size_" + input.name) {
+                if (name == packed_field_size_name(input.name)) {
                     return std::pair{input.resource, package.fields[input.resource.index].type};
                 }
             }
@@ -913,9 +914,18 @@ namespace hyprimate::shader {
                     "window event capabilities are outside the GLES 2.0 direct raster path");
             if (!package.wasm.empty())
                 return std::unexpected("CPU modules are outside the GLES 2.0 direct raster path");
-            if (!package.fields.empty())
-                return std::unexpected(
-                    "field resources are outside the GLES 2.0 direct raster path");
+            for (const auto &field : package.fields) {
+                if (field.type.scalar != compute::Element::Uint || field.type.lanes < 1 ||
+                    field.type.lanes > 4)
+                    return std::unexpected("GLES 2.0 raster field '" + field.name +
+                                           "' is not a packed unsigned 32-bit field");
+                if (field.lifetime != Lifetime::Persistent || field.ping_pong)
+                    return std::unexpected("GLES 2.0 raster field '" + field.name +
+                                           "' must be persistent and single-sided");
+                if (field.scale.has_value())
+                    return std::unexpected(
+                        "GLES 2.0 raster field '" + field.name + "' cannot be scaled");
+            }
             for (const auto &texture : package.textures) {
                 if (texture.first_owner_extent || (!texture.image.empty() && !texture.image_depth))
                     return std::unexpected("GLES 2.0 texture '" + texture.name +
@@ -953,9 +963,29 @@ namespace hyprimate::shader {
         std::string &error,
         compute::GlResolver compute_resolver,
         std::shared_ptr<void> compute_owner,
-        std::shared_ptr<Impl> &out) {
+        std::shared_ptr<Impl> &out,
+        std::span<const std::pair<std::string, compute::SampledField>> field_bindings) {
         if (const auto gate = gles2_raster_gate(package); !gate) {
             return fail(error, gate.error());
+        }
+        std::unordered_set<std::string> bound_field_names;
+        for (const auto &[name, record] : field_bindings) {
+            if (!bound_field_names.insert(name).second)
+                return fail(error, "field '" + name + "' is bound twice");
+            const auto field = std::ranges::find_if(
+                package.fields, [&](const auto &candidate) { return candidate.name == name; });
+            if (field == package.fields.end())
+                return fail(error, "bound field '" + name + "' is not declared in the package");
+            if (record.desc !=
+                compute::FieldDesc{field->type, field->domain.value_or(compute::Domain{})})
+                return fail(error,
+                    "bound field '" + name + "' does not match the declared type and extent");
+            const auto domain = field->domain.value_or(compute::Domain{});
+            if (record.width != domain.x || record.height != domain.y ||
+                record.physical_width != domain.x * field->type.lanes ||
+                record.lanes != field->type.lanes)
+                return fail(error,
+                    "bound field '" + name + "' extent or lanes do not match the declaration");
         }
         const gl::EglContextId owner_context{eglGetCurrentDisplay(), eglGetCurrentContext()};
         if (compute_resolver.is_current ? !compute_resolver.is_current(compute_resolver.owner)
@@ -1024,9 +1054,18 @@ namespace hyprimate::shader {
                 }
                 volume_bindings.push_back({binding.name, volume, *layout});
             }
+            std::vector<Gles2SidecarPackedFieldBinding> packed_bindings;
+            std::deque<std::string> packed_names;
+            for (const auto &binding : pass.inputs) {
+                if (binding.resource.kind != ResourceKind::Field) continue;
+                packed_names.push_back(packed_field_sampler_name(binding.name));
+                packed_bindings.push_back({std::string_view{packed_names.back()},
+                    impl->package.fields[binding.resource.index].type.lanes});
+            }
             const auto sources = raster_sources(impl->package, pass);
             Gles2SidecarSourceRequest request;
             request.volume_atlases = volume_bindings;
+            request.packed_fields = packed_bindings;
             request.vertex_source = sources.vertex;
             request.fragment_source = sources.fragment;
             request.pass = pass.name;
@@ -1077,12 +1116,29 @@ namespace hyprimate::shader {
                     impl->stats.upload_bytes += bytes;
                     impl->immutable_asset_bytes += bytes;
                 }
+                std::vector<SampledFieldView> field_views;
+                for (const auto &binding : pass.inputs) {
+                    if (binding.resource.kind != ResourceKind::Field) continue;
+                    const auto &field = impl->package.fields[binding.resource.index];
+                    const auto name = packed_field_sampler_name(binding.name);
+                    const auto record = std::ranges::find_if(field_bindings,
+                        [&](const auto &entry) { return entry.first == binding.name; });
+                    if (record == field_bindings.end())
+                        return fail(error, "field '" + name + "' has no bound sampling record");
+                    const auto domain = field.domain.value_or(compute::Domain{});
+                    field_views.push_back({name,
+                        record->second.texture,
+                        {domain.x, domain.y},
+                        {domain.x * field.type.lanes, domain.y},
+                        field.type.lanes});
+                }
                 auto prepared = Gles2RasterPass::prepare(caps,
                     impl->package,
                     pass,
                     vertex,
                     fragment,
-                    std::span<const GLuint>{impl->assets}.first(impl->package.textures.size()));
+                    std::span<const GLuint>{impl->assets}.first(impl->package.textures.size()),
+                    std::span<const SampledFieldView>{field_views});
                 if (!prepared) {
                     (void)gl::clear_preexisting_gl_errors();
                     return fail(error, prepared.error());
@@ -1590,8 +1646,14 @@ namespace hyprimate::shader {
         }
         // GL_MAJOR_VERSION itself is not a valid GLES 2.0 query.
         if (std::string_view(version).starts_with("OpenGL ES 2.")) {
-            return Impl::prepare_gles2_raster(
-                package, values, error, compute_resolver, std::move(compute_owner), m_impl);
+            return Impl::prepare_gles2_raster(package,
+                values,
+                error,
+                compute_resolver,
+                std::move(compute_owner),
+                m_impl,
+                std::span<const std::pair<std::string, compute::SampledField>>{
+                    pending_field_bindings});
         }
         if (integer(GL_MAJOR_VERSION) < 3) {
             return fail(error, "native effects require a current GLES 3.0 context");
@@ -1619,14 +1681,23 @@ namespace hyprimate::shader {
     }
 
     void Program::release() noexcept {
+        pending_field_bindings.clear();
         m_impl.reset();
     }
 
     void Program::abandon() noexcept {
+        pending_field_bindings.clear();
         if (m_impl) {
             m_impl->abandon_owner_resources();
             m_impl.reset();
         }
+    }
+
+    bool Program::bind_field(
+        std::string_view name, const compute::SampledField &sampled, std::string &error) {
+        (void)error;
+        pending_field_bindings.emplace_back(std::string{name}, sampled);
+        return true;
     }
 
     const Package &Program::package() const {

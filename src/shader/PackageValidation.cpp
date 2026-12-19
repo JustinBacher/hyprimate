@@ -11,6 +11,7 @@
 #include <unordered_set>
 
 #include "PackageValidationPrivate.hpp"
+#include "PackedFieldUniformNames.hpp"
 #include "gl/GlslTokens.hpp"
 #include "wasm/WasmRuntime.hpp"
 #include "window/ContinuationBroker.hpp"
@@ -1804,6 +1805,9 @@ namespace hyprimate::shader::package_detail {
                     PathGuard depth_guard("depth_attachment");
                     const auto &depth = *pass.depth_attachment;
                     label(depth.name);
+                    require(!depth.name.starts_with(compute::detail::SAMPLER_PREFIX) &&
+                                !depth.name.starts_with(compute::detail::SIZE_PREFIX),
+                        "depth attachment name uses a generated helper prefix");
                     const auto clear_end = cleared_depth.begin() + cleared_depth_count;
                     require(p.version == 2 && pass.depth_test != DepthTest::Disabled &&
                                 !compute_pass && !cpu_pass && !pass.transform_feedback &&
@@ -1942,6 +1946,9 @@ namespace hyprimate::shader::package_detail {
                 for (const auto &binding : pass.inputs) {
                     PathGuard binding_guard(binding.name);
                     named(binding.name);
+                    require(!binding.name.starts_with(compute::detail::SAMPLER_PREFIX) &&
+                                !binding.name.starts_with(compute::detail::SIZE_PREFIX),
+                        "input name uses a generated helper prefix");
                     require(!parameters.contains(binding.name) &&
                                 bindings.insert(binding.name).second &&
                                 binding.name != "hypr_delta" && binding.name != "hypr_elapsed" &&
@@ -1975,8 +1982,8 @@ namespace hyprimate::shader::package_detail {
                     if (binding.resource.kind == ResourceKind::Field && !compute_pass) {
                         // sample_source already validated above when building field_helpers.
                         for (const auto &parameter : p.parameters)
-                            require(parameter.name != "hc_tex_" + binding.name &&
-                                        parameter.name != "hc_size_" + binding.name &&
+                            require(parameter.name != packed_field_sampler_name(binding.name) &&
+                                        parameter.name != packed_field_size_name(binding.name) &&
                                         parameter.name != "hc_read_" + binding.name,
                                 "field helper collides with parameter: " + binding.name);
                     }

@@ -637,13 +637,15 @@ namespace hyprimate::compute {
             return std::unexpected(
                 "sampled field is faulted, expired or belongs to another device");
         auto &state = *state_;
-        if (state.gles2)
-            return std::unexpected(
-                "packed GLES 2.0 fields cannot be borrowed as native integer samplers");
         state.synchronize(state.write_hazard(*field.storage_, FETCH_BARRIER));
         field.storage_->access = ++state.serial;
         ++state.stats.samples;
-        return SampledField{
-            field.storage_->name, field.layout_.width, field.layout_.height, field.desc_};
+        const auto lanes = field.desc_.type.lanes;
+        return SampledField{field.storage_->name,
+            field.layout_.width,
+            field.layout_.height,
+            field.layout_.width * lanes,
+            lanes,
+            field.desc_};
     }
 }  // namespace hyprimate::compute

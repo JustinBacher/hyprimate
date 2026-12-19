@@ -211,7 +211,15 @@ namespace {
         check(!bounded && bounded.error().find("output count exceeds") != std::string::npos,
             "ES2 accepted more outputs than its finite binding scope: " +
                 (bounded ? std::string{"accepted"} : bounded.error()));
-        check(!device.sample(*input), "packed uint field was exposed as a native integer sampler");
+        {
+            const auto sampled = device.sample(*input);
+            check(static_cast<bool>(sampled),
+                "packed uint sample failed: " + (sampled ? std::string{} : sampled.error()));
+            check(sampled && sampled->texture != 0 && sampled->width == 5 && sampled->height == 2 &&
+                      sampled->physical_width == 10 && sampled->lanes == 2 &&
+                      sampled->desc == FieldDesc{Type{Element::Uint, 2}, Domain{5, 2, 1}},
+                "packed uint sampler record does not match the Device convention");
+        }
 
         auto copied = device.allocate({{Element::Uint, 2}, domain});
         check(copied && device.copy(*output, *copied), "packed uint copy failed");

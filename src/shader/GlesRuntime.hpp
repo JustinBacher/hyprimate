@@ -7,6 +7,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <GLES3/gl3.h>
@@ -245,11 +246,18 @@ namespace hyprimate::shader {
         const Statistics &statistics() const noexcept;
         compute::Statistics compute_statistics() const noexcept;
         const compute::Capabilities *compute_capabilities() const noexcept;
+        // Borrows one live packed uint field for a package field name. `sampled` must be the exact
+        // Device::sample output for the caller's live Field matching the declaration; the caller
+        // keeps the Field alive and uploads to it before every draw. Consumed by the next
+        // initialize.
+        bool bind_field(
+            std::string_view name, const compute::SampledField &sampled, std::string &error);
 
       private:
         friend class Instance;
         struct Impl;
         std::shared_ptr<Impl> m_impl;
+        std::vector<std::pair<std::string, compute::SampledField>> pending_field_bindings;
         bool initialize_profile(Package package,
             const Values &values,
             std::string &error,

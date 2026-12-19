@@ -40,7 +40,9 @@ namespace hyprimate::compute {
         std::size_t live_bytes{}, idle_bytes{};
     };
     struct SampledField {
-        unsigned texture{}, width{}, height{};  // width is also the physical row stride in texels
+        // width/height are the logical extent; physical_width is the packed physical
+        // row stride (width * lanes); lanes is the per-element lane count.
+        unsigned texture{}, width{}, height{}, physical_width{}, lanes{};
         FieldDesc desc;
     };
 

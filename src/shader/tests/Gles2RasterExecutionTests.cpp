@@ -278,6 +278,71 @@ namespace {
                   .find("unsupported GLES 2.0 sampler") != std::string::npos);
     }
 
+    // Packed field bindings decline by name before any GL call: a reflected hc_tex_<alias> with no
+    // sampled view, and a generated hc_size_<alias> or hypr_texsize_<alias> uniform whose reflected
+    // type is not the served arity.
+    void declines_packed_field_bindings() {
+        const auto vertex = fake_vertex();
+        const Package package = fade_like_package();
+        const std::array<SampledFieldView, 1> views{
+            SampledFieldView{"hc_tex_x", 1, {4, 4}, {4, 4}, 1}};
+        Pass field_pass = fade_like_pass();
+        field_pass.inputs.push_back({"x", {ResourceKind::Field, 0}});
+
+        {
+            const auto r = Gles2RasterPass::prepare(fake_caps(),
+                package,
+                fade_like_pass(),
+                vertex,
+                fake_outcome({mk_sampler("hc_tex_x")}));
+            CHECK(!r &&
+                  r.error().find("unsupported GLES 2.0 sampler: hc_tex_x") != std::string::npos);
+        }
+        {
+            const auto r = Gles2RasterPass::prepare(fake_caps(),
+                package,
+                field_pass,
+                vertex,
+                fake_outcome({mk_sampler("hc_tex_x"),
+                    mk_uniform(
+                        "hc_size_x", HYPRIMATE_GLES2_SCALAR_FLOAT, HYPRIMATE_GLES2_ROLE_PLAIN, 3)}),
+                {},
+                views);
+            CHECK(
+                !r && r.error().find("hc_size_x has reflected type float x 3, expected int x 3") !=
+                          std::string::npos);
+        }
+        {
+            const auto r = Gles2RasterPass::prepare(fake_caps(),
+                package,
+                field_pass,
+                vertex,
+                fake_outcome({mk_sampler("hc_tex_x"),
+                    mk_uniform("hc_size_x",
+                        HYPRIMATE_GLES2_SCALAR_SIGNED_INTEGER,
+                        HYPRIMATE_GLES2_ROLE_PLAIN,
+                        2)}),
+                {},
+                views);
+            CHECK(!r && r.error().find("hc_size_x has reflected type int x 2, expected int x 3") !=
+                            std::string::npos);
+        }
+        {
+            auto outcome = fake_outcome({mk_sampler("hc_tex_x")});
+            outcome.bindings.push_back(mk_uniform("hypr_texsize_hc_tex_x",
+                HYPRIMATE_GLES2_SCALAR_SIGNED_INTEGER,
+                HYPRIMATE_GLES2_ROLE_TEXTURE_SIZE,
+                2));
+            outcome.bindings.back().source = "hc_tex_x";
+            const auto r = Gles2RasterPass::prepare(
+                fake_caps(), package, field_pass, vertex, outcome, {}, views);
+            CHECK(
+                !r && r.error().find(
+                          "hypr_texsize_hc_tex_x has reflected type int x 2, expected float x 2") !=
+                          std::string::npos);
+        }
+    }
+
     // ---- the real Fade pair through the production sidecar loader ----
 
     struct EglContext {
@@ -1471,6 +1536,336 @@ void main() { color = texture(scene, hypr_uv); }
         check(glGetError() == GL_NO_ERROR, "depth decline test left a GL error");
     }
 
+    // ---- S6: end-to-end packed uint field through the public stack ----
+    namespace compute = hyprimate::compute;
+
+    bool packed_field_is_current(void *owner) noexcept {
+        return eglGetCurrentContext() == *static_cast<EGLContext *>(owner);
+    }
+    compute::GlResolver::Proc packed_field_resolve(const char *name, void *) noexcept {
+        return reinterpret_cast<compute::GlResolver::Proc>(eglGetProcAddress(name));
+    }
+
+    void run_packed_field_draws() {
+        constexpr unsigned FW = 3, FH = 2;
+        // Distinct per-element, per-lane values. The four mandated constants
+        // exercise all four bytes of a uint and the lo/hi split:
+        // 0x00FFFFFF -> lo 0xFFFF, hi 0x00.
+        const std::array<std::uint32_t, 12> V2{0x01020304,
+            0x80FF00AA,
+            0xDEADBEEF,
+            0x00FFFFFF,
+            0x11223344,
+            0x55667788,
+            0x99AABBCC,
+            0xDDEEFF00,
+            0x12345678,
+            0x76543210,
+            0x0A0B0C0D,
+            0x0E0F1011};
+        const std::array<std::uint32_t, 24> W4{0x01020304,
+            0x80FF00AA,
+            0xDEADBEEF,
+            0x00FFFFFF,
+            0x20000000,
+            0x20000001,
+            0x20000002,
+            0x20000003,
+            0x20000004,
+            0x20000005,
+            0x20000006,
+            0x20000007,
+            0x20000008,
+            0x20000009,
+            0x2000000A,
+            0x2000000B,
+            0x2000000C,
+            0x2000000D,
+            0x2000000E,
+            0x2000000F,
+            0x20000010,
+            0x20000011,
+            0x20000012,
+            0x20000013};
+
+        auto pack = [](const std::span<const std::uint32_t> values) {
+            std::vector<std::byte> bytes(values.size() * 4);
+            for (std::size_t i = 0; i < values.size(); ++i) {
+                const std::uint32_t v = values[i];
+                bytes[i * 4 + 0] = static_cast<std::byte>(v & 0xff);
+                bytes[i * 4 + 1] = static_cast<std::byte>((v >> 8) & 0xff);
+                bytes[i * 4 + 2] = static_cast<std::byte>((v >> 16) & 0xff);
+                bytes[i * 4 + 3] = static_cast<std::byte>((v >> 24) & 0xff);
+            }
+            return bytes;
+        };
+
+        EglContext context{2};
+        check(context.valid, "packed field EGL context");
+        compute::Device device;
+        const compute::GlResolver resolver{
+            packed_field_resolve, packed_field_is_current, &context.context};
+        check(device.initialize(resolver, compute::Backend::Auto).has_value(), "device initialize");
+        auto f2 = device.allocate(compute::FieldDesc{
+            compute::Type{compute::Element::Uint, 2}, compute::Domain{FW, FH, 1}});
+        auto f4 = device.allocate(compute::FieldDesc{
+            compute::Type{compute::Element::Uint, 4}, compute::Domain{FW, FH, 1}});
+        check(bool(f2), f2 ? "" : f2.error());
+        check(bool(f4), f4 ? "" : f4.error());
+        check(device.upload(*f2, pack(V2)).has_value(), "upload field2");
+        check(device.upload(*f4, pack(W4)).has_value(), "upload field4");
+        auto s2 = device.sample(*f2);
+        auto s4 = device.sample(*f4);
+        check(bool(s2), s2 ? "" : s2.error());
+        check(bool(s4), s4 ? "" : s4.error());
+
+        Package package;
+        package.version = 2;
+        Field field2, field4;
+        field2.name = "packed2";
+        field2.type = compute::Type{compute::Element::Uint, 2};
+        field2.domain = compute::Domain{FW, FH, 1};
+        field2.lifetime = Lifetime::Persistent;
+        field4 = field2;
+        field4.name = "packed4";
+        field4.type = compute::Type{compute::Element::Uint, 4};
+        package.fields = {field2, field4};
+
+        auto make_fragment = [](const std::array<std::uint32_t, 12> &v2,
+                                 const std::array<std::uint32_t, 24> &w4,
+                                 bool swap_lanes) {
+            std::string fragment =
+                "layout(location = 0) out vec4 color;\nvoid main() {\n"
+                "    ivec2 p = ivec2(gl_FragCoord.xy);\n"
+                "    uvec2 a = texelFetch(hc_tex_packed2, p, 0).xy;\n"
+                "    uvec4 b = texelFetch(hc_tex_packed4, p, 0);\n"
+                "    bool ok = false;\n";
+            for (unsigned y = 0; y < FH; ++y)
+                for (unsigned x = 0; x < FW; ++x) {
+                    const std::size_t e = y * FW + x;
+                    const std::uint32_t l0 = swap_lanes ? v2[2 * e + 1] : v2[2 * e];
+                    const std::uint32_t l1 = swap_lanes ? v2[2 * e] : v2[2 * e + 1];
+                    fragment += "    if (p == ivec2(" + std::to_string(x) + ", " +
+                                std::to_string(y) + ")) ok = a.x == " + std::to_string(l0) +
+                                "u && a.y == " + std::to_string(l1) +
+                                "u && b.x == " + std::to_string(w4[4 * e]) +
+                                "u && b.y == " + std::to_string(w4[4 * e + 1]) +
+                                "u && b.z == " + std::to_string(w4[4 * e + 2]) +
+                                "u && b.w == " + std::to_string(w4[4 * e + 3]) + "u;\n";
+                }
+            fragment +=
+                "    color = ok ? vec4(1.0, 0.0, 0.0, 1.0) : vec4(0.0, 1.0, 0.0, 1.0);\n}\n";
+            return fragment;
+        };
+
+        GLuint output = 0, framebuffer = 0, source_texture = 0;
+        glGenTextures(1, &output);
+        glBindTexture(GL_TEXTURE_2D, output);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, FW, FH, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+        glGenFramebuffers(1, &framebuffer);
+        glBindFramebuffer(GL_FRAMEBUFFER, framebuffer);
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, output, 0);
+        check(glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE, "fbo complete");
+        glGenTextures(1, &source_texture);
+        glBindTexture(GL_TEXTURE_2D, source_texture);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 1, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+
+        auto render_into = [&](const std::string &fragment,
+                               std::array<std::uint8_t, FW * FH * 4> &out) {
+            Pass pass;
+            pass.name = "render";
+            pass.vertex = default_vertex();
+            pass.fragment = fragment;
+            pass.inputs = {
+                {"packed2", {ResourceKind::Field, 0}}, {"packed4", {ResourceKind::Field, 1}}};
+            pass.outputs = {{ResourceKind::Output}};
+            auto pkg = package;
+            pkg.passes = {pass};
+            Program program;
+            Instance instance;
+            std::string error;
+            const bool bound2 = program.bind_field("packed2", *s2, error);
+            check(bound2, error);
+            const bool bound4 = program.bind_field("packed4", *s4, error);
+            check(bound4, error);
+            const bool initialized = program.initialize(pkg, {}, error);
+            check(initialized, error);
+            const bool instance_ready = instance.initialize(program, FW, FH, error);
+            check(instance_ready, error);
+            Frame frame;
+            frame.tick = 1;
+            frame.width = FW;
+            frame.height = FH;
+            instance.advance(frame);
+            Source source;
+            source.texture = source_texture;
+            source.width = 1;
+            source.height = 1;
+            Target target;
+            target.framebuffer = framebuffer;
+            target.texture = output;
+            target.width = FW;
+            target.height = FH;
+            target.domain = {0, 0, 1, 1};
+            const bool rendered = instance.render(source, target, true, error);
+            check(rendered, error);
+            glBindFramebuffer(GL_FRAMEBUFFER, framebuffer);
+            glPixelStorei(GL_PACK_ALIGNMENT, 1);
+            glReadPixels(0, 0, FW, FH, GL_RGBA, GL_UNSIGNED_BYTE, out.data());
+            glBindFramebuffer(GL_FRAMEBUFFER, 0);
+            check(glGetError() == GL_NO_ERROR, "readback");
+        };
+
+        // (a) every texel passes with the exact expected uints.
+        std::array<std::uint8_t, FW * FH * 4> good{};
+        render_into(make_fragment(V2, W4, false), good);
+        for (unsigned y = 0; y < FH; ++y)
+            for (unsigned x = 0; x < FW; ++x) {
+                const std::size_t off = (y * FW + x) * 4;
+                CHECK(good[off] == 255 && good[off + 1] == 0 && good[off + 2] == 0);
+            }
+
+        // (b) negative: a swapped lane order fails at the same texels.
+        std::array<std::uint8_t, FW * FH * 4> swapped{};
+        render_into(make_fragment(V2, W4, true), swapped);
+        for (unsigned y = 0; y < FH; ++y)
+            for (unsigned x = 0; x < FW; ++x) {
+                const std::size_t off = (y * FW + x) * 4;
+                CHECK(swapped[off] == 0 && swapped[off + 1] == 255 && swapped[off + 2] == 0);
+            }
+
+        // (c) mismatched binding is rejected by initialize with a precise error.
+        {
+            auto pkg = package;
+            Pass pass;
+            pass.name = "render";
+            pass.phase = Phase::Render;
+            pass.vertex = default_vertex();
+            pass.fragment = "void main() {}";
+            pass.inputs = {
+                {"packed2", {ResourceKind::Field, 0}}, {"packed4", {ResourceKind::Field, 1}}};
+            pass.outputs = {{ResourceKind::Output}};
+            pkg.passes = {pass};
+            Program program;
+            std::string error;
+            auto wrong_desc = *s2;
+            wrong_desc.desc.type.lanes = 1;
+            const bool bound2 = program.bind_field("packed2", wrong_desc, error);
+            check(bound2, error);
+            const bool bound4 = program.bind_field("packed4", *s4, error);
+            check(bound4, error);
+            CHECK(!program.initialize(pkg, {}, error));
+            CHECK(error.find("does not match the declared type and extent") != std::string::npos);
+        }
+        {
+            auto pkg = package;
+            Pass pass;
+            pass.name = "render";
+            pass.phase = Phase::Render;
+            pass.vertex = default_vertex();
+            pass.fragment = "void main() {}";
+            pass.inputs = {
+                {"packed2", {ResourceKind::Field, 0}}, {"packed4", {ResourceKind::Field, 1}}};
+            pass.outputs = {{ResourceKind::Output}};
+            pkg.passes = {pass};
+            Program program;
+            std::string error;
+            auto wrong_extent = *s2;
+            wrong_extent.width = FW + 1;
+            const bool bound2 = program.bind_field("packed2", wrong_extent, error);
+            check(bound2, error);
+            const bool bound4 = program.bind_field("packed4", *s4, error);
+            check(bound4, error);
+            CHECK(!program.initialize(pkg, {}, error));
+            CHECK(error.find("extent or lanes do not match the declaration") != std::string::npos);
+        }
+
+        // (d) a float field in raster input position declines.
+        {
+            auto float_package = package;
+            Field float_field;
+            float_field.name = "floats";
+            float_field.type = compute::Type{compute::Element::Float, 1};
+            float_field.domain = compute::Domain{FW, FH, 1};
+            float_field.lifetime = Lifetime::Persistent;
+            float_package.fields.push_back(float_field);
+            Pass pass;
+            pass.name = "render";
+            pass.phase = Phase::Render;
+            pass.vertex = default_vertex();
+            pass.fragment = "void main() {}";
+            pass.inputs = {
+                {"packed2", {ResourceKind::Field, 0}}, {"packed4", {ResourceKind::Field, 1}}};
+            pass.outputs = {{ResourceKind::Output}};
+            float_package.passes = {pass};
+            Program program;
+            std::string error;
+            CHECK(!program.initialize(float_package, {}, error));
+            CHECK(error.find("not a packed unsigned 32-bit field") != std::string::npos);
+        }
+
+        // (e) hc_read_packed2 bounds guard: out-of-domain linear indices return
+        // the typed zero; an in-domain index decodes to the exact expected uint.
+        {
+            std::string fragment =
+                "layout(location = 0) out vec4 color;\nvoid main() {\n"
+                "    uvec2 o1 = hc_read_packed2(" +
+                std::to_string(FW * FH) +
+                ");\n"
+                "    uvec2 o2 = hc_read_packed2(" +
+                std::to_string(FW * FH + 64) +
+                ");\n"
+                "    uvec2 v = hc_read_packed2(0);\n"
+                "    bool ok = o1 == uvec2(0u) && o2 == uvec2(0u) &&\n"
+                "        v == uvec2(" +
+                std::to_string(V2[0]) + "u, " + std::to_string(V2[1]) +
+                "u);\n"
+                "    color = ok ? vec4(1.0, 0.0, 0.0, 1.0) : vec4(0.0, 1.0, 0.0, 1.0);\n}\n";
+            std::array<std::uint8_t, FW * FH * 4> out{};
+            render_into(fragment, out);
+            for (unsigned y = 0; y < FH; ++y)
+                for (unsigned x = 0; x < FW; ++x) {
+                    const std::size_t off = (y * FW + x) * 4;
+                    CHECK(out[off] == 255 && out[off + 1] == 0 && out[off + 2] == 0);
+                }
+        }
+
+        // (f) hc_size_<alias> carries the LOGICAL extent, never the physical one.
+        {
+            std::string fragment =
+                "layout(location = 0) out vec4 color;\nvoid main() {\n"
+                "    bool logical = hc_size_packed2 == ivec3(" +
+                std::to_string(FW) + ", " + std::to_string(FH) +
+                ", 1) &&\n"
+                "                   hc_size_packed4 == ivec3(" +
+                std::to_string(FW) + ", " + std::to_string(FH) +
+                ", 1);\n"
+                "    bool physical = hc_size_packed2 == ivec3(" +
+                std::to_string(2 * FW) + ", " + std::to_string(FH) +
+                ", 1) ||\n"
+                "                   hc_size_packed4 == ivec3(" +
+                std::to_string(4 * FW) + ", " + std::to_string(FH) +
+                ", 1);\n"
+                "    bool ok = logical && !physical;\n"
+                "    color = ok ? vec4(1.0, 0.0, 0.0, 1.0) : vec4(0.0, 1.0, 0.0, 1.0);\n}\n";
+            std::array<std::uint8_t, FW * FH * 4> out{};
+            render_into(fragment, out);
+            for (unsigned y = 0; y < FH; ++y)
+                for (unsigned x = 0; x < FW; ++x) {
+                    const std::size_t off = (y * FW + x) * 4;
+                    CHECK(out[off] == 255 && out[off + 1] == 0 && out[off + 2] == 0);
+                }
+        }
+
+        (void)device.release();
+        glDeleteFramebuffers(1, &framebuffer);
+        glDeleteTextures(1, &output);
+        glDeleteTextures(1, &source_texture);
+        check(glGetError() == GL_NO_ERROR, "packed field left a GL error");
+    }
+
     // ---- authored-effect parity: the GLES 3.0 runtime is the reference ----
 
     // "depth" is last: the diffusion-vs-fade divergence checks below index
@@ -1681,6 +2076,7 @@ void main() { color = texture(scene, hypr_uv); }
         run_ping_pong_draws();
         run_depth_draws(caps);
         run_depth_declines();
+        run_packed_field_draws();
         return EXIT_SUCCESS;
     }
 }  // namespace
@@ -1710,6 +2106,7 @@ int main(int argc, char **argv) {
     }
     try {
         declines_before_gl();
+        declines_packed_field_bindings();
         status = runtime_tests(argv[1],
             argc > 2 ? argv[2] : "",
             std::ranges::any_of(std::span(argv, argc),

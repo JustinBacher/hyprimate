@@ -19,6 +19,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include <GLES3/gl3.h>
@@ -26,9 +27,24 @@
 #include "gl/Gles2Capabilities.hpp"
 #include "shader/Gles2SidecarLoader.hpp"
 #include "shader/GlesRuntime.hpp"
+#include "shader/GlesRuntimePrivate.hpp"
+#include "shader/PackedFieldUniformNames.hpp"
 
 namespace hyprimate::shader {
     class Gles2RasterTargets;
+
+    // One admitted packed uint field sampler: the reflected sampler name the
+    // shader reports (hc_tex_<alias>), the texture to bind, the logical extent the
+    // lowering exposes as the size uniform, the physical extent (logical width *
+    // lanes) the texel grid actually spans, and the lane count (1..4). Views are
+    // packed uint only; float field kinds are not representable here.
+    struct SampledFieldView {
+        std::string name;  // authored sampler alias or generated sampler name
+        GLuint texture;
+        gles_detail::Extent logical;
+        gles_detail::Extent physical;
+        unsigned lanes;
+    };
 
     // Builtin uniform slots, mirroring the ES3 Uniform enum order
     // (GlesRuntimePrivate.hpp) and the BUILTINS name table (GlesProgram.cpp),
@@ -139,7 +155,8 @@ namespace hyprimate::shader {
             const Pass &pass,
             const Gles2SidecarOutcome &vertex,
             const Gles2SidecarOutcome &fragment,
-            std::span<const GLuint> volume_textures = {});
+            std::span<const GLuint> volume_textures = {},
+            std::span<const SampledFieldView> field_views = {});
 
         // One default-quad draw into the caller's current framebuffer and
         // viewport. The caller owns framebuffer binding, viewport and clears;
@@ -173,6 +190,8 @@ namespace hyprimate::shader {
             std::size_t parameter = 0;  // parameter index + 1; 0: not a parameter
             ValueType parameter_type = ValueType::Float;  // parameter slots only
             std::optional<Ref> tex_source;
+            std::optional<gles_detail::Extent> field_extent;
+            std::optional<gles_detail::Extent> field_texsize;  // packed field textureSize: vec2
             bool lowered_uint = false;
             GLint location = -1;
         };
@@ -182,6 +201,11 @@ namespace hyprimate::shader {
             GLuint unit = 0;
             Ref source;
             GLuint volume = 0;
+            std::optional<std::size_t> field_view;
+            // True exactly for borrowed (non-Texture) samplers that need a
+            // per-draw sampling-scope override; computed once in prepare and
+            // used by BOTH the bind and the restore loop.
+            bool borrows_sampling_scope = false;
         };
 
         gl::Gles2Capabilities capabilities_;
@@ -204,5 +228,6 @@ namespace hyprimate::shader {
         std::size_t parameter_count_ = 0;
         std::vector<UniformSlot> uniforms_;
         std::vector<SamplerSlot> samplers_;
+        std::vector<SampledFieldView> field_views_;
     };
 }  // namespace hyprimate::shader

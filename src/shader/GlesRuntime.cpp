@@ -11,6 +11,7 @@
 #include <utility>
 #include <vector>
 
+#include "Gles2RasterExecution.hpp"
 #include "GlesRuntimePrivate.hpp"
 #include "compute/Compute.hpp"
 #include "diagnostics/SmokeRasterObserver.hpp"
