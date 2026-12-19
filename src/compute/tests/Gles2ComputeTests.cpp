@@ -1211,6 +1211,99 @@ namespace {
         glDeleteTextures(1, &target);
     }
 
+    // P0-4 lifecycle regressions:
+    //  - Calling executor.release() twice (and then destroying executor) raises
+    //    zero GL errors and allows re-initialization.
+    //  - A forced compile failure during prepare_gpu leaves zero leaked GL
+    //    objects, resets executor state for clean re-use, leaves GL_CURRENT_PROGRAM
+    //    unchanged, and leaves clean GL error state.
+    void executor_lifecycle_tests() {
+        const auto kernel = uint_kernel("lifecycle-inc", "out_val = hc_read_val(id) + 1u;", 1);
+        auto plan = gles2_compute_plan(kernel, kDomain);
+        if (!plan.has_value()) {
+            check(plan.error().find("sidecar") != std::string::npos,
+                "lifecycle decline names sidecar: " + plan.error());
+            return;
+        }
+        const FieldDesc field{kernel.inputs[0].type, kDomain};
+        std::vector<std::uint32_t> vals(std::size_t{kDomain.x} * kDomain.y * kDomain.z);
+        for (std::size_t i = 0; i < vals.size(); ++i) vals[i] = static_cast<std::uint32_t>(i + 1U);
+        const auto input_bytes = bytes_of(vals);
+        auto texels = gles2_pack_input(field, plan->input_layouts[0], input_bytes);
+        check(texels.has_value(), "lifecycle pack failed");
+        const std::array<Gles2ComputeBinding, 1> bindings{
+            Gles2ComputeBinding{.width = plan->input_layouts[0].width,
+                .height = plan->input_layouts[0].height,
+                .texels = std::move(*texels)}};
+
+        // Build a caller program to verify GL_CURRENT_PROGRAM is preserved.
+        const GLuint vs = glCreateShader(GL_VERTEX_SHADER);
+        const char *vs_src = "attribute vec4 p; void main() { gl_Position = p; }\n";
+        glShaderSource(vs, 1, &vs_src, nullptr);
+        glCompileShader(vs);
+        const GLuint fs = glCreateShader(GL_FRAGMENT_SHADER);
+        const char *fs_src = "precision mediump float; void main() { gl_FragColor = vec4(1.0); }\n";
+        glShaderSource(fs, 1, &fs_src, nullptr);
+        glCompileShader(fs);
+        const GLuint caller_prog = glCreateProgram();
+        glAttachShader(caller_prog, vs);
+        glAttachShader(caller_prog, fs);
+        glLinkProgram(caller_prog);
+        glDeleteShader(vs);
+        glDeleteShader(fs);
+        glUseProgram(caller_prog);
+        check(glGetError() == GL_NO_ERROR, "lifecycle caller program setup failed");
+
+        {
+            Gles2ComputeExecutor executor;
+            check(executor.initialize(*plan, bindings).has_value(),
+                "lifecycle initial initialize failed");
+            GLint bound = 0;
+            glGetIntegerv(GL_CURRENT_PROGRAM, &bound);
+            check(static_cast<GLuint>(bound) == caller_prog,
+                "initialize clobbered caller GL_CURRENT_PROGRAM");
+
+            executor.release();
+            executor.release();
+            check(glGetError() == GL_NO_ERROR, "double release left a GL error");
+
+            // Re-initialization after double release must succeed cleanly.
+            check(executor.initialize(*plan, bindings).has_value(),
+                "re-initialization after double release failed");
+            auto out = executor.run(std::span<const ParameterValue>{});
+            check(out.has_value() && out->size() == 1, "re-initialized executor run failed");
+            glGetIntegerv(GL_CURRENT_PROGRAM, &bound);
+            check(static_cast<GLuint>(bound) == caller_prog,
+                "run clobbered caller GL_CURRENT_PROGRAM");
+        }
+        check(glGetError() == GL_NO_ERROR, "executor destruction after release left a GL error");
+
+        // Forced compile failure during prepare_gpu must roll back cleanly.
+        {
+            Gles2ComputePlan bad_plan = *plan;
+            bad_plan.passes[0].source = "this is not valid GLSL {{{";
+            Gles2ComputeExecutor executor;
+            const auto failed = executor.prepare_gpu(bad_plan, 64, 64);
+            check(!failed.has_value(), "broken shader unexpectedly succeeded in prepare_gpu");
+            check(glGetError() == GL_NO_ERROR, "failed prepare_gpu left a GL error");
+            GLint bound = 0;
+            glGetIntegerv(GL_CURRENT_PROGRAM, &bound);
+            check(static_cast<GLuint>(bound) == caller_prog,
+                "failed prepare_gpu clobbered caller GL_CURRENT_PROGRAM");
+            // Executor must be cleanly uninitialized so a subsequent valid prepare_gpu succeeds.
+            const auto recovered = executor.prepare_gpu(*plan, 64, 64);
+            check(recovered.has_value(),
+                "prepare_gpu after failed prepare_gpu did not recover: " +
+                    (recovered.has_value() ? std::string{} : recovered.error()));
+            glGetIntegerv(GL_CURRENT_PROGRAM, &bound);
+            check(static_cast<GLuint>(bound) == caller_prog,
+                "recovered prepare_gpu clobbered caller GL_CURRENT_PROGRAM");
+        }
+        glUseProgram(0);
+        glDeleteProgram(caller_prog);
+        check(glGetError() == GL_NO_ERROR, "executor lifecycle test left a GL error");
+    }
+
     // --parity: an ES 2.0 context runs the lowering and compares against the ES 3.1
     // reference. Returns 77 only when the context is not GLES 2.x.
     int es2_parity(const std::string &ref_path, const std::string &suite) {
@@ -1273,6 +1366,7 @@ namespace {
         if (suite.empty() || suite == "uint") {
             gpu_chain_parity();
             gpu_dispatch_parity();
+            executor_lifecycle_tests();
         }
         std::printf("gles2-compute-tests: GLES 2.0 parity confirmed against ES 3.1\n");
         return 0;

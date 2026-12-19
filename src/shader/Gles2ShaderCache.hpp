@@ -187,7 +187,7 @@ namespace hyprimate::shader {
     class Gles2PairSourceCache {
       public:
         static constexpr std::size_t max_entry_bytes = 4U * 1024U * 1024U;
-        static constexpr std::uint32_t schema_version = 1U;
+        static constexpr std::uint32_t schema_version = 2U;
 
         // `<base>` follows Gles2ShaderCache's resolution rule.
         explicit Gles2PairSourceCache(std::string base_dir);

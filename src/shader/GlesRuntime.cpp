@@ -1477,16 +1477,19 @@ namespace hyprimate::shader {
                 return fail(error, "shader instance exceeds its 128 MiB storage budget");
             const auto budget =
                 MAX_INSTANCE_BYTES - prepared.immutable_asset_bytes - ancillary_bytes;
-            const bool reuse =
-                m_impl && m_impl->owner == program.m_impl && !m_impl->transaction.faulted &&
-                (prepared.package.passes.size() == 1 || m_impl->gpu.capture == capture);
+            const bool needs_targets =
+                prepared.package.passes.size() > 1 ||
+                prepared.package.passes.back().depth_test != DepthTest::Disabled;
+            const bool reuse = m_impl && m_impl->owner == program.m_impl &&
+                               !m_impl->transaction.faulted &&
+                               (!needs_targets || m_impl->gpu.capture == capture);
             if (reuse) {
                 if (m_impl->gpu.gles2_targets && m_impl->gpu.gles2_targets->bytes() > budget)
                     return fail(error, "shader instance exceeds its 128 MiB storage budget");
             } else {
                 auto instance = std::make_shared<Impl>();
                 instance->owner = program.m_impl;
-                if (prepared.package.passes.size() > 1) {
+                if (needs_targets) {
                     const auto &raster = *prepared.gles2_raster;
                     auto targets = Gles2RasterTargets::create(prepared.package,
                         raster.capabilities,
@@ -3588,6 +3591,10 @@ namespace hyprimate::shader {
                         return fail(error,
                             "depth on the default framebuffer is outside the GLES 2.0 direct "
                             "raster path");
+                    if (extent != gpu.capture)
+                        return fail(error,
+                            "final depth pass target extent does not match initialized capture "
+                            "extent");
                     const GLuint depth = resources ? resources->output_depth(passes.size() - 1) : 0;
                     if (!depth)
                         return fail(error, "final depth pass has no runtime-owned depth buffer");
@@ -3617,6 +3624,9 @@ namespace hyprimate::shader {
                     glFramebufferRenderbuffer(
                         GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, depth);
                     depth_lease.emplace(DepthRestore{std::move(lease)});
+                    if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE)
+                        return fail(error,
+                            "incomplete borrowed GLES 2.0 framebuffer with runtime depth buffer");
                 }
                 if (!draw(raster.variants[variant_base[passes.size() - 1]],
                         target,

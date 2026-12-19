@@ -309,7 +309,7 @@ namespace hyprimate::shader {
             GLuint name = 0;
         };
         std::vector<DepthPlan> depth_plans;
-        std::size_t max_renderbuffer = 0;
+        GLint max_renderbuffer = 0;
         const auto plan_depth = [&](const std::string &pass_name,
                                     std::size_t pass_index,
                                     Extent extent,

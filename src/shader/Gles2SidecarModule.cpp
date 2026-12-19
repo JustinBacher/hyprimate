@@ -178,6 +178,7 @@ namespace {
             record.scalar_type = scalar_kind(uniform.type);
             record.role = uniform_role(uniform.role);
             record.components = uniform.components;
+            record.columns = uniform.columns;
             record.array_size = uniform.array_size;
             if (!uniform.source.empty()) {
                 record.source = clone_string(uniform.source);

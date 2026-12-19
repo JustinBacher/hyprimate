@@ -120,10 +120,11 @@ namespace hyprimate::shader {
                 const std::uint32_t array_size = reflected_array_size(compiler, declared_type);
                 reflection.uniforms.push_back({resource_name(compiler, resource),
                     scalar_type(type.basetype),
-                    static_cast<std::uint32_t>(type.vecsize) * type.columns,
+                    static_cast<std::uint32_t>(type.vecsize),
                     array_size,
                     Gles2UniformRole::Plain,
-                    {}});
+                    {},
+                    static_cast<std::uint32_t>(type.columns)});
             }
         }
 

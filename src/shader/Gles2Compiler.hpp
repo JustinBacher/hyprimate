@@ -66,6 +66,7 @@ namespace hyprimate::shader {
         std::uint32_t array_size = 1;
         Gles2UniformRole role = Gles2UniformRole::Plain;
         std::string source;
+        std::uint32_t columns = 1;
     };
 
     struct Gles2Sampler {

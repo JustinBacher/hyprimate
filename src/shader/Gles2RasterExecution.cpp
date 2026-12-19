@@ -307,6 +307,7 @@ namespace hyprimate::shader {
         // GlesProgram.cpp: Float/VecN float data, Int signed, Bool boolean).
         [[nodiscard]] bool parameter_type_matches(
             const Parameter &parameter, const Gles2SidecarBinding &binding) noexcept {
+            if (binding.columns != 1) return false;
             switch (parameter.initial.type) {
                 case ValueType::Float:
                     return binding.scalar_type == HYPRIMATE_GLES2_SCALAR_FLOAT &&
@@ -744,7 +745,7 @@ namespace hyprimate::shader {
             }
             if (const BuiltinSpec *spec = find_builtin(name)) {
                 if (binding->scalar_type != spec->scalar_type ||
-                    binding->components != spec->components)
+                    binding->components != spec->components || binding->columns != spec->columns)
                     return std::unexpected(
                         prefix + std::string{name} + " does not match the builtin uniform type");
                 UniformSlot slot;
@@ -769,6 +770,13 @@ namespace hyprimate::shader {
             return std::unexpected(prefix + "uniform " + std::string{name} +
                                    " is neither a served builtin nor a package parameter");
         }
+
+        GLint max_vertex_attribs = 0;
+        glGetIntegerv(GL_MAX_VERTEX_ATTRIBS, &max_vertex_attribs);
+        if (max_vertex_attribs <= 0 ||
+            vertex_id.location >= static_cast<std::uint32_t>(max_vertex_attribs))
+            return std::unexpected(
+                prefix + "vertex-id attribute location exceeds GL_MAX_VERTEX_ATTRIBS");
 
         GLuint shaders[2] = {0, 0};
         auto cleanup = [&prepared] {
@@ -805,6 +813,7 @@ namespace hyprimate::shader {
         }
         glAttachShader(prepared.program_, shaders[0]);
         glAttachShader(prepared.program_, shaders[1]);
+        glBindAttribLocation(prepared.program_, vertex_id.location, vertex_id.name.c_str());
         glLinkProgram(prepared.program_);
         glDeleteShader(shaders[0]);
         glDeleteShader(shaders[1]);
@@ -823,7 +832,14 @@ namespace hyprimate::shader {
         // Locations resolve now; the coverage gates below are only decidable
         // against the linked program. A decline here deletes our own objects
         // and never binds anything, so caller state is untouched.
-        prepared.vertex_id_location_ = static_cast<GLint>(vertex_id.location);
+        const GLint actual_vertex_id =
+            glGetAttribLocation(prepared.program_, vertex_id.name.c_str());
+        if (actual_vertex_id < 0 || actual_vertex_id != static_cast<GLint>(vertex_id.location)) {
+            cleanup();
+            return std::unexpected(
+                prefix + "vertex-id attribute location did not bind to reflected slot");
+        }
+        prepared.vertex_id_location_ = actual_vertex_id;
         for (auto &slot : prepared.uniforms_) {
             slot.location = glGetUniformLocation(prepared.program_, slot.name.c_str());
             if (slot.location < 0) continue;
@@ -1294,12 +1310,12 @@ namespace hyprimate::shader {
         if (depth_test_ != DepthTest::Disabled) {
             glEnable(GL_DEPTH_TEST);
             glDepthFunc(depth_test_ == DepthTest::Less ? GL_LESS : GL_LEQUAL);
-            glDepthMask(depth_write_ ? GL_TRUE : GL_FALSE);
             if (depth_clear_) {
                 glDepthMask(GL_TRUE);
                 glClearDepthf(1.0F);
                 glClear(GL_DEPTH_BUFFER_BIT);
             }
+            glDepthMask(depth_write_ ? GL_TRUE : GL_FALSE);
         }
         if (vertex_array_path_) {
             gl::Gles2VertexArrayScope scope(capabilities_, vertex_array_);

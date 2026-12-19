@@ -388,14 +388,13 @@ namespace hyprimate::shader {
                     record.scalar_type > HYPRIMATE_GLES2_SCALAR_OPAQUE ||
                     record.role > HYPRIMATE_GLES2_ROLE_LOWERED_UINT32)
                     return false;
-                // The ABI only carries matrix column counts for attributes;
+                // Attributes and uniforms both carry component and matrix column counts (1..4);
                 // sampler records do not carry a value shape at all.
                 if (record.kind == HYPRIMATE_GLES2_BINDING_SAMPLER) {
                     if (record.components || record.columns || record.array_size) return false;
                 } else {
-                    const bool attribute = record.kind == HYPRIMATE_GLES2_BINDING_ATTRIBUTE;
                     if (!record.components || record.components > 4 || !record.array_size ||
-                        (attribute ? (!record.columns || record.columns > 4) : record.columns != 0))
+                        !record.columns || record.columns > 4)
                         return false;
                 }
                 if (!read_string_field(reader, record.name)) return false;

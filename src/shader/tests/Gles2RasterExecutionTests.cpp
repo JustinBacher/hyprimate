@@ -247,6 +247,29 @@ namespace {
                   .error()
                   .find("does not match the builtin uniform type") != std::string::npos);
 
+        auto with_matrix_builtin = fake_vertex();
+        with_matrix_builtin.bindings.push_back(mk_uniform(
+            "hypr_source_uv", HYPRIMATE_GLES2_SCALAR_FLOAT, HYPRIMATE_GLES2_ROLE_PLAIN, 4));
+        with_matrix_builtin.bindings.back().columns = 4;
+        CHECK(Gles2RasterPass::prepare(
+                  fake_caps(), package, fade_like_pass(), with_matrix_builtin, fragment)
+                  .error()
+                  .find("does not match the builtin uniform type") != std::string::npos);
+
+        Package vec4_package = package;
+        Parameter vec4_param;
+        vec4_param.name = "u_vec4_param";
+        vec4_param.initial = {ValueType::Vec4, {1, 0, 0, 1}, 0};
+        vec4_package.parameters.push_back(vec4_param);
+        auto with_matrix_param = fake_vertex();
+        with_matrix_param.bindings.push_back(mk_uniform(
+            "u_vec4_param", HYPRIMATE_GLES2_SCALAR_FLOAT, HYPRIMATE_GLES2_ROLE_PLAIN, 4));
+        with_matrix_param.bindings.back().columns = 4;
+        CHECK(Gles2RasterPass::prepare(
+                  fake_caps(), vec4_package, fade_like_pass(), with_matrix_param, fragment)
+                  .error()
+                  .find("does not match the package parameter type") != std::string::npos);
+
         auto with_orphan_texsize = fake_vertex();
         with_orphan_texsize.bindings.push_back(mk_uniform("hypr_texsize_hypr_source",
             HYPRIMATE_GLES2_SCALAR_FLOAT,
@@ -1473,6 +1496,344 @@ void main() { color = texture(scene, hypr_uv); }
         glDeleteTextures(1, &output);
         glDeleteTextures(1, &source_texture);
         check(glGetError() == GL_NO_ERROR, "depth runtime test left a GL error");
+    }
+
+    // P0-1 & P0-2 regressions:
+    //  1. Single-pass depth-tested package renders and depth-occludes accurately.
+    //  2. Re-initializing that single-pass depth instance at a new size
+    //     reallocates the depth renderbuffer and renders cleanly at the new extent.
+    //  3. Rendering a final-pass depth effect into a target whose extent differs
+    //     from Instance::initialize declines cleanly without mutating the
+    //     caller's FBO attachment or leaving GL errors.
+    //  4. Two-pass shared depth where pass 1 has clear=true, write=false does not
+    //     occlude pass 2's farther geometry.
+    void run_p0_depth_regressions() {
+        constexpr const char *SINGLE_PASS_VERTEX = R"GLSL(
+out vec4 v_color;
+void main() {
+    float id = float(gl_VertexID);
+    bool is_far = id >= 3.0;
+    float local = is_far ? (id - 3.0) : id;
+    vec2 pos = vec2(-1.0, -1.0);
+    if (local > 0.5 && local < 1.5) pos = vec2(3.0, -1.0);
+    else if (local >= 1.5) pos = vec2(-1.0, 3.0);
+    gl_Position = vec4(pos, is_far ? 0.5 : -0.5, 1.0);
+    v_color = is_far ? vec4(0.0, 1.0, 0.0, 1.0) : vec4(1.0, 0.0, 0.0, 1.0);
+}
+)GLSL";
+        constexpr const char *SINGLE_PASS_FRAGMENT = R"GLSL(
+in vec4 v_color;
+layout(location = 0) out vec4 color;
+void main() { color = v_color; }
+)GLSL";
+
+        Package single_pass;
+        single_pass.version = 2;
+        Mesh triangles;
+        triangles.name = "two_tris";
+        triangles.primitive = Primitive::Triangles;
+        triangles.count = 6;
+        single_pass.meshes = {triangles};
+        Pass only_pass;
+        only_pass.name = "depth_only";
+        only_pass.vertex = SINGLE_PASS_VERTEX;
+        only_pass.fragment = SINGLE_PASS_FRAGMENT;
+        only_pass.mesh = 0;
+        only_pass.outputs = {{ResourceKind::Output}};
+        only_pass.depth_test = DepthTest::Less;
+        only_pass.clear = true;
+        single_pass.passes = {only_pass};
+
+        GLuint source_texture = 0;
+        std::array<std::uint8_t, 4> one_pixel{0, 0, 0, 255};
+        glGenTextures(1, &source_texture);
+        glBindTexture(GL_TEXTURE_2D, source_texture);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+        glTexImage2D(
+            GL_TEXTURE_2D, 0, GL_RGBA, 1, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, one_pixel.data());
+
+        auto make_fbo = [](unsigned w, unsigned h, GLuint &tex, GLuint &fbo) {
+            glGenTextures(1, &tex);
+            glBindTexture(GL_TEXTURE_2D, tex);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+            glTexImage2D(GL_TEXTURE_2D,
+                0,
+                GL_RGBA,
+                static_cast<GLsizei>(w),
+                static_cast<GLsizei>(h),
+                0,
+                GL_RGBA,
+                GL_UNSIGNED_BYTE,
+                nullptr);
+            glGenFramebuffers(1, &fbo);
+            glBindFramebuffer(GL_FRAMEBUFFER, fbo);
+            glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, tex, 0);
+            check(glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE,
+                "p0 depth fbo incomplete");
+        };
+
+        GLuint tex_small = 0, fbo_small = 0;
+        GLuint tex_large = 0, fbo_large = 0;
+        const unsigned large_w = WIDTH * 2;
+        const unsigned large_h = HEIGHT * 2;
+        make_fbo(WIDTH, HEIGHT, tex_small, fbo_small);
+        make_fbo(large_w, large_h, tex_large, fbo_large);
+
+        Program program;
+        Instance instance;
+        std::string error;
+        const bool prog_ok = program.initialize(std::move(single_pass), {}, error);
+        check(prog_ok, "1-pass depth program init: " + error);
+        const bool inst_ok = instance.initialize(program, WIDTH, HEIGHT, error);
+        check(inst_ok, "1-pass depth instance init: " + error);
+
+        Source source;
+        source.texture = source_texture;
+        source.width = 1;
+        source.height = 1;
+        source.uv = {0, 0, 1, 1};
+
+        Frame frame;
+        frame.tick = 1;
+        frame.width = WIDTH;
+        frame.height = HEIGHT;
+        instance.advance(frame);
+
+        Target small_target;
+        small_target.framebuffer = fbo_small;
+        small_target.texture = tex_small;
+        small_target.width = WIDTH;
+        small_target.height = HEIGHT;
+        small_target.domain = {0, 0, 1, 1};
+        check(instance.render(source, small_target, true, error),
+            "1-pass depth small render: " + error);
+        glBindFramebuffer(GL_FRAMEBUFFER, fbo_small);
+        const auto small_pixels = read_pixels();
+        for (unsigned y = 0; y < HEIGHT; ++y)
+            for (unsigned x = 0; x < WIDTH; ++x) {
+                const auto px = pixel_at(small_pixels, x, y);
+                CHECK(px[0] == 255 && px[1] == 0 && px[2] == 0 && px[3] == 255);
+            }
+
+        // Resize the same single-pass depth instance to 2x extent.
+        check(instance.initialize(program, large_w, large_h, error),
+            "1-pass depth instance resize: " + error);
+        frame.tick = 2;
+        frame.width = large_w;
+        frame.height = large_h;
+        instance.advance(frame);
+        Target large_target;
+        large_target.framebuffer = fbo_large;
+        large_target.texture = tex_large;
+        large_target.width = large_w;
+        large_target.height = large_h;
+        large_target.domain = {0, 0, 1, 1};
+        check(instance.render(source, large_target, true, error),
+            "1-pass depth large render: " + error);
+        glBindFramebuffer(GL_FRAMEBUFFER, fbo_large);
+        std::vector<std::uint8_t> large_pixels(std::size_t{large_w} * large_h * 4);
+        glPixelStorei(GL_PACK_ALIGNMENT, 1);
+        glReadPixels(0,
+            0,
+            static_cast<GLsizei>(large_w),
+            static_cast<GLsizei>(large_h),
+            GL_RGBA,
+            GL_UNSIGNED_BYTE,
+            large_pixels.data());
+        for (std::size_t i = 0; i < std::size_t{large_w} * large_h; ++i) {
+            CHECK(large_pixels[i * 4 + 0] == 255 && large_pixels[i * 4 + 1] == 0 &&
+                  large_pixels[i * 4 + 2] == 0 && large_pixels[i * 4 + 3] == 255);
+        }
+
+        // Extent mismatch against the 2x-initialized instance must decline cleanly
+        // without mutating the caller's FBO depth attachment or leaving GL errors.
+        GLuint caller_depth = 0;
+        glGenRenderbuffers(1, &caller_depth);
+        glBindRenderbuffer(GL_RENDERBUFFER, caller_depth);
+        glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT16, WIDTH, HEIGHT);
+        glBindFramebuffer(GL_FRAMEBUFFER, fbo_small);
+        glFramebufferRenderbuffer(
+            GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, caller_depth);
+        error.clear();
+        CHECK(!instance.render(source, small_target, true, error));
+        CHECK(error.find("does not match initialized capture extent") != std::string::npos);
+        glBindFramebuffer(GL_FRAMEBUFFER, fbo_small);
+        GLint depth_after = 0;
+        glGetFramebufferAttachmentParameteriv(GL_FRAMEBUFFER,
+            GL_DEPTH_ATTACHMENT,
+            GL_FRAMEBUFFER_ATTACHMENT_OBJECT_NAME,
+            &depth_after);
+        CHECK(static_cast<GLuint>(depth_after) == caller_depth);
+        CHECK(glGetError() == GL_NO_ERROR);
+        glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, 0);
+        glDeleteRenderbuffers(1, &caller_depth);
+
+        // P0-2: pass 1 has depth_clear=true, depth_write=false (near red quad),
+        // pass 2 draws farther green quad against the same depth attachment -> must NOT be
+        // occluded.
+        Package clear_no_write = depth_package();
+        clear_no_write.passes[0].depth_attachment =
+            DepthAttachmentOptions{"scene_depth", true, false};
+        clear_no_write.passes[1].depth_attachment =
+            DepthAttachmentOptions{"scene_depth", false, true};
+        // Keep only depth_near, depth_far, and present.
+        clear_no_write.passes.erase(clear_no_write.passes.begin() + 2);
+        {
+            Program p2_prog;
+            Instance p2_inst;
+            check(p2_prog.initialize(std::move(clear_no_write), {}, error),
+                "p0-2 program init: " + error);
+            check(
+                p2_inst.initialize(p2_prog, WIDTH, HEIGHT, error), "p0-2 instance init: " + error);
+            Frame f2;
+            f2.tick = 1;
+            f2.width = WIDTH;
+            f2.height = HEIGHT;
+            p2_inst.advance(f2);
+            check(p2_inst.render(source, small_target, true, error), "p0-2 render: " + error);
+            glBindFramebuffer(GL_FRAMEBUFFER, fbo_small);
+            const auto p2_pixels = read_pixels();
+            for (unsigned y = 0; y < HEIGHT; ++y)
+                for (unsigned x = 0; x < WIDTH; ++x) {
+                    const auto px = pixel_at(p2_pixels, x, y);
+                    CHECK(px[0] == 0 && px[1] == 255 && px[2] == 0 && px[3] == 255);
+                }
+        }
+
+        glBindFramebuffer(GL_FRAMEBUFFER, 0);
+        glDeleteFramebuffers(1, &fbo_small);
+        glDeleteFramebuffers(1, &fbo_large);
+        glDeleteTextures(1, &tex_small);
+        glDeleteTextures(1, &tex_large);
+        glDeleteTextures(1, &source_texture);
+        check(glGetError() == GL_NO_ERROR, "p0 depth regression tests left a GL error");
+    }
+
+    // P0-3 regression: non-zero reflected vertex_id.location binds explicitly via
+    // glBindAttribLocation, renders identical pixels, and preserves attribute slot
+    // state on the software-VAO fallback path.
+    void run_vertex_id_location_test(const Gles2Capabilities &caps,
+        const Package &package,
+        const Pass &pass,
+        const Gles2SidecarOutcome &vertex,
+        const Gles2SidecarOutcome &fragment) {
+        Gles2Capabilities sw_caps = caps;
+        sw_caps.vertex_array_object.available = false;
+
+        Gles2SidecarOutcome vertex_loc1 = vertex;
+        bool updated = false;
+        for (auto &binding : vertex_loc1.bindings) {
+            if (binding.kind == Gles2SidecarBindingKind::Attribute &&
+                binding.name == "a_vertex_id") {
+                binding.location = 1;
+                updated = true;
+            }
+        }
+        CHECK(updated);
+
+        const auto pass_loc0 = Gles2RasterPass::prepare(sw_caps, package, pass, vertex, fragment);
+        check(static_cast<bool>(pass_loc0), pass_loc0 ? "" : pass_loc0.error());
+        const auto pass_loc1 =
+            Gles2RasterPass::prepare(sw_caps, package, pass, vertex_loc1, fragment);
+        check(static_cast<bool>(pass_loc1), pass_loc1 ? "" : pass_loc1.error());
+
+        GLuint source_tex = 0, out_tex = 0, fbo = 0, caller_vbo = 0;
+        std::array<std::uint8_t, PIXEL_BYTES> src_bytes{};
+        for (unsigned y = 0; y < HEIGHT; ++y)
+            for (unsigned x = 0; x < WIDTH; ++x) {
+                const auto t = source_texel(x, y);
+                const std::size_t o = (y * WIDTH + x) * 4;
+                src_bytes[o + 0] = byte(t.r);
+                src_bytes[o + 1] = byte(t.g);
+                src_bytes[o + 2] = byte(t.b);
+                src_bytes[o + 3] = byte(t.a);
+            }
+        glGenTextures(1, &source_tex);
+        glBindTexture(GL_TEXTURE_2D, source_tex);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+        glTexImage2D(GL_TEXTURE_2D,
+            0,
+            GL_RGBA,
+            WIDTH,
+            HEIGHT,
+            0,
+            GL_RGBA,
+            GL_UNSIGNED_BYTE,
+            src_bytes.data());
+
+        glGenTextures(1, &out_tex);
+        glBindTexture(GL_TEXTURE_2D, out_tex);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+        glTexImage2D(
+            GL_TEXTURE_2D, 0, GL_RGBA, WIDTH, HEIGHT, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+        glGenFramebuffers(1, &fbo);
+        glBindFramebuffer(GL_FRAMEBUFFER, fbo);
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, out_tex, 0);
+        check(glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE,
+            "vertex_id location fbo incomplete");
+
+        Source source;
+        source.texture = source_tex;
+        source.width = WIDTH;
+        source.height = HEIGHT;
+        source.uv = {0, 0, 1, 1};
+        Target target;
+        target.framebuffer = fbo;
+        target.texture = out_tex;
+        target.width = WIDTH;
+        target.height = HEIGHT;
+        target.domain = {0, 0, 1, 1};
+
+        glViewport(0, 0, WIDTH, HEIGHT);
+        glClearColor(0, 0, 0, 0);
+        glClear(GL_COLOR_BUFFER_BIT);
+        const auto d0 =
+            pass_loc0->draw(fade_frame(0.5F, Event::Open), source, target, tint_values());
+        check(static_cast<bool>(d0), d0 ? "" : d0.error());
+        const auto pixels_loc0 = read_pixels();
+
+        // Set distinctive caller state on attribute slot 1 and verify it survives draw().
+        glGenBuffers(1, &caller_vbo);
+        glBindBuffer(GL_ARRAY_BUFFER, caller_vbo);
+        glEnableVertexAttribArray(1);
+        void *const sentinel_ptr = reinterpret_cast<void *>(std::uintptr_t{16});
+        glVertexAttribPointer(1, 2, GL_SHORT, GL_TRUE, 8, sentinel_ptr);
+        glClear(GL_COLOR_BUFFER_BIT);
+        const auto d1 =
+            pass_loc1->draw(fade_frame(0.5F, Event::Open), source, target, tint_values());
+        check(static_cast<bool>(d1), d1 ? "" : d1.error());
+        const auto pixels_loc1 = read_pixels();
+        CHECK(pixels_loc0 == pixels_loc1);
+
+        GLint enabled = 0, size = 0, type = 0, normalized = 0, stride = 0, vbo = 0;
+        void *ptr = nullptr;
+        glGetVertexAttribiv(1, GL_VERTEX_ATTRIB_ARRAY_ENABLED, &enabled);
+        glGetVertexAttribiv(1, GL_VERTEX_ATTRIB_ARRAY_SIZE, &size);
+        glGetVertexAttribiv(1, GL_VERTEX_ATTRIB_ARRAY_TYPE, &type);
+        glGetVertexAttribiv(1, GL_VERTEX_ATTRIB_ARRAY_NORMALIZED, &normalized);
+        glGetVertexAttribiv(1, GL_VERTEX_ATTRIB_ARRAY_STRIDE, &stride);
+        glGetVertexAttribiv(1, GL_VERTEX_ATTRIB_ARRAY_BUFFER_BINDING, &vbo);
+        glGetVertexAttribPointerv(1, GL_VERTEX_ATTRIB_ARRAY_POINTER, &ptr);
+        CHECK(enabled == GL_TRUE);
+        CHECK(size == 2);
+        CHECK(type == GL_SHORT);
+        CHECK(normalized == GL_TRUE);
+        CHECK(stride == 8);
+        CHECK(static_cast<GLuint>(vbo) == caller_vbo);
+        CHECK(ptr == sentinel_ptr);
+
+        glDisableVertexAttribArray(1);
+        glBindBuffer(GL_ARRAY_BUFFER, 0);
+        glBindFramebuffer(GL_FRAMEBUFFER, 0);
+        glDeleteBuffers(1, &caller_vbo);
+        glDeleteFramebuffers(1, &fbo);
+        glDeleteTextures(1, &out_tex);
+        glDeleteTextures(1, &source_tex);
+        check(glGetError() == GL_NO_ERROR, "vertex_id location test left a GL error");
     }
 
     // Every mesh and depth decline names its reason at the boundary that owns
@@ -2731,9 +3092,11 @@ void main() { color = texture(scene, hypr_uv); }
             return EXIT_FAILURE;
         }
         run_fade_draws(caps, *package, pass, vertex, fragment);
+        run_vertex_id_location_test(caps, *package, pass, vertex, fragment);
         run_mrt_draws(caps, require_split);
         run_ping_pong_draws();
         run_depth_draws(caps);
+        run_p0_depth_regressions();
         run_depth_declines();
         run_packed_field_draws();
         run_packed_field_lifetime_tests();

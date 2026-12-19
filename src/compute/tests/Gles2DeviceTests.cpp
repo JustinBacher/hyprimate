@@ -136,7 +136,34 @@ namespace {
         auto twice = descriptor("device-twice",
             "void kernel(ivec3 id, inout uvec2 result) { result = hc_read_a(id) ^ hc_read_b(id); "
             "}");
+        // Verify Device::prepare on GLES 2.0 leaves the caller's GL_CURRENT_PROGRAM unchanged.
+        GLuint caller_program = 0;
+        {
+            const GLuint vs = glCreateShader(GL_VERTEX_SHADER);
+            const char *vs_src = "attribute vec4 p; void main() { gl_Position = p; }\n";
+            glShaderSource(vs, 1, &vs_src, nullptr);
+            glCompileShader(vs);
+            const GLuint fs = glCreateShader(GL_FRAGMENT_SHADER);
+            const char *fs_src =
+                "precision mediump float; void main() { gl_FragColor = vec4(1.0); }\n";
+            glShaderSource(fs, 1, &fs_src, nullptr);
+            glCompileShader(fs);
+            caller_program = glCreateProgram();
+            glAttachShader(caller_program, vs);
+            glAttachShader(caller_program, fs);
+            glLinkProgram(caller_program);
+            glDeleteShader(vs);
+            glDeleteShader(fs);
+        }
+        glUseProgram(caller_program);
         auto add_kernel = device.prepare(add);
+        GLint current_program = 0;
+        glGetIntegerv(GL_CURRENT_PROGRAM, &current_program);
+        check(static_cast<GLuint>(current_program) == caller_program,
+            "Device::prepare on GLES 2.0 clobbered caller GL_CURRENT_PROGRAM");
+        glUseProgram(0);
+        glDeleteProgram(caller_program);
+        check(glGetError() == GL_NO_ERROR, "Device::prepare program preservation left a GL error");
         auto twice_kernel = device.prepare(twice);
         check(add_kernel && twice_kernel, "public Device uint preparation failed");
         check(add_kernel->backend() == Backend::Slibs, "ES2 did not use the raster backend");

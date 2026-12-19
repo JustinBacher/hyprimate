@@ -565,6 +565,8 @@ namespace hyprimate::compute {
                 return std::unexpected("kernel '" + desc.name + "': " + limit);
             auto plan = gles2_compute_plan(desc, Domain{}, state.caps.width, state.caps.height);
             if (!plan) return std::unexpected("kernel '" + desc.name + "': " + plan.error());
+            if (auto change = state.can_change_program(); !change)
+                return std::unexpected("kernel '" + desc.name + "': " + change.error());
             auto executor = std::make_shared<Gles2ComputeExecutor>();
             if (auto prepared = executor->prepare_gpu(*plan, state.caps.width, state.caps.height);
                 !prepared)

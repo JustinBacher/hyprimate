@@ -981,13 +981,15 @@ namespace hyprimate::compute {
         if (!state) return;
         // GPU-resident inputs are borrowed names; only the CPU route owns them.
         if (!state->gpu_inputs)
-            for (const auto texture : state->input_textures) glDeleteTextures(1, &texture);
+            for (const auto texture : state->input_textures)
+                if (texture) glDeleteTextures(1, &texture);
         if (state->own_outputs)
             for (const auto texture : state->output_textures)
                 if (texture) glDeleteTextures(1, &texture);
         for (const auto program : state->programs) glDeleteProgram(program);
         if (state->framebuffer) glDeleteFramebuffers(1, &state->framebuffer);
         if (state->vertex_buffer) glDeleteBuffers(1, &state->vertex_buffer);
+        state_.reset();
     }
 
     Result<void> Gles2ComputeExecutor::initialize(
@@ -1036,7 +1038,11 @@ namespace hyprimate::compute {
                     bindings[i].texels.data());
             }
         }
-        return build_targets(plan);
+        if (auto built = build_targets(plan); !built) {
+            release();
+            return built;
+        }
+        return {};
     }
 
     Result<void> Gles2ComputeExecutor::initialize_gpu(
@@ -1079,7 +1085,11 @@ namespace hyprimate::compute {
         state.input_textures.resize(bindings.size());
         for (std::size_t i = 0; i < bindings.size(); ++i)
             state.input_textures[i] = static_cast<GLuint>(bindings[i].texture);
-        return build_targets(plan);
+        if (auto built = build_targets(plan); !built) {
+            release();
+            return built;
+        }
+        return {};
     }
 
     Result<void> Gles2ComputeExecutor::build_targets(
@@ -1093,6 +1103,11 @@ namespace hyprimate::compute {
         auto vertex = compile_shader(GL_VERTEX_SHADER,
             "attribute vec4 hc_position;\nvoid main() { gl_Position = hc_position; }\n");
         if (!vertex) return std::unexpected(vertex.error());
+        const ScopeExit delete_vertex{[shader = *vertex] { glDeleteShader(shader); }};
+        GLint saved_program = 0;
+        glGetIntegerv(GL_CURRENT_PROGRAM, &saved_program);
+        const ScopeExit restore_program{
+            [saved_program] { glUseProgram(static_cast<GLuint>(saved_program)); }};
         const auto array_buffer = restore_array_buffer();
         glGenBuffers(1, &state.vertex_buffer);
         glBindBuffer(GL_ARRAY_BUFFER, state.vertex_buffer);
@@ -1211,7 +1226,6 @@ namespace hyprimate::compute {
                 GL_UNSIGNED_BYTE,
                 nullptr);
         }
-        glDeleteShader(*vertex);
         return {};
     }
 
@@ -1233,6 +1247,10 @@ namespace hyprimate::compute {
                 previous_clear[0], previous_clear[1], previous_clear[2], previous_clear[3]);
         }};
         const auto array_attrib = restore_array_attrib_state();
+        GLint saved_program = 0;
+        glGetIntegerv(GL_CURRENT_PROGRAM, &saved_program);
+        const ScopeExit restore_program{
+            [saved_program] { glUseProgram(static_cast<GLuint>(saved_program)); }};
         glUseProgram(pass.program);
         if (state.dynamic_dispatch) {
             if (pass.domain_location >= 0)
@@ -1314,7 +1332,11 @@ namespace hyprimate::compute {
         state_->max_width = max_width;
         state_->max_height = max_height;
         state_->input_textures.resize(plan.inputs.size());
-        return build_targets(plan, false);
+        if (auto built = build_targets(plan, false); !built) {
+            release();
+            return built;
+        }
+        return {};
     }
 
     Result<void> Gles2ComputeExecutor::dispatch_gpu(std::span<const Gles2ComputeGpuBinding> inputs,

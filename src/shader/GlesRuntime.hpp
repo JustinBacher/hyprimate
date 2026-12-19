@@ -246,7 +246,6 @@ namespace hyprimate::shader {
         const Statistics &statistics() const noexcept;
         compute::Statistics compute_statistics() const noexcept;
         const compute::Capabilities *compute_capabilities() const noexcept;
-        // Borrows one live packed uint field for a package field name. `sampled` must be the exact
         // Bind a caller-owned GLES 2.0 packed compute field for raster sampling.
         // `sampled` must be a live Device::sample output matching the package declaration;
         // the caller keeps the Field and Device alive across initialize and every draw.
