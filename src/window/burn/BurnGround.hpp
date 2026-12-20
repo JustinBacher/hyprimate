@@ -27,6 +27,9 @@ class CBurnGround {
         [[nodiscard]] float edge_contact() const noexcept {
             return m_movement.contact;
         }
+        [[nodiscard]] std::uint16_t movement_coverage() const noexcept {
+            return m_coverage;
+        }
         [[nodiscard]] bool active() const noexcept {
             return severity > 0 || m_coverage != 0;
         }
@@ -64,6 +67,7 @@ class CBurnGround {
         double flutter = 0, drag = 1, spin = 0;
         hyprimate::Edge edge = hyprimate::Edge::Left;
         double held_until = 0, edge_fraction = 0, edge_gap = 0;
+        hyprimate::Box clip{};  // Previously covered body bounding the airborne fragment.
     };
     struct Opening {
         hyprimate::BurnFront front;

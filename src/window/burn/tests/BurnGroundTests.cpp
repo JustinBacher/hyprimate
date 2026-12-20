@@ -372,7 +372,7 @@ int main() {
             [](const Particle &p) { return p.kind == Particle::Kind::Paper && p.age == 0; }));
     }
     {
-        // Growth heats only the outer lip, shrinkage the exposed strips. Both work without debris.
+        // growth heats nothing; shrink exposes strips. Both work without debris.
         CBurnGround ground;
         ground.tick(screen(0));
         auto no_debris = params;
@@ -380,10 +380,10 @@ int main() {
         const Box SMALL{190, 190, 100, 100}, LARGE{170, 170, 140, 140};
         move(ground, SMALL, LARGE, no_debris, 78);
         const auto &lip = area(ground);
-        CHECK(cell(lip, {155, 225}).movement_heat() > 0);
-        CHECK(cell(lip, {325, 225}).movement_heat() > 0);
-        CHECK(cell(lip, {225, 155}).movement_heat() > 0);
-        CHECK(cell(lip, {225, 325}).movement_heat() > 0);
+        CHECK(cell(lip, {155, 225}).movement_heat() == 0);
+        CHECK(cell(lip, {325, 225}).movement_heat() == 0);
+        CHECK(cell(lip, {225, 155}).movement_heat() == 0);
+        CHECK(cell(lip, {225, 325}).movement_heat() == 0);
         CHECK(cell(lip, {135, 225}).movement_damage() == 0);
         CHECK(cell(lip, {175, 225}).movement_damage() == 0);
         CHECK(particles(lip).empty());
@@ -578,6 +578,32 @@ int main() {
         CHECK(area(first).cell_left == CBurnGround::WIDTH &&
               area(first).cell_top == CBurnGround::HEIGHT && area(first).cell_right == 0 &&
               area(first).cell_bottom == 0);
+    }
+    {
+        // Only the top edge recedes; the growing sides must not light the diagonal corners.
+        CBurnGround ground;
+        ground.tick(screen(0));
+        const BurnParams debris = debris_settings();
+        const Box FROM{200, 200, 100, 100}, TO{150, 220, 160, 80};
+        move(ground, FROM, TO, debris, 91);
+        const auto &field = area(ground);
+        const auto LIVE = particles(field);
+        CHECK(!LIVE.empty());
+        for (const auto &p : LIVE) {
+            CHECK(p.source.x >= FROM.x && p.source.x <= FROM.x + FROM.w);
+            CHECK(p.source.y >= FROM.y && p.source.y <= TO.y);
+        }
+        CHECK(cell(field, {205, 205}).movement_damage() > 0);
+        CHECK(cell(field, {205, 250}).movement_damage() == 0);
+        CHECK(cell(field, {165, 215}).movement_damage() == 0);
+    }
+    {
+        // Zero delta is a no-op: nothing is burned and no debris is born.
+        CBurnGround ground;
+        ground.tick(screen(0));
+        const Box FIXED{200, 200, 100, 100};
+        move(ground, FIXED, FIXED, debris_settings(), 92);
+        CHECK(!ground.active(1));
     }
     return g_failures == 0 ? 0 : 1;
 }

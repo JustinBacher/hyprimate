@@ -24,6 +24,11 @@ namespace {
             double edge, double low, double high, double fraction, double gap) const noexcept {
             return point(edge + (low_side ? -gap : gap), std::lerp(low, high, fraction));
         }
+        // Fraction of the window's travel at which its moving edge reaches `normal`.
+        [[nodiscard]] double crossing(double normal) const noexcept {
+            const double TRAVEL = to - from;
+            return TRAVEL == 0 ? 1. : std::clamp((normal - from) / TRAVEL, 0., 1.);
+        }
         [[nodiscard]] Vec2 source(double start, double end, double tangent) const noexcept {
             // The projected tangent interval intersects the strip. Clip its time
             // span to the two linear edge endpoints to find a point inside it.
@@ -57,6 +62,13 @@ namespace {
             to.x,
             from.x + from.w,
             to.x + to.w};
+    }
+    // The covered window rectangle at fraction t of the sample's travel.
+    Box window_at(Box from, Box to, double t) noexcept {
+        return {std::lerp(from.x, to.x, t),
+            std::lerp(from.y, to.y, t),
+            std::lerp(from.w, to.w, t),
+            std::lerp(from.h, to.h, t)};
     }
     double separation_squared(Vec2 a, Vec2 b) noexcept {
         const double X = a.x - b.x, Y = a.y - b.y;
@@ -145,6 +157,7 @@ void CBurnGround::stamp_movement(Area &area,
             particle.held_until = particle.age;
         } else {
             particle.position = ANCHOR;
+            if (!inside(ANCHOR, particle.clip)) particle.clip = from;
         }
     }
 
@@ -170,27 +183,13 @@ void CBurnGround::stamp_movement(Area &area,
         area.screen.y, area.screen.h / (HEIGHT * COVERAGE_SIDE), HEIGHT * COVERAGE_SIDE};
     const auto DRAW = [&] { return unit_draw(m_rng); };
 
-    // A receding edge sweeps just the wallpaper it reveals. At a given
-    // normal coordinate, its tangent interval is the actual interpolated edge,
-    // not the future client box or the entire sweep's bounding rectangle.
+    // Advancing edges heat the client rim only. Receding edges expose wallpaper.
     for (const auto SIDE : SIDES) {
-        auto EDGE = edge_sweep(from, to, SIDE);
-        const bool ADVANCING = !EDGE.recedes();
-        if (ADVANCING) {
-            // Only a growing dimension pushes a narrow hot lip ahead of the window.
-            // Sweep its outer edge, never the whole newly covered client area.
-            if (!motion.resized || EDGE.from == EDGE.to ||
-                (EDGE.vertical ? to.w <= from.w : to.h <= from.h))
-                continue;
-            constexpr double REACH = 22;
-            const double SIGN = EDGE.low_side ? -1 : 1;
-            EDGE.from = EDGE.to + SIGN * std::max(0., REACH - std::abs(EDGE.to - EDGE.from));
-            EDGE.to += SIGN * REACH;
-        }
-        // The leading lip is transient. It must not exhaust the paper budget for
-        // a subsequent contraction that exposes the very same strip.
-        const float STAY = ADVANCING ? std::min(LIFETIME, .04F) : LIFETIME;
-        const float RECOVER = ADVANCING ? std::min(HEALING, .20F) : HEALING;
+        const auto EDGE = edge_sweep(from, to, SIDE);
+        if (!EDGE.recedes()) continue;
+        // A receding edge sweeps just the wallpaper it reveals. At a given
+        // normal coordinate, its tangent interval is the actual interpolated edge,
+        // not the future client box or the entire sweep's bounding rectangle.
         const auto &normal = EDGE.vertical ? X : Y;
         const auto &tangent = EDGE.vertical ? Y : X;
         const double START = std::min(EDGE.from, EDGE.to), END = std::max(EDGE.from, EDGE.to);
@@ -210,8 +209,7 @@ void CBurnGround::stamp_movement(Area &area,
         // A short-lived contact glow travels with the receding edge even
         // across spent paper. It never restarts healing or emits debris.
         const double SAMPLE = std::max(0., motion.sample_seconds);
-        const float CONTACT =
-            ADVANCING ? 0.F : float(std::min(1., std::abs(TRAVEL) / std::max(1., 650. * SAMPLE)));
+        const float CONTACT = float(std::min(1., std::abs(TRAVEL) / std::max(1., 650. * SAMPLE)));
         // Near-edge sources get first use of the bounded particle budget.
         for (std::size_t layer = FIRST; layer < LAST; ++layer) {
             const auto N = EDGE.low_side ? LAST - 1 - (layer - FIRST) : layer;
@@ -224,10 +222,17 @@ void CBurnGround::stamp_movement(Area &area,
             // radius per frame: fast swipes must not leave isolated stripes.
             const float GLOW =
                 std::max(0.F, CONTACT - float((1. - T1) * SAMPLE / Cell::CONTACT_SECONDS));
-            const double LOW = std::min(std::lerp(EDGE.low_from, EDGE.low_to, T0),
+            // Between overlapping samples only the previous body can be
+            // uncovered. Do not light the triangle outside both placements
+            // at a diagonal corner. Disjoint swipes need the full sweep.
+            double LOW = std::min(std::lerp(EDGE.low_from, EDGE.low_to, T0),
                 std::lerp(EDGE.low_from, EDGE.low_to, T1));
-            const double HIGH = std::max(std::lerp(EDGE.high_from, EDGE.high_to, T0),
+            double HIGH = std::max(std::lerp(EDGE.high_from, EDGE.high_to, T0),
                 std::lerp(EDGE.high_from, EDGE.high_to, T1));
+            if (CONTIGUOUS) {
+                LOW = std::max(LOW, EDGE.low_from);
+                HIGH = std::min(HIGH, EDGE.high_from);
+            }
             const auto [BEGIN, END_TANGENT] = tangent.crossed(LOW, HIGH);
             for (std::size_t t = BEGIN; t < END_TANGENT; ++t) {
                 const double TAN_LOW = std::max(LOW, tangent.boundary(t));
@@ -239,7 +244,7 @@ void CBurnGround::stamp_movement(Area &area,
                 const auto BIT = static_cast<std::uint16_t>(
                     1U << ((ROW % COVERAGE_SIDE) * COVERAGE_SIDE + COLUMN % COVERAGE_SIDE));
                 auto &cell = area.cells[INDEX];
-                const float MATERIAL = cell.kindle(BIT, INDEX, STAY, RECOVER);
+                const float MATERIAL = cell.kindle(BIT, INDEX, LIFETIME, HEALING);
                 cell.m_movement.contact = std::max(cell.m_movement.contact, GLOW);
                 if (MATERIAL > 0 && (COLUMN / COVERAGE_SIDE < area.cell_left ||
                                         COLUMN / COVERAGE_SIDE >= area.cell_right ||
@@ -256,6 +261,7 @@ void CBurnGround::stamp_movement(Area &area,
                         continue;
                     --candidate.budget;
                     const Vec2 SOURCE = EDGE.source(T0, T1, std::lerp(TAN_LOW, TAN_HIGH, DRAW()));
+                    const double SOURCE_NORMAL = EDGE.vertical ? SOURCE.x : SOURCE.y;
                     const bool PAPER = candidate.kind == Kind::Paper;
                     const bool SMOKE = candidate.kind == Kind::Smoke;
                     const double SIZE_SAMPLE = DRAW();
@@ -299,10 +305,11 @@ void CBurnGround::stamp_movement(Area &area,
                                 const double DIRECTION = DRAW() < .5 ? -1 : 1;
                                 return DIRECTION * (1.5 + DRAW() * 5);
                             }(),
-                        .edge = SIDE};
-                    const double SOURCE_NORMAL = EDGE.vertical ? SOURCE.x : SOURCE.y;
+                        .edge = SIDE,
+                        .clip =
+                            CONTIGUOUS ? from : window_at(from, to, EDGE.crossing(SOURCE_NORMAL))};
                     const double SOURCE_TANGENT = EDGE.vertical ? SOURCE.y : SOURCE.x;
-                    if (PAPER && !ADVANCING && std::abs(SOURCE_NORMAL - EDGE.to) < 14 &&
+                    if (PAPER && std::abs(SOURCE_NORMAL - EDGE.to) < 14 &&
                         SOURCE_TANGENT >= EDGE.low_to && SOURCE_TANGENT <= EDGE.high_to &&
                         DRAW() < .52) {
                         p.edge_fraction =
