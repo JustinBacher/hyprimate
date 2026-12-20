@@ -204,8 +204,8 @@ static std::int32_t update(bool visual) {
                             1.F/CBurnGround::WIDTH, 1.F/CBurnGround::HEIGHT};
                         if (movement_pass) {
                             if (*std::max_element(motion.begin(), motion.end()) <= 0.02F) continue;
-                            visual_instances[visual_count++] = {rect, motion, {},
-                                {1, 0, std::max({a[3], b[3], c[3], d[3]}), 0}};
+                            visual_instances[visual_count++] = {rect, motion,
+                                {a[3], b[3], c[3], d[3]}, {1, 0, 0, 0}};
                         } else {
                             if (*std::max_element(coarse.begin(), coarse.end()) <= 0) continue;
                             const std::array<float, 4> heat{a[5], b[5], c[5], d[5]};
@@ -230,10 +230,15 @@ static std::int32_t update(bool visual) {
             for (std::size_t i = 0; i < area.particle_count; ++i) {
                 const auto &p = area.particles[i];
                 const float fade = static_cast<float>(std::clamp(1.0 - p.age / p.lifetime, 0.0, 1.0));
+                const double flight = std::max(0., p.age - p.held_until);
+                const float birth_angle = float(p.angle - p.spin * flight);
+                // movement carries output-local birth UV, signed fold and logical radius.
                 append({{float((p.position.x-p.size-box.x)/box.w), float((p.position.y-p.size-box.y)/box.h),
                     float(2*p.size/box.w), float(2*p.size/box.h)},
                     {fade, float(p.angle), float(p.char_depth), float(p.shape)},
-                    {0, 0, 0, 0}, {2.F + float(p.kind), 0, 0, 0}});
+                    {float((p.source.x-box.x)/box.w), float((p.source.y-box.y)/box.h),
+                        float(p.fold), float(p.size)},
+                    {2.F + float(p.kind), birth_angle, float(flight), 0}});
             }
         }
         const HyprimateParameterV1 visual_parameter{HYPRIMATE_INT, 0,

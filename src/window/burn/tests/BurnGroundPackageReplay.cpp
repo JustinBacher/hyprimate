@@ -614,6 +614,27 @@ int main(int argc, char **argv) try {
         "wallpaper-backed Burn movement rendered no visible visual field");
     require(wallpaper_left_pixels.differs(wallpaper_right_pixels),
         "Burn visual continuation ignored asymmetric output-local original wallpapers");
+    // Once the heat is gone, the remaining stain must transmit the desktop
+    // rather than covering it with an opaque backing. All debris has expired.
+    for (int i = 0; i < 6; ++i) wallpaper_left({}, .21);
+    require(wallpaper_left_pixels.visible > 0, "cooled movement left no healing stain");
+    for (std::size_t i = 3; i < wallpaper_left_pixels.rgba.size(); i += 4)
+        require(wallpaper_left_pixels.rgba[i] < 64, "cooled movement obscured the wallpaper");
+
+    // Let a fresh strip heal before its shreds land. With no surface, smoke
+    // or embers, only the airborne paper can respond to a change of print.
+    auto peel = record(HYPRIMATE_RESIZE, {50, 80, 320, 440}, {50, 80, 80, 440}, 1.F, 9401);
+    peel.scorch_lifetime = peel.smoke_density = peel.ember_density = 0;
+    peel.healing_duration = .04F;
+    peel.fragment_density = 2;
+    for (int i = 0; i < 10; ++i) wallpaper_left({}, .21);
+    wallpaper_left({peel}, .016);
+    wallpaper_left({}, .13);
+    const auto printed = wallpaper_left_pixels;
+    environment_a.original = source_texture_b;
+    wallpaper_left({}, 0);
+    require(printed.visible > 0 && printed.differs(wallpaper_left_pixels),
+        "detached paper did not carry the wallpaper print");
     glDeleteTextures(1, &source_texture_a);
     glDeleteTextures(1, &source_texture_b);
     const Box a{100, 100, 250, 190}, b{160, 145, 250, 190}, c{200, 145, 180, 240};

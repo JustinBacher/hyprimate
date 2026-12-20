@@ -152,9 +152,9 @@ void CBurnGround::stamp_movement(Area &area,
         unsigned budget;
     };
     std::array emission{
-        Emission{Kind::Paper, .48 * std::clamp(params.fragment_density, 0., 2.), 24},
-        Emission{Kind::Smoke, .12 * std::clamp(params.smoke_density, 0., 2.), 4},
-        Emission{Kind::Ember, .075 * std::clamp(params.ember_density, 0., 2.), 6},
+        Emission{Kind::Paper, .11 * std::clamp(params.fragment_density, 0., 2.), 24},
+        Emission{Kind::Smoke, .055 * std::clamp(params.smoke_density, 0., 2.), 4},
+        Emission{Kind::Ember, .063 * std::clamp(params.ember_density, 0., 2.), 6},
     };
     const double HEADING = params.wind_direction * std::numbers::pi / 180.;
     const double STRENGTH = std::max(0., params.wind_strength);
@@ -171,8 +171,23 @@ void CBurnGround::stamp_movement(Area &area,
     // normal coordinate, its tangent interval is the actual interpolated edge,
     // not the future client box or the entire sweep's bounding rectangle.
     for (const auto SIDE : SIDES) {
-        const auto EDGE = edge_sweep(from, to, SIDE);
-        if (!EDGE.recedes()) continue;
+        auto EDGE = edge_sweep(from, to, SIDE);
+        const bool ADVANCING = !EDGE.recedes();
+        if (ADVANCING) {
+            // Only a growing dimension pushes a narrow hot lip ahead of the window.
+            // Sweep its outer edge, never the whole newly covered client area.
+            if (!motion.resized || EDGE.from == EDGE.to ||
+                (EDGE.vertical ? to.w <= from.w : to.h <= from.h))
+                continue;
+            constexpr double REACH = 22;
+            const double SIGN = EDGE.low_side ? -1 : 1;
+            EDGE.from = EDGE.to + SIGN * std::max(0., REACH - std::abs(EDGE.to - EDGE.from));
+            EDGE.to += SIGN * REACH;
+        }
+        // The leading lip is transient. It must not exhaust the paper budget for
+        // a subsequent contraction that exposes the very same strip.
+        const float STAY = ADVANCING ? std::min(LIFETIME, .04F) : LIFETIME;
+        const float RECOVER = ADVANCING ? std::min(HEALING, .20F) : HEALING;
         const auto &normal = EDGE.vertical ? X : Y;
         const auto &tangent = EDGE.vertical ? Y : X;
         const double START = std::min(EDGE.from, EDGE.to), END = std::max(EDGE.from, EDGE.to);
@@ -212,7 +227,7 @@ void CBurnGround::stamp_movement(Area &area,
                 const auto BIT = static_cast<std::uint16_t>(
                     1U << ((ROW % COVERAGE_SIDE) * COVERAGE_SIDE + COLUMN % COVERAGE_SIDE));
                 auto &cell = area.cells[INDEX];
-                const float MATERIAL = cell.kindle(BIT, INDEX, LIFETIME, HEALING);
+                const float MATERIAL = cell.kindle(BIT, INDEX, STAY, RECOVER);
                 if (MATERIAL > 0 && (COLUMN / COVERAGE_SIDE < area.cell_left ||
                                         COLUMN / COVERAGE_SIDE >= area.cell_right ||
                                         ROW / COVERAGE_SIDE < area.cell_top ||
@@ -231,13 +246,13 @@ void CBurnGround::stamp_movement(Area &area,
                     const bool PAPER = candidate.kind == Kind::Paper;
                     const bool SMOKE = candidate.kind == Kind::Smoke;
                     const double SIZE_SAMPLE = DRAW();
-                    const double SIZE = PAPER   ? 5 + 23 * SIZE_SAMPLE * SIZE_SAMPLE
+                    const double SIZE = PAPER   ? 6 + 22 * SIZE_SAMPLE * SIZE_SAMPLE
                                         : SMOKE ? 7 + 12 * SIZE_SAMPLE
                                                 : .8 + 1.8 * SIZE_SAMPLE;
                     const double PEEL =
-                        PAPER ? 42 + DRAW() * 50 : (SMOKE ? 5 + DRAW() * 14 : 14 + DRAW() * 38);
+                        PAPER ? 58 + DRAW() * 74 : (SMOKE ? 5 + DRAW() * 14 : 14 + DRAW() * 38);
                     const double LIFT =
-                        PAPER ? 10 + DRAW() * 20 : (SMOKE ? 20 + DRAW() * 23 : 26 + DRAW() * 41);
+                        PAPER ? 108 + DRAW() * 120 : (SMOKE ? 20 + DRAW() * 23 : 26 + DRAW() * 41);
                     const double WIND_FACTOR = PAPER ? .18 : SMOKE ? .42 : .32;
                     const double DRAG = PAPER   ? .75 + (28 - SIZE) * .037
                                         : SMOKE ? 2.6 - (SIZE - 7) * .08
@@ -248,7 +263,7 @@ void CBurnGround::stamp_movement(Area &area,
                         .window_owned = WINDOW_OWNED,
                         .position = SOURCE,
                         .source = SOURCE,
-                        .lifetime = PAPER   ? .8 + DRAW() * .85
+                        .lifetime = PAPER   ? .70 + DRAW() * .47
                                     : SMOKE ? .55 + DRAW() * .65
                                             : .35 + DRAW() * .65,
                         .size = SIZE,
@@ -274,7 +289,7 @@ void CBurnGround::stamp_movement(Area &area,
                         .edge = SIDE};
                     const double SOURCE_NORMAL = EDGE.vertical ? SOURCE.x : SOURCE.y;
                     const double SOURCE_TANGENT = EDGE.vertical ? SOURCE.y : SOURCE.x;
-                    if (PAPER && std::abs(SOURCE_NORMAL - EDGE.to) < 14 &&
+                    if (PAPER && !ADVANCING && std::abs(SOURCE_NORMAL - EDGE.to) < 14 &&
                         SOURCE_TANGENT >= EDGE.low_to && SOURCE_TANGENT <= EDGE.high_to &&
                         DRAW() < .52) {
                         p.edge_fraction =
@@ -284,7 +299,7 @@ void CBurnGround::stamp_movement(Area &area,
                             EDGE.to, EDGE.low_to, EDGE.high_to, p.edge_fraction, p.edge_gap);
                         if (inside(ANCHOR, area.screen)) {
                             p.position = ANCHOR;
-                            p.held_until = .10 + DRAW() * .20;
+                            p.held_until = .045 + DRAW() * .085;
                         }
                     }
                     if (area.particle_count == MAX_PARTICLES) break;

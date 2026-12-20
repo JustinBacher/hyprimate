@@ -8,7 +8,7 @@ flat out vec4 misc;
 out vec2 localUV;
 out vec2 hypr_uv;
 out float damage;
-out float movementDamage;
+out float secondary;
 void main() {
     vec2 corner = vec2(float(gl_VertexID & 1), float((gl_VertexID >> 1) & 1));
     vec2 p = instanceRect.xy + corner * instanceRect.zw;
@@ -20,6 +20,6 @@ void main() {
     misc = instanceMisc;
     damage = mix(mix(instanceValues.x, instanceValues.y, corner.x),
                  mix(instanceValues.z, instanceValues.w, corner.x), corner.y);
-    movementDamage = mix(mix(instanceMovement.x, instanceMovement.y, corner.x),
+    secondary = mix(mix(instanceMovement.x, instanceMovement.y, corner.x),
                          mix(instanceMovement.z, instanceMovement.w, corner.x), corner.y);
 }

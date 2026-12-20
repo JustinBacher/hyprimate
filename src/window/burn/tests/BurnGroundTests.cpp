@@ -366,14 +366,22 @@ int main() {
             [](const Particle &p) { return p.kind == Particle::Kind::Paper && p.age == 0; }));
     }
     {
-        // Expanding edges reveal nothing; shrinking on any side exposes its
-        // own strip. Turning emission off does not turn off movement damage.
+        // Growth heats only the outer lip, shrinkage the exposed strips. Both work without debris.
         CBurnGround ground;
         ground.tick(screen(0));
         auto no_debris = params;
         no_debris.fragment_density = no_debris.ember_density = no_debris.smoke_density = 0;
         const Box SMALL{190, 190, 100, 100}, LARGE{170, 170, 140, 140};
         move(ground, SMALL, LARGE, no_debris, 78);
+        const auto &lip = area(ground);
+        CHECK(cell(lip, {155, 225}).movement_heat() > 0);
+        CHECK(cell(lip, {325, 225}).movement_heat() > 0);
+        CHECK(cell(lip, {225, 155}).movement_heat() > 0);
+        CHECK(cell(lip, {225, 325}).movement_heat() > 0);
+        CHECK(cell(lip, {135, 225}).movement_damage() == 0);
+        CHECK(cell(lip, {175, 225}).movement_damage() == 0);
+        CHECK(particles(lip).empty());
+        ground.tick(screen(.3));
         CHECK(!ground.active(1));
         move(ground, LARGE, SMALL, no_debris, 78);
         const auto &field = area(ground);

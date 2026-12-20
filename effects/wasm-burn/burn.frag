@@ -147,9 +147,11 @@ void main() {
         vec4 edge=vec4(p,body_capture.zw*hypr_size-p);
         if(all(greaterThanEqual(edge,vec4(0.0))) && any(lessThan(edge,vec4(14.0)))) {
             float grain=burnGrain(p*0.095+vec2(seed_phase,hypr_elapsed*6.0));
-            vec4 glow=motion_heat*(1.0-smoothstep(vec4(0.0),vec4(7.0+7.0*grain),edge));
+            vec4 glow=motion_heat*(1.0-smoothstep(vec4(0.0),vec4(5.0+5.0*grain),edge));
             float strength=max(max(glow.x,glow.y),max(glow.z,glow.w));
-            content=mix(content,charPalette(0.8,strength*(0.65+0.45*grain)),strength);
+            // A warm reflection on the bevel, not a second burnt sheet over the client.
+            vec3 reflected=vec3(1.0,0.18+0.25*grain,0.035);
+            content=mix(content,reflected,strength*strength*(0.66+0.28*grain));
         }
     }
     vec3 n=normalize(surfaceNormal);
