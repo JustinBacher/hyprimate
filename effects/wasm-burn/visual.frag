@@ -65,9 +65,8 @@ vec3 movementGrain(vec2 point) {
     vec2 slope=mix(vec2(b-a,c-a),vec2(d-c,d-b),t.yx)*6.0*f*(1.0-f);
     return vec3(mix(mix(a,b,t.x),mix(c,d,t.x),t.y),slope);
 }
-// The paper and its detached shreds share output-local coordinates. Only use
-// the host-provided original; without one the low-alpha tint below lets the
-// compositor's existing wallpaper show through.
+// Keep the print, heat and erosion in output logical coordinates. The same
+// tear travels through all three finishes; only the exposed material changes.
 vec4 movementSurface(vec2 paper, float state, float heat) {
     const mat2 TURN=mat2(0.8,-0.6,0.6,0.8);
     vec3 stock=movementGrain(paper*0.014+vec2(9.3,18.7));
@@ -75,44 +74,76 @@ vec4 movementSurface(vec2 paper, float state, float heat) {
     vec2 angled=TURN*paper;
     vec3 rag=movementGrain(angled*0.126+vec2(18.6,7.1));
     float grain=0.39*stock.x+0.40*broad.x+0.21*rag.x;
-    float stain=smoothstep(0.0,0.38,state-0.08-0.46*grain);
-    if(stain<=0.0) return vec4(0.0);
-
-    // A narrow, uneven curl travels through the heated region. Cooling kills
-    // the incandescent seam first; recovering paper then closes the stain.
-    float hot=smoothstep(0.045,0.57,heat);
-    float bite=state-0.36-0.97*grain-0.13*(1.0-hot);
-    vec2 slope=-0.97*(0.39*0.014*stock.yz+0.40*0.037*broad.yz+0.21*0.126*(rag.yz*TURN));
-    float scale=inversesqrt(max(dot(slope,slope),0.0004));
-    float rim=bite*scale;
-    float facing=dot(slope*scale,vec2(-0.66,-0.75));
     float fiber=burnGrain(angled*vec2(0.31,0.067)+vec2(13.5,26.8));
-    float distance=abs(rim+0.8*(fiber-0.5));
-    float lip=1.0-smoothstep(0.0,4.5,distance);
+    float hot=smoothstep(0.09,0.61,heat);
+    float contact=smoothstep(0.53,0.96,heat);
+    float cooling=smoothstep(0.008,0.16,heat);
+    float bite=state-0.32-1.09*grain-0.30*(1.0-cooling);
+    float stain=smoothstep(-0.40,-0.06,bite)*smoothstep(0.0,0.35,state);
+    if(stain<=0.0 && contact<=0.0) return vec4(0.0);
+
+    // Convert the distance to the erosion contour into logical pixels. The
+    // signed slope lights the raised side and shadows the exposed paper.
+    vec2 slope=-1.09*(0.39*0.014*stock.yz+0.40*0.037*broad.yz+0.21*0.126*(rag.yz*TURN));
+    float scale=inversesqrt(max(dot(slope,slope),0.0004));
+    float rim=bite*scale+1.9*(fiber-0.5);
+    float facing=dot(slope*scale,vec2(-0.66,-0.75));
+    float distance=abs(rim);
+    float lip=1.0-smoothstep(0.4,3.9,distance);
     float curl=smoothstep(-7.0,-3.0,rim)*(1.0-smoothstep(-3.0,0.0,rim));
-    float shadow=smoothstep(-0.5,0.5,rim)*(1.0-smoothstep(0.5,5.0,rim));
+    float shadow=smoothstep(-0.5,0.5,rim)*(1.0-smoothstep(0.5,6.0,rim));
+    float interior=smoothstep(-0.8,1.0,rim);
     vec4 source=hypr_sample_wallpaper_original(hypr_uv);
     vec3 ink=source.a>0.001 ? source.rgb/source.a : vec3(0.0);
-    float light=dot(ink,vec3(0.2126,0.7152,0.0722));
-    vec3 toasted=0.44*ink+light*vec3(0.29,0.16,0.084)+vec3(0.035,0.012,0.008);
-    float relief=smoothstep(0.0,0.35,heat);
-    toasted*=1.0-0.48*shadow*relief;
-    toasted+=vec3(0.29,0.21,0.13)*curl*max(facing,0.0)*relief;
-    float charred=lip*relief;
-    vec3 surface=mix(toasted,vec3(0.10,0.047,0.025)*(0.55+fiber),charred);
-    float spark=hot*(0.44+1.06*rag.x+0.61*fiber);
+    vec3 charred=vec3(0.095,0.033,0.014)*(0.55+fiber);
+    vec3 surface;
+    vec3 light=vec3(0.0);
+    float opening=0.0;
+    float opacity;
+    if(finish==1) {
+        // Scorch: leave the landscape continuous even inside the tear.
+        surface=ink*vec3(0.93,0.85,0.77)+vec3(0.025,0.009,0.003);
+        opacity=mix(0.10,0.68,source.a);
+    } else {
+        vec3 toasted=ink*vec3(0.62,0.37,0.19)+vec3(0.085,0.024,0.006);
+        vec3 coal=ink*vec3(0.20,0.077,0.04)+charred*(0.60+0.55*rag.x);
+        surface=mix(toasted,coal,interior);
+        opacity=mix(mix(0.20,0.77,source.a),1.0,interior);
+        if(finish==0) {
+            // Ember: fine, branching fissures, anchored in the char. The
+            // fissures smolder longer than the bright edge that started them.
+            vec2 veins=vec2(broad.x+0.26*(rag.x-0.5),rag.x+0.29*(fiber-0.5));
+            vec2 cracks=1.0-smoothstep(vec2(0.0),vec2(0.040,0.071),abs(veins-0.5));
+            float ember=interior*cooling*max(cracks.x,cracks.y*0.48)*
+                smoothstep(0.24,0.68,stock.x+0.44*fiber);
+            light+=vec3(1.14,0.20,0.012)*ember;
+        } else {
+            // Erradicate: the hole opens behind the ignition line and narrows
+            // as it cools. Only its perimeter emits light, never its interior.
+            float erode=smoothstep(0.018,0.22,heat)*(1.0-smoothstep(0.50,0.85,heat));
+            float cut=min(rim,19.0)-2.6+0.8*(fiber-0.5)-18.0*(1.0-erode);
+            opening=smoothstep(-0.55,0.55,cut);
+            light+=vec3(1.33,0.35,0.044)*exp(-abs(cut+0.5)*1.6)*cooling*(0.38+fiber);
+        }
+    }
+    surface*=1.0-0.63*shadow;
+    surface=mix(surface,charred,lip*0.92);
+    surface+=vec3(0.34,0.22,0.12)*curl*max(facing,0.0);
+    float spark=hot*(0.22+1.05*rag.x+0.56*fiber);
     float core=exp(-distance*1.15)*spark;
-    surface+=fireLight(vec3(2.0,0.56,0.04)*core+vec3(0.0,0.50,0.40)*core*core+
-        vec3(0.69,0.143,0.012)*exp(-distance*0.21)*spark);
-    float tint=mix(0.22,0.77,source.a)*(0.12+0.88*relief);
-    float alpha=stain*mix(tint,1.0,charred);
-    return vec4(min(surface,vec3(1.0))*alpha,alpha);
+    light+=vec3(2.0,0.56,0.04)*core+vec3(0.0,0.50,0.40)*core*core+
+        vec3(0.65,0.12,0.008)*exp(-distance*0.26)*spark;
+    light+=vec3(1.68,0.40,0.031)*contact*(0.18+rag.x+0.32*fiber);
+    float strength=stain*mix(opacity,1.0,lip)*(0.065+0.935*cooling);
+    float alpha=max(strength,contact*0.9);
+    vec3 rgb=min(surface+fireLight(light),vec3(1.0));
+    return mix(vec4(rgb*alpha,alpha),vec4(0.0,0.0,0.0,1.0),opening);
 }
 
 vec4 paperFlake(vec2 q) {
     float age=1.0-values.x;
     float seed=values.w;
-    float lift=smoothstep(0.0,0.15,misc.z);
+    float lift=smoothstep(0.0,0.15,fract(misc.x));
     float fold=movementValues.z;
     float c=cos(values.y), s=sin(values.y);
     vec2 p=mat2(c,-s,s,c)*q/(1.0-0.42*age*age);
@@ -148,7 +179,7 @@ void main() {
     if(hypr_blur_mask) discard;
     vec2 paper=visual_logical_screen.xy+hypr_uv*visual_logical_screen.zw;
     if(misc.x>=1.5) {
-        vec2 q=localUV*2.0-1.0;
+        vec2 q=(paper-misc.zw)/movementValues.w;
         if(misc.x<2.5) {
             color=paperFlake(q); return;
         }
@@ -172,5 +203,10 @@ void main() {
         vec3 scorched=burnChar(desaturated,(1.0-scorch)*0.055*2.6,0.055,paper/800.0,heat);
         color=vec4(scorched*scorch,scorch); return;
     }
+    // The instance carries a 4x4 mask of the swept paper, independent of
+    // the interpolated damage and heat shared with neighboring cells.
+    vec2 tile=min(floor(localUV*4.0),vec2(3.0));
+    float bit=tile.x+4.0*tile.y;
+    if(mod(floor(misc.y*exp2(-bit)),2.0)<0.5) discard;
     color=movementSurface(paper,damage,secondary);
 }

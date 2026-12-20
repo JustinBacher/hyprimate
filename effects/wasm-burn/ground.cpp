@@ -19,6 +19,23 @@ struct VisualInstance { std::array<float, 4> rect, values, movement, misc; };
 constexpr std::size_t MAX_VISUAL = 2 * CELLS + CBurnGround::MAX_AREAS * CBurnGround::MAX_PARTICLES;
 std::array<VisualInstance, MAX_VISUAL> visual_instances{};
 std::array<std::array<std::uint8_t, 4>, CELLS> atlas{}, field{};
+// A sweep records any touched quarter-cell. Drop its outermost subtiles so
+// interpolating the field cannot color a pixel beyond the window path.
+std::array<std::uint16_t, CELLS> coverage{};
+unsigned inner_coverage(std::size_t i) {
+    constexpr auto width = CBurnGround::WIDTH;
+    const auto horizontal = [](std::size_t at) -> unsigned {
+        const unsigned mask = coverage[at];
+        const unsigned left = at % width ? coverage[at - 1] : 0xFFFF;
+        const unsigned right = at % width + 1 < width ? coverage[at + 1] : 0xFFFF;
+        return mask & ((mask << 1 & 0xEEEE) | (left >> 3 & 0x1111)) &
+            ((mask >> 1 & 0x7777) | (right << 3 & 0x8888));
+    };
+    const unsigned row = horizontal(i);
+    const unsigned above = i >= width ? horizontal(i - width) : 0xFFFF;
+    const unsigned below = i + width < CELLS ? horizontal(i + width) : 0xFFFF;
+    return row & ((row << 4) | (above >> 12)) & ((row >> 4) | (below << 12));
+}
 std::array<BurnGroundRecord, MAX_RECORDS> records{};
 std::array<HyprimateContinuationRecordInfoV1, MAX_RECORDS> metadata{};
 std::array<HyprimateContinuationNoticeV1, MAX_RECORDS> notices{};
@@ -134,6 +151,7 @@ static std::int32_t update(bool visual) {
             right = std::max(right, x1); bottom = std::max(bottom, y1);
         };
         field.fill({});
+        coverage.fill(0);
         int min_x = int(CBurnGround::WIDTH), min_y = int(CBurnGround::HEIGHT), max_x = -1, max_y = -1;
         bool has_scorch = false, has_movement = false;
         for (const auto &area : model.ground.areas()) {
@@ -161,6 +179,7 @@ static std::int32_t update(bool visual) {
                 }
                 if (movement > 0) {
                     has_movement = true;
+                    coverage[i] |= cell.movement_coverage();
                     field[i][2] = std::max(field[i][2], visual_byte(movement));
                     field[i][3] = std::max(field[i][3], visual_byte(std::max(contact, cell.movement_heat())));
                 }
@@ -217,9 +236,12 @@ static std::int32_t update(bool visual) {
                         const std::array<float, 4> rect{float(x)/CBurnGround::WIDTH, float(y)/CBurnGround::HEIGHT,
                             1.F/CBurnGround::WIDTH, 1.F/CBurnGround::HEIGHT};
                         if (movement_pass) {
-                            if (*std::max_element(motion.begin(), motion.end()) <= 0.02F) continue;
+                            const auto i = std::size_t(y) * CBurnGround::WIDTH + std::size_t(x);
+                            if (!coverage[i]) continue;
+                            const unsigned mask = inner_coverage(i);
+                            if (!mask) continue;
                             visual_instances[visual_count++] = {rect, motion,
-                                {a[3], b[3], c[3], d[3]}, {1, 0, 0, 0}};
+                                {a[3], b[3], c[3], d[3]}, {1, float(mask), 0, 0}};
                         } else {
                             if (*std::max_element(coarse.begin(), coarse.end()) <= 0) continue;
                             const std::array<float, 4> heat{a[5], b[5], c[5], d[5]};
@@ -246,13 +268,21 @@ static std::int32_t update(bool visual) {
                 const float fade = static_cast<float>(std::clamp(1.0 - p.age / p.lifetime, 0.0, 1.0));
                 const double flight = std::max(0., p.age - p.held_until);
                 const float birth_angle = float(p.angle - p.spin * flight);
-                // movement carries output-local birth UV, signed fold and logical radius.
-                append({{float((p.position.x-p.size-box.x)/box.w), float((p.position.y-p.size-box.y)/box.h),
-                    float(2*p.size/box.w), float(2*p.size/box.h)},
+                // Clip the quad, not the print: keep the original center and radius
+                // so a flake crossing the swept boundary is cut rather than scaled.
+                const double x0 = std::max(p.position.x - p.size, p.clip.x);
+                const double y0 = std::max(p.position.y - p.size, p.clip.y);
+                const double x1 = std::min(p.position.x + p.size, p.clip.x + p.clip.w);
+                const double y1 = std::min(p.position.y + p.size, p.clip.y + p.clip.h);
+                if (x0 >= x1 || y0 >= y1) continue;
+                // The fractional part of the kind encodes the first 150ms of lift.
+                const float kind = 2.F + float(p.kind) + float(std::min(flight, .15));
+                append({{float((x0-box.x)/box.w), float((y0-box.y)/box.h),
+                    float((x1-x0)/box.w), float((y1-y0)/box.h)},
                     {fade, float(p.angle), float(p.char_depth), float(p.shape)},
                     {float((p.source.x-box.x)/box.w), float((p.source.y-box.y)/box.h),
                         float(p.fold), float(p.size)},
-                    {2.F + float(p.kind), birth_angle, float(flight), 0}});
+                    {kind, birth_angle, float(p.position.x), float(p.position.y)}});
             }
         }
         const HyprimateParameterV1 visual_parameter{HYPRIMATE_INT, 0,

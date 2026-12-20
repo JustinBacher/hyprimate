@@ -626,6 +626,71 @@ int main(int argc, char **argv) try {
     environment_b.output_origin = {960, 0};
     environment_a.output_rect = environment_b.output_rect = {0, 0, 1, 1};
     environment_a.original_uv = environment_b.original_uv = {0, 0, 1, 1};
+    // Switch the finish on an already cooling trail without changing the
+    // program, re-stamping the paper, or advancing the simulation clock.
+    for (const auto event : {HYPRIMATE_MOVE, HYPRIMATE_RESIZE}) {
+        s::Instance consumer;
+        require(consumer.initialize_continuation(program, 1, 96, 64, error), error);
+        CBurnGround ground;
+        FieldShape pixels;
+        auto render = runner(consumer, ground, left_screen, 11, 9411, pixels, true, &environment_a);
+        const Box from{124, 113, 420, 326};
+        const Box to{374, 113, event == HYPRIMATE_RESIZE ? 170. : 420., 326};
+        auto sample = record(event, from, to, 1.F, 9411);
+        sample.fragment_density = sample.smoke_density = sample.ember_density = 0;
+        render({sample}, .016);
+        render({}, .12);
+        const auto ember = pixels;
+        sample.motion_flags = 0;
+        sample.finish = 1;
+        render({sample}, 0);
+        const auto scorch = pixels;
+        sample.finish = 2;
+        render({sample}, 0);
+        const auto holes = pixels;
+        unsigned openings = 0, printed = 0, glowing = 0;
+        for (std::size_t i = 0; i < holes.rgba.size(); i += 4) {
+            if (holes.rgba[i + 3] != 255 || holes.rgba[i] || holes.rgba[i + 1] || holes.rgba[i + 2])
+                continue;
+            ++openings;
+            if (scorch.rgba[i + 1] > ember.rgba[i + 1] + 15 ||
+                scorch.rgba[i + 2] > ember.rgba[i + 2] + 15)
+                ++printed;
+            if (ember.rgba[i] > ember.rgba[i + 1] + 50) ++glowing;
+        }
+        require(openings && printed && glowing,
+            "missing black cutouts, preserved print or glowing ember cracks");
+        render({}, .016);
+        require(pixels.visible > 0 && pixels.differs(scorch),
+            "record-free tick lost the selected trail");
+        sample.finish = 0;
+        render({sample}, 0);
+        require(pixels.differs(holes) && pixels.differs(scorch),
+            "restoring Ember kept the previous finish");
+        for (int i = 0; i < 17; ++i) render({}, .21);
+        require(!pixels.visible, "movement finish failed to heal");
+    }
+    {
+        s::Instance consumer;
+        require(consumer.initialize_continuation(program, 1, 96, 64, error), error);
+        CBurnGround ground;
+        FieldShape pixels;
+        auto render = runner(consumer, ground, left_screen, 11, 9412, pixels, true, &environment_a);
+        const Box small{371, 144, 180, 224}, large{123, 144, 428, 224};
+        render({record(HYPRIMATE_RESIZE, small, large, 1.F, 9412)}, .016);
+        require(!pixels.visible, "expansion scorched untouched wallpaper");
+        render({record(HYPRIMATE_RESIZE, large, small, 1.F, 9412)}, .016);
+        render({}, .12);
+        require(pixels.visible, "contracting edge left no trail");
+        for (int y = 0; y < 64; ++y)
+            for (int x = 0; x < 96; ++x) {
+                const int px = 10 * x + 5, py = 10 * y + 5;
+                if (px < large.x || px >= large.x + large.w || py < large.y ||
+                    py >= large.y + large.h)
+                    require(!pixels.rgba[((63 - y) * 96 + x) * 4 + 3],
+                        "debris or heat escaped the swept body");
+            }
+    }
     s::Instance wallpaper_left_consumer, wallpaper_right_consumer;
     require(wallpaper_left_consumer.initialize_continuation(program, 1, 96, 64, error) &&
                 wallpaper_right_consumer.initialize_continuation(program, 1, 96, 64, error),
