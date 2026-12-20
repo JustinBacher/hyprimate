@@ -377,6 +377,11 @@ void CWorkspaceAnimation::Impl::on_render_stage(const Event::SRenderStageEvent &
         event.context->get().m_mode == Render::RENDER_MODE_NORMAL) {
         m_output_submission = {};
         auto &ctx = event.context->get();
+        if (const auto *active_turn = turn(event.monitor); active_turn && active_turn->active()) {
+            // Layout or capture work can restore the solitary client after preChecks.
+            // Hyprland checks it again after RENDER_BEGIN and can skip the workspace hook.
+            m_render_output_state.inhibit_scanout(event.monitor);
+        }
         if (event.monitor && workspace_output_context(ctx, event.monitor)) {
             m_output_submission = {.serial = ++m_output_serial,
                 .context = &ctx,
