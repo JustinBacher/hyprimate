@@ -41,8 +41,11 @@ def _testfile_commands(directory: Path) -> dict[str, list[str]]:
     return commands
 
 
-def ctest_tests(directory: Path) -> list[dict]:
-    result = run(["ctest", "--test-dir", directory, "--show-only=json-v1"], quiet=True)
+def native_tests(directory: Path, targets: list[str]) -> list[dict]:
+    # Filter in CTest so it includes fixture setup (e.g. the ES 3.1 reference)
+    # even when that command's test name differs from its executable target.
+    pattern = "^(" + "|".join(map(re.escape, targets)) + ")$"
+    result = run(["ctest", "--test-dir", directory, "--show-only=json-v1", "-R", pattern], quiet=True)
     data = json.loads(result.stdout)
     fallback = _testfile_commands(directory)
     tests = []
@@ -61,10 +64,6 @@ def ctest_tests(directory: Path) -> list[dict]:
             raise ToolError(f"ctest gave no command for test {test['name']!r}")
         tests.append({"name": test["name"], "command": command, "env": env, "cwd": cwd})
     return tests
-
-
-def native_tests(directory: Path, targets: list[str]) -> list[dict]:
-    return [t for t in ctest_tests(directory) if t["name"] in targets]
 
 
 def prepare(profile: str, label: str | None = None) -> tuple[Path, list[str]]:

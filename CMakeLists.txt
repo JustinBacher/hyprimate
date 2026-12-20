@@ -75,7 +75,7 @@ endif()
 add_compile_options(
     -Wall -Wextra -Wpedantic
     -Wunused-function -Wunused-variable
-    $<$<CXX_COMPILER_ID:Clang,AppleClang>:-Wunused-private-field>
+    $<$<COMPILE_LANG_AND_ID:CXX,Clang,AppleClang>:-Wunused-private-field>
 )
 
 set(CONFIG_SNAPSHOT_DIR ${CMAKE_CURRENT_SOURCE_DIR}/config/generated)

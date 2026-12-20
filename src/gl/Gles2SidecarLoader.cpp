@@ -61,7 +61,7 @@ namespace hyprimate::shader {
                         .name = record.name ? record.name : "",
                         .source = record.source ? record.source : "",
                         .location = record.location,
-                        .descriptor_set = record.descriptor_set,
+                        .descriptor_set = static_cast<std::uint32_t>(record.descriptor_set),
                         .binding = record.binding,
                         .scalar_type = record.scalar_type,
                         .role = record.role,

@@ -311,6 +311,8 @@ void main() {
 }
 )GLSL";
 
+    constexpr std::array<float, 6> kFullscreenTriangle{-1.0F, -1.0F, 3.0F, -1.0F, -1.0F, 3.0F};
+
     void vertex_array_path(const Gles2Capabilities &caps) {
         if (hyprimate::gl::select_gles2_vertex_path(caps) !=
             Gles2VertexSourcePath::VertexArrayObject) {
@@ -326,12 +328,12 @@ void main() {
 
         const GLuint program = build_program(kColorVertex, kColorFragment, {"a_position"});
         const GLuint color = glGetUniformLocation(program, "u_color");
-        const std::vector<float> triangle{-1.0F, -1.0F, 3.0F, -1.0F, -1.0F, 3.0F};
         GLuint buffer = 0;
         glGenBuffers(1, &buffer);
         glBindBuffer(GL_ARRAY_BUFFER, buffer);
-        glBufferData(GL_ARRAY_BUFFER, sizeof(triangle) * 4, nullptr, GL_STATIC_DRAW);
-        glBufferSubData(GL_ARRAY_BUFFER, 0, sizeof(triangle) * 4, triangle.data());
+        glBufferData(GL_ARRAY_BUFFER, sizeof(kFullscreenTriangle), nullptr, GL_STATIC_DRAW);
+        glBufferSubData(
+            GL_ARRAY_BUFFER, 0, sizeof(kFullscreenTriangle), kFullscreenTriangle.data());
 
         {
             Gles2VertexArrayScope outer(caps, first);
@@ -441,12 +443,14 @@ void main() {
         std::vector<std::uint16_t> narrow(indices.begin(), indices.end());
         const GLuint program = build_program(kColorVertex, kColorFragment, {"a_position"});
         const GLuint color = glGetUniformLocation(program, "u_color");
-        const std::vector<float> triangle{-1.0F, -1.0F, 3.0F, -1.0F, -1.0F, 3.0F};
         GLuint vertex_buffer = 0, index_buffer = 0;
         glGenBuffers(1, &vertex_buffer);
         glGenBuffers(1, &index_buffer);
         glBindBuffer(GL_ARRAY_BUFFER, vertex_buffer);
-        glBufferData(GL_ARRAY_BUFFER, sizeof(triangle) * 4, triangle.data(), GL_STATIC_DRAW);
+        glBufferData(GL_ARRAY_BUFFER,
+            sizeof(kFullscreenTriangle),
+            kFullscreenTriangle.data(),
+            GL_STATIC_DRAW);
         glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, index_buffer);
         glBufferData(GL_ELEMENT_ARRAY_BUFFER,
             narrow.size() * sizeof(std::uint16_t),
@@ -513,11 +517,13 @@ void main() {
 
         const GLuint program = build_program(kTextureVertex, kTextureFragment, {"a_position"});
         const GLuint sampler = glGetUniformLocation(program, "u_tex");
-        const std::vector<float> quad{-1.0F, -1.0F, 3.0F, -1.0F, -1.0F, 3.0F};
         GLuint quad_buffer = 0;
         glGenBuffers(1, &quad_buffer);
         glBindBuffer(GL_ARRAY_BUFFER, quad_buffer);
-        glBufferData(GL_ARRAY_BUFFER, sizeof(quad) * 4, quad.data(), GL_STATIC_DRAW);
+        glBufferData(GL_ARRAY_BUFFER,
+            sizeof(kFullscreenTriangle),
+            kFullscreenTriangle.data(),
+            GL_STATIC_DRAW);
         glUseProgram(program);
         glUniform1i(sampler, 0);
         glEnableVertexAttribArray(0);

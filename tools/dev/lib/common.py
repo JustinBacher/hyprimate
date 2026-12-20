@@ -134,6 +134,10 @@ def configure(profile: str, *, label: str | None = None, source: Path | None = N
     if spec.compiler:
         require(spec.compiler)
         args.append(f"-DCMAKE_CXX_COMPILER={spec.compiler}")
+    if profile == "sanitize":
+        # Linking GCC-built C objects into a Clang ASan test pulls in a second runtime.
+        require("clang")
+        args += ["-DCMAKE_C_COMPILER=clang", "-DCMAKE_C_FLAGS=" + " ".join(spec.cxxflags)]
     if spec.cxxflags or cxxflags_extra:
         args.append("-DCMAKE_CXX_FLAGS=" + " ".join((*spec.cxxflags, *cxxflags_extra)))
     if spec.ldflags:
