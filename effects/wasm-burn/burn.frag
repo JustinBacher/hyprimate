@@ -142,6 +142,16 @@ void main() {
         color=vec4(mask);
         return;
     }
+    if((hypr_event==2 || hypr_event==3) && kind<0.5 && threshold>=1.0) {
+        vec2 p=(materialUV-body_capture.xy)*hypr_size;
+        vec4 edge=vec4(p,body_capture.zw*hypr_size-p);
+        if(all(greaterThanEqual(edge,vec4(0.0))) && any(lessThan(edge,vec4(14.0)))) {
+            float grain=burnGrain(p*0.095+vec2(seed_phase,hypr_elapsed*6.0));
+            vec4 glow=motion_heat*(1.0-smoothstep(vec4(0.0),vec4(7.0+7.0*grain),edge));
+            float strength=max(max(glow.x,glow.y),max(glow.z,glow.w));
+            content=mix(content,charPalette(0.8,strength*(0.65+0.45*grain)),strength);
+        }
+    }
     vec3 n=normalize(surfaceNormal);
     float lighting=0.55+0.45*max(0.0,dot(n,normalize(vec3(-0.35,-0.45,1.0))));
     bool burning=(closing!=0 && threshold<1.0) || kind>0.5;

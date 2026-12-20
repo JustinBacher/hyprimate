@@ -33,8 +33,13 @@ HYPRIMATE_ENTRY("consumer_update") int consumer_update(void) {
     if (notice_count < 0 || notice_count > 768 ||
         (read_count && hyprimate_continuation_read_notices(0, notices, (uint32_t)read_count)) ||
         (read_count && hyprimate_continuation_read_notices(0, notices, 1))) return 1;
+    // Consecutive stock motion samples must arrive one per tick with their own notice.
+    const int motion = record == 5.0f || record == 6.0f;
+    if (motion && (count != 1 || read_count != 1 || record != 5.0f + updates ||
+        notices[0].revision != updates + 1)) return 1;
+    const uint32_t expected = motion ? HYPRIMATE_CONTINUATION_PROGRESS : HYPRIMATE_CONTINUATION_INTERRUPTED;
     if (read_count && (notices[0].producer_token != 7 || notices[0].scope_tag != scope ||
-        notices[0].kind != HYPRIMATE_CONTINUATION_INTERRUPTED || notices[0].event_seed != 9 ||
+        notices[0].kind != expected || notices[0].event_seed != 9 ||
         notices[read_count - 1].producer_token != 7)) return 1;
     if (record == 2.0f) __builtin_trap();
     result.header.reserved = record == 3.0f;

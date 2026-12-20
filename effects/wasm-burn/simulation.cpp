@@ -28,6 +28,7 @@ std::array<Vertex, MAX_VERTICES> vertices;
 Box original, screen;
 double acquisition_scale = 0;
 Box movement_capture;
+std::array<float, 4> motion_heat{}; // left, top, right, bottom
 std::uint64_t movement_seed = 0;
 std::uint32_t movement_event = HYPRIMATE_WINDOW_NO_PREVIOUS_EVENT;
 bool movement_frame = false, moved_capture_valid = false;
@@ -37,6 +38,20 @@ bool begun = false, positive_open = false;
 bool open_sliding = false;  // Open frames while the layout slides the window between pixels.
 
 Box box(const double (&v)[4]) { return {v[0], v[1], v[2], v[3]}; }
+void update_motion_heat(const HyprimateWindowObservationV1 &o) {
+    // The ground burns only where a receding edge reveals wallpaper. Heat the
+    // moving edges too, including an expanding resize over other windows.
+    for (auto &heat : motion_heat) heat = std::max(0.F, heat - float(o.delta_s / .18));
+    if (!(o.motion_flags & HYPRIMATE_WINDOW_MOTION_SAMPLE)) return;
+    const auto from = box(o.motion_from_body), to = box(o.motion_body);
+    const double dx = to.x - from.x, dy = to.y - from.y;
+    const std::array travel{dx, dy, dx + to.w - from.w, dy + to.h - from.h};
+    const double full_heat = std::max(1., 320. * o.sample_s);
+    for (unsigned i = 0; i < travel.size(); ++i) {
+        const auto speed = std::abs(travel[i]) / full_heat;
+        motion_heat[i] = std::max(motion_heat[i], float(std::min(1., std::sqrt(speed))));
+    }
+}
 bool same(Box a, Box b) { return a.x == b.x && a.y == b.y && a.w == b.w && a.h == b.h; }
 bool fixed(const HyprimateWindowObservationV1 &o, Box b) {
     const auto aligned = [](double value) { return std::isfinite(value) &&
@@ -126,7 +141,7 @@ bool stage_ground(const HyprimateWindowObservationV1 &o, const BurnFront &front)
 }
 
 extern "C" HYPRIMATE_ENTRY("begin") std::int32_t begin() {
-    simulation.reset(); begun = false; positive_open = false; last_open_tick = 0; open_sliding = false;
+    simulation.reset(); motion_heat = {}; begun = false; positive_open = false; last_open_tick = 0; open_sliding = false;
     movement_frame = false; moved_capture_valid = false;
     event = HYPRIMATE_WINDOW_NO_PREVIOUS_EVENT; return 0;
 }
@@ -144,6 +159,7 @@ extern "C" HYPRIMATE_ENTRY("observe") std::int32_t observe() {
             HyprimateWindowStepResultV1 result{}; result.status = HYPRIMATE_WINDOW_DECLINE;
             return hyprimate_window_step_result(&result);
         }
+        update_motion_heat(o);
         movement_capture = box(o.capture);
         movement_frame = true; moved_capture_valid = true;
         movement_event = o.event;
@@ -245,6 +261,7 @@ extern "C" HYPRIMATE_ENTRY("project") std::int32_t project() {
         static_cast<float>((body.x - capture.x) / capture.w),
         static_cast<float>((body.y - capture.y) / capture.h),
         static_cast<float>(body.w / capture.w), static_cast<float>(body.h / capture.h)};
+    if (set_vec4(PASS_PROJECT_MOTION_HEAT, motion_heat)) return -1;
     const Box pose_origin = movement_frame || (event == HYPRIMATE_OPEN && moved_capture_valid &&
         same(movement_capture, box(o.capture))) ? movement_capture : original;
     if (movement_frame && !simulation.initialized()) {

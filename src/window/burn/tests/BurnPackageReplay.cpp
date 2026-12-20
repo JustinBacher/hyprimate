@@ -1831,7 +1831,11 @@ int main(int argc, char **argv) try {
         for (const auto event : {HYPRIMATE_MOVE, HYPRIMATE_RESIZE}) {
             const unsigned width = WIDTH + (event == HYPRIMATE_RESIZE ? 8 : 0);
             const unsigned height = HEIGHT + (event == HYPRIMATE_RESIZE ? 6 : 0);
-            const Box capture{CAPTURE.x + 12, CAPTURE.y + 8, double(width), double(height)};
+            // Pure horizontal drag and bottom-right expansion (no wallpaper revealed).
+            const Box capture{CAPTURE.x + (event == HYPRIMATE_MOVE ? 12 : 0),
+                CAPTURE.y,
+                double(width),
+                double(height)};
             for (const bool transparent : {false, true}) {
                 auto input = client_pixels;
                 if (transparent) std::fill(input.begin(), input.end(), 0);
@@ -1853,8 +1857,9 @@ int main(int argc, char **argv) try {
                 auto wire = observation(1);
                 wire.event = event;
                 wire.flags |= HYPRIMATE_WINDOW_MOVEMENT_ENABLED;
-                wire.motion_flags = HYPRIMATE_WINDOW_MOTION_SAMPLE | HYPRIMATE_WINDOW_TRANSLATED;
-                if (event == HYPRIMATE_RESIZE) wire.motion_flags |= HYPRIMATE_WINDOW_RESIZED;
+                wire.motion_flags = HYPRIMATE_WINDOW_MOTION_SAMPLE |
+                                    (event == HYPRIMATE_MOVE ? HYPRIMATE_WINDOW_TRANSLATED
+                                                             : HYPRIMATE_WINDOW_RESIZED);
                 put(wire.body, capture);
                 put(wire.capture, capture);
                 put(wire.goal_body, capture);
@@ -1867,21 +1872,32 @@ int main(int argc, char **argv) try {
                 HyprimateWindowStepResultV1 step{};
                 require(motion.observe_window(wire, *defaults, step, error),
                     "motion observe: " + error);
-                require(step.status == HYPRIMATE_WINDOW_DRAW,
-                    "motion must draw native client identity");
+                require(step.status == HYPRIMATE_WINDOW_DRAW, "motion must draw client");
                 project(motion, wire, width, height);
                 require(motion.render_window_pair(
                             client, destination, s::WindowDrawMode::Owner, 1, &matte, error),
                     "idle pair: " + error);
-                const auto color = pixels(pkg_fbo);
-                for (unsigned y = 0; y < height; ++y)
-                    for (unsigned x = 0; x < width; ++x) {
-                        const auto p = (std::size_t(y + 96) * CANVAS_W + x + 144) * 4;
-                        const auto q = (std::size_t(y) * backing_w + x) * 4;
-                        for (unsigned c = 0; c < 4; ++c)
-                            require(std::abs(int(color[p + c]) - int(input[q + c])) <= 3,
-                                "idle motion changed client pixels");
-                    }
+                const auto check_motion = [&](bool active) {
+                    const auto color = pixels(pkg_fbo);
+                    unsigned hot_right = 0;
+                    for (unsigned y = 0; y < height; ++y)
+                        for (unsigned x = 0; x < width; ++x) {
+                            const auto p = (std::size_t(y + 96) * CANVAS_W + x + 144) * 4;
+                            const auto q = (std::size_t(y) * backing_w + x) * 4;
+                            const bool moving_edge =
+                                x + 14 >= width ||
+                                (event == HYPRIMATE_MOVE ? x < 14 : y + 14 >= height);
+                            for (unsigned c = 0; c < 4; ++c)
+                                if (c == 3 || !active || transparent || !moving_edge)
+                                    require(std::abs(int(color[p + c]) - int(input[q + c])) <= 3,
+                                        "motion changed coverage, stationary edge or client "
+                                        "interior");
+                            if (x + 1 == width && color[p] > color[p + 2] + 32) ++hot_right;
+                        }
+                    if (active && !transparent)
+                        require(hot_right > height / 2, "moving edge did not glow");
+                };
+                check_motion(true);
                 check_identity_matte(width, height);
                 destination.window_rounding = 11;
                 require(motion.render_window_pair(
@@ -1897,8 +1913,27 @@ int main(int argc, char **argv) try {
                     "red-zero/alpha-one Shape produced matte");
                 wire.phase = HYPRIMATE_WINDOW_OBSERVE;
                 wire.delta_s = DT;
-                ++wire.tick;
                 wire.flags &= ~HYPRIMATE_WINDOW_EVENT_ENTRY;
+                wire.motion_flags = HYPRIMATE_WINDOW_MOTION_SAMPLE;
+                put(wire.motion_from_body, capture);
+                put(wire.motion_from_capture, capture);
+                for (unsigned i = 0; i < 14; ++i) {
+                    ++wire.tick;
+                    wire.event_elapsed_s += DT;
+                    require(motion.observe_window(wire, *defaults, step, error), error);
+                }
+                project(motion, wire, width, height);
+                destination.window_rounding = 0;
+                upload_shape(width, height);
+                require(
+                    motion.render_window_pair(
+                        client, destination, s::WindowDrawMode::Owner, wire.tick, &matte, error),
+                    error);
+                check_motion(false);
+                check_identity_matte(width, height);
+                wire.phase = HYPRIMATE_WINDOW_OBSERVE;
+                wire.delta_s = DT;
+                ++wire.tick;
                 wire.motion_flags |= HYPRIMATE_WINDOW_WORKSPACE_SHIFTED;
                 require(motion.observe_window(wire, *defaults, step, error),
                     "shifted motion observe: " + error);

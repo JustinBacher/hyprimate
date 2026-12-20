@@ -439,8 +439,6 @@ void CHyprStockContinuationOutput::fail(Output &o, const char *reason) noexcept 
     const auto w = o.witness;
     const auto id = w.output.monitor;
     STOCK_DENY(reason);
-    // Stock has no association between a composed witness and a physical commit.
-    if (o.composed) m->broker.cancel_unassociated(w);
     m->broker.revoke_output(w.output);
     incarnation(id) += 1;
     m->discard_layers(w.output);
@@ -557,9 +555,9 @@ void CHyprStockContinuationOutput::render_begin(
     if (!m->installed || !m->callbacks || !monitor) return;
     const auto id = m->port.monitor_identity(monitor);
     if (!id) return;
-    if (auto *previous = find(monitor)) {
-        // A stock present cannot identify this submission, even with a nonzero ID.
-        fail(*previous, "previous frame unresolved");
+    auto *slot = find(monitor);
+    if (slot && slot->active) {
+        fail(*slot, "previous frame unresolved");
         return;
     }
     // Bindings can have observations staged later in the frame.
@@ -593,12 +591,13 @@ void CHyprStockContinuationOutput::render_begin(
         STOCK_DENY("no workspace");
         return;
     }
-    Output *slot = nullptr;
-    for (auto &o : m_outputs)
-        if (!o.used) {
-            slot = &o;
-            break;
-        }
+    if (!slot) {
+        for (auto &o : m_outputs)
+            if (!o.used) {
+                slot = &o;
+                break;
+            }
+    }
     if (!slot) {
         STOCK_DENY("no output slot");
         return;
@@ -656,9 +655,12 @@ void CHyprStockContinuationOutput::render_begin(
     candidate.active = true;
     *slot = candidate;
     m->callbacks->on_acquired(w, admission);
-    if (auto *out = find(w);
-        out && out->active && live_route(*out, ctx) && m->validate_observations(w))
+    // A drag changes the owner's geometry every frame. Install this frame's independently
+    // checked observation before revalidating the accumulated footprint for the next tick.
+    if (auto *out = find(w); out && out->active && live_route(*out, ctx)) {
         process_observations(*out, ctx);
+        m->validate_observations(w);
+    }
 }
 
 void CHyprStockContinuationOutput::process_observations(
@@ -1021,19 +1023,16 @@ void CHyprStockContinuationOutput::render_end(const PHLMONITOR &monitor) noexcep
         foot->last = foot->current;
         foot->has_current = false;
     }
-    if (!m->validate_observations(w) || !m->broker.seal_collection(w)) {
-        fail(*out, "seal_collection refused");
+    if (!m->validate_observations(w) || !m->broker.finish_stock_frame(w)) {
+        fail(*out, "stock frame incomplete");
         return;
     }
-    const CompositionReceipt receipt{w, std::nullopt, {}, ContinuationEvidence::Stock};
-    out->composed = m->broker.composed(receipt);
+    for (auto &tick : m->ticks)
+        if (tick && tick->continuation.key.output == w.output && tick->submission == w.serial)
+            tick.reset();
+    // Keep the epoch reachable for revocation between renders, not the transaction.
     out->active = false;
-    if (!out->composed) {
-        fail(*out, "composed refused");
-        return;
-    }
-    m->callbacks->on_composed(receipt);
-    // Without a witness-to-commit association, leave this transaction unqueued.
+    m->callbacks->on_composed({w, std::nullopt, {}, ContinuationEvidence::Stock});
 }
 
 void CHyprStockContinuationOutput::invalidate(const PHLMONITORREF &monitor) noexcept {
@@ -1073,7 +1072,7 @@ bool CHyprStockContinuationOutput::needs_frame(MonitorId monitor) const noexcept
     if (const auto *foot = footprint(monitor); foot && foot->valid)
         return true;  // erase the last drawing once
     for (const auto &o : m_outputs)
-        if (o.used && o.witness.output.monitor == monitor && (o.composed || o.active)) return true;
+        if (o.used && o.witness.output.monitor == monitor && o.active) return true;
     for (const auto &scope : m->scopes)
         if (scope && scope->key.output.monitor == monitor && m->broker.retained_work(*scope))
             return true;

@@ -830,12 +830,22 @@ namespace hyprimate::shader {
                 }
                 layers.draws[i].layer->state = ContinuationLayerState::Committed;
             }
+        return finish_tick(true);
+    }
+    bool ContinuationConsumer::finish_stock_frame(const animation::SubmissionWitness &w) noexcept {
+        Call call{*this};
+        if (!call || w.evidence != animation::ContinuationEvidence::Stock || !matching(w) ||
+            !m_accepted || m_composed)
+            return false;
+        return finish_tick(false);
+    }
+    bool ContinuationConsumer::finish_tick(bool promote) noexcept {
         if (!m_instance.accept_continuation(m_tick->revision.value)) {
             retire();
             return false;
         }
         // A release callback can revoke the scope, but can no longer reject this tick.
-        m_committed = 1 - m_committed;
+        if (promote) m_committed = 1 - m_committed;
         m_tick.reset();
         m_commit_id.reset();
         m_accepted = m_composed = false;

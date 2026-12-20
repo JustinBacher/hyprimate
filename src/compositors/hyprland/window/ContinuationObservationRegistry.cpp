@@ -157,8 +157,10 @@ namespace hyprimate::hyprland {
         if (!slot) return false;
         auto footprint = item.geometry.footprint;
         if (slot->used) {
-            if (slot->witness.output != w.output || slot->witness.logical_x != w.logical_x ||
-                slot->witness.logical_y != w.logical_y ||
+            if (slot->witness.output != w.output ||
+                slot->witness.regular_workspace != w.regular_workspace ||
+                slot->witness.special_workspace != w.special_workspace ||
+                slot->witness.logical_x != w.logical_x || slot->witness.logical_y != w.logical_y ||
                 slot->witness.logical_width != w.logical_width ||
                 slot->witness.logical_height != w.logical_height ||
                 slot->witness.scale != w.scale || slot->witness.transform != w.transform)

@@ -958,6 +958,77 @@ void main() {
             CHECK(consumer.result(receipt, host.broker.committed_revision(host.scope, receipt)));
         }
     }
+    void stock_wallpaper_motion(Program &program) {
+        Host host;
+        host.wallpaper_mode = true;
+        constexpr auto placement = ContinuationPlacement::PostWallpaper;
+        host.limits.placements = std::uint64_t{1} << static_cast<unsigned>(placement);
+        const auto acquire = [&](std::uint64_t serial) {
+            SubmissionWitness w{};
+            w.output = host.scope.key.output;
+            w.serial = w.model_frame = w.stock_token = serial;
+            w.regular_workspace = 2;
+            w.logical_width = w.logical_height = w.width = w.height = 32;
+            w.scale = 1;
+            w.evidence = ContinuationEvidence::Stock;
+            w.time = Clock::now() + std::chrono::milliseconds(serial);
+            host.active = w;
+            CHECK(host.broker.acquire_submission(w, {true, false, false, true}));
+            return w;
+        };
+        const auto first = acquire(1);
+        CHECK(host.reserve_scope(host.scope));
+        CHECK(host.broker.reserve_producer(host.producer,
+            0,
+            PublicationKind::ApprovedPrepaintObservation,
+            host.limits,
+            std::span(&host.lane, 1)));
+        const auto publish = [&](const SubmissionWitness &w) {
+            const float record = 4.F + static_cast<float>(w.serial);
+            const auto staged = host.broker.stage_records(host.producer,
+                0,
+                {w.serial},
+                {w.model_frame, 0},
+                1,
+                std::as_bytes(std::span(&record, 1)));
+            CHECK(staged);
+            if (!staged) return;
+            const ObservationRoute route{
+                w.output, 0, host.scope.scope, w.time + std::chrono::seconds(1)};
+            CHECK(host.broker.accept_observation(
+                {*staged, w, host.scope.scope, {&route, 1}, .5F, 9, true}));
+            CHECK(host.broker.publish_notice(
+                {host.producer, 0, staged->revision, ProducerNoticeKind::Progress, .5F, 9, {}}));
+        };
+        publish(first);
+        CHECK(!host.broker.scope_needs_tick(host.scope, first));
+        CHECK(host.broker.finish_stock_frame(first));
+        CHECK(!host.broker.finish_stock_frame(first));
+
+        // A held drag publishes before drawing the previous sample. Then the wake
+        // must advance without more input or an associated physical present.
+        ContinuationConsumer consumer(host, host.scope);
+        std::string error;
+        for (unsigned serial : {2U, 3U, 4U}) {
+            const auto w = acquire(serial);
+            if (serial == 2) publish(w);
+            CHECK(host.broker.scope_needs_tick(host.scope, w));
+            CHECK(!host.broker.replay(host.scope, w));
+            CHECK(consumer.begin(program, w, true, error));
+            CHECK(!host.broker.finish_stock_frame(w));
+            CHECK(!consumer.finish_stock_frame(w));
+            CHECK(consumer.plan(ContinuationConsumer::Paint::Candidate, w, placement, 42));
+            CHECK(consumer.draw(ContinuationConsumer::Paint::Candidate, w, placement, 42));
+            CHECK(host.output.pixel()[2] > 180);
+            CHECK(host.broker.finish_stock_frame(w));
+            CHECK(consumer.finish_stock_frame(w));
+            CHECK(
+                !host.broker.commit_result({w, w.stock_token, true, ContinuationEvidence::Stock}));
+            CHECK(host.images.empty() && host.promotions == 0);
+        }
+        CHECK(host.composites == 3);
+        consumer.retire();
+    }
     void wallpaper_continuation(std::string wasm) {
         auto spec = wallpaper_package(std::move(wasm));
         CHECK(bool(validate_package(spec)));
@@ -970,6 +1041,7 @@ void main() {
             ++g_failures;
             return;
         }
+        stock_wallpaper_motion(program);
         Host host;
         host.wallpaper_mode = true;
         host.limits.placements = std::uint64_t{1}

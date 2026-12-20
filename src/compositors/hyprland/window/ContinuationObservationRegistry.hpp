@@ -683,7 +683,14 @@ namespace hyprimate::hyprland {
                    now->window == before.window && now->monitor == w.output.monitor &&
                    now->monitor == before.monitor && now->workspace == before.workspace &&
                    now->pinned == before.pinned && now->scale == before.scale &&
-                   same_box(now->body, before.body) && same_box(now->capture, before.capture) &&
+                   // A stock motion sample records where the window was. Its exact geometry
+                   // was checked at acceptance. The pointer may move again even before render
+                   // end; keep that history only while the owner stays on this output.
+                   ((same_box(now->body, before.body) && same_box(now->capture, before.capture)) ||
+                       (w.evidence == animation::ContinuationEvidence::Stock &&
+                           item.geometry.has_motion &&
+                           current_output_footprint(
+                               now->capture, w, port.monitors_overlapping(now->capture)))) &&
                    same_box(now->screen, before.screen) &&
                    now->workspace_offset.x == before.workspace_offset.x &&
                    now->workspace_offset.y == before.workspace_offset.y &&

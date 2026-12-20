@@ -60,6 +60,8 @@ namespace hyprimate::shader {
         // Call after the host broker accepts the final composition. A queued ID
         // assigned later may be installed only after native/broker correlation.
         bool composed(const animation::CompositionReceipt &) noexcept;
+        // After broker.finish_stock_frame: keep the simulation, not the candidate raster.
+        bool finish_stock_frame(const animation::SubmissionWitness &) noexcept;
         bool commit_queued(const animation::SubmissionWitness &, std::uint64_t commit_id) noexcept;
         // Dispatch after the broker processes the result. The trusted caller
         // must supply the revision actually committed for this scope by that
@@ -105,6 +107,7 @@ namespace hyprimate::shader {
         Layers *select(Paint, const animation::SubmissionWitness &) noexcept;
         bool matching(const animation::SubmissionWitness &) const noexcept;
         bool account() noexcept;
+        bool finish_tick(bool promote) noexcept;
         bool update(Program &,
             const ContinuationTarget *,
             const ContinuationOutputFacts &,

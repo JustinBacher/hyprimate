@@ -34,6 +34,9 @@ namespace hyprimate::animation {
         // begun on it. Once a tick starts, the consumer may have mutated its
         // simulator: failed execution/presentation must retire that scope.
         bool abandon_stock_submission(const SubmissionWitness &) noexcept;
+        // Seal observations and advance fully executed stock simulations. This does not
+        // certify presentation, promote replayable material, or clear erase debt.
+        bool finish_stock_frame(const SubmissionWitness &);
         bool acquire_submission(const SubmissionWitness &, Admission);
         bool reserve_producer(ProducerKey,
             std::uint8_t declaration,
@@ -102,7 +105,8 @@ namespace hyprimate::animation {
         // seed. Progress and terminal capacity is reserved independently of
         // data; Interrupted is not Completed. The broker stamps each delivered
         // scope, and blocks later packets for that partition until the notice
-        // batch commits. Callers must handle backpressure without dropping it.
+        // batch commits. Stock observations can queue behind sealed progress (not
+        // terminal) notices in a separate bank, never overtake them.
         // Accepting a producer into a scope can fail before publication if its
         // notice capacity cannot be reserved, and publishing an admitted
         // producer's notices does not allocate.

@@ -30,8 +30,8 @@ namespace hyprimate::shader {
 //   executed  that element's draw ran in a live, real, non-capture target on
 //             the intended monitor with the session unlocked.
 // Stock present events cannot be associated with a witness, so they produce no
-// physical receipts. A composed transaction remains unassociated and is canceled
-// at the next acquisition or invalidation; its scopes are retired, not rolled back.
+// physical receipts. A completed render advances the simulation only; its
+// raster is never promoted for replay. Unfinished renders retire their scopes.
 //
 // Stock owner draws do not prove contributor privacy across the wake lifetime
 // or capture exclusion of its composited pixels, so owner records are denied.
@@ -159,8 +159,7 @@ class CHyprStockContinuationOutput final : public CHyprContinuationBase {
     CFunctionHook *m_save_hook = nullptr, *m_commit_hook = nullptr;
     bool m_capture_hooks_active = false;
     struct Output {
-        bool used = false, active = false, composed = false, issued = false, executed = false;
-        bool ticked = false;
+        bool used = false, active = false, issued = false, executed = false;
         PHLMONITORREF monitor;
         std::uint64_t wallpaper_token = 0;
         hyprimate::animation::SubmissionWitness witness{};

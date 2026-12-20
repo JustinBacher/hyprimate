@@ -191,7 +191,7 @@ namespace hyprimate::animation {
             }
             bool sealed_ready = false, in_flight = false, staged = false, accepted = false;
             bool stepped = false, retired = false, visible = false;
-            bool paint_started = false;
+            bool paint_started = false, running = false;
             std::uint64_t last_frame = 0, next_revision = 0, sealed_submission = 0, accounted = 0;
             Clock::time_point last_time{};
             std::array<Clock::time_point, STALL_LIMIT> stalls{};
@@ -202,8 +202,7 @@ namespace hyprimate::animation {
             std::uint64_t committed_submission = 0;
             bool retained_work() const noexcept {
                 return !retired &&
-                       (sealed_ready || collecting().count || collecting().notice_count ||
-                           (committed && committed->material.running));
+                       (sealed_ready || collecting().count || collecting().notice_count || running);
             }
             void note_paint(Impl &broker) noexcept {
                 if (paint_started) return;
@@ -408,6 +407,11 @@ namespace hyprimate::animation {
             b.terminal_notices.reset();
             b.detached_notices.reset();
         }
+        void finish_tick(Aggregate &a) {
+            a.running = a.candidate.running;
+            release(a.inflight());
+            a.in_flight = a.staged = a.accepted = false;
+        }
         void invalidate(Aggregate &a) {
             release(a.collecting());
             release(a.sealed());
@@ -439,17 +443,18 @@ namespace hyprimate::animation {
             return a.in_flight && a.tick.revision == t.revision &&
                    a.tick.submission == t.submission && a.tick.continuation == t.continuation;
         }
-        bool room(const Aggregate &a, const Producer &p) const {
+        bool room(const Aggregate &a, const Producer &p, bool stock_observation = false) const {
             const auto &b = a.collecting();
+            // Stock collects the next geometry before drawing the previous tick. A sealed
+            // progress batch is already ordered ahead of the collecting bank: finish_stock_frame
+            // cannot seal the latter without consuming the former. Never bypass terminal notices.
+            for (const auto &bank : a.banks) {
+                if (bank.terminal_notices.any()) return false;
+                if (bank.progress_notices.any() &&
+                    !(stock_observation && a.sealed_ready && &bank == &a.banks[a.sealed_index]))
+                    return false;
+            }
             return !a.retired && b.count < b.producers.size() &&
-                   // Progress and terminal notices order against later data; an OwnerDetached
-                   // notice does not, so it never holds back the next packet.
-                   std::none_of(
-                       a.banks.begin(),
-                       a.banks.end(),
-                       [](const auto &bank) {
-                           return bank.progress_notices.any() || bank.terminal_notices.any();
-                       }) &&
                    b.records + p.records <= a.limits.tick_records &&
                    b.bytes + p.bytes <= a.limits.tick_bytes;
         }
@@ -608,6 +613,21 @@ namespace hyprimate::animation {
             return false;
         o->admitted = false;
         o->collect = false;
+        return true;
+    }
+    bool ContinuationBroker::finish_stock_frame(const SubmissionWitness &w) {
+        if (w.evidence != ContinuationEvidence::Stock || !m->admitted(w)) return false;
+        for (const auto &a : m->aggregates)
+            if (a && a->id.key.output == w.output && a->in_flight &&
+                (a->tick.submission != w.serial || !a->accepted))
+                return false;
+        if (!seal_collection(w)) return false;
+        // The simulator has already advanced. Consume its inputs, but never make the
+        // candidate a committed screen: stock cannot identify a physical present.
+        for (auto &a : m->aggregates)
+            if (a && a->id.key.output == w.output && a->in_flight) m->finish_tick(*a);
+        auto *o = m->output(w.output);
+        o->admitted = o->collect = false;
         return true;
     }
     bool ContinuationBroker::reserve_producer(ProducerKey key,
@@ -961,7 +981,8 @@ namespace hyprimate::animation {
             ScopedContinuation id{
                 {p->key.prepared_generation, p->declaration, route.output}, route.scope};
             auto *a = m->aggregate(id);
-            if (!a || a->limits != p->limits || !m->room(*a, *p) ||
+            if (!a || a->limits != p->limits ||
+                !m->room(*a, *p, r.witness.evidence == ContinuationEvidence::Stock) ||
                 std::find(destinations.begin(), destinations.begin() + i, a) !=
                     destinations.begin() + i)
                 return false;
@@ -1133,8 +1154,7 @@ namespace hyprimate::animation {
         const auto *a = m->aggregate(id);
         return a && !a->retired && !a->in_flight && id.key.output == w.output && m->admitted(w) &&
                visible_scope(id.scope, w) && (!a->stepped || w.model_frame > a->last_frame) &&
-               (a->sealed_ready ? w.serial > a->sealed_submission
-                                : a->committed && a->committed->material.running);
+               (a->sealed_ready ? w.serial > a->sealed_submission : a->running);
     }
     bool ContinuationBroker::retained_work(const ScopedContinuation &id) const noexcept {
         const auto *a = m->aggregate(id);
@@ -1142,7 +1162,7 @@ namespace hyprimate::animation {
     }
     bool ContinuationBroker::scope_settled(const ScopedContinuation &id) const noexcept {
         const auto *a = m->aggregate(id);
-        return a && !a->retired && !a->in_flight && a->committed && !a->retained_work();
+        return a && !a->retired && !a->in_flight && a->stepped && !a->retained_work();
     }
     std::optional<ContinuationPacket> ContinuationBroker::packet(
         const ScreenTick &t, std::size_t i) const {
@@ -1323,8 +1343,7 @@ namespace hyprimate::animation {
                 a->committed =
                     CommittedScreen{a->tick.revision, a->tick.time, a->candidate, r.evidence};
                 a->committed_submission = r.witness.serial;
-                m->release(a->inflight());
-                a->in_flight = a->staged = a->accepted = false;
+                m->finish_tick(*a);
             }
         if (r.success && o->full_repair) {
             o->last_repair = r.witness;
@@ -1383,10 +1402,7 @@ namespace hyprimate::animation {
     bool ContinuationBroker::needs_frame(OutputEpoch id) const {
         if (erase_debt(id)) return true;
         for (auto &a : m->aggregates)
-            if (a && a->id.key.output == id && !a->retired &&
-                (a->in_flight || a->sealed_ready || a->collecting().count ||
-                    a->collecting().notice_count ||
-                    (a->committed && a->committed->material.running)))
+            if (a && a->id.key.output == id && !a->retired && (a->in_flight || a->retained_work()))
                 return true;
         return false;
     }

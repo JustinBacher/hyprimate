@@ -14,7 +14,7 @@ qualification and are not narrowed by the scoped arms.
 
 Images and profile receipts are observations, not phase-matched similarity
 or performance proof. Move and resize route evidence is reported separately;
-Resize has no separate Burn effect (documented hold, see verify_arm).
+Resize changes the moving edges without starting a new Open or Close.
 """
 import argparse
 import hashlib
@@ -1007,8 +1007,7 @@ def verify_arm(session, arm, native_reference=False):
     # with effect="" and the old burn duration, i.e. built-in Burn.
     # Every draw case asserts direct profile counts from only the expected
     # renderer and exact erasure to the background after Close.
-    # Resize samples the ground effect rather than starting a separate Burn
-    # transition. Prove package draws during a translating size change.
+    # Prove package draws during a translating size change.
     want = 'burn' if native_reference else 'shader'
     other = 'shader' if native_reference else 'burn'
     observations = {'arm': arm,
@@ -1181,6 +1180,14 @@ def verify_arm(session, arm, native_reference=False):
         if not client or client['at'] != [origin[0] + 160, origin[1] + 80]:
             raise RuntimeError((arm, 'translated move did not reach requested geometry', client))
         assert_counts(arm, result, 'draw')
+        # Check the wallpaper the window uncovered,
+        # not just the number of draws or the difference at the new window position.
+        x, y = origin
+        strip = (x + 16, y + 16, client['at'][0] - 16, y + client['size'][1] - 16)
+        trail = session.snap('move-trail').crop(strip)
+        result['trail_difference'] = difference(trail, background.crop(strip))
+        if result['trail_difference'] < 1:
+            raise RuntimeError((arm, 'no visible Burn trail behind the moved window', result))
         cases[arm] = {**result, 'close': close_case('move-close', IDENT)}
     elif arm == 'resize':
         cfg()

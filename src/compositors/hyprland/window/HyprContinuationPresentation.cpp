@@ -487,6 +487,21 @@ void CHyprContinuationPresentation::on_composed(const CompositionReceipt &receip
     if (!submission ||
         (submission->phase != Phase::Planned && submission->phase != Phase::Acquired))
         return;
+    if (m_output.stock_profile()) {
+        // Stock has no correlated present. The broker has consumed only this render's
+        // accepted inputs, so release its candidate layers without authorizing replay.
+        for (auto &s : m_scopes) {
+            if (!s || s->drop || !s->attempted || s->witness != receipt.witness) continue;
+            const gl::ScopedCompositorContext context{*s->program->owner};
+            if (!context || !s->consumer.finish_stock_frame(receipt.witness) ||
+                !m_output.retained_work(s->id))
+                retire(*s);
+            else
+                s->attempted = false;
+        }
+        if (submission->phase != Phase::Revoked) submission->phase = Phase::Settled;
+        return;
+    }
     submission->phase = Phase::Composed;
     submission->commit_id = receipt.commit_id;
     for (auto &s : m_scopes)
