@@ -11,5 +11,6 @@ struct BurnGroundRecord {
     float variation, front_width, fragment_density, smoke_density, ember_density;
     float wind_direction, wind_strength, gravity_strength, scorch_lifetime, healing_duration;
     std::array<float, 4> fire_color;
+    std::uint32_t finish;
 };
-static_assert(sizeof(BurnGroundRecord) == 136);
+static_assert(sizeof(BurnGroundRecord) == 140);

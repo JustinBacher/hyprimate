@@ -47,7 +47,14 @@ void update_motion_heat(const HyprimateWindowObservationV1 &o) {
     const double dx = to.x - from.x, dy = to.y - from.y;
     const std::array travel{dx, dy, dx + to.w - from.w, dy + to.h - from.h};
     const double full_heat = std::max(1., 320. * o.sample_s);
+    const bool resize = o.event == HYPRIMATE_RESIZE;
     for (unsigned i = 0; i < travel.size(); ++i) {
+        // Left/top edges recede when they move inward (positive travel);
+        // right/bottom when they move inward (negative travel). Growing
+        // edges only heat on resize, where expansion also reveals ground.
+        const bool receding = i < 2 ? travel[i] > 0 : travel[i] < 0;
+        const bool growing = i < 2 ? travel[i] < 0 : travel[i] > 0;
+        if (!receding && !(resize && growing)) continue;
         const auto speed = std::abs(travel[i]) / full_heat;
         motion_heat[i] = std::max(motion_heat[i], float(std::min(1., std::sqrt(speed))));
     }
@@ -114,6 +121,9 @@ bool stage_ground(const HyprimateWindowObservationV1 &o, const BurnFront &front)
     HyprimateParameterV1 color{};
     if (hyprimate_parameter(PARAM_FIRE_COLOR, &color) || color.type != HYPRIMATE_VEC4) return false;
     r.fire_color = std::bit_cast<std::array<float, 4>>(color.words);
+    std::uint32_t finish;
+    if (!integer(PARAM_FINISH, finish) || finish > 2) return false;
+    r.finish = finish;
     r.event = o.event; r.flags = o.flags; r.motion_flags = o.motion_flags;
     r.seed_lo = static_cast<std::uint32_t>(front.seed);
     r.seed_hi = static_cast<std::uint32_t>(front.seed >> 32);
@@ -124,8 +134,8 @@ bool stage_ground(const HyprimateWindowObservationV1 &o, const BurnFront &front)
     const double capture[] = {front.capture.x, front.capture.y, front.capture.w, front.capture.h};
     copy(r.capture, capture);
     if (o.motion_flags & HYPRIMATE_WINDOW_MOTION_SAMPLE) {
-        copy(r.from_capture, o.motion_from_capture);
-        copy(r.to_capture, o.motion_capture);
+        copy(r.from_capture, o.motion_from_body);
+        copy(r.to_capture, o.motion_body);
     }
     r.progress = static_cast<float>(front.progress);
     r.sample_s = static_cast<float>(o.sample_s); r.elapsed_s = static_cast<float>(o.delta_s);

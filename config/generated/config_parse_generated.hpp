@@ -199,6 +199,11 @@ inline Style parse_style(const std::string& text) noexcept {
     return parse_choice(text, CHOICES, Style::Liquid);
 }
 
+inline BurnFinish parse_burn_finish(const std::string& text) noexcept {
+    constexpr std::array<std::pair<std::string_view, BurnFinish>, 3> CHOICES{{{"ember", BurnFinish::Ember}, {"scorch", BurnFinish::Scorch}, {"erradicate", BurnFinish::Erradicate}}};
+    return parse_choice(text, CHOICES, BurnFinish::Ember);
+}
+
 inline BurnClosingStyle parse_burn_closing_style(const std::string& text) noexcept {
     constexpr std::array<std::pair<std::string_view, BurnClosingStyle>, 2> CHOICES{{{"consume", BurnClosingStyle::Consume}, {"curl", BurnClosingStyle::Curl}}};
     return parse_choice(text, CHOICES, BurnClosingStyle::Curl);
@@ -380,6 +385,7 @@ inline SConfig resolveConfig(const Values& values) {
     config.construction.close.duration = detail::clamp_float((detail::was_set(values.m_closeConstructionDurationSet) || !detail::was_set(values.m_globalConstructionDurationSet) ? detail::read_value(values.m_closeConstructionDuration) : detail::read_value(values.m_globalConstructionDuration)), 0.0F);
     config.construction.shared.workerSize = detail::clamp_float(detail::read_value(values.m_constructionWorkerSize), 0.0F, 2.0F);
     config.burn.shared.fireColor = static_cast<std::uint32_t>(detail::read_value(values.m_burnFireColor));
+    config.burn.shared.finish = detail::parse_burn_finish(detail::read_value(values.m_burnFinish));
     config.burn.shared.variation = detail::clamp_float(detail::read_value(values.m_burnVariation), 0.0F, 1.0F);
     config.burn.shared.fragmentDensity = detail::clamp_float(detail::read_value(values.m_burnFragmentDensity), 0.0F, 1.0F);
     config.burn.shared.emberDensity = detail::clamp_float(detail::read_value(values.m_burnEmberDensity), 0.0F, 1.0F);

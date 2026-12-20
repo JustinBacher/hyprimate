@@ -36,6 +36,7 @@ enum class LavaVariant : std::uint8_t { CoolingFlow, BasaltFlow, Pahoehoe, Crust
 enum class LavaWindowBehavior : std::uint8_t { MeltWithWorkspace, BurnUp };
 enum class Style : std::uint8_t { Liquid, Paper, Cloth, Swarm, Bubble, Smoke, Burn, Construction, Shader };
 inline constexpr std::array WINDOW_STYLES{Style::Liquid, Style::Paper, Style::Cloth, Style::Swarm, Style::Bubble, Style::Smoke, Style::Burn, Style::Construction};
+enum class BurnFinish : std::uint8_t { Ember, Scorch, Erradicate };
 enum class BurnClosingStyle : std::uint8_t { Consume, Curl };
 enum class BurnDebrisDirection : std::uint8_t { Natural, Fall, Rise, Wind };
 enum class PaperMoveStyle : std::uint8_t { Flutter, Glide };
@@ -68,6 +69,7 @@ struct SConstructionSettings {
 struct SBurnShared {
     double duration{};
     std::uint32_t fireColor{};
+    BurnFinish finish{};
     double variation{};
     double fragmentDensity{};
     double emberDensity{};

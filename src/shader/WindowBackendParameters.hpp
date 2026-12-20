@@ -170,6 +170,7 @@ namespace hyprimate::backend {
             case Style::Burn: {
                 const auto &burn = config.burn;
                 put(out, "fire_color", color_value(burn.shared.fireColor));
+                put(out, "finish", enum_value(burn.shared.finish));
                 put(out, "variation", real_value(burn.shared.variation));
                 put(out, "fragment_density", real_value(burn.shared.fragmentDensity));
                 put(out, "ember_density", real_value(burn.shared.emberDensity));

@@ -1879,23 +1879,25 @@ int main(int argc, char **argv) try {
                     "idle pair: " + error);
                 const auto check_motion = [&](bool active) {
                     const auto color = pixels(pkg_fbo);
-                    unsigned hot_right = 0;
+                    unsigned hot_contact = 0;
                     for (unsigned y = 0; y < height; ++y)
                         for (unsigned x = 0; x < width; ++x) {
                             const auto p = (std::size_t(y + 96) * CANVAS_W + x + 144) * 4;
                             const auto q = (std::size_t(y) * backing_w + x) * 4;
-                            const bool moving_edge =
-                                x + 14 >= width ||
-                                (event == HYPRIMATE_MOVE ? x < 14 : y + 14 >= height);
+                            const bool moving_edge = event == HYPRIMATE_MOVE
+                                                         ? x < 14
+                                                         : x + 14 >= width || y + 14 >= height;
                             for (unsigned c = 0; c < 4; ++c)
                                 if (c == 3 || !active || transparent || !moving_edge)
                                     require(std::abs(int(color[p + c]) - int(input[q + c])) <= 3,
                                         "motion changed coverage, stationary edge or client "
                                         "interior");
-                            if (x + 1 == width && color[p] > color[p + 2] + 32) ++hot_right;
+                            if ((event == HYPRIMATE_MOVE ? x == 0 : x + 1 == width) &&
+                                color[p] > color[p + 2] + 32)
+                                ++hot_contact;
                         }
                     if (active && !transparent)
-                        require(hot_right > height / 2, "moving edge did not glow");
+                        require(hot_contact > height / 2, "moving edge did not glow");
                 };
                 check_motion(true);
                 check_identity_matte(width, height);

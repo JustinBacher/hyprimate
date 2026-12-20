@@ -36,7 +36,7 @@ class BurnGroundModel {
             !std::isfinite(r.gravity_strength) || r.gravity_strength < 0 || r.gravity_strength > 1800 ||
             !std::isfinite(r.scorch_lifetime) || r.scorch_lifetime < 0 || r.scorch_lifetime > 60 ||
             !std::isfinite(r.healing_duration) || r.healing_duration < .001 || r.healing_duration > 60 ||
-            (r.motion_flags & HYPRIMATE_WINDOW_WORKSPACE_SHIFTED)) return false;
+            (r.motion_flags & HYPRIMATE_WINDOW_WORKSPACE_SHIFTED) || r.finish > 2) return false;
         const bool moving = r.event == HYPRIMATE_MOVE || r.event == HYPRIMATE_RESIZE;
         const bool sample = r.motion_flags & HYPRIMATE_WINDOW_MOTION_SAMPLE;
         if (moving && (!(r.flags & HYPRIMATE_WINDOW_MOVEMENT_ENABLED) || (r.flags & HYPRIMATE_WINDOW_DYING))) return false;

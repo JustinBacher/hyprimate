@@ -183,6 +183,17 @@ namespace {
             check(maps("consume", consume) && maps("debris_direction", 2),
                 "burn maps Close sheet and debris settings to guest inputs");
         }
+        for (const auto [finish, code] : {std::pair{config::BurnFinish::Ember, 0},
+                 std::pair{config::BurnFinish::Scorch, 1},
+                 std::pair{config::BurnFinish::Erradicate, 2}}) {
+            config.burn.shared.finish = finish;
+            const auto values = window_parameters(config, config::Style::Burn, Case::Move);
+            check(std::ranges::any_of(values,
+                      [&](const auto &value) {
+                          return value.first == "finish" && value.second == int_value(code);
+                      }),
+                "burn maps the finish choice to its guest index");
+        }
         config.burn.open.duration = 0;
         config.burn.close.duration = 1234;
         check(window_backend_duration_ms(config, config::Style::Burn, Case::Open, 600) == 0 &&
