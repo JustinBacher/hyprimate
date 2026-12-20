@@ -296,8 +296,14 @@ int main() {
         const auto *lower = following(75);
         CHECK(upper && lower);
         if (upper && lower) {
-            const Particle UPPER_PAPER = *upper, LOWER_PAPER = *lower;
-            move(ground, translated(UPPER, 49), translated(UPPER, 43), debris, 205, 74);
+            const Particle ATTACHED = *upper, LOWER_PAPER = *lower;
+            ground.tick(screen(.01));
+            move(ground, translated(UPPER, 49), translated(UPPER, 129), debris, 205, 74, .01);
+            const auto *fast = find_particle(field, ATTACHED);
+            CHECK(fast && std::abs(fast->position.x - ATTACHED.position.x - 80) < .001);
+            if (!fast) return 1;
+            const Particle UPPER_PAPER = *fast;
+            move(ground, translated(UPPER, 129), translated(UPPER, 123), debris, 206, 74);
             ground.cancel(75);  // A coincident acquisition seed is not the live window ID.
             ground.tick(screen(.03));
             const auto *reversed = find_particle(field, UPPER_PAPER);

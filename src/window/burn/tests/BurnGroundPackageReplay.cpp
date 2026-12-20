@@ -457,6 +457,29 @@ int main(int argc, char **argv) try {
         "POST_WALLPAPER rendering omitted movement debris instances");
     require(no_debris_pixels.warm > 0,
         "movement heat was not visible in the source-free visual output");
+    // Retrace a cooled but not yet healed strip in one fast sample. The
+    // exposed edge must still glow without consuming fresh paper there.
+    for (int i = 0; i < 4; ++i) no_debris({}, .15);
+    const auto hot_contact = [&] {
+        unsigned lit = 0;
+        for (int y = 21; y < 38; ++y)
+            for (int x = 63; x < 65; ++x) {
+                const auto i = ((63 - y) * 96 + x) * 4;
+                const auto &pixels = no_debris_pixels.rgba;
+                if (pixels[i] > 100 && pixels[i] > pixels[i + 1] + 40) ++lit;
+            }
+        return lit;
+    };
+    require(hot_contact() == 0, "stationary edge retained a hot trail");
+    auto reverse = quiet_move_record;
+    box(reverse.from_capture, visual_to);
+    box(reverse.to_capture, visual_from);
+    box(reverse.capture, visual_from);
+    no_debris({reverse}, .01);
+    no_debris({quiet_move_record}, .01);
+    require(hot_contact() >= 3, "fast retrace detached the hot trail from the moving edge");
+    for (int i = 0; i < 4; ++i) no_debris({}, .15);
+    require(hot_contact() == 0, "contact reheated the persistent scorch");
     auto close_record = record(HYPRIMATE_CLOSE, visual_close, visual_close, 0.F, 402);
     close_visual({close_record}, .016);
     require(close_visual_pixels.visible > 0,

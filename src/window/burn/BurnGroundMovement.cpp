@@ -123,6 +123,10 @@ void CBurnGround::stamp_movement(Area &area,
     const animation::Motion &motion) {
     const auto &from = motion.from_capture;
     const auto &to = motion.capture;
+    // Keep the tether across fast samples while the client still overlaps
+    // its previous placement. A disjoint jump must not transport old flakes.
+    const bool CONTIGUOUS = from.x < to.x + to.w && to.x < from.x + from.w &&
+                            from.y < to.y + to.h && to.y < from.y + from.h;
     const auto OWNER = window ? window : seed;
     const bool WINDOW_OWNED = window != 0;
     for (std::size_t index = 0; index < area.particle_count; ++index) {
@@ -133,12 +137,11 @@ void CBurnGround::stamp_movement(Area &area,
         const auto EDGE = edge_sweep(from, to, particle.edge);
         const auto ANCHOR = EDGE.anchor(
             EDGE.to, EDGE.low_to, EDGE.high_to, particle.edge_fraction, particle.edge_gap);
-        const double ANCHOR_CHANGE = separation_squared(ANCHOR, particle.position);
-        if (EDGE.recedes() && ANCHOR_CHANGE == 0) continue;
         const auto PREVIOUS_ANCHOR = EDGE.anchor(
             EDGE.from, EDGE.low_from, EDGE.high_from, particle.edge_fraction, particle.edge_gap);
-        if (!EDGE.recedes() || separation_squared(PREVIOUS_ANCHOR, particle.position) > 1 ||
-            ANCHOR_CHANGE > 28 * 28 || !inside(ANCHOR, area.screen)) {
+        if (!CONTIGUOUS || !EDGE.recedes() ||
+            separation_squared(PREVIOUS_ANCHOR, particle.position) > 1 ||
+            !inside(ANCHOR, area.screen)) {
             particle.held_until = particle.age;
         } else {
             particle.position = ANCHOR;
@@ -204,6 +207,11 @@ void CBurnGround::stamp_movement(Area &area,
                 22. / (std::hypot(DRAGGED.x, DRAGGED.y) + 180. * motion.sample_seconds);
             carried = {DRAGGED.x * SCALE, DRAGGED.y * SCALE};
         }
+        // A short-lived contact glow travels with the receding edge even
+        // across spent paper. It never restarts healing or emits debris.
+        const double SAMPLE = std::max(0., motion.sample_seconds);
+        const float CONTACT =
+            ADVANCING ? 0.F : float(std::min(1., std::abs(TRAVEL) / std::max(1., 650. * SAMPLE)));
         // Near-edge sources get first use of the bounded particle budget.
         for (std::size_t layer = FIRST; layer < LAST; ++layer) {
             const auto N = EDGE.low_side ? LAST - 1 - (layer - FIRST) : layer;
@@ -212,6 +220,10 @@ void CBurnGround::stamp_movement(Area &area,
             if (!(CLIPPED_LOW < CLIPPED_HIGH)) continue;
             const double T0 = ((EDGE.low_side ? CLIPPED_LOW : CLIPPED_HIGH) - EDGE.from) / TRAVEL;
             const double T1 = ((EDGE.low_side ? CLIPPED_HIGH : CLIPPED_LOW) - EDGE.from) / TRAVEL;
+            // Age from the interpolated crossing time, not a fixed pixel
+            // radius per frame: fast swipes must not leave isolated stripes.
+            const float GLOW =
+                std::max(0.F, CONTACT - float((1. - T1) * SAMPLE / Cell::CONTACT_SECONDS));
             const double LOW = std::min(std::lerp(EDGE.low_from, EDGE.low_to, T0),
                 std::lerp(EDGE.low_from, EDGE.low_to, T1));
             const double HIGH = std::max(std::lerp(EDGE.high_from, EDGE.high_to, T0),
@@ -228,6 +240,7 @@ void CBurnGround::stamp_movement(Area &area,
                     1U << ((ROW % COVERAGE_SIDE) * COVERAGE_SIDE + COLUMN % COVERAGE_SIDE));
                 auto &cell = area.cells[INDEX];
                 const float MATERIAL = cell.kindle(BIT, INDEX, STAY, RECOVER);
+                cell.m_movement.contact = std::max(cell.m_movement.contact, GLOW);
                 if (MATERIAL > 0 && (COLUMN / COVERAGE_SIDE < area.cell_left ||
                                         COLUMN / COVERAGE_SIDE >= area.cell_right ||
                                         ROW / COVERAGE_SIDE < area.cell_top ||

@@ -139,7 +139,11 @@ static std::int32_t update(bool visual) {
                 const auto &cell = area.cells[i];
                 if (!cell.active()) continue;
                 const float scorch = cell.severity > 0 ? cell.damage() : 0;
-                const float movement = cell.movement_active() ? cell.movement_damage() : 0;
+                // Edge contact is light, not fuel. Keep diagnostic material
+                // damage and the independent close contour untouched.
+                const float contact = cell.edge_contact();
+                const float movement = std::max(contact * .75F,
+                    cell.movement_active() ? cell.movement_damage() : 0.F);
                 if (scorch > 0) {
                     has_scorch = true;
                     field[i][0] = std::max(field[i][0], visual_byte(scorch));
@@ -148,7 +152,7 @@ static std::int32_t update(bool visual) {
                 if (movement > 0) {
                     has_movement = true;
                     field[i][2] = std::max(field[i][2], visual_byte(movement));
-                    field[i][3] = std::max(field[i][3], visual_byte(cell.movement_heat()));
+                    field[i][3] = std::max(field[i][3], visual_byte(std::max(contact, cell.movement_heat())));
                 }
                 if (scorch > 0 || movement > 0) {
                     const int x = int(i % CBurnGround::WIDTH), y = int(i / CBurnGround::WIDTH);

@@ -23,6 +23,10 @@ class CBurnGround {
         [[nodiscard]] float heat() const noexcept;
         [[nodiscard]] float movement_damage() const noexcept;
         [[nodiscard]] float movement_heat() const noexcept;
+        static constexpr float CONTACT_SECONDS = .11F;
+        [[nodiscard]] float edge_contact() const noexcept {
+            return m_movement.contact;
+        }
         [[nodiscard]] bool active() const noexcept {
             return severity > 0 || m_coverage != 0;
         }
@@ -45,6 +49,7 @@ class CBurnGround {
         std::uint16_t m_coverage = 0, m_regrown = 0;
         struct Movement {
             float age = 0, lifetime = 0, healing = 0, severity = 0, regrowth = 0;
+            float contact = 0;
         } m_movement;
     };
     struct Particle {

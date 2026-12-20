@@ -272,6 +272,8 @@ void CBurnGround::tick(const ScreenFacts &screen) {
                 if (cell.m_coverage != 0) {
                     auto &movement = cell.m_movement;
                     movement.age += DELTA;
+                    movement.contact =
+                        std::max(0.F, movement.contact - DELTA / Cell::CONTACT_SECONDS);
                     if (movement.age >= movement.lifetime + movement.healing) {
                         cell.m_coverage = cell.m_regrown = 0;
                         movement = {};
