@@ -27,10 +27,18 @@ float burnFbm(vec2 point) {
     point=TURN*point*2.07+vec2(4.7,21.2);
     return broad*0.57+middle*0.29+burnGrain(point)*0.14;
 }
+// Recolor only emitted light. Red carries intensity in the orange palette;
+// excess green at hot cores lifts the other channels toward the peak.
+vec3 fireLight(vec3 warm) {
+    float peak=max(fire_color.r,max(fire_color.g,fire_color.b));
+    float highlight=max(0.0,warm.g-0.28*warm.r);
+    vec3 tinted=fire_color.rgb*warm.r+(vec3(peak)-fire_color.rgb)*highlight;
+    return mix(warm,tinted,fire_color.a);
+}
 // Retained close scorch.
 vec3 charPalette(float amount, float heat) {
     vec3 coal=mix(vec3(0.12,0.061,0.031),vec3(0.019,0.017,0.015),clamp(amount,0.0,1.0));
-    return coal+vec3(1.0,0.19,0.012)*heat+vec3(0.55,0.35,0.055)*heat*heat;
+    return coal+fireLight(vec3(1.0,0.19,0.012)*heat+vec3(0.55,0.35,0.055)*heat*heat);
 }
 vec3 burnChar(vec3 content, float distance, float width, vec2 uv, float heat) {
     float mottle=burnFbm(uv*23.0);
@@ -46,7 +54,7 @@ vec3 burnChar(vec3 content, float distance, float width, vec2 uv, float heat) {
     carbon=mix(carbon,vec3(0.20+ink*0.45),ash*0.72);
     float crease=1.0-smoothstep(0.015,0.075,abs(fiber-0.48));
     carbon*=1.0-crease*0.15;
-    return mix(content,carbon,amount)+vec3(0.22,0.033,0.002)*crease*glow;
+    return mix(content,carbon,amount)+fireLight(vec3(0.22,0.033,0.002))*crease*glow;
 }
 
 vec3 movementGrain(vec2 point) {
@@ -94,8 +102,8 @@ vec4 movementSurface(vec2 paper, float state, float heat) {
     vec3 surface=mix(toasted,vec3(0.10,0.047,0.025)*(0.55+fiber),charred);
     float spark=hot*(0.44+1.06*rag.x+0.61*fiber);
     float core=exp(-distance*1.15)*spark;
-    surface+=vec3(2.0,0.56,0.04)*core+vec3(0.0,0.50,0.40)*core*core+
-        vec3(0.69,0.143,0.012)*exp(-distance*0.21)*spark;
+    surface+=fireLight(vec3(2.0,0.56,0.04)*core+vec3(0.0,0.50,0.40)*core*core+
+        vec3(0.69,0.143,0.012)*exp(-distance*0.21)*spark);
     float tint=mix(0.22,0.77,source.a)*(0.12+0.88*relief);
     float alpha=stain*mix(tint,1.0,charred);
     return vec4(min(surface,vec3(1.0))*alpha,alpha);
@@ -133,7 +141,7 @@ vec4 paperFlake(vec2 q) {
     float seam=edge-0.04-values.z*age*0.32;
     float light=0.72+0.32*normal+0.52*bend+0.37*p.y;
     vec3 rgb=mix(vec3(0.09,0.052,0.032),sheet,smoothstep(-0.04,0.11,seam))*light;
-    rgb+=vec3(1.45,0.46,0.06)*exp(-abs(seam)*27.0)*values.x*(0.42+fiber);
+    rgb+=fireLight(vec3(1.45,0.46,0.06))*exp(-abs(seam)*27.0)*values.x*(0.42+fiber);
     return vec4(min(rgb,vec3(1.0))*coverage,coverage+shadow)*fade;
 }
 void main() {
@@ -146,7 +154,7 @@ void main() {
         }
         bool smoke=misc.x<3.5;
         float coverage=1.0-smoothstep(0.15,1.0,length(q));
-        vec3 rgb=smoke?vec3(0.16,0.14,0.12):vec3(1.0,0.29+0.44*values.x,0.095);
+        vec3 rgb=smoke?vec3(0.16,0.14,0.12):fireLight(vec3(1.0,0.29+0.44*values.x,0.095));
         float alpha=values.x*(smoke?0.11:0.95)*coverage;
         color=vec4(rgb*alpha,alpha); return;
     }

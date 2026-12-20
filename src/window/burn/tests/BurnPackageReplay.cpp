@@ -2046,14 +2046,18 @@ int main(int argc, char **argv) try {
             wire.delta_s = DURATION * .4;
             wire.event_elapsed_s = wire.delta_s;
             HyprimateWindowStepResultV1 step{};
-            require(rim.observe_window(wire, *defaults, step, error), "rim observe: " + error);
+            auto blue = rim_values;
+            blue[parameter_index("fire_color")].numbers = {0.F, .53F, 1.F, 1.F};
+            require(rim.observe_window(wire, blue, step, error), "rim observe: " + error);
             project(rim, wire, WIDTH, HEIGHT);
             require(rim.render_window_pair(
                         client, destination, s::WindowDrawMode::Owner, 1, &matte, error),
                 "rim pair: " + error);
             const auto color = pixels(pkg_fbo), mask = pixels(matte_fbo);
-            require(std::any_of(color.begin(), color.end(), [](auto c) { return c != 0; }),
-                "opening rim fixture was not visible");
+            std::size_t blue_rim = 0;
+            for (std::size_t i = 0; i < color.size(); i += 4)
+                blue_rim += color[i + 2] > color[i] + 32 && color[i + 1] > color[i];
+            require(blue_rim > 0, "custom blue opening rim was not visible");
             require(std::all_of(mask.begin(), mask.end(), [](auto c) { return c == 0; }),
                 "source-free opening emission leaked into matte");
         }

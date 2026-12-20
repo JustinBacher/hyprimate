@@ -111,6 +111,9 @@ bool stage_ground(const HyprimateWindowObservationV1 &o, const BurnFront &front)
     HyprimateContinuationObserveGeometryV1 geometry{};
     if (hyprimate_continuation_observe_geometry(&geometry)) return false;
     BurnGroundRecord r{};
+    HyprimateParameterV1 color{};
+    if (hyprimate_parameter(PARAM_FIRE_COLOR, &color) || color.type != HYPRIMATE_VEC4) return false;
+    r.fire_color = std::bit_cast<std::array<float, 4>>(color.words);
     r.event = o.event; r.flags = o.flags; r.motion_flags = o.motion_flags;
     r.seed_lo = static_cast<std::uint32_t>(front.seed);
     r.seed_hi = static_cast<std::uint32_t>(front.seed >> 32);

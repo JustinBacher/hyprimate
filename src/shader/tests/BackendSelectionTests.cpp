@@ -155,6 +155,7 @@ namespace {
     void burn_settings() {
         config::SConfig config{};
         config.burn.movement.smokeDensity = 0.5;
+        config.burn.shared.fireColor = 0xff0088ffU;
         for (const auto which : {Case::Open, Case::Close, Case::Move, Case::Resize}) {
             const auto values = window_parameters(config, config::Style::Burn, which);
             check(std::ranges::any_of(values,
@@ -162,6 +163,12 @@ namespace {
                           return value.first == "smoke_density" && value.second == real_value(0.5);
                       }),
                 "burn retains movement smoke density across event handoffs");
+            check(std::ranges::any_of(values,
+                      [](const auto &value) {
+                          return value.first == "fire_color" &&
+                                 value.second == color_value(0xff0088ffU);
+                      }),
+                "burn preserves the fire color across event handoffs");
         }
         config.burn.close.debrisDirection = config::BurnDebrisDirection::Rise;
         for (const auto [style, consume] : {std::pair{config::BurnClosingStyle::Consume, 1},

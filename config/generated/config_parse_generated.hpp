@@ -379,6 +379,7 @@ inline SConfig resolveConfig(const Values& values) {
     config.construction.open.duration = detail::clamp_float((detail::was_set(values.m_openConstructionDurationSet) || !detail::was_set(values.m_globalConstructionDurationSet) ? detail::read_value(values.m_openConstructionDuration) : detail::read_value(values.m_globalConstructionDuration)), 0.0F);
     config.construction.close.duration = detail::clamp_float((detail::was_set(values.m_closeConstructionDurationSet) || !detail::was_set(values.m_globalConstructionDurationSet) ? detail::read_value(values.m_closeConstructionDuration) : detail::read_value(values.m_globalConstructionDuration)), 0.0F);
     config.construction.shared.workerSize = detail::clamp_float(detail::read_value(values.m_constructionWorkerSize), 0.0F, 2.0F);
+    config.burn.shared.fireColor = static_cast<std::uint32_t>(detail::read_value(values.m_burnFireColor));
     config.burn.shared.variation = detail::clamp_float(detail::read_value(values.m_burnVariation), 0.0F, 1.0F);
     config.burn.shared.fragmentDensity = detail::clamp_float(detail::read_value(values.m_burnFragmentDensity), 0.0F, 1.0F);
     config.burn.shared.emberDensity = detail::clamp_float(detail::read_value(values.m_burnEmberDensity), 0.0F, 1.0F);

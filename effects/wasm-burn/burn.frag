@@ -41,10 +41,18 @@ float burnFbm(vec2 point) {
 vec2 burnWarp(vec2 uv, float heat) {
     return uv+(vec2(burnGrain(uv*28.0),burnGrain(uv*28.0+vec2(23.7,8.3)))-0.5)*0.003*heat;
 }
+// Recolor only emitted light. Red carries intensity in the orange palette;
+// excess green at hot cores lifts the other channels toward the peak.
+vec3 fireLight(vec3 warm) {
+    float peak=max(fire_color.r,max(fire_color.g,fire_color.b));
+    float highlight=max(0.0,warm.g-0.28*warm.r);
+    vec3 tinted=fire_color.rgb*warm.r+(vec3(peak)-fire_color.rgb)*highlight;
+    return mix(warm,tinted,fire_color.a);
+}
 // Shared by wallpaper, retained window, and flakes: muted coal, not opaque white speckles.
 vec3 charPalette(float amount, float heat) {
     vec3 coal=mix(vec3(0.12,0.061,0.031),vec3(0.019,0.017,0.015),clamp(amount,0.0,1.0));
-    return coal+vec3(1.0,0.19,0.012)*heat+vec3(0.55,0.35,0.055)*heat*heat;
+    return coal+fireLight(vec3(1.0,0.19,0.012)*heat+vec3(0.55,0.35,0.055)*heat*heat);
 }
 vec3 burnChar(vec3 content, float distance, float width, vec2 uv, float heat) {
     float mottle=burnFbm(uv*23.0);
@@ -60,7 +68,7 @@ vec3 burnChar(vec3 content, float distance, float width, vec2 uv, float heat) {
     carbon=mix(carbon,vec3(0.20+ink*0.45),ash*0.72);
     float crease=1.0-smoothstep(0.015,0.075,abs(fiber-0.48));
     carbon*=1.0-crease*0.15;
-    return mix(content,carbon,amount)+vec3(0.22,0.033,0.002)*crease*glow;
+    return mix(content,carbon,amount)+fireLight(vec3(0.22,0.033,0.002))*crease*glow;
 }
 void main() {
     float openBodyCoverage=1.0;
@@ -110,7 +118,7 @@ void main() {
             float mottle=burnGrain(materialUV*vec2(250.0,170.0));
             float glow=exp(-d/(0.055*0.20))*(0.55+0.45*mottle);
             float alpha=opening_rim*rim*(0.55+0.35*mottle);
-            vec3 rgb=vec3(0.035,0.017,0.009)+vec3(1.0,0.20,0.015)*glow;
+            vec3 rgb=vec3(0.035,0.017,0.009)+fireLight(vec3(1.0,0.20,0.015))*glow;
             veil=vec4(rgb*alpha,alpha)+veil*(1.0-alpha);
         }
         if(veil.a<0.001) discard;
@@ -149,8 +157,8 @@ void main() {
             float grain=burnGrain(p*0.095+vec2(seed_phase,hypr_elapsed*6.0));
             vec4 glow=motion_heat*(1.0-smoothstep(vec4(0.0),vec4(5.0+5.0*grain),edge));
             float strength=max(max(glow.x,glow.y),max(glow.z,glow.w));
-            // A warm reflection on the bevel, not a second burnt sheet over the client.
-            vec3 reflected=vec3(1.0,0.18+0.25*grain,0.035);
+            // A fire reflection on the bevel, not a second burnt sheet over the client.
+            vec3 reflected=fireLight(vec3(1.0,0.18+0.25*grain,0.035));
             content=mix(content,reflected,strength*strength*(0.66+0.28*grain));
         }
     }

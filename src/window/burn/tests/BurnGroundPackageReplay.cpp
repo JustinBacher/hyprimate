@@ -457,6 +457,26 @@ int main(int argc, char **argv) try {
         "POST_WALLPAPER rendering omitted movement debris instances");
     require(no_debris_pixels.warm > 0,
         "movement heat was not visible in the source-free visual output");
+    {
+        s::Instance consumer;
+        require(consumer.initialize_continuation(program, 1, 96, 64, error), error);
+        CBurnGround ground;
+        FieldShape pixels;
+        auto move = runner(consumer, ground, visual_screen, 11, 4101, pixels, true);
+        auto blue = quiet_move_record;
+        blue.fire_color = {0.F, .53F, 1.F, 1.F};
+        move({blue}, .016);
+        unsigned recolored = 0;
+        for (std::size_t i = 0; i < pixels.rgba.size(); i += 4) {
+            const auto &before = no_debris_pixels.rgba;
+            const auto &after = pixels.rgba;
+            require(after[i + 3] == before[i + 3], "fire color changed trail coverage");
+            if (before[i] > before[i + 2] + 40 && after[i + 2] > after[i] + 40) ++recolored;
+        }
+        require(recolored > 0, "fire color did not reach the wallpaper trail");
+        move({quiet_move_record}, .016);
+        require(pixels.warm > 0, "resetting fire color did not restore the orange trail");
+    }
     // Retrace a cooled but not yet healed strip in one fast sample. The
     // exposed edge must still glow without consuming fresh paper there.
     for (int i = 0; i < 4; ++i) no_debris({}, .15);

@@ -67,6 +67,7 @@ struct SConstructionSettings {
 
 struct SBurnShared {
     double duration{};
+    std::uint32_t fireColor{};
     double variation{};
     double fragmentDensity{};
     double emberDensity{};

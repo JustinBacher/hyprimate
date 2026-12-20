@@ -1,4 +1,5 @@
 #pragma once
+#include <array>
 #include <cstdint>
 
 // All coordinates are world logical pixels. Scope and owner are host metadata,
@@ -9,5 +10,6 @@ struct BurnGroundRecord {
     float progress, sample_s, elapsed_s;
     float variation, front_width, fragment_density, smoke_density, ember_density;
     float wind_direction, wind_strength, gravity_strength, scorch_lifetime, healing_duration;
+    std::array<float, 4> fire_color;
 };
-static_assert(sizeof(BurnGroundRecord) == 120);
+static_assert(sizeof(BurnGroundRecord) == 136);

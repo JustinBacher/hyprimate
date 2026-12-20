@@ -112,6 +112,14 @@ static std::int32_t update(bool visual) {
         if (notices[i].kind == HYPRIMATE_CONTINUATION_INTERRUPTED)
             model.ground.release_routed(notices[i].event_seed, notices[i].producer_token);
     if (visual) {
+        // The shared program may predate a config reload. Follow the latest
+        // approved window sample and retain its tint while the trail cools.
+        if (count) {
+            const auto &rgba = records[count - 1].fire_color;
+            HyprimateParameterV1 color{HYPRIMATE_VEC4, 0, {}};
+            for (unsigned i = 0; i < 4; ++i) color.words[i] = std::bit_cast<std::uint32_t>(rgba[i]);
+            if (hyprimate_set_parameter(PASS_VISUAL_UPDATE_FIRE_COLOR, &color)) return -1;
+        }
         std::size_t visual_count = 0;
         float left = 1, top = 1, right = 0, bottom = 0;
         const auto append = [&](const VisualInstance &instance) {
