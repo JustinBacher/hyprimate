@@ -689,6 +689,7 @@ void main() { color = texelFetch(layer, ivec2(gl_FragCoord.xy), 0); }
         std::vector<std::uint8_t> native_pixels(RGBA_BYTES), package_pixels(RGBA_BYTES);
         Errors errors;
         RenderErrors render_errors;
+        double event_elapsed = 0;
 
         for (std::uint64_t tick = 1; tick <= MAX_TICKS; ++tick) {
             const bool moved = tick <= HELD_TICKS;
@@ -715,7 +716,14 @@ void main() { color = texelFetch(layer, ivec2(gl_FragCoord.xy), 0); }
             else if (!native_complete)
                 native_complete = static_cast<unsigned>(tick);
 
+            // Simulate a compositor hitch during a held reversal. The worker
+            // should still get the endpoint in one normal motion slice.
+            const double elapsed = tick == REVERSE_TICK ? 0.08 : DT;
+            event_elapsed += elapsed;
             auto wire = observation(tick, capture, previous, moved);
+            wire.delta_s = elapsed;
+            wire.event_elapsed_s = event_elapsed;
+            if (moved) wire.sample_s = elapsed;
             wire.scale = scale;
             HyprimateWindowStepResultV1 result{};
             const bool observed = instance.observe_window(wire, *defaults, result, error);
@@ -730,7 +738,7 @@ void main() { color = texelFetch(layer, ivec2(gl_FragCoord.xy), 0); }
             frame.seed = SEED;
             frame.event = s::Event::Move;
             frame.elapsed = static_cast<float>(wire.event_elapsed_s);
-            frame.delta = static_cast<float>(DT);
+            frame.delta = static_cast<float>(elapsed);
             frame.width = WIDTH;
             frame.height = HEIGHT;
             frame.duration = 0;

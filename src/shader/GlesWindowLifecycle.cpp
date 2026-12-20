@@ -1264,7 +1264,13 @@ namespace hyprimate::shader {
                                           now - worker.progress > std::chrono::milliseconds(250))))
             return reject("worker window made no progress or failed");
         const auto &profile = *self.owner->package.window_lifecycle;
-        if (profile.normalized_worker() && w.observation.delta_s > 0.05)
+        const bool bounded_motion =
+            profile.worker_version == 3 && profile.normalized_worker() &&
+            self.owner->package.continuations.empty() &&
+            (worker.pending.event == HYPRIMATE_MOVE || worker.pending.event == HYPRIMATE_RESIZE);
+        constexpr double MAX_ADVANCE_SECONDS = 0.05;
+        if (!bounded_motion && profile.normalized_worker() &&
+            w.observation.delta_s > MAX_ADVANCE_SECONDS)
             return reject("worker ADVANCE exceeds maximum delta");
         if (!worker.lease) {
             std::array<HyprimateParameterV1, wasm::WindowWorkerMaxParameters> parameters{};
@@ -1368,10 +1374,6 @@ namespace hyprimate::shader {
             worker.authorized_tick = expected_tick;
             return true;
         }
-        const bool bounded_motion =
-            profile.worker_version == 3 && profile.normalized_worker() &&
-            self.owner->package.continuations.empty() &&
-            (worker.pending.event == HYPRIMATE_MOVE || worker.pending.event == HYPRIMATE_RESIZE);
         if (bounded_motion) {
             // Match the lane's additional Resize identity check before a
             // superseded observation can be dropped without reaching the lane.
@@ -1388,12 +1390,14 @@ namespace hyprimate::shader {
                 worker.pending.flags & (HYPRIMATE_WINDOW_MOVE_HELD | HYPRIMATE_WINDOW_RESIZE_HELD);
             const bool edge = held != backlog.held;
             const bool sample = worker.pending.motion_flags & HYPRIMATE_WINDOW_MOTION_SAMPLE;
-            constexpr double DEFERRED_SLICE = 1.0 / 60.0;
+            // A compositor hitch can exceed the lane's entire time budget.
+            // Keep the latest endpoint, as under queue pressure, rather than
+            // faulting the gesture or spending several jobs on the same sample.
+            constexpr double COALESCED_SLICE = 1.0 / 60.0;
+            const double elapsed = w.observation.delta_s;
+            const double advance_s = elapsed <= MAX_ADVANCE_SECONDS ? elapsed : COALESCED_SLICE;
             const auto defer = [&](WorkerWindowState::MotionAdvance &record) {
-                record = {worker.pending,
-                    worker.frame,
-                    std::min(w.observation.delta_s, DEFERRED_SLICE),
-                    edge};
+                record = {worker.pending, worker.frame, std::min(advance_s, COALESCED_SLICE), edge};
             };
             const bool waiting = backlog.count != 0;
             bool retain_current = true;
@@ -1413,7 +1417,7 @@ namespace hyprimate::shader {
                 .op = HYPRIMATE_WINDOW_WORKER_ADVANCE,
                 .reserved = 0,
                 .serial = worker.serial + 1,
-                .advance_s = next ? next->advance_s : w.observation.delta_s,
+                .advance_s = next ? next->advance_s : advance_s,
                 .observation = next ? next->observation : worker.pending,
             };
             if (profile.worker_version == 3) advance.observation.delta_s = 0;
