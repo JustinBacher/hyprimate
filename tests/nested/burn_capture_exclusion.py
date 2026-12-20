@@ -7,7 +7,7 @@ dbus-python, PyGObject and an outer DMA-BUF):
     --display-only --plugin /absolute/path/hyprimate.so \
     --package /absolute/path/effect.json [--render-node CURRENT_COMPOSITOR_NODE]
 
-Use --capture-exclusion for one inner screencopy after a visible sealed tail.
+Use --screencopy for public and protected motion on the inner and outer outputs.
 The private network namespace contains no configured network; no host Wayland/X11
 socket, user D-Bus, physical output or user configuration is selected. KWin must
 use the requested hardware render node and its private scripting receipt must
@@ -31,7 +31,7 @@ from PIL import Image, ImageChops
 
 import compute_evidence as evidence
 from burn_evidence import until
-from cube_package_evidence import configure
+from cube_package_evidence import configure, difference
 from first_mirror_evidence import DESTINATION, configure_outputs, focus
 
 SIZE = (1280, 960)
@@ -63,22 +63,6 @@ def owner_mapping(lines, window):
 def same_seal(line, seal):
     a, b = fields(line), fields(seal)
     return all(key in b and a.get(key) == b[key] for key in SEAL_KEYS)
-
-def capture_repair_receipts(lines, seal):
-    for index, line in enumerate(lines):
-        in_frame = '[hyprimate] stock continuation capture scope revoked ' in line
-        before_present = (index > 0 and
-            '[hyprimate] stock continuation denied: observation transport changed before present' in lines[index - 1] and
-            '[hyprimate] sealed continuation retired reason=output ' in line)
-        if not (in_frame or before_present) or not same_seal(line, seal):
-            continue
-        for repaired in lines[index + 1:]:
-            values = fields(repaired)
-            if ('[hyprimate] stock continuation capture repaired ' in repaired and
-                    values.get('output') == fields(seal)['output'] and int(values.get('frame', '0')) > 0):
-                return line, repaired
-    return None
-
 
 def original_wallpaper_sample(log, start, draw, seal):
     if ('placement=post_wallpaper ' not in draw or not same_seal(draw, seal)):
@@ -277,7 +261,7 @@ class PrivateDisplaySession(evidence.Session):
 
 
     def snap(self, name):
-        raise RuntimeError('use the explicitly addressed outer or single inner capture')
+        raise RuntimeError('use the explicitly addressed outer or inner capture')
 
     def outer_snap(self, name):
         if self.parent.poll() is not None or self.hypr.poll() is not None:
@@ -353,9 +337,9 @@ def enter_private_network_namespace(argv, parent_net):
         raise RuntimeError('private network namespace was not established')
 
 
-def observe(session, manifest, capture_exclusion=False, require_original_wallpaper_sample=False):
+def observe(session, manifest, require_original_wallpaper_sample=False):
     # Outer screenshots always use the saved outer socket, never the inner one.
-    duration = 12000 if capture_exclusion else 1800
+    duration = 1800
     wallpaper_settings = ('wallpaper={source_namespace="burn-evidence"},'
                           if require_original_wallpaper_sample else '')
     configure(session, wallpaper_settings + 'workspace={enabled=false},window={enabled=true,style="burn",'
@@ -378,9 +362,6 @@ def observe(session, manifest, capture_exclusion=False, require_original_wallpap
     session.hc('dismissnotify', '-1')
     time.sleep(1.5)
     baseline = session.outer_snap('outer-background')
-    inner_baseline = session.capture_inner_once() if capture_exclusion else None
-    if inner_baseline:
-        inner_baseline.save(session.out / 'inner-background.png')
     log = session.out / 'hyprland.log'
     start = log.stat().st_size
     window = session.open(101)
@@ -487,63 +468,8 @@ def observe(session, manifest, capture_exclusion=False, require_original_wallpap
             if retirement_during_capture:
                 raise RuntimeError(('matching continuation retired during outer capture',
                                     retirement_during_capture))
-            if capture_exclusion:
-                changed = ImageChops.difference(captured, baseline).getbbox()
-                if not changed:
-                    raise RuntimeError('sealed promoted tail has no visible outer difference')
-                # The pre-effect inner baseline above is not this capture probe. A successful
-                # sample for this sealed scope must be logged before the single inner request.
-                sample_receipt = None
-                if require_original_wallpaper_sample:
-                    sample_receipt = original_wallpaper_sample(log, start, draw, seal)
-                    if sample_receipt is None:
-                        raise RuntimeError('original wallpaper source unavailable or no successful sample for sealed scope before inner screencopy')
-                request_offset = log.stat().st_size
-                inner = session.capture_inner_once()
-                inner_difference = ImageChops.difference(inner, inner_baseline)
-                roi_difference = inner_difference.crop(changed).getbbox()
-                background_difference = inner_difference.getbbox()
-                if roi_difference or background_difference:
-                    raise RuntimeError(('inner capture differs from background', roi_difference,
-                                        background_difference))
-                def capture_receipts():
-                    with log.open('rb') as stream:
-                        stream.seek(request_offset)
-                        request_lines = stream.read().decode(errors='replace').splitlines()
-                    return capture_repair_receipts(request_lines, seal)
-                revoked, repaired = until(capture_receipts, session.hypr)
-                time.sleep(.5)
-                final = session.outer_snap('outer-terminal')
-                remaining = ImageChops.difference(final, baseline).getbbox()
-                region_remaining = ImageChops.difference(final, baseline).crop(changed).getbbox()
-                if region_remaining:
-                    raise RuntimeError(('residual pixels after capture repair', region_remaining))
-                with log.open('rb') as stream:
-                    stream.seek(request_offset)
-                    request_lines = stream.read().decode(errors='replace').splitlines()
-                revoked_index = request_lines.index(revoked)
-                late = [line for line in request_lines[revoked_index + 1:]
-                        if same_seal(line, seal) and
-                        ('[hyprimate] continuation draw ' in line or
-                         '[hyprimate] continuation result promoted ' in line)]
-                if late:
-                    raise RuntimeError(('old scope drew or promoted after capture revocation', late))
-                return {'seal': seal, 'owner_expiry': owner_expiry[1], 'expiry': expiry, 'draw': draw, 'promotion': promotion,
-                        'revocation': revoked, 'repair': repaired,
-                        'original_wallpaper_sample': sample_receipt,
-                        'capture_requested_ns': pending['requested_ns'],
-                        'capture_completed_ns': pending['completed_ns'],
-                        'promoted_difference_bbox': changed,
-                        'inner_roi_difference_bbox': roi_difference,
-                        'inner_background_difference_bbox': background_difference,
-                        'inner_capture_baseline': 'pre-effect inner screencopy',
-                        'terminal_difference_bbox': remaining,
-                        'terminal_region_difference_bbox': region_remaining,
-                        'display_observation': 'visible difference',
-                        'terminal_outer_cleanup': 'aftermath region restored' if not region_remaining else
-                                                  'unavailable: residual pixels in aftermath region',
-                        'limitation': 'A frame sampled after promotion is not proof that its pixels came from that submission.',
-                        'capture_exclusion': 'observed'}
+            if require_original_wallpaper_sample and original_wallpaper_sample(log, start, draw, seal) is None:
+                raise RuntimeError('no successful original wallpaper sample for sealed scope')
         if promotion:
             pi = lines.index(promotion)
             for ri in range(pi + 1, len(lines)):
@@ -579,114 +505,100 @@ def observe(session, manifest, capture_exclusion=False, require_original_wallpap
             'terminal_outer_cleanup': 'aftermath region restored' if not region_remaining else
                                       'unavailable: residual pixels in aftermath region',
             'limitation': 'A frame sampled after promotion is not proof that its pixels came from that submission.',
-            'capture_exclusion': 'not tested'}
+            'screencopy': 'not tested'}
 
 
-def observe_second_capture_cycle(session, first):
-    """Repeat the sealed-tail capture in the same private session.
-
-    A second window is opened and closed after the first scope was revoked
-    and its output repaired. The outer (display) frame must again show the
-    detached aftermath, while a later inner screencopy of the same output
-    again excludes it. That second inner copy reuses the compositor copy
-    path that was repaired after the first capture, so a clean result also
-    covers repaired-buffer reuse. Display and inner-capture evidence are
-    recorded separately and neither is attributed to one exact submission.
-    """
-    with Image.open(session.out / 'outer-background.png') as image:
-        baseline = image.convert('RGB')
-    with Image.open(session.out / 'inner-background.png') as image:
-        inner_baseline = image.convert('RGB')
-    log = session.out / 'hyprland.log'
-    start = log.stat().st_size
-    window = session.open(102)
-    time.sleep(2.5)
-    session.close(102)
-    deadline = time.monotonic() + 25
-    seal = expiry = draw = promotion = None
-    while time.monotonic() < deadline and session.hypr.poll() is None:
-        with log.open('rb') as stream:
-            stream.seek(start)
-            lines = stream.read().decode(errors='replace').splitlines()
-        mapping = owner_mapping(lines, window)
-        if mapping is None:
-            time.sleep(.02)
-            continue
-        owner = mapping[0]
-        expiry = next((line for line in lines
-                       if '[hyprimate] native fadeout expired ' in line
-                       and fields(line).get('owner') == owner), None)
-        seal = next((line for line in lines
-                     if '[hyprimate] scoped proof sealed reason=owner_detached ' in line
-                     and fields(line).get('owner') == owner
-                     and all(k in fields(line) for k in SEAL_KEYS)), None)
-        if seal is None or expiry is None:
-            time.sleep(.02)
-            continue
-        seal_index = lines.index(seal)
-        for di in range(seal_index + 1, len(lines)):
-            candidate = lines[di]
-            submission = fields(candidate).get('submission')
-            if (not re.search(r'\[hyprimate\] continuation draw placement=post_(?:windows|wallpaper) ', candidate)
-                    or not submission or not same_seal(candidate, seal)):
-                continue
-            promoted = next((line for line in lines[di + 1:]
-                             if '[hyprimate] continuation result promoted ' in line
-                             and fields(line).get('submission') == submission
-                             and same_seal(line, seal)), None)
-            if promoted:
-                draw, promotion = candidate, promoted
-                break
-        if promotion:
-            break
-        time.sleep(.02)
-    if not promotion:
-        raise RuntimeError(('second cycle expiry, sealed, promoted receipts unavailable',
-                            expiry, seal, draw, promotion))
-    captured = session.outer_snap('outer-promoted-2')
-    changed = ImageChops.difference(captured, baseline).getbbox()
-    if not changed:
-        raise RuntimeError('second cycle sealed promoted tail has no visible outer difference')
-    request_offset = log.stat().st_size
+def observe_screencopy(session, manifest):
+    """Sample only wallpaper uncovered by the move, never the window itself."""
+    session.hc('eval', 'hl.config({decoration={shadow={enabled=false},blur={enabled=false}}}); '
+               'hl.animation({leaf="windowsMove",enabled=false}); hl.animation({leaf="fade",enabled=false})')
+    configure(session, 'wallpaper={source_namespace="burn-evidence"},workspace={enabled=false},'
+              'window={enabled=true,style="burn",movement={enabled=true},open={enabled=false},'
+              'close={enabled=false},move={effect=' + json.dumps(str(manifest)) + '}}')
+    time.sleep(1.5)
+    outer = session.outer_snap('outer-background')
     inner = session.capture_inner_once()
-    inner.save(session.out / 'inner-capture-2.png')
-    inner_difference = ImageChops.difference(inner, inner_baseline)
-    roi_difference = inner_difference.crop(changed).getbbox()
-    background_difference = inner_difference.getbbox()
-    if roi_difference or background_difference:
-        raise RuntimeError(('second inner capture differs from background',
-                            roi_difference, background_difference))
-    def capture_receipts():
-        with log.open('rb') as stream:
-            stream.seek(request_offset)
-            request_lines = stream.read().decode(errors='replace').splitlines()
-        return capture_repair_receipts(request_lines, seal)
-    revoked, repaired = until(capture_receipts, session.hypr)
-    time.sleep(.5)
-    final = session.outer_snap('outer-terminal-2')
-    region_remaining = ImageChops.difference(final, baseline).crop(changed).getbbox()
-    if region_remaining:
-        raise RuntimeError(('residual pixels after second capture repair', region_remaining))
-    with log.open('rb') as stream:
-        stream.seek(request_offset)
-        request_lines = stream.read().decode(errors='replace').splitlines()
-    revoked_index = request_lines.index(revoked)
-    late = [line for line in request_lines[revoked_index + 1:]
-            if same_seal(line, seal) and
-            ('[hyprimate] continuation draw ' in line or
-             '[hyprimate] continuation result promoted ' in line)]
-    if late:
-        raise RuntimeError(('second scope drew or promoted after capture revocation', late))
-    return {'seal': seal, 'expiry': expiry, 'draw': draw, 'promotion': promotion,
-            'revocation': revoked, 'repair': repaired,
-            'promoted_difference_bbox': changed,
-            'inner_roi_difference_bbox': roi_difference,
-            'inner_background_difference_bbox': background_difference,
-            'terminal_region_difference_bbox': region_remaining,
-            'display_observation': 'visible difference after detachment (second cycle)',
-            'capture_exclusion': 'observed (second later inner capture in same session)',
-            'repaired_buffer_reuse': 'second inner screencopy after first repair excludes second sealed tail',
-            'first_seal': first['seal'], 'start_offset': start}
+    inner.save(session.out / 'inner-background.png')
+    result = {}
+    for ident in ('protected', 'public'):
+        session.open(ident)
+        time.sleep(.5)
+        client = session.lookup(ident)
+        private = ident == 'protected'
+        rule = session.hc('getprop', 'address:' + client['address'], 'no_screen_share').strip()
+        if rule != ('true' if private else 'false'):
+            raise RuntimeError(('wrong fixture privacy', ident, rule))
+        x, y = client['at']
+        samples = []
+        # Let the earlier copy expire so the first public request lands on
+        # an existing trail. Keep copying through the second half of the move.
+        if private:
+            session.capture_inner_once()
+        else:
+            time.sleep(2)
+        for step in range(1, 9):
+            session.move(client, x + step * 24, y)
+            time.sleep(.05)
+            if step not in (4, 8):
+                if private or step > 4:
+                    session.capture_inner_once()
+                continue
+            current = session.lookup(ident)
+            if current['at'] != [x + step * 24, y]:
+                raise RuntimeError(('move did not reach requested geometry', current))
+            strip = (x + (step - 4) * 24 + 16, y + 16, current['at'][0] - 16, y + client['size'][1] - 16)
+            copied = session.capture_inner_once()
+            copied.save(session.out / f'inner-{ident}-{step}.png')
+            displayed = session.outer_snap(f'outer-{ident}-{step}')
+            if private:
+                # The test client has a high-contrast grid. Hyprland must mask
+                # its interior in the copy, but not on the physical display.
+                left, top = current['at']
+                body = (left + 40, top + 40, left + 300, top + 200)
+                if copied.crop(body).getbbox() or not displayed.crop(body).getbbox():
+                    raise RuntimeError('protected fixture not masked exclusively in the copy')
+            delta = [difference(image.crop(strip), baseline.crop(strip))
+                     for image, baseline in ((copied, inner), (displayed, outer))]
+            if (private and max(delta) != 0) or (not private and min(delta) < 1):
+                raise RuntimeError(('unexpected Burn trail in copy/display', ident, step, delta))
+            samples.append(delta)
+        result[ident] = samples
+        if not private:
+            selector = 'address:' + client['address']
+            session.hc('eval', 'assert(hl.dispatch(hl.dsp.window.set_prop({prop="no_screen_share",'
+                       'value="1",window=' + json.dumps(selector) + '})).ok)')
+            until(lambda: session.hc('getprop', selector, 'no_screen_share') == 'true', session.hypr)
+            time.sleep(.2)
+            # Neither the old public trail nor new protected motion may persist.
+            session.move(client, x + 288, y)
+            time.sleep(.1)
+            region = (x + 16, y + 16, x + 272, y + client['size'][1] - 16)
+            for image, baseline in ((session.capture_inner_once(), inner),
+                                    (session.outer_snap('outer-revoked'), outer)):
+                if ImageChops.difference(image, baseline).crop(region).getbbox():
+                    raise RuntimeError('trail persisted after no_screen_share was enabled')
+        session.close(ident)
+    # Check a public Close after the revoked owner. The wallpaper tail must
+    # still appear after unmap, and both outputs must eventually erase it.
+    configure(session, 'window={close={enabled=true,effect_duration=600,effect=' +
+              json.dumps(str(manifest)) + '}}')
+    session.open('tail')
+    time.sleep(.6)
+    session.close('tail')
+    time.sleep(.8)
+    tail = session.capture_inner_once()
+    tail.save(session.out / 'inner-tail.png')
+    if (not ImageChops.difference(tail, inner).getbbox() or
+            not ImageChops.difference(session.outer_snap('outer-tail'), outer).getbbox()):
+        raise RuntimeError('public Close tail missing after unmap')
+    deadline = time.monotonic() + 15
+    while time.monotonic() < deadline:
+        time.sleep(.4)
+        if (not ImageChops.difference(session.capture_inner_once(), inner).getbbox() and
+                not ImageChops.difference(session.outer_snap('outer-terminal'), outer).getbbox()):
+            return {'screencopy': 'observed', 'trail_difference_copy_display': result,
+                    'close_cleanup': 'both views restored'}
+    raise RuntimeError('residual pixels after public Close')
 
 
 def observe_mirror_denial(session, first):
@@ -762,13 +674,11 @@ def main():
     parser.add_argument('output', type=Path)
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument('--display-only', action='store_true', help='run only the independent outer-display probe')
-    mode.add_argument('--capture-exclusion', action='store_true', help='request one inner screencopy during the sealed tail')
-    parser.add_argument('--second-capture-cycle', action='store_true',
-                        help='in the same session, open and close a second window after the first repair and request a later inner screencopy during its sealed tail')
+    mode.add_argument('--screencopy', action='store_true', help='check public and protected movement on both outputs')
     parser.add_argument('--mirror-denial', action='store_true',
                         help='after the display witness, require denial on a real private mirror source (diagnostics build)')
     parser.add_argument('--require-original-wallpaper-sample', action='store_true',
-                        help='require a successful sample from this package’s detached PostWallpaper draw before the inner screencopy; '
+                        help='require a successful sample from this package’s detached PostWallpaper draw during the display probe; '
                              'requires a diagnostics plugin built with -DHYPRIMATE_DIAGNOSTICS=ON')
     parser.add_argument('--plugin', required=True, type=Path)
     parser.add_argument('--package', required=True, type=Path)
@@ -777,12 +687,8 @@ def main():
     parser.add_argument('--runtime-root', type=Path, default=Path('/tmp'))
     parser.add_argument('--private-net-parent', help=argparse.SUPPRESS)
     args = parser.parse_args()
-    if args.require_original_wallpaper_sample and not args.capture_exclusion:
-        parser.error('--require-original-wallpaper-sample requires --capture-exclusion')
-    if args.second_capture_cycle and not args.capture_exclusion:
-        parser.error('--second-capture-cycle requires --capture-exclusion')
-    if args.mirror_denial and (args.capture_exclusion or args.require_original_wallpaper_sample):
-        parser.error('--mirror-denial requires --display-only')
+    if args.screencopy and (args.require_original_wallpaper_sample or args.mirror_denial):
+        parser.error('wallpaper receipt and mirror denial require --display-only')
     enter_private_network_namespace(sys.argv, args.private_net_parent)
     plugin, manifest = (p.resolve(strict=True) for p in (args.plugin, args.package))
     node = evidence.resolve_render_node(args.render_node)
@@ -804,48 +710,22 @@ def main():
         parser.error('runtime root must be an existing directory')
     out = args.output.resolve()
     out.mkdir(parents=True, exist_ok=False)
-    result = {'status': 'unavailable', 'capture_exclusion': 'unavailable' if args.capture_exclusion else 'not tested'}
+    result = {'status': 'unavailable'}
     try:
         evidence.validate_render_node(node)
         with private_session(out, plugin, node, root) as session:
-            result = observe(session, manifest, args.capture_exclusion,
-                             args.require_original_wallpaper_sample)
-            if args.second_capture_cycle:
-                result['second_capture_cycle'] = observe_second_capture_cycle(session, result)
-                result['capture_exclusion'] = 'observed (two inner screencopies in one session; second after first repair)'
-                result['repaired_buffer_reuse'] = result['second_capture_cycle']['repaired_buffer_reuse']
-            if args.mirror_denial:
-                result['mirror_denial'] = observe_mirror_denial(session, result)
-        if args.capture_exclusion:
-            lines = (out / 'hyprland.log').read_text(errors='replace').splitlines()
-            revoked_index = lines.index(result['revocation'])
-            # A second cycle reuses the same output/generation/declaration seal
-            # tuple; its draws are not late draws of the first scope.
-            if result.get('second_capture_cycle'):
-                # Bound by byte offset: draws after the second window opens
-                # belong to its producer, even before its seal.
-                raw = (out / 'hyprland.log').read_bytes()
-                upto = raw[:result['second_capture_cycle']['start_offset']]
-                end_index = upto.count(b'\n')
+            if args.screencopy:
+                result = observe_screencopy(session, manifest)
             else:
-                end_index = len(lines)
-            late = [line for line in lines[revoked_index + 1:end_index]
-                    if same_seal(line, result['seal']) and
-                    ('[hyprimate] continuation draw ' in line or
-                     '[hyprimate] continuation result promoted ' in line)]
-            if late:
-                raise RuntimeError(('old scope drew or promoted after capture revocation', late))
+                result = observe(session, manifest, args.require_original_wallpaper_sample)
+                if args.mirror_denial:
+                    result['mirror_denial'] = observe_mirror_denial(session, result)
+                if not result['promoted_difference_bbox'] or result['terminal_region_difference_bbox']:
+                    raise RuntimeError('display evidence incomplete')
         result['process_cleanup'] = 'completed'
-        result['status'] = ('observed' if result['promoted_difference_bbox'] and
-                            not result['terminal_region_difference_bbox'] else 'unavailable')
-        if args.second_capture_cycle and result.get('status') == 'observed':
-            second = result.get('second_capture_cycle') or {}
-            if not second.get('promoted_difference_bbox') or second.get('terminal_region_difference_bbox'):
-                result['status'] = 'unavailable'
+        result['status'] = 'observed'
     except Exception as error:
         result['status'] = 'unavailable'
-        if args.capture_exclusion:
-            result['capture_exclusion'] = 'unavailable'
         result['error'] = str(error)
         result['note'] = 'Outer DMA-BUF, compositor, or receipt requirements may be unavailable; inspect retained logs.'
     evidence.save(out / 'display-observation.json', result)

@@ -35,9 +35,19 @@ using namespace hyprimate::animation;
 namespace {
     const std::string CONTINUATION_PASS = "hyprimate-continuation";
 
+    bool mirrored(const PHLMONITOR &monitor) noexcept {
+        return monitor && (monitor->isMirror() || !monitor->m_mirrors.empty());
+    }
     bool copying_or_mirrored(const PHLMONITOR &monitor) noexcept {
-        return monitor &&
-               (monitor->needsACopyFB() || monitor->isMirror() || !monitor->m_mirrors.empty());
+        return monitor && (monitor->needsACopyFB() || mirrored(monitor));
+    }
+    // Only the validated current-output PostWallpaper pass may be copied as
+    // part of normal output. live_route still excludes capture re-renders.
+    bool observation_blocked(const PHLMONITOR &monitor,
+        const hyprimate::shader::ContinuationDeclaration &decl) noexcept {
+        return !monitor || mirrored(monitor) ||
+               (decl.wallpaper != hyprimate::shader::ContinuationWallpaper::Original &&
+                   monitor->needsACopyFB());
     }
 
 #ifdef HYPRIMATE_DIAGNOSTICS
@@ -146,17 +156,23 @@ namespace {
 
 CHyprStockContinuationOutput *CHyprStockContinuationOutput::s_capture_owner = nullptr;
 
-bool CHyprStockContinuationOutput::observation_scope(
+bool CHyprStockContinuationOutput::Footprint::needs_repair(
+    const PHLMONITOR &output) const noexcept {
+    return capture_dirty || (mirror_dirty && mirrored(output));
+}
+const hyprimate::shader::ContinuationDeclaration *CHyprStockContinuationOutput::observation_scope(
     const ScopedContinuation &scope) const noexcept {
     const auto *decl = m->declaration(scope.key.prepared_generation, scope.key.declaration);
     return decl && decl->observation_scope ==
-                       hyprimate::shader::ContinuationObservationScope::CurrentOutput;
+                       hyprimate::shader::ContinuationObservationScope::CurrentOutput
+               ? decl
+               : nullptr;
 }
 
 void CHyprStockContinuationOutput::remove_capture_hooks() noexcept {
     m_capture_hooks_active = false;
     for (auto &foot : m_feet) {
-        if (!foot.capture_dirty) continue;
+        if (!foot.capture_dirty && !foot.mirror_dirty) continue;
         if (const auto monitor = foot.native_monitor.lock()) {
             if (monitor->resources()) monitor->resources()->invalidateMirrorFB();
             monitor->m_damage.damageEntire();
@@ -182,10 +198,10 @@ bool CHyprStockContinuationOutput::save_mirror_hook(
         monitor ? self->footprint(self->m->port.monitor_identity(monitor), false) : nullptr;
     if (!monitor) {
         bool dirty = false;
-        for (const auto &entry : self->m_feet) dirty |= entry.capture_dirty;
+        for (const auto &entry : self->m_feet) dirty |= entry.capture_dirty || entry.mirror_dirty;
         if (dirty) return false;
     }
-    if (!foot || !foot->capture_dirty) return original(gl, ctx, box);
+    if (!foot || !foot->needs_repair(monitor)) return original(gl, ctx, box);
     bool latest = false;
     for (const auto &frame : self->m->frames)
         if (frame.monitor.lock() == monitor && frame.stamp.frame &&
@@ -206,6 +222,7 @@ bool CHyprStockContinuationOutput::save_mirror_hook(
         latest && foot->native_monitor.lock() == monitor && hook_route && missing.empty();
     if (repair && original(gl, ctx, box)) {
         foot->capture_dirty = false;
+        if (mirrored(monitor)) foot->mirror_dirty = false;
 #ifdef HYPRIMATE_DIAGNOSTICS
         const auto frame = foot->repair_frame;
         std::fprintf(stderr,
@@ -230,7 +247,7 @@ void CHyprStockContinuationOutput::output_commit_hook(
             self->m_commit_hook->m_original);
     const auto *foot =
         monitor ? self->footprint(self->m->port.monitor_identity(monitor), false) : nullptr;
-    const bool dirty = foot && foot->capture_dirty;
+    const bool dirty = foot && foot->needs_repair(monitor);
     if (dirty && copying_or_mirrored(monitor)) {
         monitor->m_damage.damageEntire();
         monitor->scheduleFrame(Aquamarine::IOutput::AQ_SCHEDULE_ANIMATION);
@@ -487,9 +504,9 @@ void CHyprStockContinuationOutput::frame(
     if (!m->installed || !monitor) return;
     if (copying_or_mirrored(monitor)) {
         for (std::size_t i = 0; i < m->scopes.size(); ++i) {
-            if (!m->scopes[i] || m->scopes[i]->key.output.monitor != stamp.monitor ||
-                !observation_scope(*m->scopes[i]))
-                continue;
+            if (!m->scopes[i] || m->scopes[i]->key.output.monitor != stamp.monitor) continue;
+            const auto *decl = observation_scope(*m->scopes[i]);
+            if (!decl || !observation_blocked(monitor, *decl)) continue;
             const auto scope = *m->scopes[i];
             m->retire_scope(scope);
 #ifdef HYPRIMATE_DIAGNOSTICS
@@ -502,7 +519,7 @@ void CHyprStockContinuationOutput::frame(
                 static_cast<unsigned long long>(scope.key.declaration));
 #endif
         }
-        if (auto *foot = footprint(stamp.monitor, false); foot && foot->capture_dirty) {
+        if (auto *foot = footprint(stamp.monitor, false); foot && foot->needs_repair(monitor)) {
             foot->repair_frame = stamp.frame;
             monitor->m_damage.damageEntire();
             monitor->scheduleFrame(Aquamarine::IOutput::AQ_SCHEDULE_ANIMATION);
@@ -691,8 +708,8 @@ void CHyprStockContinuationOutput::process_observations(
         if (m->observations.refuse_sealed(item)) continue;
         const auto *decl =
             m->declaration(item.staged.producer.prepared_generation, item.staged.declaration);
-        bool valid = scoped_observation_capture_exclusion() && !copying_or_mirrored(monitor) &&
-                     decl &&
+        bool valid = scoped_observation_capture_exclusion() && decl &&
+                     !observation_blocked(monitor, *decl) &&
                      decl->observation_scope ==
                          hyprimate::shader::ContinuationObservationScope::CurrentOutput &&
                      item.geometry.observation_requested;
@@ -700,8 +717,7 @@ void CHyprStockContinuationOutput::process_observations(
         if (decl &&
             decl->observation_scope ==
                 hyprimate::shader::ContinuationObservationScope::CurrentOutput &&
-            item.geometry.observation_requested &&
-            (monitor->isMirror() || !monitor->m_mirrors.empty()))
+            item.geometry.observation_requested && mirrored(monitor))
             std::fprintf(stderr,
                 "[hyprimate] scoped observation denied reason=mirror output=%llu owner=%llu\n",
                 static_cast<unsigned long long>(w.output.monitor),
@@ -1057,7 +1073,8 @@ void CHyprStockContinuationOutput::remove_monitor(const PHLMONITOR &monitor) noe
     m->broker.revoke_output({id, incarnation(id)});
     ++incarnation(id);
     if (auto *foot = footprint(id, false)) {
-        if (foot->capture_dirty && monitor->resources()) monitor->resources()->invalidateMirrorFB();
+        if ((foot->capture_dirty || foot->mirror_dirty) && monitor->resources())
+            monitor->resources()->invalidateMirrorFB();
         *foot = {};
     }
     m->cancel_observations_for_monitor(id);
@@ -1091,11 +1108,12 @@ std::size_t CHyprStockContinuationOutput::ready_scopes(
         }
     if (!out || !out->active || !m_planning || m_plan_output != out) return scopes.size() + 1;
     const auto monitor = out->monitor.lock();
-    const bool copying = !monitor || copying_or_mirrored(monitor);
     std::size_t count = 0;
     for (const auto &scope : m->scopes) {
         if (!scope || !m->broker.scope_needs_tick(*scope, w)) continue;
-        if (copying && observation_scope(*scope)) continue;
+        if (const auto *decl = observation_scope(*scope);
+            decl && observation_blocked(monitor, *decl))
+            continue;
         const auto *generation = m->generation(scope->key.prepared_generation);
         if (!generation || count == scopes.size()) return scopes.size() + 1;
         scopes[count++] = {*scope, generation->program};
@@ -1152,11 +1170,10 @@ bool CHyprStockContinuationOutput::with_original_wallpaper(const SubmissionWitne
     const auto authorized = [&]() -> std::optional<OriginalWallpaper> {
         if (!m->installed || !m_capture_hooks_active || !out || !out->active || out->witness != w ||
             !ctx || !render || !exact_crop || request.max_bilinear_taps || !monitor ||
-            copying_or_mirrored(monitor) || !m->port.session_unlocked() ||
-            !live_route(*out, *ctx) || !m->validate_observations(w) || !m_draw_token ||
-            m_draw_token != out->wallpaper_token || egl_context == EGL_NO_CONTEXT ||
-            egl_display == EGL_NO_DISPLAY || eglGetCurrentContext() != egl_context ||
-            eglGetCurrentDisplay() != egl_display)
+            mirrored(monitor) || !m->port.session_unlocked() || !live_route(*out, *ctx) ||
+            !m->validate_observations(w) || !m_draw_token || m_draw_token != out->wallpaper_token ||
+            egl_context == EGL_NO_CONTEXT || egl_display == EGL_NO_DISPLAY ||
+            eglGetCurrentContext() != egl_context || eglGetCurrentDisplay() != egl_display)
             return std::nullopt;
         auto source = m_wallpaper.original_wallpaper(monitor);
         if (!source || !source.texture->m_texID || !source.texture->ok()) return std::nullopt;
@@ -1208,7 +1225,7 @@ bool CHyprStockContinuationOutput::validate_original_wallpaper(const SubmissionW
     auto *out = find(w);
     const auto monitor = out ? out->monitor.lock() : PHLMONITOR{};
     if (!m->installed || !m_capture_hooks_active || !out || !out->active || !monitor ||
-        copying_or_mirrored(monitor) || !m->port.session_unlocked() || !m_draw_context ||
+        mirrored(monitor) || !m->port.session_unlocked() || !m_draw_context ||
         m_draw_output != out || m_draw_token != out->wallpaper_token ||
         !live_route(*out, *m_draw_context) || !m->validate_observations(w))
         return false;
@@ -1235,9 +1252,8 @@ bool CHyprStockContinuationOutput::original_wallpaper_identity_still_authorized(
     auto *ctx = out && m_draw_output == out ? m_draw_context : nullptr;
     const auto monitor = out ? out->monitor.lock() : PHLMONITOR{};
     if (!m->installed || !m_capture_hooks_active || !out || !out->active || !monitor || !ctx ||
-        copying_or_mirrored(monitor) || !m->port.session_unlocked() ||
-        m_draw_token != out->wallpaper_token || !live_route(*out, *ctx) ||
-        !m->validate_observations(w))
+        mirrored(monitor) || !m->port.session_unlocked() || m_draw_token != out->wallpaper_token ||
+        !live_route(*out, *ctx) || !m->validate_observations(w))
         return false;
     const auto source = m_wallpaper.original_wallpaper(monitor);
     const auto owner = source.owner.lock();
@@ -1506,12 +1522,14 @@ bool CHyprStockContinuationOutput::begin_paint(const SubmissionWitness &w,
         return false;
     }
     Footprint *capture_foot = nullptr;
-    if (observation_scope(slot->scope)) {
+    bool copying = false;
+    if (const auto *decl = observation_scope(slot->scope)) {
         const auto monitor = out->monitor.lock();
-        if (!m_capture_hooks_active || !monitor || copying_or_mirrored(monitor) ||
+        if (!m_capture_hooks_active || observation_blocked(monitor, *decl) ||
             !(capture_foot = footprint(w.output.monitor, true)))
             return false;
         capture_foot->native_monitor = PHLMONITORREF{monitor};
+        copying = monitor->needsACopyFB();
     }
     if (!m->broker.note_screen_paint(slot->scope, layer.revision, w)) {
         STOCK_DENY("begin_paint: note_screen_paint refused");
@@ -1522,8 +1540,13 @@ bool CHyprStockContinuationOutput::begin_paint(const SubmissionWitness &w,
     data.a = 1.F;
     const hyprimate::gl::NativeMeshSamplers samplers;
     if (capture_foot) {
-        capture_foot->capture_dirty = true;
-        capture_foot->repair_frame = 0;
+        // A fresh public wallpaper draw is part of the first copy's repair,
+        // not new capture debt. A subsequent mirror still needs a clean frame.
+        capture_foot->mirror_dirty = true;
+        if (!copying) {
+            capture_foot->capture_dirty = true;
+            capture_foot->repair_frame = 0;
+        }
     }
     Render::GL::g_pHyprOpenGL->renderTexture(
         *ctx, slot->image->getTexture(), hyprimate::hyprland::continuation_paint_box(layer), data);

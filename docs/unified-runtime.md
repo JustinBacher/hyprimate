@@ -426,7 +426,7 @@ against the native raster oracle and exact erasure at completion. Evidence:
 | Rotation | **Package-only under a timing waiver.** The default bundle preserves gap fills, curve, timing, and optional stationary HUD. Missing or denied effects leave ordinary Hyprland presentation. [Cutover scope and timing limits](#rotation-package-only-cutover). |
 | Cube | **Package-only under a physical-evidence waiver.** Both variants use `bundled:cube`, with no backend switch or native substitution. Functional and capture requirements remain in force; physical HDR10, hardware presentation/missed-refresh and associated physical timing/memory are unqualified. [Cutover evidence](#cube-package-only-cutover). |
 | Lava | **Retired, package-only (2026-12-13).** See the [cutover](#lava-package-only-cutover-2026-12-13). Prompt 11 recorded the four qualified variants and scoped prerequisite probes on both drivers. Physical presentation and real-GPU-reset recovery were explicitly waived, not passed; callback delivery is not timestamped scanout. |
-| Burn | **Retired, package-only.** Prompt 12 previously witnessed live-owner protection revocation and repeated inner-screencopy repair. The [cutover](#burn-package-only-cutover) preserves that scope and denies detached continuation on source and destination mirror outputs. The motion waiver does not grant broader transport or sampling rights. |
+| Burn | **Retired, package-only.** Prompt 12 previously witnessed live-owner protection revocation and repeated inner-screencopy repair. The [cutover](#burn-package-only-cutover) now allows public wallpaper trails in output screencopy but denies detached continuation on source and destination mirror outputs. The motion waiver does not grant broader transport or sampling rights. |
 | Planet Hop | Native default retained. [Prompts 7/8](#focused-planet-hop-end-to-end-compositor-performance-2026-12-09) measured focused-layout NVIDIA hardware cadence at 1.000× with zero missed refreshes, but whole-output CPU p50 rose from 0.801 to 1.011 ms (1.262×) and terminal GPU completion p50 from 0.297 to 0.349 ms (1.174×). On Mesa the per-frame timer improved from 39.29 to 38.63 ms (0.983×). The record does not clear the unwaived end-to-end gate; animated HUD blur/popups are not phase-locked, and wide layouts and hardware below GLES 3.0 are outside the measured focused scope. |
 | Smoke | Native default retained for all four events. Prompts 5/6 have [current-source and physical evidence](#smoke-retirement-gate), not a full phase-lock pass: live Mesa remains blocked and the NVIDIA Move/Resize early-frame differences remain. Physical presentation and missed-refresh measurements exist; heap excludes guest mmap and VRAM is a device-scoped diagnostic. Brief I accepts NVIDIA timing and waives Mesa timing p95 only, not the residual lifecycle or physical-memory limits. |
 
@@ -567,10 +567,12 @@ GLES 3.0. The NVIDIA window replay also passed `0x1`, `0x42` and
 `0x123456789abcdef0`, including the detached-particle comparisons. Replays
 do not qualify a compositor capture transport.
 
-After each of two sealed tails was visible in the outer view, an inner
-screencopy matched the exact pre-effect background. Each copy retired its
-own scope and repaired the output before the buffer could be reused. Lock
-retired the active tail, and output removal retired the old scope. The
+The earlier exclusion test saw only the background in two inner copies
+after the outer view showed sealed tails. That policy has changed: ordinary
+monitor screencopy now includes public Burn trails. A protected window cannot
+leave a trail, and enabling `no_screen_share` removes an existing one.
+
+Lock retired the active tail, and output removal retired the old scope. The
 recreated output started pixel-clean and acquired a distinct continuation
 without any later old-scope draw. An actual mirror edge denied new detached
 Burn on the source output, with no source promotion while mirroring. This
@@ -580,9 +582,10 @@ Reproduce the unset-backend lifecycle with
 [`burn_package_evidence.py`](../tests/nested/burn_package_evidence.py)
 using `--stock-default --arm <case>`. The independent outer/inner checks use
 [`burn_capture_exclusion.py`](../tests/nested/burn_capture_exclusion.py)
-with `--capture-exclusion --second-capture-cycle --require-original-wallpaper-sample`
-or `--display-only --mirror-denial`, a diagnostics build, and the staged
-Burn manifest. These are lifecycle guards, not a new performance gate.
+with `--screencopy` for public and protected motion, live privacy changes
+and Close cleanup. Use `--display-only --mirror-denial --require-original-wallpaper-sample`
+with a diagnostics build to check mirror denial and wallpaper sampling.
+Both use the staged Burn manifest.
 
 ### Liquid package-only cutover (2026-12-11)
 

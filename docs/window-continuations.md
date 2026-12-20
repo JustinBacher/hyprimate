@@ -51,8 +51,11 @@ revokes producers and the shared aggregate through acceptance and close paths.
 
 Rendering also requires the unchanged stock `live_route`: a normal output pass,
 not a capture or snapshot re-render, with the session unlocked, no zoom and a
-matching output. Stock capture guards revoke the affected continuation scope
-and repair its previous footprint; capture and snapshot re-renders do not
+matching output. Ordinary monitor screencopy can include Burn’s
+public PostWallpaper pass in the completed frame. Protected owners
+cannot contribute, and enabling `no_screen_share` retires their
+trail. Mirrors and other observation placements still require
+exclusion and repaint. Capture and snapshot re-renders cannot
 borrow wallpaper or paint the continuation. A `render_begin not a live route`
 denial for zoom or a locked session is not a reason to weaken the predicate.
 
@@ -264,7 +267,7 @@ uses this entry point in a private GLES target. It does not replace native
 Bubble Open, publish detached records, or change capture admission.
 Earlier private exclusion experiments do not establish capture exclusion for
 ordinary output content. The stock Burn route instead permits its unprotected
-source-free aftermath in output screencopy while excluding re-render passes,
+wallpaper aftermath in output screencopy while excluding re-render passes,
 as described above.
 
 The original-wallpaper opt-in samples the selected source texture, not a

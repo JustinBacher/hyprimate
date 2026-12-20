@@ -153,7 +153,7 @@ class CHyprStockContinuationOutput final : public CHyprContinuationBase {
         Render::GL::CHyprOpenGLImpl *, Render::CRenderContext &, const CBox &);
     static void output_commit_hook(Screenshare::CScreenshareManager *, PHLMONITOR, bool);
     void remove_capture_hooks() noexcept;
-    [[nodiscard]] bool observation_scope(
+    [[nodiscard]] const hyprimate::shader::ContinuationDeclaration *observation_scope(
         const hyprimate::animation::ScopedContinuation &) const noexcept;
     static CHyprStockContinuationOutput *s_capture_owner;
     CFunctionHook *m_save_hook = nullptr, *m_commit_hook = nullptr;
@@ -187,6 +187,8 @@ class CHyprStockContinuationOutput final : public CHyprContinuationBase {
         PHLMONITORREF native_monitor;
         std::uint64_t repair_frame = 0;
         bool capture_dirty = false;
+        bool mirror_dirty = false;
+        [[nodiscard]] bool needs_repair(const PHLMONITOR &) const noexcept;
         CBox last{}, current{};
         bool valid = false, has_current = false, primed = false;
     };

@@ -117,7 +117,7 @@ def observe(session, original, replacement):
     log = session.out / 'hyprland.log'
     result = {'limitations': [
         'Outer captures independently observe KWin pixels; submission receipts do not by themselves prove pixel provenance.',
-        'No inner screencopy is requested; capture exclusion is tested by burn_capture_exclusion.py.',
+        'No inner screencopy is requested; public and protected screencopy behavior is tested by burn_capture_exclusion.py.',
         'Replacement may serialize normal old-scope completion before the new promotion; explicit producer revocation and replay are covered by unit tests.']}
 
     def save():
