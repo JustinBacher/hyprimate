@@ -31,3 +31,4 @@ __pycache__/
 /graft/
 /local:
 /WATCHDOG.yml
+/.agents/skills

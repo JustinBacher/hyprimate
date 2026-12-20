@@ -8,25 +8,25 @@
 
 | Area | Description | Explore |
 |------|-------------|---------|
-| Nested 11 Dirs | 2378 symbols | `analyze(operation:"communities", id:"community-366")` |
-| Jolt Core 51 Dirs | 1523 symbols | `analyze(operation:"communities", id:"community-14")` |
-| Tests General 64 Dirs | 1203 symbols | `analyze(operation:"communities", id:"community-83")` |
-| Collision Shape 34 Dirs | 938 symbols | `analyze(operation:"communities", id:"community-49")` |
-| Window Bubble 34 Dirs | 675 symbols | `analyze(operation:"communities", id:"community-278")` |
-| Deps Joltphysics Src Color | 476 symbols | `analyze(operation:"communities", id:"community-82")` |
-| Workspace 17 Dirs | 402 symbols | `analyze(operation:"communities", id:"community-291")` |
-| Window Construction 26 Dirs | 299 symbols | `analyze(operation:"communities", id:"community-249")` |
-| Compute 20 Dirs | 274 symbols | `analyze(operation:"communities", id:"community-182")` |
-| Shader 13 Dirs | 246 symbols | `analyze(operation:"communities", id:"community-211")` |
-| Gl 32 Dirs | 227 symbols | `analyze(operation:"communities", id:"community-200")` |
-| Deps Joltphysics Src Samplesapp | 215 symbols | `analyze(operation:"communities", id:"community-85")` |
-| Window 9 Dirs | 211 symbols | `analyze(operation:"communities", id:"community-344")` |
-| Shader 27 Dirs | 202 symbols | `analyze(operation:"communities", id:"community-206")` |
-| Generated 5 Dirs | 187 symbols | `analyze(operation:"communities", id:"community-142")` |
-| Dev Lib 2 Dirs | 186 symbols | `analyze(operation:"communities", id:"community-383")` |
-| Window Hyprland 10 Dirs | 179 symbols | `analyze(operation:"communities", id:"community-251")` |
-| Deps Joltphysics Src Vec3 | 178 symbols | `analyze(operation:"communities", id:"community-60")` |
-| Shader Hyprland 9 Dirs | 168 symbols | `analyze(operation:"communities", id:"community-197")` |
-| Window Hyprland 5 Dirs | 166 symbols | `analyze(operation:"communities", id:"community-252")` |
+| Nested 7 Dirs | 1661 symbols | `analyze(operation:"communities", id:"community-249")` |
+| Nested 1 Dirs Require | 1111 symbols | `analyze(operation:"communities", id:"community-261")` |
+| Window 28 Dirs | 831 symbols | `analyze(operation:"communities", id:"community-99")` |
+| Gl 53 Dirs | 817 symbols | `analyze(operation:"communities", id:"community-171")` |
+| Nested 11 Dirs | 770 symbols | `analyze(operation:"communities", id:"community-306")` |
+| Window Bubble 46 Dirs | 689 symbols | `analyze(operation:"communities", id:"community-144")` |
+| Hyprland Workspace 26 Dirs | 665 symbols | `analyze(operation:"communities", id:"community-36")` |
+| Hyprland Window 18 Dirs | 497 symbols | `analyze(operation:"communities", id:"community-201")` |
+| Shader 26 Dirs | 433 symbols | `analyze(operation:"communities", id:"community-129")` |
+| Tests 18 Dirs | 372 symbols | `analyze(operation:"communities", id:"community-191")` |
+| Nested 3 Dirs Numpy | 353 symbols | `analyze(operation:"communities", id:"community-291")` |
+| Shader 17 Dirs | 317 symbols | `analyze(operation:"communities", id:"community-97")` |
+| Shader 6 Dirs | 268 symbols | `analyze(operation:"communities", id:"community-66")` |
+| Window Cloth 18 Dirs | 223 symbols | `analyze(operation:"communities", id:"community-112")` |
+| Shader 22 Dirs | 205 symbols | `analyze(operation:"communities", id:"community-88")` |
+| Compute Tests 11 Dirs | 200 symbols | `analyze(operation:"communities", id:"community-42")` |
+| Hyprland Window 8 Dirs | 191 symbols | `analyze(operation:"communities", id:"community-29")` |
+| Hyprland Shader 8 Dirs | 186 symbols | `analyze(operation:"communities", id:"community-25")` |
+| Dev Lib 3 Dirs | 182 symbols | `analyze(operation:"communities", id:"community-305")` |
+| Nested 2 Dirs Require | 181 symbols | `analyze(operation:"communities", id:"community-222")` |
 
 <!-- gortex:communities:end -->
