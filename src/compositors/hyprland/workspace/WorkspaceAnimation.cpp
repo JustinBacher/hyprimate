@@ -1311,6 +1311,22 @@ void CWorkspaceAnimation::Impl::pre_checks(const PHLMONITOR &monitor) {
     }
 }
 
+bool CWorkspaceAnimation::Impl::authored_endpoints_current(const MonitorState &entry,
+    const PHLMONITOR &monitor,
+    const hyprimate::workspace::WorkspaceTurn &turn) const {
+    const auto &source = turn.source();
+    const auto SOURCE = resolve_workspace(source.workspace);
+    // Hyprland can discard an empty outgoing workspace before the first frame.
+    // Its sealed capture is still valid, but a live source moved to another output is not.
+    const auto &capture = entry.source_frame;
+    const bool SOURCE_CURRENT = SOURCE ? workspace_on_output(SOURCE, monitor)
+                                       : capture.shader_receipt &&
+                                             capture.identity == source.identity &&
+                                             capture.endpoint.owner == source.owner;
+    return SOURCE_CURRENT &&
+           workspace_on_output(resolve_workspace(turn.destination().workspace), monitor);
+}
+
 void CWorkspaceAnimation::Impl::pre_render(const PHLMONITOR &monitor) {
     const auto keep_alive = shared_from_this();
     if (!monitor || m_capture_activity.busy()) {
@@ -1334,9 +1350,7 @@ void CWorkspaceAnimation::Impl::pre_render(const PHLMONITOR &monitor) {
     if (m_effect_config.policy.capture_profile !=
             hyprimate::shader::WorkspaceCaptureProfile::Legacy &&
         (!capture_signature_matches(*entry, monitor) ||
-            !workspace_on_output(resolve_workspace(active_turn->source().workspace), monitor) ||
-            !workspace_on_output(
-                resolve_workspace(active_turn->destination().workspace), monitor))) {
+            !authored_endpoints_current(*entry, monitor, *active_turn))) {
         cancel_transition(monitor);
         return;
     }
@@ -1419,9 +1433,7 @@ std::optional<hyprimate::workspace::TurnTicket> CWorkspaceAnimation::Impl::queue
         (!entry->effect_program || entry->effect_declined ||
             !workspace_output_context(ctx, monitor) ||
             !capture_signature_matches(*entry, monitor) ||
-            !workspace_on_output(resolve_workspace(active_turn->source().workspace), monitor) ||
-            !workspace_on_output(
-                resolve_workspace(active_turn->destination().workspace), monitor) ||
+            !authored_endpoints_current(*entry, monitor, *active_turn) ||
             !entry->source_frame.shader_receipt || !entry->destination_frame.shader_receipt ||
             entry->source_frame.identity != active_turn->source().identity ||
             entry->destination_frame.identity != active_turn->destination().identity)) {

@@ -602,6 +602,9 @@ class CWorkspaceAnimation::Impl : public std::enable_shared_from_this<Impl> {
     std::shared_ptr<MonitorState> ensure_state(const PHLMONITOR &monitor);
     bool ensure_buffers(MonitorState &entry, const PHLMONITOR &monitor);
     static bool capture_signature_matches(const MonitorState &entry, const PHLMONITOR &monitor);
+    [[nodiscard]] bool authored_endpoints_current(const MonitorState &entry,
+        const PHLMONITOR &monitor,
+        const hyprimate::workspace::WorkspaceTurn &turn) const;
     hyprimate::workspace::CaptureBufferFacts buffer_facts(
         const MonitorState &entry, const PHLMONITOR &monitor);
     static void release_floating_tail(

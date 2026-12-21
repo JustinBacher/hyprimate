@@ -16,6 +16,7 @@ check_workspace_presentations() {
         BEGIN { if (split(owners, expected) != 18) fail("invalid study plan") }
         /\[hyprimate\] workspace request / && field("accepted")=="true" {
             if (pending) fail("next request arrived without a presentation")
+            if (rotation_landing) fail("Rotation did not reach its endpoint")
             if (field("monitor")!=monitor) fail("unexpected request monitor")
             # Force string comparison: composition IDs are opaque, not numbers.
             src="id:" field("before"); dst="id:" field("after")
@@ -29,9 +30,13 @@ check_workspace_presentations() {
             owner=field("style")
             if (owner!=expected[count+1]) fail("expected " expected[count+1] ", got " owner)
             pending=0; count++
+            if (count<=2) rotation_landing=1
+        }
+        /\[hyprimate\] workspace landed / && field("monitor")==monitor {
+            rotation_landing=0
         }
         END {
-            if (reason || pending || count!=18) {
+            if (reason || pending || rotation_landing || count!=18) {
                 print "expected 18 request-matched workspace presentations; found " count+0 \
                     (reason ? ": " reason : "") > "/dev/stderr"
                 exit 1
@@ -158,7 +163,10 @@ for style in "${styles[@]}"; do
             [[ $result == ok ]] || { echo "$study settings rejected: $result" >&2; exit 1; }
             workspace_owner=shader
             if [[ $workspace_style == lava ]]; then workspace_owner=lava; fi
-            for workspace in 2 1; do
+            target=2
+            # Rotation must finish even when Hyprland retires its empty source.
+            if [[ $study == rotation ]]; then target=10; fi
+            for workspace in "$target" 1; do
                 workspace_owners+=("$workspace_owner")
                 result=$(hc dispatch "hl.dsp.focus({ workspace = $workspace })")
                 [[ $result == ok ]] || { echo "workspace $workspace switch failed: $result" >&2; exit 1; }
@@ -166,6 +174,15 @@ for style in "${styles[@]}"; do
                 [[ $(hc activeworkspace -j | jq -r '.id') == "$workspace" ]] || {
                     echo "nested compositor did not switch to workspace $workspace" >&2; exit 1;
                 }
+                if [[ $study == rotation && $workspace == 10 ]]; then
+                    hc activeworkspace -j | jq -e '.windows == 0 and (.ispersistent | not)' >/dev/null || {
+                        echo "Rotation test requires an empty, non-persistent workspace 10" >&2; exit 1;
+                    }
+                elif [[ $study == rotation ]]; then
+                    hc workspaces -j | jq -e 'all(.[]; .id != 10)' >/dev/null || {
+                        echo "empty workspace 10 was not retired after the return switch" >&2; exit 1;
+                    }
+                fi
             done
         done
         result=$(hc dispatch "hl.dsp.focus({ window = \"address:$address\" })")
@@ -214,7 +231,7 @@ for style in "${styles[@]}"; do
     fi
     if (( ! workspace_checked )); then
         check_workspace_presentations "$compositor_log" "$workspace_monitor" "${workspace_owners[*]}"
-        echo "rotation, planet_hop, both cube variants and all Lava variants (including burn_up): plugin presented 1 -> 2 -> 1"
+        echo "Rotation presented 1 -> 10 -> 1; Planet Hop, Cube and Lava variants presented 1 -> 2 -> 1"
         workspace_checked=1
     fi
     echo "$style: open, move and close passed"

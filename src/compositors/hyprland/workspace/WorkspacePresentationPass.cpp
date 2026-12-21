@@ -471,6 +471,7 @@ namespace {
                 ctx.m_data.currentFB != m_current_fb || ctx.m_data.outFB != m_out_fb ||
                 owner.composition_id(m_monitor) != m_composition ||
                 !owner.capture_signature_matches(entry, m_monitor) ||
+                !owner.authored_endpoints_current(entry, m_monitor, turn) ||
                 !owner.burn_window_planes_allowed(m_monitor) || !g_pHyprRenderer ||
                 !g_pHyprRenderer->glBackend() || !pass_list_context(ctx) ||
                 (m_live_layers && (debug_pass_enabled() || !live_layer_context(ctx))) ||
@@ -480,8 +481,7 @@ namespace {
                 return false;
             }
             const auto exact = [&](const auto &capture, const auto &stamp, const auto &role) {
-                return workspace_on_output(owner.resolve_workspace(role.workspace), m_monitor) &&
-                       capture.shader_receipt && capture.shader_receipt == stamp.shader_receipt &&
+                return capture.shader_receipt && capture.shader_receipt == stamp.shader_receipt &&
                        capture.identity == role.identity && stamp.identity == role.identity &&
                        capture.endpoint == stamp.endpoint && capture.endpoint.owner == role.owner;
             };
@@ -778,10 +778,7 @@ namespace {
                        owner->capture_signature_matches(*entry, m_monitor) &&
                        owner->burn_window_planes_allowed(m_monitor) && owner->scene_safe() &&
                        owner->hud_safe(m_monitor) && live_layer_context(ctx) &&
-                       workspace_on_output(
-                           owner->resolve_workspace(turn->source().workspace), m_monitor) &&
-                       workspace_on_output(
-                           owner->resolve_workspace(turn->destination().workspace), m_monitor) &&
+                       owner->authored_endpoints_current(*entry, m_monitor, *turn) &&
                        entry->source_frame.shader_receipt == m_frame.source.shader_receipt &&
                        entry->destination_frame.shader_receipt ==
                            m_frame.destination.shader_receipt &&
