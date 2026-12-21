@@ -8,6 +8,16 @@ Thanks for helping improve Hyprimate! Bug reports, fixes, documentation, and foc
 - For larger changes, open an issue first to discuss the approach.
 - Keep changes focused and follow the existing code and documentation style.
 
+## Git hooks
+
+Install [Cocogitto](https://docs.cocogitto.io/guide/installation.html) and run the following from the repository root to enable the project's Git hooks:
+
+```sh
+git config --local core.hooksPath .githooks
+```
+
+The pre-commit hook checks formatting, and the commit-msg hook checks that commit messages follow [Conventional Commits](https://www.conventionalcommits.org/) using Cocogitto before the commit is created.
+
 ## Build and check
 
 Direct CMake builds automatically select all available supported compositors; at least one is required.
