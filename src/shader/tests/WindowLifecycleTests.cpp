@@ -1226,11 +1226,25 @@ namespace {
             CHECK(
                 pixel_is(other.pixel(12, 24), expected, "separate target gets initialized depth"));
             CHECK(instance.statistics().allocations == allocated + 1);
+            const auto alternating_depth_calls = renderbuffer_probe::calls;
             target.fill(OLD_PIXEL);
             CHECK(render(instance, source, target, WindowDrawMode::Replay, 1, error));
             CHECK(pixel_is(target.pixel(8, 15),
                 expected,
                 "resized scratch does not retain another target depth"));
+            for (unsigned iteration = 0; iteration < 3; ++iteration) {
+                other.fill(OLD_PIXEL);
+                CHECK(render(instance, source, other, WindowDrawMode::Replay, 1, error));
+                CHECK(pixel_is(other.pixel(12, 24),
+                    expected,
+                    "alternating 48x48 target keeps initialized depth"));
+                target.fill(OLD_PIXEL);
+                CHECK(render(instance, source, target, WindowDrawMode::Replay, 1, error));
+                CHECK(pixel_is(target.pixel(8, 15),
+                    expected,
+                    "alternating cropped 32x32 target keeps initialized depth"));
+            }
+            CHECK(renderbuffer_probe::calls == alternating_depth_calls);
 
             target.target.origin_x = target.target.origin_y = 0;
             target.target.width = target.target.height = 32;

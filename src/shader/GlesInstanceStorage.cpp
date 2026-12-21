@@ -827,18 +827,37 @@ namespace hyprimate::shader {
         const auto owned = owned_budget_bytes(stats.allocated_bytes);
         const auto current_depth = WindowOutputDepth::bytes(window_depth.size);
         const auto retained = owned > current_depth ? owned - current_depth : std::uint64_t{0};
-        const auto next_depth = WindowOutputDepth::bytes(size);
-        if (next_depth > MAX_INSTANCE_BYTES || retained > MAX_INSTANCE_BYTES - next_depth ||
-            !budget_fits(limit,
-                retained + next_depth,
-                asset_budget_bytes,
-                std::max<std::uint64_t>(ancillary_bytes, ancillary)))
+        const auto fits_depth = [&](Extent candidate) {
+            if (!candidate.bounded()) return false;
+            const auto candidate_depth = WindowOutputDepth::bytes(candidate);
+            return candidate_depth <= MAX_INSTANCE_BYTES &&
+                   retained <= MAX_INSTANCE_BYTES - candidate_depth &&
+                   budget_fits(limit,
+                       retained + candidate_depth,
+                       asset_budget_bytes,
+                       std::max<std::uint64_t>(ancillary_bytes, ancillary));
+        };
+        if (!fits_depth(size))
             return fail(error, "window output depth exceeds the shader storage budget");
-        if (window_depth.renderbuffer && window_depth.size == size) return true;
+        if (window_depth.renderbuffer && window_depth.size.width >= size.width &&
+            window_depth.size.height >= size.height && fits_depth(window_depth.size))
+            return true;
         const auto max_renderbuffer = integer(GL_MAX_RENDERBUFFER_SIZE);
         if (max_renderbuffer <= 0 || size.width > static_cast<unsigned>(max_renderbuffer) ||
             size.height > static_cast<unsigned>(max_renderbuffer))
             return fail(error, "window output depth exceeds the GLES renderbuffer limit");
+        // GLES3 renders to the intersection of attached dimensions, so
+        // alternating clipped canvas sizes can reuse depth storage. The
+        // private color extent is not changed by this capacity rounding.
+        constexpr unsigned GRANULARITY = 32;
+        const auto round_up = [](unsigned value) {
+            return (value + GRANULARITY - 1) / GRANULARITY * GRANULARITY;
+        };
+        const Extent capacity{.width = round_up(std::max(size.width, window_depth.size.width)),
+            .height = round_up(std::max(size.height, window_depth.size.height))};
+        if (capacity.width <= static_cast<unsigned>(max_renderbuffer) &&
+            capacity.height <= static_cast<unsigned>(max_renderbuffer) && fits_depth(capacity))
+            size = capacity;
         if (window_depth.renderbuffer &&
             window_depth.renderbuffer == static_cast<GLuint>(integer(GL_RENDERBUFFER_BINDING)))
             return fail(error, "cannot resize bound shader depth renderbuffer");
