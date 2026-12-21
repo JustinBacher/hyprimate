@@ -682,9 +682,14 @@ bool CAnimationTransformer::CSourceController::paired_blur_rejected(CRenderConte
     const auto &shape = m_content_source.shape;
     const auto window = m_window.lock();
     const auto plan = window->effects().transformers()->plan(context.currentBox, context.outputBox);
-    const bool contains_native = CANVAS.x <= input.box.x && CANVAS.y <= input.box.y &&
-                                 CANVAS.x + CANVAS.w >= input.box.x + input.box.w &&
-                                 CANVAS.y + CANVAS.h >= input.box.y + input.box.h;
+    // The output box is clipped to the monitor, so only the window's on-monitor part can lie
+    // inside it; a window partly past an edge is still fully paired.
+    const auto &extent = context.monitor->m_transformedSize;
+    const CBox VISIBLE = input.box.copy().intersection(CBox{0, 0, extent.x, extent.y});
+    const bool contains_native = !VISIBLE.empty() && CANVAS.x <= VISIBLE.x &&
+                                 CANVAS.y <= VISIBLE.y &&
+                                 CANVAS.x + CANVAS.w >= VISIBLE.x + VISIBLE.w &&
+                                 CANVAS.y + CANVAS.h >= VISIBLE.y + VISIBLE.h;
     // Native open/resize animation yields fractional boxes that can differ by a float ulp.
     const auto same_stage_box = [](const CBox &a, const CBox &b) {
         constexpr double EPSILON = 1e-4;
