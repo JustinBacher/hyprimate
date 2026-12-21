@@ -1,4 +1,5 @@
 cmake_minimum_required(VERSION 3.25)
+# CMake 3.25 first supports CXX_STANDARD 26, but compiler support is also required.
 project(hyprimate VERSION 0.1.0 LANGUAGES CXX)
 
 # The plugin runs inside the compositor's frame loop: an unoptimised build halves the frame rate during paper
@@ -11,7 +12,6 @@ set(CMAKE_CXX_STANDARD 26)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
-set(CMAKE_INTERPROCEDURAL_OPTIMIZATION OFF)
 
 option(BUILD_TESTING "Build Hyprimate's development tests" OFF)
 option(HYPRIMATE_BUILD_BENCH "Build native models for development benchmarks" OFF)
@@ -71,12 +71,6 @@ if(BUILD_TESTING)
     find_package(Python3 REQUIRED COMPONENTS Interpreter)
     pkg_check_modules(TEST_EGL REQUIRED IMPORTED_TARGET GLOBAL egl glesv2)
 endif()
-
-add_compile_options(
-    -Wall -Wextra -Wpedantic
-    -Wunused-function -Wunused-variable
-    $<$<COMPILE_LANG_AND_ID:CXX,Clang,AppleClang>:-Wunused-private-field>
-)
 
 set(CONFIG_SNAPSHOT_DIR ${CMAKE_CURRENT_SOURCE_DIR}/config/generated)
 set(CONFIG_GENERATED_DIR ${CMAKE_CURRENT_BINARY_DIR}/generated)
@@ -233,215 +227,10 @@ foreach(style IN LISTS HYPRIMATE_WORKSPACE_STYLES)
 endforeach()
 
 if(BUILD_TESTING)
-    add_executable(gpu-timer-tests tests/GpuTimerTests.cpp src/perf/GpuTimer.cpp)
-    target_include_directories(gpu-timer-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src ${CMAKE_CURRENT_SOURCE_DIR}/tests)
-    target_link_libraries(gpu-timer-tests PRIVATE PkgConfig::TEST_EGL Threads::Threads)
-    target_link_options(gpu-timer-tests PRIVATE "LINKER:--wrap=glGetIntegerv")
-    add_test(NAME gpu-timer-tests COMMAND gpu-timer-tests)
-    set_tests_properties(gpu-timer-tests PROPERTIES ENVIRONMENT "EGL_PLATFORM=surfaceless" SKIP_RETURN_CODE 77)
-
-    add_executable(raw-gl-state-tests tests/RawGlStateTests.cpp)
-    target_include_directories(raw-gl-state-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
-    target_link_libraries(raw-gl-state-tests PRIVATE PkgConfig::TEST_EGL)
-    add_test(NAME raw-gl-state-tests COMMAND raw-gl-state-tests)
-    add_test(NAME raw-gl-state-es30-tests COMMAND raw-gl-state-tests --require-es30)
-    add_test(NAME raw-gl-state-indexed-extension-tests COMMAND raw-gl-state-tests --require-indexed-extension)
-    set_tests_properties(raw-gl-state-tests PROPERTIES ENVIRONMENT "EGL_PLATFORM=surfaceless")
-    hyprimate_configure_es30_test(raw-gl-state-es30-tests raw-gl-state-indexed-extension-tests)
-
-    add_executable(gles2-capabilities-tests tests/Gles2CapabilitiesTests.cpp)
-    target_include_directories(gles2-capabilities-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
-    add_test(NAME gles2-capabilities-tests COMMAND gles2-capabilities-tests)
-
-    add_executable(gles2-resources-tests tests/Gles2ResourcesTests.cpp src/gl/Gles2Resources.cpp)
-    target_include_directories(gles2-resources-tests PRIVATE
-        ${CMAKE_CURRENT_SOURCE_DIR}/src ${CMAKE_CURRENT_SOURCE_DIR}/tests)
-    target_link_libraries(gles2-resources-tests PRIVATE PkgConfig::TEST_EGL)
-    add_test(NAME gles2-resources-tests COMMAND gles2-resources-tests)
-    hyprimate_configure_software_egl_test(2.0 gles2-resources-tests)
-
-    add_executable(gles2-texture-atlas-tests src/gl/tests/Gles2TextureAtlasTests.cpp src/gl/Gles2TextureAtlas.cpp)
-    target_include_directories(gles2-texture-atlas-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src ${CMAKE_CURRENT_SOURCE_DIR}/tests)
-    target_link_libraries(gles2-texture-atlas-tests PRIVATE gles2-volume-atlas PkgConfig::TEST_EGL)
-    add_test(NAME gles2-texture-atlas-tests COMMAND gles2-texture-atlas-tests)
-    add_test(NAME gles2-texture-atlas-es2-tests COMMAND gles2-texture-atlas-tests --atlas-es2)
-    hyprimate_configure_software_egl_test(2.0 gles2-texture-atlas-es2-tests)
-    add_test(NAME gles2-texture-atlas-compare-tests COMMAND gles2-texture-atlas-tests --compare)
-    hyprimate_configure_es30_test(gles2-texture-atlas-compare-tests)
-
-    add_executable(gles2-shader-cache-tests
-        src/shader/tests/Gles2ShaderCacheTests.cpp src/shader/Gles2ShaderCache.cpp)
-    target_include_directories(gles2-shader-cache-tests PRIVATE
-        ${CMAKE_CURRENT_SOURCE_DIR}/src ${CMAKE_CURRENT_SOURCE_DIR}/tests)
-    add_test(NAME gles2-shader-cache-tests COMMAND gles2-shader-cache-tests)
-
-    add_executable(gl-storage-tests tests/GlStorageTests.cpp)
-    target_include_directories(gl-storage-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
-    target_link_libraries(gl-storage-tests PRIVATE PkgConfig::TEST_EGL)
-    add_test(NAME gl-storage-tests COMMAND gl-storage-tests)
-    set_tests_properties(gl-storage-tests PROPERTIES ENVIRONMENT "EGL_PLATFORM=surfaceless")
-
-    add_executable(gl-context-tests tests/GlContextTests.cpp)
-    target_include_directories(gl-context-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
-    target_link_libraries(gl-context-tests PRIVATE PkgConfig::TEST_EGL Threads::Threads)
-    add_test(NAME gl-context-tests COMMAND gl-context-tests)
-    set_tests_properties(gl-context-tests PROPERTIES ENVIRONMENT "EGL_PLATFORM=surfaceless")
-
-    add_executable(close-source-crop-tests tests/CloseSourceCropTests.cpp)
-    target_include_directories(close-source-crop-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
-    target_link_libraries(close-source-crop-tests PRIVATE PkgConfig::TEST_EGL)
-    add_test(NAME close-source-crop-tests COMMAND close-source-crop-tests)
-    set_tests_properties(close-source-crop-tests PROPERTIES ENVIRONMENT "EGL_PLATFORM=surfaceless" SKIP_RETURN_CODE 77)
-    if(SHADER_MESA_EGL_VENDOR_JSON)
-        set_property(TEST close-source-crop-tests APPEND PROPERTY
-            ENVIRONMENT "__EGL_VENDOR_LIBRARY_FILENAMES=${SHADER_MESA_EGL_VENDOR_JSON}" "LIBGL_ALWAYS_SOFTWARE=true")
-    endif()
-
-    add_test(NAME compositor-selection-tests COMMAND ${CMAKE_COMMAND} -P
-        ${CMAKE_CURRENT_SOURCE_DIR}/tests/compositor-selection-tests.cmake)
-    add_executable(live-profiler-probe tests/LiveProfilerProbe.cpp)
-    target_link_libraries(live-profiler-probe PRIVATE hyprimate-core)
-    target_link_options(live-profiler-probe PRIVATE "LINKER:--wrap=fopen" "LINKER:--wrap=clock_gettime")
-    add_test(NAME live-profiler-tests COMMAND ${Python3_EXECUTABLE}
-        ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_live_profiler.py $<TARGET_FILE:live-profiler-probe>)
-    add_executable(output-timing-pair-tests tests/OutputTimingPairTests.cpp)
-    target_include_directories(output-timing-pair-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
-    add_test(NAME output-timing-pair-tests COMMAND output-timing-pair-tests)
-
-    add_executable(corner-radii-tests tests/CornerRadiiTests.cpp)
-    target_include_directories(corner-radii-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
-    add_test(NAME corner-radii-tests COMMAND corner-radii-tests)
-
-    add_test(NAME config-generated-check
-        COMMAND ${Python3_EXECUTABLE} ${CONFIG_GENERATOR} ${CONFIG_GENERATOR_ARGS} --check)
-    add_test(NAME config-generator-tests COMMAND ${Python3_EXECUTABLE} -m unittest discover -s ${CMAKE_CURRENT_SOURCE_DIR}/tests -p test_config_generator.py)
-    add_test(NAME style-independence-tests COMMAND ${Python3_EXECUTABLE} -m unittest discover -s ${CMAKE_CURRENT_SOURCE_DIR}/tests -p test_style_independence.py)
-    add_test(NAME compositor-independence-tests COMMAND ${Python3_EXECUTABLE} -m unittest discover -s ${CMAKE_CURRENT_SOURCE_DIR}/tests -p test_compositor_independence.py)
-    add_executable(config-inheritance-tests tests/ConfigInheritanceTests.cpp)
-    target_include_directories(config-inheritance-tests PRIVATE ${CONFIG_SNAPSHOT_DIR})
-    add_test(NAME config-inheritance-tests COMMAND config-inheritance-tests)
-
-    add_executable(edge-transition-tests tests/EdgeTransitionTests.cpp)
-    target_link_libraries(edge-transition-tests PRIVATE liquid-oracle)
-    target_include_directories(edge-transition-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
-    add_test(NAME edge-transition-tests COMMAND edge-transition-tests)
-
-    add_executable(workspace-transition-tests src/workspace/tests/WorkspaceTransitionTests.cpp)
-    target_link_libraries(workspace-transition-tests PRIVATE hyprimate-core)
-    target_include_directories(workspace-transition-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
-    add_test(NAME workspace-transition-tests COMMAND workspace-transition-tests)
-
-    add_executable(workspace-turn-tests src/workspace/tests/WorkspaceTurnTests.cpp)
-    target_link_libraries(workspace-turn-tests PRIVATE hyprimate-core)
-    target_include_directories(workspace-turn-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
-    add_test(NAME workspace-turn-tests COMMAND workspace-turn-tests)
-
-    add_executable(workspace-hook-lifetime-tests src/workspace/tests/WorkspaceHookLifetimeTests.cpp)
-    target_link_libraries(workspace-hook-lifetime-tests PRIVATE hyprimate-core)
-    target_include_directories(workspace-hook-lifetime-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
-    add_test(NAME workspace-hook-lifetime-tests COMMAND workspace-hook-lifetime-tests)
-
-    add_executable(workspace-capture-activity-tests src/workspace/tests/WorkspaceCaptureActivityTests.cpp)
-    target_link_libraries(workspace-capture-activity-tests PRIVATE hyprimate-core)
-    target_include_directories(workspace-capture-activity-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
-    add_test(NAME workspace-capture-activity-tests COMMAND workspace-capture-activity-tests)
-
-    add_executable(workspace-inventory-tests src/workspace/tests/WorkspaceInventoryTests.cpp)
-    target_link_libraries(workspace-inventory-tests PRIVATE hyprimate-core)
-    target_include_directories(workspace-inventory-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
-    add_test(NAME workspace-inventory-tests COMMAND workspace-inventory-tests)
-
-
-    add_executable(window-tracker-tests tests/WindowTrackerTests.cpp)
-    target_link_libraries(window-tracker-tests PRIVATE hyprimate-core)
-    add_test(NAME window-tracker-tests COMMAND window-tracker-tests)
-
-    add_executable(tracked-windows-tests tests/TrackedWindowsTests.cpp)
-    target_link_libraries(tracked-windows-tests PRIVATE hyprimate-core)
-    add_test(NAME tracked-windows-tests COMMAND tracked-windows-tests)
-
-    add_executable(window-animation-core-tests tests/WindowAnimationCoreTests.cpp)
-    target_link_libraries(window-animation-core-tests PRIVATE hyprimate-core)
-    add_test(NAME window-animation-core-tests COMMAND window-animation-core-tests)
-
-    add_executable(window-warp-lifetime-tests tests/WindowWarpLifetimeTests.cpp)
-    target_link_libraries(window-warp-lifetime-tests PRIVATE hyprimate-core)
-    add_test(NAME window-warp-lifetime-tests COMMAND window-warp-lifetime-tests)
-
-    add_executable(window-close-draw-tests tests/WindowCloseDrawTests.cpp)
-    target_link_libraries(window-close-draw-tests PRIVATE hyprimate-core)
-    add_test(NAME window-close-draw-tests COMMAND window-close-draw-tests)
-
-    add_executable(window-close-bind-tests tests/WindowCloseBindTests.cpp)
-    target_link_libraries(window-close-bind-tests PRIVATE hyprimate-core)
-    add_test(NAME window-close-bind-tests COMMAND window-close-bind-tests)
-
-    add_executable(window-close-admission-tests tests/WindowCloseAdmissionTests.cpp)
-    target_link_libraries(window-close-admission-tests PRIVATE hyprimate-core)
-    add_test(NAME window-close-admission-tests COMMAND window-close-admission-tests)
-
-    add_executable(window-mapped-admission-tests tests/WindowMappedAdmissionTests.cpp)
-    target_link_libraries(window-mapped-admission-tests PRIVATE hyprimate-core)
-    add_test(NAME window-mapped-admission-tests COMMAND window-mapped-admission-tests)
-
-    add_executable(window-mapped-draw-admission-tests tests/WindowMappedDrawAdmissionTests.cpp)
-    target_link_libraries(window-mapped-draw-admission-tests PRIVATE hyprimate-core)
-    add_test(NAME window-mapped-draw-admission-tests COMMAND window-mapped-draw-admission-tests)
-
-    add_executable(window-mapped-presentation-tests tests/WindowMappedPresentationTests.cpp)
-    target_link_libraries(window-mapped-presentation-tests PRIVATE hyprimate-core)
-    add_test(NAME window-mapped-presentation-tests COMMAND window-mapped-presentation-tests)
-
-    add_executable(window-dying-frame-tests tests/WindowDyingFrameTests.cpp)
-    target_link_libraries(window-dying-frame-tests PRIVATE hyprimate-core)
-    add_test(NAME window-dying-frame-tests COMMAND window-dying-frame-tests)
-
-    add_executable(presentation-tracker-tests tests/PresentationTrackerTests.cpp)
-    target_include_directories(presentation-tracker-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src ${CMAKE_CURRENT_SOURCE_DIR}/tests)
-    add_test(NAME presentation-tracker-tests COMMAND presentation-tracker-tests)
-
-    add_executable(window-animations-tests tests/WindowAnimationsTests.cpp)
-    if(HYPRIMATE_DIAGNOSTICS)
-        target_compile_definitions(window-animations-tests PRIVATE HYPRIMATE_DIAGNOSTICS=1)
-    endif()
-    target_link_libraries(window-animations-tests PRIVATE hyprimate-core)
-    target_include_directories(window-animations-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src ${CMAKE_CURRENT_SOURCE_DIR}/tests ${CONFIG_SNAPSHOT_DIR})
-    add_test(NAME window-animations-tests COMMAND window-animations-tests)
-
-
-    add_executable(sheet-mesh-tests tests/SheetMeshTests.cpp)
-    target_link_libraries(sheet-mesh-tests PRIVATE sheet-oracle liquid-oracle)
-    target_include_directories(sheet-mesh-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
-    add_test(NAME sheet-mesh-tests COMMAND sheet-mesh-tests)
-
-    add_executable(got-redirect-tests tests/GotRedirectTests.cpp tests/GotRedirect.cpp)
-    target_include_directories(got-redirect-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src ${CMAKE_CURRENT_SOURCE_DIR}/tests)
-    target_compile_definitions(got-redirect-tests PRIVATE HYPRIMATE_GOT_REDIRECT_TESTING=1)
-    target_compile_options(got-redirect-tests PRIVATE -fplt)
-    target_link_options(got-redirect-tests PRIVATE -Wl,-z,now,-z,relro)
-    target_link_libraries(got-redirect-tests PRIVATE ${CMAKE_DL_LIBS})
-    add_test(NAME got-redirect-tests COMMAND got-redirect-tests)
-
-    # -fsemantic-interposition: clang at -O2 otherwise inlines
-    # hyprimate_import_value/hyprimate_import_bias into hyprimate_import_consumer
-    # and constant-folds it (mov $10), leaving no PLT/JUMP_SLOT entries for
-    # writable_plugin_imports to find; GCC calls through the PLT by default.
-    add_library(plugin-import-fixture SHARED tests/PluginImportFixture.cpp)
-    target_compile_options(plugin-import-fixture PRIVATE -fsemantic-interposition)
-    target_link_options(plugin-import-fixture PRIVATE -Wl,-z,lazy,-z,relro)
-    add_library(plugin-import-protected-fixture SHARED tests/PluginImportFixture.cpp)
-    target_compile_options(plugin-import-protected-fixture PRIVATE -fsemantic-interposition)
-    target_link_options(plugin-import-protected-fixture PRIVATE -Wl,-z,now,-z,relro)
-    add_executable(plugin-import-tests tests/PluginImportTests.cpp)
-    target_include_directories(plugin-import-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
-    target_link_libraries(plugin-import-tests PRIVATE ${CMAKE_DL_LIBS})
-    add_dependencies(plugin-import-tests plugin-import-fixture plugin-import-protected-fixture)
-    add_test(NAME plugin-import-tests COMMAND plugin-import-tests
-        $<TARGET_FILE:plugin-import-fixture> $<TARGET_FILE:plugin-import-protected-fixture>)
-
-    add_executable(slot-pool-tests tests/SlotPoolTests.cpp)
-    target_include_directories(slot-pool-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
-    add_test(NAME slot-pool-tests COMMAND slot-pool-tests)
+    include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/tests/GlTests.cmake)
+    include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/tests/GeneralTests.cmake)
+    include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/tests/WorkspaceTests.cmake)
+    include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/tests/WindowTests.cmake)
 endif()
 
 # Compositor backends: only enabled compositors are configured and compiled.
@@ -476,3 +265,32 @@ if(BUILD_TESTING)
         endif()
     endforeach()
 endif()
+
+# Apply project warnings target-scoped, rather than directory-wide, so they
+# deliberately avoid affecting fetched third-party subdirectories.
+get_property(_hyprimate_targets DIRECTORY PROPERTY BUILDSYSTEM_TARGETS)
+foreach(_hyprimate_target IN LISTS _hyprimate_targets)
+    # These targets compile third-party sources.
+    if(_hyprimate_target STREQUAL "hyprimate-tracy"
+            OR _hyprimate_target STREQUAL "hyprimate-musl-math")
+        continue()
+    endif()
+    get_target_property(_hyprimate_target_type ${_hyprimate_target} TYPE)
+    if(_hyprimate_target_type STREQUAL "EXECUTABLE"
+            OR _hyprimate_target_type STREQUAL "STATIC_LIBRARY"
+            OR _hyprimate_target_type STREQUAL "SHARED_LIBRARY"
+            OR _hyprimate_target_type STREQUAL "MODULE_LIBRARY"
+            OR _hyprimate_target_type STREQUAL "OBJECT_LIBRARY")
+        target_compile_options(${_hyprimate_target} PRIVATE
+            $<$<COMPILE_LANG_AND_ID:CXX,GNU,Clang,AppleClang>:-Wall>
+            $<$<COMPILE_LANG_AND_ID:CXX,GNU,Clang,AppleClang>:-Wextra>
+            $<$<COMPILE_LANG_AND_ID:CXX,GNU,Clang,AppleClang>:-Wpedantic>
+            $<$<COMPILE_LANG_AND_ID:CXX,GNU,Clang,AppleClang>:-Wunused-function>
+            $<$<COMPILE_LANG_AND_ID:CXX,GNU,Clang,AppleClang>:-Wunused-variable>
+            $<$<COMPILE_LANG_AND_ID:CXX,Clang,AppleClang>:-Wunused-private-field>
+        )
+    endif()
+endforeach()
+unset(_hyprimate_targets)
+unset(_hyprimate_target)
+unset(_hyprimate_target_type)
