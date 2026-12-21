@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <chrono>
 #include <cmath>
@@ -73,6 +74,18 @@ namespace hyprimate::animation {
         std::uint64_t stock_token = 0;
         bool operator==(const SubmissionWitness &) const = default;
     };
+    // Intersect host-certified motion geometry in global logical coordinates. The
+    // result still needs an unambiguous current_output_footprint check on its output.
+    inline Box motion_fragment(const Box &sweep, const Box &screen) noexcept {
+        if (!is_usable(sweep) || !sweep.has_finite_edges() || !is_usable(screen) ||
+            !screen.has_finite_edges() || !sweep.overlaps(screen))
+            return {};
+        const double x = std::max(sweep.x, screen.x), y = std::max(sweep.y, screen.y);
+        return {x,
+            y,
+            std::min(sweep.right(), screen.right()) - x,
+            std::min(sweep.bottom(), screen.bottom()) - y};
+    }
     // A current-output observation must be wholly contained and must not
     // overlap any other output, including mirrored or overlapping layouts.
     inline bool current_output_footprint(const Box &box,
@@ -211,6 +224,7 @@ namespace hyprimate::animation {
         // Same host certification as OwnerDrawReceipt; zero is a valid seed.
         std::uint64_t event_seed = 0;
         bool event_seed_certified = false;
+        bool stock_motion = false;  // Host-certified mapped wallpaper sweep, never a retained pose.
     };
     enum class ProducerNoticeKind : std::uint8_t {
         Progress,

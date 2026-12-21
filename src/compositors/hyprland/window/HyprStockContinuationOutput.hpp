@@ -176,6 +176,27 @@ class CHyprStockContinuationOutput final : public CHyprContinuationBase {
     void fail(Output &, const char *reason) noexcept;
     void process_observations(Output &, Render::CRenderContext &) noexcept;
 
+    // Only geometry and a broker ticket cross the seam. The destination must
+    // acquire its own stock submission before the packet can enter its bank.
+    struct MotionDelivery {
+        std::uint64_t token;
+        hyprimate::animation::ScopedContinuation destination;
+        hyprimate::animation::StagedContinuation staged;
+        hyprimate::animation::Handle handle;
+        hyprimate::animation::Observation owner;
+        hyprimate::Box screen, fragment;
+        double scale;
+        std::uint64_t regular, special;
+        hyprimate::animation::Clock::time_point expires;
+    };
+    std::vector<MotionDelivery> m_motion;
+    void defer_motion(const hyprimate::animation::SubmissionWitness &,
+        const hyprimate::animation::StagedContinuation &,
+        hyprimate::animation::Handle,
+        const hyprimate::animation::Observation &,
+        const hyprimate::Box &) noexcept;
+    void collect_motion(const Output &) noexcept;
+
     static constexpr std::size_t MAX_OUTPUTS =
         hyprimate::animation::ContinuationBroker::MAX_AGGREGATES;
     std::array<Output, MAX_OUTPUTS> m_outputs{};

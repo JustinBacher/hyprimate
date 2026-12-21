@@ -213,7 +213,10 @@ namespace hyprimate::hyprland {
             OutputEpoch proof_output{};
             ScopeKey proof_scope{};
             Clock::time_point expires{};
+            bool stock_motion = false;
         };
+        [[nodiscard]] bool motion_owner_valid(
+            const Observation &before, const Observation &now) const noexcept;
         struct WorkerSample {
             std::uint64_t token = 0;
             Handle handle{};
@@ -678,6 +681,7 @@ namespace hyprimate::hyprland {
                 scoped_receipt("scoped observation denied reason=protected");
             }
             const auto &before = item.observation;
+            if (item.stock_motion) return now && motion_owner_valid(before, *now);
             return now && now->mapped && !now->hidden && !now->no_screen_share &&
                    now->workspace_visible && !now->workspace_moving &&
                    now->window == before.window && now->monitor == w.output.monitor &&

@@ -103,6 +103,8 @@ namespace hyprimate::animation {
             std::size_t lane_count = 0, references = 0, bytes = 0;
             std::uint16_t records = 0;
             std::uint64_t last_revision = 0, accepted_revision = 0, accepted_seed = 0;
+            std::uint64_t stock_motion_serial = 0;
+            ScopedContinuation stock_motion_scope{};
             ProducerSample sample{};
             std::uint64_t reservation_token = 0;
             OwnerRevision reservation_revision{};
@@ -141,6 +143,13 @@ namespace hyprimate::animation {
             std::uint8_t sample = 0;
             std::uint64_t exclusion_epoch = 0;
             Clock::time_point expires{};
+        };
+        struct Aggregate;
+        struct DeferredStockMotion {
+            std::uint64_t token;
+            PacketRef packet;
+            Aggregate *source;  // Stable until invalidate() releases its tickets.
+            ScopedContinuation destination;
         };
         struct NoticeRef {
             std::uint64_t revision, event_seed;
@@ -230,6 +239,10 @@ namespace hyprimate::animation {
         // Producer objects. The active index stays in slot order, matching
         // the former fixed-array scan order.
         std::array<std::unique_ptr<Producer>, N> producer_slots{};
+        using MotionTable = std::array<DeferredStockMotion, N>;
+        std::unique_ptr<MotionTable> motion;
+        std::size_t motion_count = 0;
+        std::uint64_t next_stock_motion_token = 0;
         std::array<std::uint16_t, N> active_producers{};
         std::size_t active_producer_count = 0;
         std::array<std::unique_ptr<Aggregate>, A> aggregates{};
@@ -412,7 +425,17 @@ namespace hyprimate::animation {
             release(a.inflight());
             a.in_flight = a.staged = a.accepted = false;
         }
+        void release_motion(std::size_t index) noexcept {
+            const auto &ref = (*motion)[index].packet;
+            auto &p = *producer_slots[ref.producer];
+            --p.samples[ref.sample].references;
+            --p.references;
+            (*motion)[index] = (*motion)[--motion_count];
+        }
         void invalidate(Aggregate &a) {
+            for (std::size_t i = motion_count; i-- > 0;)
+                if ((*motion)[i].source == &a || (*motion)[i].destination == a.id)
+                    release_motion(i);
             release(a.collecting());
             release(a.sealed());
             release(a.inflight());
@@ -443,7 +466,7 @@ namespace hyprimate::animation {
             return a.in_flight && a.tick.revision == t.revision &&
                    a.tick.submission == t.submission && a.tick.continuation == t.continuation;
         }
-        bool room(const Aggregate &a, const Producer &p, bool stock_observation = false) const {
+        bool room(const Aggregate &a, const auto &p, bool stock_observation = false) const {
             const auto &b = a.collecting();
             // Stock collects the next geometry before drawing the previous tick. A sealed
             // progress batch is already ordered ahead of the collecting bank: finish_stock_frame
@@ -995,6 +1018,10 @@ namespace hyprimate::animation {
         p->accepted_revision = r.staged.revision.value;
         p->accepted_seed = r.event_seed;
         p->accepted_seed_known = r.event_seed_certified;
+        p->stock_motion_serial = r.stock_motion && r.witness.evidence == ContinuationEvidence::Stock
+                                     ? r.witness.serial
+                                     : 0;
+        if (p->stock_motion_serial) p->stock_motion_scope = destinations.front()->id;
         auto &sample = m->capture(*p);
         for (std::size_t i = 0; i < r.routes.size(); ++i)
             m->enqueue(
@@ -1004,6 +1031,87 @@ namespace hyprimate::animation {
         p->staged = false;
         return true;
     }
+    std::uint64_t ContinuationBroker::defer_stock_motion(const StagedContinuation &staged,
+        const SubmissionWitness &source,
+        const ScopedContinuation &destination) noexcept {
+        auto *p = m->producer(staged.producer, staged.declaration);
+        if (m->stopped || !p || !p->accepted || p->finished || !p->stock_motion_serial ||
+            staged.kind != PublicationKind::ApprovedPrepaintObservation ||
+            staged.revision.value != p->accepted_revision ||
+            source.evidence != ContinuationEvidence::Stock || !m->admitted(source) ||
+            source.serial != p->stock_motion_serial ||
+            source.output != p->stock_motion_scope.key.output || !destination.key.output.monitor ||
+            !destination.key.output.incarnation ||
+            destination.key.output.monitor == source.output.monitor ||
+            destination.key.prepared_generation != p->key.prepared_generation ||
+            destination.key.declaration != p->declaration || !valid_scope(destination.scope) ||
+            destination.scope.kind != p->stock_motion_scope.scope.kind ||
+            destination.scope.kind == ScopeKind::Special ||
+            m->next_stock_motion_token == UINT64_MAX || m->motion_count == N)
+            return 0;
+        auto *from = m->aggregate(p->stock_motion_scope);
+        if (!from || from->retired) return 0;
+        const auto index = m->producer_index(*p);
+        const auto &bank = from->collecting();
+        if (bank.progress_notices.test(index)) return 0;
+        // The source packet must still be in this exact render's collecting bank.
+        const auto packets = std::span{bank.producers}.first(bank.count);
+        const auto packet = std::ranges::find_if(packets, [&](const auto &ref) {
+            return ref.producer == index && p->samples[ref.sample].revision == p->accepted_revision;
+        });
+        if (packet == packets.end()) return 0;
+        for (std::size_t i = 0; i < m->motion_count; ++i) {
+            const auto &entry = (*m->motion)[i];
+            if (entry.packet.producer == index && entry.packet.sample == packet->sample &&
+                entry.destination.key.output.monitor == destination.key.output.monitor)
+                return 0;
+        }
+        if (!m->motion) {
+            if (sizeof(Impl::MotionTable) > ADAPTER_BYTES - m->reserved) return 0;
+            try {
+                m->motion = std::make_unique<Impl::MotionTable>();
+            } catch (...) {
+                return 0;
+            }
+            m->reserved += sizeof(Impl::MotionTable);
+        }
+        ++p->references;
+        ++p->samples[packet->sample].references;
+        const auto token = ++m->next_stock_motion_token;
+        (*m->motion)[m->motion_count++] = {token, *packet, from, destination};
+        return token;
+    }
+
+    bool ContinuationBroker::collect_stock_motion(
+        std::uint64_t token, const SubmissionWitness &w) noexcept {
+        if (m->stopped || !token || w.evidence != ContinuationEvidence::Stock || !m->admitted(w))
+            return false;
+        for (std::size_t i = 0; i < m->motion_count; ++i) {
+            const auto &entry = (*m->motion)[i];
+            if (entry.token != token) continue;
+            const auto &ref = entry.packet;
+            auto &p = *m->producer_slots[ref.producer];
+            auto &sample = p.samples[ref.sample];
+            auto *a = m->aggregate(entry.destination);
+            if (!a || a->id.key.output != w.output || !visible_scope(a->id.scope, w) ||
+                a->limits != p.limits || p.finished || w.time >= ref.expires ||
+                !m->room(*a, sample, true) || !m->reserve_notice_membership({&a, 1}, ref.producer))
+                return false;
+            m->enqueue(*a, ref.producer, sample, w.exclusion_epoch, ref.expires);
+            m->release_motion(i);
+            return true;
+        }
+        return false;
+    }
+
+    void ContinuationBroker::cancel_stock_motion(std::uint64_t token) noexcept {
+        for (std::size_t i = 0; i < m->motion_count; ++i)
+            if ((*m->motion)[i].token == token) {
+                m->release_motion(i);
+                return;
+            }
+    }
+
     bool ContinuationBroker::publish_notice(ProducerNotice n) {
         auto *p = m->producer(n.producer, n.declaration);
         const bool DETACHED = n.kind == ProducerNoticeKind::OwnerDetached;
@@ -1016,8 +1124,15 @@ namespace hyprimate::animation {
         const auto index = m->producer_index(*p);
         const bool TERMINAL =
             n.kind == ProducerNoticeKind::Completed || n.kind == ProducerNoticeKind::Interrupted;
+        // Progress belongs to the source submission, not to asynchronous
+        // geometry consumers. Terminal notices still reach every member.
+        const auto receives = [&](const auto &a) {
+            return a && !a->retired && a->members.test(index) &&
+                   (!p->stock_motion_serial || n.kind != ProducerNoticeKind::Progress ||
+                       a->id == p->stock_motion_scope);
+        };
         for (auto &a : m->aggregates)
-            if (a && !a->retired && a->members.test(index)) {
+            if (receives(a)) {
                 const auto *output = m->output(a->id.key.output);
                 const auto &bank = a->collecting();
                 if (!output || (output->full_repair && (output->admitted || output->composed)) ||
@@ -1028,7 +1143,7 @@ namespace hyprimate::animation {
             }
         bool sent = false;
         for (auto &a : m->aggregates)
-            if (a && !a->retired && a->members.test(index)) {
+            if (receives(a)) {
                 auto &bank = a->collecting();
                 a->notice_slots(a->collecting_index)[bank.notice_count++] = {n.revision.value,
                     n.event_seed,
@@ -1051,6 +1166,8 @@ namespace hyprimate::animation {
     }
     void ContinuationBroker::expire(Clock::time_point now) {
         if (m->stopped) return;
+        for (std::size_t i = m->motion_count; i-- > 0;)
+            if (now >= (*m->motion)[i].packet.expires) m->release_motion(i);
         for (std::size_t i = 0; i < m->active_producer_count; ++i) {
             auto &p = *m->producer_slots[m->active_producers[i]];
             if (!p.used || now <= p.stage_deadline) continue;

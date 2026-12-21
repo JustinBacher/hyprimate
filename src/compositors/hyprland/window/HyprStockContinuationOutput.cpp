@@ -13,6 +13,7 @@
 #include <hyprland/src/debug/log/Logger.hpp>
 #include <hyprland/src/output/MonitorResources.hpp>
 #include <hyprland/src/render/pass/PassElement.hpp>
+#include <hyprland/src/state/MonitorState.hpp>
 
 #include "ContinuationPaintBox.hpp"
 #include "HyprContinuationOutputImpl.hpp"
@@ -502,6 +503,11 @@ void CHyprStockContinuationOutput::frame(
     const PHLMONITOR &monitor, const FrameStamp &stamp) noexcept {
     CHyprContinuationBase::frame(monitor, stamp);
     if (!m->installed || !monitor) return;
+    std::erase_if(m_motion, [&](const MotionDelivery &entry) {
+        if (stamp.now < entry.expires) return false;
+        m->broker.cancel_stock_motion(entry.token);
+        return true;
+    });
     if (copying_or_mirrored(monitor)) {
         for (std::size_t i = 0; i < m->scopes.size(); ++i) {
             if (!m->scopes[i] || m->scopes[i]->key.output.monitor != stamp.monitor) continue;
@@ -579,6 +585,7 @@ void CHyprStockContinuationOutput::render_begin(
     }
     // Bindings can have observations staged later in the frame.
     const bool work =
+        !m_motion.empty() ||
         std::ranges::any_of(m->observations.pending, [](const auto &item) { return item.used; }) ||
         std::ranges::any_of(m->owners, [](const auto &owner) { return owner.used; }) ||
         std::ranges::any_of(m->scopes, [](const auto &scope) { return scope.has_value(); });
@@ -680,11 +687,118 @@ void CHyprStockContinuationOutput::render_begin(
     }
 }
 
+void CHyprStockContinuationOutput::defer_motion(const SubmissionWitness &source,
+    const StagedContinuation &staged,
+    Handle handle,
+    const Observation &owner,
+    const hyprimate::Box &sweep) noexcept {
+    // Stock outputs render serially, often at different refresh rates. Retain
+    // only the accepted sample, never an output lease or a synthetic submission.
+    for (const auto &monitor : State::monitorState()->monitors()) {
+        if (!monitor || !monitor->m_dpmsStatus || mirrored(monitor) ||
+            static_cast<unsigned>(monitor->m_transform) != 0)
+            continue;
+        const auto id = m->port.monitor_identity(monitor);
+        if (!id || id == source.output.monitor) continue;
+        const auto facts = m->port.monitor_facts(id);
+        if (!facts || !facts->workspace || owner.screen.overlaps(facts->screen)) continue;
+        const auto fragment = motion_fragment(sweep, facts->screen);
+        if (!hyprimate::is_usable(fragment)) continue;
+        const auto overlaps = m->port.monitors_overlapping(fragment);
+        if (overlaps.size() != 1 || overlaps.front() != id) continue;
+        const ScopedContinuation destination{
+            {staged.producer.prepared_generation, staged.declaration, {id, incarnation(id)}},
+            owner.pinned ? ScopeKey{ScopeKind::Pinned, 0}
+                         : ScopeKey{ScopeKind::Regular, facts->workspace}};
+        if (m_motion.size() >= ContinuationBroker::MAX_PRODUCERS) return;
+        const auto token = m->broker.defer_stock_motion(staged, source, destination);
+        if (!token) continue;
+        try {
+            m_motion.push_back({token,
+                destination,
+                staged,
+                handle,
+                owner,
+                facts->screen,
+                fragment,
+                facts->scale,
+                facts->workspace,
+                facts->special_workspace,
+                source.time + std::chrono::seconds(2)});
+        } catch (...) {
+            m->broker.cancel_stock_motion(token);
+            return;
+        }
+        m->port.schedule(id);
+    }
+}
+
+void CHyprStockContinuationOutput::collect_motion(const Output &out) noexcept {
+    const auto w = out.witness;
+    const auto monitor = out.monitor.lock();
+    // Preserve sample order, including when a slower monitor has more than
+    // one fragment waiting. No fragment can survive a changed output epoch.
+    while (out.active && out.witness == w) {
+        const auto next = std::ranges::find_if(m_motion, [&](const MotionDelivery &entry) {
+            return entry.destination.key.output.monitor == w.output.monitor;
+        });
+        if (next == m_motion.end()) return;
+        // Retiring a scope can synchronously invalidate an output and its queue.
+        const auto delivery = *next;
+        m_motion.erase(next);
+        const auto &scope = delivery.destination;
+        const auto *decl = observation_scope(scope);
+        const auto now = m->port.observe_id(delivery.owner.window);
+        if (w.output != scope.key.output || w.time >= delivery.expires ||
+            w.regular_workspace != delivery.regular || w.special_workspace != delivery.special ||
+            w.scale != delivery.scale ||
+            delivery.screen !=
+                hyprimate::Box{w.logical_x, w.logical_y, w.logical_width, w.logical_height} ||
+            !scoped_observation_capture_exclusion() || !decl ||
+            decl->wallpaper != hyprimate::shader::ContinuationWallpaper::Original ||
+            observation_blocked(monitor, *decl) || !now ||
+            !m->observations.motion_owner_valid(delivery.owner, *now) ||
+            !current_output_footprint(
+                delivery.fragment, w, m->port.monitors_overlapping(delivery.fragment)) ||
+            !monitor->m_dpmsStatus) {
+            m->broker.cancel_stock_motion(delivery.token);
+            continue;
+        }
+        const bool existing = std::ranges::any_of(
+            m->scopes, [&](const auto &entry) { return entry && *entry == scope; });
+        if (!m->reserve_scope(scope)) {
+            m->broker.cancel_stock_motion(delivery.token);
+            continue;
+        }
+        if (!m->broker.collect_stock_motion(delivery.token, w)) {
+            m->broker.cancel_stock_motion(delivery.token);
+            if (!existing) m->retire_scope(scope);
+            continue;
+        }
+        Shared::ObservationRegistry::Pending proof{};
+        proof.used = proof.approved = proof.stock_motion = true;
+        proof.handle = delivery.handle;
+        proof.staged = delivery.staged;
+        proof.window = delivery.owner.window;
+        proof.observation = delivery.owner;
+        proof.geometry.footprint = delivery.fragment;
+        proof.geometry.has_motion = true;
+        if (!m->observations.remember(proof, scope, w)) {
+            m->retire_scope(scope);
+            continue;
+        }
+        m->remember_scope(
+            delivery.staged.producer, delivery.staged.declaration, w.output, scope.scope);
+    }
+}
+
 void CHyprStockContinuationOutput::process_observations(
     Output &out, Render::CRenderContext &ctx) noexcept {
     const auto w = out.witness;
     const auto monitor = out.monitor.lock();
     if (!out.active || !monitor || !live_route(out, ctx)) return;
+    collect_motion(out);
+    if (!out.active || out.witness != w || !live_route(out, ctx)) return;
     const auto same_box = [](const hyprimate::Box &a, const hyprimate::Box &b) {
         return a.x == b.x && a.y == b.y && a.w == b.w && a.h == b.h;
     };
@@ -729,7 +843,15 @@ void CHyprStockContinuationOutput::process_observations(
                 static_cast<unsigned long long>(w.output.monitor),
                 static_cast<unsigned long long>(item.window));
 #endif
+        const auto sweep = item.geometry.footprint;
+        item.stock_motion =
+            valid && !item.retained && item.geometry.has_motion &&
+            decl->wallpaper == hyprimate::shader::ContinuationWallpaper::Original &&
+            (item.observation.pinned || item.observation.workspace == w.regular_workspace);
         if (valid) {
+            if (item.stock_motion)
+                item.geometry.footprint = motion_fragment(
+                    sweep, {w.logical_x, w.logical_y, w.logical_width, w.logical_height});
             const auto overlaps = m->port.monitors_overlapping(item.geometry.footprint);
             valid = current_output_footprint(item.geometry.footprint, w, overlaps);
             if (!valid) m->scoped_footprint_denied(item.geometry.footprint, w, overlaps);
@@ -800,10 +922,13 @@ void CHyprStockContinuationOutput::process_observations(
                 {&route, 1},
                 item.progress,
                 item.geometry.event_seed,
-                true})) {
+                true,
+                item.stock_motion})) {
             if (auto *last = m->accepted(item);
                 last && m->observations.remember(item, partition, w)) {
                 m->remember_scope(item.staged.producer, item.staged.declaration, w.output, scope);
+                if (item.stock_motion && sweep != item.geometry.footprint)
+                    defer_motion(w, item.staged, item.handle, item.observation, sweep);
                 *last = {
                     item.staged.revision, item.geometry.event_seed, item.progress, true, false};
                 const auto kind = item.geometry.completed ? ProducerNoticeKind::Completed
@@ -1052,6 +1177,13 @@ void CHyprStockContinuationOutput::render_end(const PHLMONITOR &monitor) noexcep
 }
 
 void CHyprStockContinuationOutput::invalidate(const PHLMONITORREF &monitor) noexcept {
+    const auto id = monitor ? m->port.monitor_identity(monitor.lock()) : 0;
+    std::erase_if(m_motion, [&](const MotionDelivery &entry) {
+        if (id && id != entry.destination.key.output.monitor && id != entry.owner.monitor)
+            return false;
+        m->broker.cancel_stock_motion(entry.token);
+        return true;
+    });
     for (auto &o : m_outputs)
         if (o.used && (!monitor || o.monitor == monitor)) fail(o, "invalidated");
 }
@@ -1085,6 +1217,8 @@ void CHyprStockContinuationOutput::remove_monitor(const PHLMONITOR &monitor) noe
 
 bool CHyprStockContinuationOutput::needs_frame(MonitorId monitor) const noexcept {
     if (!m->installed) return false;
+    for (const auto &entry : m_motion)
+        if (entry.destination.key.output.monitor == monitor) return true;
     if (m->observations.sealed_on_monitor(monitor)) return true;
     if (const auto *foot = footprint(monitor); foot && foot->valid)
         return true;  // erase the last drawing once

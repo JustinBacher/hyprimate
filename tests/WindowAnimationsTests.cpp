@@ -815,6 +815,17 @@ namespace {
         current.goal_body = current.body;
         current.screen = fixture.port.monitors.at(2).screen;
         current.work_area = fixture.port.monitors.at(2).work_area;
+        // The old monitor can still have a real pass queued while ownership has
+        // changed, before the first destination frame. Never paint its stale pose.
+        FakeCanvas canvas;
+        FakeCanvas::Image image{.id = 73};
+        CHECK(!fixture.module.draw(handle,
+            {.canvas = &canvas,
+                .image = &image,
+                .source = {95, 95, 110, 90},
+                .real_pass = true,
+                .monitor = 1}));
+        CHECK(canvas.draws.empty());
         fixture.frame(2);
         CHECK(fixture.module.active(handle));
         CHECK(fixture.handle() == handle);
@@ -8233,6 +8244,30 @@ namespace {
             {*staged, source, f.scope, std::span<const ObservationRoute>{routes.data(), 1}}));
     }
 
+    void continuation_motion_clips_each_output_before_authorizing_it() {
+        const Box lower{700, 900, 1920, 1080};
+        const Box left{0, 0, 1600, 900};
+        const Box right{1600, 0, 1600, 900};
+        const Box sweep{1500, 810, 400, 360};
+        const auto bottom = motion_fragment(sweep, lower);
+        CHECK((bottom == Box{1500, 900, 400, 270}));
+        CHECK((motion_fragment(sweep, left) == Box{1500, 810, 100, 90}));
+        CHECK((motion_fragment(sweep, right) == Box{1600, 810, 300, 90}));
+        CHECK(!is_usable(motion_fragment(bottom, right)));
+        CHECK(
+            !is_usable(motion_fragment({0, 0, std::numeric_limits<double>::infinity(), 1}, left)));
+        const SubmissionWitness witness{.output = {3, 1},
+            .logical_x = lower.x,
+            .logical_y = lower.y,
+            .logical_width = lower.w,
+            .logical_height = lower.h};
+        const std::array<std::uint64_t, 1> only{3};
+        const std::array<std::uint64_t, 2> ambiguous{3, 4};
+        CHECK(!current_output_footprint(sweep, witness, only));
+        CHECK(current_output_footprint(bottom, witness, only));
+        CHECK(!current_output_footprint(bottom, witness, ambiguous));
+    }
+
     void continuation_current_output_footprint_requires_unambiguous_containment() {
         SubmissionWitness witness{};
         witness.output = {1, 7};
@@ -8367,6 +8402,81 @@ namespace {
         CHECK(!f.broker.accept_observation({*staged, source, f.scope, {&excessive, 1}}));
         CHECK(f.broker.accept_observation(
             {*staged, source, f.scope, std::span<const ObservationRoute>{routes.data(), 1}}));
+    }
+
+    void continuation_stock_motion_waits_for_independent_output() {
+        ContinuationFixture f;
+        const auto stamp = [&](std::uint64_t monitor, std::uint64_t serial) {
+            auto w = f.submission(monitor, serial);
+            w.evidence = ContinuationEvidence::Stock;
+            w.stock_token = serial;
+            w.exclusion_epoch = w.physical_output = w.swapchain = w.buffer = w.renderbuffer = 0;
+            w.scene_resources = w.context = w.backend = w.egl_owner = 0;
+            w.primary_pass = w.main_fb = w.main_color = w.out_fb = 0;
+            w.regular_workspace = monitor == 1 ? 1 : 7;
+            return w;
+        };
+        constexpr Admission stock{true, false, false, true};
+        const ScopedContinuation other{{10, 0, {2, 1}}, {ScopeKind::Regular, 7}};
+        CHECK(f.broker.reserve_producer(
+            f.producer, 0, PublicationKind::ApprovedPrepaintObservation, f.limits, f.lanes));
+        const auto publish = [&](const SubmissionWitness &source, std::uint64_t revision) {
+            const auto staged = f.stage(f.producer, source, revision);
+            CHECK(staged);
+            if (!staged) return std::uint64_t{};
+            const ObservationRoute route{
+                source.output, 0, f.scope, source.time + std::chrono::seconds(1)};
+            CHECK(f.broker.accept_observation(
+                {*staged, source, f.scope, {&route, 1}, .4F, 73, true, true}));
+            CHECK(!f.broker.defer_stock_motion(*staged, source, f.aggregate));
+            const auto ticket = f.broker.defer_stock_motion(*staged, source, other);
+            CHECK(ticket);
+            CHECK(!f.broker.defer_stock_motion(*staged, source, other));
+            CHECK(f.broker.publish_notice(
+                {f.producer, 0, {revision}, ProducerNoticeKind::Progress, .4F, 73}));
+            return ticket;
+        };
+        const auto first = stamp(1, 1);
+        CHECK(f.broker.acquire_submission(first, stock));
+        CHECK(f.broker.reserve_scope(f.aggregate, f.limits));
+        const auto ticket = publish(first, 1);
+        CHECK(!f.broker.collect_stock_motion(ticket, first));
+        CHECK(f.broker.finish_stock_frame(first));
+        // A faster source produces another revision before the neighbour renders.
+        const auto second = stamp(1, 2);
+        CHECK(f.broker.acquire_submission(second, stock));
+        const auto next = publish(second, 2);
+        const auto own = f.broker.begin_output_tick(f.aggregate, second, second.time, true);
+        CHECK(own && f.paint(*own, second));
+        CHECK(f.broker.finish_stock_frame(second));
+        auto dest = stamp(2, 3);
+        dest.regular_workspace = 8;
+        CHECK(f.broker.acquire_submission(dest, stock));
+        CHECK(f.broker.reserve_scope(other, f.limits));
+        CHECK(!f.broker.collect_stock_motion(ticket, dest));
+        CHECK(f.broker.finish_stock_frame(dest));
+        dest = stamp(2, 4);
+        CHECK(f.broker.acquire_submission(dest, stock));
+        CHECK(f.broker.collect_stock_motion(ticket, dest));
+        CHECK(!f.broker.collect_stock_motion(ticket, dest));
+        CHECK(f.broker.collect_stock_motion(next, dest));
+        CHECK(f.broker.finish_stock_frame(dest));
+        dest = stamp(2, 5);
+        CHECK(f.broker.acquire_submission(dest, stock));
+        const auto tick = f.broker.begin_output_tick(other, dest, dest.time, true);
+        CHECK(tick && tick->packets == 2 && tick->notices == 0);
+        if (!tick) return;
+        const auto a = f.broker.packet(*tick, 0), b = f.broker.packet(*tick, 1);
+        CHECK(a && b && a->revision.value == 1 && b->revision.value == 2);
+        CHECK(f.paint(*tick, dest));
+        CHECK(f.broker.finish_stock_frame(dest));
+        const auto third = stamp(1, 6);
+        CHECK(f.broker.acquire_submission(third, stock));
+        const auto revoked = publish(third, 3);
+        f.broker.revoke_producer(f.producer);
+        dest = stamp(2, 7);
+        CHECK(f.broker.acquire_submission(dest, stock));
+        CHECK(!f.broker.collect_stock_motion(revoked, dest));
     }
 
     void continuation_revoked_stock_observation_cannot_publish() {
@@ -10322,9 +10432,11 @@ int main() try {
     continuation_sealed_scope_revocation_and_incarnation();
     continuation_special_and_pinned_routes_keep_scope_kinds();
     continuation_rejects_a_different_active_special_workspace();
+    continuation_motion_clips_each_output_before_authorizing_it();
     continuation_current_output_footprint_requires_unambiguous_containment();
     continuation_observation_binds_the_current_output_submission();
     continuation_stock_observation_rejects_cross_output_routes();
+    continuation_stock_motion_waits_for_independent_output();
     continuation_revoked_stock_observation_cannot_publish();
     continuation_stock_output_replacement_does_not_inherit_queued_work();
     continuation_stock_observation_rejects_stale_output_witness();

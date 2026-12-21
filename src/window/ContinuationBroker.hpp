@@ -98,6 +98,13 @@ namespace hyprimate::animation {
         // frame, not a native fence or an authorisation to retime a sample.
         bool accept_stock_owner(const OwnerDrawReceipt &);
         bool accept_observation(const ObservationApproval &);
+        // Retain an accepted stock-motion sample for one independently admitted output.
+        std::uint64_t defer_stock_motion(const StagedContinuation &,
+            const SubmissionWitness &,
+            const ScopedContinuation &) noexcept;
+        bool collect_stock_motion(
+            std::uint64_t token, const SubmissionWitness &destination) noexcept;
+        void cancel_stock_motion(std::uint64_t token) noexcept;
         // Seal the observation input for this producer/declaration permanently.
         bool seal_observation(ProducerKey, std::uint8_t declaration) noexcept;
         [[nodiscard]] bool observation_sealed(ProducerKey, std::uint8_t declaration) const noexcept;

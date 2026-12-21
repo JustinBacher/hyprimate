@@ -142,6 +142,30 @@ namespace hyprimate::hyprland {
         }
     }
 
+    bool ContinuationObservationRegistry::motion_owner_valid(
+        const Observation &before, const Observation &now) const noexcept {
+        // A certified sweep is history, not a live window image. The owner may have
+        // moved again or crossed the seam before the other output renders. Both
+        // its original and current workspaces must still be public and visible.
+        if (!port.session_unlocked() || !now.mapped || now.hidden || now.no_screen_share ||
+            !now.workspace_visible || now.workspace_moving || now.window != before.window ||
+            now.pinned != before.pinned || now.workspace_offset.x != before.workspace_offset.x ||
+            now.workspace_offset.y != before.workspace_offset.y ||
+            now.floating_offset.x != before.floating_offset.x ||
+            now.floating_offset.y != before.floating_offset.y)
+            return false;
+        const auto visible = [this](const Observation &owner) {
+            const auto output = port.monitor_facts(owner.monitor);
+            return output && output->screen == owner.screen && output->scale == owner.scale &&
+                   (owner.pinned || (owner.workspace && output->workspace == owner.workspace));
+        };
+        if (!visible(now)) return false;
+        if (now.monitor == before.monitor)
+            return now.workspace == before.workspace && now.screen == before.screen &&
+                   now.scale == before.scale;
+        return visible(before);
+    }
+
     bool ContinuationObservationRegistry::remember(
         const Pending &item, const ScopedContinuation &scope, const SubmissionWitness &w) noexcept {
         ObservationProof *slot = nullptr;

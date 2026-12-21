@@ -268,6 +268,15 @@ namespace hyprimate::animation {
                     [&](MonitorId monitor) { return m_port.monitor_facts(monitor); }});
             capture_observation = std::move(admitted.capture_observation);
             source_denial = admitted.denial;
+            // An old-output pass may race the first frame on the new monitor.
+            // Refuse those pixels, but don't latch a failed drag before the new
+            // owner gets to validate and rebind its source.
+            if ((source_denial == MappedDenial::OwnerSourceMismatch ||
+                    source_denial == MappedDenial::ProjectedOwnerMismatch) &&
+                admitted.previous && admitted.previous->monitor == draw_info.monitor &&
+                admitted.observation && admitted.observation->monitor != draw_info.monitor &&
+                supports_output_geometry_changes(handle))
+                source_denial = MappedDenial::StaleOwner;
 #ifdef HYPRIMATE_DIAGNOSTICS
             if (!admitted.allowed) {
                 const char *reason = nullptr;
