@@ -283,12 +283,16 @@ namespace hyprimate::shader {
         Ref feedback;
         int mesh = -1;
         unsigned iterations = 1;
+        // Compute only: run all iterations as one native dispatch when available.
+        bool fused = false;
         DepthTest depth_test = DepthTest::Disabled;
         std::optional<DepthAttachmentOptions> depth_attachment;
         bool transform_feedback = false, clear = true;
         BlendMode blend = BlendMode::None;
         bool operator==(const Pass &) const = default;
     };
+    // One workgroup runs a fused pass over its whole field.
+    inline constexpr unsigned MAX_FUSED_ELEMENTS = 65536;
     inline constexpr unsigned MAX_INTERACTIONS = 24;
     struct Environment {
         bool original = false, processed = false, interactions = false, publish = false;

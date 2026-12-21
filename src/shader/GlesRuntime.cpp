@@ -439,7 +439,8 @@ namespace hyprimate::shader {
         unsigned iteration,
         const Timing &time,
         compute::Batch &batch,
-        std::string &error) {
+        std::string &error,
+        unsigned iterations) {
         const auto &pass = owner->package.passes[pass_index];
         const auto &compiled = owner->passes[pass_index];
         std::array<compute::Field *, MAX_TEXTURES> outputs{};
@@ -490,10 +491,23 @@ namespace hyprimate::shader {
         seed.data = time.seed;
         parameters[count++] = seed;
         const auto before = owner->compute_device->statistics();
-        const auto result = batch.dispatch(compiled.kernel->kernel,
-            {inputs.data(), pass.inputs.size()},
-            {outputs.data(), pass.outputs.size()},
-            {parameters.data(), count});
+        const auto &kernel = compiled.kernel->kernel;
+        compute::Result<void> result;
+        if (iterations > 1) {
+            std::array<compute::Field *, MAX_TEXTURES> sides{};
+            for (std::size_t i = 0; i < pass.inputs.size(); ++i)
+                sides[i] = &gpu.field(pass.inputs[i].resource);
+            result = batch.iterate(kernel,
+                {sides.data(), pass.inputs.size()},
+                {outputs.data(), pass.outputs.size()},
+                {parameters.data(), count},
+                iterations);
+        } else {
+            result = batch.dispatch(kernel,
+                {inputs.data(), pass.inputs.size()},
+                {outputs.data(), pass.outputs.size()},
+                {parameters.data(), count});
+        }
         const auto after = owner->compute_device->statistics();
         gpu.compute_stats.barriers += after.barriers - before.barriers;
         gpu.compute_stats.fetch_barriers += after.fetch_barriers - before.fetch_barriers;
@@ -504,11 +518,12 @@ namespace hyprimate::shader {
         gpu.compute_stats.uniform_updates += after.uniform_updates - before.uniform_updates;
         if (!result) return fail(error, result.error());
         if (!gl_ok(error, "submitting shader compute pass")) return false;
-        publish_outputs();
-        if (compiled.kernel->kernel.backend() == compute::Backend::Native)
-            ++gpu.compute_stats.native_dispatches;
+        for (unsigned k = 0; k < iterations; ++k) publish_outputs();
+        const bool single = iterations > 1 && kernel.single_dispatch_loop();
+        if (kernel.backend() == compute::Backend::Native)
+            gpu.compute_stats.native_dispatches += single ? 1 : iterations;
         else
-            ++gpu.compute_stats.slibs_dispatches;
+            gpu.compute_stats.slibs_dispatches += iterations;
         return true;
     }
     void Instance::Impl::submit_mesh(
@@ -1109,13 +1124,16 @@ namespace hyprimate::shader {
                     }
                 }
                 const auto dispatch_pass = [&](std::size_t pass_index, unsigned group_index) {
-                    for (unsigned iteration = 0; iteration < passes[pass_index].iterations;
-                        ++iteration) {
+                    // A fused pass submits its whole loop at the first iteration.
+                    const auto &pass = passes[pass_index];
+                    const unsigned step = pass.fused ? pass.iterations : 1;
+                    for (unsigned iteration = 0; iteration < pass.iterations; iteration += step) {
                         if (!dispatch_compute(pass_index,
-                                group_index * passes[pass_index].iterations + iteration,
+                                group_index * pass.iterations + iteration,
                                 frame,
                                 batch,
-                                error)) {
+                                error,
+                                step)) {
                             batch = {};
                             discard_errors();
                             transaction.faulted = phase != Phase::Render;
@@ -1123,13 +1141,13 @@ namespace hyprimate::shader {
                         }
                         switch (phase) {
                             case Phase::Initialize:
-                                ++stats.initialize_passes;
+                                stats.initialize_passes += step;
                                 break;
                             case Phase::Update:
-                                ++stats.update_passes;
+                                stats.update_passes += step;
                                 break;
                             case Phase::Render:
-                                ++stats.render_passes;
+                                stats.render_passes += step;
                                 break;
                         }
                     }

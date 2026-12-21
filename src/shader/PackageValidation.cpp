@@ -1895,6 +1895,7 @@ namespace hyprimate::shader::package_detail {
                 }
                 require(pass.iterations >= 1 && pass.iterations <= MAX_ITERATIONS,
                     "invalid pass iterations");
+                require(!pass.fused || compute_pass, "only compute passes can be fused");
                 require(pass.mesh >= -1 && (pass.mesh < 0 || static_cast<std::size_t>(pass.mesh) <
                                                                  p.meshes.size()),
                     "invalid pass mesh");
@@ -1975,6 +1976,32 @@ namespace hyprimate::shader::package_detail {
                                                ref.index < p.fields.size();
                                     }),
                         "compute passes may access only declared fields");
+                    if (pass.fused) {
+                        PathGuard fused_guard("fused");
+                        require(pass.iterations >= 2, "fused pass needs two or more iterations");
+                        for (const Ref output : pass.outputs) {
+                            const auto &field = p.fields[output.index];
+                            const auto bound = std::ranges::count_if(pass.inputs,
+                                [&](const Binding &b) { return b.resource.index == output.index; });
+                            const bool from_read =
+                                std::ranges::any_of(pass.inputs, [&](const Binding &b) {
+                                    return b.resource.index == output.index &&
+                                           b.resource.side == Side::Read;
+                                });
+                            require(output.side == Side::Write && field.ping_pong && bound == 1 &&
+                                        from_read,
+                                "fused outputs must write a ping-pong field that the pass reads "
+                                "once from its read side");
+                            bool small = false;
+                            if (field.domain) {
+                                const auto layout =
+                                    compute::field_layout({field.type, *field.domain});
+                                small = layout && layout->elements <= MAX_FUSED_ELEMENTS;
+                            }
+                            require(small,
+                                "fused fields need a fixed domain of at most 65536 elements");
+                        }
+                    }
                     const auto descriptor = kernel_descriptor(p, pass);
                     auto valid_kernel = compute::validate_kernel(descriptor);
                     {

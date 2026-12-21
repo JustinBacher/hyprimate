@@ -70,6 +70,10 @@ namespace hyprimate::compute {
         Kernel &operator=(Kernel &&) noexcept = default;
         [[nodiscard]] Backend backend() const noexcept;
         [[nodiscard]] std::string_view fallback_reason() const noexcept;
+        // Whether Batch::iterate runs this kernel's loop as one native dispatch, and
+        // why not otherwise (empty without a loop or on another backend).
+        [[nodiscard]] bool single_dispatch_loop() const noexcept;
+        [[nodiscard]] std::string_view loop_reason() const noexcept;
 
       private:
         friend Device;
@@ -132,6 +136,16 @@ namespace hyprimate::compute {
         Batch &operator=(Batch &&) noexcept;
         [[nodiscard]] Result<void> dispatch(
             const Kernel &, FieldsIn, FieldsOut, std::span<const ParameterValue>);
+        // Runs `count` iterations of a kernel prepared with a loop. After each one the
+        // fields of every feedback pair trade places and the counter parameter advances,
+        // so both fields of each pair end exactly as `count` dispatches would leave them;
+        // feedback inputs are therefore written too. With count == loop.count and
+        // single_dispatch_loop() this is one native dispatch, otherwise one per iteration.
+        [[nodiscard]] Result<void> iterate(const Kernel &,
+            std::span<Field *const> inputs,
+            FieldsOut,
+            std::span<const ParameterValue>,
+            unsigned count);
 
       private:
         friend Device;

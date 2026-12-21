@@ -29,6 +29,7 @@ namespace hyprimate::compute::detail {
         constexpr GLenum IMAGE_BINDING_LAYER = 0x8F3D;
         constexpr GLenum IMAGE_BINDING_ACCESS = 0x8F3E;
         constexpr GLenum IMAGE_BINDING_FORMAT = 0x906E;
+        constexpr GLenum READ_ONLY = 0x88B8;
         constexpr GLenum WRITE_ONLY = 0x88B9;
 
         unsigned limit(GLenum name) {
@@ -111,7 +112,12 @@ namespace hyprimate::compute::detail {
         return {};
     }
     Result<GLuint> NativeBackend::prepare(const KernelDesc &desc) const {
-        const auto source = kernel_source(desc, Backend::Native);
+        return link(desc, kernel_source(desc, Backend::Native));
+    }
+    Result<GLuint> NativeBackend::prepare_loop(const KernelDesc &desc, unsigned local_size) const {
+        return link(desc, fused_source(desc, local_size));
+    }
+    Result<GLuint> NativeBackend::link(const KernelDesc &desc, const std::string &source) const {
         std::string error;
         const GLuint shader = gl::compile_shader(COMPUTE_SHADER, source, error);
         if (!shader) return std::unexpected("kernel '" + desc.name + "' native " + error);
@@ -281,6 +287,26 @@ namespace hyprimate::compute::detail {
                 static_cast<GLuint>(i), output.texture, 0, GL_FALSE, 0, WRITE_ONLY, output.format);
         }
         dispatch(x, y, 1);
+        return {};
+    }
+    Result<void> NativeBackend::submit_loop(
+        std::span<const LoopSides> pairs, const Capabilities &caps) const {
+        if (!dispatch || !bind_image || !caps.native.available)
+            return std::unexpected("native loop: backend is unavailable");
+        if (pairs.empty() || 4 * pairs.size() > caps.native.outputs)
+            return std::unexpected("native loop: image count exceeds device limits");
+        for (std::size_t k = 0; k < pairs.size(); ++k) {
+            const auto unit = static_cast<GLuint>(4 * k);
+            const auto &[input, output] = pairs[k];
+            if (!input.texture || !output.texture || input.texture == output.texture ||
+                !valid_format(input.format) || input.format != output.format)
+                return std::unexpected("native loop: invalid feedback images");
+            bind_image(unit, input.texture, 0, GL_FALSE, 0, READ_ONLY, input.format);
+            bind_image(unit + 1, output.texture, 0, GL_FALSE, 0, READ_ONLY, output.format);
+            bind_image(unit + 2, input.texture, 0, GL_FALSE, 0, WRITE_ONLY, input.format);
+            bind_image(unit + 3, output.texture, 0, GL_FALSE, 0, WRITE_ONLY, output.format);
+        }
+        dispatch(1, 1, 1);
         return {};
     }
 }  // namespace hyprimate::compute::detail

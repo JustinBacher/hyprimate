@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <expected>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <variant>
@@ -34,9 +35,23 @@ namespace hyprimate::compute {
         Type type;
         bool operator==(const Slot &) const = default;
     };
+    // A fixed run of dependent iterations. After each iteration the input and output
+    // fields of every feedback pair trade places, and the int parameter `counter`
+    // advances by one, so the run equals `count` successive dispatches.
+    struct KernelLoop {
+        struct Feedback {
+            unsigned input = 0, output = 0;
+            bool operator==(const Feedback &) const = default;
+        };
+        std::vector<Feedback> feedback;
+        unsigned counter = 0, count = 0;
+        bool operator==(const KernelLoop &) const = default;
+    };
     struct KernelDesc {
         std::string name, source;
         std::vector<Slot> inputs, outputs, parameters;
+        // Optional: lets Batch::iterate run the whole loop as one native dispatch.
+        std::optional<KernelLoop> loop;
         bool operator==(const KernelDesc &) const = default;
     };
     struct ParameterValue {

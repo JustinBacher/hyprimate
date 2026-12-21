@@ -1033,11 +1033,13 @@ namespace hyprimate::shader {
             unsigned &active_blocks,
             bool &clear_final,
             std::string &error);
+        // `iterations` > 1 runs a fused pass's whole loop from `iteration` in one call.
         bool dispatch_compute(std::size_t pass_index,
             unsigned iteration,
             const gles_detail::Timing &time,
             compute::Batch &batch,
-            std::string &error);
+            std::string &error,
+            unsigned iterations = 1);
         std::optional<std::pair<std::size_t, std::size_t>> phase_range(Phase phase) const;
         bool phase(Phase phase,
             const gles_detail::Timing &frame,
