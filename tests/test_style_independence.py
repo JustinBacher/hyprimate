@@ -278,9 +278,10 @@ class StyleIndependenceTests(unittest.TestCase):
                          r'\bWindowAnimationBinding\s*<\s*CHyprWindowPort\s*,\s*ProductionStyles\s*>')
         full_tests = (ROOT / 'tests/WindowAnimationsTests.cpp').read_text(encoding='utf-8')
         self.assertRegex(full_tests, r'\bWindowAnimationBinding\s*<\s*FakeWindowPort\s*,')
+        self.assertIn('${CMAKE_CURRENT_SOURCE_DIR}/cmake/tests/WindowTests.cmake', cmake)
         for target, build in (
             ('hyprimate', (ROOT / 'tools/compositors/hyprland.cmake').read_text(encoding='utf-8')),
-            ('window-animations-tests', cmake),
+            ('window-animations-tests', (ROOT / 'cmake/tests/WindowTests.cmake').read_text(encoding='utf-8')),
         ):
             with self.subTest(target=target):
                 self.assertRegex(build, rf'\btarget_link_libraries\({target}\s+[^)]*\bhyprimate-core\b')

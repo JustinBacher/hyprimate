@@ -31,6 +31,22 @@ jobs:
         run: >-
           pacman -Syu --noconfirm git cmake ninja clang llvm cppcheck valgrind python
           hyprland mesa libglvnd libpng lua nlohmann-json
+      # Valgrind refuses to start without symbolised loader functions
+      # (e.g. memcmp in ld-linux-x86-64.so.2) when glibc is stripped.
+      # glibc-debug is only published in the core-debug repository, so
+      # enable it and install it for the memcheck matrix entry only.
+      # Fail hard here: masking this install would reintroduce the
+      # startup failure above instead of surfacing a broken setup.
+      - name: Install glibc debuginfo for memcheck
+        if: matrix.command == 'memcheck'
+        run: |
+          set -eu
+          if ! grep -q '^\[core-debug\]' /etc/pacman.conf; then
+            printf '[core-debug]\nInclude = /etc/pacman.d/mirrorlist\n' >> /etc/pacman.conf
+          fi
+          pacman -Sy --noconfirm glibc-debug
+          pacman -Q glibc-debug
+          test -d /usr/lib/debug/.build-id
       - uses: actions/checkout@v7
       - run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
       - name: Cache WASM SDKs

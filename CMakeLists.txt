@@ -258,7 +258,7 @@ if(TARGET generate-swarm-sprites)
     add_dependencies(generate-all generate-swarm-sprites)
 endif()
 if(BUILD_TESTING)
-    foreach(generator generate-bubble-shaders generate-swarm-shaders
+    foreach(generator generate-bubble-parameter-indices generate-bubble-shaders generate-swarm-shaders
             generate-construction-atlas generate-smoke-shaders generate-planet-shaders)
         if(TARGET ${generator})
             add_dependencies(generate-all ${generator})

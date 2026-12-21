@@ -180,11 +180,14 @@ namespace {
             record.components = uniform.components;
             record.columns = uniform.columns;
             record.array_size = uniform.array_size;
+            if (!record.name) return false;
             if (!uniform.source.empty()) {
                 record.source = clone_string(uniform.source);
-                if (!record.source) return false;
+                if (!record.source) {
+                    release_string(record.name);
+                    return false;
+                }
             }
-            if (!record.name) return false;
             out.push_back(record);
         }
         for (const auto &sampler : reflection.samplers) {

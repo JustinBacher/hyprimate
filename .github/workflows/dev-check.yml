@@ -42,6 +42,8 @@ jobs:
           tests/test_style_independence.py
           tests/test_compositor_independence.py
           tests/test_plugin_symbols.py
+          tests/test_dev_coverage_profile.py
+          tests/test_diagnostics_noise.py
       - uses: actions/upload-artifact@v7
         if: always()
         with:

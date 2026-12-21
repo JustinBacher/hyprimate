@@ -12,7 +12,7 @@ using namespace hyprimate;
 using namespace hyprimate::animation;
 
 namespace {
-    bool swarm_moves(const Motion &motion, const Resources &resources) {
+    bool swarm_moves(const Motion &motion, const SNativeSwarmModule::Resources &resources) {
         return motion.translated && resources.last &&
                resources.sprites->sheet(resources.last.value().movement.sprite) != nullptr;
     }

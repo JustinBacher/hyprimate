@@ -14,7 +14,10 @@ from .common import BASELINE_DIR, POLICY_FILE, ROOT, git_state
 TIDY_RX = re.compile(r"^(/[^:\n]+):(\d+):(\d+): (warning|error): (.*) \[([\w\-,.]+?)(?:,-warnings-as-errors)?\]$")
 CPPCHECK_RX = re.compile(r"^([^\s:][^:]*):(\d+):(\d+): (\w+): (.*) \[(\w+)\]$")
 # Output that only reflects the cppcheck configuration, not the code.
-CPPCHECK_NOISE = {"missingIncludeSystem", "checkersReport", "toomanyconfigs"}
+CPPCHECK_NOISE = {"missingIncludeSystem", "checkersReport", "toomanyconfigs",
+                  # check-level notices describe the invocation, not the code: with the
+                  # default normal level cppcheck can emit one per translation unit.
+                  "normalCheckLevelMaxBranches", "checkLevelNormal"}
 
 
 @dataclass(frozen=True)

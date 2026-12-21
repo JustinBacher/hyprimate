@@ -67,6 +67,9 @@ if(BUILD_TESTING)
     set(bubble_test_parameter_dir "${CMAKE_CURRENT_BINARY_DIR}/bubble-producer-test-parameters")
     set(bubble_test_parameter_header "${bubble_test_parameter_dir}/parameter_indices.hpp")
     hyprimate_generate_parameter_indices("${bubble_test_parameter_header}" effects/wasm-bubble/effect.json)
+    # Standalone generation target so analysis (prepare_clang_db -> generate-all)
+    # produces the header without building bubble-producer-tests.
+    add_custom_target(generate-bubble-parameter-indices DEPENDS "${bubble_test_parameter_header}")
     add_executable(bubble-producer-tests
         "${bubble_test_parameter_header}"
         src/window/bubble/tests/BubbleProducerTests.cpp

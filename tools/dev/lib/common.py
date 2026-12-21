@@ -34,6 +34,7 @@ class ToolError(Exception):
 @dataclass(frozen=True)
 class Profile:
     compiler: str | None = None
+    c_compiler: str | None = None
     cxxflags: tuple[str, ...] = ()
     ldflags: tuple[str, ...] = ()
     env: tuple[tuple[str, str], ...] = ()
@@ -45,12 +46,15 @@ class Profile:
 PROFILES: dict[str, Profile] = {
     "default": Profile(note="project compiler and flags, as the production build"),
     "clang": Profile("clang++", note="clang compilation database for tidy/IWYU/CodeQL"),
-    "sanitize": Profile("clang++", ("-fsanitize=address,undefined", "-fno-omit-frame-pointer",
-                                    "-fno-sanitize-recover=address", "-fno-sanitize-recover=undefined"),
-                        ("-fsanitize=address,undefined",), note="AddressSanitizer + LeakSanitizer + UndefinedBehaviorSanitizer combined, aborts on first report"),
-    "coverage": Profile("clang++", ("-fprofile-instr-generate", "-fcoverage-mapping"),
-                        ("-fprofile-instr-generate",), note="LLVM source-based coverage"),
-    "timetrace": Profile("clang++", ("-ftime-trace",), note="per-TU compile time traces"),
+    "sanitize": Profile(compiler="clang++", c_compiler="clang",
+                        cxxflags=("-fsanitize=address,undefined", "-fno-omit-frame-pointer",
+                                  "-fno-sanitize-recover=address", "-fno-sanitize-recover=undefined"),
+                        ldflags=("-fsanitize=address,undefined",),
+                        note="AddressSanitizer + LeakSanitizer + UndefinedBehaviorSanitizer combined, aborts on first report"),
+    "coverage": Profile(compiler="clang++", c_compiler="clang",
+                        cxxflags=("-fprofile-instr-generate", "-fcoverage-mapping"),
+                        ldflags=("-fprofile-instr-generate",), note="LLVM source-based coverage"),
+    "timetrace": Profile(compiler="clang++", cxxflags=("-ftime-trace",), note="per-TU compile time traces"),
     "scan-build": Profile(note="configured under scan-build's compiler wrappers"),
 }
 
@@ -134,10 +138,12 @@ def configure(profile: str, *, label: str | None = None, source: Path | None = N
     if spec.compiler:
         require(spec.compiler)
         args.append(f"-DCMAKE_CXX_COMPILER={spec.compiler}")
-    if profile == "sanitize":
-        # Linking GCC-built C objects into a Clang ASan test pulls in a second runtime.
-        require("clang")
-        args += ["-DCMAKE_C_COMPILER=clang", "-DCMAKE_C_FLAGS=" + " ".join(spec.cxxflags)]
+    if spec.c_compiler:
+        # Clang-only flags must not reach the default GCC cc for C translation units;
+        # use the profile's C compiler, applying the same flags to both languages.
+        require(spec.c_compiler)
+        args += [f"-DCMAKE_C_COMPILER={spec.c_compiler}",
+                 "-DCMAKE_C_FLAGS=" + " ".join(spec.cxxflags)]
     if spec.cxxflags or cxxflags_extra:
         args.append("-DCMAKE_CXX_FLAGS=" + " ".join((*spec.cxxflags, *cxxflags_extra)))
     if spec.ldflags:
