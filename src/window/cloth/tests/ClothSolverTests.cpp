@@ -301,6 +301,223 @@ namespace {
         }
     }
 
+    Solver mutable_solver(
+        const SheetGrid &rest, const SheetGrid &positions, const SheetGrid &velocities) {
+        std::array<float, SHEET_GRID_VERTICES> free_mass{};
+        free_mass.fill(1.0F);
+        return Solver(rest, positions, velocities, free_mass, MutablePins{});
+    }
+
+    void mutable_pins_hold_row_zero_while_lower_rows_sag() {
+        const auto REST = rest_grid();
+        SheetGrid positions = REST, velocities{};
+        for (int column = 0; column < GRID; ++column) {
+            velocities[index(column, 0)] = {0.5F, -0.2F, 0.1F};
+        }
+        Solver solver = mutable_solver(REST, positions, velocities);
+        for (int column = 0; column < GRID; ++column) {
+            CHECK(!solver.pinned(index(column, 0)));
+        }
+        for (int column = 0; column < GRID; ++column) {
+            solver.pin(index(column, 0));
+            solver.pin(index(column, 0));
+        }
+        CHECK(!solver.pinned(index(GRID / 2, 1)));
+        const auto BOTTOM = index(GRID / 2, GRID - 1);
+        const float BOTTOM_Y = solver.positions()[BOTTOM].y;
+        const StepSettings SETTINGS{.gravity = -2.0F, .damping = 0.5F};
+        for (int tick = 1; tick <= 20; ++tick) {
+            solver.step(SETTINGS);
+            const float TIME = static_cast<float>(tick) * Solver::kTick;
+            for (int column = 0; column < GRID; ++column) {
+                const auto VERTEX = index(column, 0);
+                const auto POSITION = solver.positions()[VERTEX];
+                CHECK(std::abs(POSITION.x - (positions[VERTEX].x + 0.5F * TIME)) < 2e-5F);
+                CHECK(std::abs(POSITION.y - (positions[VERTEX].y - 0.2F * TIME)) < 2e-5F);
+                CHECK(std::abs(POSITION.z - (positions[VERTEX].z + 0.1F * TIME)) < 2e-5F);
+                CHECK(solver.velocities()[VERTEX].x == 0.5F);
+                CHECK(solver.velocities()[VERTEX].y == -0.2F);
+                CHECK(solver.velocities()[VERTEX].z == 0.1F);
+                CHECK(solver.pinned(VERTEX));
+            }
+        }
+        CHECK(solver.positions()[BOTTOM].y < BOTTOM_Y - 0.01F);
+    }
+
+    void free_and_repin_a_vertex() {
+        const auto REST = rest_grid();
+        SheetGrid positions = REST, velocities{};
+        constexpr auto VERTEX = index(GRID / 2, GRID / 2);
+        velocities[VERTEX] = {0.4F, -0.3F, 0.2F};
+        Solver solver = mutable_solver(REST, positions, velocities);
+        solver.pin(VERTEX);
+        solver.pin(VERTEX);
+        CHECK(solver.pinned(VERTEX));
+        const StepSettings SETTINGS{.gravity = -3.0F, .damping = 1.0F};
+        solver.step(SETTINGS);
+        CHECK(std::abs(solver.positions()[VERTEX].x -
+                       (positions[VERTEX].x + 0.4F * Solver::kTick)) < 2e-5F);
+        CHECK(std::abs(solver.positions()[VERTEX].y -
+                       (positions[VERTEX].y - 0.3F * Solver::kTick)) < 2e-5F);
+        CHECK(solver.velocities()[VERTEX].x == 0.4F);
+        solver.free(VERTEX);
+        solver.free(VERTEX);
+        CHECK(!solver.pinned(VERTEX));
+        solver.velocities()[VERTEX] = {};
+        const float BEFORE_Y = solver.positions()[VERTEX].y;
+        for (int tick = 0; tick < 20; ++tick) {
+            solver.step(SETTINGS);
+        }
+        CHECK(solver.positions()[VERTEX].y < BEFORE_Y);
+        CHECK(solver.velocities()[VERTEX].y < 0.0F);
+        solver.velocities()[VERTEX] = {1.0F, 0.5F, -0.25F};
+        solver.pin(VERTEX);
+        solver.pin(VERTEX);
+        const auto START = solver.positions()[VERTEX];
+        solver.step(SETTINGS);
+        CHECK(std::abs(solver.positions()[VERTEX].x - (START.x + 1.0F * Solver::kTick)) < 2e-5F);
+        CHECK(std::abs(solver.positions()[VERTEX].y - (START.y + 0.5F * Solver::kTick)) < 2e-5F);
+        CHECK(std::abs(solver.positions()[VERTEX].z - (START.z - 0.25F * Solver::kTick)) < 2e-5F);
+        CHECK(solver.velocities()[VERTEX].x == 1.0F);
+        CHECK(solver.velocities()[VERTEX].y == 0.5F);
+        CHECK(solver.velocities()[VERTEX].z == -0.25F);
+    }
+
+    void freeing_a_former_pin_keeps_its_edges() {
+        const auto REST = rest_grid();
+        SheetGrid positions = REST, velocities{};
+        constexpr auto STRETCHED = index(GRID / 2, GRID / 2);
+        constexpr auto NEIGHBOUR = index(GRID / 2 + 1, GRID / 2);
+        Solver solver = mutable_solver(REST, positions, velocities);
+        solver.pin(STRETCHED);
+        solver.free(STRETCHED);
+        CHECK(!solver.pinned(STRETCHED));
+        solver.positions()[STRETCHED].x += 0.1F;
+        const float REST_DISTANCE = 1.0F / SHEET_CELLS;
+        solver.step({});
+        const auto DELTA = solver.positions()[NEIGHBOUR] - solver.positions()[STRETCHED];
+        const float DISTANCE = std::sqrt(lengthSquared(DELTA));
+        CHECK(DISTANCE < REST_DISTANCE + 0.1F);
+        CHECK(solver.positions()[STRETCHED].x < positions[STRETCHED].x + 0.1F - 0.005F);
+    }
+
+    void rod_constrains_rings_in_both_directions() {
+        const auto REST = rest_grid();
+        std::array<std::uint16_t, GRID> order{};
+        std::array<std::uint16_t, GRID> reversed{};
+        for (int column = 0; column < GRID; ++column) {
+            order[static_cast<std::size_t>(column)] = static_cast<std::uint16_t>(index(column, 0));
+            reversed[static_cast<std::size_t>(column)] =
+                static_cast<std::uint16_t>(index(GRID - 1 - column, 0));
+        }
+        for (const float DIRECTION : {1.0F, -1.0F}) {
+            SheetGrid positions = REST, velocities{};
+            for (int column = 0; column < GRID; ++column) {
+                positions[index(column, 0)].z = 0.3F;
+                velocities[index(column, 0)] = {DIRECTION, 2.0F, 1.0F};
+            }
+            Solver solver = mutable_solver(REST, positions, velocities);
+            StepSettings SETTINGS{};
+            SETTINGS.rod = Rod{.order = std::span(DIRECTION > 0 ? order : reversed),
+                .y = 0.4F,
+                .zMin = -0.1F,
+                .zMax = 0.1F,
+                .friction = 0.0F,
+                .gap = 0.02F,
+                .direction = DIRECTION};
+            const auto BEFORE = solver.positions()[index(GRID / 2, 0)];
+            solver.step(SETTINGS);
+            solver.step(SETTINGS);
+            for (int column = 0; column < GRID; ++column) {
+                const auto VERTEX = index(column, 0);
+                CHECK(std::abs(solver.positions()[VERTEX].y - 0.4F) < 1e-6F);
+                CHECK(
+                    solver.positions()[VERTEX].z >= -0.1F && solver.positions()[VERTEX].z <= 0.1F);
+                CHECK(solver.velocities()[VERTEX].y == 0.0F);
+                CHECK(finite(solver.positions()[VERTEX]));
+            }
+            const auto &ORDER = DIRECTION > 0 ? order : reversed;
+            for (std::size_t i = 1; i < ORDER.size(); ++i) {
+                const float GAP = DIRECTION * (solver.positions()[ORDER[i]].x -
+                                                  solver.positions()[ORDER[i - 1]].x);
+                CHECK(GAP >= 0.02F - 1e-6F);
+            }
+            CHECK(DIRECTION * (solver.positions()[index(GRID / 2, 0)].x - BEFORE.x) > 0.0F);
+        }
+    }
+
+    void rod_pinned_entry_bounds_following_rings_and_friction_slows_rings() {
+        const auto REST = rest_grid();
+        std::array<std::uint16_t, 4> order{static_cast<std::uint16_t>(index(10, 0)),
+            static_cast<std::uint16_t>(index(11, 0)),
+            static_cast<std::uint16_t>(index(12, 0)),
+            static_cast<std::uint16_t>(index(13, 0))};
+        SheetGrid positions = REST, velocities{};
+        positions[index(10, 0)].x = -0.4F;
+        positions[index(11, 0)].x = -0.39F;
+        positions[index(12, 0)].x = -0.385F;
+        positions[index(13, 0)].x = -0.38F;
+        Solver solver = mutable_solver(REST, positions, velocities);
+        solver.pin(order[1]);
+        const float PINNED_X = solver.positions()[order[1]].x;
+        StepSettings SETTINGS{};
+        SETTINGS.rod = Rod{.order = std::span(order),
+            .y = 0.5F,
+            .zMin = -0.1F,
+            .zMax = 0.1F,
+            .friction = 0.0F,
+            .gap = 0.02F,
+            .direction = 1.0F};
+        solver.step(SETTINGS);
+        CHECK(solver.positions()[order[1]].x == PINNED_X);
+        CHECK(solver.positions()[order[2]].x >= PINNED_X + 0.02F - 1e-6F);
+        CHECK(solver.positions()[order[3]].x >= solver.positions()[order[2]].x + 0.02F - 1e-6F);
+
+        SheetGrid plain_positions = REST, plain_velocities{};
+        for (int column = 0; column < GRID; ++column) {
+            plain_velocities[index(column, 0)].x = 1.0F;
+        }
+        const auto RUN = [&](float friction) {
+            Solver plain = mutable_solver(REST, plain_positions, plain_velocities);
+            StepSettings SETTINGS{};
+            SETTINGS.rod = Rod{.order = std::span<const std::uint16_t>{},
+                .y = 0.5F,
+                .zMin = -0.1F,
+                .zMax = 0.1F,
+                .friction = friction,
+                .gap = 0.02F,
+                .direction = 1.0F};
+            std::array<std::uint16_t, GRID> all{};
+            for (int column = 0; column < GRID; ++column) {
+                all[static_cast<std::size_t>(column)] =
+                    static_cast<std::uint16_t>(index(column, 0));
+            }
+            SETTINGS.rod.order = std::span(all);
+            plain.step(SETTINGS);
+            return plain.positions()[index(0, 0)].x;
+        };
+        CHECK(RUN(0.5F) < RUN(0.0F) - 1e-6F);
+    }
+
+    void row_inverse_mass_pins_row_zero_and_limits_extension() {
+        const auto REST = rest_grid();
+        SheetGrid positions = REST, velocities{};
+        Solver::RowInverseMass row_masses{};
+        row_masses.fill(1.0F);
+        row_masses[0] = 0.0F;
+        Solver solver(REST, positions, velocities, row_masses);
+        for (int column = 0; column < GRID; ++column) {
+            CHECK(solver.pinned(index(column, 0)));
+            CHECK(!solver.pinned(index(column, 1)));
+        }
+        constexpr auto BOTTOM = index(GRID / 2, GRID - 1);
+        solver.positions()[BOTTOM].x += 0.5F;
+        solver.step({});
+        const auto DELTA = solver.positions()[BOTTOM] - solver.positions()[index(GRID / 2, 0)];
+        CHECK(std::sqrt(lengthSquared(DELTA)) <= 1.0F + 1e-4F);
+        CHECK(solver.positions()[index(GRID / 2, 0)].x == positions[index(GRID / 2, 0)].x);
+    }
+
     std::size_t g_allocations = 0;
     bool g_count_allocations = false;
 
@@ -372,6 +589,12 @@ int main() {
     a_thin_box_cannot_be_crossed_in_two_substeps();
     adjacent_obstacles_do_not_trap_the_sheet_at_the_seam();
     pocket_spacing_survives_a_direction_reversal();
+    mutable_pins_hold_row_zero_while_lower_rows_sag();
+    free_and_repin_a_vertex();
+    freeing_a_former_pin_keeps_its_edges();
+    rod_constrains_rings_in_both_directions();
+    rod_pinned_entry_bounds_following_rings_and_friction_slows_rings();
+    row_inverse_mass_pins_row_zero_and_limits_extension();
 
     const auto REST = rest_grid();
     auto positions = point_grid(REST);

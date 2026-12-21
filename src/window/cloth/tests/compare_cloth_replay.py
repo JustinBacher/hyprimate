@@ -85,6 +85,12 @@ def compare(reference_path, candidate_path):
         failures.append(f"sample keys differ: missing={missing}, extra={extra}")
         return failures
 
+    # Playback duration per scenario (e.g. open0=0.4, open1=0.8, open2=2.0).
+    # The max time column overshoots the playback duration by the +24 tail
+    # frames (duration + 0.2s), which would move the 0.72 settle threshold
+    # too late, so use explicit durations instead.
+    scenario_durations = {"open0": 0.4, "open1": 0.8, "open2": 2.0}
+
     for key, expected in reference.items():
         actual = candidate[key]
         for field, tolerance in TOLERANCES.items():
@@ -107,11 +113,39 @@ def compare(reference_path, candidate_path):
         except (KeyError, ValueError) as error:
             failures.append(f"{key} crossings: invalid value ({error})")
             continue
-        if baseline_crossings != 0 or current_crossings != 0:
-            failures.append(
-                f"{key} crossings: hard invariant requires 0; "
-                f"reference={baseline_crossings}, candidate={current_crossings}"
-            )
+        scenario, frame = key
+        is_close = scenario.startswith("close") or (
+            scenario.startswith("move")
+            and scenario.endswith("_close")
+            and not scenario.endswith(("_before_close", "_after_close"))
+        )
+        # Hard zero-crossings invariant only where header order is expected
+        # to be preserved: Open frames from the display settle start onward
+        # (display time >= 0.72 * scenario playback duration, e.g. open0=0.4,
+        # open1=0.8, open2=2.0), and Close frames <= 2 (display time <=
+        # 1/60s), before the earliest Close ring release at 0.02s simulated.
+        # Before the Open settle start the top row is still airborne/being
+        # hooked and a free corner ring can pass its neighbour, so those
+        # Open samples are not checked. After the first Close release rings
+        # crumple and header order can cross, so later Close samples are
+        # not checked.
+        try:
+            display_time = float(expected["time"])
+        except (KeyError, ValueError):
+            display_time = None
+        duration = scenario_durations.get(scenario, 0.0)
+        in_open_settle = (
+            scenario.startswith("open")
+            and display_time is not None
+            and duration > 0.0
+            and display_time >= 0.72 * duration
+        )
+        if in_open_settle or (is_close and frame <= 2):
+            if baseline_crossings != 0 or current_crossings != 0:
+                failures.append(
+                    f"{key} crossings: hard invariant requires 0; "
+                    f"reference={baseline_crossings}, candidate={current_crossings}"
+                )
 
     scenario_names = sorted({scenario for scenario, _ in reference})
     for scenario in scenario_names:

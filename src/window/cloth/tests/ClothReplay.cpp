@@ -90,6 +90,11 @@ namespace {
                 rody += position.y;
                 rodz += position.z;
             }
+            // Header-order crossings are only a hard invariant from the
+            // display settle start onward (0.72 x playback duration) for Open
+            // and for pre-release Close samples (see
+            // compare_cloth_replay.py); released Close rings crumple and may
+            // cross.
             if (i > 0 && i < GRID && position.x < positions[i - 1].x - 1e-6) {
                 ++crossings;
             }

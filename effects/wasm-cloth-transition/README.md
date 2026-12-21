@@ -1,7 +1,9 @@
 # Cloth Open and Close worker
 
-This package shares Cloth's gathered opening, fixed-step transition solver,
-settling, opacity and screen-edge Close path. It supplies the default Cloth
+This package shares Cloth's scripted per-edge transitions (Open: dropped onto
+the rod from the top, drawn along it from a side, or thrown up from the bottom;
+Close: unhooked and pulled out through the chosen screen edge), fixed-step
+solver, settling and opacity. It supplies the default Cloth
 Open and Close effects; it can also be selected as
 `bundled:wasm-cloth-transition`.
 

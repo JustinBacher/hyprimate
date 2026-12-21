@@ -26,6 +26,9 @@ from swarm_close_evidence import count_frames, profile, require
 from swarm_open_evidence import ORIGIN, SIZE, stable_wallpaper
 
 IDENT = 'cloth-transition-package'
+# Playback (effect) duration in ms. The worker simulates 1.0s for Open and
+# 0.9s for Close and plays them back at rate length/DURATION, so 1400ms is
+# not a simulated length or frame count.
 DURATION = 1400
 MOVE_END = (360, 290)
 RESIZED = (SIZE[0] + 40, SIZE[1] + 28)

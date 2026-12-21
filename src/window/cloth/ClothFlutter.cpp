@@ -94,11 +94,18 @@ namespace hyprimate {
             return true;
         }
         bool finite_playback_rate(const ClothParams &params) noexcept {
-            const int FRAMES =
-                static_cast<int>(std::ceil(cloth_detail::OPEN_LENGTH / STEP_SECONDS)) + 1;
-            const double LENGTH = (FRAMES - 1) * STEP_SECONDS;
-            const double RATE = LENGTH / params.duration;
-            return std::isfinite(RATE) && RATE > 0 && std::isfinite(1 / RATE);
+            // Admission depends only on the rate being finite and positive for both
+            // kinds: at duration == DBL_MAX the rate is subnormal but finite, and
+            // checking its reciprocal (duration / LENGTH, identical to 1 / RATE)
+            // would overflow for the 0.9 s Close length. Downstream divisions by
+            // the rate are clamped or clamp-to-max-speed, never NaN.
+            for (const Transition kind : {Transition::Open, Transition::Close}) {
+                const double RATE = cloth_detail::transition_length(kind) / params.duration;
+                if (!std::isfinite(RATE) || RATE <= 0) {
+                    return false;
+                }
+            }
+            return true;
         }
         bool valid_transition(Transition kind,
             ClothParams &params,
@@ -276,9 +283,6 @@ namespace hyprimate {
         RUN->edge = geometry ? geometry->edge : Edge::Bottom;
         const double OLD_OPACITY = opacity();
         if (kind == Transition::Close && active() && m_phase != Phase::Closing) {
-            if (m_movement) {
-                RUN->movement.springiness = m_movement->params.springiness;
-            }
             sample_vertices(RUN->start, RUN->velocity);
             // Preserve the exact displayed startup pose while solving from the binary32
             // continuation checkpoint shared with package playback.
@@ -301,19 +305,27 @@ namespace hyprimate {
         } else {
             RUN->start = rest_grid();
         }
+        RUN->gap = cloth_detail::edge_gap(window, RUN->screen, RUN->edge);
         if (kind == Transition::Open) {
-            RUN->start = cloth_detail::curtain_grid();
-        } else {
-            RUN->length = 1.4;
-            RUN->travel = cloth_detail::close_travel(window, RUN->screen, RUN->edge);
+            cloth_detail::open_start(RUN->edge, RUN->gap, RUN->start, RUN->velocity);
         }
-        RUN->frames = static_cast<int>(std::ceil(RUN->length / STEP_SECONDS)) + 1;
+        RUN->length = cloth_detail::transition_length(kind);
+        RUN->frames = cloth_detail::transition_frames(kind);
         RUN->length = (RUN->frames - 1) * STEP_SECONDS;
         const double RATE = RUN->length / cloth_params.duration;
-        RUN->max_initial_speed = cloth_detail::scale_inherited_velocity(RUN->velocity, RATE);
-        if (RUN->solver_input) {
-            RUN->max_initial_speed =
-                cloth_detail::scale_inherited_velocity(RUN->solver_input->velocity, RATE);
+        if (kind == Transition::Open) {
+            // open_start velocity is already in simulation units: do not rescale it.
+            double maximum = 0;
+            for (const auto &v : RUN->velocity) {
+                maximum = std::max(maximum, std::sqrt(v.x * v.x + v.y * v.y + v.z * v.z));
+            }
+            RUN->max_initial_speed = maximum;
+        } else {
+            RUN->max_initial_speed = cloth_detail::scale_inherited_velocity(RUN->velocity, RATE);
+            if (RUN->solver_input) {
+                RUN->max_initial_speed =
+                    cloth_detail::scale_inherited_velocity(RUN->solver_input->velocity, RATE);
+            }
         }
         const auto drive = cloth_detail::transition_drive(cloth_params, seed);
         SimInput input;
@@ -321,7 +333,7 @@ namespace hyprimate {
         input.phase_a = drive.phase_a;
         input.phase_b = drive.phase_b;
         input.freq_a = drive.freq_a;
-        cloth_detail::collect_obstacles(input.obstacles, obstacles, window, kind, RUN->edge);
+        cloth_detail::collect_obstacles(input.obstacles, obstacles, window, RUN->edge);
         RUN->outside_frame.store(RUN->frames, std::memory_order_relaxed);
         const auto LEASE = admission.launch_transition(RUN, std::move(input));
         m_run = std::shared_ptr<Run>(LEASE, RUN.get());

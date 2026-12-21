@@ -167,23 +167,14 @@ namespace hyprimate::cloth_detail {
         const SheetGrid &start = run.solver_input ? run.solver_input->start : run.start;
         const SheetGrid &velocity = run.solver_input ? run.solver_input->velocity : run.velocity;
         TransitionStepper stepper(run.kind,
+            run.edge,
             start,
             velocity,
-            run.length,
-            run.travel,
+            run.gap,
             run.max_initial_speed,
-            run.movement.springiness,
             {input.flutter, input.phase_a, input.phase_b, input.freq_a},
             input.obstacles);
         setup_profile.reset();
-        if (run.kind == Transition::Open) {
-            for (unsigned step = 0; step < OPEN_RELAX_STEPS; ++step) {
-                const perf::CpuScope profile{key, perf::Phase::Worker};
-                if (!wait_publication()) return TerminalReason::Cancelled;
-                stepper.relax_open();
-            }
-            stepper.finish_open_relaxation();
-        }
         setup_profile.emplace(key, perf::Phase::Worker);
         if (!record(run, 0, stepper.positions(), stepper.velocities()))
             return TerminalReason::RecordingFailure;

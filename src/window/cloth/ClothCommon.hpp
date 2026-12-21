@@ -24,7 +24,9 @@ namespace hyprimate {
 namespace hyprimate::cloth_detail {
     inline constexpr int GRID = SHEET_CELLS + 1;
     inline constexpr double STEP_SECONDS = 1.0 / 120.0;
-    inline constexpr double OPEN_LENGTH = 1.4;
+    // Simulated transition lengths at a 1.0 s cloth duration (playback rate = length / duration).
+    inline constexpr double OPEN_LENGTH = 1.0;
+    inline constexpr double CLOSE_LENGTH = 0.9;
     inline constexpr double GRAVITY = 9.81;
     inline constexpr double FALLBACK_LENGTH = 0.18;
     inline constexpr float CLOTH_INV_MASS = 4.0F;

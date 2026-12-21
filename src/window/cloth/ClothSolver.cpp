@@ -253,6 +253,38 @@ namespace hyprimate::cloth {
         build_constraints(rest);
     }
 
+    Solver::Solver(const SheetGrid &rest,
+        const SheetGrid &initialPositions,
+        const SheetGrid &initialVelocities,
+        std::span<const float> freeInverseMass,
+        MutablePins) {
+        static_assert(SHEET_GRID_VERTICES < std::numeric_limits<Index>::max());
+        assert(freeInverseMass.size() == SHEET_GRID_VERTICES);
+        assert(std::ranges::all_of(freeInverseMass, [](float v) { return v > 0; }));
+        m_mutablePins = true;
+        std::ranges::copy(freeInverseMass, m_freeInverseMasses.begin());
+        std::ranges::copy(freeInverseMass, m_inverseMasses.begin());
+        for (std::size_t vertex = 0; vertex < SHEET_GRID_VERTICES; ++vertex) {
+            m_positions[vertex] = {static_cast<float>(initialPositions[vertex].x),
+                static_cast<float>(initialPositions[vertex].y),
+                static_cast<float>(initialPositions[vertex].z)};
+            m_velocities[vertex] = {static_cast<float>(initialVelocities[vertex].x),
+                static_cast<float>(initialVelocities[vertex].y),
+                static_cast<float>(initialVelocities[vertex].z)};
+        }
+        build_constraints(rest);
+    }
+
+    void Solver::pin(std::size_t vertex) noexcept {
+        assert(m_mutablePins);
+        if (m_inverseMasses[vertex] == 0) return;
+        m_inverseMasses[vertex] = 0;
+    }
+    void Solver::free(std::size_t vertex) noexcept {
+        assert(m_mutablePins);
+        if (m_inverseMasses[vertex] != 0) return;
+        m_inverseMasses[vertex] = m_freeInverseMasses[vertex];
+    }
     void Solver::build_constraints(const SheetGrid &rest) {
         m_broad_bounds = empty_bounds();
         // Seed contact admission from the material bounds. Inherited folds first advance
@@ -444,6 +476,23 @@ namespace hyprimate::cloth {
         return result;
     }
 
+    void Solver::solve_rod(const Rod &rod) noexcept {
+        if (rod.order.empty()) return;
+        float bound = -std::numeric_limits<float>::infinity();
+        for (const auto vertex : rod.order) {
+            if (m_inverseMasses[vertex] != 0) {
+                auto &position = m_positions[vertex];
+                position.y = rod.y;
+                position.z = std::clamp(position.z, rod.zMin, rod.zMax);
+                position.x =
+                    m_previous[vertex].x + (position.x - m_previous[vertex].x) * (1 - rod.friction);
+                if (rod.direction * position.x < bound) {
+                    position.x = bound / rod.direction;
+                }
+            }
+            bound = rod.direction * m_positions[vertex].x + rod.gap;
+        }
+    }
     void Solver::solve_edges() noexcept {
         std::size_t index = 0;
         for (const auto END : m_edges.ends) {
@@ -694,6 +743,7 @@ namespace hyprimate::cloth {
             solve_edges();
             solve_attachments();
             solve_self_contacts(MAX_CORRECTION);
+            solve_rod(settings.rod);
             for (std::size_t i = 0; i < m_positions.size(); ++i) {
                 if (m_inverseMasses[i] == 0) {
                     continue;

@@ -4,9 +4,11 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
+#include <filesystem>
 #include <fstream>
 #include <iterator>
 #include <limits>
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -87,7 +89,7 @@ namespace {
         for (unsigned tick = 0; tick < 600; ++tick) {
             if (tick) {
                 work.op = HYPRIMATE_WINDOW_WORKER_ADVANCE;
-                work.advance_s = tick < 26 && event == HYPRIMATE_OPEN ? 0 : 1.0 / 240.0;
+                work.advance_s = 1.0 / 240.0;
                 work.serial = tick + 1;
                 work.observation.tick = tick + 1;
             }
@@ -134,7 +136,7 @@ namespace {
             work.observation.tick = serial;
             if (serial > 1) {
                 work.op = HYPRIMATE_WINDOW_WORKER_ADVANCE;
-                work.advance_s = serial <= 25 ? 0 : 1.0 / 120;
+                work.advance_s = 1.0 / 120;
             }
             exchange.publish_eligible = serial >= 27;
             if (serial == 28) exchange.last_drawn_serial = 27;
@@ -301,10 +303,33 @@ namespace {
 }  // namespace
 int main(int argc, char **argv) {
     if (argc != 2) {
-        std::fprintf(stderr, "usage: %s simulation.wasm\n", argv[0]);
+        std::fprintf(stderr, "usage: %s simulation.wasm|effect.json\n", argv[0]);
         return 2;
     }
-    std::ifstream stream(argv[1], std::ios::binary);
+    std::filesystem::path input_path(argv[1]);
+    if (input_path.extension() == ".json") {
+        std::ifstream manifest_stream(input_path, std::ios::binary);
+        if (!manifest_stream) return 1;
+        std::string manifest{std::istreambuf_iterator<char>(manifest_stream), {}};
+        auto wasm_pos = manifest.find("\"wasm\"");
+        if (wasm_pos == std::string::npos) return 1;
+        auto path_pos = manifest.find("\"path\"", wasm_pos);
+        if (path_pos == std::string::npos) return 1;
+        auto colon = manifest.find(':', path_pos);
+        if (colon == std::string::npos) return 1;
+        auto quote_start = manifest.find('"', colon);
+        if (quote_start == std::string::npos) return 1;
+        auto quote_end = manifest.find('"', quote_start + 1);
+        if (quote_end == std::string::npos) return 1;
+        std::filesystem::path wasm_path(
+            manifest.substr(quote_start + 1, quote_end - quote_start - 1));
+        if (wasm_path.is_relative()) {
+            auto parent = input_path.parent_path();
+            if (!parent.empty()) wasm_path = parent / wasm_path;
+        }
+        input_path = wasm_path;
+    }
+    std::ifstream stream(input_path, std::ios::binary);
     std::vector<char> bytes{std::istreambuf_iterator<char>(stream), {}};
     Module module;
     const auto prepared = module.prepare(

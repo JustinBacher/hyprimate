@@ -75,6 +75,17 @@ namespace hyprimate::cloth {
         float offset{};  // legal centers satisfy dot(normal, p) >= offset + radius
     };
 
+    // Curtain rod for ring vertices that slide along the top edge (an open drawn in from the side).
+    // After every substep's constraint pass, each ring is projected onto y = `y`, its z is clamped
+    // to [zMin, zMax], and `friction` of its x displacement during that substep is removed. Rings
+    // keep their order along the rod: walking `order`, each ring stays at least `gap` further along
+    // `direction` (+1: increasing x, -1: decreasing x) than the one before it. Pinned entries of
+    // `order` still bound the rings after them but are never moved. An empty `order` disables it.
+    struct Rod {
+        std::span<const std::uint16_t> order{};
+        float y{}, zMin{}, zMax{}, friction{}, gap{}, direction{1};
+    };
+
     struct StepSettings {
         float gravity{};  // signed on Y; the rest sheet extends along negative Y
         float damping{};  // linear velocity damping per second
@@ -83,7 +94,11 @@ namespace hyprimate::cloth {
         Plane backing{};
         float radius{};
         float friction{};  // combined cloth/obstacle coefficient
+        Rod rod{};
     };
+
+    // Selects the Solver constructor whose pin set can change during the run.
+    struct MutablePins {};
 
     class Solver {
       public:
@@ -109,6 +124,26 @@ namespace hyprimate::cloth {
             const SheetGrid &initialPositions,
             const SheetGrid &initialVelocities,
             const RowInverseMass &rowInverseMass);
+
+        // Builds every edge, hinge and contact for all vertices, so any vertex may later be pinned
+        // or freed. Every vertex starts free with its `freeInverseMass` entry (each must be > 0);
+        // call pin() for the vertices that start hooked. MutablePins solvers have no long-range
+        // attachments.
+        Solver(const SheetGrid &rest,
+            const SheetGrid &initialPositions,
+            const SheetGrid &initialVelocities,
+            std::span<const float> freeInverseMass,
+            MutablePins);
+
+        // Hooks a vertex: zero inverse mass, so it advances with its assigned velocity like a
+        // constructor pin. Freeing restores its free inverse mass. Both are no-ops when the vertex
+        // is already in that state, and only valid on a MutablePins solver. MutablePins solvers
+        // have no long-range attachments.
+        void pin(std::size_t vertex) noexcept;
+        void free(std::size_t vertex) noexcept;
+        [[nodiscard]] bool pinned(std::size_t vertex) const noexcept {
+            return m_inverseMasses[vertex] == 0;
+        }
 
         [[nodiscard]] std::span<Point> positions() noexcept {
             return m_positions;
@@ -151,6 +186,7 @@ namespace hyprimate::cloth {
         static Batches<Constraint> make_batches(
             std::vector<Constraint> constraints, std::vector<std::size_t> &levels);
         void build_constraints(const SheetGrid &rest);
+        void solve_rod(const Rod &rod) noexcept;
         void solve_hinges() noexcept;
         void solve_edges() noexcept;
         void solve_attachments() noexcept;
@@ -166,6 +202,8 @@ namespace hyprimate::cloth {
         // One conflict-free batch: every attachment writes a distinct dynamic vertex and
         // reads only that vertex and a pin that stays immutable throughout the batch.
         std::vector<Attachment> m_attachments;
+        std::array<float, SHEET_GRID_VERTICES> m_freeInverseMasses;
+        bool m_mutablePins{};
         // Fixed contact scratch: the per-vertex contact planes and the broad-phase boxes
         // live in the solver instead of on the step's stack, so a tick allocates nothing.
         // Periodic XY bins only select candidates. Full 3D separation is solved

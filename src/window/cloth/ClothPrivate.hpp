@@ -80,7 +80,7 @@ namespace hyprimate {
         Box window{}, screen{};
         double length = cloth_detail::OPEN_LENGTH;
         double max_initial_speed = 0;
-        Vec3 travel{};
+        double gap = 0;
         int frames = 0;
         SheetGrid start{}, velocity{};
         // Interrupted closes retain the exact displayed state for startup playback while the

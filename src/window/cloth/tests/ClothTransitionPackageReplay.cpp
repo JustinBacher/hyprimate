@@ -225,6 +225,9 @@ namespace {
             }
         }
         if (allow_previsible && native_pixels <= 32 && package_pixels <= 32) return;
+        if (native_pixels > 0 && native_pixels <= 32 && package_pixels > 0 &&
+            package_pixels <= 32 && intersection == union_pixels)
+            return;
         if (!(native_pixels > 32 && package_pixels > 32 && union_pixels &&
                 intersection * 2 >= union_pixels)) {
             std::fprintf(stderr,
@@ -475,12 +478,11 @@ namespace {
                     }
                 }
             }
-            // BEGIN and the fixed Open relaxation quanta do not advance either
-            // visible timeline. Captured clocks are independent of mailbox timing.
-            const bool preparing_open =
-                event == s::Event::Open && iteration <= hyprimate::cloth_detail::OPEN_RELAX_STEPS;
+            // BEGIN records frame 0 and is ready for Open exactly like Close,
+            // so Open advances from the first ADVANCE like every other event.
+            // Captured clocks are independent of mailbox timing.
             const double generated_delta =
-                motion || (!first && !preparing_open && (drawn || recording_enabled)) ? SLICE : 0;
+                motion || (!first && (drawn || recording_enabled)) ? SLICE : 0;
             elapsed += generated_delta;
             auto input = synthetic_input(wire_for(tick + 1,
                 event,
@@ -560,8 +562,11 @@ namespace {
                 std::size_t shape_visible_pixels = 0;
                 for (std::size_t i = 3; i < actual.size() && shape_visible_pixels <= 32; i += 4)
                     if (actual[i] > 2 && ++shape_visible_pixels > 32) shape_visible = true;
+                const auto center = frame_pixel(native_frame, vertex_at_uv({.5, .5}));
                 if (!shape_mask_checked && event == s::Event::Open && shape_visible &&
-                    reference.native.opacity() > .15 && reference.native.opacity() < .9) {
+                    reference.native.opacity() > .99 && center[0] >= 0 &&
+                    center[0] < static_cast<int>(WIDTH) && center[1] >= 0 &&
+                    center[1] < static_cast<int>(HEIGHT)) {
                     verify_shape_matte(instance,
                         targets,
                         native_frame,
@@ -653,7 +658,7 @@ namespace {
         require(
             event != s::Event::Open || visible, "Open never reached a visible native/package pose");
         require(event != s::Event::Open || shape_mask_checked,
-            "Open missed a visible fractional-opacity shape matte pose");
+            "Open missed a visible opaque shape matte pose");
         if (!stop_after_draws) require(complete, "worker did not complete");
         if (held_fade && event == s::Event::Close) {
             require(visible && result.draws > 1 && visible_close_motion,
@@ -1043,8 +1048,12 @@ namespace {
             }
         }
         if (predecessor == s::Event::Open) {
-            native.begin(
-                Transition::Open, params, SEED ^ 0xabcdef1234567890ULL, capture, open_obstacles);
+            native.begin(Transition::Open,
+                params,
+                SEED ^ 0xabcdef1234567890ULL,
+                capture,
+                open_obstacles,
+                ClothCloseGeometry{Edge::Bottom, SCREEN});
             require(native.wait_for_recording(), "native Open recording");
             auto opened = drive(instance,
                 transition.values,
@@ -1055,7 +1064,9 @@ namespace {
                 s::Event::Open,
                 capture,
                 tick,
-                interrupt ? 24 : 0,
+                // The Open now starts a full gap off-screen below the Bottom
+                // edge, so 24 slices never bring the sheet into view.
+                interrupt ? 120 : 0,
                 false);
             if (!interrupt) return;
             native = opened.native;

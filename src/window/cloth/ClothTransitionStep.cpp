@@ -1,63 +1,83 @@
 #include <algorithm>
 #include <cmath>
-#include <iterator>
 #include <numbers>
+#include <vector>
 
 #include "window/cloth/ClothTransitionStep.hpp"
 
 namespace hyprimate::cloth_detail {
     namespace {
-        constexpr double RADIUS = 0.002, OPEN_AIR_DRAG = 4.0;
+        constexpr double RADIUS = 0.002;
         constexpr std::uint64_t BASE_SEED = 0xC1074F1A77E2ULL;
+        constexpr double MID = 28.0;
     }  // namespace
 
-    SheetGrid curtain_grid() noexcept {
-        std::array<Vec2, GRID> header{};
-        // Vary the width and depth of each gather, not its material length.
-        // One full turn per gather brings the seam back to the backing plane.
-        struct Gather {
-            int end;
-            double amplitude;
-        };
-        constexpr Gather GATHERS[] = {
-            {9, 1.03}, {23, 1.23}, {33, .89}, {48, 1.15}, {SHEET_CELLS, 1.02}};
-        int begin = 0;
-        auto *current = header.data();
-        for (const auto &[end, amplitude] : GATHERS) {
-            for (int i = begin; i < end; ++i) {
-                const double ANGLE =
-                    amplitude * std::sin(2 * std::numbers::pi * (i - begin + .5) / (end - begin));
-                const auto previous = *current++;
-                *current = {previous.x + std::cos(ANGLE) / SHEET_CELLS,
-                    previous.y + std::sin(ANGLE) / SHEET_CELLS};
-            }
-            begin = end;
+    double edge_gap(Box window, Box screen, Edge edge) noexcept {
+        double gap = 0;
+        switch (edge) {
+            case Edge::Top:
+                gap = (window.y - screen.y) / window.h;
+                break;
+            case Edge::Bottom:
+                gap = (screen.y + screen.h - window.y - window.h) / window.h;
+                break;
+            case Edge::Left:
+                gap = (window.x - screen.x) / window.w;
+                break;
+            case Edge::Right:
+                gap = (screen.x + screen.w - window.x - window.w) / window.w;
+                break;
         }
-        SheetGrid out{};
-        auto *vertex = out.data();
-        for (int j = 0; j < GRID; ++j) {
-            for (const auto &fold : header) {
-                const double down = static_cast<double>(j) / SHEET_CELLS;
-                *vertex++ = {
-                    fold.x - header.back().x / 2, -down, fold.y * smoothstep(0, .16, down)};
-            }
-        }
-        return out;
+        return std::max(0.0, gap);
     }
 
-    Vec3 close_travel(Box window, Box screen, Edge edge) noexcept {
-        Vec3 travel{};
-        if (edge == Edge::Bottom)
-            travel.y = -(std::max(0.0, (screen.y + screen.h - window.y) / window.h) + 2.5);
-        if (edge == Edge::Top) travel.y = std::max(0.0, (window.y - screen.y) / window.h) + 2.5;
-        if (edge == Edge::Left) travel.x = -(std::max(0.0, (window.x - screen.x) / window.w) + 2.5);
-        if (edge == Edge::Right)
-            travel.x = std::max(0.0, (screen.x + screen.w - window.x - window.w) / window.w) + 2.5;
-        return travel;
+    void open_start(Edge edge, double gap, SheetGrid &positions, SheetGrid &velocities) noexcept {
+        const auto &rest = rest_grid();
+        if (edge == Edge::Top) {
+            constexpr double squeeze = 0.62;
+            const double dz = std::sqrt(1 - squeeze * squeeze) / SHEET_CELLS;
+            std::array<double, GRID> z{};
+            for (int j = 1; j < GRID; ++j)
+                z[static_cast<std::size_t>(j)] =
+                    z[static_cast<std::size_t>(j - 1)] + (((j / 6) % 2 == 0) ? dz : -dz);
+            const double min_z = *std::min_element(z.begin(), z.end());
+            const double shift = 46.0 / 560.0 - min_z;
+            for (int j = 0; j < GRID; ++j) {
+                for (int i = 0; i < GRID; ++i) {
+                    auto &p = positions[index(i, j)];
+                    p.x = rest[index(i, j)].x;
+                    p.y = -(static_cast<double>(j) / SHEET_CELLS) * squeeze + gap + squeeze +
+                          40.0 / 560.0 + (50.0 / 560.0) * (static_cast<double>(i) / SHEET_CELLS);
+                    p.z = z[static_cast<std::size_t>(j)] + shift;
+                    velocities[index(i, j)] = {0, -900.0 / 560.0, 0};
+                }
+            }
+        } else if (edge == Edge::Right || edge == Edge::Left) {
+            const double sign = edge == Edge::Right ? 1.0 : -1.0;
+            const double shift = sign * (gap + 1.0 + 30.0 / 840.0);
+            for (std::size_t v = 0; v < positions.size(); ++v) {
+                positions[v] = rest[v];
+                positions[v].x += shift;
+                velocities[v] = {-2.0 * shift / 0.56, 0, 0};
+            }
+        } else {  // Bottom
+            const double lift = gap + 1.0 + 30.0 / 560.0;
+            const double vy = std::sqrt(2.0 * GRAVITY * (lift + 90.0 / 560.0));
+            for (int j = 0; j < GRID; ++j) {
+                for (int i = 0; i < GRID; ++i) {
+                    const std::size_t v = index(i, j);
+                    positions[v] = rest[v];
+                    positions[v].y -= lift;
+                    velocities[v] = {(60.0 / 840.0) * (static_cast<double>(i) / SHEET_CELLS - 0.5),
+                        vy,
+                        (220.0 / 560.0) * (static_cast<double>(j) / SHEET_CELLS)};
+                }
+            }
+        }
     }
 
     double scale_inherited_velocity(SheetGrid &velocity, double rate) noexcept {
-        constexpr double max_speed = 50;
+        constexpr double max_speed = 500;
         double maximum = 0;
         for (auto &v : velocity) {
             const double component = std::max({std::abs(v.x), std::abs(v.y), std::abs(v.z)});
@@ -90,26 +110,57 @@ namespace hyprimate::cloth_detail {
     }
 
     TransitionStepper::TransitionStepper(Transition kind,
+        Edge edge,
         const SheetGrid &start,
         const SheetGrid &velocity,
-        double length,
-        Vec3 travel,
+        double gap,
         double max_initial_speed,
-        double springiness,
         TransitionDrive drive,
         std::span<const Box> obstacles)
         : m_start(start),
           m_rest(rest_grid()),
-          m_solver(m_rest, start, velocity, row_inverse_mass()),
+          m_solver(
+              m_rest,
+              start,
+              velocity,
+              [&] {
+                  std::array<float, SHEET_GRID_VERTICES> masses{};
+                  for (int j = 0; j < GRID; ++j)
+                      for (int i = 0; i < GRID; ++i) masses[index(i, j)] = cloth_inverse_mass(j);
+                  return masses;
+              }(),
+              cloth::MutablePins{}),
           m_drive(drive),
           m_kind(kind),
-          m_travel(travel),
-          m_length(length),
-          m_top_velocity_x(velocity.front().x),
-          m_top_velocity_y(velocity.front().y),
-          m_max_initial_speed(max_initial_speed),
-          m_springiness(springiness),
-          m_open_air_drag(static_cast<float>(1 - std::exp(-OPEN_AIR_DRAG * STEP_SECONDS))) {
+          m_edge(edge),
+          m_gap(gap),
+          m_length(transition_length(kind)),
+          m_max_initial_speed(max_initial_speed) {
+        // Grip vertex.
+        if (kind == Transition::Open && (edge == Edge::Right || edge == Edge::Left)) {
+            m_grip_column = edge == Edge::Right ? 0 : SHEET_CELLS;
+            m_grip_vertex = index(m_grip_column, 0);
+        } else if (kind == Transition::Close && edge == Edge::Bottom)
+            m_grip_vertex = index(28, SHEET_CELLS);
+        else if (kind == Transition::Close && edge == Edge::Top)
+            m_grip_vertex = index(28, 0);
+        else if (kind == Transition::Close && edge == Edge::Right)
+            m_grip_vertex = index(SHEET_CELLS, 0);
+        else if (kind == Transition::Close && edge == Edge::Left)
+            m_grip_vertex = index(0, 0);
+        m_grip_start = to_point(start[m_grip_vertex]);
+        // Clamp the shared drive velocity to the solver speed cap: the handed-over
+        // velocity may exceed it after rate conversion, but the hooked row must
+        // not outrun the sheet it is gripping.
+        {
+            const float length = std::sqrt(
+                velocity.front().x * velocity.front().x + velocity.front().y * velocity.front().y);
+            const float scale = length > 50.0 ? 50.0F / length : 1.0F;
+            m_top_velocity = {static_cast<float>(velocity.front().x) * scale,
+                static_cast<float>(velocity.front().y) * scale,
+                0.F};
+        }
+
         const auto count = std::min(obstacles.size(), m_boxes.size());
         for (std::size_t i = 0; i < count; ++i) {
             const auto &o = obstacles[i];
@@ -117,9 +168,8 @@ namespace hyprimate::cloth_detail {
                 to_point({o.w / 2, o.h / 2, .515F})};
         }
         m_settings = {.gravity = static_cast<float>(-GRAVITY),
-            .damping = 1.5F,
-            .speedCap = static_cast<float>(std::max(
-                500.0, 1.5 * max_initial_speed + 8 * std::hypot(travel.x, travel.y) / length)),
+            .damping = 0.6F,
+            .speedCap = 50.0F,
             .boxes = std::span(m_boxes).first(count),
             .backing = {{0, 0, 1}, 1.F + static_cast<float>(-1 - 2 * RADIUS)},
             .radius = static_cast<float>(RADIUS),
@@ -129,41 +179,250 @@ namespace hyprimate::cloth_detail {
             for (auto &gust : m_gust_columns)
                 gust = std::sin(8 * std::numbers::pi * column++ / SHEET_CELLS + drive.phase_a);
         }
-        if (kind == Transition::Close && springiness > 0) {
-            ClothPocket::Samples x, vx;
-            for (std::size_t i = 0; i < x.size(); ++i) {
-                x[i] = static_cast<float>(start[i].x);
-                vx[i] = static_cast<float>(velocity[i].x * springiness);
+        if (kind == Transition::Open && (edge == Edge::Right || edge == Edge::Left)) {
+            for (int k = 0; k < GRID; ++k)
+                m_rod_order[static_cast<std::size_t>(k)] =
+                    static_cast<std::uint16_t>(edge == Edge::Right ? k : SHEET_CELLS - k);
+            m_settings.rod = {std::span(m_rod_order),
+                0.F,
+                0.F,
+                static_cast<float>(24.0 / 560.0),
+                0.116F,
+                static_cast<float>(3.0 / 840.0),
+                static_cast<float>(edge == Edge::Right ? 1 : -1)};
+            m_rod_active = true;
+            m_solver.pin(m_grip_vertex);
+        }
+        if (kind == Transition::Close) {
+            for (int i = 0; i < GRID; ++i) {
+                const std::size_t v = index(i, 0);
+                auto &hook = m_hooks[static_cast<std::size_t>(i)];
+                if (std::abs(start[v].y) < 0.03 && std::abs(start[v].z) < 0.05) {
+                    hook.hooked = true;
+                    hook.hold = to_point(start[v]);
+                    hook.hold_velocity = {
+                        static_cast<float>(velocity[v].x), static_cast<float>(velocity[v].y), 0.F};
+                    m_solver.pin(v);
+                }
             }
-            m_pocket.emplace(x, vx);
+            m_solver.pin(m_grip_vertex);
         }
     }
 
-    void TransitionStepper::relax_open() noexcept {
-        m_settings.damping = 8;
-        m_solver.step(m_settings);
+    void TransitionStepper::hook(int column, double time, double seconds) noexcept {
+        auto &hook = m_hooks[static_cast<std::size_t>(column)];
+        if (hook.hooked || hook.released) return;
+        hook.hooked = true;
+        hook.from = m_solver.positions()[index(column, 0)];
+        hook.start = time;
+        hook.seconds = seconds;
+        m_solver.pin(index(column, 0));
     }
-    void TransitionStepper::finish_open_relaxation() noexcept {
-        std::ranges::fill(m_solver.velocities(), cloth::Point{});
-        m_settings.damping = 1.5F;
+
+    void TransitionStepper::release(int column, cloth::Point kick, int depth) noexcept {
+        auto &hook = m_hooks[static_cast<std::size_t>(column)];
+        if (!hook.hooked || hook.released) return;
+        hook.hooked = false;
+        hook.released = true;
+        hook.start = -1;
+        m_solver.free(index(column, 0));
+        auto velocities = m_solver.velocities();
+        for (int j = 0; j <= depth; ++j) {
+            const double scale = std::pow(1.0 - static_cast<double>(j) / (depth + 1), 2);
+            velocities[index(column, j)] += kick * static_cast<float>(scale);
+        }
     }
+
+    void TransitionStepper::drive_vertex(std::size_t vertex, cloth::Point target) noexcept {
+        m_solver.velocities()[vertex] =
+            (target - m_solver.positions()[vertex]) / cloth::Solver::kTick;
+    }
+
+    cloth::Point TransitionStepper::grip_target(double time) const noexcept {
+        const cloth::Point start = m_grip_start;
+        if (m_kind == Transition::Open) {
+            const double u = std::min(time / 0.56, 1.0);
+            const double ease = 1.0 - (1.0 - u) * (1.0 - u);
+            const cloth::Point rest = to_point(m_rest[m_grip_vertex]);
+            return {start.x + (rest.x - start.x) * static_cast<float>(ease),
+                start.y + (rest.y - start.y) * static_cast<float>(ease),
+                start.z + (rest.z - start.z) * static_cast<float>(ease)};
+        }
+        const double inh = time * std::pow(1.0 - time / m_length, 2);
+        const float inh_x = m_top_velocity.x * static_cast<float>(inh);
+        const float inh_y = m_top_velocity.y * static_cast<float>(inh);
+        if (m_edge == Edge::Top) {
+            const double u = std::max(0.0, (time - 0.14) / (0.9 - 0.14));
+            const double exit = m_gap + 1.5 + 60.0 / 560.0;
+            return {start.x + inh_x +
+                        static_cast<float>(
+                            (30.0 / 840.0) * std::sin(std::numbers::pi * std::min(1.4 * u, 1.0))),
+                start.y + inh_y + static_cast<float>(exit * u * u * (1.6 - 0.6 * u)),
+                start.z + static_cast<float>((70.0 / 560.0) * std::min(3.0 * u, 1.0))};
+        }
+        if (m_edge == Edge::Right || m_edge == Edge::Left) {
+            const double sign = m_edge == Edge::Right ? 1.0 : -1.0;
+            const double u = std::max(0.0, (time - 0.16) / (0.9 - 0.16));
+            const double exit = m_gap + 1.4;
+            return {start.x + inh_x + static_cast<float>(sign * exit * u * u * (1.6 - 0.6 * u)),
+                start.y + inh_y +
+                    static_cast<float>(
+                        (60.0 / 560.0) * std::sin(std::numbers::pi * std::min(1.4 * u, 1.0))),
+                start.z + static_cast<float>((70.0 / 560.0) * std::min(3.0 * u, 1.0))};
+        }
+        // Bottom
+        const double tau = std::max(0.0, time - 0.12);
+        const double u = std::min(tau / 0.55, 1.0);
+        const double pull = 9000.0 / 560.0;
+        return {
+            start.x + inh_x + static_cast<float>((30.0 / 840.0) * std::sin(std::numbers::pi * u)),
+            start.y + inh_y + static_cast<float>(-0.5 * pull * tau * tau),
+            start.z + static_cast<float>((70.0 / 560.0) * std::min(3.0 * u, 1.0))};
+    }
+
     bool TransitionStepper::step(int frame) noexcept {
         const double time = (frame - 1) * STEP_SECONDS;
+        const double progress = time / m_length;
+
+        // Damping / tangent drag baselines.
+        if (m_kind == Transition::Open) {
+            if (m_edge == Edge::Top) {
+                m_settings.damping = 0.6F;
+                m_tangent_drag = 0.4F;
+            } else if (m_edge == Edge::Right || m_edge == Edge::Left) {
+                if (!m_arrived) {
+                    m_settings.damping = 1.2F;
+                    m_tangent_drag = 0.0F;
+                } else {
+                    m_settings.damping = 0.6F;
+                    m_tangent_drag = 0.0F;
+                }
+            } else {  // Bottom
+                m_settings.damping = m_hooked_any ? 0.6F : 0.0F;
+                m_tangent_drag = 0.0F;
+            }
+            if (progress > 0.72)
+                m_settings.damping =
+                    static_cast<float>(0.6 + 30.0 * smoothstep(0.72, 1.0, progress));
+        } else {
+            m_settings.damping = 0.6F;
+            m_tangent_drag = m_edge == Edge::Bottom ? 1.5F : 0.4F;
+        }
+
+        if (m_kind == Transition::Open && (m_edge == Edge::Right || m_edge == Edge::Left) &&
+            !m_arrived && time >= 0.56) {
+            m_arrived = true;
+            m_rod_active = false;
+            m_settings.rod.order = {};
+            for (int i = 0; i < GRID; ++i) {
+                if (i == m_grip_column) continue;
+                const std::size_t v = index(i, 0);
+                if (!m_solver.pinned(v)) m_solver.pin(v);
+                auto &hook = m_hooks[static_cast<std::size_t>(i)];
+                hook.hooked = true;
+                hook.from = m_solver.positions()[v];
+                hook.start = 0.56;
+                hook.seconds = 0.22;
+            }
+        }
+
+        if (m_kind == Transition::Open) {
+            if (m_edge == Edge::Top) {
+                for (int i = 0; i < GRID; ++i) {
+                    const std::size_t v = index(i, 0);
+                    if (!m_hooks[static_cast<std::size_t>(i)].hooked &&
+                        m_solver.positions()[v].y <= 4.0 / 560.0)
+                        hook(i, time, 0.04);
+                }
+            } else if (m_edge == Edge::Bottom) {
+                for (int i = 0; i < GRID; ++i) {
+                    const std::size_t v = index(i, 0);
+                    if (!m_hooks[static_cast<std::size_t>(i)].hooked &&
+                        m_solver.positions()[v].y >= 0.0) {
+                        hook(i, time, 0.03);
+                        m_hooked_any = true;
+                    }
+                }
+            }
+        } else {  // Close releases
+            if (m_edge == Edge::Top) {
+                for (int i = 0; i < GRID; ++i) {
+                    if (i == 28) continue;
+                    if (time >= 0.02 + 0.2 * std::pow(1.0 - std::abs(i - 28) / MID, 1.4))
+                        release(i, {0.F, 0.F, static_cast<float>(160.0 / 560.0)}, 0);
+                }
+            } else if (m_edge == Edge::Right) {
+                for (int i = 0; i < SHEET_CELLS; ++i) {
+                    if (time >= 0.02 + 0.22 * std::pow((55.0 - i) / 55.0, 1.4))
+                        release(i, {0.F, 0.F, static_cast<float>(180.0 / 560.0)}, 0);
+                }
+            } else if (m_edge == Edge::Left) {
+                for (int i = 1; i < GRID; ++i) {
+                    if (time >= 0.02 + 0.22 * std::pow((i - 1) / 55.0, 1.4))
+                        release(i, {0.F, 0.F, static_cast<float>(180.0 / 560.0)}, 0);
+                }
+            } else {  // Bottom
+                for (int i = 0; i < GRID; ++i) {
+                    if (time >= 0.02 + 0.2 * std::pow(1.0 - std::abs(i - 28) / MID, 1.4))
+                        release(i, {0.F, 0.F, static_cast<float>(160.0 / 560.0)}, 0);
+                }
+            }
+        }
+
+        // Drive hooked / grip vertices.
         auto positions = m_solver.positions();
         auto velocities = m_solver.velocities();
-        if (m_pocket) {
-            const double progress = std::clamp((time + STEP_SECONDS) / m_length, 0.0, 1.0);
-            const double rod_velocity =
-                m_travel.x * 30 * progress * progress * (1 - progress) * (1 - progress) / m_length;
-            if (!m_pocket->update(0, rod_velocity, 0, m_springiness)) return false;
+        if (m_kind == Transition::Open && (m_edge == Edge::Right || m_edge == Edge::Left)) {
+            drive_vertex(m_grip_vertex, grip_target(time));
+            for (int i = 0; i < GRID; ++i) {
+                if (i == m_grip_column) continue;
+                const auto &hook = m_hooks[static_cast<std::size_t>(i)];
+                if (hook.hooked && hook.start >= 0) {
+                    const double k = smoothstep(0.0, 1.0, (time - hook.start) / hook.seconds);
+                    const cloth::Point rest = to_point(m_rest[index(i, 0)]);
+                    drive_vertex(index(i, 0),
+                        {hook.from.x * static_cast<float>(1 - k) + rest.x * static_cast<float>(k),
+                            hook.from.y * static_cast<float>(1 - k) +
+                                rest.y * static_cast<float>(k),
+                            hook.from.z * static_cast<float>(1 - k) +
+                                rest.z * static_cast<float>(k)});
+                }
+            }
+        } else {
+            // Easing hooks (Open Top/Bottom) and Close hold rings.
+            for (int i = 0; i < GRID; ++i) {
+                const std::size_t v = index(i, 0);
+                if (m_kind == Transition::Close && v == m_grip_vertex) continue;
+                const auto &hook = m_hooks[static_cast<std::size_t>(i)];
+                if (!hook.hooked) continue;
+                if (m_kind == Transition::Open) {
+                    if (hook.start >= 0) {
+                        const double k = smoothstep(0.0, 1.0, (time - hook.start) / hook.seconds);
+                        const cloth::Point rest = to_point(m_rest[v]);
+                        drive_vertex(v,
+                            {hook.from.x * static_cast<float>(1 - k) +
+                                    rest.x * static_cast<float>(k),
+                                hook.from.y * static_cast<float>(1 - k) +
+                                    rest.y * static_cast<float>(k),
+                                hook.from.z * static_cast<float>(1 - k) +
+                                    rest.z * static_cast<float>(k)});
+                    }
+                } else {
+                    const double decay = 1.0 - time / m_length;
+                    const double factor = time * decay * decay;
+                    const auto &shared = m_top_velocity;
+                    drive_vertex(v,
+                        {hook.hold.x + shared.x * static_cast<float>(factor),
+                            hook.hold.y + shared.y * static_cast<float>(factor),
+                            hook.hold.z});
+                }
+            }
+            // Grip (all kinds except side Open handled above; Bottom grip is row 56).
+            if (m_kind == Transition::Close && m_solver.pinned(m_grip_vertex))
+                drive_vertex(m_grip_vertex, grip_target(time));
         }
-        if (m_kind == Transition::Open)
-            m_settings.damping =
-                static_cast<float>(1.5 + 8 * smoothstep(0.65, 0.95, time / m_length));
-        const double spread =
-            m_kind == Transition::Open ? smoothstep(0, .72, (time + STEP_SECONDS) / m_length) : 0;
-        const auto *start = m_start.data();
-        const auto *rest = m_rest.data();
+
+        // Air drag + flutter gust on free vertices.
         for (int j = 0; j < GRID; ++j) {
             const double row_gust =
                 m_drive.flutter > 0
@@ -172,45 +431,34 @@ namespace hyprimate::cloth_detail {
                     : 0;
             const auto *gust = m_gust_columns.data();
             for (int i = 0; i < GRID; ++i) {
-                const auto vertex = index(i, j);
+                const std::size_t vertex = index(i, j);
+                if (m_solver.pinned(vertex)) {
+                    ++gust;
+                    continue;
+                }
                 auto &velocity = velocities[vertex];
-                const Vec3 &initial = *start++;
-                const Vec3 &target_rest = *rest++;
-                if (pinned_row(j)) {
-                    Vec3 target = initial;
-                    if (m_kind == Transition::Open) target = lerp(target, target_rest, spread);
-                    if (m_kind == Transition::Close) {
-                        const double progress =
-                            std::clamp((time + STEP_SECONDS) / m_length, 0.0, 1.0);
-                        const double distance =
-                            progress * progress * progress * (10 + progress * (-15 + 6 * progress));
-                        const double inherited =
-                            (time + STEP_SECONDS) * (1 - progress) * (1 - progress);
-                        target.x = (m_pocket ? m_pocket->position(i)
-                                             : target.x + m_top_velocity_x * inherited) +
-                                   m_travel.x * distance;
-                        target.y += m_travel.y * distance + m_top_velocity_y * inherited;
-                        target.z = 0;
-                    }
-                    velocity = (to_point(target) - positions[vertex]) / cloth::Solver::kTick;
-                } else if (m_kind == Transition::Open || m_drive.flutter > 0) {
-                    const auto tangent_x = positions[index(std::min(i + 1, SHEET_CELLS), j)] -
-                                           positions[index(std::max(i - 1, 0), j)];
-                    const auto tangent_y = positions[index(i, std::min(j + 1, SHEET_CELLS))] -
-                                           positions[index(i, std::max(j - 1, 0))];
-                    const auto cross = cloth::cross(tangent_x, tangent_y);
-                    const float square = cloth::lengthSquared(cross);
-                    const auto normal =
-                        square > 0 ? cross / std::sqrt(square) : cloth::Point{0, 0, 1};
-                    if (m_kind == Transition::Open)
-                        velocity -= normal * (cloth::dot(velocity, normal) * m_open_air_drag);
-                    if (m_drive.flutter > 0) {
-                        const double wave = *gust * row_gust;
-                        velocity +=
-                            normal *
-                            static_cast<float>(5 * m_drive.flutter * wave * STEP_SECONDS *
-                                               normal.z * (cloth_inverse_mass(j) / CLOTH_INV_MASS));
-                    }
+                const auto tangent_x = positions[index(std::min(i + 1, SHEET_CELLS), j)] -
+                                       positions[index(std::max(i - 1, 0), j)];
+                const auto tangent_y = positions[index(i, std::min(j + 1, SHEET_CELLS))] -
+                                       positions[index(i, std::max(j - 1, 0))];
+                const auto cross = cloth::cross(tangent_x, tangent_y);
+                const float square = cloth::lengthSquared(cross);
+                const auto normal = square > 0 ? cross / std::sqrt(square) : cloth::Point{0, 0, 1};
+                const float vn = cloth::dot(velocity, normal);
+                velocity -=
+                    normal *
+                    (vn * std::min(1.8F * std::abs(vn) * static_cast<float>(STEP_SECONDS), 0.6F));
+                const cloth::Point tangent_velocity =
+                    velocity - normal * cloth::dot(velocity, normal);
+                velocity =
+                    normal * cloth::dot(velocity, normal) +
+                    tangent_velocity *
+                        std::max(0.0F, 1.0F - m_tangent_drag * static_cast<float>(STEP_SECONDS));
+                if (m_drive.flutter > 0) {
+                    const double wave = *gust * row_gust;
+                    velocity += normal * static_cast<float>(
+                                             5 * m_drive.flutter * wave * STEP_SECONDS * normal.z *
+                                             (cloth_inverse_mass(j) / CLOTH_INV_MASS));
                 }
                 ++gust;
             }
@@ -218,8 +466,9 @@ namespace hyprimate::cloth_detail {
         m_solver.step(m_settings);
         return true;
     }
+
     bool TransitionStepper::record(TransitionFrame &out) const noexcept {
-        const double travel = std::hypot(m_travel.x, m_travel.y);
+        const double travel = m_gap + 3.0;
         const double position_limit =
             16 + travel + GRAVITY * m_length * m_length + m_max_initial_speed * m_length;
         const double velocity_limit =
@@ -236,6 +485,7 @@ namespace hyprimate::cloth_detail {
         }
         return true;
     }
+
     bool TransitionStepper::outside(Box window, Box screen, Edge edge) const noexcept {
         const double scale = std::sqrt(window.w * window.h), focal = 3 * scale;
         for (const auto p : m_solver.positions()) {
@@ -250,11 +500,9 @@ namespace hyprimate::cloth_detail {
         }
         return true;
     }
-    void collect_obstacles(std::vector<Box> &out,
-        std::span<const Box> obstacles,
-        const Box &window,
-        Transition kind,
-        Edge edge) {
+
+    void collect_obstacles(
+        std::vector<Box> &out, std::span<const Box> obstacles, const Box &window, Edge edge) {
         std::vector<std::pair<double, Box>> nearest;
         for (const Box &obstacle : obstacles) {
             if (!valid_box(obstacle) ||
@@ -262,19 +510,15 @@ namespace hyprimate::cloth_detail {
                     obstacle.y < window.y + window.h && obstacle.y + obstacle.h > window.y)) {
                 continue;
             }
-            // Leave the closing sheet's exit corridor clear, while retaining adjacent
-            // obstacles.
-            if (kind == Transition::Close) {
-                const bool OVERLAP_X =
-                    obstacle.x < window.x + window.w && obstacle.x + obstacle.w > window.x;
-                const bool OVERLAP_Y =
-                    obstacle.y < window.y + window.h && obstacle.y + obstacle.h > window.y;
-                if ((edge == Edge::Bottom && OVERLAP_X && obstacle.y >= window.y + window.h) ||
-                    (edge == Edge::Top && OVERLAP_X && obstacle.y + obstacle.h <= window.y) ||
-                    (edge == Edge::Left && OVERLAP_Y && obstacle.x + obstacle.w <= window.x) ||
-                    (edge == Edge::Right && OVERLAP_Y && obstacle.x >= window.x + window.w)) {
-                    continue;
-                }
+            const bool OVERLAP_X =
+                obstacle.x < window.x + window.w && obstacle.x + obstacle.w > window.x;
+            const bool OVERLAP_Y =
+                obstacle.y < window.y + window.h && obstacle.y + obstacle.h > window.y;
+            if ((edge == Edge::Bottom && OVERLAP_X && obstacle.y >= window.y + window.h) ||
+                (edge == Edge::Top && OVERLAP_X && obstacle.y + obstacle.h <= window.y) ||
+                (edge == Edge::Left && OVERLAP_Y && obstacle.x + obstacle.w <= window.x) ||
+                (edge == Edge::Right && OVERLAP_Y && obstacle.x >= window.x + window.w)) {
+                continue;
             }
             const double GAP_X = std::max(
                 {window.x - obstacle.x - obstacle.w, obstacle.x - window.x - window.w, 0.0});
@@ -293,6 +537,7 @@ namespace hyprimate::cloth_detail {
             out.push_back(obstacle.second);
         }
     }
+
     void sample_transition(std::span<const TransitionFrame> published,
         double time,
         SheetGrid &positions,
@@ -307,6 +552,7 @@ namespace hyprimate::cloth_detail {
             positions,
             velocities);
     }
+
     void sample_transition(const TransitionFrame &before,
         const TransitionFrame &after,
         double time,
@@ -338,9 +584,10 @@ namespace hyprimate::cloth_detail {
             positions[i] = add(positions[i], mul(velocities[i], extra));
         }
     }
+
     void settle_open(
         SheetGrid &positions, SheetGrid &velocities, double time, double length) noexcept {
-        constexpr double from = .84;
+        constexpr double from = .72;
         const double blend = smoothstep(from, 1, time / length);
         const double progress = std::clamp((time / length - from) / (1 - from), 0.0, 1.0);
         const double rate = 6 * progress * (1 - progress) / (1 - from) / length;
@@ -351,14 +598,15 @@ namespace hyprimate::cloth_detail {
             positions[i] = lerp(positions[i], rest[i], blend);
         }
     }
+
     double transition_opacity(Transition kind,
         double time,
         double length,
         double initial_opacity,
         int outside_frame) noexcept {
-        if (kind == Transition::Open) return smoothstep(0, 0.08, time / length);
-        const double outside_time = outside_frame * STEP_SECONDS;
+        if (kind == Transition::Open) return 1.0;
+        const double start = std::min(outside_frame * STEP_SECONDS, 0.8 * length);
         return initial_opacity *
-               (1 - smoothstep(outside_time, std::max(outside_time + STEP_SECONDS, length), time));
+               (1 - smoothstep(start, std::max(start + STEP_SECONDS, length), time));
     }
 }  // namespace hyprimate::cloth_detail
