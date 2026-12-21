@@ -187,13 +187,13 @@ endif()
 
 # Build installable packages even when no compositor plugin is enabled.
 add_custom_target(hyprimate-packages ALL)
-include("${CMAKE_CURRENT_SOURCE_DIR}/effects/WasmSheetPackages.cmake")
-include("${CMAKE_CURRENT_SOURCE_DIR}/effects/WasmPaperPackages.cmake")
-include("${CMAKE_CURRENT_SOURCE_DIR}/effects/WasmBubblePackages.cmake")
-include("${CMAKE_CURRENT_SOURCE_DIR}/effects/WasmBurnPackage.cmake")
-include("${CMAKE_CURRENT_SOURCE_DIR}/effects/WasmConstructionPackage.cmake")
-include("${CMAKE_CURRENT_SOURCE_DIR}/effects/WasmSmokePackage.cmake")
-include("${CMAKE_CURRENT_SOURCE_DIR}/effects/WasmSwarmPackage.cmake")
+include("${CMAKE_CURRENT_SOURCE_DIR}/effects/SheetPackages.cmake")
+include("${CMAKE_CURRENT_SOURCE_DIR}/effects/PaperPackages.cmake")
+include("${CMAKE_CURRENT_SOURCE_DIR}/effects/BubblePackages.cmake")
+include("${CMAKE_CURRENT_SOURCE_DIR}/effects/BurnPackage.cmake")
+include("${CMAKE_CURRENT_SOURCE_DIR}/effects/ConstructionPackage.cmake")
+include("${CMAKE_CURRENT_SOURCE_DIR}/effects/SmokePackage.cmake")
+include("${CMAKE_CURRENT_SOURCE_DIR}/effects/SwarmPackage.cmake")
 
 # The installation test receives one name=build-dir argument per package
 # (empty when staged); commas keep the list a single CTest argument.

@@ -43,7 +43,7 @@ SHADER_SUFFIXES = frozenset({".vert", ".frag", ".glsl"})
 BLUEPRINT_VERTEX_ID_SOURCES = (
     "effects/rotation/rotation.vert",
     "effects/wasm-cloth-gpu/cloth.vert",
-    "effects/wasm-bubble-formation/microbubble.vert",
+    "effects/bubble-formation/microbubble.vert",
     "effects/wasm-bubble/microbubble.vert",
     "effects/wasm-bubble/particle.vert",
     "effects/wasm-burn/visual.vert",

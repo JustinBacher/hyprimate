@@ -262,7 +262,7 @@ consumes a pending update. A failed live draw that might have mutated
 simulation invalidates the instance instead of publishing it. This standalone
 capability does not itself authorize a compositor source.
 
-The [Bubble formation package](../examples/shaders/wasm-bubble-formation/)
+The [Bubble formation package](../examples/shaders/bubble-formation/)
 uses this entry point in a private GLES target. It does not replace native
 Bubble Open, publish detached records, or change capture admission.
 Earlier private exclusion experiments do not establish capture exclusion for

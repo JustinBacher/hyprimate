@@ -107,7 +107,7 @@ if(BUILD_TESTING)
         src/window/bubble/BubbleMaterial.cpp
         src/window/bubble/BubbleMaterialMembranes.cpp
         src/window/bubble/BubbleMaterialEffects.cpp)
-    add_dependencies(shader-bubble-formation-package-replay generate-bubble-shaders wasm-bubble-formation-package)
+    add_dependencies(shader-bubble-formation-package-replay generate-bubble-shaders bubble-formation-package)
     target_include_directories(shader-bubble-formation-package-replay PRIVATE
         ${CONFIG_GENERATED_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/tests)
     target_link_libraries(shader-bubble-formation-package-replay PRIVATE

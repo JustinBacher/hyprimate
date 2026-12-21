@@ -37,12 +37,12 @@ From the repository root, enable tests and build the separate target:
 
 ```sh
 cmake -S . -B build -DHYPRIMATE_COMPOSITORS=none -DBUILD_TESTING=ON
-cmake --build build --target wasm-bubble-formation-package
+cmake --build build --target bubble-formation-package
 ```
 
 CMake finds or fetches the WASI SDK; pass `-DWASI_SDK_PATH=/path/to/wasi-sdk`
 at configure time to select a local SDK. The package is staged in
-`build/generated-shaders/wasm-bubble-formation/`.
+`build/generated-shaders/bubble-formation/`.
 
 Both Bubble packages use the same 512×32 thin-film table as little-endian
 RGBA16F, with the same float-to-half conversion and linear clamp sampling as
@@ -59,9 +59,9 @@ software Mesa with an exact GLES 3.0 context:
 
 ```sh
 cmake --build build --target shader-bubble-formation-package-replay
-EGL_PLATFORM=surfaceless build/shader-bubble-formation-package-replay build/generated-shaders/wasm-bubble-formation/effect.json
+EGL_PLATFORM=surfaceless build/shader-bubble-formation-package-replay build/generated-shaders/bubble-formation/effect.json
 MESA_GLES_VERSION_OVERRIDE=3.0 LIBGL_ALWAYS_SOFTWARE=true EGL_PLATFORM=surfaceless \
-  build/shader-bubble-formation-package-replay build/generated-shaders/wasm-bubble-formation/effect.json --require-es30
+  build/shader-bubble-formation-package-replay build/generated-shaders/bubble-formation/effect.json --require-es30
 ```
 
 The replay advances native and package formation on the same seed and F32 clock

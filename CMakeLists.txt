@@ -144,7 +144,7 @@ hyprimate_enable_tracy(hyprimate-core)
 
 if(BUILD_TESTING OR HYPRIMATE_BUILD_BENCH)
     add_library(sheet-oracle STATIC src/window/shared/SheetFrame.cpp)
-    # Match the WASI guest build (effects/WasmSheetPackages.cmake) so native oracle geometry is bit-identical to the guest.
+    # Match the WASI guest build (effects/SheetPackages.cmake) so native oracle geometry is bit-identical to the guest.
     target_compile_options(sheet-oracle PRIVATE -ffp-contract=off)
     target_link_libraries(sheet-oracle PUBLIC hyprimate-core)
 endif()
