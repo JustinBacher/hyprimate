@@ -91,6 +91,13 @@ namespace {
                     .monitor_facts = [&](MonitorId monitor) -> std::optional<ScreenFacts> {
                         ++output_calls;
                         if (advance_on_output) ++core.record(HANDLE)->last_frame;
+                        if (monitor == MONITOR && observation.monitor != previous.monitor) {
+                            return ScreenFacts{.monitor = monitor,
+                                .now = {},
+                                .screen = previous.screen,
+                                .work_area = observation.work_area,
+                                .scale = previous.scale};
+                        }
                         return ScreenFacts{.monitor = monitor,
                             .now = {},
                             .screen = observation.screen,
@@ -149,5 +156,62 @@ int main() {
         const auto superseded = scene.query();
         CHECK(!superseded.allowed && superseded.denial == DrawAdmission::Denial::StaleOwner);
         CHECK(scene.output_calls == 1 && !superseded.capture_observation);
+    }
+    {
+        Fixture scene;
+        auto *record = scene.core.record(HANDLE);
+        record->mapped().mapped_motion = MotionKind::Move;
+        record->current.publish_projected_work = true;
+        scene.observation.monitor = 3;
+        scene.observation.workspace = 4;
+        scene.observation.screen = {800, 0, 800, 600};
+        scene.facts.queued_source = scene.observation;
+        scene.facts.mapped_blur_pair = false;
+        CHECK(!scene.query().allowed);
+        scene.facts.mapped_blur_pair = true;
+        const auto good_facts = scene.facts;
+        const auto admitted = scene.query();
+        CHECK(admitted.allowed && admitted.handoff_replay && !admitted.capture_observation);
+
+        scene.facts = good_facts;
+        scene.facts.queued_source->capture.x += 1;
+        CHECK(!scene.query().allowed);
+        scene.facts = good_facts;
+
+        scene.facts = good_facts;
+        ++scene.facts.source.x;
+        CHECK(!scene.query().allowed);
+        scene.facts = good_facts;
+
+        scene.facts = good_facts;
+        scene.facts.includes_desktop_pixels = true;
+        CHECK(!scene.query().allowed);
+        scene.facts = good_facts;
+
+        scene.facts = good_facts;
+        ++scene.facts.output_transform;
+        CHECK(!scene.query().allowed);
+        scene.facts = good_facts;
+
+        scene.facts = good_facts;
+        scene.facts.queued_source = std::nullopt;
+        CHECK(!scene.query().allowed);
+        scene.facts = good_facts;
+
+        scene.captures = true;
+        CHECK(!scene.query().allowed);
+        scene.captures = false;
+        scene.facts = good_facts;
+
+        scene.pass = PassKind::WorkspaceSource;
+        CHECK(!scene.query().allowed);
+        scene.pass = PassKind::Live;
+        scene.facts = good_facts;
+
+        scene.advance_on_output = true;
+        const auto stale = scene.query();
+        CHECK(!stale.allowed && stale.denial == DrawAdmission::Denial::StaleOwner);
+        scene.advance_on_output = false;
+        scene.facts = good_facts;
     }
 }

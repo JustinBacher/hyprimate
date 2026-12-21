@@ -217,6 +217,7 @@ namespace hyprimate::animation {
         std::optional<Observation> capture_observation;
         using MappedDenial = WindowMappedDrawAdmission::Denial;
         auto source_denial = MappedDenial::None;
+        bool handoff_replay = false;
         const auto can_interrupt_source = [&] {
             return source_denial != MappedDenial::StaleOwner &&
                    source_denial != MappedDenial::NoBorrow;
@@ -248,7 +249,8 @@ namespace hyprimate::animation {
                 .real_pass = REAL_PASS,
                 .queued_source = draw_info.queued_source
                                      ? std::optional<Observation>{*draw_info.queued_source}
-                                     : std::nullopt};
+                                     : std::nullopt,
+                .mapped_blur_pair = draw_info.mapped_blur_pair};
             WindowMappedDrawAdmission admission{m_core, handle, CALLBACK, PHASE};
             auto admitted = admission.admit(facts,
                 {borrow,
@@ -268,9 +270,9 @@ namespace hyprimate::animation {
                     [&](MonitorId monitor) { return m_port.monitor_facts(monitor); }});
             capture_observation = std::move(admitted.capture_observation);
             source_denial = admitted.denial;
-            // An old-output pass may race the first frame on the new monitor.
-            // Refuse those pixels, but don't latch a failed drag before the new
-            // owner gets to validate and rebind its source.
+            handoff_replay = admitted.handoff_replay;
+            // If an old-output pass cannot safely replay while it waits for rebind, refuse it
+            // without latching a failed drag.
             if ((source_denial == MappedDenial::OwnerSourceMismatch ||
                     source_denial == MappedDenial::ProjectedOwnerMismatch) &&
                 admitted.previous && admitted.previous->monitor == draw_info.monitor &&
@@ -331,7 +333,7 @@ namespace hyprimate::animation {
             isolated_draw.frame = entry->last_frame;
         }
         const bool MAPPED_OWNER = entry->is_mapped() && entry->window_lifecycle && REAL_PASS &&
-                                  !draw_info.canvas->captures_pixels() &&
+                                  !handoff_replay && !draw_info.canvas->captures_pixels() &&
                                   isolated_draw.monitor == entry->monitor &&
                                   (!entry->window_lifecycle || draw_info.monitor != 0);
         bool capture_pending = false;
@@ -366,8 +368,8 @@ namespace hyprimate::animation {
                                   : WindowBackdropView{};
         isolated_draw.backdrop = backdrop ? &backdrop : nullptr;
         if (!entry_current()) return false;
-        if (MAPPED && entry->current.tail && REAL_PASS && !draw_info.canvas->captures_pixels() &&
-            draw_info.image && m_port.session_unlocked()) {
+        if (MAPPED && entry->current.tail && REAL_PASS && !handoff_replay &&
+            !draw_info.canvas->captures_pixels() && draw_info.image && m_port.session_unlocked()) {
             if (!entry_current()) return false;
             if (const auto *window = tracked(ORIGIN); window && window->handle == handle) {
                 const auto WINDOW = window->window;
@@ -433,6 +435,7 @@ namespace hyprimate::animation {
         }
         if (PUBLIC_MAPPED) {
             const auto admitted_capture = capture_observation;
+            const bool admitted_handoff = handoff_replay;
             entry = current;
             if (!mapped_source_allowed()) {
                 if (can_interrupt_source() && entry_current() && MAPPED_OWNER &&
@@ -441,6 +444,7 @@ namespace hyprimate::animation {
                 }
                 return false;
             }
+            if (admitted_handoff != handoff_replay) return false;
             if (admitted_capture &&
                 (!capture_observation ||
                     !detail::same_observation(*admitted_capture, *capture_observation) ||

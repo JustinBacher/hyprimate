@@ -48,6 +48,7 @@ namespace hyprimate::animation {
             bool includes_desktop_pixels = false;
             bool real_pass = false;
             std::optional<Observation> queued_source;
+            bool mapped_blur_pair = false;
         };
         // Synchronous facade hooks, invoked in the original lambda order.
         // Every hook is required and has no default: an absent hook is a
@@ -69,6 +70,8 @@ namespace hyprimate::animation {
         };
         struct Result {
             bool allowed = false;
+            // Read-only draw on a former owner pending rebind.
+            bool handoff_replay = false;
             Denial denial = Denial::None;
             // WorkspaceSource capture receipt, copied by value. Set only
             // when the full capture probe and the monitor re-check pass.

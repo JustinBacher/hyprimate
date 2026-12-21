@@ -364,6 +364,7 @@ namespace hyprimate::animation {
         to.worker_raster_serial = from.worker_raster_serial;
         to.output_transform = from.output_transform;
         to.queued_source = from.queued_source;
+        to.mapped_blur_pair = from.mapped_blur_pair;
         return to;
     }
     template <class To, class From>

@@ -196,6 +196,8 @@ namespace hyprimate::animation {
         // Observation captured when the native window source pass was queued.
         // Borrowed only for the synchronous draw; absent for unverified passes.
         const Observation *queued_source = nullptr;
+        // Signals the compositor has validated a private live color/matte pair.
+        bool mapped_blur_pair = false;
     };
     struct ScreenFacts {
         MonitorId monitor = 0;

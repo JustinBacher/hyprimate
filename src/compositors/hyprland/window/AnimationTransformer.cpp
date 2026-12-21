@@ -556,8 +556,9 @@ void CAnimationTransformer::CBlurPairController::restore_native(
     CHyprAnimationCanvas fallback{ctx, m_port.canvas_resources()};
     fallback.copy_native_layer(pair.color, pair.native_color, pair.input_box, pair.output_box);
     fallback.copy_native_layer(pair.matte, pair.native_shape, pair.input_box, pair.output_box);
-    m_animations.fail_mapped_lifecycle(
-        m_handle, m_port.monitor_identity(pair.placement.monitor.lock()));
+    if (pair.owner_drew)
+        m_animations.fail_mapped_lifecycle(
+            m_handle, m_port.monitor_identity(pair.placement.monitor.lock()));
 }
 
 void CAnimationTransformer::CBlurPairController::promote(
@@ -637,8 +638,9 @@ void CAnimationTransformer::CBlurPairController::discard(CRenderContext &ctx) {
         CHyprAnimationCanvas fallback{ctx, m_port.canvas_resources()};
         fallback.copy_native_layer(pair.color, pair.native_color, pair.input_box, pair.output_box);
         fallback.copy_native_layer(pair.matte, pair.native_shape, pair.input_box, pair.output_box);
-        m_animations.fail_mapped_lifecycle(
-            m_handle, m_port.monitor_identity(pair.placement.monitor.lock()));
+        if (pair.owner_drew)
+            m_animations.fail_mapped_lifecycle(
+                m_handle, m_port.monitor_identity(pair.placement.monitor.lock()));
     }
 }
 
@@ -945,6 +947,7 @@ void CAnimationTransformer::CPublishController::prepare(Frame &frame) {
         .window_rounding_power = window_rounding_power,
         .real_pass = true,
         .monitor = m_port.monitor_identity(context.monitor.lock()),
+        .window = m_port.identity(m_window),
         .worker_raster = &worker_raster,
         .output_transform = static_cast<std::uint32_t>(context.monitor->m_transform),
         .queued_source = m_content_source.receipt &&
@@ -952,7 +955,8 @@ void CAnimationTransformer::CPublishController::prepare(Frame &frame) {
                                  m_content_source.context == &ctx &&
                                  m_content_source.framebuffer.lock() == input.framebuffer
                              ? m_content_source.receipt->queued_source()
-                             : nullptr});
+                             : nullptr,
+        .mapped_blur_pair = PAIRED_BLUR});
     frame.owner_output =
         !frame.draw->queued_source || frame.draw->queued_source->monitor == frame.draw->monitor;
     // Reserve before attempting the private worker raster. A newly admitted
@@ -1161,7 +1165,7 @@ Render::SWindowTransformBuffer CAnimationTransformer::CPublishController::finish
     auto &candidate = frame.candidate;
     if (frame.pose.paired_blur) {
         if (!TRANSFORMED || !canvas.matte_layer()) {
-            m_source.fail_owned(ctx, context, shader, eligibility);
+            if (frame.owner_output) m_source.fail_owned(ctx, context, shader, eligibility);
             return rejected(frame);
         }
         m_blur_pair.stage(MappedBlurPair{.context = &ctx,

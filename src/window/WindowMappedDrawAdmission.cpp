@@ -82,6 +82,41 @@ namespace hyprimate::animation {
                    now->origin != entry_origin;
         };
 
+        // Handoff probe: the previous owner is only replaying the last
+        // committed pose over its own isolated, freshly queued native
+        // source while the new owner gets the next model step.
+        if (window_lifecycle && entry->mapped().mapped_motion == MotionKind::Move &&
+            !entry->current.owner_pending && facts.mapped_blur_pair && facts.real_pass &&
+            !facts.includes_desktop_pixels && facts.window == entry_origin &&
+            facts.monitor == entry_monitor && previous && previous->monitor == facts.monitor &&
+            observation->monitor != 0 && observation->monitor != facts.monitor &&
+            captured_scale == facts.scale && facts.scale == observation->scale &&
+            previous->scale == facts.scale &&
+            previous->output_transform == facts.output_transform &&
+            facts.output_transform == observation->output_transform && facts.queued_source &&
+            detail::same_observation(*facts.queued_source, *observation) &&
+            facts.queued_source->output_transform == facts.output_transform) {
+            auto projected = *observation;
+            projected.screen = previous->screen;
+            if (detail::same_box(facts.source, detail::source_device(projected))) {
+                const bool live = hooks.canvas_pass() == PassKind::Live;
+                if (!check() || superseded()) return stale();
+                if (live) {
+                    const bool captures = hooks.canvas_captures_pixels();
+                    if (!check() || superseded()) return stale();
+                    if (!captures) {
+                        const auto output = hooks.monitor_facts(facts.monitor);
+                        if (!check() || superseded()) return stale();
+                        if (output && output->monitor == facts.monitor &&
+                            output->scale == facts.scale &&
+                            detail::same_box(output->screen, previous->screen)) {
+                            result.allowed = result.handoff_replay = true;
+                            return result;
+                        }
+                    }
+                }
+            }
+        }
         if (window_lifecycle && publish_projected &&
             (observation->monitor != entry_monitor || !previous ||
                 observation->workspace != previous->workspace)) {
