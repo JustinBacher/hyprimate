@@ -1100,48 +1100,6 @@ namespace {
         Package changed = *loaded;
         changed.passes[0].kernel += " ";
         check(changed != *loaded, "kernel source participates in package identity");
-
-        // A fused pass loops over its own ping-pong field with hypr_iteration as the counter.
-        f.file("diffuse.glsl",
-            "void kernel(ivec3 id, inout float value) { value = hc_read_heat(id) + "
-            "float(hypr_iteration); }\n");
-        auto fused = j;
-        fused["passes"].insert(fused["passes"].begin() + 2,
-            Json{{"name", "diffuse"},
-                {"phase", "initialize"},
-                {"kernel", "diffuse.glsl"},
-                {"inputs", {{"heat", "heat.read"}}},
-                {"outputs", {"heat.write"}},
-                {"iterations", 4},
-                {"fused", true}});
-        auto fused_loaded = f.load(fused);
-        check(bool(fused_loaded) && fused_loaded->passes[2].fused, "fused compute pass loads");
-        if (fused_loaded) {
-            const auto looped = kernel_descriptor(*fused_loaded, fused_loaded->passes[2]);
-            check(looped.loop && looped.loop->count == 4 && looped.loop->feedback.size() == 1 &&
-                      looped.loop->feedback[0] == compute::KernelLoop::Feedback{0, 0} &&
-                      looped.parameters[looped.loop->counter].name == "hypr_iteration",
-                "fused descriptor pairs the read and write sides and counts hypr_iteration");
-            check(!kernel_descriptor(*fused_loaded, fused_loaded->passes[1]).loop,
-                "unfused passes keep a plain descriptor");
-        }
-        bad = fused;
-        bad["passes"][2]["iterations"] = 1;
-        check(!f.load(bad), "fused pass needs two or more iterations");
-        bad = fused;
-        bad["passes"][3]["fused"] = true;
-        check(!f.load(bad), "raster passes cannot be fused");
-        bad = fused;
-        bad["passes"][2]["outputs"] = {"other"};
-        check(!f.load(bad), "fused outputs must write a ping-pong side");
-        bad = fused;
-        bad["passes"][2]["inputs"]["again"] = "heat.read";
-        check(!f.load(bad), "fused fields may be bound only once");
-        bad = fused;
-        bad["fields"]["heat"]["domain"] = {300, 300};
-        bad["fields"]["scratch"]["domain"] = {300, 300};
-        bad["fields"]["other"]["domain"] = {300, 300};
-        check(!f.load(bad), "fused fields stay within one workgroup's element budget");
         bad = j;
         bad["passes"][1]["phase"] = "update";
         check(!f.load(bad), "transient field producer is scoped to its phase");

@@ -789,7 +789,6 @@ namespace hyprimate::shader {
                         "mesh",
                         "feedback",
                         "iterations",
-                        "fused",
                         "blend",
                         "clear",
                         "depth_test",
@@ -832,7 +831,6 @@ namespace hyprimate::shader {
                     pass.fragment = stage(json.at("fragment"), base, helpers);
                 if (json.contains("iterations"))
                     pass.iterations = natural(json.at("iterations"), 1, MAX_ITERATIONS);
-                if (json.contains("fused")) pass.fused = boolean(json.at("fused"));
                 if (json.contains("blend")) {
                     pass.blend = choice<BlendMode>(json.at("blend"),
                         {{"none", BlendMode::None},
@@ -1908,24 +1906,6 @@ namespace hyprimate::shader {
         descriptor.parameters.push_back({"hypr_elapsed", {compute::Element::Float, 1}});
         descriptor.parameters.push_back({"hypr_progress", {compute::Element::Float, 1}});
         descriptor.parameters.push_back({"hypr_iteration", {compute::Element::Int, 1}});
-        if (pass.fused) {
-            // Each output's ping-pong write side feeds the read binding of the same field.
-            compute::KernelLoop loop{
-                .counter = static_cast<unsigned>(descriptor.parameters.size() - 1),
-                .count = pass.iterations};
-            for (std::size_t o = 0; o < pass.outputs.size(); ++o) {
-                const auto input = std::ranges::find_if(pass.inputs, [&](const Binding &binding) {
-                    return binding.resource.kind == ResourceKind::Field &&
-                           binding.resource.index == pass.outputs[o].index &&
-                           binding.resource.side == Side::Read &&
-                           pass.outputs[o].side == Side::Write;
-                });
-                if (input != pass.inputs.end())
-                    loop.feedback.push_back({static_cast<unsigned>(input - pass.inputs.begin()),
-                        static_cast<unsigned>(o)});
-            }
-            descriptor.loop = std::move(loop);
-        }
         descriptor.parameters.push_back({"hypr_iterations", {compute::Element::Int, 1}});
         descriptor.parameters.push_back({"hypr_seed", {compute::Element::Float, 4}});
         return descriptor;

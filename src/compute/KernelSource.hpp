@@ -6,9 +6,6 @@ namespace hyprimate::compute::detail {
     // Internal functions assume a previously validated descriptor.
     [[nodiscard]] std::string kernel_source(
         const KernelDesc &, Backend, bool validation_only = false);
-    // ES 3.10 single-workgroup program running all `loop` iterations of a validated
-    // descriptor, with `local_size` invocations sharing the elements of each iteration.
-    [[nodiscard]] std::string fused_source(const KernelDesc &, unsigned local_size);
     // Generated uniform names for a sampled Field alias: the sampler is
     // hc_tex_<alias> and the logical-size uniform is hc_size_<alias>.
     inline constexpr std::string_view SAMPLER_PREFIX = "hc_tex_";

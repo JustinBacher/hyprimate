@@ -151,7 +151,6 @@ namespace hyprimate::compute {
             // Device::abandon instead, when no GL call is legal.
             if (kernel->gles2_executor) kernel->gles2_executor->release();
             glDeleteProgram(kernel->name);
-            if (kernel->loop) glDeleteProgram(kernel->loop->name);
         }
         if (raster) release_raster(*raster);
         if (draw_fb) glDeleteFramebuffers(1, &draw_fb);
@@ -202,12 +201,6 @@ namespace hyprimate::compute {
     }
     std::string_view Kernel::fallback_reason() const noexcept {
         return program_ ? std::string_view(program_->fallback) : std::string_view{};
-    }
-    bool Kernel::single_dispatch_loop() const noexcept {
-        return program_ && program_->loop;
-    }
-    std::string_view Kernel::loop_reason() const noexcept {
-        return program_ ? std::string_view(program_->loop_reason) : std::string_view{};
     }
 
     Batch::Batch() noexcept = default;
@@ -349,146 +342,6 @@ namespace hyprimate::compute {
             field->storage_->image_write = native ? serial : 0;
         }
         ++(native ? state->stats.native_dispatches : state->stats.slibs_dispatches);
-        return {};
-    }
-
-    Result<void> Batch::iterate(const Kernel &kernel,
-        std::span<Field *const> inputs,
-        FieldsOut outputs,
-        std::span<const ParameterValue> parameters,
-        unsigned count) {
-        const auto state = state_.lock();
-        if (!state) return std::unexpected("expired compute batch");
-        if (!kernel.program_ || kernel.state_.lock() != state)
-            return std::unexpected("kernel belongs to another device generation");
-        const auto &program = *kernel.program_;
-        const auto fail = [&](std::string_view reason) -> Result<void> {
-            return std::unexpected("kernel '" + program.desc.name + "': " + std::string(reason));
-        };
-        if (!program.desc.loop) return fail("iterate requires a loop descriptor");
-        const auto &loop = *program.desc.loop;
-        constexpr std::size_t MAX_BINDINGS = 32;
-        if (inputs.size() != program.desc.inputs.size() ||
-            outputs.size() != program.desc.outputs.size() ||
-            parameters.size() != program.desc.parameters.size() || inputs.size() > MAX_BINDINGS ||
-            outputs.size() > MAX_BINDINGS)
-            return fail("wrong dispatch arity");
-        if (parameters[loop.counter].type() != Type{Element::Int, 1})
-            return fail("wrong parameter type");
-
-        if (!program.loop || count != loop.count) {
-            std::array<Field *, MAX_BINDINGS> sides{}, out{};
-            std::array<const Field *, MAX_BINDINGS> in{};
-            std::ranges::copy(inputs, sides.begin());
-            std::ranges::copy(outputs, out.begin());
-            std::vector<ParameterValue> values(parameters.begin(), parameters.end());
-            auto &counter = std::get<std::array<std::int32_t, 4>>(values[loop.counter].data)[0];
-            for (unsigned k = 0; k < count; ++k, ++counter) {
-                std::ranges::copy(std::span(sides).first(inputs.size()), in.begin());
-                if (auto done = dispatch(
-                        kernel, {in.data(), inputs.size()}, {out.data(), outputs.size()}, values);
-                    !done)
-                    return done;
-                for (const auto &pair : loop.feedback)
-                    std::swap(sides[pair.input], out[pair.output]);
-            }
-            return {};
-        }
-
-        if (auto entered = state->enter(true); !entered) return entered;
-        auto &scope = state->scope;
-        if (scope.faulted) return std::unexpected("compute batch has faulted");
-        if (inputs.size() > scope.samplers)
-            return fail("bindings exceed the declared batch limits");
-        const auto &linked = *program.loop;
-        const auto valid_field = [&](const Field *field, Type type) {
-            return field && field->storage_ && !field->storage_->faulted &&
-                   field->desc_.type == type && field->state_.lock() == state;
-        };
-        const auto pair_of_input = [&](std::size_t i) {
-            return std::ranges::find(loop.feedback, i, &KernelLoop::Feedback::input);
-        };
-        GLbitfield barriers{};
-        for (std::size_t i = 0; i < inputs.size(); ++i) {
-            if (!valid_field(inputs[i], program.desc.inputs[i].type))
-                return fail("invalid input field type, ownership or liveness");
-            if (pair_of_input(i) != loop.feedback.end()) {
-                // A side that changes during the loop may not also be sampled.
-                if (std::ranges::count(inputs, inputs[i]) != 1)
-                    return fail("feedback input is also bound as another input");
-                barriers |= state->image_hazard(*inputs[i]->storage_);
-            } else if (linked.inputs[i].sampler >= 0) {
-                if (!scope.units[i].used) return fail("sampler was not declared by the batch");
-                barriers |= state->write_hazard(*inputs[i]->storage_, FETCH_BARRIER);
-            }
-        }
-        for (std::size_t i = 0; i < outputs.size(); ++i) {
-            const auto *field = outputs[i];
-            if (!valid_field(field, program.desc.outputs[i].type))
-                return fail("invalid output field type, ownership or liveness");
-            if (i && field->desc_.domain != outputs[0]->desc_.domain)
-                return fail("outputs must have an equal logical domain");
-            if (std::ranges::find(inputs, field) != inputs.end() ||
-                std::find(outputs.begin(), outputs.begin() + i, field) != outputs.begin() + i)
-                return fail("read/write alias or duplicate output");
-            barriers |= state->image_hazard(*field->storage_);
-        }
-        std::array<NativeBackend::LoopSides, MAX_BINDINGS> sides{};
-        for (std::size_t k = 0; k < loop.feedback.size(); ++k) {
-            const auto &input = *inputs[loop.feedback[k].input];
-            const auto &output = *outputs[loop.feedback[k].output];
-            if (input.desc_ != output.desc_ || input.layout_ != output.layout_)
-                return fail("feedback sides must have equal descriptors and layouts");
-            sides[k] = {{input.storage_->name, input.storage_->format},
-                {output.storage_->name, output.storage_->format}};
-        }
-        for (std::size_t i = 0; i < parameters.size(); ++i)
-            if (parameters[i].type() != program.desc.parameters[i].type)
-                return fail("wrong parameter type");
-
-        state->synchronize(barriers);
-        glUseProgram(linked.name);
-        set_domain(linked.domain, outputs[0]->desc_.domain, state->stats);
-        if (linked.width >= 0) {
-            glUniform1i(linked.width, static_cast<GLint>(outputs[0]->layout_.width));
-            ++state->stats.uniform_updates;
-        }
-        for (std::size_t i = 0; i < inputs.size(); ++i) {
-            const auto [sampler, size] = linked.inputs[i];
-            if (sampler >= 0) {
-                glActiveTexture(GL_TEXTURE0 + static_cast<GLenum>(i));
-                glBindTexture(GL_TEXTURE_2D, inputs[i]->storage_->name);
-                glBindSampler(static_cast<GLuint>(i), 0);
-                glUniform1i(sampler, static_cast<GLint>(i));
-                ++state->stats.uniform_updates;
-            }
-            set_domain(size, inputs[i]->desc_.domain, state->stats);
-        }
-        for (std::size_t i = 0; i < parameters.size(); ++i)
-            set_parameter(linked.parameters[i], parameters[i], state->stats);
-        const auto fault = [&] {
-            scope.faulted = true;
-            for (auto *field : outputs) field->storage_->faulted = true;
-            for (const auto &pair : loop.feedback) inputs[pair.input]->storage_->faulted = true;
-        };
-        if (auto submitted = state->native.submit_loop(
-                std::span(sides).first(loop.feedback.size()), state->caps);
-            !submitted) {
-            fault();
-            return fail(submitted.error());
-        }
-        if (const GLenum error = glGetError(); error != GL_NO_ERROR) {
-            fault();
-            return fail("GLES error " + std::to_string(error) + " during dispatch");
-        }
-        const auto serial = ++state->serial;
-        for (std::size_t i = 0; i < inputs.size(); ++i) {
-            const bool written = pair_of_input(i) != loop.feedback.end();
-            if (written || linked.inputs[i].sampler >= 0) inputs[i]->storage_->access = serial;
-            if (written) inputs[i]->storage_->image_write = serial;
-        }
-        for (auto *field : outputs) field->storage_->access = field->storage_->image_write = serial;
-        ++state->stats.native_dispatches;
         return {};
     }
 
@@ -761,46 +614,22 @@ namespace hyprimate::compute {
                                    "': " + (fallback.empty() ? "" : "native: " + fallback + "; ") +
                                    route_label + compiled.error());
         }
-        const auto locate = [&](GLuint name, bool loop) {
-            Program::Linked linked{.name = name,
-                .domain = glGetUniformLocation(name, "hc_domain"),
-                .width = glGetUniformLocation(name, "hc_width")};
-            linked.inputs.reserve(desc.inputs.size());
-            for (const auto &input : desc.inputs)
-                linked.inputs.push_back(
-                    {glGetUniformLocation(name, sampler_name(input.name).c_str()),
-                        glGetUniformLocation(name, size_name(input.name).c_str())});
-            linked.parameters.reserve(desc.parameters.size());
-            for (std::size_t i = 0; i < desc.parameters.size(); ++i)
-                linked.parameters.push_back(glGetUniformLocation(name,
-                    loop && i == desc.loop->counter ? "hc_loop_base"
-                                                    : desc.parameters[i].name.c_str()));
-            return linked;
-        };
         auto program = std::make_shared<Program>();
         program->desc = desc;
+        program->name = *compiled;
         program->backend = route;
         program->fallback = std::move(fallback);
-        auto linked = locate(*compiled, false);
-        program->name = linked.name;
-        program->domain = linked.domain;
-        program->width = linked.width;
-        program->inputs = std::move(linked.inputs);
-        program->parameters = std::move(linked.parameters);
-        if (desc.loop && route == Backend::Native) {
-            // One workgroup shares each iteration's elements; four image units per pair.
-            const auto &caps = state.caps;
-            const unsigned local_size = std::min({caps.local_size[0], caps.invocations, 1024U});
-            const auto images = 4 * desc.loop->feedback.size();
-            if (images > caps.native.outputs || images > caps.native.combined_output_resources)
-                program->loop_reason = "loop needs " + std::to_string(images) + " image units";
-            else if (local_size < 64)
-                program->loop_reason = "loop needs 64 invocations per workgroup";
-            else if (auto loop = state.native.prepare_loop(desc, local_size); !loop)
-                program->loop_reason = std::move(loop.error());
-            else
-                program->loop = locate(*loop, true);
-        }
+        program->domain = glGetUniformLocation(program->name, "hc_domain");
+        program->width = glGetUniformLocation(program->name, "hc_width");
+        program->inputs.reserve(desc.inputs.size());
+        for (const auto &input : desc.inputs)
+            program->inputs.push_back(
+                {glGetUniformLocation(program->name, sampler_name(input.name).c_str()),
+                    glGetUniformLocation(program->name, size_name(input.name).c_str())});
+        program->parameters.reserve(desc.parameters.size());
+        for (const auto &parameter : desc.parameters)
+            program->parameters.push_back(
+                glGetUniformLocation(program->name, parameter.name.c_str()));
         state.kernels.push_back(program);
         ++state.stats.compiles;
         Kernel result;
@@ -838,9 +667,6 @@ namespace hyprimate::compute {
             auto &count =
                 program.backend == Backend::Native ? scope.native_outputs : scope.raster_outputs;
             count = std::max(count, static_cast<unsigned>(program.desc.outputs.size()));
-            if (program.loop)
-                count =
-                    std::max(count, static_cast<unsigned>(4 * program.desc.loop->feedback.size()));
         }
         if (auto safe = state.can_change_program(); !safe)
             return std::unexpected(std::move(safe.error()));

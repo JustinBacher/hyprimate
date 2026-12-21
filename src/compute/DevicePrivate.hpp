@@ -23,18 +23,8 @@ namespace hyprimate::compute::detail {
         struct Input {
             GLint sampler, size;
         };
-        // Uniform locations of one linked GL program.
-        struct Linked {
-            GLuint name{};
-            GLint domain = -1, width = -1;
-            std::vector<Input> inputs;
-            std::vector<GLint> parameters;
-        };
         KernelDesc desc;
         Backend backend = Backend::Auto;
-        // Native single-dispatch program for desc.loop, when the device allows one.
-        std::optional<Linked> loop;
-        std::string loop_reason;
         std::shared_ptr<Gles2ComputeExecutor> gles2_executor;
         std::string fallback;
         bool gles2 = false;

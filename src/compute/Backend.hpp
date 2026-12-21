@@ -28,20 +28,10 @@ namespace hyprimate::compute::detail {
         [[nodiscard]] Result<void> configure(const GlResolver &, Capabilities &);
         [[nodiscard]] Result<void> probe();
         [[nodiscard]] Result<GLuint> prepare(const KernelDesc &) const;
-        // Compiles fused_source() for a loop descriptor.
-        [[nodiscard]] Result<GLuint> prepare_loop(const KernelDesc &, unsigned local_size) const;
-        [[nodiscard]] Result<GLuint> link(const KernelDesc &, const std::string &source) const;
         void capture(std::span<ImageBinding>) const;
         void restore(std::span<const ImageBinding>) const noexcept;
         [[nodiscard]] Result<void> submit(
             Layout, std::span<const OutputBinding>, const Capabilities &) const;
-        // One workgroup over a loop program: per feedback pair, units 4k and 4k+1 read
-        // the input and output sides, 4k+2 and 4k+3 write them.
-        struct LoopSides {
-            OutputBinding input, output;
-        };
-        [[nodiscard]] Result<void> submit_loop(
-            std::span<const LoopSides>, const Capabilities &) const;
     };
 
     struct RasterBackend;

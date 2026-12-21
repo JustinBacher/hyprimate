@@ -733,107 +733,6 @@ namespace {
         return true;
     }
 
-    // Batch::iterate must leave both feedback sides exactly as successive dispatches do,
-    // whether it runs one native dispatch or falls back to one per iteration. The domain is
-    // larger than any workgroup so the single dispatch also strides over its elements.
-    bool loop_case(Device &device, const Capabilities &caps, Backend preference) {
-        constexpr unsigned width = 61, height = 41, count = 6;
-        const Type state_type{Element::Uint, 4}, table_type{Element::Uint, 1};
-        const Domain domain{width, height, 1};
-        KernelDesc plain{"loop_mix",
-            "void kernel(ivec3 id, inout uvec4 result) {\n"
-            "    uvec4 c = hc_read_state(id);\n"
-            "    uvec4 n = hc_read_state(ivec3(id.x + 1, id.y, id.z)) ^\n"
-            "              hc_read_state(ivec3(id.x, id.y - 1, id.z)).yzwx;\n"
-            "    result = c * 3u + n + uvec4(hc_read_table(id), uint(step), uint(id.x), salt);\n"
-            "}\n",
-            {{"state", state_type}, {"table", table_type}},
-            {{"result", state_type}},
-            {{"salt", {Element::Uint, 1}}, {"step", {Element::Int, 1}}}};
-        KernelDesc looped = plain;
-        looped.loop = KernelLoop{{{0, 0}}, 1, count};
-        auto reference = device.prepare(plain);
-        REQUIRE_RESULT(reference, "prepare per-iteration loop reference");
-        auto prepared = device.prepare(looped);
-        REQUIRE_RESULT(prepared, "prepare loop kernel");
-        REQUIRE(check_backend(*prepared, preference, caps), "loop route check failed");
-        REQUIRE(prepared->single_dispatch_loop() == (prepared->backend() == Backend::Native),
-            "native loop did not get a single-dispatch program");
-
-        std::vector<std::uint32_t> initial(std::size_t{width} * height * 4), table(width * height);
-        std::uint32_t seed = 0x9e3779b9U;
-        for (auto &value : initial) value = seed = seed * 1664525U + 1013904223U;
-        for (auto &value : table) value = seed = seed * 1664525U + 1013904223U;
-        Field table_field;
-        REQUIRE(allocate<std::uint32_t>(device, {table_type, domain}, table_field),
-            "could not allocate loop table");
-        REQUIRE(upload(device, table_field, table), "could not upload loop table");
-        const auto parameters = [](std::int32_t step) {
-            ParameterValue salt, counter;
-            salt.data = std::array<std::uint32_t, 4>{0x5bd1e995U, 0, 0, 0};
-            counter.data = std::array<std::int32_t, 4>{step, 0, 0, 0};
-            return std::array<ParameterValue, 2>{salt, counter};
-        };
-        // Runs `steps` iterations from the initial state and returns both sides.
-        const auto run = [&](bool use_loop, unsigned steps, std::vector<std::uint32_t> &sides) {
-            Field first, second;
-            REQUIRE(allocate<std::uint32_t>(device, {state_type, domain}, first) &&
-                        allocate<std::uint32_t>(device, {state_type, domain}, second),
-                "could not allocate loop sides");
-            REQUIRE(upload(device, first, initial) && upload(device, second, initial),
-                "could not upload loop sides");
-            {
-                const std::array<std::reference_wrapper<const Kernel>, 2> kernels{
-                    std::cref(*reference), std::cref(*prepared)};
-                auto batch = device.begin(kernels);
-                REQUIRE_RESULT(batch, "begin loop batch");
-                if (use_loop) {
-                    const std::array<Field *, 2> inputs{&first, &table_field};
-                    const std::array<Field *, 1> outputs{&second};
-                    REQUIRE_RESULT(batch->iterate(*prepared, inputs, outputs, parameters(4), steps),
-                        "iterate loop kernel");
-                } else {
-                    Field *read = &first, *write = &second;
-                    for (unsigned k = 0; k < steps; ++k) {
-                        const std::array<const Field *, 2> inputs{read, &table_field};
-                        const std::array<Field *, 1> outputs{write};
-                        const auto values = parameters(static_cast<std::int32_t>(4 + k));
-                        REQUIRE_RESULT(batch->dispatch(*reference, inputs, outputs, values),
-                            "dispatch loop reference");
-                        std::swap(read, write);
-                    }
-                }
-            }
-            sides.resize(2 * initial.size());
-            std::vector<std::uint32_t> side(initial.size());
-            REQUIRE(readback(device, first, side), "loop first side readback failed");
-            std::ranges::copy(side, sides.begin());
-            REQUIRE(readback(device, second, side), "loop second side readback failed");
-            std::ranges::copy(side, sides.begin() + static_cast<std::ptrdiff_t>(side.size()));
-            return true;
-        };
-        for (const unsigned steps : {count, count - 1}) {
-            std::vector<std::uint32_t> expected, actual;
-            REQUIRE(run(false, steps, expected), "per-iteration loop reference failed");
-            const auto before = device.statistics();
-            REQUIRE(run(true, steps, actual), "iterated loop failed");
-            const auto dispatches =
-                device.statistics().native_dispatches - before.native_dispatches;
-            REQUIRE(actual == expected, "iterated loop differs from successive dispatches");
-            if (prepared->single_dispatch_loop())
-                REQUIRE(dispatches == (steps == count ? 1U : steps),
-                    "loop used an unexpected number of native dispatches");
-        }
-
-        KernelDesc mismatched = looped;
-        mismatched.loop->feedback = {{1, 0}};
-        REQUIRE(!validate_kernel(mismatched), "loop feedback with mismatched types was accepted");
-        KernelDesc short_loop = looped;
-        short_loop.loop->count = 1;
-        REQUIRE(!validate_kernel(short_loop), "single-iteration loop was accepted");
-        return true;
-    }
-
     bool render_sampled_float(Device &, const Field &, std::string_view, std::array<int, 3>, float);
 
     bool particle_case(Device &device, const Capabilities &caps, Backend preference) {
@@ -2324,7 +2223,6 @@ namespace {
         REQUIRE(render_sampled_float(device, stencil_output, "src", {9, 6, 0}, stencil_pixel),
             "stencil sampled presentation failed");
         REQUIRE(particle_case(device, caps, preference), "32-step particle CPU-oracle test failed");
-        REQUIRE(loop_case(device, caps, preference), "fused loop test failed");
         if (run_ownership) {
             REQUIRE(ownership_thread_test(device), "owner-thread test failed");
             REQUIRE(off_owner_retirement_test(device), "off-owner retirement test failed");

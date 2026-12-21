@@ -175,23 +175,6 @@ namespace hyprimate::compute {
                 }
             }
         }
-        if (desc.loop) {
-            const auto &loop = *desc.loop;
-            if (loop.count < 2 || loop.feedback.size() != desc.outputs.size() ||
-                loop.counter >= desc.parameters.size() ||
-                desc.parameters[loop.counter].type != Type{Element::Int, 1})
-                return fail(
-                    "loop needs two or more iterations, a scalar int counter and one "
-                    "feedback input per output");
-            std::vector<bool> inputs(desc.inputs.size()), outputs(desc.outputs.size());
-            for (const auto &pair : loop.feedback) {
-                if (pair.input >= inputs.size() || pair.output >= outputs.size() ||
-                    inputs[pair.input] || outputs[pair.output] ||
-                    desc.inputs[pair.input].type != desc.outputs[pair.output].type)
-                    return fail("invalid loop feedback pair");
-                inputs[pair.input] = outputs[pair.output] = true;
-            }
-        }
         // Phase 1: lexical scan, preserving the original tokenize()
         // diagnostics and their precedence over semantic validation.
         {
@@ -325,100 +308,6 @@ void main() {
     gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);
 }
 )glsl";
-        }
-        std::string fused_source(const KernelDesc &desc, unsigned local_size) {
-            const auto &loop = *desc.loop;
-            const auto stride = std::to_string(local_size);
-            std::string result =
-                "#version 310 es\nprecision highp float;\nprecision highp int;\nuniform highp "
-                "ivec3 hc_domain;\nuniform highp int hc_width;\n"
-                "highp int hc_index(highp ivec3 p){return "
-                "p.x+hc_domain.x*(p.y+hc_domain.y*p.z);}\n"
-                "highp int hc_parity;\n";
-            const auto image =
-                [](Type type, unsigned binding, const char *access, const std::string &name) {
-                    return "layout(binding=" + std::to_string(binding) + "," + raw_format(type) +
-                           ") coherent " + access + " uniform highp " + raw_prefix(type) +
-                           "image2D " + name + ";\n";
-                };
-            for (std::size_t i = 0; i < desc.inputs.size(); ++i) {
-                const auto &slot = desc.inputs[i];
-                const auto pair = std::ranges::find(loop.feedback, i, &KernelLoop::Feedback::input);
-                if (pair == loop.feedback.end()) {
-                    result += *sample_source(slot.name, slot.type);
-                    continue;
-                }
-                // Feedback inputs are read through coherent images: both sides change
-                // during the dispatch, and texture fetches would not observe the writes.
-                const auto k = static_cast<unsigned>(pair - loop.feedback.begin());
-                const auto a = "hc_ra" + std::to_string(k), b = "hc_rb" + std::to_string(k);
-                const auto size = detail::size_name(slot.name);
-                const auto read = "hc_read_" + slot.name;
-                const std::string t(type_name(slot.type));
-                std::string value = std::string("hc_v") + selectors[slot.type.lanes];
-                if (slot.type.scalar == Element::Float) value = "uintBitsToFloat(" + value + ")";
-                result += image(slot.type, 4 * k, "readonly", a) +
-                          image(slot.type, 4 * k + 1, "readonly", b) + "uniform highp ivec3 " +
-                          size + ";\nhighp " + t + " " + read +
-                          "(highp int i){ if(i<0 || i>=" + size + ".x*" + size + ".y*" + size +
-                          ".z) return " + zero(slot.type) + "; highp int w=imageSize(" + a +
-                          ").x; highp ivec2 q=ivec2(i%w,i/w); "
-                          "highp " +
-                          raw_type(slot.type) + " hc_v; if(hc_parity==0) hc_v=imageLoad(" + a +
-                          ",q); else hc_v=imageLoad(" + b + ",q); return " + value + "; }\nhighp " +
-                          t + " " + read +
-                          "(highp ivec3 p){ if(any(lessThan(p,ivec3(0))) || "
-                          "any(greaterThanEqual(p," +
-                          size + "))) return " + zero(slot.type) + "; return " + read + "(p.x+" +
-                          size + ".x*(p.y+" + size + ".y*p.z)); }\n";
-            }
-            for (std::size_t i = 0; i < desc.parameters.size(); ++i) {
-                const auto &slot = desc.parameters[i];
-                result += i == loop.counter
-                              ? "uniform highp int hc_loop_base;\nhighp int " + slot.name + ";\n"
-                              : "uniform highp " + std::string(type_name(slot.type)) + " " +
-                                    slot.name + ";\n";
-            }
-            result += "#line 1 1\n" + desc.source + "\n#line 1 2\n";
-            result += "layout(local_size_x=" + stride + ",local_size_y=1,local_size_z=1) in;\n";
-            std::string stores;
-            for (std::size_t o = 0; o < desc.outputs.size(); ++o) {
-                const auto type = desc.outputs[o].type;
-                const auto k = static_cast<unsigned>(
-                    std::ranges::find(loop.feedback, o, &KernelLoop::Feedback::output) -
-                    loop.feedback.begin());
-                const auto a = "hc_wa" + std::to_string(k), b = "hc_wb" + std::to_string(k);
-                result +=
-                    image(type, 4 * k + 2, "writeonly", a) + image(type, 4 * k + 3, "writeonly", b);
-                // Even iterations read the input side and write the output side.
-                const auto value = encoded(type, "hc_value" + std::to_string(o));
-                stores += "if(hc_parity==0) imageStore(" + b + ",hc_p," + value +
-                          "); else imageStore(" + a + ",hc_p," + value + ");\n";
-            }
-            result +=
-                "void hc_step(){\nhighp int hc_n=hc_domain.x*hc_domain.y*hc_domain.z;\n"
-                "for(highp int hc_i=int(gl_LocalInvocationIndex);hc_i<hc_n;hc_i+=" +
-                stride +
-                "){\nhighp ivec2 hc_p=ivec2(hc_i%hc_width,hc_i/hc_width);\n"
-                "highp int hc_yz=hc_i/hc_domain.x;\n"
-                "highp ivec3 hc_id=ivec3(hc_i%hc_domain.x,hc_yz%hc_domain.y,hc_yz/hc_domain.y);\n";
-            std::string call = "kernel(hc_id";
-            for (std::size_t o = 0; o < desc.outputs.size(); ++o) {
-                const auto var = "hc_value" + std::to_string(o);
-                result += "highp " + std::string(type_name(desc.outputs[o].type)) + " " + var +
-                          "=" + zero(desc.outputs[o].type) + ";\n";
-                call += "," + var;
-            }
-            result += call + ");\n" + stores + "}\n}\n";
-            // ES 3.10 forbids barrier() inside control flow, so the iterations are unrolled.
-            result += "void main(){\n";
-            const auto &counter = desc.parameters[loop.counter].name;
-            for (unsigned k = 0; k < loop.count; ++k) {
-                result += "hc_parity=" + std::to_string(k & 1U) + ";" + counter + "=hc_loop_base+" +
-                          std::to_string(k) + ";hc_step();";
-                result += k + 1 < loop.count ? "memoryBarrierImage();barrier();\n" : "\n";
-            }
-            return result + "}\n";
         }
         std::string kernel_source(const KernelDesc &desc, Backend backend, bool validation_only) {
             const bool native = backend == Backend::Native;
