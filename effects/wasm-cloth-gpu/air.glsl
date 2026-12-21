@@ -21,7 +21,7 @@ vec4 movement() {
 }
 
 vec4 predict(vec4 p, vec3 v) {
-    float dt = 1. / 960.;
+    float dt = 1. / 480.;
     if (p.w > 0.) {
         v.y += movement().z * dt;
         v *= 1. - movement().w * dt;

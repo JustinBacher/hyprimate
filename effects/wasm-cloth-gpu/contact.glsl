@@ -1,9 +1,9 @@
 vec4 movement() {
-    return (hypr_iteration / 8) == 0 ? motion0 : motion1;
+    return (hypr_iteration / 4) == 0 ? motion0 : motion1;
 }
 
 vec4 predict(vec4 p, vec3 v) {
-    float dt = 1. / 960.;
+    float dt = 1. / 480.;
     if (p.w > 0.) {
         v.y += movement().z * dt;
         v *= 1. - movement().w * dt;
@@ -15,7 +15,7 @@ bool nearBox(vec2 xy, vec4 b, float gap) {
     return all(lessThanEqual(max(b.xy - xy, xy - b.zw), vec2(gap)));
 }
 void kernel(ivec3 id, inout vec4 nextP, inout vec4 nextV, inout vec4 ahead) {
-    int last = hypr_iteration % 8 == 7 ? 1 : 0;
+    int last = hypr_iteration % 4 == 3 ? 1 : 0;
     int i = hc_index(id);
     vec4 a = hc_read_pos(i);
     nextP = a;
@@ -51,7 +51,7 @@ void kernel(ivec3 id, inout vec4 nextP, inout vec4 nextV, inout vec4 ahead) {
             }
         }
         nextP.xyz += delta;
-        vec3 v = (nextP.xyz - old) / (1. / 960.);
+        vec3 v = (nextP.xyz - old) / (1. / 480.);
         if (last == 1 && dot(v, v) > 400.) v *= sqrt(400. / dot(v, v));
         nextV.xyz = v;
     }

@@ -34,7 +34,7 @@ from pathlib import Path
 INVALID_EGL_PLATFORM = "hyprimate-invalid-offline-platform"
 
 BLUEPRINT_MANIFESTS = 36
-BLUEPRINT_SHADER_SOURCES = 174
+BLUEPRINT_SHADER_SOURCES = 173
 SHADER_SUFFIXES = frozenset({".vert", ".frag", ".glsl"})
 # The blueprint's eleven integer/bitwise sources: seven gl_VertexID manifests
 # and four uint/uvec kernels or helpers. The wasm-* packages need built

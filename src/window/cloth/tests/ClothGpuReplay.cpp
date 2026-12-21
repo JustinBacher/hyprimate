@@ -159,11 +159,12 @@ namespace {
         require(bool(loaded->window_lifecycle), "missing window lifecycle");
         auto &schedule = loaded->window_lifecycle->compute_schedule;
         require(!schedule.empty(), "missing GPU schedule");
-        auto &group = *std::ranges::max_element(schedule, {}, &s::ComputeGroup::repeat);
-        const auto repeats = group.repeat;
-        group.repeat = s::MAX_ITERATIONS;
+        // Every group at its own repeat limit exceeds the per-draw dispatch bound.
+        const auto original = schedule;
+        for (auto &each : schedule) each.repeat = s::MAX_ITERATIONS;
         require(!s::validate_package(*loaded), "accepted an oversized dispatch schedule");
-        group.repeat = repeats;
+        schedule = original;
+        auto &group = *std::ranges::max_element(schedule, {}, &s::ComputeGroup::repeat);
         auto &slot = group.passes.front();
         const auto kernel = slot;
         slot = loaded->passes.size() - 1;

@@ -43,8 +43,8 @@ if(NOT cloth_gpu_staged)
         COMMAND "${CMAKE_COMMAND}" -E make_directory "${gpu_out}"
         COMMAND wasm-cloth-atlas "${atlas}"
         DEPENDS wasm-cloth-atlas VERBATIM)
-    set(cloth_kernels reset seed_history air maxrow limit bend stretch tiles clusters
-        contact publish playback surface checkpoint)
+    set(cloth_kernels reset seed_history air maxrow limit relax tiles clusters contact publish
+        playback surface checkpoint)
     list(TRANSFORM cloth_kernels PREPEND "${gpu_source}/")
     list(TRANSFORM cloth_kernels APPEND ".glsl")
     hyprimate_add_wasm_package(wasm-cloth-gpu INSTALL OUTPUT_DIR "${gpu_out}"

@@ -63,20 +63,20 @@
       {"passes": ["reset", "seed_history"], "gate": "reset_sim"},
       {"passes": ["air", "maxrow", "limit"], "gate": "steps", "minimum": 1, "repeat": 1, "index": 0},
       {
-        "passes": ["bend", "stretch", "tiles", "clusters", "contact"],
+        "passes": ["relax", "tiles", "clusters", "contact"],
         "gate": "steps",
         "minimum": 1,
-        "repeat": 8,
+        "repeat": 4,
         "index": 0
       },
       {"passes": ["publish"], "gate": "steps", "minimum": 1, "repeat": 1, "index": 0},
       {"passes": ["air", "maxrow", "limit"], "gate": "steps", "minimum": 2, "repeat": 1, "index": 1},
       {
-        "passes": ["bend", "stretch", "tiles", "clusters", "contact"],
+        "passes": ["relax", "tiles", "clusters", "contact"],
         "gate": "steps",
         "minimum": 2,
-        "repeat": 8,
-        "index": 8
+        "repeat": 4,
+        "index": 4
       },
       {"passes": ["publish"], "gate": "steps", "minimum": 2, "repeat": 1, "index": 1},
       {"passes": ["playback", "surface", "checkpoint"]}
@@ -168,20 +168,12 @@
       "outputs": ["cap"]
     },
     {
-      "name": "bend",
+      "name": "relax",
       "phase": "update",
-      "kernel": "bend.glsl",
-      "inputs": {"pos": "predicted.read", "table": "atlas"},
-      "outputs": ["predicted.write"],
-      "iterations": 14
-    },
-    {
-      "name": "stretch",
-      "phase": "update",
-      "kernel": "stretch.glsl",
+      "kernel": "relax.glsl",
       "inputs": {"pos": "predicted.read", "table": "atlas", "coeff": "coefficients"},
       "outputs": ["predicted.write"],
-      "iterations": 4
+      "iterations": 2
     },
     {
       "name": "tiles",
