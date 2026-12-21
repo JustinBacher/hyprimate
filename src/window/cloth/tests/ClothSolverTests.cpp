@@ -183,6 +183,33 @@ namespace {
         CHECK(lengthSquared(solver.positions()[FOLD] - positions[FOLD]) > 1e-8F);
     }
 
+    void doubled_panel_separates_without_moving_the_header() {
+        const auto REST = rest_grid();
+        auto positions = point_grid(REST);
+        std::array<float, SHEET_GRID_VERTICES> inverse_masses{};
+        inverse_masses.fill(1.F);
+        std::fill_n(inverse_masses.begin(), GRID, 0.F);
+        // Fold the lower half back over the upper half. Far from the hinge the
+        // panel is unstrained, so only self-contact can separate the two layers.
+        constexpr float CELL = 1.F / SHEET_CELLS;
+        for (int row = GRID / 2 + 1; row < GRID; ++row) {
+            for (int col = 0; col < GRID; ++col) {
+                auto &p = positions[index(col, row)];
+                p.y = -p.y;
+                p.z = .5F * CELL;
+            }
+        }
+        const std::array<Point, SHEET_GRID_VERTICES> VELOCITIES{};
+        Solver solver(REST, positions, VELOCITIES, inverse_masses);
+        solver.step({});
+        const auto AFTER = solver.positions();
+        constexpr auto TOP = index(GRID / 2, 0);
+        CHECK(lengthSquared(AFTER[TOP] - positions[TOP]) == 0);
+        CHECK(AFTER[index(GRID / 2, SHEET_CELLS)].z > .8F * CELL);
+        CHECK(
+            AFTER[index(GRID / 2, SHEET_CELLS - 12)].z - AFTER[index(GRID / 2, 12)].z > .8F * CELL);
+    }
+
     void swept_box_contact_prevents_a_fast_vertex_from_tunneling() {
         const auto REST = rest_grid();
         auto positions = point_grid(REST);
@@ -340,6 +367,7 @@ int main() {
     pinned_motion_is_exact_and_unaffected_by_dynamic_settings();
     deformation_stays_finite_with_bounded_stretch();
     a_rigid_fold_relaxes_from_bending();
+    doubled_panel_separates_without_moving_the_header();
     swept_box_contact_prevents_a_fast_vertex_from_tunneling();
     a_thin_box_cannot_be_crossed_in_two_substeps();
     adjacent_obstacles_do_not_trap_the_sheet_at_the_seam();

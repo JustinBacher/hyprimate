@@ -13,12 +13,25 @@ namespace hyprimate::cloth_detail {
 
     SheetGrid curtain_grid() noexcept {
         std::array<Vec2, GRID> header{};
-        auto *previous = header.data();
-        auto *current = std::next(previous);
-        for (int i = 1; i < GRID; ++i, ++previous, ++current) {
-            const double angle = 1.1 * std::sin(10 * std::numbers::pi * (i - .5) / SHEET_CELLS);
-            *current = {previous->x + std::cos(angle) / SHEET_CELLS,
-                previous->y + std::sin(angle) / SHEET_CELLS};
+        // Vary the width and depth of each gather, not its material length.
+        // One full turn per gather brings the seam back to the backing plane.
+        struct Gather {
+            int end;
+            double amplitude;
+        };
+        constexpr Gather GATHERS[] = {
+            {9, 1.03}, {23, 1.23}, {33, .89}, {48, 1.15}, {SHEET_CELLS, 1.02}};
+        int begin = 0;
+        auto *current = header.data();
+        for (const auto &[end, amplitude] : GATHERS) {
+            for (int i = begin; i < end; ++i) {
+                const double ANGLE =
+                    amplitude * std::sin(2 * std::numbers::pi * (i - begin + .5) / (end - begin));
+                const auto previous = *current++;
+                *current = {previous.x + std::cos(ANGLE) / SHEET_CELLS,
+                    previous.y + std::sin(ANGLE) / SHEET_CELLS};
+            }
+            begin = end;
         }
         SheetGrid out{};
         auto *vertex = out.data();
@@ -26,7 +39,7 @@ namespace hyprimate::cloth_detail {
             for (const auto &fold : header) {
                 const double down = static_cast<double>(j) / SHEET_CELLS;
                 *vertex++ = {
-                    fold.x - header.back().x / 2, -down, fold.y * smoothstep(0, .18, down)};
+                    fold.x - header.back().x / 2, -down, fold.y * smoothstep(0, .16, down)};
             }
         }
         return out;

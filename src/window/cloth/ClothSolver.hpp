@@ -126,6 +126,7 @@ namespace hyprimate::cloth {
         void step(const StepSettings &settings) noexcept;
 
       private:
+        friend struct TopologyAtlas;  // Build-time export of the same constraint graph.
         using Index = std::uint16_t;
 
         struct Edge {
@@ -153,6 +154,10 @@ namespace hyprimate::cloth {
         void solve_hinges() noexcept;
         void solve_edges() noexcept;
         void solve_attachments() noexcept;
+        [[nodiscard]] int self_contact_interval() const noexcept;
+        [[nodiscard]] bool panel_is_spread() const noexcept;
+        void find_self_contacts() noexcept;
+        void solve_self_contacts(float maxCorrection) noexcept;
 
         std::array<Point, SHEET_GRID_VERTICES> m_positions, m_velocities, m_previous;
         std::array<float, SHEET_GRID_VERTICES> m_inverseMasses;
@@ -163,6 +168,16 @@ namespace hyprimate::cloth {
         std::vector<Attachment> m_attachments;
         // Fixed contact scratch: the per-vertex contact planes and the broad-phase boxes
         // live in the solver instead of on the step's stack, so a tick allocates nothing.
+        // Periodic XY bins only select candidates. Full 3D separation is solved
+        // every substep. Keep scratch local to this solver, including in the guest.
+        static constexpr std::size_t BIN_STRIDE = 64;
+        struct ContactPair {
+            Index first, second;
+        };
+        std::array<Index, BIN_STRIDE * BIN_STRIDE> m_heads;
+        std::array<Index, SHEET_GRID_VERTICES> m_bins, m_links;
+        std::array<ContactPair, 4 * SHEET_GRID_VERTICES> m_pairs;
+        std::size_t m_pairCount{};
         std::array<Plane, SHEET_GRID_VERTICES> m_planes;
         std::array<Obstacle, kMaxBoxes> m_active;
         std::array<Box, kMaxBoxes> m_expanded;

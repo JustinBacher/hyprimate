@@ -187,6 +187,10 @@ namespace {
             if (!build_dir.empty())
                 check(lifecycle && lifecycle->close_placement == WindowClosePlacement::Fixed,
                     "built Liquid uses the qualified fixed Close placement");
+        } else if (name == "wasm-cloth-gpu") {
+            check(package->events == std::vector{Event::Move} && lifecycle &&
+                      lifecycle->maps_blur() && !lifecycle->compute_schedule.empty(),
+                "GPU Cloth supports mapped Move");
         } else if (name == "wasm-construction") {
             // Every manifest loads, and the unified guest serves the whole
             // lifecycle through one instance.
@@ -267,6 +271,14 @@ namespace {
         package->path.clear();
         copied->path.clear();
         check(*package == *copied, "copied generated package loads identically");
+        if (name == "wasm-cloth-gpu") {
+            fs::resize_file(copy / "topology.u32le", 16);
+            check(!load_package((copy / "effect.json").string()),
+                "truncated GPU topology must fail to load");
+            fs::copy_file(installed_dir / "topology.u32le",
+                copy / "topology.u32le",
+                fs::copy_options::overwrite_existing);
+        }
         std::vector<fs::path> fragments;
         for (const auto &asset : fs::directory_iterator(copy))
             if (asset.path().extension() == ".frag") fragments.push_back(asset.path());

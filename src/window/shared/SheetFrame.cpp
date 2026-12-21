@@ -113,6 +113,42 @@ namespace hyprimate {
             }
         }
 
+        struct FoldShadow {
+            float front{}, back{};
+        };
+
+        // Sample the local horizon along the warp and weft, in sheet units. The
+        // crease term stays valid if a resize packet is drawn at a new aspect ratio.
+        FoldShadow fold_shadow(
+            const SheetGrid &world, std::size_t i, Vec3 normal, Vec3 inverseScale) noexcept {
+            const auto HORIZON = [&](std::size_t j) {
+                auto delta = world[j] - world[i];
+                delta.x *= inverseScale.x;
+                delta.y *= inverseScale.y;
+                delta.z *= inverseScale.z;
+                return static_cast<float>(dot(normal, delta)) /
+                       std::sqrt(static_cast<float>(dot(delta, delta)) + 1e-10F);
+            };
+            FoldShadow shadow;
+            const int X = static_cast<int>(i % GRID), Y = static_cast<int>(i / GRID);
+            const auto SAMPLE = [&](int stride, int available) {
+                if (available == 0) return;
+                const auto AT = [&](int offset) {
+                    return HORIZON(static_cast<std::size_t>(
+                        static_cast<int>(i) + std::min(offset, available) * stride));
+                };
+                const float NEAR = AT(2);
+                const float SLOPE = available > 2 ? .6F * NEAR + .4F * AT(6) : NEAR;
+                shadow.front += std::max(0.F, SLOPE);
+                shadow.back += std::max(0.F, -SLOPE);
+            };
+            SAMPLE(1, SHEET_CELLS - X);
+            SAMPLE(-1, X);
+            SAMPLE(GRID, SHEET_CELLS - Y);
+            SAMPLE(-GRID, Y);
+            return {std::min(.32F, .26F * shadow.front), std::min(.32F, .26F * shadow.back)};
+        }
+
         bool back_facing(const std::array<Vec2, SHEET_GRID_VERTICES> &position,
             const Triangle &corners) noexcept {
             const auto &a = position[corners[0]];
@@ -200,28 +236,36 @@ namespace hyprimate {
         SheetGrid &vertex_normal = out.scratch.normals;
         vertex_normal = {};
         accumulate_normals(world, vertex_normal);
-        // Shade for a normal seen from the side `facing` (+1 front, -1 back) of the sheet.
-        const auto SHADE_OF = [&](Vec3 n, double facing) {
-            const double LEN = std::sqrt(dot(n, n));
-            if (LEN < 1e-12) {
-                return 0.0;
-            }
-            n = n * (facing / LEN);
-            const double DIFF = dot(n, LIGHT_DIR) - LIGHT_DIR.z;
-            const double LIGHT_RESPONSE =
-                DIFF >= 0.0 ? DIFF / (1.0 - LIGHT_DIR.z) : DIFF / (1.0 + LIGHT_DIR.z);
-            const double SHADE = std::clamp(LIGHT_RESPONSE * 1.8 * shading, -1.0, 1.0);
-            return SHADE > 0 ? SHADE * std::clamp(shine, 0.0, 1.0) : SHADE;
+        // Match cloth.vert. The sheet ramp applies up to 60% shadow or 45% white.
+        const auto SHADE_OF = [&](float tilt, float rim, float occlusion) {
+            const float DIFFUSE = (tilt > 0 ? .36F : .43F) * tilt;
+            const float LIGHT =
+                (DIFFUSE + .065F * rim * rim - occlusion) * static_cast<float>(shading) / .7F;
+            if (LIGHT <= 0) return std::max(-1.F, LIGHT / .60F);
+            return std::min(1.F, LIGHT / .105F) * static_cast<float>(std::clamp(shine, 0., 1.));
         };
-
-        // Stored as float because the only use is the float cast into out.shade, so narrowing
-        // is exact (single rounding, no arithmetic on stored values).
         auto &vertex_shade_front = out.scratch.shade_front;
         auto &vertex_shade_back = out.scratch.shade_back;
-        for (auto &&[normal, front, back] :
-            std::views::zip(vertex_normal, vertex_shade_front, vertex_shade_back)) {
-            front = SHADE_OF(normal, 1.0);
-            back = SHADE_OF(normal, -1.0);
+        const double DEPTH = FOCAL_LENGTH / 3;
+        const Vec3 INVERSE_SCALE{1 / WIDTH, 1 / HEIGHT, 1 / DEPTH};
+        for (std::size_t i = 0; i < world.size(); ++i) {
+            const auto N = vertex_normal[i];
+            const double LENGTH = std::sqrt(dot(N, N));
+            if (LENGTH < 1e-12) {
+                vertex_shade_front[i] = vertex_shade_back[i] = 0;
+                continue;
+            }
+            const Vec3 SHEET_NORMAL{N.x * WIDTH, N.y * HEIGHT, N.z * DEPTH};
+            const auto SHADOW = fold_shadow(world,
+                i,
+                SHEET_NORMAL * (1 / std::sqrt(dot(SHEET_NORMAL, SHEET_NORMAL))),
+                INVERSE_SCALE);
+            const float INCIDENCE = static_cast<float>(dot(N, LIGHT_DIR) / LENGTH);
+            const float RIM = 1.F - std::min(1.F, static_cast<float>(std::abs(N.z) / LENGTH));
+            vertex_shade_front[i] =
+                SHADE_OF(INCIDENCE - static_cast<float>(LIGHT_DIR.z), RIM, SHADOW.front);
+            vertex_shade_back[i] =
+                SHADE_OF(-INCIDENCE - static_cast<float>(LIGHT_DIR.z), RIM, SHADOW.back);
         }
 
         // Perspective can reverse which side faces the eye even when the world normal's z sign does
@@ -251,10 +295,20 @@ namespace hyprimate {
             auto &q = projected[i];
             q = {p.x * 3.0 / denom, p.y * 3.0 / denom};
             const auto x = static_cast<float>(q.x), y = static_cast<float>(q.y);
-            const auto nx = static_cast<float>(normals[i].x), ny = static_cast<float>(normals[i].y);
-            const auto nz = static_cast<float>(normals[i].z);
-            out.vertices[i] = {x, y, nx, ny, nz};
-            out.vertices[i + SHEET_GRID_VERTICES] = {x, y, -nx, -ny, -nz};
+            const double LENGTH = std::sqrt(dot(normals[i], normals[i]));
+            const auto NORMAL = LENGTH > 0 ? normals[i] * (1 / LENGTH) : Vec3{};
+            const auto SHADOW = fold_shadow(world, i, NORMAL, {1, 1, 1});
+            // The shader needs only normal direction. Store each facing's crease
+            // term in its length instead of increasing the worker packet size.
+            const auto STORE = [&](std::size_t id, float scale) {
+                out.vertices[id] = {x,
+                    y,
+                    static_cast<float>(NORMAL.x * scale),
+                    static_cast<float>(NORMAL.y * scale),
+                    static_cast<float>(NORMAL.z * scale)};
+            };
+            STORE(i, 1.F + SHADOW.front);
+            STORE(i + SHEET_GRID_VERTICES, -(1.F + SHADOW.back));
             out.min_position.x = std::min(out.min_position.x, double(x));
             out.min_position.y = std::min(out.min_position.y, double(y));
             out.max_position.x = std::max(out.max_position.x, double(x));

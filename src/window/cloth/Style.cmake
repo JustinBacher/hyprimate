@@ -54,6 +54,15 @@ if(BUILD_TESTING)
     add_executable(cloth-replay EXCLUDE_FROM_ALL src/window/cloth/tests/ClothReplay.cpp)
     target_link_libraries(cloth-replay PRIVATE cloth-threaded)
 
+    if(TARGET wasm-cloth-gpu-package)
+        add_executable(shader-cloth-gpu-replay src/window/cloth/tests/ClothGpuReplay.cpp)
+        target_include_directories(shader-cloth-gpu-replay PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
+        target_link_libraries(shader-cloth-gpu-replay PRIVATE shader-gles cloth-oracle PkgConfig::TEST_EGL)
+        add_dependencies(shader-cloth-gpu-replay wasm-cloth-gpu-package)
+        add_test(NAME shader-cloth-gpu-replay COMMAND shader-cloth-gpu-replay
+            "${CMAKE_CURRENT_BINARY_DIR}/generated-shaders/wasm-cloth-gpu/effect.json")
+        set_tests_properties(shader-cloth-gpu-replay PROPERTIES SKIP_RETURN_CODE 77)
+    endif()
     add_executable(shader-cloth-package-replay
         src/window/cloth/tests/ClothPackageReplay.cpp)
     target_link_libraries(shader-cloth-package-replay PRIVATE

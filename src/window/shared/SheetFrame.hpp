@@ -78,8 +78,9 @@ namespace hyprimate {
         std::array<std::uint16_t, SHEET_TRIANGLES> order{};
     };
 
-    // Extent-independent projection and signed area-weighted normals for current-capture
-    // rasterization. The input is canonical world space, not a pixel-scaled SheetGrid.
+    // Extent-independent projection and two-sided normals. Nonzero normals carry
+    // a per-facing fold shadow in their length (1 + shadow). The input is canonical world space,
+    // not a pixel-scaled SheetGrid.
     struct NormalizedSheet {
         std::array<std::array<float, 5>, 2 * SHEET_GRID_VERTICES> vertices;
         std::array<std::uint16_t, 3 * SHEET_TRIANGLES> indices;

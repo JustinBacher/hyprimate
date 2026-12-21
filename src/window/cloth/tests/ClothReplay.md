@@ -23,9 +23,10 @@ coordinate just outside the sheet.
 ## Frozen baseline
 
 The tracked `cloth-reference.csv.gz` records the accepted whole-mesh CPU
-solver. Its 57×57 grid runs eight substeps per 120 Hz tick. Constraints are
-built from the mesh and processed as hinge, stretch, and attachment passes.
-Within the first two passes, each level contains vertex-disjoint constraints
+solver. Its 57×57 grid runs eight substeps per 120 Hz tick. Stretch, attachments
+and self-contact run on every substep. Bending runs on the first and fifth
+substeps, before stretch. Movement playback buffers one 60 Hz frame.
+Within the hinge and stretch passes, each level contains vertex-disjoint constraints
 and preserves the relative order of constraints that share a vertex. The
 hinge pass processes four constraints together on SSE2 hosts, with a scalar
 tail and fallback. A future compute backend can parallelize within each level

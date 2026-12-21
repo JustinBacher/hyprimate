@@ -17,7 +17,14 @@ namespace hyprimate::cloth {
         constexpr float DT = Solver::kTick / SUBSTEPS;
         constexpr float INVERSE_STEP_SQUARED = 1.0F / (DT * DT);
         constexpr float EDGE_ALPHA = 4e-6F * INVERSE_STEP_SQUARED;
-        constexpr float BEND_ALPHA = 1.2F * INVERSE_STEP_SQUARED;
+        // Stretch and contact need the full 960 Hz integration rate. Curvature
+        // changes more slowly: project hinges at 240 Hz, with a stiffer projection
+        // to compensate for fewer passes without locking sharp folds.
+        constexpr int BEND_INTERVAL = SUBSTEPS / 2;
+        constexpr float BEND_ALPHA = .6F * INVERSE_STEP_SQUARED;
+        constexpr float CELL = 1.F / SHEET_CELLS;
+        constexpr float SEARCH_RADIUS = 1.48F * CELL;
+        constexpr float CONTACT_GAP = .9F * CELL;
         constexpr float PI = 3.14159265358979323846F;
         constexpr std::size_t GRID = SHEET_CELLS + 1;
 
@@ -537,6 +544,107 @@ namespace hyprimate::cloth {
         }
     }
 
+    int Solver::self_contact_interval() const noexcept {
+        // Rigid translation does not require more searches. Fast relative motion
+        // can cross the margin between the search radius and the contact gap.
+        const Point CENTER = m_velocities[SHEET_GRID_VERTICES / 2];
+        float peak = 0;
+        for (const auto &velocity : m_velocities) {
+            peak = std::max(peak, lengthSquared(velocity - CENTER));
+        }
+        if (peak > 3.8F * 3.8F) return SUBSTEPS / 4;
+        if (peak > 3.F * 3.F) return SUBSTEPS / 2;
+        return SUBSTEPS;
+    }
+
+    bool Solver::panel_is_spread() const noexcept {
+        // Bound the separation along the dominant grid axis: each forward
+        // step gains at least the minimum edge component, and a perpendicular
+        // step loses at most the largest drift. Non-neighbors are >=2 steps apart.
+        float min_x = CELL, min_y = CELL, drift_x = 0, drift_y = 0;
+        for (std::size_t i = 0; i < SHEET_GRID_VERTICES; ++i) {
+            if (i % GRID != 0) {
+                const auto EDGE = m_positions[i] - m_positions[i - 1];
+                min_x = std::min(min_x, EDGE.x);
+                drift_y = std::max(drift_y, std::abs(EDGE.y));
+            }
+            if (i >= GRID) {
+                const auto EDGE = m_positions[i] - m_positions[i - GRID];
+                min_y = std::min(min_y, -EDGE.y);
+                drift_x = std::max(drift_x, std::abs(EDGE.x));
+            }
+        }
+        return 2 * std::min(min_x - drift_x, min_y - drift_y) > SEARCH_RADIUS;
+    }
+
+    void Solver::find_self_contacts() noexcept {
+        m_pairCount = 0;
+        if (panel_is_spread()) return;
+        constexpr Index EMPTY = std::numeric_limits<Index>::max();
+        constexpr std::size_t MASK = BIN_STRIDE * BIN_STRIDE - 1;
+        static_assert(SHEET_GRID_VERTICES < EMPTY && MASK < EMPTY);
+        m_heads.fill(EMPTY);
+        for (std::size_t i = 0; i < SHEET_GRID_VERTICES; ++i) {
+            const auto P = m_positions[i];
+            // Out-of-range motion must never reach a trapping WASM float-to-int conversion.
+            if (!(std::abs(P.x) < 1e7F && std::abs(P.y) < 1e7F)) return;
+            const auto X = static_cast<int>(std::floor(P.x / SEARCH_RADIUS));
+            const auto Y = static_cast<int>(std::floor(P.y / SEARCH_RADIUS));
+            const auto BIN =
+                (static_cast<std::size_t>(X) + BIN_STRIDE * static_cast<std::size_t>(Y)) & MASK;
+            m_bins[i] = static_cast<Index>(BIN);
+            m_links[i] = std::exchange(m_heads[BIN], static_cast<Index>(i));
+        }
+        // Half-stencil plus the remainder of our own chain visits each pair once.
+        // Bound visits as well as output for an edge-on or fully crumpled panel.
+        std::size_t budget = 24 * SHEET_GRID_VERTICES;
+        for (std::size_t i = 0; i < SHEET_GRID_VERTICES; ++i) {
+            const auto BIN = m_bins[i];
+            for (auto j : {m_links[i],
+                     m_heads[(BIN + 1) & MASK],
+                     m_heads[(BIN + BIN_STRIDE - 1) & MASK],
+                     m_heads[(BIN + BIN_STRIDE) & MASK],
+                     m_heads[(BIN + BIN_STRIDE + 1) & MASK]}) {
+                for (; j != EMPTY; j = m_links[j]) {
+                    if (budget-- == 0) return;
+                    if (lengthSquared(m_positions[i] - m_positions[j]) >=
+                        SEARCH_RADIUS * SEARCH_RADIUS)
+                        continue;
+                    if (m_inverseMasses[i] + m_inverseMasses[j] == 0) continue;
+                    // Structural edges and both shear diagonals already constrain these pairs.
+                    const auto DX = static_cast<int>(i % GRID) - static_cast<int>(j % GRID);
+                    const auto DY = static_cast<int>(i / GRID) - static_cast<int>(j / GRID);
+                    if (std::abs(DX) <= 1 && std::abs(DY) <= 1) continue;
+                    m_pairs[m_pairCount++] = {static_cast<Index>(i), j};
+                    if (m_pairCount == m_pairs.size()) return;
+                }
+            }
+        }
+    }
+
+    void Solver::solve_self_contacts(float maxCorrection) noexcept {
+        for (const auto &[a, b] : std::span(m_pairs).first(m_pairCount)) {
+            auto normal = m_positions[a] - m_positions[b];
+            const float SQUARED = lengthSquared(normal);
+            if (SQUARED >= CONTACT_GAP * CONTACT_GAP) continue;
+            const float DISTANCE = std::sqrt(SQUARED);
+            if (DISTANCE < 1e-7F) {
+                normal = m_previous[a] - m_previous[b];
+                const float OLD = std::sqrt(lengthSquared(normal));
+                normal = OLD > 1e-7F ? normal / OLD : Point{0, 0, 1};
+            } else {
+                normal = normal / DISTANCE;
+            }
+            // Unilateral, compliant separation. Limit the impulse when starting
+            // from a deeply gathered curtain; velocity is reconstructed below.
+            const float INVERSE_MASS = m_inverseMasses[a] + m_inverseMasses[b];
+            const auto CORRECTION =
+                normal * (std::min(CONTACT_GAP - DISTANCE, maxCorrection) / (INVERSE_MASS + .2F));
+            m_positions[a] += CORRECTION * m_inverseMasses[a];
+            m_positions[b] -= CORRECTION * m_inverseMasses[b];
+        }
+    }
+
     void Solver::step(const StepSettings &settings) noexcept {
         const float DAMPING = std::max(0.0F, 1 - settings.damping * DT);
         const float GRAVITY = settings.gravity * DT;
@@ -569,7 +677,10 @@ namespace hyprimate::cloth {
                 m_planes[i] = contact_plane(m_positions[i], ACTIVE, SELECTED_BACKING);
             }
         }
+        const int INTERVAL = self_contact_interval();
+        const float MAX_CORRECTION = (INTERVAL == SUBSTEPS ? .08F : .10F) * CELL;
         for (int iteration = 0; iteration < SUBSTEPS; ++iteration) {
+            if (iteration % INTERVAL == 0) find_self_contacts();
             for (std::size_t i = 0; i < m_positions.size(); ++i) {
                 auto &velocity = m_velocities[i];
                 if (m_inverseMasses[i] > 0) {
@@ -579,9 +690,10 @@ namespace hyprimate::cloth {
                 m_previous[i] = m_positions[i];
                 m_positions[i] += velocity * DT;
             }
-            solve_hinges();
+            if (iteration % BEND_INTERVAL == 0) solve_hinges();
             solve_edges();
             solve_attachments();
+            solve_self_contacts(MAX_CORRECTION);
             for (std::size_t i = 0; i < m_positions.size(); ++i) {
                 if (m_inverseMasses[i] == 0) {
                     continue;

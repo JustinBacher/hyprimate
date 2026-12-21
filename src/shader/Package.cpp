@@ -553,7 +553,7 @@ namespace hyprimate::shader {
                 require(items.is_object() && items.size() <= MAX_TEXTURES, "invalid fields");
                 for (const auto &[name, json] : items.items()) {
                     PathGuard field_guard("fields", name);
-                    fields(json, {"type", "domain", "scale", "ping_pong", "lifetime"});
+                    fields(json, {"type", "domain", "scale", "ping_pong", "lifetime", "path"});
                     Field parsed_field;
                     parsed_field.name = name;
                     auto parsed_type = compute::parse_type(field(json, "type", text));
@@ -578,10 +578,22 @@ namespace hyprimate::shader {
                         parsed_field.ping_pong = boolean(json.at("ping_pong"));
                     if (json.contains("lifetime"))
                         parsed_field.lifetime = lifetime(json.at("lifetime"));
+                    require(!json.contains("path") || parsed_field.domain,
+                        "field assets require a fixed domain");
                     if (parsed_field.domain) {
                         auto layout =
                             compute::field_layout({parsed_field.type, *parsed_field.domain});
                         require(bool(layout), "invalid field domain or size: " + name);
+                        if (json.contains("path")) {
+                            auto raw = read_asset_text(base,
+                                text(json.at("path")),
+                                "field",
+                                std::min<std::size_t>(layout->logical_bytes, 32 * MiB));
+                            require(
+                                raw.size() == layout->logical_bytes, "field asset size mismatch");
+                            parsed_field.initial.resize(raw.size());
+                            std::memcpy(parsed_field.initial.data(), raw.data(), raw.size());
+                        }
                         storage += layout->storage_bytes * (parsed_field.ping_pong ? 2 : 1);
                         require(storage <= MAX_INSTANCE_BYTES, "instance storage exceeds 128 MiB");
                     }
@@ -1009,6 +1021,8 @@ namespace hyprimate::shader {
                     "partial_close_source",
                     "gpu_update",
                     "worker",
+                    "handoff_field",
+                    "compute_schedule",
                     "handoff_bytes",
                     "fuel_per_quantum",
                     "presentation_checkpoints",
@@ -1029,6 +1043,12 @@ namespace hyprimate::shader {
                 profile.output_layout = boolean(json.at("output_layout"));
             if (json.contains("partial_close_source"))
                 profile.partial_close_source = boolean(json.at("partial_close_source"));
+            if (json.contains("handoff_field")) {
+                auto ref = reference(package, json.at("handoff_field"));
+                require(ref.kind == ResourceKind::Field && ref.side == Side::Single,
+                    "expected single handoff field");
+                profile.handoff_field = ref.index;
+            }
             if (json.contains("handoff_bytes"))
                 profile.handoff_bytes =
                     natural(json.at("handoff_bytes"), 1, wasm::WorkerMaxHandoffBytes);
@@ -1134,6 +1154,36 @@ namespace hyprimate::shader {
                 parameters("model_parameters", options.model_parameters);
                 parameters("history_parameters", options.history_parameters);
                 profile.capture_projection = std::move(options);
+            }
+            if (json.contains("compute_schedule")) {
+                PathGuard guard("compute_schedule");
+                const auto &schedule = json.at("compute_schedule");
+                array(schedule, MAX_PASSES);
+                require(!schedule.empty(), "empty compute schedule");
+                for (const auto &item : schedule) {
+                    fields(item, {"passes", "gate", "minimum", "repeat", "index"});
+                    ComputeGroup group;
+                    const auto &names = item.at("passes");
+                    array(names, MAX_PASSES);
+                    for (const auto &name : names) {
+                        auto it = std::ranges::find(package.passes, text(name), &Pass::name);
+                        require(it != package.passes.end(), "unknown scheduled pass");
+                        group.passes.push_back(static_cast<unsigned>(it - package.passes.begin()));
+                    }
+                    if (item.contains("gate")) {
+                        auto it = std::ranges::find(
+                            package.parameters, text(item.at("gate")), &Parameter::name);
+                        require(it != package.parameters.end(), "unknown compute gate");
+                        group.gate = static_cast<unsigned>(it - package.parameters.begin());
+                    }
+                    if (item.contains("minimum"))
+                        group.minimum = natural(item.at("minimum"), 1, MAX_ITERATIONS);
+                    if (item.contains("repeat"))
+                        group.repeat = natural(item.at("repeat"), 1, MAX_ITERATIONS);
+                    if (item.contains("index"))
+                        group.index = natural(item.at("index"), 0, MAX_ITERATIONS);
+                    profile.compute_schedule.push_back(std::move(group));
+                }
             }
             package.window_lifecycle = std::move(profile);
         }
@@ -1720,11 +1770,11 @@ namespace hyprimate::shader {
                     package.live_parameter_mask |= bit;
                 }
             }
-            if (root.contains("window_lifecycle"))
-                window_lifecycle(package, root.at("window_lifecycle"));
             resources(package, root, file.parent_path());
             meshes(package, root, file.parent_path());
             passes(package, root, file.parent_path());
+            if (root.contains("window_lifecycle"))
+                window_lifecycle(package, root.at("window_lifecycle"));
             if (root.contains("continuations"))
                 continuations(package, root.at("continuations"), has_optional_screen_layers);
             if (root.contains("environment")) {

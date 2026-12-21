@@ -87,7 +87,18 @@ namespace hyprimate::shader {
     // Shared ceiling for lifecycle and worker fuel quanta.
     inline constexpr std::uint64_t MAX_FUEL_PER_QUANTUM = 128'000'000;
     inline constexpr std::uint64_t MAX_WORKER_FUEL_PER_QUANTUM = MAX_FUEL_PER_QUANTUM;
+    // A bounded sequence within a single window Update batch. The group index
+    // extends hypr_iteration across repeats without duplicating kernel programs.
+    struct ComputeGroup {
+        std::vector<unsigned> passes;
+        std::optional<unsigned> gate;
+        int minimum = 1;
+        unsigned repeat = 1, index = 0;
+        bool operator==(const ComputeGroup &) const = default;
+    };
     struct WindowLifecycle {
+        std::vector<ComputeGroup> compute_schedule;
+        std::optional<unsigned> handoff_field;
         unsigned version = 1;
         bool drive_body = false;
         bool settle_open_fade = false;
@@ -209,6 +220,7 @@ namespace hyprimate::shader {
         std::optional<float> scale;
         Lifetime lifetime = Lifetime::Persistent;
         bool ping_pong = false;
+        std::vector<std::byte> initial;
         bool operator==(const Field &) const = default;
     };
     struct Buffer {

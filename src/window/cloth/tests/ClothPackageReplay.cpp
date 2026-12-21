@@ -547,10 +547,18 @@ void main() { color = texelFetch(layer, ivec2(gl_FragCoord.xy), 0); }
             const float length = std::sqrt(nx * nx + ny * ny + nz * nz);
             float shade = 0;
             if (length >= 1e-12F && shading > 0) {
-                const float diff = (nx * lx + ny * ly + nz * lz) / length - lz;
-                shade = std::clamp(
-                    (diff >= 0 ? diff / (1 - lz) : diff / (1 + lz)) * 1.8F * shading, -1.F, 1.F);
-                if (shade > 0) shade *= shine;
+                const float occlusion = std::clamp(std::hypot(float_at(vertices, id * 5 + 2),
+                                                       float_at(vertices, id * 5 + 3),
+                                                       float_at(vertices, id * 5 + 4)) -
+                                                       1.F,
+                    0.F,
+                    .32F);
+                const float tilt = (nx * lx + ny * ly + nz * lz) / length - lz;
+                const float rim = 1.F - std::abs(nz / length);
+                const float diffuse = (tilt > 0 ? .36F : .43F) * tilt;
+                const float value = (diffuse + .065F * rim * rim - occlusion) * shading / .7F;
+                shade = value <= 0 ? std::max(-1.F, value / .60F)
+                                   : std::min(1.F, value / .105F) * shine;
             }
             const int got = static_cast<int>(std::lround((shade + 1.F) * 1023.5F));
             const int steps = std::abs(got - (wanted >> 12));

@@ -1277,6 +1277,11 @@ namespace {
                 answered.push_back(pose(animation).p);
             }
         }
+        // A ready answer to the first drag must be visible by the second frame.
+        // Otherwise a longer playback queue could pass the timing comparison below
+        // simply by showing the flat sheet for several frames.
+        constexpr auto HEM_CENTER = static_cast<std::size_t>(SHEET_CELLS * GRID + GRID / 2);
+        CHECK(answered[1][HEM_CENTER].x * WINDOW.w < -1.0);
         ClothFlutter cloth;
         cloth.begin_movement(params, 3, WINDOW);
         CHECK(cloth.wait_for_snapshots(2));

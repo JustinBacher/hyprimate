@@ -653,8 +653,11 @@ bool SPackageWindowBackend::can_retain_close(
     const auto &source = state.banks[static_cast<std::size_t>(state.event)].program;
     const auto &to = target.program->program.package().window_lifecycle;
     const auto &from = source->program.package().window_lifecycle;
-    return motion_event(state.event) && from && to && to->worker_version == 3 &&
-           from->handoff_bytes && from->handoff_bytes == to->handoff_bytes;
+    // Synchronous scratch has no worker scene receipt. Acquire a fresh Close rather
+    // than retaining a predecessor whose handoff prepare_mapped_close must discard.
+    return motion_event(state.event) && from && from->worker_version == 3 && to &&
+           to->worker_version == 3 && from->handoff_bytes &&
+           from->handoff_bytes == to->handoff_bytes;
 }
 bool SPackageWindowBackend::supports_mapped_capture(const State &state, ResourceData &) noexcept {
     return state.renderer && state.event != shader::Event::Close &&

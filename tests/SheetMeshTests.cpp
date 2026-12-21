@@ -133,6 +133,29 @@ int main() {
         CHECK(projected_area > 0);
         CHECK(frame.shade[0][0] > -0.85F && frame.shade[0][0] < -0.6F);
     }
+    // A ridge and a valley can have the same tangent at their center. Only
+    // the valley should be occluded on the visible side; the back is reversed.
+    {
+        SheetGrid fold{};
+        constexpr auto CENTER = SHEET_GRID_VERTICES / 2;
+        constexpr auto TRIANGLE = (SHEET_CELLS / 2 * SHEET_CELLS + SHEET_CELLS / 2) * 2;
+        NormalizedSheet packet;
+        for (double sign : {1., -1.}) {
+            for (std::size_t i = 0; i < fold.size(); ++i) {
+                const auto uv = sheet_uv(i);
+                fold[i] = {uv.x - .5, uv.y - .5, sign * .4 * std::abs(uv.x - .5)};
+            }
+            project_normalized_sheet(fold, packet);
+            project_sheet(fold, {1, 1}, .7, frame, 0);
+            const auto front = packet.vertices[CENTER][4];
+            const auto back = -packet.vertices[CENTER + SHEET_GRID_VERTICES][4];
+            CHECK(sign * (front - back) > .1);
+            if (sign > 0)
+                CHECK(frame.shade[TRIANGLE][0] < -.1F);
+            else
+                CHECK(near(frame.shade[TRIANGLE][0], 0));
+        }
+    }
     // One normalized packet must describe the native projection at independently
     // changing aspect ratios, including order and the perspective-facing copy.
     {
@@ -156,8 +179,13 @@ int main() {
             for (std::size_t i = 0; i < pixels.size(); ++i) {
                 CHECK(near(packet.vertices[i][0], native.position[i].x));
                 CHECK(near(packet.vertices[i][1], native.position[i].y));
-                for (int c = 2; c < 5; ++c)
-                    CHECK(packet.vertices[i][c] == -packet.vertices[i + SHEET_GRID_VERTICES][c]);
+                const auto &a = packet.vertices[i];
+                const auto &b = packet.vertices[i + SHEET_GRID_VERTICES];
+                const float front_length = std::hypot(a[2], a[3], a[4]);
+                const float back_length = std::hypot(b[2], b[3], b[4]);
+                CHECK(front_length >= .99999F && front_length <= 1.32001F);
+                CHECK(back_length >= .99999F && back_length <= 1.32001F);
+                for (int c = 2; c < 5; ++c) CHECK(near(a[c] / front_length, -b[c] / back_length));
             }
             for (std::size_t t = 0; t < SHEET_TRIANGLES; ++t) {
                 const auto &corners = sheet_triangle(native.order[t]);

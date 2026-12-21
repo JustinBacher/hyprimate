@@ -1209,9 +1209,14 @@ namespace hyprimate::shader::package_detail {
                     "invalid field lifetime");
                 require(field.domain.has_value() != field.scale.has_value(),
                     "field requires exactly one of domain or scale");
+                require(field.initial.empty() || (field.domain && !field.ping_pong &&
+                                                     field.lifetime == Lifetime::Persistent),
+                    "field assets require fixed persistent single fields");
                 if (field.domain) {
                     const auto layout = compute::field_layout({field.type, *field.domain});
                     require(bool(layout), "invalid field domain");
+                    require(field.initial.empty() || field.initial.size() == layout->logical_bytes,
+                        "invalid field asset size");
                     bytes += layout->storage_bytes * (field.ping_pong ? 2 : 1);
                 } else
                     require(std::isfinite(*field.scale) && *field.scale > 0 && *field.scale <= 1,
@@ -1591,6 +1596,60 @@ namespace hyprimate::shader::package_detail {
                                       (render && binding.resource.kind == ResourceKind::Field);
                            });
                 };
+                if (profile.handoff_field) {
+                    require(!profile.worker_version && profile.handoff_bytes &&
+                                *profile.handoff_field < p.fields.size(),
+                        "handoff field requires synchronous handoff");
+                    const auto &field = p.fields[*profile.handoff_field];
+                    require(
+                        field.domain && !field.ping_pong && field.lifetime == Lifetime::Persistent,
+                        "handoff requires fixed persistent single field");
+                    auto layout = compute::field_layout({field.type, *field.domain});
+                    require(layout && layout->logical_bytes < *profile.handoff_bytes,
+                        "handoff field too large");
+                }
+                if (!profile.compute_schedule.empty()) {
+                    require(!profile.worker_version && p.continuations.empty() &&
+                                profile.compute_schedule.size() <= MAX_PASSES &&
+                                std::ranges::all_of(p.fields,
+                                    [](const Field &f) {
+                                        return f.domain && f.lifetime == Lifetime::Persistent;
+                                    }),
+                        "compute schedule requires synchronous fixed persistent fields");
+                    auto first = profile.raster_begin();
+                    auto end = first;
+                    while (end < ordinary_end && p.passes[end].compute &&
+                           p.passes[end].phase == Phase::Update)
+                        ++end;
+                    for (auto j = end; j < ordinary_end; ++j)
+                        require(p.passes[j].phase == Phase::Render,
+                            "scheduled updates must form a single compute batch");
+                    std::set<unsigned> covered;
+                    std::uint64_t dispatches = 0;
+                    for (const auto &group : profile.compute_schedule) {
+                        require(group.repeat && group.repeat <= MAX_ITERATIONS &&
+                                    group.index <= MAX_ITERATIONS && !group.passes.empty() &&
+                                    group.passes.size() <= MAX_PASSES && group.minimum > 0 &&
+                                    (group.gate || group.minimum == 1),
+                            "invalid compute group");
+                        if (group.gate) {
+                            require(*group.gate < p.parameters.size() &&
+                                        std::ranges::find(project.cpu_parameters, *group.gate) !=
+                                            project.cpu_parameters.end(),
+                                "compute gate must be written by Project");
+                            const auto type = p.parameters[*group.gate].initial.type;
+                            require(type == ValueType::Int || type == ValueType::Bool,
+                                "compute gate must be int or bool");
+                        }
+                        for (auto j : group.passes) {
+                            require(j >= first && j < end, "scheduled pass outside compute batch");
+                            covered.insert(j);
+                            dispatches += std::uint64_t(group.repeat) * p.passes[j].iterations;
+                        }
+                    }
+                    require(covered.size() == end - first && dispatches <= 512,
+                        "incomplete or oversized compute schedule");
+                }
                 bool presented = false, kernel_update = false;
                 for (std::size_t i = profile.raster_begin(); i < ordinary_end; ++i) {
                     IndexGuard pass_guard(i, RootPath{});

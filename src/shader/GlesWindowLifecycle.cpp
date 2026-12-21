@@ -466,9 +466,16 @@ namespace hyprimate::shader {
                     return 0;
                 }
                 case wasm::Operation::WorkerStageHandoff: {
-                    const auto size = c.package.window_lifecycle->handoff_bytes;
+                    const auto &profile = *c.package.window_lifecycle;
+                    auto size = profile.handoff_bytes.value_or(0);
+                    // Field-backed handoffs stage only the guest prefix. Geometry stays on
+                    // the device until a caller takes the committed handoff.
+                    if (profile.handoff_field) {
+                        const auto &field = c.package.fields[*profile.handoff_field];
+                        size -= compute::field_layout({field.type, *field.domain})->logical_bytes;
+                    }
                     auto &staged = cpu.window->staged_handoff;
-                    if (!c.pose || !size || data.size() != *size || !staged.bytes.empty() ||
+                    if (!c.pose || !size || data.size() != size || !staged.bytes.empty() ||
                         (c.observation.event != HYPRIMATE_MOVE &&
                             c.observation.event != HYPRIMATE_RESIZE))
                         return reject("unexpected or invalid window handoff");
@@ -813,6 +820,8 @@ namespace hyprimate::shader {
         HyprimateWindowPoseResultV1 pose{};
         const auto &gpu = self.owner->package.window_lifecycle->gpu_update;
         std::uint64_t required_parameter_writes = 0;
+        for (const auto &group : self.owner->package.window_lifecycle->compute_schedule)
+            if (group.gate) required_parameter_writes |= std::uint64_t{1} << *group.gate;
         if (gpu) {
             if (self.gpu.first_owner.textures && gpu->extent_parameters) {
                 for (const auto index : *gpu->extent_parameters)

@@ -14,11 +14,17 @@ void main() {
     shade_coord = 0.0;
     if (length_n >= 1e-12 && cloth_material.y > 0.0) {
         vec3 light = normalize(vec3(-0.35, -0.55, 0.76));
-        float diff = dot(n / length_n, light) - light.z;
-        float response = diff >= 0.0 ? diff / (1.0 - light.z) : diff / (1.0 + light.z);
-        float shade = clamp(response * 1.8 * cloth_material.y, -1.0, 1.0);
-        shade_coord = shade > 0.0 ? shade * cloth_material.z : shade;
+        float occlusion = clamp(length(cloth_normal) - 1.0, 0.0, 0.32);
+        vec3 normal = n / length_n;
+        float tilt = dot(normal, light) - light.z;
+        float rim = 1.0 - abs(normal.z);
+        float diffuse = (tilt > 0.0 ? 0.36 : 0.43) * tilt;
+        float value = (diffuse + 0.065 * rim * rim - occlusion) * cloth_material.y / 0.7;
+        shade_coord = value <= 0.0 ? max(-1.0, value / 0.60)
+                                  : min(1.0, value / 0.105) * cloth_material.z;
     }
+    // Interpolate the same normalized ramp coordinate as the native sheet.
+    shade_coord = (128.5 + shade_coord * 127.0) / 256.0;
     cloth_alpha = cloth_material.x;
     // Match the native sheet's pixel-space rounding before clip conversion.
     vec2 pixel = size * (vec2(0.5) + cloth_position);

@@ -1,0 +1,270 @@
+{
+  "version": 2,
+  "blur_mask": true,
+  "events": ["move"],
+  "wasm": {"path": "simulation.wasm", "abi": 1},
+  "parameters": {
+    "strength": {"type": "float", "default": 0.65, "min": 0.0, "max": 1.5},
+    "flutter": {"type": "float", "default": 0.5, "min": 0.0, "max": 1.0},
+    "shading": {"type": "float", "default": 0.7, "min": 0.0, "max": 1.0},
+    "variation": {"type": "float", "default": 0.5, "min": 0.0, "max": 1.0},
+    "shine": {"type": "float", "default": 0.0, "min": 0.0, "max": 1.0},
+    "springiness": {"type": "float", "default": 0.0, "min": 0.0, "max": 1.0},
+    "gravity": {"type": "float", "default": 1.0, "min": 0.0, "max": 3.0},
+    "steps": {"type": "int", "default": 0, "min": 0, "max": 2},
+    "reset_sim": {"type": "bool", "default": false},
+    "phase_seed": {"type": "float", "default": 0, "min": 0, "max": 6.284},
+    "blend_tick": {"type": "float", "default": 0, "min": 0, "max": 1},
+    "flat_mix": {"type": "float", "default": 0, "min": 0, "max": 1},
+    "motion0": {"type": "vec4", "default": [0, 0, 0, 0]},
+    "motion1": {"type": "vec4", "default": [0, 0, 0, 0]},
+    "flow0": {"type": "vec4", "default": [0, 0, 0, 0]},
+    "flow1": {"type": "vec4", "default": [0, 0, 0, 0]},
+    "pins00": {"type": "vec4", "default": [0, 0, 0, 0]},
+    "pins01": {"type": "vec4", "default": [0, 0, 0, 0]},
+    "pins02": {"type": "vec4", "default": [0, 0, 0, 0]},
+    "pins03": {"type": "vec4", "default": [0, 0, 0, 0]},
+    "pins04": {"type": "vec4", "default": [0, 0, 0, 0]},
+    "pins05": {"type": "vec4", "default": [0, 0, 0, 0]},
+    "pins06": {"type": "vec4", "default": [0, 0, 0, 0]},
+    "pins07": {"type": "vec4", "default": [0, 0, 0, 0]},
+    "pins08": {"type": "vec4", "default": [0, 0, 0, 0]},
+    "pins09": {"type": "vec4", "default": [0, 0, 0, 0]},
+    "pins10": {"type": "vec4", "default": [0, 0, 0, 0]},
+    "pins11": {"type": "vec4", "default": [0, 0, 0, 0]},
+    "pins12": {"type": "vec4", "default": [0, 0, 0, 0]},
+    "pins13": {"type": "vec4", "default": [0, 0, 0, 0]},
+    "pins14": {"type": "vec4", "default": [0, 0, 0, 0]},
+    "pins15": {"type": "vec4", "default": [0, 0, 0, 0]},
+    "pins16": {"type": "vec4", "default": [0, 0, 0, 0]},
+    "pins17": {"type": "vec4", "default": [0, 0, 0, 0]},
+    "pins18": {"type": "vec4", "default": [0, 0, 0, 0]},
+    "pins19": {"type": "vec4", "default": [0, 0, 0, 0]},
+    "pins20": {"type": "vec4", "default": [0, 0, 0, 0]},
+    "pins21": {"type": "vec4", "default": [0, 0, 0, 0]},
+    "pins22": {"type": "vec4", "default": [0, 0, 0, 0]},
+    "pins23": {"type": "vec4", "default": [0, 0, 0, 0]},
+    "pins24": {"type": "vec4", "default": [0, 0, 0, 0]},
+    "pins25": {"type": "vec4", "default": [0, 0, 0, 0]},
+    "pins26": {"type": "vec4", "default": [0, 0, 0, 0]},
+    "pins27": {"type": "vec4", "default": [0, 0, 0, 0]},
+    "pins28": {"type": "vec4", "default": [0, 0, 0, 0]},
+    "pins29": {"type": "vec4", "default": [0, 0, 0, 0]}
+  },
+  "window_lifecycle": {
+    "mapped_blur": true,
+    "blur_source": "shape",
+    "version": 1,
+    "drive_body": false,
+    "motion_trigger": "translation",
+    "handoff_bytes": 78008,
+    "handoff_field": "snapshot",
+    "compute_schedule": [
+      {"passes": ["reset", "seed_history"], "gate": "reset_sim"},
+      {"passes": ["air", "maxrow", "limit"], "gate": "steps", "minimum": 1, "repeat": 1, "index": 0},
+      {
+        "passes": ["bend", "stretch", "tiles", "clusters", "contact"],
+        "gate": "steps",
+        "minimum": 1,
+        "repeat": 8,
+        "index": 0
+      },
+      {"passes": ["publish"], "gate": "steps", "minimum": 1, "repeat": 1, "index": 0},
+      {"passes": ["air", "maxrow", "limit"], "gate": "steps", "minimum": 2, "repeat": 1, "index": 1},
+      {
+        "passes": ["bend", "stretch", "tiles", "clusters", "contact"],
+        "gate": "steps",
+        "minimum": 2,
+        "repeat": 8,
+        "index": 8
+      },
+      {"passes": ["publish"], "gate": "steps", "minimum": 2, "repeat": 1, "index": 1},
+      {"passes": ["playback", "surface", "checkpoint"]}
+    ]
+  },
+  "meshes": {"cloth": {"primitive": "triangles", "count": 18816}},
+  "passes": [
+    {"name": "begin", "phase": "initialize", "cpu": "begin"},
+    {"name": "observe", "phase": "update", "cpu": "observe"},
+    {
+      "name": "project",
+      "phase": "update",
+      "cpu": "project",
+      "parameters": [
+        "steps",
+        "reset_sim",
+        "phase_seed",
+        "blend_tick",
+        "flat_mix",
+        "motion0",
+        "motion1",
+        "flow0",
+        "flow1",
+        "pins00",
+        "pins01",
+        "pins02",
+        "pins03",
+        "pins04",
+        "pins05",
+        "pins06",
+        "pins07",
+        "pins08",
+        "pins09",
+        "pins10",
+        "pins11",
+        "pins12",
+        "pins13",
+        "pins14",
+        "pins15",
+        "pins16",
+        "pins17",
+        "pins18",
+        "pins19",
+        "pins20",
+        "pins21",
+        "pins22",
+        "pins23",
+        "pins24",
+        "pins25",
+        "pins26",
+        "pins27",
+        "pins28",
+        "pins29"
+      ]
+    },
+    {
+      "name": "reset",
+      "phase": "update",
+      "kernel": "reset.glsl",
+      "inputs": {"table": "atlas"},
+      "outputs": ["positions.write", "velocities.write", "coefficients"]
+    },
+    {
+      "name": "seed_history",
+      "phase": "update",
+      "kernel": "seed_history.glsl",
+      "inputs": {"pos": "positions.read"},
+      "outputs": ["samples.write"]
+    },
+    {
+      "name": "air",
+      "phase": "update",
+      "kernel": "air.glsl",
+      "inputs": {"pos": "positions.read", "vel": "velocities.read", "coeff": "coefficients", "table": "atlas"},
+      "outputs": ["velocities.write", "predicted.write"]
+    },
+    {
+      "name": "maxrow",
+      "phase": "update",
+      "kernel": "maxrow.glsl",
+      "inputs": {"vel": "velocities.read"},
+      "outputs": ["peaks"]
+    },
+    {
+      "name": "limit",
+      "phase": "update",
+      "kernel": "limit.glsl",
+      "inputs": {"peaks": "peaks"},
+      "outputs": ["cap"]
+    },
+    {
+      "name": "bend",
+      "phase": "update",
+      "kernel": "bend.glsl",
+      "inputs": {"pos": "predicted.read", "table": "atlas"},
+      "outputs": ["predicted.write"],
+      "iterations": 14
+    },
+    {
+      "name": "stretch",
+      "phase": "update",
+      "kernel": "stretch.glsl",
+      "inputs": {"pos": "predicted.read", "table": "atlas", "coeff": "coefficients"},
+      "outputs": ["predicted.write"],
+      "iterations": 4
+    },
+    {
+      "name": "tiles",
+      "phase": "update",
+      "kernel": "tiles.glsl",
+      "inputs": {"pos": "predicted.read"},
+      "outputs": ["tile_bounds"]
+    },
+    {
+      "name": "clusters",
+      "phase": "update",
+      "kernel": "clusters.glsl",
+      "inputs": {"tiles": "tile_bounds"},
+      "outputs": ["cluster_bounds"]
+    },
+    {
+      "name": "contact",
+      "phase": "update",
+      "kernel": "contact.glsl",
+      "inputs": {
+        "pos": "predicted.read",
+        "oldpos": "positions.read",
+        "vel": "velocities.read",
+        "tiles": "tile_bounds",
+        "clusters": "cluster_bounds",
+        "cap": "cap"
+      },
+      "outputs": ["positions.write", "velocities.write", "predicted.write"]
+    },
+    {
+      "name": "publish",
+      "phase": "update",
+      "kernel": "publish.glsl",
+      "inputs": {"pos": "positions.read", "vel": "velocities.read", "history": "samples.read"},
+      "outputs": ["samples.write"]
+    },
+    {
+      "name": "playback",
+      "phase": "update",
+      "kernel": "playback.glsl",
+      "inputs": {"history": "samples.read", "table": "atlas"},
+      "outputs": ["world", "shown_velocity"]
+    },
+    {
+      "name": "surface",
+      "phase": "update",
+      "kernel": "surface.glsl",
+      "inputs": {"world": "world"},
+      "outputs": ["screen", "front", "back"]
+    },
+    {
+      "name": "checkpoint",
+      "phase": "update",
+      "kernel": "checkpoint.glsl",
+      "inputs": {"world": "world", "velocity": "shown_velocity"},
+      "outputs": ["snapshot"]
+    },
+    {
+      "name": "present",
+      "mesh": "cloth",
+      "vertex": "cloth.vert",
+      "fragment": "cloth.frag",
+      "inputs": {"screenP": "screen", "frontN": "front", "backN": "back"},
+      "depth_test": "less_equal",
+      "outputs": ["output"]
+    }
+  ],
+  "fields": {
+    "positions": {"type": "vec4", "domain": [57, 57], "ping_pong": true},
+    "velocities": {"type": "vec4", "domain": [57, 57], "ping_pong": true},
+    "predicted": {"type": "vec4", "domain": [57, 57], "ping_pong": true},
+    "coefficients": {"type": "vec4", "domain": [57, 57]},
+    "world": {"type": "vec4", "domain": [57, 57]},
+    "shown_velocity": {"type": "vec4", "domain": [57, 57]},
+    "screen": {"type": "vec4", "domain": [57, 57]},
+    "front": {"type": "vec4", "domain": [57, 57]},
+    "back": {"type": "vec4", "domain": [57, 57]},
+    "atlas": {"type": "ivec4", "domain": [57, 1140], "path": "topology.u32le"},
+    "peaks": {"type": "float", "domain": [57]},
+    "cap": {"type": "float", "domain": [1]},
+    "tile_bounds": {"type": "vec4", "domain": [19, 19]},
+    "cluster_bounds": {"type": "vec4", "domain": [7, 7]},
+    "samples": {"type": "vec4", "domain": [57, 228], "ping_pong": true},
+    "snapshot": {"type": "vec2", "domain": [57, 171]}
+  }
+}

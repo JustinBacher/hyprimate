@@ -877,6 +877,13 @@ namespace hyprimate::shader {
             for (unsigned side = 0; side < sides; ++side) {
                 const auto before = program.compute_device->statistics();
                 auto field = program.compute_device->allocate(pair.descriptor);
+                if (field && !package.fields[i].initial.empty()) {
+                    auto result = program.compute_device->upload(*field, package.fields[i].initial);
+                    if (!result)
+                        return fail(error,
+                            "initializing field '" + package.fields[i].name +
+                                "': " + result.error());
+                }
                 const auto after = program.compute_device->statistics();
                 compute_stats.allocations += after.allocations - before.allocations;
                 compute_stats.pool_hits += after.pool_hits - before.pool_hits;

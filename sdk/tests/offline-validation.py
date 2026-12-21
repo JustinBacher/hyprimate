@@ -33,15 +33,16 @@ from pathlib import Path
 
 INVALID_EGL_PLATFORM = "hyprimate-invalid-offline-platform"
 
-BLUEPRINT_MANIFESTS = 35
-BLUEPRINT_SHADER_SOURCES = 159
+BLUEPRINT_MANIFESTS = 36
+BLUEPRINT_SHADER_SOURCES = 174
 SHADER_SUFFIXES = frozenset({".vert", ".frag", ".glsl"})
-# The blueprint's ten integer/bitwise sources: six gl_VertexID manifests
+# The blueprint's eleven integer/bitwise sources: seven gl_VertexID manifests
 # and four uint/uvec kernels or helpers. The wasm-* packages need built
 # wasm assets, so only rotation.vert and seed.glsl are reachable through
 # the validator from a clean checkout; the rest are checked tree-side.
 BLUEPRINT_VERTEX_ID_SOURCES = (
     "effects/rotation/rotation.vert",
+    "effects/wasm-cloth-gpu/cloth.vert",
     "effects/wasm-bubble-formation/microbubble.vert",
     "effects/wasm-bubble/microbubble.vert",
     "effects/wasm-bubble/particle.vert",

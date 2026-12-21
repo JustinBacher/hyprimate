@@ -1108,10 +1108,14 @@ namespace hyprimate::shader {
                         return false;
                     }
                 }
-                for (std::size_t pass_index = i; pass_index < end; ++pass_index) {
+                const auto dispatch_pass = [&](std::size_t pass_index, unsigned group_index) {
                     for (unsigned iteration = 0; iteration < passes[pass_index].iterations;
                         ++iteration) {
-                        if (!dispatch_compute(pass_index, iteration, frame, batch, error)) {
+                        if (!dispatch_compute(pass_index,
+                                group_index * passes[pass_index].iterations + iteration,
+                                frame,
+                                batch,
+                                error)) {
                             batch = {};
                             discard_errors();
                             transaction.faulted = phase != Phase::Render;
@@ -1129,6 +1133,21 @@ namespace hyprimate::shader {
                                 break;
                         }
                     }
+                    return true;
+                };
+                const auto &profile = owner->package.window_lifecycle;
+                if (profile && !profile->compute_schedule.empty()) {
+                    for (const auto &group : profile->compute_schedule) {
+                        if (group.gate &&
+                            (*frame.raster_values)[*group.gate].integer < group.minimum)
+                            continue;
+                        for (unsigned repeat = 0; repeat < group.repeat; ++repeat)
+                            for (auto pass : group.passes)
+                                if (!dispatch_pass(pass, group.index + repeat)) return false;
+                    }
+                } else {
+                    for (std::size_t pass_index = i; pass_index < end; ++pass_index)
+                        if (!dispatch_pass(pass_index, 0)) return false;
                 }
 #ifdef HYPRIMATE_COMPUTE_BENCH_ADAPTER
                 if (!benchmark_cpu)
@@ -1927,7 +1946,21 @@ namespace hyprimate::shader {
                 w.committed_handoff = {};
                 return {};
             }
-            return std::exchange(w.committed_handoff, {});
+            auto handoff = std::exchange(w.committed_handoff, {});
+            // Transfer only the committed snapshot, never the solver state on normal paints.
+            if (auto slot = m_impl->owner->package.window_lifecycle->handoff_field;
+                slot && !handoff.bytes.empty()) {
+                auto &field = m_impl->gpu.field(
+                    {ResourceKind::Field, static_cast<std::uint16_t>(*slot), Side::Single});
+                try {
+                    handoff.bytes.resize(*m_impl->owner->package.window_lifecycle->handoff_bytes);
+                } catch (const std::bad_alloc &) {
+                    return {};
+                }
+                auto payload = std::span(handoff.bytes).last(field.layout().logical_bytes);
+                if (!m_impl->owner->compute_device->readback(field, payload)) return {};
+            }
+            return handoff;
         }
         return {};
     }

@@ -27,11 +27,10 @@ namespace hyprimate::cloth_detail {
     // Fixed component of the movement phase; the acquired external seed supplies the varied
     // component.
     inline constexpr std::uint64_t MOVEMENT_BASE_SEED = 0xC1074F1A77E2ULL;
-    // Live movement displays this far behind the latest target. The worker answers a target only
-    // after the compositor posts it, so the snapshot pair around the displayed time must already
-    // exist one 60 Hz frame plus one step later; displaying later alternates interpolation with
-    // extrapolation from whichever snapshots happen to be ready.
-    inline constexpr double MOVEMENT_LATENCY = 4 * STEP_SECONDS;
+    // Keep one 60 Hz frame of history so playback can use the previous target
+    // even if the worker has not yet answered the current one. Slower publication
+    // holds the latest solved pose instead of extrapolating through a reversal.
+    inline constexpr double MOVEMENT_LATENCY = 2 * STEP_SECONDS;
 
     [[nodiscard]] double movement_phase(std::uint64_t seed, double variation) noexcept;
     [[nodiscard]] inline double wanted_movement_time(double time) noexcept {
@@ -352,26 +351,32 @@ namespace hyprimate::cloth_detail {
                 const double OLD_DEPTH = std::sqrt(m_box.w * m_box.h);
                 const double NEW_DEPTH = std::sqrt(NEXT.w * NEXT.h);
                 m_settings.damping = static_cast<float>(2 + (9 * SETTLE));
-                const double GUST = std::sin(m_phase + (NEXT_TIME * 7));
+                // Solve in the previous origin: move the rod continuously through all
+                // substeps instead of teleporting the free panel relative to the pins.
+                const cloth::Point SHIFT{static_cast<float>(GAIN * DELTA_X / NEXT.w),
+                    static_cast<float>(-GAIN * DELTA_Y / NEXT.h),
+                    0};
+                apply_air_drag(to_point(m_publish_velocity),
+                    static_cast<float>((.18 + .54 * movement.flutter) * GAIN));
+                // Damping sees only the simulated velocity. Include the remaining
+                // capture motion once, fading it out for near-rigid drags.
+                const auto RESISTANCE =
+                    to_point(m_publish_velocity) *
+                    static_cast<float>(m_settings.damping * STEP_SECONDS * smoothstep(0, .5, GAIN));
                 const auto *rest_position = m_rest.data();
                 const auto *start_position = m_start.data();
                 for (int j = 0; j < GRID; ++j) {
                     const double DOWN = static_cast<double>(j) / SHEET_CELLS;
                     const double RESPONSE = cloth_inverse_mass(j) / CLOTH_INV_MASS;
                     const double SPRING = 4 + (30 * (1 - DOWN) * (1 - DOWN)) + (120 * SETTLE);
-                    const auto *pleat = m_pleats.data();
                     for (int i = 0; i < GRID; ++i) {
                         const auto VERTEX = index(i, j);
                         auto &position = positions[VERTEX];
                         auto &velocity = velocities[VERTEX];
                         if (j != 0) {
                             position = {
-                                static_cast<float>(
-                                    (m_box.x + (m_box.w / 2) + (position.x * m_box.w) - NEXT.x -
-                                        (NEXT.w / 2) + ((1 - GAIN) * DELTA_X)) /
-                                    NEXT.w),
-                                static_cast<float>(
-                                    ((GAIN * DELTA_Y) + (position.y * m_box.h)) / NEXT.h),
+                                static_cast<float>(((position.x + .5) * m_box.w / NEXT.w) - .5),
+                                static_cast<float>(position.y * m_box.h / NEXT.h),
                                 static_cast<float>(position.z * OLD_DEPTH / NEW_DEPTH),
                             };
                         }
@@ -385,24 +390,21 @@ namespace hyprimate::cloth_detail {
                         const auto DESIRED = to_point(add(REST_POS, mul(OLD_OFFSET, INHERITED)));
                         if (pinned_row(j)) {
                             const float POS_X = m_pocket ? m_pocket->position(i) : DESIRED.x;
-                            velocity =
-                                (cloth::Point{POS_X, 0, 0} - position) / cloth::Solver::kTick;
+                            velocity = (cloth::Point{POS_X, 0, 0} + SHIFT - position) /
+                                       cloth::Solver::kTick;
                         } else {
-                            velocity += (DESIRED - position) *
+                            velocity -= RESISTANCE;
+                            velocity += (DESIRED + SHIFT - position) *
                                         static_cast<float>(SPRING * RESPONSE * STEP_SECONDS);
-                            const double DRIVE = std::min(SPEED, 3.0) * movement.strength;
-                            // Alternating pressure excites long folds instead of inflating the
-                            // entire sheet forward.
-                            const double PRESSURE =
-                                *pleat * (16 + (8 * movement.flutter * GUST)) * (.3 + (.7 * DOWN));
-                            velocity.z +=
-                                static_cast<float>(RESPONSE * DRIVE * PRESSURE * STEP_SECONDS);
                         }
-                        ++pleat;
                     }
                 }
                 m_solver.step(m_settings);
-                // Preserve the solved pose and velocity together to retain upward folds.
+                for (auto &p : positions) p -= SHIFT;
+                // Publication adds the full rigid velocity to pins, not the free panel's
+                // partial velocity. Remove the component already integrated above.
+                const auto ROD_SPEED = SHIFT / cloth::Solver::kTick;
+                for (auto &v : velocities.first(GRID)) v -= ROD_SPEED;
                 m_box = NEXT;
                 m_time = NEXT_TIME;
                 if (const auto PUBLISHED = publish(m_time,
@@ -419,6 +421,7 @@ namespace hyprimate::cloth_detail {
         }
 
       private:
+        void apply_air_drag(cloth::Point flow, float ripple) noexcept;
         [[nodiscard]] ClothPocket pocket_from(std::span<const cloth::Point> positions,
             std::span<const cloth::Point> velocities) const noexcept;
 
@@ -426,11 +429,10 @@ namespace hyprimate::cloth_detail {
         SheetGrid m_rest;
         cloth::Solver m_solver;
         cloth::StepSettings m_settings{.speedCap = 20};
-        std::array<double, GRID> m_pleats{};
+        std::array<float, GRID> m_pleats, m_weft, m_bias;
         std::optional<ClothPocket> m_pocket;
         MovementTarget m_previous;
         Box m_box;
-        double m_phase;
         double m_time = 0;
         double m_last_motion = 0;
         double m_previous_rod_velocity = 0;
