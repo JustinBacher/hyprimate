@@ -57,7 +57,7 @@ The optional [window pre-paint profile](wasm-effects.md#window-pre-paint-profile
 admits kernels in the GPU `update` tail only, using persistent fields. In
 this profile, a new authorized owner draw executes those kernels after
 WASM Project; a capture or replay only samples the last committed fields.
-See [the opening reveal example](../examples/shaders/wasm-window-compute/)
+See [the opening reveal example](../examples/shaders/window-compute/)
 for a WASM-driven gate and a field consumed by GLSL without CPU readback.
 
 ## Kernel ABI

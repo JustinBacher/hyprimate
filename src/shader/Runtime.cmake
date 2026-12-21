@@ -389,31 +389,31 @@ if(BUILD_TESTING)
         compile_wasm_guest("${staged}/simulation.wasm" "${source}/simulation.c")
         add_custom_target("shader-${name}-example" DEPENDS "${staged}/simulation.wasm")
     endfunction()
-    stage_wasm_example(wasm-compute signal.glsl compose.vert compose.frag)
-    stage_wasm_example(wasm-mesh cards.vert cards.frag source.frag)
-    stage_wasm_example(wasm-indexed geometry.vert material.frag)
+    stage_wasm_example(compute signal.glsl compose.vert compose.frag)
+    stage_wasm_example(mesh cards.vert cards.frag source.frag)
+    stage_wasm_example(indexed geometry.vert material.frag)
     add_executable(shader-wasm-package-tests src/shader/tests/WasmPackageTests.cpp)
     add_dependencies(shader-wasm-package-tests
-        shader-wasm-compute-example shader-wasm-mesh-example shader-wasm-indexed-example
+        shader-compute-example shader-mesh-example shader-indexed-example
         shader-wasm-test-guest)
     target_compile_definitions(shader-wasm-package-tests PRIVATE
         HYPRIMATE_WASM_TEST_GUEST="${wasm_test_guest}")
     target_link_libraries(shader-wasm-package-tests PRIVATE shader-gles PkgConfig::TEST_EGL)
     target_link_options(shader-wasm-package-tests PRIVATE "LINKER:--wrap=glTexSubImage2D")
     target_include_directories(shader-wasm-package-tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/tests")
-    set(wasm_compute_example "${CMAKE_CURRENT_BINARY_DIR}/wasm-compute")
-    set(wasm_mesh_example "${CMAKE_CURRENT_BINARY_DIR}/wasm-mesh")
-    set(wasm_index_example "${CMAKE_CURRENT_BINARY_DIR}/wasm-indexed")
-    add_test(NAME shader-wasm-package-tests COMMAND shader-wasm-package-tests "${wasm_compute_example}")
+    set(compute_example "${CMAKE_CURRENT_BINARY_DIR}/compute")
+    set(mesh_example "${CMAKE_CURRENT_BINARY_DIR}/mesh")
+    set(index_example "${CMAKE_CURRENT_BINARY_DIR}/indexed")
+    add_test(NAME shader-wasm-package-tests COMMAND shader-wasm-package-tests "${compute_example}")
     add_test(NAME shader-wasm-package-es30-tests COMMAND shader-wasm-package-tests
-        "${wasm_compute_example}" --require-es30)
-    add_test(NAME shader-wasm-mesh-tests COMMAND shader-wasm-package-tests --mesh "${wasm_mesh_example}")
+        "${compute_example}" --require-es30)
+    add_test(NAME shader-wasm-mesh-tests COMMAND shader-wasm-package-tests --mesh "${mesh_example}")
     add_test(NAME shader-wasm-mesh-es30-tests COMMAND shader-wasm-package-tests
-        --mesh "${wasm_mesh_example}" --require-es30)
+        --mesh "${mesh_example}" --require-es30)
     add_test(NAME shader-wasm-index-tests COMMAND shader-wasm-package-tests
-        --index "${wasm_index_example}")
+        --index "${index_example}")
     add_test(NAME shader-wasm-index-es30-tests COMMAND shader-wasm-package-tests
-        --index "${wasm_index_example}" --require-es30)
+        --index "${index_example}" --require-es30)
 
     set(window_lifecycle_guest "${CMAKE_CURRENT_BINARY_DIR}/shader-window-lifecycle.wasm")
     compile_wasm_guest("${window_lifecycle_guest}"

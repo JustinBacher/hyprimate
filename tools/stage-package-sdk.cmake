@@ -67,7 +67,7 @@ file(COPY "${root}/sdk/runtime/wasm-cxx-no-io.cpp" DESTINATION "${DEST}/runtime"
 file(COPY "${root}/sdk/README.md" "${root}/docs/shaders.md" "${root}/docs/compute.md"
     "${root}/docs/wasm-effects.md" "${root}/docs/screen-layers.md" DESTINATION "${DEST}/docs")
 file(COPY "${root}/sdk/examples/" DESTINATION "${DEST}/examples/shaders")
-file(COPY "${root}/examples/shaders/wasm-compute" "${root}/effects/compute-stencil"
+file(COPY "${root}/examples/shaders/compute" "${root}/effects/compute-stencil"
     "${root}/effects/compute-particles" DESTINATION "${DEST}/examples/shaders")
 file(COPY "${root}/LICENSE" "${root}/THIRD_PARTY_NOTICES.md" DESTINATION "${DEST}/licenses")
 file(COPY_FILE "${WASMTIME_LICENSE}" "${DEST}/licenses/wasmtime-LICENSE" ONLY_IF_DIFFERENT)

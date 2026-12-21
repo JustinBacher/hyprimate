@@ -3,7 +3,7 @@
 Build and stage with a WASI SDK:
 
 ```sh
-WASI_SDK_PATH=/opt/wasi-sdk bash examples/shaders/wasm-window-compute/build.sh /tmp/aperture
+WASI_SDK_PATH=/opt/wasi-sdk bash examples/shaders/window-compute/build.sh /tmp/aperture
 ```
 
 Select `/tmp/aperture/effect.json` in `window.open.effect` and set

@@ -1388,7 +1388,7 @@ Raw samples: [NVIDIA](/tmp/hyprimate-unified-vimZxv/bench-native.json), [Mesa GL
 
 Eight alternating, matched offscreen runs of the GLSL-only fade compared the same source with WASM compiled out and enabled. Paired median differences (enabled minus disabled) were −0.015 µs at p50, −0.061 µs at p95 and +0.140 µs at p99 for submission; mean completion differed by +0.020 µs. The p99 paired range was −3.339 to +1.080 µs. [Raw pairs](/tmp/hyprimate-unified-vimZxv/glsl-opt-in-pairs.json). This did not show a material steady-state cost in the offscreen fixture. It does not establish equivalence in Hyprland or qualify a native workload.
 
-`shader-runtime-bench --wasm-profile build/wasm-compute/effect.json` attributes only the measured frames; preparation, creation, first submission and warm-up remain uninstrumented. The combined example made 120 guest entry calls and 840 admitted host calls, with 28,800 validated ABI bytes in both [NVIDIA GLES 3.2](/tmp/hyprimate-unified-vimZxv/wasm-opt-in-profile/nvidia.json) and [exact Mesa GLES 3.0](/tmp/hyprimate-unified-vimZxv/wasm-opt-in-profile/gles30.json) runs. These include frame/parameter metadata; only 1,920 bytes reached GPU uploads. Measured mean inclusive/host time per entry was 4.855/3.532 µs on NVIDIA and 27.119/23.990 µs on Mesa. The difference includes the Wasmtime bridge, not just guest instructions, and the clock reads perturb these small samples. This is stage attribution, not a controlled backend or native-animation comparison. The normal command retained its output with WASM enabled or disabled.
+`shader-runtime-bench --wasm-profile build/compute/effect.json` attributes only the measured frames; preparation, creation, first submission and warm-up remain uninstrumented. The combined example made 120 guest entry calls and 840 admitted host calls, with 28,800 validated ABI bytes in both [NVIDIA GLES 3.2](/tmp/hyprimate-unified-vimZxv/wasm-opt-in-profile/nvidia.json) and [exact Mesa GLES 3.0](/tmp/hyprimate-unified-vimZxv/wasm-opt-in-profile/gles30.json) runs. These include frame/parameter metadata; only 1,920 bytes reached GPU uploads. Measured mean inclusive/host time per entry was 4.855/3.532 µs on NVIDIA and 27.119/23.990 µs on Mesa. The difference includes the Wasmtime bridge, not just guest instructions, and the clock reads perturb these small samples. This is stage attribution, not a controlled backend or native-animation comparison. The normal command retained its output with WASM enabled or disabled.
 
 ## Private-depth rendering milestone
 
@@ -1421,7 +1421,7 @@ the existing ABI. A zero count issues no draw, and advancing a pending tick
 does not change the counts seen by a read-only replay. This does not add
 mutable indices or variable-size buffer allocation.
 
-The [WASM mesh example](../examples/shaders/wasm-mesh/effect.json) passed the
+The [WASM mesh example](../examples/shaders/mesh/effect.json) passed the
 indexed prefix, instancing, capture replay, and zero-draw target preservation
 checks on NVIDIA GLES 3.2 and exact Mesa GLES 3.0. The Wasmtime-enabled plugin
 passed its import check and the seven focused package/GLES/WASM cases passed.
@@ -1768,7 +1768,7 @@ a single buffer update. Replay uses the already-published draw count and
 indices. Cloth and Construction no longer require a fixed superset of
 indices to express topology changes, but their native engines are unchanged.
 
-The [streamed-index example](../examples/shaders/wasm-indexed/effect.json)
+The [streamed-index example](../examples/shaders/indexed/effect.json)
 and focused tests passed on NVIDIA GLES 3.2 and exact Mesa GLES 3.0. Tests
 cover both widths, topology changes at constant index count, an empty
 upload, replay, out-of-range values, independent instances and transfer
@@ -4072,7 +4072,7 @@ The ordinary GLES test also verified that a legacy private computation
 can still draw into a framebuffer with an unused source at a disabled
 color attachment.
 
-The ordinary [Aperture package](../examples/shaders/wasm-window-compute/)
+The ordinary [Aperture package](../examples/shaders/window-compute/)
 uses WASM for placement and parameters, a 64×64 persistent typed field
 for the reveal edge, and GLSL for presentation. On an isolated RTX 5070
 Ti Hyprland session it dispatched 90 native kernels or 90 forced SLIBS
@@ -4087,7 +4087,7 @@ initialization on this machine, before plugin load; actual GLES 3.0
 qualification for this slice is the raw context, not that nested lane.
 
 ```sh
-WASI_SDK_PATH=/opt/wasi-sdk bash examples/shaders/wasm-window-compute/build.sh /tmp/aperture
+WASI_SDK_PATH=/opt/wasi-sdk bash examples/shaders/window-compute/build.sh /tmp/aperture
 /usr/bin/python tests/nested/window_compute_aperture.py --plugin build/hyprimate.so \
   --manifest /tmp/aperture/effect.json --render-node /dev/dri/renderD128 \
   --out /tmp/aperture-native --backend native

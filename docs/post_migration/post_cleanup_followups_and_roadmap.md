@@ -132,7 +132,7 @@ portable-runtime and compositor acceptance criteria separate.
 ### Automatic Lowering & Bit-Exact 32-Bit `uint` on GLES 2.0
 From a scan of all 159 shaders across 35 packages, bitwise/`uint` usage falls into three buckets:
 - **6 of 10** bitwise-using shaders only do small constant power-of-two shifts/masks for quad corners (`(gl_VertexID << 1) & 2`, `gl_VertexID & 1`) — lowered directly to plain `float` `mod()`/`floor()` with zero overhead.
-- **2** (`examples/shaders/wasm-window-compute/advance.glsl`, `effects/wasm-smoke/phase-marker.glsl`) use small unsigned arithmetic or test-only diagnostics.
+- **2** (`examples/shaders/window-compute/advance.glsl`, `effects/wasm-smoke/phase-marker.glsl`) use small unsigned arithmetic or test-only diagnostics.
 - **2** (`effects/compute-particles/seed.glsl`, `examples/shaders/wasm-claw/claw.glsl`) use full 32-bit wraparound `uint` PRNG bit-mixing (`v * 747796405u`, `^`, `>> 16u`).
 
 Rather than rejecting `uint`/bitwise shaders on GLES 2.0, `Gles2Compiler` emits a ~120-line helper prelude (only when a shader uses `uint`/bitwise ops) representing `uint` as **`highp vec2(lo16, hi16)`**:

@@ -2698,7 +2698,7 @@ void main() { color = v_color; }
         return frames;
     }
 
-    // Renders the real authored examples/shaders/wasm-window-compute/reveal.frag
+    // Renders the real authored examples/shaders/window-compute/reveal.frag
     // (driven by advance.glsl on GLES 3.0, and by an uploaded packed uvec2 field
     // with the identical integer progression on GLES 2.0) for PARITY_TICKS ticks.
     std::vector<std::uint8_t> render_packed_reveal_frames(
@@ -2706,7 +2706,7 @@ void main() { color = v_color; }
         constexpr unsigned GRID = 64;
         constexpr int FRONT = 400;
         constexpr int SEED_OFFSET = 7;
-        const auto example_dir = repo_root / "examples" / "shaders" / "wasm-window-compute";
+        const auto example_dir = repo_root / "examples" / "shaders" / "window-compute";
         const auto read_text = [](const std::filesystem::path &path) {
             std::ifstream in(path);
             check(static_cast<bool>(in), "cannot open authored shader " + path.string());
@@ -3018,7 +3018,7 @@ void main() { color = v_color; }
                 visible = visible || (i % 4 != 3 && rendered[effect][i] != 0);
             check(visible, std::string{PARITY_EFFECTS[effect]} + " rendered only black");
         }
-        // Authored wasm-window-compute/reveal.frag reading a packed uvec2 field
+        // Authored window-compute/reveal.frag reading a packed uvec2 field
         // on the GLES 2.0 path must match the GLES 3.0 compute+raster reference.
         {
             const auto reveal_frames =
@@ -3028,7 +3028,7 @@ void main() { color = v_color; }
                 worst =
                     std::max(worst, std::abs(int{reveal_frames[i]} - int{reference[offset + i]}));
             check(worst <= 1,
-                "wasm-window-compute/reveal.frag: GLES 2.0 packed-field output differs from the "
+                "window-compute/reveal.frag: GLES 2.0 packed-field output differs from the "
                 "GLES 3.0 reference by " +
                     std::to_string(worst) + " LSB");
             CHECK(!std::equal(reveal_frames.begin(),
@@ -3037,7 +3037,7 @@ void main() { color = v_color; }
             bool visible = false;
             for (std::size_t i = 0; i < reveal_frames.size(); ++i)
                 visible = visible || (i % 4 != 3 && reveal_frames[i] != 0);
-            check(visible, "wasm-window-compute/reveal.frag rendered only black");
+            check(visible, "window-compute/reveal.frag rendered only black");
         }
         return EXIT_SUCCESS;
     }

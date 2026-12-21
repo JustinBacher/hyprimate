@@ -52,12 +52,12 @@ fresh destination for a release.
 
 Install a compatible local WASI SDK separately; it is not downloaded or
 bundled. To compile C++, use a WASI SDK with Clang supporting C++26 (`c++2c`).
-For example, copy `examples/shaders/wasm-compute` to a working
+For example, copy `examples/shaders/compute` to a working
 directory, then build outside the Hyprimate source tree:
 
 ```sh
 python3 /absolute/path/to/sdk/bin/build-package.py \
-    /absolute/path/to/wasm-compute \
+    /absolute/path/to/compute \
     /absolute/path/to/output \
     --source simulation.c
 ```

@@ -27,7 +27,7 @@ mkdir -p "$work"/{src,out}
 cmake -DDEST="$work/sdk" -DBUILD_DIR="$BUILD_DIR" -DWASMTIME_LIBRARY="$WASMTIME_LIBRARY" \
     -DVALIDATOR="${VALIDATOR:-$BUILD_DIR/hyprimate-validate}" -DWASMTIME_LICENSE="${WASMTIME_LICENSE:-}" \
     -P "$root/tools/stage-package-sdk.cmake"
-cp -a "$work/sdk/examples/shaders/"{worker,wasm-compute,compute-stencil,compute-particles} "$work/src/"
+cp -a "$work/sdk/examples/shaders/"{worker,compute,compute-stencil,compute-particles} "$work/src/"
 mv "$work/sdk" "$work/relocated-sdk"
 cp -a "$work/src/"compute-{stencil,particles} "$work/out/"
 # Mixed C/C++ and syntax-failure fixtures derived from the worker sample:
@@ -105,7 +105,7 @@ bwrap --unshare-all "${runtime_mounts[@]}" --proc /proc --dev /dev --tmpfs /tmp 
     --setenv WASI_SDK_PATH /wasi --setenv TMPDIR /tmp --chdir /work /bin/sh -ec '
         test ! -e /home
         python3 /sdk/bin/build-package.py /work/src/worker /work/out/worker --source simulation.c
-        python3 /sdk/bin/build-package.py /work/src/wasm-compute /work/out/wasm-compute --source simulation.c
+        python3 /sdk/bin/build-package.py /work/src/compute /work/out/compute --source simulation.c
         python3 /sdk/bin/build-package.py /work/src/mixed /work/out/mixed --source simulation.c --source helper.cpp
         # Relocated validator loads only Wasmtime from the staged lib directory.
         LD_TRACE_LOADED_OBJECTS=1 /sdk/bin/hyprimate-validate 2>&1 \
@@ -116,7 +116,7 @@ bwrap --unshare-all "${runtime_mounts[@]}" --proc /proc --dev /dev --tmpfs /tmp 
         # Offline validation passes with invalid EGL platform and no display.
         /sdk/bin/hyprimate-validate /work/out/worker/effect.json
         /sdk/bin/hyprimate-validate /work/out/mixed/effect.json
-        /sdk/bin/hyprimate-validate /work/out/wasm-compute/effect.json native
+        /sdk/bin/hyprimate-validate /work/out/compute/effect.json native
         if python3 /sdk/bin/build-package.py /work/src/broken /work/out/broken --source simulation.c; then
             echo "syntax-error build unexpectedly succeeded" >&2; exit 1
         fi
@@ -147,15 +147,15 @@ printf 'not wasm' > "$work/bad-worker/simulation.wasm"
 if "$validator" "$work/bad-worker/effect.json"; then
     echo 'validator accepted an invalid WASM module' >&2; exit 1
 fi
-"$wasm_package_tests" "$work/out/wasm-compute" 2>&1 | tee "$work/wasm-native.log"
+"$wasm_package_tests" "$work/out/compute" 2>&1 | tee "$work/wasm-native.log"
 grep -q 'OpenGL ES 3.2' "$work/wasm-native.log"
 grep -q 'Checking WASM pipeline on native' "$work/wasm-native.log"
 "$compute_package_tests" "$work/out" 2>&1 | tee "$work/compute-native.log"
 grep -q 'PASS compute-stencil native' "$work/compute-native.log"
 grep -q 'PASS compute-particles native' "$work/compute-native.log"
 export MESA_GLES_VERSION_OVERRIDE=3.0
-"$validator" "$work/out/wasm-compute/effect.json" slibs
-"$wasm_package_tests" "$work/out/wasm-compute" --require-es30 2>&1 | tee "$work/wasm-es30.log"
+"$validator" "$work/out/compute/effect.json" slibs
+"$wasm_package_tests" "$work/out/compute" --require-es30 2>&1 | tee "$work/wasm-es30.log"
 grep -q 'OpenGL ES 3.0' "$work/wasm-es30.log"
 grep -q 'Checking WASM pipeline on SLIBS' "$work/wasm-es30.log"
 "$compute_package_tests" "$work/out" 2>&1 | tee "$work/compute-es30.log"

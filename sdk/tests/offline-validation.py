@@ -47,13 +47,13 @@ BLUEPRINT_VERTEX_ID_SOURCES = (
     "effects/wasm-bubble/microbubble.vert",
     "effects/wasm-bubble/particle.vert",
     "effects/wasm-burn/visual.vert",
-    "examples/shaders/wasm-compute/compose.vert",
+    "examples/shaders/compute/compose.vert",
 )
 BLUEPRINT_UINT_SOURCES = (
     "effects/compute-particles/seed.glsl",
     "effects/wasm-smoke/phase-marker.glsl",
     "examples/shaders/wasm-claw/claw.glsl",
-    "examples/shaders/wasm-window-compute/advance.glsl",
+    "examples/shaders/window-compute/advance.glsl",
 )
 
 
