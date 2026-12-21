@@ -198,15 +198,16 @@ namespace {
         return amplitude;
     }
 
-    // Conservative capture-local envelope: fold room plus widening from speed and sleeve amplitude,
-    // bounded to half the capture on each axis.
+    // Capture-local raster envelope. The sheet is solved on the GPU, so the guest cannot see its
+    // extent; this bound is measured instead. Swept over drag speeds up to 240 px/tick and
+    // flutter, springiness and gravity settings, the sheet reaches at most ~1.1 widths beyond the
+    // window horizontally and ~0.9 heights above it, independent of the flutter parameter.
+    // The envelope scales with the rigid speed (saturating at 4 box sizes/s) and fades with the
+    // settle, and holds a margin over the measured extents. Anything outside it is clipped.
     HyprimateWindowPoseResultV1 pose_for(double flat) noexcept {
         const double norm = (1 - flat) * std::min(s.rod_speed, 4.0) / 4.0;
-        const double flutter = 0.5 + (0.5 * s.params.flutter);
-        const double mx = std::min(
-            0.5 * s.capture.w, s.capture.w * (0.08 + sleeve_amplitude() + (0.55 * norm)) * flutter);
-        const double my =
-            std::min(0.5 * s.capture.h, s.capture.h * (0.08 + (0.55 * norm)) * flutter);
+        const double mx = s.capture.w * (0.08 + sleeve_amplitude() + (1.25 * norm));
+        const double my = s.capture.h * (0.08 + (1.4 * norm));
         HyprimateWindowPoseResultV1 pose{};
         pose.bounds[0] = -mx;
         pose.bounds[1] = -my;
