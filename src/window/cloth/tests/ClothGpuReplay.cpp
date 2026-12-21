@@ -122,10 +122,10 @@ namespace {
         return tex;
     }
 
-    std::vector<std::uint8_t> read_canvas(GLuint fbo) {
-        std::vector<std::uint8_t> pixels(CANVAS_BYTES);
+    std::vector<std::uint8_t> read_canvas(GLuint fbo, unsigned width = CW) {
+        std::vector<std::uint8_t> pixels(std::size_t(width) * CH * 4);
         glBindFramebuffer(GL_FRAMEBUFFER, fbo);
-        glReadPixels(0, 0, CW, CH, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
+        glReadPixels(0, 0, width, CH, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
         return pixels;
     }
     std::size_t differing_pixels(
@@ -137,12 +137,12 @@ namespace {
     }
     std::size_t opaque_pixels(const std::vector<std::uint8_t> &pixels) {
         std::size_t count = 0;
-        for (std::size_t i = 3; i < CANVAS_BYTES; i += 4) count += pixels[i] != 0;
+        for (std::size_t i = 3; i < pixels.size(); i += 4) count += pixels[i] != 0;
         return count;
     }
     std::size_t matte_mass(const std::vector<std::uint8_t> &pixels) {
         std::size_t sum = 0;
-        for (std::size_t i = 0; i < CANVAS_BYTES; i += 4) sum += pixels[i];
+        for (std::size_t i = 0; i < pixels.size(); i += 4) sum += pixels[i];
         return sum;
     }
 
@@ -287,7 +287,8 @@ namespace {
             if (tick == 5) require(opaque_pixels(last_frame) > 0, "window not visible by frame 5");
 
             if (moved && tick == DRAG_TICKS) {
-                matte_seen = matte_mass(read_canvas(matte.fbo)) > 0;
+                const auto owner_matte = read_canvas(matte.fbo);
+                matte_seen = matte_mass(owner_matte) > 0;
                 require(differing_pixels(last_frame, first_frame) > 0, "cloth did not deform");
                 // Motion handoff: deformation and nonzero velocities, decodable by the handoff.
                 auto handoff = instance.take_window_handoff();
@@ -316,15 +317,73 @@ namespace {
                 const auto before = instance.statistics().upload_bytes;
                 const auto calls = instance.wasm_statistics().host_calls;
                 const auto updates = instance.statistics().update_passes;
-                const bool replayed =
-                    instance.render_window(source, target, s::WindowDrawMode::Replay, tick, error);
-                check(replayed, "replay tick " + std::to_string(tick), error);
+                Canvas replay_color = make_canvas(CW / 2, CH, GL_NEAREST);
+                Canvas replay_matte = make_canvas(CW / 2, CH, GL_NEAREST);
+                s::Target replay_target = target;
+                replay_target.framebuffer = replay_color.fbo;
+                replay_target.texture = replay_color.tex;
+                replay_target.width = CW / 2;
+                replay_target.private_output = s::PrivateOutput{CW / 2, CH, CANVAS_BYTES};
+                replay_target.domain[2] = float(CW / 2) / W;
+                const s::WindowMatteTarget replay_pair{replay_matte.fbo, replay_matte.tex, &shape};
+                for (unsigned offset : {0U, CW / 2}) {
+                    replay_target.domain[0] = float((offset - left) / W);
+                    const bool replayed = instance.render_window_pair(source,
+                        replay_target,
+                        s::WindowDrawMode::Replay,
+                        tick,
+                        &replay_pair,
+                        error);
+                    check(replayed, "replay tick " + std::to_string(tick), error);
+                    const auto replay_frame = read_canvas(replay_color.fbo, CW / 2);
+                    const auto replay_matte_pixels = read_canvas(replay_matte.fbo, CW / 2);
+                    require(opaque_pixels(replay_frame) > 0, "replay half color is empty");
+                    require(matte_mass(replay_matte_pixels) > 0, "replay half matte is empty");
+                    // Separately rasterized viewports can differ slightly near
+                    // triangle edges, so allow a small tolerance instead of
+                    // requiring an exact match with the owner's crop.
+                    const auto count_crop_mismatches = [&](const std::vector<std::uint8_t> &half,
+                                                           const std::vector<std::uint8_t> &full) {
+                        std::size_t count = 0;
+                        for (unsigned y = 0; y < CH; ++y) {
+                            for (unsigned x = 0; x < CW / 2; ++x) {
+                                const std::size_t half_offset = (std::size_t(y) * (CW / 2) + x) * 4;
+                                const std::size_t full_offset =
+                                    (std::size_t(y) * CW + offset + x) * 4;
+                                bool differs = false;
+                                for (unsigned channel = 0; channel < 4; ++channel) {
+                                    if (std::abs(int(half[half_offset + channel]) -
+                                                 int(full[full_offset + channel])) > 2) {
+                                        differs = true;
+                                        break;
+                                    }
+                                }
+                                count += differs;
+                            }
+                        }
+                        return count;
+                    };
+                    const std::size_t color_mismatches =
+                        count_crop_mismatches(replay_frame, last_frame);
+                    require(color_mismatches <= (CW / 2) * CH / 200,
+                        "replay color differs from owner crop: " +
+                            std::to_string(color_mismatches) + " mismatches at half offset " +
+                            std::to_string(offset));
+                    const std::size_t matte_mismatches =
+                        count_crop_mismatches(replay_matte_pixels, owner_matte);
+                    require(matte_mismatches <= (CW / 2) * CH / 200,
+                        "replay matte differs from owner crop: " +
+                            std::to_string(matte_mismatches) + " mismatches at half offset " +
+                            std::to_string(offset));
+                }
                 require(instance.statistics().upload_bytes == before &&
                             instance.wasm_statistics().host_calls == calls &&
                             instance.statistics().update_passes == updates,
                     "replay advanced the guest or uploaded state");
-                require(differing_pixels(read_canvas(canvas.fbo), last_frame) == 0,
-                    "replay pixels differ from owner pixels");
+                glDeleteFramebuffers(1, &replay_color.fbo);
+                glDeleteTextures(1, &replay_color.tex);
+                glDeleteFramebuffers(1, &replay_matte.fbo);
+                glDeleteTextures(1, &replay_matte.tex);
             }
         }
 

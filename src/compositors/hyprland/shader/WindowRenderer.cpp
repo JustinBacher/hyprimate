@@ -818,9 +818,19 @@ namespace hyprimate::shader {
         request.bridge = bridge;
         request.capture = capture;
         request.alpha_coverage = alpha_coverage;
+        const auto *queued = draw.queued_source;
+        // A secondary live output can replay the synchronous lifecycle's committed
+        // color/matte pair but never acquire the owner pose. The queued source comes
+        // from the isolated native window pass.
+        const bool secondary_mapped_pair =
+            mapped_pair && !physical_owner && !closing && lifecycle && !worker_version &&
+            !draw.canvas->captures_pixels() && draw.canvas->pass() == animation::PassKind::Live &&
+            !draw.includes_desktop_pixels && queued && queued->window == draw.window &&
+            queued->monitor && draw.monitor && queued->monitor != draw.monitor &&
+            input == ctx.m_data.currentFB;
         // A plain package pairs only mapped presentation; its Close has no retained posed shape.
         if (mapped_pair &&
-            (!physical_owner || bridge || capture ||
+            ((!physical_owner && !secondary_mapped_pair) || bridge || capture ||
                 (lifecycle ? (closing ? lifecycle->close_blur.value_or(WindowCloseBlur::Posed) !=
                                             WindowCloseBlur::Posed
                                       : !lifecycle->maps_blur() ||
@@ -828,6 +838,19 @@ namespace hyprimate::shader {
                                                 WindowBlurSource::Shape) != WindowBlurSource::Shape)
                            : closing)))
             return fail(error, "window blur requires a physical shape owner");
+        if (secondary_mapped_pair) {
+            const auto &capture_box = queued->capture;
+            const double x =
+                queued->workspace_offset.x + queued->floating_offset.x - monitor->m_position.x;
+            const double y =
+                queued->workspace_offset.y + queued->floating_offset.y - monitor->m_position.y;
+            const Box local{(capture_box.x + x) * draw.scale,
+                (capture_box.y + y) * draw.scale,
+                capture_box.w * draw.scale,
+                capture_box.h * draw.scale};
+            if (!same_box(draw.source, local))
+                return fail(error, "secondary mapped blur source differs from queued placement");
+        }
         if (mapped_pair && closing && close_snapshot.source.snapshot_sampling)
             return fail(error, "posed Close requires an isolated fixed source");
         // Discards the staged capture unless the route clears the flag; the guard

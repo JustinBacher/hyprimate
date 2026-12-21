@@ -856,6 +856,7 @@ class CAnimationTransformer::CPublishController {
         std::optional<hyprimate::perf::GpuScope> gpu_profile;
         hyprimate::animation::MappedWorkerRaster worker_raster;
         std::optional<Draw<CHyprAnimationCanvas>> draw;
+        bool owner_output = false;
         bool owner_drew = false;
 #ifdef HYPRIMATE_WORKER_RECEIPT_MARKER
         hyprimate::diagnostics::worker_receipt::Receipt worker_marker;
@@ -952,11 +953,13 @@ void CAnimationTransformer::CPublishController::prepare(Frame &frame) {
                                  m_content_source.framebuffer.lock() == input.framebuffer
                              ? m_content_source.receipt->queued_source()
                              : nullptr});
+    frame.owner_output =
+        !frame.draw->queued_source || frame.draw->queued_source->monitor == frame.draw->monitor;
     // Reserve before attempting the private worker raster. A newly admitted
     // worker may not have a raster yet, while Hyprland still composites the
     // owner's native body in this submission. Only OWNER_ACCEPTED, after the
     // native body-scope and coverage checks, can turn this into proof.
-    if (shader && input.success && !canvas.captures_pixels())
+    if (shader && input.success && !canvas.captures_pixels() && frame.owner_output)
         m_port.stage_continuation_owner(m_handle, m_window, ctx);
 #ifdef HYPRIMATE_DIAGNOSTICS
     auto &evidence_scope = frame.evidence_scope;
@@ -979,7 +982,7 @@ bool CAnimationTransformer::CPublishController::draw(Frame &frame) {
     const auto &DRAW = *frame.draw;
     if (!m_animations.draw(m_handle, DRAW)) return false;
     // Stock continuation owner proof: the live real draw just succeeded.
-    frame.owner_drew = shader && input.success && !canvas.captures_pixels();
+    frame.owner_drew = shader && input.success && !canvas.captures_pixels() && frame.owner_output;
     if (frame.owner_drew && !PAIRED_BLUR) m_port.continuation_owner_drew(m_handle, m_window, ctx);
 #ifdef HYPRIMATE_WORKER_RECEIPT_MARKER
     frame.worker_marker = hyprimate::diagnostics::worker_receipt::staged;
