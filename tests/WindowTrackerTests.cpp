@@ -50,6 +50,38 @@ int main() {
     CHECK(!observe_motion(before, after, true, true));
     CHECK(!observe_motion(before, after, true, true, true));
     after = before;
+    {
+        auto left = before;
+        left.screen = {0, 0, 800, 600};
+        left.mapped = left.held = true;
+        left.body.x = 555;
+        left.capture.x = 545;
+        auto right = left;
+        right.screen.x = 800;
+        right.monitor = 2;
+        right.workspace = 4;
+        right.capture.x += 95;
+        right.body.x += 95;
+        const auto drag = observe_motion(left, right, true, true, true);
+        CHECK(drag && drag->translated && drag->from_capture == left.capture &&
+              drag->capture == right.capture);
+        CHECK(!observe_motion(left, right, true, true));
+        right.held = false;
+        CHECK(!observe_motion(left, right, true, true, true));
+        right.resize_held = true;
+        right.body.w += 10;
+        right.capture.w += 10;
+        const auto resize = observe_motion(left, right, true, true, true);
+        CHECK(resize && resize->resized);
+        right.workspace_moving = true;
+        CHECK(!observe_motion(left, right, true, true, true));
+        right.workspace_moving = false;
+        right.screen.x = 810;
+        CHECK(!observe_motion(left, right, true, true, true));
+        right.screen.x = 800;
+        left.no_screen_share = true;
+        CHECK(!observe_motion(left, right, true, true, true));
+    }
     after.body.w = 0;
     CHECK(!observe_motion(before, after, true, true));
     after = before;
