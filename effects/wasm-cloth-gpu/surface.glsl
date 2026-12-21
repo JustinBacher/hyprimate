@@ -11,7 +11,7 @@ float horizon(vec3 p, vec3 n, ivec2 q) {
     vec3 d = at(q) - p;
     return dot(n, d) / sqrt(dot(d, d) + 1.e-10);
 }
-void kernel(ivec3 id, inout vec4 screenP, inout vec4 frontN, inout vec4 backN) {
+void kernel(ivec3 id, inout vec4 screenP, inout vec4 normalN) {
     ivec2 q = id.xy;
     vec3 n = vec3(0.);
     vec3 p = at(q);
@@ -36,7 +36,6 @@ void kernel(ivec3 id, inout vec4 screenP, inout vec4 frontN, inout vec4 backN) {
         shadow += max(vec2(v, -v), vec2(0.));
     }
     shadow = min(vec2(.32), shadow * .26);
-    screenP = vec4(p.xy * 3. / max(.75, 3. - p.z), p.z, 0.);
-    frontN = vec4(n * (1. + shadow.x), 0.);
-    backN = vec4(-n * (1. + shadow.y), 0.);
+    screenP = vec4(p.xy * 3. / max(.75, 3. - p.z), p.z, shadow.x);
+    normalN = vec4(n, shadow.y);
 }

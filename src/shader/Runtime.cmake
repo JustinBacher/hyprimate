@@ -29,7 +29,7 @@ if(HYPRIMATE_STAGED_SHADER_DIR)
     if(EXISTS "${HYPRIMATE_STAGED_SHADER_DIR}/wasm-swarm")
         message(FATAL_ERROR "wasm-swarm is built from the checked-in source and cannot be externally staged")
     endif()
-    foreach(package wasm-bubble wasm-burn wasm-claw wasm-cloth wasm-cloth-gpu wasm-cloth-resize wasm-cloth-transition wasm-construction wasm-liquid
+    foreach(package wasm-bubble wasm-burn wasm-claw wasm-cloth-gpu wasm-cloth-resize wasm-cloth-transition wasm-construction wasm-liquid
             wasm-paper-crumple wasm-paper-resize wasm-paper-worker wasm-smoke)
         set(staged "${HYPRIMATE_STAGED_SHADER_DIR}/${package}")
         if(EXISTS "${staged}")

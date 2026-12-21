@@ -30,23 +30,23 @@ vec4 predict(vec4 p, vec3 v) {
     return p;
 }
 void kernel(ivec3 id, inout vec4 nextV, inout vec4 ahead) {
-    int i = hc_index(id);
-    vec4 a = hc_read_pos(i);
+    vec4 a = hc_read_pos(id);
     vec3 shift = vec3(movement().xy, 0.);
     nextV = vec4(0.);
-    if (i < 57) {
-        nextV.xyz = (vec3(pinAt(i), 0., 0.) + shift - a.xyz) * 120.;
+    if (id.y == 0) {
+        nextV.xyz = (vec3(pinAt(id.x), 0., 0.) + shift - a.xyz) * 120.;
         ahead = predict(a, nextV.xyz);
         return;
     }
     vec4 flow = hypr_iteration == 0 ? flow0 : flow1;
-    int x = i % 57;
-    vec3 u = hc_read_pos(i + int(x < 56)).xyz - hc_read_pos(i - int(x > 0)).xyz;
-    vec3 v = hc_read_pos(min(i + 57, 3192 + x)).xyz - hc_read_pos(i - 57).xyz;
-    vec4 coeff = hc_read_coeff(i);
+    vec3 u = hc_read_pos(ivec3(min(id.x + 1, 56), id.y, 0)).xyz -
+             hc_read_pos(ivec3(max(id.x - 1, 0), id.y, 0)).xyz;
+    vec3 v = hc_read_pos(ivec3(id.x, min(id.y + 1, 56), 0)).xyz -
+             hc_read_pos(ivec3(id.x, id.y - 1, 0)).xyz;
+    vec4 coeff = hc_read_coeff(id);
     vec3 n = cross(v, u);
     n.xy += flow.z * n.z * coeff.xy;
-    vec3 speed = hc_read_vel(i).xyz;
+    vec3 speed = hc_read_vel(id).xyz;
     if (dot(n, n) >= 1.e-18) {
         n = normalize(n);
         float inc = dot(speed + vec3(flow.xy, 0.), n);
@@ -55,6 +55,6 @@ void kernel(ivec3 id, inout vec4 nextV, inout vec4 ahead) {
     }
     speed -= vec3(flow.xy, 0.) * (movement().w / 120.) * smoothstep(0., .5, strength);
     nextV.xyz =
-        speed + (intBitsToFloat(hc_read_table(i + 18 * 3249)).xyz + shift - a.xyz) * (coeff.z + .25 * flow.w * a.w);
+        speed + (intBitsToFloat(hc_read_table(id).xyz) + shift - a.xyz) * (coeff.z + .25 * flow.w * a.w);
     ahead = predict(a, nextV.xyz);
 }

@@ -61,7 +61,7 @@
     "handoff_field": "snapshot",
     "compute_schedule": [
       {"passes": ["reset", "seed_history"], "gate": "reset_sim"},
-      {"passes": ["air", "maxrow", "limit"], "gate": "steps", "minimum": 1, "repeat": 1, "index": 0},
+      {"passes": ["air"], "gate": "steps", "minimum": 1, "repeat": 1, "index": 0},
       {
         "passes": ["relax", "tiles", "clusters", "contact"],
         "gate": "steps",
@@ -70,7 +70,7 @@
         "index": 0
       },
       {"passes": ["publish"], "gate": "steps", "minimum": 1, "repeat": 1, "index": 0},
-      {"passes": ["air", "maxrow", "limit"], "gate": "steps", "minimum": 2, "repeat": 1, "index": 1},
+      {"passes": ["air"], "gate": "steps", "minimum": 2, "repeat": 1, "index": 1},
       {
         "passes": ["relax", "tiles", "clusters", "contact"],
         "gate": "steps",
@@ -154,20 +154,6 @@
       "outputs": ["velocities.write", "predicted.write"]
     },
     {
-      "name": "maxrow",
-      "phase": "update",
-      "kernel": "maxrow.glsl",
-      "inputs": {"vel": "velocities.read"},
-      "outputs": ["peaks"]
-    },
-    {
-      "name": "limit",
-      "phase": "update",
-      "kernel": "limit.glsl",
-      "inputs": {"peaks": "peaks"},
-      "outputs": ["cap"]
-    },
-    {
       "name": "relax",
       "phase": "update",
       "kernel": "relax.glsl",
@@ -179,15 +165,15 @@
       "name": "tiles",
       "phase": "update",
       "kernel": "tiles.glsl",
-      "inputs": {"pos": "predicted.read"},
-      "outputs": ["tile_bounds"]
+      "inputs": {"pos": "predicted.read", "vel": "velocities.read"},
+      "outputs": ["tile_bounds", "tile_meta"]
     },
     {
       "name": "clusters",
       "phase": "update",
       "kernel": "clusters.glsl",
-      "inputs": {"tiles": "tile_bounds"},
-      "outputs": ["cluster_bounds"]
+      "inputs": {"tiles": "tile_bounds", "tiles_meta": "tile_meta"},
+      "outputs": ["cluster_bounds", "cluster_meta"]
     },
     {
       "name": "contact",
@@ -198,8 +184,9 @@
         "oldpos": "positions.read",
         "vel": "velocities.read",
         "tiles": "tile_bounds",
+        "tiles_meta": "tile_meta",
         "clusters": "cluster_bounds",
-        "cap": "cap"
+        "clusters_meta": "cluster_meta"
       },
       "outputs": ["positions.write", "velocities.write", "predicted.write"]
     },
@@ -215,20 +202,20 @@
       "phase": "update",
       "kernel": "playback.glsl",
       "inputs": {"history": "samples.read", "table": "atlas"},
-      "outputs": ["world", "shown_velocity"]
+      "outputs": ["world"]
     },
     {
       "name": "surface",
       "phase": "update",
       "kernel": "surface.glsl",
       "inputs": {"world": "world"},
-      "outputs": ["screen", "front", "back"]
+      "outputs": ["screen", "normal"]
     },
     {
       "name": "checkpoint",
       "phase": "update",
       "kernel": "checkpoint.glsl",
-      "inputs": {"world": "world", "velocity": "shown_velocity"},
+      "inputs": {"world": "world", "history": "samples.read"},
       "outputs": ["snapshot"]
     },
     {
@@ -236,7 +223,7 @@
       "mesh": "cloth",
       "vertex": "cloth.vert",
       "fragment": "cloth.frag",
-      "inputs": {"screenP": "screen", "frontN": "front", "backN": "back"},
+      "inputs": {"screenP": "screen", "normalN": "normal"},
       "depth_test": "less_equal",
       "outputs": ["output"]
     }
@@ -247,15 +234,13 @@
     "predicted": {"type": "vec4", "domain": [57, 57], "ping_pong": true},
     "coefficients": {"type": "vec4", "domain": [57, 57]},
     "world": {"type": "vec4", "domain": [57, 57]},
-    "shown_velocity": {"type": "vec4", "domain": [57, 57]},
     "screen": {"type": "vec4", "domain": [57, 57]},
-    "front": {"type": "vec4", "domain": [57, 57]},
-    "back": {"type": "vec4", "domain": [57, 57]},
-    "atlas": {"type": "ivec4", "domain": [57, 1140], "path": "topology.u32le"},
-    "peaks": {"type": "float", "domain": [57]},
-    "cap": {"type": "float", "domain": [1]},
+    "normal": {"type": "vec4", "domain": [57, 57]},
+    "atlas": {"type": "ivec4", "domain": [57, 114], "path": "topology.u32le"},
     "tile_bounds": {"type": "vec4", "domain": [19, 19]},
+    "tile_meta": {"type": "uvec4", "domain": [19, 19]},
     "cluster_bounds": {"type": "vec4", "domain": [7, 7]},
+    "cluster_meta": {"type": "uvec4", "domain": [7, 7]},
     "samples": {"type": "vec4", "domain": [57, 228], "ping_pong": true},
     "snapshot": {"type": "vec2", "domain": [57, 171]}
   }

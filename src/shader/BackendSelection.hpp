@@ -41,7 +41,7 @@ namespace hyprimate::backend {
                     case Case::Close:
                         return "bundled:wasm-cloth-transition";
                     case Case::Move:
-                        return "bundled:wasm-cloth";
+                        return "bundled:wasm-cloth-gpu";
                     case Case::Resize:
                         return "bundled:wasm-cloth-resize";
                 }

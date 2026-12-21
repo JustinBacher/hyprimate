@@ -80,6 +80,9 @@ namespace {
         check(bundled_package_selector(config::Style::Paper, Case::Resize) ==
                   std::optional{"bundled:wasm-paper-resize"},
             "paper resize manifest");
+        check(bundled_package_selector(config::Style::Cloth, Case::Move) ==
+                  std::optional{"bundled:wasm-cloth-gpu"},
+            "cloth move manifest");
         check(bundled_package_selector(config::Style::Cloth, Case::Resize) ==
                   std::optional{"bundled:wasm-cloth-resize"},
             "cloth resize manifest");

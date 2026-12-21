@@ -503,7 +503,7 @@ namespace hyprimate::shader {
         gpu.compute_stats.image_barriers += after.image_barriers - before.image_barriers;
         gpu.compute_stats.uniform_updates += after.uniform_updates - before.uniform_updates;
         if (!result) return fail(error, result.error());
-        if (!gl_ok(error, "submitting shader compute pass")) return false;
+        if (owner->gles2_raster && !gl_ok(error, "submitting shader compute pass")) return false;
         publish_outputs();
         if (compiled.kernel->kernel.backend() == compute::Backend::Native)
             ++gpu.compute_stats.native_dispatches;

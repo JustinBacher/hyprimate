@@ -1,9 +1,8 @@
-// The atlas holds 14 hinge colors, 4 paired edge colors, rest and mass/pin data.
+// The atlas holds rest positions/attachment range (layer 0) and mass/pin (layer 1).
 void kernel(ivec3 id, inout vec4 pos, inout vec4 vel, inout vec4 coeff) {
-    int i = hc_index(id);
     vec2 uv = vec2(id.xy) / 56.;
-    vec2 massPin = intBitsToFloat(hc_read_table(i + 19 * 3249).xy);
-    pos = vec4(intBitsToFloat(hc_read_table(i + 18 * 3249).xyz), massPin.x);
+    vec2 massPin = intBitsToFloat(hc_read_table(ivec3(id.x, id.y + 57, 0)).xy);
+    pos = vec4(intBitsToFloat(hc_read_table(id).xyz), massPin.x);
     vel = vec4(0.);
     float bias = cos(6.3 * uv.y - phase_seed);
     float seed = sin(25.13274123 * uv.x + phase_seed) * (.15 + 1.15 * uv.y) +

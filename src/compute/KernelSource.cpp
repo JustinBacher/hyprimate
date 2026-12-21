@@ -280,16 +280,22 @@ namespace hyprimate::compute {
         const auto sampler = detail::sampler_name(alias), size = detail::size_name(alias);
         const auto read = "hc_read_" + std::string(alias);
         const std::string t(type_name(type));
-        auto value = "texelFetch(" + sampler + ",ivec2(i%w,i/w),0)" + selectors[type.lanes];
-        if (type.scalar == Element::Float) value = "uintBitsToFloat(" + value + ")";
+        const auto fetch = [&](const std::string &coord) {
+            std::string value =
+                "texelFetch(" + sampler + "," + coord + ",0)" + selectors[type.lanes];
+            return type.scalar == Element::Float ? "uintBitsToFloat(" + value + ")" : value;
+        };
         return "\nuniform highp " + raw_prefix(type) + "sampler2D " + sampler +
                ";\nuniform highp ivec3 " + size + ";\nhighp " + t + " " + read +
                "(highp int i){ if(i<0 || i>=" + size + ".x*" + size + ".y*" + size + ".z) return " +
-               zero(type) + "; highp int w=textureSize(" + sampler + ",0).x; return " + value +
-               "; }\nhighp " + t + " " + read +
+               zero(type) + "; highp int w=textureSize(" + sampler + ",0).x; if(i<w) return " +
+               fetch("ivec2(i,0)") + "; return " + fetch("ivec2(i%w,i/w)") + "; }\nhighp " + t +
+               " " + read +
                "(highp ivec3 p){ if(any(lessThan(p,ivec3(0))) || any(greaterThanEqual(p," + size +
-               "))) return " + zero(type) + "; return " + read + "(p.x+" + size + ".x*(p.y+" +
-               size + ".y*p.z)); }\n";
+               "))) return " + zero(type) + "; highp int w=textureSize(" + sampler +
+               ",0).x; if(w==" + size + ".x) return " + fetch("ivec2(p.x,p.y+" + size + ".y*p.z)") +
+               "; highp int i=p.x+" + size + ".x*(p.y+" + size + ".y*p.z); return " +
+               fetch("ivec2(i%w,i/w)") + "; }\n";
     }
 
     namespace detail {
@@ -335,13 +341,20 @@ void main() {
             }
             result += native ? "void main(){highp ivec2 hc_p=ivec2(gl_GlobalInvocationID.xy);\n"
                              : "void main(){highp ivec2 hc_p=ivec2(gl_FragCoord.xy);\n";
+            const char *exit_stmt = native ? " return;\n" : " discard;\n";
             result +=
+                "highp ivec3 hc_id;\n"
+                "if(hc_width==hc_domain.x && hc_domain.z==1){\n"
+                "if(hc_p.x>=hc_domain.x || hc_p.y>=hc_domain.y)";
+            result += exit_stmt;
+            result +=
+                "hc_id=ivec3(hc_p,0);\n}else{\n"
                 "highp int hc_i=hc_p.x+hc_width*hc_p.y;\n"
                 "if(hc_p.x>=hc_width || hc_i>=hc_domain.x*hc_domain.y*hc_domain.z)";
-            result += native ? " return;\n" : " discard;\n";
+            result += exit_stmt;
             result +=
                 "highp int hc_yz=hc_i/hc_domain.x;\n"
-                "highp ivec3 hc_id=ivec3(hc_i%hc_domain.x,hc_yz%hc_domain.y,hc_yz/hc_domain.y);\n";
+                "hc_id=ivec3(hc_i%hc_domain.x,hc_yz%hc_domain.y,hc_yz/hc_domain.y);\n}\n";
             std::string call = "kernel(hc_id";
             for (std::size_t i = 0; i < desc.outputs.size(); ++i) {
                 const auto type = desc.outputs[i].type;

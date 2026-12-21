@@ -1,10 +1,9 @@
-# Move and Resize share an entry point and movement step; Open/Close replaces both.
-set(cloth_move_entry effects/wasm-cloth/simulation.cpp)
+# Resize and Open/Close build CPU WASM workers; Move uses the GPU-compute wasm-cloth-gpu package.
 set(cloth_shared_sources
     src/window/cloth/ClothSolver.cpp
     src/window/shared/SheetFrame.cpp)
 set(cloth_shader_dir "${CMAKE_CURRENT_SOURCE_DIR}/effects/wasm-cloth-resize")
-foreach(cloth_package IN ITEMS wasm-cloth wasm-cloth-resize wasm-cloth-transition)
+foreach(cloth_package IN ITEMS wasm-cloth-resize wasm-cloth-transition)
     hyprimate_wasm_package_is_staged(${cloth_package} cloth_is_staged)
     if(cloth_is_staged)
         continue()
@@ -15,11 +14,9 @@ foreach(cloth_package IN ITEMS wasm-cloth wasm-cloth-resize wasm-cloth-transitio
         set(cloth_entry effects/wasm-cloth-transition/simulation.cpp)
         set(cloth_step src/window/cloth/ClothTransitionStep.cpp)
     else()
-        set(cloth_entry ${cloth_move_entry})
+        set(cloth_entry effects/wasm-cloth-resize/simulation.cpp)
         set(cloth_step src/window/cloth/ClothMovementStep.cpp)
-        if(cloth_package STREQUAL "wasm-cloth-resize")
-            set(cloth_variant VARIANT_SOURCE ${cloth_entry} VARIANT_OPTIONS -DHYPRIMATE_CLOTH_RESIZE)
-        endif()
+        set(cloth_variant VARIANT_SOURCE ${cloth_entry} VARIANT_OPTIONS -DHYPRIMATE_CLOTH_RESIZE)
     endif()
     hyprimate_add_wasm_package(${cloth_package} INSTALL
         MANIFEST "${CMAKE_CURRENT_SOURCE_DIR}/effects/${cloth_package}/effect.json"
@@ -43,7 +40,7 @@ if(NOT cloth_gpu_staged)
         COMMAND "${CMAKE_COMMAND}" -E make_directory "${gpu_out}"
         COMMAND wasm-cloth-atlas "${atlas}"
         DEPENDS wasm-cloth-atlas VERBATIM)
-    set(cloth_kernels reset seed_history air maxrow limit relax tiles clusters contact publish
+    set(cloth_kernels reset seed_history air relax tiles clusters contact publish
         playback surface checkpoint)
     list(TRANSFORM cloth_kernels PREPEND "${gpu_source}/")
     list(TRANSFORM cloth_kernels APPEND ".glsl")

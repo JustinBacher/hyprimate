@@ -63,13 +63,6 @@ if(BUILD_TESTING)
             "${CMAKE_CURRENT_BINARY_DIR}/generated-shaders/wasm-cloth-gpu/effect.json")
         set_tests_properties(shader-cloth-gpu-replay PROPERTIES SKIP_RETURN_CODE 77)
     endif()
-    add_executable(shader-cloth-package-replay
-        src/window/cloth/tests/ClothPackageReplay.cpp)
-    target_link_libraries(shader-cloth-package-replay PRIVATE
-        shader-gles cloth-threaded PkgConfig::TEST_EGL nlohmann_json::nlohmann_json)
-    target_link_options(shader-cloth-package-replay PRIVATE "LINKER:--wrap=glBufferSubData")
-    target_include_directories(shader-cloth-package-replay PRIVATE
-        ${CMAKE_CURRENT_SOURCE_DIR}/tests)
     add_executable(shader-cloth-transition-replay EXCLUDE_FROM_ALL
         src/window/cloth/tests/ClothTransitionPackageReplay.cpp)
     target_link_libraries(shader-cloth-transition-replay PRIVATE
@@ -96,43 +89,26 @@ if(BUILD_TESTING)
         shader-gles cloth-threaded PkgConfig::TEST_EGL nlohmann_json::nlohmann_json)
     target_link_options(shader-cloth-fault-tests PRIVATE "LINKER:--wrap=glBufferSubData")
     target_include_directories(shader-cloth-fault-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
-    foreach(cloth_package wasm-cloth wasm-cloth-resize)
-        if(HYPRIMATE_STAGED_SHADER_DIR AND EXISTS "${HYPRIMATE_STAGED_SHADER_DIR}/${cloth_package}")
-            set(${cloth_package}_test_dir "${HYPRIMATE_STAGED_SHADER_DIR}/${cloth_package}")
-        else()
-            set(${cloth_package}_test_dir "${CMAKE_CURRENT_BINARY_DIR}/generated-shaders/${cloth_package}")
-            add_dependencies(shader-cloth-fault-tests ${cloth_package}-package)
-            if(cloth_package STREQUAL "wasm-cloth")
-                add_dependencies(shader-cloth-package-replay ${cloth_package}-package)
-            else()
-                add_dependencies(shader-cloth-resize-replay ${cloth_package}-package)
-                add_dependencies(shader-cloth-resize-fuel ${cloth_package}-package)
-            endif()
-        endif()
-    endforeach()
-    set(cloth_move_manifest "${wasm-cloth_test_dir}/effect.json")
+    if(HYPRIMATE_STAGED_SHADER_DIR AND EXISTS "${HYPRIMATE_STAGED_SHADER_DIR}/wasm-cloth-resize")
+        set(wasm-cloth-resize_test_dir "${HYPRIMATE_STAGED_SHADER_DIR}/wasm-cloth-resize")
+    else()
+        set(wasm-cloth-resize_test_dir "${CMAKE_CURRENT_BINARY_DIR}/generated-shaders/wasm-cloth-resize")
+        add_dependencies(shader-cloth-fault-tests wasm-cloth-resize-package)
+        add_dependencies(shader-cloth-resize-replay wasm-cloth-resize-package)
+        add_dependencies(shader-cloth-resize-fuel wasm-cloth-resize-package)
+    endif()
     set(cloth_resize_manifest "${wasm-cloth-resize_test_dir}/effect.json")
     add_test(NAME shader-cloth-resize-fuel-tests
         COMMAND shader-cloth-resize-fuel "${wasm-cloth-resize_test_dir}/simulation.wasm")
-    add_test(NAME shader-cloth-move-replay-tests
-        COMMAND shader-cloth-package-replay "${cloth_move_manifest}")
-    add_test(NAME shader-cloth-move-replay-es30-tests
-        COMMAND shader-cloth-package-replay "${cloth_move_manifest}" --require-es30)
     add_test(NAME shader-cloth-resize-replay-tests
         COMMAND shader-cloth-resize-replay "${cloth_resize_manifest}")
     add_test(NAME shader-cloth-resize-replay-es30-tests
         COMMAND shader-cloth-resize-replay "${cloth_resize_manifest}" --require-es30)
     add_test(NAME shader-cloth-fault-tests
-        COMMAND shader-cloth-fault-tests
-            "${wasm-cloth_test_dir}"
-            "${wasm-cloth-resize_test_dir}")
+        COMMAND shader-cloth-fault-tests "${wasm-cloth-resize_test_dir}")
     add_test(NAME shader-cloth-fault-es30-tests
-        COMMAND shader-cloth-fault-tests
-            "${wasm-cloth_test_dir}"
-            "${wasm-cloth-resize_test_dir}" --require-es30)
-    set_tests_properties(shader-cloth-move-replay-tests shader-cloth-resize-replay-tests
-        shader-cloth-fault-tests PROPERTIES
+        COMMAND shader-cloth-fault-tests "${wasm-cloth-resize_test_dir}" --require-es30)
+    set_tests_properties(shader-cloth-resize-replay-tests shader-cloth-fault-tests PROPERTIES
         ENVIRONMENT "EGL_PLATFORM=surfaceless" SKIP_RETURN_CODE 77)
-    hyprimate_configure_es30_test(shader-cloth-move-replay-es30-tests
-        shader-cloth-resize-replay-es30-tests shader-cloth-fault-es30-tests)
+    hyprimate_configure_es30_test(shader-cloth-resize-replay-es30-tests shader-cloth-fault-es30-tests)
 endif()
