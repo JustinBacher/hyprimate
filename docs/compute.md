@@ -42,6 +42,8 @@ Example from [the stencil manifest](../examples/shaders/compute-stencil/effect.j
 
 Specify **exactly one** of a fixed positive integer `domain` of one to three axes (missing axes are 1), or `scale` for a capture-relative XY domain using the texture sizing rule (Z is 1). Types are `float`, `vec2`–`vec4`, `int`, `ivec2`–`ivec4`, `uint` and `uvec2`–`uvec4`. Fields and textures share one resource namespace and resource limit. Fields default to persistent, without ping-pong. When ping-pong is enabled, input `.read` and output `.write` name distinct sides; successful iterations publish the new side once. A transient field must have an earlier producer in the same phase before it is read.
 
+A field with a fixed `domain`, persistent lifetime and no ping-pong may set `"path"` to a package-relative raw file. Its size must equal the field's logical bytes (`X * Y * Z * lanes * 4`, x fastest, little-endian, floats as their bit patterns). The host uploads it when the field is allocated, so static tables need neither an initialization kernel nor a CPU upload.
+
 The stencil update uses this pass:
 
 ```json

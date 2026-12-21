@@ -140,6 +140,20 @@ can instead read and write declared persistent fields of fixed or
 capture-relative extent. The same pass, iteration, and ping-pong rules
 apply. Render can sample those fields directly without a readback.
 
+By default each GPU `update` pass runs once per owner draw, in order. A
+synchronous profile whose fields all have a fixed domain and persistent
+lifetime can instead declare `"compute_schedule"`: an ordered array of
+groups `{"passes": [...], "gate": "name", "minimum": 1, "repeat": 1,
+"index": 0}`. A group runs its named passes in the listed order `repeat`
+times. With `gate`, it runs only when that `int` or `bool` parameter,
+written by Project, is at least `minimum`. Inside the group,
+`hypr_iteration` is `(index + r) * iterations + i` for repeat `r` and
+pass iteration `i`, so one kernel can distinguish its levels and repeats
+without duplicate programs. The groups must together name every GPU
+`update` pass, those passes must be consecutive and immediately followed by
+`render`, and one owner draw may schedule at most 512 dispatches. Workers and
+continuation declarations cannot use a schedule.
+
 Before writing `output`, Render may draw into declared transient
 single-side textures, including passes with private depth. Each
 temporary color attachment must be cleared on its first write in the
@@ -528,6 +542,14 @@ An interrupted opted-in motion without a successfully drawn handoff does not
 silently become a flat Close. See
 [`hyprimate_window_worker_v3.h`](../examples/shaders/hyprimate_window_worker_v3.h)
 for the wire declarations.
+
+A synchronous lifecycle that keeps its pose in a field can set
+`"handoff_field": "name"` alongside `handoff_bytes`. Project still stages
+`handoff_bytes` as usual. When a Close takes the committed handoff, the host
+reads that field back once and overwrites the trailing bytes of the staged
+handoff with it, so no per-frame readback is needed. The field must have a
+fixed domain, persistent lifetime and a single side, and its logical bytes
+must be fewer than `handoff_bytes`.
 
 A v3 motion worker may declare `"normalized": true` inside `worker`. It uses
 the normalized current-capture owner route: translated acquisition, isolated
