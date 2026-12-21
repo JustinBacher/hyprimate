@@ -97,7 +97,7 @@ if(BUILD_TESTING)
                     src/window/swarm/tests/SwarmProbeGuest.cpp
                     src/window/swarm/Swarm.cpp
                     src/window/swarm/SwarmStep.cpp
-                    effects/wasm-swarm/math.cpp
+                    effects/swarm/math.cpp
                     ${HYPRIMATE_MUSL_MATH_SOURCES}
                 INCLUDE_DIRS ${HYPRIMATE_MUSL_MATH_INCLUDE_DIR}
                 COMPILE_OPTIONS -msimd128 -fno-access-control "-DHYPRIMATE_SWARM_MATH_MODE=${mode}" -ffp-contract=off

@@ -7,7 +7,7 @@ OUT="${1:?usage: bash tests/nested/build_cloth_fault_guest.sh OUTPUT_DIRECTORY}"
 mkdir -p "$OUT"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
-python3 "$ROOT/tools/generate_parameter_indices.py" "$ROOT/effects/wasm-cloth-transition/effect.json" \
+python3 "$ROOT/tools/generate_parameter_indices.py" "$ROOT/effects/cloth-transition/effect.json" \
     --output "$WORK/parameter_indices.hpp"
 CXX="$WASI_SDK_PATH/bin/clang++"
 COMMON=(--target=wasm32-wasi --sysroot="$WASI_SDK_PATH/share/wasi-sysroot" -std=c++23 -O2 -DNDEBUG
@@ -26,6 +26,6 @@ done
 "$CXX" "${COMMON[@]}" -nostartfiles "${OBJECTS[@]}" -Wl,--no-entry -Wl,--export-memory \
   -Wl,--strip-all -Wl,--gc-sections -Wl,--fatal-warnings -Wl,-z,stack-size=524288 \
   -Wl,--initial-memory=8388608 -o "$OUT/simulation.wasm"
-cp "$ROOT/effects/wasm-cloth-transition/effect.json" \
-  "$ROOT/effects/wasm-cloth-resize/cloth.vert" \
-  "$ROOT/effects/wasm-cloth-resize/cloth.frag" "$OUT/"
+cp "$ROOT/effects/cloth-transition/effect.json" \
+  "$ROOT/effects/cloth-resize/cloth.vert" \
+  "$ROOT/effects/cloth-resize/cloth.frag" "$OUT/"

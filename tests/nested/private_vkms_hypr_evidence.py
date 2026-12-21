@@ -847,8 +847,8 @@ def main():
         (stage / 'paper-mode').write_text(args.paper + '\n')
         copy(HERE / 'private_vkms_paper_guest.py', '/private_vkms_paper_guest.py')
     if args.cloth:
-        for name, source in (('wasm-cloth-transition', args.cloth_transition),
-                             ('wasm-cloth', args.cloth_move), ('wasm-cloth-resize', args.cloth_resize)):
+        for name, source in (('cloth-transition', args.cloth_transition),
+                             ('cloth-gpu', args.cloth_move), ('cloth-resize', args.cloth_resize)):
             source = source.resolve(strict=True)
             if source.name != 'effect.json' or not (source.parent / 'simulation.wasm').is_file():
                 parser.error('Cloth packages must name a built effect.json with simulation.wasm')
@@ -861,14 +861,14 @@ def main():
         shutil.copytree(args.swarm_package.resolve(strict=True).parent, stage / 'artifacts/swarm')
         copy(HERE / 'private_vkms_swarm_acceptance_guest.py', '/private_vkms_swarm_acceptance_guest.py')
     if args.bubble_stock:
-        # Stock-default route: stage the built package as wasm-bubble beneath
+        # Stock-default route: stage the built package as bubble beneath
         # artifacts/bubble so the guest can symlink the plugin's compile-time
         # bundled root (like Cloth) to it. No bubble-manifest: nothing here
         # selects this package explicitly, and this is not --bubble-wake.
         package = args.bubble_package.resolve(strict=True)
         if package.name != 'effect.json' or not (package.parent / 'simulation.wasm').is_file():
-            parser.error('--bubble-stock requires the built wasm-bubble effect.json with simulation.wasm')
-        shutil.copytree(package.parent, stage / 'artifacts/bubble/wasm-bubble')
+            parser.error('--bubble-stock requires the built bubble effect.json with simulation.wasm')
+        shutil.copytree(package.parent, stage / 'artifacts/bubble/bubble')
         (stage / 'bubble-stock-mode').write_text(str(args.bubble_bundled_root) + '\n')
         copy(HERE / 'private_vkms_bubble_stock_guest.py', '/private_vkms_bubble_stock_guest.py')
     if args.bubble:
@@ -905,8 +905,8 @@ def main():
         package = args.smoke_package.resolve(strict=True)
         shutil.copytree(package.parent, stage / 'artifacts/smoke')
         if args.workspace_smoke:
-            bundled = (stage / 'artifacts/wasm-smoke' if args.rotation_bundled_root else
-                       stage / 'usr/local/share/hyprimate/shaders/wasm-smoke')
+            bundled = (stage / 'artifacts/smoke' if args.rotation_bundled_root else
+                       stage / 'usr/local/share/hyprimate/shaders/smoke')
             shutil.copytree(package.parent, bundled)
         (stage / 'smoke-manifest').write_text(package.name + '\n')
         copy(HERE / 'private_vkms_smoke_guest.py', '/private_vkms_smoke_guest.py')

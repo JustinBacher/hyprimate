@@ -5,7 +5,7 @@ the rod from the top, drawn along it from a side, or thrown up from the bottom;
 Close: unhooked and pulled out through the chosen screen edge), fixed-step
 solver, settling and opacity. It supplies the default Cloth
 Open and Close effects; it can also be selected as
-`bundled:wasm-cloth-transition`.
+`bundled:cloth-transition`.
 
 The worker prepares Open incrementally. An interrupted Close requires a
 checkpoint from the last authorized predecessor draw, not a ready worker
@@ -23,10 +23,10 @@ To build just this package, run from the repository root:
 
 ```sh
 WASI_SDK_PATH=/opt/wasi-sdk cmake -S . -B build -DHYPRIMATE_COMPOSITORS=none
-cmake --build build --target wasm-cloth-transition-package
+cmake --build build --target cloth-transition-package
 ```
 
-Use `build/generated-shaders/wasm-cloth-transition/effect.json` to test without installing.
+Use `build/generated-shaders/cloth-transition/effect.json` to test without installing.
 For a separate install-time override, see [staging first-party packages](../../docs/shaders.md#installed-first-party-packages).
 Fixed-scale
 draws are supported, but the retained motion-to-Close bridge is limited to

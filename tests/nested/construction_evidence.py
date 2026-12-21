@@ -2,7 +2,7 @@
 """Witness bundled-package Construction in a disposable KWin -> Hyprland session.
 
 Construction is package-only since 737bdea: every event uses
-``bundled:wasm-construction/effect-unified`` and there is no native renderer
+``bundled:construction/effect-unified`` and there is no native renderer
 or backend toggle to select. This runner exercises that default package with
 profiler receipts (``hyprimate:profile`` shader draws, no fallback/fault log
 lines) and ordinary-presentation endpoints (settled package frames compared
@@ -318,7 +318,7 @@ hl.animation({leaf="fade",enabled=false})
 
     def configure_package(self, *, duration_ms=620, variant='crew_carry',
                           open_enabled=True, close_enabled=True, movement_enabled=True):
-        # Package-only: style="construction" selects bundled:wasm-construction/
+        # Package-only: style="construction" selects bundled:construction/
         # effect-unified for every event. No backend key exists to set.
         self.hc('eval',
             'hl.config({plugin={hyprimate={workspace={enabled=false},window={enabled=true,'
@@ -786,7 +786,7 @@ def main():
         plugin_path=str(plugin),
         plugin_sha256=digest(plugin),
         render_node=str(render_node) if render_node else None,
-        bundled_selector='bundled:wasm-construction/effect-unified',
+        bundled_selector='bundled:construction/effect-unified',
         git_head=sp.check_output(['git', '-C', ROOT, 'rev-parse', 'HEAD'], text=True).strip(),
         sources={str(p.relative_to(ROOT)): digest(p) for p in (
             Path(__file__).resolve(), HERE / 'burn_evidence.py',
@@ -822,7 +822,7 @@ def main():
         '# Construction bundled package — witness',
         '',
         f'Artifact: `{plugin}` (SHA-256 `{manifest["plugin_sha256"]}`).',
-        'Selector: `bundled:wasm-construction/effect-unified` (package-only; no native toggle).',
+        'Selector: `bundled:construction/effect-unified` (package-only; no native toggle).',
         'Per-stage `hyprimate:profile` shader draws and ordinary-endpoint comparisons are in',
         '`observations.json` and the `*-profile.json` files. Screenshots are geometry/lifecycle',
         'evidence, not a visual gate or a timing claim.',

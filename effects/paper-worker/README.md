@@ -20,7 +20,7 @@ pairs keyed by published serial, restores exactly the one named by
 `rollback_serial`, and drops those older than `retain_from_serial`. Without a
 retention fence, it keeps the newest eight published checkpoints. The host
 hands the selected displayed pose to a following Paper Resize, which continues
-bit-for-bit without a jump, or to `wasm-paper-crumple` for Close. Selection is
+bit-for-bit without a jump, or to `paper-crumple` for Close. Selection is
 an exact scene receipt on the patched private Hyprland host and best-effort
 present pairing on stock Hyprland. A fresh Move with no predecessor starts
 normally. The sideband is bounded separately from the render packet and
@@ -52,10 +52,10 @@ WASI SDK, set `WASI_SDK_PATH` to its root when configuring.
 
 ```sh
 cmake -S . -B build -DBUILD_TESTING=ON
-cmake --build build --target wasm-paper-worker-package
+cmake --build build --target paper-worker-package
 ```
 
-The default package directory is `build/generated-shaders/wasm-paper-worker/`.
+The default package directory is `build/generated-shaders/paper-worker/`.
 It contains the freestanding module, the immutable little-endian index stream,
 and the other runtime assets. The guest uses the shared
 [`hyprimate_window_worker_v3.h`](../../sdk/include/hyprimate_window_worker_v3.h)
@@ -72,7 +72,7 @@ With the package built as above:
 
 ```sh
 cmake --build build --target shader-paper-worker-comparison
-build/shader-paper-worker-comparison build/generated-shaders/wasm-paper-worker/simulation.wasm
+build/shader-paper-worker-comparison build/generated-shaders/paper-worker/simulation.wasm
 ```
 
 The runner compares BEGIN and every phase-matched ADVANCE, including the
@@ -86,7 +86,7 @@ material and conservative bounds while active.
 ```sh
 cmake --build build --target shader-paper-package-material-replay
 EGL_PLATFORM=surfaceless build/shader-paper-package-material-replay \
-  build/generated-shaders/wasm-paper-worker/effect.json /tmp/paper-material-pairs
+  build/generated-shaders/paper-worker/effect.json /tmp/paper-material-pairs
 ```
 
 For actual Mesa GLES 3.0, select the Mesa EGL vendor, set
@@ -107,7 +107,7 @@ two-panel geometry control exercises self-shadow in both renderers.
 ```sh
 python tests/nested/paper_worker_evidence.py /tmp/paper-worker-evidence \
   --plugin build/hyprimate.so --render-node /dev/dri/renderD128 \
-  --manifest build/generated-shaders/wasm-paper-worker/effect.json
+  --manifest build/generated-shaders/paper-worker/effect.json
 # To exercise native/package Glide instead of Flutter, add --move-style glide.
 ```
 

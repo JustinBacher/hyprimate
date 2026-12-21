@@ -184,8 +184,8 @@ not claim physical presentation or software cadence parity.
 Keep `window.style = "cloth"` and existing Cloth tuning. Remove the old
 `window.{open,close,movement}.options.cloth.backend` settings; custom per-event
 `effect` overrides still work. The normal build installs
-`bundled:wasm-cloth-transition` for Open and Close, `bundled:wasm-cloth` for Move,
-and `bundled:wasm-cloth-resize` for translated Resize. A size-only Resize does
+`bundled:cloth-transition` for Open and Close, `bundled:cloth-gpu` for Move,
+and `bundled:cloth-resize` for translated Resize. A size-only Resize does
 not start Cloth. A missing bundle, protected or otherwise unauthorized source,
 or failed worker leaves ordinary compositor presentation, not built-in Cloth.
 
@@ -231,7 +231,7 @@ the rebuilt guest completes without waiting for the integration queue to empty.
 
 Keep `window.style = "bubble"` and its effect tuning; remove the former
 `window.{open,close,movement}.options.bubble.backend` switches. The normal
-build installs `bundled:wasm-bubble` for Open, translated Move and Close.
+build installs `bundled:bubble` for Open, translated Move and Close.
 Independent Resize has no bundled Bubble effect. Explicit per-event packages
 still work; missing, denied and faulted effects leave ordinary presentation.
 
@@ -390,7 +390,7 @@ stock Hyprland 0.57.2 with NVIDIA GLES (RTX 2070 SUPER, `renderD130`) and no
 backend or effect keys drew 87 / 52 / 33 shader frames for Move / Resize /
 Close, zero built-in draws and no missing-package warning. The 20 shader
 frames in the initial floating map were Resize, not Open; initially floating
-windows skip effect Open. Hiding just `wasm-paper-crumple` in a private mount
+windows skip effect Open. Hiding just `paper-crumple` in a private mount
 confirmed the attribution: disabling movement reduced those frames to zero.
 The control logged the missing Open and Close selectors;
 built-in Paper drew 32 and 33 Close frames with movement on and off. Evidence:
@@ -420,7 +420,7 @@ against the native raster oracle and exact erasure at completion. Evidence:
 |---|---|
 | Liquid | **Historical scoped package default under waiver (2026-12-10).** Standard-edge Open, fixed Close and translated Move defaulted to packages. Native Liquid was still used for uncovered cases, until the [package-only cutover](#liquid-package-only-cutover-2026-12-11). The legacy explicit recentered package still leaves ordinary presentation instead of sampling an unproven snapshot exterior. |
 | Swarm | Existing trusted package route unchanged. [Device-aligned and fractional-origin evidence](#swarm-full-event-qualification) and the bounded-fringe waiver do not authorize a broader default. Fractional capture extents and a monitor-scale change within the same lifecycle require built-in fallback, but the native adapter is test-only and the production package still allows lifecycle rebind. The missing-package stock Open drew no Swarm frames. |
-| Construction | **Retired, package-only (2026-12-11).** Open, Move, Resize and Close run through `bundled:wasm-construction/effect-unified` for every transport, with no built-in substitution and no backend switch; see the [cutover record](#construction-package-only-cutover-2026-12-11). Protected sources leave ordinary presentation, as the built-in renderer also declined them. The 104-pixel protected-capture sentinel remains a compositor residual. |
+| Construction | **Retired, package-only (2026-12-11).** Open, Move, Resize and Close run through `bundled:construction/effect-unified` for every transport, with no built-in substitution and no backend switch; see the [cutover record](#construction-package-only-cutover-2026-12-11). Protected sources leave ordinary presentation, as the built-in renderer also declined them. The 104-pixel protected-capture sentinel remains a compositor residual. |
 | Bubble | **Package-only.** Bundled Open, translated Move and Close; no built-in retry. Independent Resize leaves ordinary presentation. Stock detached wakes are denied; see the [cutover record](#bubble-package-only-cutover). |
 | Cloth | **Package-only.** The Open, Close, translated Move and translated Resize workers are installed by default. Missing or denied sources and worker failures leave ordinary presentation. See the [cutover record](#cloth-package-only-cutover) for the stock evidence and receipt limits. |
 | Rotation | **Package-only under a timing waiver.** The default bundle preserves gap fills, curve, timing, and optional stationary HUD. Missing or denied effects leave ordinary Hyprland presentation. [Cutover scope and timing limits](#rotation-package-only-cutover). |
@@ -470,7 +470,7 @@ does not grant access to any additional retained pixels.
 
 ### Smoke package-only cutover (2026-12-12)
 
-`window.style = "smoke"` uses `bundled:wasm-smoke` for Open, Move, Resize
+`window.style = "smoke"` uses `bundled:smoke` for Open, Move, Resize
 and Close. Normal installation includes the capture-state bundle; no manual
 shader path is needed. Existing Smoke tuning is forwarded to the guest.
 Remove shared and per-animation `options.smoke.backend` settings. The native
@@ -526,7 +526,7 @@ Evidence is retained in `/var/tmp/smoke-default-evidence-v4`,
 
 ### Burn package-only cutover
 
-`window.style = "burn"` selects `bundled:wasm-burn`. Open and Close use the
+`window.style = "burn"` selects `bundled:burn`. Open and Close use the
 window material; Move and Resize submit approved samples to the output's
 ground effect, not a separate window transition. Remove any `options.burn.backend`
 setting. Existing timing (`0` skips Open or Close), curl/consume, debris
@@ -589,7 +589,7 @@ Both use the staged Burn manifest.
 
 ### Liquid package-only cutover (2026-12-11)
 
-`window.style = "liquid"` selects `bundled:wasm-liquid` for Open, Move, Resize,
+`window.style = "liquid"` selects `bundled:liquid` for Open, Move, Resize,
 and Close. The native renderer and the `options.liquid.backend` switches are
 gone; existing tuning options and explicit effect paths still work. The
 bundle resolves screen/work-area bounds, fallback edges, and Close side in the
@@ -637,8 +637,8 @@ GLES 3.0; it is not authorization evidence for a real retained snapshot.
 
 ### Paper package-only cutover (2026-12-11)
 
-Paper uses `wasm-paper-crumple` for Open/Close, `wasm-paper-worker` for Move,
-and `wasm-paper-resize` for Resize. The production C++ renderer and the
+Paper uses `paper-crumple` for Open/Close, `paper-worker` for Move,
+and `paper-resize` for Resize. The production C++ renderer and the
 shared, Open and Close `options.paper.backend` settings are removed. Explicit
 effect paths still work. `simulation_quality = "adaptive"` uses the package
 default (Low for the bundled guest). The existing Close-cadence waiver is
@@ -683,7 +683,7 @@ Construction is the first effect retired without a native fallback, per the
 [package-only runtime ADR](adr/0004-package-only-runtime.md).
 The user approved crew-carry (2026-12-08) and crane and piece-by-piece
 (2026-12-11) side-by-side videos. Every normal build installs
-`wasm-construction`, and every event uses `effect-unified.json`, so one guest
+`construction`, and every event uses `effect-unified.json`, so one guest
 carries Open through Move/Resize into Close. `window.movement.options.construction.variant`
 maps onto the package `transport`. The production native renderer
 (`ConstructionLiveStyle`, `ConstructionRenderer`, `ConstructionStyle`) and the
@@ -731,14 +731,14 @@ The host crop test (`close-source-crop-tests`) verifies the exact intersection
 pixels and transparent padding in a previously dirty target. Construction's
 offscreen package replay passed on NVIDIA GLES 3.2 and Mesa llvmpipe GLES 3.0
 (Mesa 26.3.1); the Mesa lane does not establish live compositor parity. Build
-the `shader-construction-package-replay` and `wasm-construction-package`
+the `shader-construction-package-replay` and `construction-package`
 targets in the same private build, then use the actual ES 3.0 gate:
 
 ```sh
 EGL_PLATFORM=surfaceless LIBGL_ALWAYS_SOFTWARE=true MESA_GLES_VERSION_OVERRIDE=3.0 \
   __EGL_VENDOR_LIBRARY_FILENAMES=/usr/share/glvnd/egl_vendor.d/50_mesa.json \
   "$build/shader-construction-package-replay" \
-  "$build/generated-shaders/wasm-construction/effect-unified.json" --require-es30
+  "$build/generated-shaders/construction/effect-unified.json" --require-es30
 ```
 
 The migrated private [Construction witnesses](style-internals.md#private-review-harnesses)
@@ -957,7 +957,7 @@ capture, or known export routes, or when the scene contains a protected window,
 layer, or fadeout. The effect still runs if its optional input is absent.
 
 `tests/nested/bubble_backdrop_witness.py OUTPUT --plugin build/hyprimate.so
---package build/wasm-bubble/effect.json --render-node /dev/dri/renderD130`
+--package build/bubble/effect.json --render-node /dev/dri/renderD130`
 compares native and package display in a private stock session and runs a
 synthetic shader through the real package lifecycle. The probe distinguishes
 Open and Move, bends a marker from a separate lower window, verifies a changed
@@ -997,7 +997,7 @@ fades without a backdrop rather than borrowing a stale crop or a wallpaper cutou
 The screen-sharing warning still applies.
 
 `tests/nested/bubble_close_blur_witness.py OUTPUT --plugin build/hyprimate.so
---package build/wasm-bubble/effect.json --render-node /dev/dri/renderD130`
+--package build/bubble/effect.json --render-node /dev/dri/renderD130`
 compared the production matte with a zero-coverage control at identical native
 blur settings, and ran the package again with blur off. On stock Hyprland
 0.57.2 (11cbc6c5), NVIDIA RTX 2070 SUPER, and 1280×960 at 1×, early backdrop
@@ -1018,14 +1018,14 @@ capture exclusion for the derived paint even when capture copies a completed
 frame. The blur fallback does not need that receipt or exclusion fence for
 sampling, and it does not change the compositor's capture policy.
 
-The opt-in [Cloth Move](../examples/shaders/wasm-cloth/) and
-[Resize](../examples/shaders/wasm-cloth-resize/) packages use normalized v3
+The opt-in [Cloth Move](../examples/shaders/cloth-gpu/) and
+[Resize](../examples/shaders/cloth-resize/) packages use normalized v3
 workers and publish the rendered pose, velocity and alpha in a Cloth-specific
 handoff. These motion packages have no continuation declarations and use the
 [bounded v3 motion scheduling exception](wasm-effects.md#window-worker-profile-v1):
 queue pressure alone keeps the last drawn pose available against a verified
 current source. Deferred inputs do not replace the drawn Close handoff.
-The [Open/Close worker](../examples/shaders/wasm-cloth-transition/)
+The [Open/Close worker](../examples/shaders/cloth-transition/)
 shares native stepping and playback, resolves its exit edge at event admission,
 and consumes either a drawn motion handoff or its own last-drawn Open
 checkpoint. No native default has changed. A current
@@ -1112,7 +1112,7 @@ ownership or lacked an accepted predecessor; held Resize timed out. These are
 failed or incomplete cases, not evidence of a successful last-accepted-serial
 handoff. [Logs and captures](/tmp/hyprimate-cloth-v3-nvidia-20261130T021115Z.C1fCSL/resume/).
 
-The opt-in [Paper crumple package](../examples/shaders/wasm-paper-crumple/)
+The opt-in [Paper crumple package](../examples/shaders/paper-crumple/)
 continues the native solver across worker invocations. `PaperInteraction`
 provides versioned Snapshot/restore, with restored continuation bitwise-equal
 to uninterrupted execution
@@ -1285,7 +1285,7 @@ by decision; the shared scheduler is unchanged. Prompt #7 is closed on that
 decision basis (averages inside budget; p95 gate left open by decision), not
 as a p95 pass.
 
-The [Burn diagnostic ground replay](../examples/shaders/wasm-burn/) matched
+The [Burn diagnostic ground replay](../examples/shaders/burn/) matched
 the native RGBA8 field, ordered opening records and debris on both GLES
 drivers. Two independent Stores replayed an approved diagonal Move/Resize
 sweep over both output origins using separate seeded streams; the replay also
@@ -1814,7 +1814,7 @@ GL bindings.
 Reproduce the seeded comparison with
 `shader-swarm-package-replay EFFECT_JSON ATLAS_METADATA --output DIRECTORY`;
 use `--require-es30` in an actual Mesa GLES 3.0 context. Build the guest with
-`examples/shaders/wasm-swarm/build.sh`, which also stages the native atlas.
+`examples/shaders/swarm/build.sh`, which also stages the native atlas.
 Its steering functions use the pinned musl libm subset in
 `third_party/musl-math`, compiled identically into the guest and the native
 oracle: platform libm differences had amplified into different crowd
@@ -1904,8 +1904,8 @@ precision; sprite sizing/trigonometry and piece transforms run in the vertex
 stage. This is renderer-only float arithmetic, not a change to binary64
 steering, force accumulation, RNG or lifecycle state. No compute extension
 or new SDK ABI is required. Authors can reuse the
-[`effect.json`](../examples/shaders/wasm-swarm/effect.json) attribute layout
-and [`projection.hpp`](../examples/shaders/wasm-swarm/projection.hpp) packing
+[`effect.json`](../examples/shaders/swarm/effect.json) attribute layout
+and [`projection.hpp`](../examples/shaders/swarm/projection.hpp) packing
 pattern without a new cache or optimizer framework.
 
 | Declared six-stream capacity | Bytes |
@@ -2120,7 +2120,7 @@ SDK abstraction was retained.
 
 ## Swarm window rendering contract
 
-The [Swarm package](../examples/shaders/wasm-swarm/effect.json) is a window
+The [Swarm package](../examples/shaders/swarm/effect.json) is a window
 Open/Close/translated-Move candidate, not a workspace effect. Native
 [`SSwarmModule::moves`](../src/window/swarm/SwarmLiveStyle.cpp) requires
 translation to start movement. Once Open or Move is active, motion samples
@@ -2805,7 +2805,7 @@ geometry across missed draws, read-only replay, clipping/clearing, separate
 stores, and recovery after a forced failure of the second upload. The
 existing mixed package remained functional on both contexts.
 
-The [ordinary Liquid candidate](../examples/shaders/wasm-liquid/) uses the
+The [ordinary Liquid candidate](../examples/shaders/liquid/) uses the
 shared native solver and fixed-span geometry through the public ABI.
 A standalone replay compared proposed body placement, capture-local
 bounds and terminal ticks against the native solver at a `1e-5` logical
@@ -2908,7 +2908,7 @@ per route, no paired order rotation, and no aligned full-workload, cold
 startup, peak-memory, or concurrent-instance result. This is not evidence
 that Liquid meets the 3% qualification threshold.
 
-After [staging the candidate](../examples/shaders/wasm-liquid/README.md),
+After [staging the candidate](../examples/shaders/liquid/README.md),
 reproduce the open/move and close-admission observations in a fresh private
 output directory:
 
@@ -3043,7 +3043,7 @@ this section used RTX 5070 Ti rather than the required RTX 5060. They are
 diagnostic only, not RTX 5060 qualification. The separately identified
 RTX 5060 live, offscreen, owner and cost evidence uses the required device.
 
-The [ordinary Smoke example](../examples/shaders/wasm-smoke/) compiles the
+The [ordinary Smoke example](../examples/shaders/smoke/) compiles the
 original CPU model as WASM, stages the native GLSL, and uses the original
 noise volume, seven logical solver textures, format, extent, and 27
 raster steps per positive simulation frame. The staged shaders preserve
@@ -3127,7 +3127,7 @@ The observed GPU tails justify repeated matched measurements, not a
 retirement decision or a claim that the runtime's overhead is negligible.
 
 ```sh
-WASI_SDK_PATH=/opt/wasi-sdk bash examples/shaders/wasm-smoke/build.sh /tmp/smoke-package
+WASI_SDK_PATH=/opt/wasi-sdk bash examples/shaders/smoke/build.sh /tmp/smoke-package
 cmake --build build --target smoke-package-replay
 EGL_PLATFORM=surfaceless build/smoke-package-replay --package /tmp/smoke-package/effect.json
 /usr/bin/python tests/nested/smoke_native_evidence.py /tmp/smoke-native \
@@ -3146,8 +3146,8 @@ Build the ordinary WASM package first, then restage its shaders and manifest
 with `stage.py` (do not rebuild the guest):
 
 ```sh
-WASI_SDK_PATH=/opt/wasi-sdk bash examples/shaders/wasm-smoke/build.sh /tmp/smoke-package
-python3 examples/shaders/wasm-smoke/stage.py /tmp/smoke-package --pressure-iterations 12
+WASI_SDK_PATH=/opt/wasi-sdk bash examples/shaders/smoke/build.sh /tmp/smoke-package
+python3 examples/shaders/smoke/stage.py /tmp/smoke-package --pressure-iterations 12
 cmake --build build --target smoke-package-replay
 EGL_PLATFORM=surfaceless build/smoke-package-replay --package /tmp/smoke-package/effect.json
 /usr/bin/python tests/nested/smoke_native_evidence.py /tmp/smoke-pressure12 \
@@ -4141,7 +4141,7 @@ This is the Brief H Scope 3 historical workload inventory, not a retirement verd
 - **[C] Cloth.** The [native/WASM solver-only comparison](#references-and-retirement-gates) predates the integrated candidate (57×57 grid, 600 ticks, Wasmtime 51 / SIMD / fuel, `/tmp/cloth-port`, `/tmp/cloth-simd-fix`). The more recent [stock transition evidence](#configuration-migration-contract-not-active) uses `tests/nested/cloth_transition_evidence.py` and is package lifecycle/visual evidence, not a timed native A/A comparison.
 - **[P] Paper.** [Late-slice pairing](#references-and-retirement-gates) is CPU-only `paper-close-cost MANIFEST 1057 1120` (optional batch size; 320×240, seed 41, 64 late slices, 5 s Close, Wasmtime 51, shared load 4–5; no GPU/driver involved). This is solver work before submission, not wall-paced cadence. The 2026-12-09 Close-cadence p95 waiver remains unchanged after the package-only cutover.
 - **[S] Swarm.** [RTX 5060 Ti raw probe](/var/tmp/hyprimate-swarm-compact.qzlp6y9j/native-5060-vertex/probe/observations.json), GLES 3.2/620.73.04; 87 matched alternating ticks at 440×300, event seed `0x0fedcba987654321`, acquisition seed `0x123456789abcdef0`. Use `tests/nested/swarm_acceptance_evidence.py --backend nvidia --render-node /dev/dri/renderD128` with the staged plugin, package and native-pass probe. The matched Mesa Open comparison is 2.519 / 8.334 → 2.169 / 6.569 through completion ([guest raw](/var/tmp/hyprimate-hypr-vkms-vm-bmu2udks/evidence/swarm-acceptance/probe/observations.json)). No A/A or numeric load receipt; timings predate the fractional-origin admission fix. Both routes exclude Observe/model advance and readback, and include work-buffer acquisition and a finish.
-- **[B] Bubble.** [Isolated wake parity](window-continuations.md#native-parity-and-draw-time), `bubble-wake-parity-tests build/wasm-bubble/effect.json --require-nvidia`, RTX 5060 Ti GLES 3.2 (separate `--require-es30` llvmpipe run), deterministic straight 640×480; no live seed, quiet-lane load or A/A receipt. The retained report gives six-scenario package/native p50 ranges of 0.62–2.4× (no more than +0.09 ms) on NVIDIA and 0.77–1.16× on Mesa, not the typical case's absolute values. See the [stock host scope](window-continuations.md#stock-hyprland-host) for why the live wake witness does not close full-effect timing or capture.
+- **[B] Bubble.** [Isolated wake parity](window-continuations.md#native-parity-and-draw-time), `bubble-wake-parity-tests build/bubble/effect.json --require-nvidia`, RTX 5060 Ti GLES 3.2 (separate `--require-es30` llvmpipe run), deterministic straight 640×480; no live seed, quiet-lane load or A/A receipt. The retained report gives six-scenario package/native p50 ranges of 0.62–2.4× (no more than +0.09 ms) on NVIDIA and 0.77–1.16× on Mesa, not the typical case's absolute values. See the [stock host scope](window-continuations.md#stock-hyprland-host) for why the live wake witness does not close full-effect timing or capture.
 - **[SM] Smoke.** The fresh receipt comes from [cold raw](/var/tmp/smoke-cold-nvidia-exact/provenance.json), `smoke_cold_bench.py --pairs 8`, fresh private compositor/cache per arm, 440×300 on 1280×960@60 Hz, RTX 5070 Ti; no A/A arm, numerical host-load receipt or captured seed. The warm/GPU/present values are newer [direct DRM evidence](#portable-compute-in-the-pre-paint-window-profile) in `.benchmarks/smoke-card2-presentation-2026-12-09/`; exact arguments and hashes in `provenance.json`, `smoke_package_bench.py --pairs 8 --phase all --render-node /dev/dri/renderD129`, RTX 5070 Ti 620.73.04/GLES 3.2, 1280×960@60 Hz, 440×300 client, uncontrolled production seed, load average not retained. Native A/A Open p50/p95: CPU 0.246/0.403 and 0.244/0.400; query 0.132/0.214 and 0.132/0.215. Earlier 2070 SUPER shared-lane Open CPU was 0.202/0.386 → 0.215/0.421 and query 0.274/0.289 → 0.273/0.297 (Scope 3 raw, not pooled with DRM). Separate offscreen Smoke [memory attribution](#portable-compute-in-the-pre-paint-window-profile) measures only bracketed route residency, not whole compositor peak VRAM.
 - **[H] Brief H historical cohort.** Method, full results and controls (archived in git history): 2026-12-07, `e1008290`, RTX 2070 SUPER / 620.73.04 / GLES 3.2, 1280×960@60 Hz, one 440×300 client for window workloads and two for Lava, uncontrolled production seeds, shared load 1.8–7.8. Eight interleaved native A/A and N/P pairs. Local `.benchmarks/wasm-workloads-2026-12-07/` keeps `run.sh`, `run3.sh`, `v2run.sh`, `progress.log` in the run trees, and the `provenance.json` command arrays. Burn and Construction use `window_package_bench.py --style burn|construction --pairs 8 --duration-ms 2400` (Construction `effect-unified.json`); Liquid uses `liquid_package_bench.py --pairs 8 --duration-ms 2400` with the recentered manifest; Lava uses `workspace_package_bench.py --behavior melt_with_workspace --pairs 8`. The window span cadence is not a display timestamp. The separate Burn static-sheet rerun supersedes the pre-fix Close finding. A later single pair, not pooled with Scope 3, recorded Open wall 1.007 / 1.523 → 0.761 / 1.740 and Close body 1.616 / 8.523 → 1.459 / 3.876. Neither timed capture separately. Forced host Mesa GLES 3.0 nested startup aborted before plugin load; that failure does not apply to the private VKMS guest or offscreen routes.
 - **[L] Liquid follow-up.** Later NVIDIA and Mesa Open arms measured synchronized whole-output cost 1.429 / 2.906 → 1.462 / 2.895 on NVIDIA and 4.864 / 8.920 → 4.705 / 7.023 on Mesa (seed 4471, 440×300, 4800 ms, one warmup, native A/A). They are not segregated submission/GPU/capture measurements and do not replace those Scope 3 cells.

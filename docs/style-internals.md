@@ -6,9 +6,9 @@ Developer-only architecture, capture-safety, art-reproduction, and private test-
 
 ## Burn: Portable Package & Private Desktop Review
 
-### Portable package (`examples/shaders/wasm-burn`)
+### Portable package (`examples/shaders/burn`)
 
-The opt-in [`examples/shaders/wasm-burn/`](../examples/shaders/wasm-burn/) package is separate from the native `burn` style. Open has a warm rim around the advancing edge. After an eligible close, its continuation composes textured char and procedural embers and debris in a post-wallpaper layer on the current output. The char takes its print from the original wallpaper when the host authorizes that source (an unobscured stock image, or a configured `wallpaper.source_namespace`) and from a neutral grey otherwise; it never samples lower-scene pixels. Its optional `scorch_opacity` controls a temporary window-local soot veil and defaults to `0` (disabled); it does not create persistent wallpaper damage.
+The opt-in [`examples/shaders/burn/`](../examples/shaders/burn/) package is separate from the native `burn` style. Open has a warm rim around the advancing edge. After an eligible close, its continuation composes textured char and procedural embers and debris in a post-wallpaper layer on the current output. The char takes its print from the original wallpaper when the host authorizes that source (an unobscured stock image, or a configured `wallpaper.source_namespace`) and from a neutral grey otherwise; it never samples lower-scene pixels. Its optional `scorch_opacity` controls a temporary window-local soot veil and defaults to `0` (disabled); it does not create persistent wallpaper damage.
 
 On stock Hyprland, an eligible unprotected close can leave an aftermath after the window is destroyed. The host checks the owner's live privacy rule and records its final state at destruction; protection or an unknown state denies or revokes the effect. Lock, output and workspace changes, incompatible geometry or producer changes can retire it. Cross-output footprints are denied. When the explicitly selected package is rejected or cannot run on a protected or unsupported route, no built-in animation is substituted; the normal compositor surface or close fade remains.
 

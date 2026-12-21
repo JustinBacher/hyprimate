@@ -31,12 +31,12 @@ offscreen replay, run from the repository root:
 
 ```sh
 cmake -S . -B build -DHYPRIMATE_COMPOSITORS=none
-cmake --build build --target wasm-burn-package
+cmake --build build --target burn-package
 ```
 
 CMake finds or fetches the WASI SDK; pass `-DWASI_SDK_PATH=/path/to/wasi-sdk`
 at configure time to select a local SDK. Use
-`build/generated-shaders/wasm-burn/effect.json` as an explicit window effect
+`build/generated-shaders/burn/effect.json` as an explicit window effect
 without installing the bundle. `consume` is 0 for curl and 1 for consume;
 `debris_direction` is 0 natural, 1 fall, 2 rise or 3 wind.
 The default bundle takes these settings and durations from the existing Burn
@@ -99,8 +99,8 @@ manifest on the target GLES driver and on software Mesa with an exact GLES
 
 ```sh
 cmake -S . -B build -DBUILD_TESTING=ON
-cmake --build build --target wasm-burn-package shader-burn-package-replay shader-burn-ground-package-replay
-manifest=build/generated-shaders/wasm-burn/effect.json
+cmake --build build --target burn-package shader-burn-package-replay shader-burn-ground-package-replay
+manifest=build/generated-shaders/burn/effect.json
 for replay in shader-burn-package-replay shader-burn-ground-package-replay; do
   EGL_PLATFORM=surfaceless "build/$replay" "$manifest"
   EGL_PLATFORM=surfaceless LIBGL_ALWAYS_SOFTWARE=true MESA_GLES_VERSION_OVERRIDE=3.0 \
@@ -127,7 +127,7 @@ cmake -S . -B build -DHYPRIMATE_COMPOSITORS=hyprland
 cmake --build build --target hyprimate
 python tests/nested/window_open_lifecycle_evidence.py /tmp/burn-local-live \
   --plugin build/hyprimate.so --style burn --close \
-  --manifest build/generated-shaders/wasm-burn/effect.json
+  --manifest build/generated-shaders/burn/effect.json
 ```
 
 The [private hardware-backed Close run](/var/tmp/hyprimate-burn-construction-final.r5cnrR/burn-close/observations.json)

@@ -1,11 +1,11 @@
-set(paper_worker_source effects/wasm-paper-worker)
-set(paper_resize_source effects/wasm-paper-resize)
-set(paper_crumple_source effects/wasm-paper-crumple)
+set(paper_worker_source effects/paper-worker)
+set(paper_resize_source effects/paper-resize)
+set(paper_crumple_source effects/paper-crumple)
 set(paper_generated_dir "${CMAKE_CURRENT_BINARY_DIR}/generated-shaders")
 
-hyprimate_wasm_package_is_staged(wasm-paper-worker paper_worker_staged)
-hyprimate_wasm_package_is_staged(wasm-paper-resize paper_resize_staged)
-hyprimate_wasm_package_is_staged(wasm-paper-crumple paper_crumple_staged)
+hyprimate_wasm_package_is_staged(paper-worker paper_worker_staged)
+hyprimate_wasm_package_is_staged(paper-resize paper_resize_staged)
+hyprimate_wasm_package_is_staged(paper-crumple paper_crumple_staged)
 
 if(NOT paper_worker_staged OR NOT paper_resize_staged)
     find_package(Python3 REQUIRED COMPONENTS Interpreter)
@@ -20,7 +20,7 @@ if(NOT paper_worker_staged OR NOT paper_resize_staged)
 
     foreach(paper_variant IN ITEMS worker resize)
         if(NOT paper_${paper_variant}_staged)
-            set(paper_${paper_variant}_output "${paper_generated_dir}/wasm-paper-${paper_variant}")
+            set(paper_${paper_variant}_output "${paper_generated_dir}/paper-${paper_variant}")
             set(paper_${paper_variant}_indices "${paper_${paper_variant}_output}/${paper_index_name}")
             add_custom_command(OUTPUT "${paper_${paper_variant}_indices}"
                 COMMAND "${CMAKE_COMMAND}" -E make_directory "${paper_${paper_variant}_output}"
@@ -42,7 +42,7 @@ set(paper_grid_shared_assets
     ${paper_worker_source}/desktop-shadow.frag)
 
 if(NOT paper_worker_staged)
-    hyprimate_add_wasm_package(wasm-paper-worker INSTALL
+    hyprimate_add_wasm_package(paper-worker INSTALL
         MANIFEST "${paper_worker_source}/effect.json"
         OUTPUT_DIR "${paper_worker_output}"
         SOURCES ${paper_worker_source}/simulation.cpp ${paper_interaction_sources}
@@ -61,7 +61,7 @@ if(NOT paper_worker_staged)
 endif()
 
 if(NOT paper_resize_staged)
-    hyprimate_add_wasm_package(wasm-paper-resize INSTALL
+    hyprimate_add_wasm_package(paper-resize INSTALL
         MANIFEST "${paper_resize_source}/effect.json"
         OUTPUT_DIR "${paper_resize_output}"
         SOURCES ${paper_resize_source}/simulation.cpp ${paper_interaction_sources}
@@ -81,11 +81,11 @@ endif()
 
 # Paper Open replay and the install use the same crumple package, including staged overrides.
 if(paper_crumple_staged)
-    set(paper_open_package "${HYPRIMATE_STAGED_SHADER_DIR}/wasm-paper-crumple")
+    set(paper_open_package "${HYPRIMATE_STAGED_SHADER_DIR}/paper-crumple")
 else()
-    set(paper_open_package "${paper_generated_dir}/wasm-paper-crumple")
+    set(paper_open_package "${paper_generated_dir}/paper-crumple")
     set(paper_crumple_target_options -msimd128 -mbulk-memory -mnontrapping-fptoint)
-    hyprimate_add_wasm_package(wasm-paper-crumple INSTALL
+    hyprimate_add_wasm_package(paper-crumple INSTALL
         MANIFEST "${paper_crumple_source}/effect.json"
         OUTPUT_DIR "${paper_open_package}"
         SOURCES

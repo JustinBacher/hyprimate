@@ -383,7 +383,7 @@ package screen (broker, `ContinuationConsumer`, real GL layers), then compares
 premultiplied RGBA8 and times both with `glFinish`:
 
 ```
-bubble-wake-parity-tests build/wasm-bubble/effect.json [--require-nvidia|--require-es30] \
+bubble-wake-parity-tests build/bubble/effect.json [--require-nvidia|--require-es30] \
     [--capture-dir DIR] [--skip-timing] [--report-only]
 ```
 

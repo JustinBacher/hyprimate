@@ -1,6 +1,6 @@
 # Smoke window package
 
-`window.style = "smoke"` selects `bundled:wasm-smoke` for Open, Move, Resize
+`window.style = "smoke"` selects `bundled:smoke` for Open, Move, Resize
 and Close. There is no native production fallback. This ordinary v2
 window-lifecycle package compiles the shared `Smoke.cpp` and `SmokeTransit.cpp`
 guest-side and owns its shaders. The R8 noise volume uses the same xorshift32 sequence
@@ -14,12 +14,12 @@ From the repository root, configure CMake and build the package:
 
 ```sh
 cmake -S . -B build -DHYPRIMATE_COMPOSITORS=none
-cmake --build build --target wasm-smoke-package
+cmake --build build --target smoke-package
 ```
 
 CMake finds or fetches the WASI SDK; pass `-DWASI_SDK_PATH=/path/to/wasi-sdk`
 at configure time to select a local SDK. The package is staged in
-`build/generated-shaders/wasm-smoke/`. `HYPRIMATE_SMOKE_PRESSURE_ITERATIONS`
+`build/generated-shaders/smoke/`. `HYPRIMATE_SMOKE_PRESSURE_ITERATIONS`
 accepts values from 1 through 22; the default is 22.
 
 The WASI SDK is only a compiler and library toolchain. The staged guest
@@ -32,7 +32,7 @@ Hyprland headers. Keep those files together when copying the package.
 
 To use a local copy without installing it, point `window.open.effect`,
 `window.close.effect`, `window.move.effect`, and `window.resize.effect` to
-`build/generated-shaders/wasm-smoke/effect.json`. To retain the
+`build/generated-shaders/smoke/effect.json`. To retain the
 guest and private fluid history across overlapping events, use the same
 package in those slots. Set `effect_duration` separately, e.g. 1400 ms
 for Open and 1600 ms for Close.
@@ -55,8 +55,8 @@ the same GLES driver:
 
 ```sh
 cmake -S . -B build-smoke-test -DHYPRIMATE_COMPOSITORS=none -DBUILD_TESTING=ON
-cmake --build build-smoke-test --target wasm-smoke-package smoke-package-replay
-manifest=build-smoke-test/generated-shaders/wasm-smoke/effect.json
+cmake --build build-smoke-test --target smoke-package smoke-package-replay
+manifest=build-smoke-test/generated-shaders/smoke/effect.json
 EGL_PLATFORM=surfaceless build-smoke-test/smoke-package-replay --package "$manifest"
 EGL_PLATFORM=surfaceless LIBGL_ALWAYS_SOFTWARE=true MESA_GLES_VERSION_OVERRIDE=3.0 \
   build-smoke-test/smoke-package-replay --package "$manifest" --require-es30
@@ -69,9 +69,9 @@ separate build and pass its manifest to the replay or nested fixture:
 ```sh
 cmake -S . -B build-smoke-pressure12 -DHYPRIMATE_COMPOSITORS=none -DBUILD_TESTING=ON \
   -DHYPRIMATE_SMOKE_PRESSURE_ITERATIONS=12
-cmake --build build-smoke-pressure12 --target wasm-smoke-package
+cmake --build build-smoke-pressure12 --target smoke-package
 EGL_PLATFORM=surfaceless build-smoke-test/smoke-package-replay \
-  --package build-smoke-pressure12/generated-shaders/wasm-smoke/effect.json
+  --package build-smoke-pressure12/generated-shaders/smoke/effect.json
 ```
 
 `BUILD_TESTING` enables guest state capture and caps guest memory at 16 MiB.
@@ -86,7 +86,7 @@ build and pass the package manifest explicitly:
 cmake -S . -B build -DHYPRIMATE_COMPOSITORS=hyprland
 cmake --build build --target hyprimate
 python tests/nested/smoke_native_evidence.py /tmp/smoke-package \
-  --plugin build/hyprimate.so --package build/generated-shaders/wasm-smoke/effect.json
+  --plugin build/hyprimate.so --package build/generated-shaders/smoke/effect.json
 ```
 
 Pass `--bottom-open-only` to check entry from the bottom edge and exact

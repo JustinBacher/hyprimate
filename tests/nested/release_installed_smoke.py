@@ -43,7 +43,7 @@ from cube_package_evidence import configure, difference
 
 
 # Known bundled packages, in preference order: (style name, package dir).
-CANDIDATES = (('liquid', 'wasm-liquid'), ('burn', 'wasm-burn'))
+CANDIDATES = (('liquid', 'liquid'), ('burn', 'burn'))
 EVENTS = ('open', 'close', 'move', 'resize')
 OPEN_SETTLE_S = 1.6
 CLOSE_SETTLE_S = 1.9
@@ -65,7 +65,7 @@ def bundled_shaders_dir(bundled_dir):
     if any((bundled_dir / package / 'effect.json').is_file()
            for _, package in CANDIDATES):
         return bundled_dir
-    raise RuntimeError(('no known bundled package (wasm-liquid/wasm-burn) '
+    raise RuntimeError(('no known bundled package (liquid/burn) '
                         'in bundled dir', str(bundled_dir)))
 
 

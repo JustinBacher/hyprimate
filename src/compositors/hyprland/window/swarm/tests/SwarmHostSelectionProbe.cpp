@@ -29,9 +29,9 @@ namespace hyprimate::shader::test {
             requests[2].path = "disabled-move";
             requests[2].parameters = R"({"disabled_parameter": 1})";
             apply_swarm_package_defaults(settings, requests);
-            if (requests[0].path != "bundled:wasm-swarm" || requests[0].duration != 321 ||
-                requests[1].path != "bundled:wasm-swarm" || requests[1].duration != 123 ||
-                !requests[1].parameters.empty() || requests[2].path != "bundled:wasm-swarm" ||
+            if (requests[0].path != "bundled:swarm" || requests[0].duration != 321 ||
+                requests[1].path != "bundled:swarm" || requests[1].duration != 123 ||
+                !requests[1].parameters.empty() || requests[2].path != "bundled:swarm" ||
                 requests[2].duration != -1 || !requests[2].parameters.empty() ||
                 requests[2].translated_resize_move || !requests[3].path.empty())
                 return fail(

@@ -1,4 +1,4 @@
-set(bubble_recipe "${CMAKE_CURRENT_LIST_DIR}/wasm-bubble")
+set(bubble_recipe "${CMAKE_CURRENT_LIST_DIR}/bubble")
 set(formation_recipe "${CMAKE_CURRENT_LIST_DIR}/bubble-formation")
 set(bubble_model "${CMAKE_CURRENT_SOURCE_DIR}/src/window/bubble")
 set(bubble_glsl "${bubble_recipe}/glsl")
@@ -19,7 +19,7 @@ set(bubble_guest_model
     ${bubble_model}/BubblePackage.cpp)
 set(bubble_screen_model ${bubble_model}/BubbleWake.cpp ${bubble_model}/BubbleScreen.cpp)
 
-hyprimate_wasm_package_is_staged(wasm-bubble bubble_staged)
+hyprimate_wasm_package_is_staged(bubble bubble_staged)
 if(NOT bubble_staged OR BUILD_TESTING)
     add_executable(bubble-film-table EXCLUDE_FROM_ALL
         "${bubble_recipe}/film-table.cpp" "${bubble_model}/BubbleOptics.cpp")
@@ -64,7 +64,7 @@ if(NOT bubble_staged OR BUILD_TESTING)
 endif()
 
 if(NOT bubble_staged)
-    set(bubble_output "${bubble_outputs}/wasm-bubble")
+    set(bubble_output "${bubble_outputs}/bubble")
     hyprimate_bubble_stage_film("${bubble_output}")
     hyprimate_bubble_glsl("${bubble_output}/membrane.frag"
         "${bubble_glsl}/membrane-inputs.glsl" ${bubble_surfaces}
@@ -91,7 +91,7 @@ if(NOT bubble_staged)
             LINK_OPTIONS -Wl,--strip-all)
         set(bubble_probe_outputs EXTRA_OUTPUTS "${bubble_probe_dir}/fuel-probe.wasm" "${bubble_probe_dir}/screen-oracle.wasm")
     endif()
-    hyprimate_add_wasm_package(wasm-bubble INSTALL
+    hyprimate_add_wasm_package(bubble INSTALL
         MANIFEST "${bubble_recipe}/effect.json"
         SOURCES "${bubble_recipe}/simulation.cpp" "${bubble_recipe}/screen.cpp"
             ${bubble_guest_model} ${bubble_screen_model}

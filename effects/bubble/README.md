@@ -1,6 +1,6 @@
 # Bubble package
 
-`bundled:wasm-bubble` supplies `window.style = "bubble"` for Open, translated
+`bundled:bubble` supplies `window.style = "bubble"` for Open, translated
 Move, and fixed retained Close. The same package carries the window state
 through interruptions. Independent Resize does not start Bubble. Missing,
 denied, or failed effects leave ordinary compositor presentation. Existing
@@ -25,22 +25,22 @@ package, run from the repository root:
 
 ```sh
 cmake -S . -B build -DHYPRIMATE_COMPOSITORS=none
-cmake --build build --target wasm-bubble-package
+cmake --build build --target bubble-package
 ```
 
 CMake finds or fetches the WASI SDK; pass `-DWASI_SDK_PATH=/path/to/wasi-sdk`
 at configure time to select a local SDK. The package manifest, WASM, shaders,
-and RGBA16F film table are in `build/generated-shaders/wasm-bubble/`. Use
+and RGBA16F film table are in `build/generated-shaders/bubble/`. Use
 its `effect.json` to select the local copy without installing it.
 
 For the offscreen checks, reconfigure with tests enabled and build the replay
-targets. With `BUILD_TESTING=ON`, `wasm-bubble-package` also builds
+targets. With `BUILD_TESTING=ON`, `bubble-package` also builds
 `fuel-probe.wasm` and `screen-oracle.wasm` in
 `build/generated-shaders/bubble-probes/`. Neither probe is installed.
 
 ```sh
 cmake -S . -B build -DBUILD_TESTING=ON
-cmake --build build --target wasm-bubble-package shader-bubble-lifecycle-replay \
+cmake --build build --target bubble-package shader-bubble-lifecycle-replay \
   bubble-wake-parity-tests shader-bubble-screen-replay shader-bubble-fuel-probe
 ctest --test-dir build --output-on-failure \
   -R '^(shader-bubble-(lifecycle(-es30)?|screen)-replay|bubble-wake-parity(-es30)?-tests)$'

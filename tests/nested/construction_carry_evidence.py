@@ -2,7 +2,7 @@
 """Witness bundled-package Construction crew-carry on a private compositor.
 
 Construction is package-only since 737bdea: ``style="construction"`` with no
-explicit move effect selects ``bundled:wasm-construction/effect-unified``
+explicit move effect selects ``bundled:construction/effect-unified``
 (the movement variant maps onto the package transport), and there is no
 native Construction renderer left to compare against. The earlier
 native-vs-staged arms therefore collapsed to this single default-package
@@ -180,7 +180,7 @@ def verify(session):
     modes = {'package': run_mode(session, background, flat_mid, flat_base)}
     return dict(modes=modes, logical_geometry=[*BASE, *SIZE], mid_geometry=[*MID, *SIZE],
                 fixture='printed asymmetric PaperEvidence Construction specimen',
-                bundled_selector='bundled:wasm-construction/effect-unified',
+                bundled_selector='bundled:construction/effect-unified',
                 scope='Live package transport ownership, reversal and exact ordinary handoff; no timing benchmark.')
 
 

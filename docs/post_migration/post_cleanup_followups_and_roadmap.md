@@ -132,8 +132,8 @@ portable-runtime and compositor acceptance criteria separate.
 ### Automatic Lowering & Bit-Exact 32-Bit `uint` on GLES 2.0
 From a scan of all 159 shaders across 35 packages, bitwise/`uint` usage falls into three buckets:
 - **6 of 10** bitwise-using shaders only do small constant power-of-two shifts/masks for quad corners (`(gl_VertexID << 1) & 2`, `gl_VertexID & 1`) — lowered directly to plain `float` `mod()`/`floor()` with zero overhead.
-- **2** (`examples/shaders/window-compute/advance.glsl`, `effects/wasm-smoke/phase-marker.glsl`) use small unsigned arithmetic or test-only diagnostics.
-- **2** (`effects/compute-particles/seed.glsl`, `examples/shaders/wasm-claw/claw.glsl`) use full 32-bit wraparound `uint` PRNG bit-mixing (`v * 747796405u`, `^`, `>> 16u`).
+- **2** (`examples/shaders/window-compute/advance.glsl`, `effects/smoke/phase-marker.glsl`) use small unsigned arithmetic or test-only diagnostics.
+- **2** (`effects/compute-particles/seed.glsl`, `examples/shaders/claw/claw.glsl`) use full 32-bit wraparound `uint` PRNG bit-mixing (`v * 747796405u`, `^`, `>> 16u`).
 
 Rather than rejecting `uint`/bitwise shaders on GLES 2.0, `Gles2Compiler` emits a ~120-line helper prelude (only when a shader uses `uint`/bitwise ops) representing `uint` as **`highp vec2(lo16, hi16)`**:
 - **Add/Sub/Not:** 1–4 ALU ops (`65535 + 65535 = 131,070 < 2^24`, exact).
@@ -165,7 +165,7 @@ Rather than rejecting `uint`/bitwise shaders on GLES 2.0, `Gles2Compiler` emits 
 4. **Phase D — Multi-Pass & Emulation Passes + Wiki Docs (for strict GLES 2.0 / full package coverage):**
    - **Compute on GLES 2.0:** Extend `src/compute/KernelSource.cpp` + `SlibsBackend.cpp` to emit `#version 100` multi-pass FBO fragment passes (1 pass per output attachment when `EXT_draw_buffers` is absent, packing `R32UI` 1:1 into `RGBA8` and `RGBA32UI` across 4× `RGBA8` textures).
    - **MRT splitting:** When `GL_EXT_draw_buffers` is unavailable, emit *K* single-output fragment variants in `Gles2Compiler` and run *K* passes.
-   - **3D textures (`wasm-smoke`):** Flatten `(W, H, D)` volumes into 2D tile atlases with manual trilinear lookup in `Gles2Compiler`.
+   - **3D textures (`smoke`):** Flatten `(W, H, D)` volumes into 2D tile atlases with manual trilinear lookup in `Gles2Compiler`.
    - **Transform Feedback (if needed on ES 2.0):** Lower to ping-pong FBO render-to-texture + vertex texture fetch when `GL_MAX_VERTEX_TEXTURE_IMAGE_UNITS > 0`, otherwise cleanly decline on vertex-texture-less GPUs.
    - **Wiki documentation:** Document the `GL_FRAGMENT_PRECISION_HIGH` requirement (and clean fallback on `mediump`-only GPUs such as Mali-400 / VideoCore IV) in `JustinBacher/hyprimate.wiki.git` once GLES 2.0 support lands.
 

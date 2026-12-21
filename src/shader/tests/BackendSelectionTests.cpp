@@ -48,43 +48,43 @@ namespace {
         // single guest continues Open through Close.
         for (const auto which : {Case::Open, Case::Close, Case::Move, Case::Resize})
             check(bundled_package_selector(config::Style::Liquid, which) ==
-                      std::optional{"bundled:wasm-liquid"},
+                      std::optional{"bundled:liquid"},
                 "liquid uses a unified bundle");
         for (const auto which : {Case::Open, Case::Close, Case::Move, Case::Resize})
             check(bundled_package_selector(config::Style::Smoke, which) ==
-                      std::optional{"bundled:wasm-smoke"},
+                      std::optional{"bundled:smoke"},
                 "smoke uses a unified bundle");
         for (const auto which : {Case::Open, Case::Close, Case::Move, Case::Resize})
             check(bundled_package_selector(config::Style::Burn, which) ==
-                      std::optional{"bundled:wasm-burn"},
+                      std::optional{"bundled:burn"},
                 "burn uses one package across the lifecycle");
         for (const auto which : {Case::Open, Case::Move, Case::Close})
             check(bundled_package_selector(config::Style::Bubble, which) ==
-                      std::optional{"bundled:wasm-bubble"},
+                      std::optional{"bundled:bubble"},
                 "bubble uses one package through Open, Move and Close");
         check(!bundled_package_selector(config::Style::Bubble, Case::Resize),
             "bubble does not animate size-only Resize");
         for (const auto which : {Case::Open, Case::Close, Case::Move, Case::Resize})
             check(bundled_package_selector(config::Style::Construction, which) ==
-                      std::optional{"bundled:wasm-construction/effect-unified"},
+                      std::optional{"bundled:construction/effect-unified"},
                 "construction unified manifest");
         check(bundled_package_selector(config::Style::Paper, Case::Open) ==
-                  std::optional{"bundled:wasm-paper-crumple"},
+                  std::optional{"bundled:paper-crumple"},
             "paper open manifest");
         check(bundled_package_selector(config::Style::Paper, Case::Close) ==
-                  std::optional{"bundled:wasm-paper-crumple"},
+                  std::optional{"bundled:paper-crumple"},
             "paper close manifest");
         check(bundled_package_selector(config::Style::Paper, Case::Move) ==
-                  std::optional{"bundled:wasm-paper-worker"},
+                  std::optional{"bundled:paper-worker"},
             "paper move manifest");
         check(bundled_package_selector(config::Style::Paper, Case::Resize) ==
-                  std::optional{"bundled:wasm-paper-resize"},
+                  std::optional{"bundled:paper-resize"},
             "paper resize manifest");
         check(bundled_package_selector(config::Style::Cloth, Case::Move) ==
-                  std::optional{"bundled:wasm-cloth-gpu"},
+                  std::optional{"bundled:cloth-gpu"},
             "cloth move manifest");
         check(bundled_package_selector(config::Style::Cloth, Case::Resize) ==
-                  std::optional{"bundled:wasm-cloth-resize"},
+                  std::optional{"bundled:cloth-resize"},
             "cloth resize manifest");
         check(!bundled_package_selector(config::Style::Swarm, Case::Open),
             "swarm uses its separate package route");
@@ -231,7 +231,7 @@ namespace {
     }
 
     void parameter_mapping() {
-        // Synthetic package mirroring wasm-paper-crumple's declared
+        // Synthetic package mirroring paper-crumple's declared
         // parameters; the source-tree manifest has no built Wasm binary.
         shader::Package package;
         package.parameters = {

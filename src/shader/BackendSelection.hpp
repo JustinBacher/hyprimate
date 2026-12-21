@@ -23,41 +23,41 @@ namespace hyprimate::backend {
         using namespace hyprimate::config;
         switch (style) {
             case Style::Liquid:
-                return "bundled:wasm-liquid";
+                return "bundled:liquid";
             case Style::Paper:
                 switch (which) {
                     case Case::Open:
                     case Case::Close:
-                        return "bundled:wasm-paper-crumple";
+                        return "bundled:paper-crumple";
                     case Case::Move:
-                        return "bundled:wasm-paper-worker";
+                        return "bundled:paper-worker";
                     case Case::Resize:
-                        return "bundled:wasm-paper-resize";
+                        return "bundled:paper-resize";
                 }
                 break;
             case Style::Cloth:
                 switch (which) {
                     case Case::Open:
                     case Case::Close:
-                        return "bundled:wasm-cloth-transition";
+                        return "bundled:cloth-transition";
                     case Case::Move:
-                        return "bundled:wasm-cloth-gpu";
+                        return "bundled:cloth-gpu";
                     case Case::Resize:
-                        return "bundled:wasm-cloth-resize";
+                        return "bundled:cloth-resize";
                 }
                 break;
             case Style::Bubble:
                 // The Bubble package declares no Resize event.
-                return which == Case::Resize ? std::nullopt : std::optional{"bundled:wasm-bubble"};
+                return which == Case::Resize ? std::nullopt : std::optional{"bundled:bubble"};
             case Style::Burn:
-                return "bundled:wasm-burn";
+                return "bundled:burn";
             case Style::Construction:
                 // One unified guest serves all four cases so Open -> Move/Resize
                 // -> Close continue through the same instance and the retained
                 // Close handoff keeps working.
-                return "bundled:wasm-construction/effect-unified";
+                return "bundled:construction/effect-unified";
             case Style::Smoke:
-                return "bundled:wasm-smoke";
+                return "bundled:smoke";
             case Style::Swarm:
             case Style::Shader:
                 // Swarm is package-backed already and Shader is the package route itself.

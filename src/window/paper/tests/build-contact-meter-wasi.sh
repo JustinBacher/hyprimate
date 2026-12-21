@@ -10,7 +10,7 @@ LIMIT="${3:-1000000}"
 mkdir -p "$OUT"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
-python3 "$ROOT/tools/generate_parameter_indices.py" "$ROOT/effects/wasm-paper-crumple/effect.json" \
+python3 "$ROOT/tools/generate_parameter_indices.py" "$ROOT/effects/paper-crumple/effect.json" \
     --output "$WORK/parameter_indices.hpp"
 CXX="$WASI_SDK_PATH/bin/clang++"
 COMMON=(--target=wasm32-wasi --sysroot="$WASI_SDK_PATH/share/wasi-sysroot" -std=c++23 -O2 -DNDEBUG
@@ -31,7 +31,7 @@ done
 "$CXX" "${COMMON[@]}" -nostartfiles "${OBJECTS[@]}" \
     -Wl,--no-entry -Wl,--export-memory -Wl,--strip-all -Wl,--gc-sections -Wl,--fatal-warnings \
     -o "$OUT/simulation.wasm"
-PACKAGE="$ROOT/effects/wasm-paper-crumple"
+PACKAGE="$ROOT/effects/paper-crumple"
 cp "$PACKAGE/effect.json" "$PACKAGE/paper-common.glsl" "$PACKAGE/paper.vert" \
     "$PACKAGE/shadow-depth.vert" "$PACKAGE/desktop-shadow.vert" "$OUT/"
-cp "$ROOT/effects/wasm-paper-worker/"{paper.frag,shadow-depth.frag,desktop-shadow.frag,present.frag} "$OUT/"
+cp "$ROOT/effects/paper-worker/"{paper.frag,shadow-depth.frag,desktop-shadow.frag,present.frag} "$OUT/"

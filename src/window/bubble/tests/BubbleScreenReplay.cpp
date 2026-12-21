@@ -13,7 +13,7 @@
 #include <string>
 #include <vector>
 
-#include "../../../../effects/wasm-bubble/screen_draw.hpp"
+#include "../../../../effects/bubble/screen_draw.hpp"
 #include "hyprimate_continuation_v1.h"
 #include "wasm/WasmRuntime.hpp"
 #include "window/bubble/BubbleScreen.hpp"

@@ -2,7 +2,7 @@
 """Witness one instance-only guest fault on the shipping bundled Liquid route.
 ``--bundled-dir`` is the disposable compiled-in shaders directory (read-only
 here). No selector is set: effects asserted unset via getoption, style=
-"liquid" alone selects bundled:wasm-liquid; durations follow
+"liquid" alone selects bundled:liquid; durations follow
 window_backend_duration_ms. Ordering comes from the single process log:
 smoke-lifecycle observe-failed names target handle/fadeout, close/mapped
 receipts are split by line position around it, and the one instance-fault
@@ -393,7 +393,7 @@ def verify(session, ctx):
     return obs
 
 def preflight(bundled_dir):
-    package = bundled_dir / 'wasm-liquid'
+    package = bundled_dir / 'liquid'
     manifest = package / 'effect.json'
     require(manifest.is_file(), ('staged manifest missing', str(manifest)))
     data = json.loads(manifest.read_text())
@@ -417,13 +417,13 @@ def main():
     parser.add_argument('output', type=Path)
     parser.add_argument('--plugin', type=Path, required=True)
     parser.add_argument('--render-node', type=Path, required=True)
-    parser.add_argument('--bundled-dir', type=Path, required=True, help='compiled-in shaders dir (wasm-liquid/); read-only')
+    parser.add_argument('--bundled-dir', type=Path, required=True, help='compiled-in shaders dir (liquid/); read-only')
     parser.add_argument('--runtime-root', type=Path, default=Path('/tmp'))
     args = parser.parse_args()
     output = args.output.resolve()
     bundled_dir = args.bundled_dir.resolve(strict=True)
-    lexical = args.bundled_dir.absolute() / 'wasm-liquid' / 'effect.json'
-    audit_paths = list(dict.fromkeys(str(c) for c in (bundled_dir / 'wasm-liquid' / 'effect.json', lexical)))
+    lexical = args.bundled_dir.absolute() / 'liquid' / 'effect.json'
+    audit_paths = list(dict.fromkeys(str(c) for c in (bundled_dir / 'liquid' / 'effect.json', lexical)))
     ctx = {'preflight': preflight(bundled_dir), 'audit_paths': audit_paths}
     output.parent.mkdir(parents=True, exist_ok=True)
     audit_work = Path(tempfile.mkdtemp(prefix=f'.{output.name}.audit-',

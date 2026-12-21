@@ -23,7 +23,7 @@ int32_t hyprimate_continuation_stage_records_v4(
     uint32_t, const HyprimateContinuationBatchV3 *, uint32_t);
 }
 #define HYPRIMATE_SCREEN_LAYER_IMPORTS_DECLARED 1
-#include "../../../../effects/wasm-bubble/simulation.cpp"
+#include "../../../../effects/bubble/simulation.cpp"
 
 namespace {
     HyprimateWindowObservationV1 observation{};

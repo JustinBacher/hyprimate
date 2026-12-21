@@ -248,7 +248,7 @@ namespace {
     }
 
     void plan_tests() {
-        // 32^3 (the wasm-smoke noise volume) at the ES2 minimum of 2048:
+        // 32^3 (the smoke noise volume) at the ES2 minimum of 2048:
         // the minimax layout is 6 tiles per row -> 192x192.
         const Gles2VolumeDescriptor smoke{32,
             32,

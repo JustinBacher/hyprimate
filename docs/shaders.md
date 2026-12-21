@@ -60,7 +60,7 @@ production fallback.
 
 Use `bundled:` selectors after installation, or explicit manifest paths under
 `build/generated-shaders/<package>` without installing. Swarm is built under
-`build/swarm-shaders/wasm-swarm` and Claw under `build/wasm-claw`. A staged
+`build/swarm-shaders/swarm` and Claw under `build/claw`. A staged
 copy of a generated package replaces the built copy, except for the trusted
 Swarm bundle. The former `HYPRIMATE_BUILD_CLOTH_SHADERS` opt-in is no longer
 needed.
@@ -69,7 +69,7 @@ To build an individual package, run its target from the repository root:
 
 ```sh
 WASI_SDK_PATH=/opt/wasi-sdk cmake -S . -B build -DHYPRIMATE_COMPOSITORS=none
-cmake --build build --target wasm-cloth-package
+cmake --build build --target cloth-gpu-package
 ```
 
 To install separately built packages instead, build them in a scratch directory
@@ -78,28 +78,28 @@ outside the repository and copy the complete packages to a common staging direct
 ```sh
 scratch=$(mktemp -d)
 WASI_SDK_PATH=/opt/wasi-sdk cmake -S . -B "$scratch" -DHYPRIMATE_COMPOSITORS=none
-cmake --build "$scratch" --target wasm-cloth-package
+cmake --build "$scratch" --target cloth-gpu-package
 mkdir -p /tmp/hyprimate-shader-stage
-cp -R "$scratch/generated-shaders/wasm-cloth" /tmp/hyprimate-shader-stage/
+cp -R "$scratch/generated-shaders/cloth-gpu" /tmp/hyprimate-shader-stage/
 cmake -S . -B build -DHYPRIMATE_COMPOSITORS=auto \
   -DHYPRIMATE_STAGED_SHADER_DIR=/tmp/hyprimate-shader-stage
 cmake --build build
 cmake --install build
 ```
 
-The optional staging directory may contain `wasm-bubble`, `wasm-burn`, `wasm-claw`,
-`wasm-cloth`, `wasm-cloth-resize`, `wasm-cloth-transition`, `wasm-construction`, `wasm-liquid`,
-`wasm-paper-crumple`, `wasm-paper-resize`, `wasm-paper-worker`, and `wasm-smoke`;
+The optional staging directory may contain `bubble`, `burn`, `claw`,
+`cloth-gpu`, `cloth-resize`, `cloth-transition`, `construction`, `liquid`,
+`paper-crumple`, `paper-resize`, `paper-worker`, and `smoke`;
 each present directory must be a complete output of its respective package target,
 including `effect.json`, `simulation.wasm`, and all referenced assets. The
-name `wasm-swarm` is reserved for the automatically generated built-in package
+name `swarm` is reserved for the automatically generated built-in package
 and is rejected in the staging directory. Staged packages install under their
-names, e.g. `bundled:wasm-cloth`. The normal build always requires the WASI SDK
+names, e.g. `bundled:cloth-gpu`. The normal build always requires the WASI SDK
 and Wasmtime 51 for Swarm. Keep staged files available through installation.
 Explicit paths to staged packages remain supported, and equivalent package
 contents reuse the existing prepared program cache.
 
-`wasm-claw` is a Close-only effect. It cuts the window into canvas shreds
+`claw` is a Close-only effect. It cuts the window into canvas shreds
 that fall and tumble independently. Build it with testing enabled:
 
 ```sh
@@ -108,26 +108,26 @@ WASI_SDK_PATH=/opt/wasi-sdk cmake -S . -B build \
 cmake --build build --target shader-claw-package
 ```
 
-Use `build/wasm-claw/effect.json` without installation. To install Claw, follow
+Use `build/claw/effect.json` without installation. To install Claw, follow
 the scratch-build and staging steps above using `-DBUILD_TESTING=ON` and the
-`shader-claw-package` target, and copy `wasm-claw` from the root of the scratch
-build directory. Then select `bundled:wasm-claw` for `window.close.effect` and
+`shader-claw-package` target, and copy `claw` from the root of the scratch
+build directory. Then select `bundled:claw` for `window.close.effect` and
 set `window.close.effect_duration` to `2200` (milliseconds). Set `swipes` to
 `1`–`3` to fix the number
 of swipes (`0` randomizes it on each close), and `talons` to `2`–`4` to set
 the number of cuts per swipe (default `3`). Open is unchanged; blurred
 windows use the native close fade.
 
-The separate `wasm-cloth-resize` package is an opt-in Resize worker. Select
-`bundled:wasm-cloth-resize` for `window.resize.effect` after installation; an
+The separate `cloth-resize` package is an opt-in Resize worker. Select
+`bundled:cloth-resize` for `window.resize.effect` after installation; an
 empty selector keeps native Cloth. It is scoped to isolated, unblurred,
 scale-1 mapped captures and translated acquisition. A denied selected package
 returns compositor presentation rather than reacquiring native Cloth.
-`wasm-cloth-transition` is the matching experimental Open and Close worker;
+`cloth-transition` is the matching experimental Open and Close worker;
 select it separately for those events. Its matching Move and Resize packages
 can transfer a bounded drawn-pose checkpoint when Close interrupts them. See
 the package README for the pending qualification requirements.
-For example, select `bundled:wasm-construction/effect-crew-carry` for the
+For example, select `bundled:construction/effect-crew-carry` for the
 named unblurred Construction Move package. Choose event selectors separately;
 installing a package does not change any native style or event default.
 

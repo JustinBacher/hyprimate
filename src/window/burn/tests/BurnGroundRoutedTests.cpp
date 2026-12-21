@@ -3,7 +3,7 @@
 #include <cmath>
 #include <cstdio>
 
-#include "../../../../effects/wasm-burn/ground_model.hpp"
+#include "../../../../effects/burn/ground_model.hpp"
 using namespace hyprimate;
 using namespace hyprimate::animation;
 namespace {

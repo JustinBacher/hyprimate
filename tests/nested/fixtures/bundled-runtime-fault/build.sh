@@ -6,8 +6,8 @@
 #     tests/nested/fixtures/bundled-runtime-fault/build.sh OUTPUT_DIR
 #
 # OUTPUT_DIR receives effect.json, copy.frag and simulation.wasm:
-# the staged bundle the harness places at wasm-liquid/ inside its
-# disposable compiled-in package prefix, selected as bundled:wasm-liquid.
+# the staged bundle the harness places at liquid/ inside its
+# disposable compiled-in package prefix, selected as bundled:liquid.
 set -euo pipefail
 src=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$src/../../../.." && pwd)

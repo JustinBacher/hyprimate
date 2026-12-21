@@ -95,7 +95,7 @@ namespace {
                  "refraction",
                  "rotation",
                  "wallpaper",
-                 "wasm-swarm",
+                 "swarm",
                  "workspace",
                  "workspace-stack"})
             check(fs::is_directory(root / name), "installed package missing");
@@ -167,7 +167,7 @@ namespace {
         if (!build_dir.empty()) {
             for (const auto &asset : fs::directory_iterator(build_dir)) {
                 // Older build trees can still contain Smoke's former compile input.
-                if (name == "wasm-smoke" && asset.path().filename() == "parameter_indices.hpp") {
+                if (name == "smoke" && asset.path().filename() == "parameter_indices.hpp") {
                     check(!fs::exists(installed_dir / asset.path().filename()),
                         "Smoke header must not be installed");
                     continue;
@@ -180,18 +180,18 @@ namespace {
         }
 
         const auto &lifecycle = package->window_lifecycle;
-        if (name == "wasm-liquid") {
+        if (name == "liquid") {
             check(package->supports(Event::Open) && package->supports(Event::Move) &&
                       package->supports(Event::Close),
                 "installed Liquid supports Open, Move and Close");
             if (!build_dir.empty())
                 check(lifecycle && lifecycle->close_placement == WindowClosePlacement::Fixed,
                     "built Liquid uses the qualified fixed Close placement");
-        } else if (name == "wasm-cloth-gpu") {
+        } else if (name == "cloth-gpu") {
             check(package->events == std::vector{Event::Move} && lifecycle &&
                       lifecycle->maps_blur() && !lifecycle->compute_schedule.empty(),
                 "GPU Cloth supports mapped Move");
-        } else if (name == "wasm-construction") {
+        } else if (name == "construction") {
             // Every manifest loads, and the unified guest serves the whole
             // lifecycle through one instance.
             check(package->supports(Event::Open),
@@ -201,13 +201,13 @@ namespace {
                 check(bool(load_package(entry.path().string())), "construction manifest loads");
             }
             const auto unified_path =
-                resolve_package_selection("bundled:wasm-construction/effect-unified", root);
+                resolve_package_selection("bundled:construction/effect-unified", root);
             check(bool(unified_path), "construction unified selector resolution");
             const auto unified = load_package(*unified_path);
             check(unified && unified->supports(Event::Open) && unified->supports(Event::Move) &&
                       unified->supports(Event::Resize) && unified->supports(Event::Close),
                 "construction unified supports Open, Move, Resize and Close");
-        } else if (name == "wasm-burn") {
+        } else if (name == "burn") {
             check(lifecycle && lifecycle->maps_blur() &&
                       lifecycle->close_blur == WindowCloseBlur::NativeUnwarped,
                 "installed Burn preserves mapped and retained Close blur");
@@ -217,7 +217,7 @@ namespace {
                                  c.observation_scope == ContinuationObservationScope::CurrentOutput;
                       }),
                 "installed Burn uses scoped continuation for detached effects");
-        } else if (name == "wasm-bubble") {
+        } else if (name == "bubble") {
             check(package->supports(Event::Open) && package->supports(Event::Move) &&
                       package->supports(Event::Close) && !package->supports(Event::Resize),
                 "installed Bubble supports Open, Move and Close, not independent Resize");
@@ -225,21 +225,21 @@ namespace {
                       lifecycle->close_blur == WindowCloseBlur::Posed &&
                       lifecycle->close_placement == WindowClosePlacement::Fixed,
                 "installed Bubble preserves mapped and fixed retained Close blur");
-        } else if (name == "wasm-smoke") {
+        } else if (name == "smoke") {
             check(package->supports(Event::Open) && package->supports(Event::Close) &&
                       package->supports(Event::Move) && package->supports(Event::Resize),
                 "installed Smoke supports all window events");
             if (!build_dir.empty())
                 check(lifecycle && lifecycle->capture_projection,
                     "built Smoke provides capture projection");
-        } else if (name == "wasm-swarm") {
+        } else if (name == "swarm") {
             check(package->supports(Event::Open) && package->supports(Event::Close) &&
                       package->supports(Event::Move) && !package->supports(Event::Resize) &&
                       !package->supports(Event::Workspace) && !package->supports(Event::Wallpaper),
                 "installed Swarm supports only Open, Close and Move");
         } else {
             // Paper and Cloth sheets: one event each, transitions continue Open into Close.
-            const bool transition = name == "wasm-paper-crumple" || name == "wasm-cloth-transition";
+            const bool transition = name == "paper-crumple" || name == "cloth-transition";
             const auto event = transition                  ? Event::Open
                                : name.ends_with("-resize") ? Event::Resize
                                                            : Event::Move;
@@ -256,7 +256,7 @@ namespace {
                       lifecycle->presentation_checkpoints && lifecycle->handoff_bytes &&
                       lifecycle->continue_open_to_close == transition,
                 "sheet package retains worker and continuation capabilities");
-            if (name == "wasm-paper-crumple")
+            if (name == "paper-crumple")
                 check(lifecycle->handoff_bytes == hyprimate::paper_interaction_handoff::V3Bytes,
                     "installed Paper retains its handoff worker contract");
         }
@@ -271,7 +271,7 @@ namespace {
         package->path.clear();
         copied->path.clear();
         check(*package == *copied, "copied generated package loads identically");
-        if (name == "wasm-cloth-gpu") {
+        if (name == "cloth-gpu") {
             fs::resize_file(copy / "topology.u32le", 16);
             check(!load_package((copy / "effect.json").string()),
                 "truncated GPU topology must fail to load");

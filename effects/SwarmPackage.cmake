@@ -13,9 +13,9 @@ if(NOT TARGET Python3::Interpreter)
     find_package(Python3 REQUIRED COMPONENTS Interpreter)
 endif()
 
-set(swarm_guest_dir "${CMAKE_CURRENT_LIST_DIR}/wasm-swarm")
+set(swarm_guest_dir "${CMAKE_CURRENT_LIST_DIR}/swarm")
 set(swarm_output_root "${CMAKE_CURRENT_BINARY_DIR}/swarm-shaders")
-set(swarm_guest_output "${swarm_output_root}/wasm-swarm")
+set(swarm_guest_output "${swarm_output_root}/swarm")
 set(swarm_atlas_png "${swarm_guest_output}/atlas.png")
 set(swarm_atlas_metadata "${swarm_output_root}/atlas.json")
 
@@ -42,7 +42,7 @@ add_custom_command(OUTPUT "${swarm_manifest}"
     DEPENDS "${swarm_manifest_encoder}" "${swarm_manifest_template}" "${swarm_atlas_metadata}"
     VERBATIM)
 
-hyprimate_add_wasm_package(wasm-swarm INSTALL OUTPUT_DIR "${swarm_guest_output}"
+hyprimate_add_wasm_package(swarm INSTALL OUTPUT_DIR "${swarm_guest_output}"
     MANIFEST "${swarm_manifest_template}"
     SOURCES
         "${swarm_guest_dir}/simulation.cpp"
@@ -75,12 +75,12 @@ hyprimate_add_wasm_package(wasm-swarm INSTALL OUTPUT_DIR "${swarm_guest_output}"
 
 # Runtime.cmake includes this file after every first-party package file so all package targets exist; cmake_language(DEFER) is banned in shared CMake modules under src/
 if(TARGET shader-wasm-module-size-tests)
-    foreach(package IN ITEMS wasm-swarm wasm-paper-worker wasm-paper-resize wasm-paper-crumple)
+    foreach(package IN ITEMS swarm paper-worker paper-resize paper-crumple)
         hyprimate_wasm_package_is_staged("${package}" package_staged)
         if(package_staged)
             list(APPEND size_test_module_paths "${HYPRIMATE_STAGED_SHADER_DIR}/${package}/simulation.wasm")
         else()
-            if(package STREQUAL "wasm-swarm")
+            if(package STREQUAL "swarm")
                 list(APPEND size_test_module_paths "${CMAKE_CURRENT_BINARY_DIR}/swarm-shaders/${package}/simulation.wasm")
             else()
                 list(APPEND size_test_module_paths "${CMAKE_CURRENT_BINARY_DIR}/generated-shaders/${package}/simulation.wasm")

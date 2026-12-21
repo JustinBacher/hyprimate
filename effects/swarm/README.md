@@ -8,10 +8,10 @@ From the repository root, configure Hyprimate as usual and build the package:
 
 ```sh
 cmake -S . -B build
-cmake --build build --target wasm-swarm-package
+cmake --build build --target swarm-package
 ```
 
-The runtime package is in `build/swarm-shaders/wasm-swarm` and contains
+The runtime package is in `build/swarm-shaders/swarm` and contains
 `effect.json`, the shaders, `simulation.wasm`, and the premultiplied eight-frame
 `atlas.png`. The same atlas bake writes `build/swarm-shaders/atlas.json` for
 replay; this metadata is not installed. Swarm is built from source and cannot
@@ -24,9 +24,9 @@ sprite sheet, override the CMake cache in a separate build directory:
 ```sh
 cmake -S . -B build-swarm-alt -DBUILD_TESTING=ON \
   -DHYPRIMATE_SWARM_MATH_MODE=2 -DHYPRIMATE_SWARM_SPRITE=/path/to/sheet.png
-cmake --build build-swarm-alt --target wasm-swarm-package shader-swarm-package-replay
+cmake --build build-swarm-alt --target swarm-package shader-swarm-package-replay
 EGL_PLATFORM=surfaceless build-swarm-alt/shader-swarm-package-replay \
-  build-swarm-alt/swarm-shaders/wasm-swarm/effect.json \
+  build-swarm-alt/swarm-shaders/swarm/effect.json \
   build-swarm-alt/swarm-shaders/atlas.json --sprite /path/to/sheet.png
 ```
 
@@ -46,7 +46,7 @@ render node available:
 ```sh
 python tests/nested/swarm_open_evidence.py /tmp/swarm-open-evidence \
   --plugin build/hyprimate.so --render-node /dev/dri/renderD128 \
-  --package build/swarm-shaders/wasm-swarm/effect.json
+  --package build/swarm-shaders/swarm/effect.json
 ```
 
 The harness captures a flat client, native Swarm and this package with
@@ -68,9 +68,9 @@ are not qualified.
 
 ```sh
 cmake -S . -B build -DBUILD_TESTING=ON
-cmake --build build --target wasm-swarm-package shader-swarm-package-replay
+cmake --build build --target swarm-package shader-swarm-package-replay
 EGL_PLATFORM=surfaceless build/shader-swarm-package-replay \
-  build/swarm-shaders/wasm-swarm/effect.json build/swarm-shaders/atlas.json
+  build/swarm-shaders/swarm/effect.json build/swarm-shaders/atlas.json
 ```
 
 The replay takes the measured atlas geometry produced with the package.
@@ -154,7 +154,7 @@ model's held flag is changed for the first six ticks, so it does detect divergen
 ```sh
 python tests/nested/swarm_move_evidence.py /tmp/swarm-move \
   --plugin build/hyprimate.so --render-node /dev/dri/renderD128 \
-  --manifest build/swarm-shaders/wasm-swarm/effect.json
+  --manifest build/swarm-shaders/swarm/effect.json
 ```
 
 The live check drives a real held pointer on a private output: drag out, hold, reverse and
@@ -174,7 +174,7 @@ Resize, unaligned placement, workspace motion and arbitrary scaled presentation 
 ```sh
 python tests/nested/swarm_close_evidence.py /tmp/swarm-close \
   --plugin build/hyprimate.so --render-node /dev/dri/renderD128 \
-  --package build/swarm-shaders/wasm-swarm/effect.json
+  --package build/swarm-shaders/swarm/effect.json
 ```
 
 The [private RTX 5070 Ti run](/var/tmp/hyprimate-final-live.sxxzml/swarm/observations.json)

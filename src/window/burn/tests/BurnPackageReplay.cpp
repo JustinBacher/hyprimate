@@ -15,7 +15,7 @@
 #include <EGL/egl.h>
 #include <GLES3/gl3.h>
 
-#include "../../../../effects/wasm-burn/ground_record.hpp"
+#include "../../../../effects/burn/ground_record.hpp"
 #include "GlHarness.hpp"
 #include "compute/tests/DrmEglContext.hpp"
 #include "shader/GlesRuntime.hpp"

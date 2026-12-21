@@ -4,17 +4,17 @@ Use [GLSL](shaders.md) for ordinary rendering and [portable compute](compute.md)
 
 ## Build the required runtime and example
 
-Provide the Wasmtime **51** C API SDK (headers and shared library) with Cranelift, for example from the [official v51.0.0 releases](https://github.com/bytecodealliance/wasmtime/releases/tag/v51.0.0), and a WASI SDK in `WASI_SDK_PATH` to generate the built-in `wasm-swarm` package. When usable copies are not found, CMake instead downloads pinned, hash-checked Wasmtime v51.0.0 and WASI SDK 25.0 releases (Linux x86_64/aarch64, network required on first configure) into `build/_hyprimate-sdks/` and uses them through the same variables; installed copies always win. Opt out with `-DHYPRIMATE_FETCH_WASM_SDKS=OFF`, which restores the hard failure when either is missing. The WASM runtime is required; there is no native production fallback. Make the Wasmtime shared library available to the dynamic loader when loading the plugin (a fetched copy is found via the plugin's RUNPATH while the build tree survives).
+Provide the Wasmtime **51** C API SDK (headers and shared library) with Cranelift, for example from the [official v51.0.0 releases](https://github.com/bytecodealliance/wasmtime/releases/tag/v51.0.0), and a WASI SDK in `WASI_SDK_PATH` to generate the built-in `swarm` package. When usable copies are not found, CMake instead downloads pinned, hash-checked Wasmtime v51.0.0 and WASI SDK 25.0 releases (Linux x86_64/aarch64, network required on first configure) into `build/_hyprimate-sdks/` and uses them through the same variables; installed copies always win. Opt out with `-DHYPRIMATE_FETCH_WASM_SDKS=OFF`, which restores the hard failure when either is missing. The WASM runtime is required; there is no native production fallback. Make the Wasmtime shared library available to the dynamic loader when loading the plugin (a fetched copy is found via the plugin's RUNPATH while the build tree survives).
 
 ```sh
 WASI_SDK_PATH=/opt/wasi-sdk cmake -S . -B build-wasm -G Ninja \
   -DWASMTIME_ROOT=/path/to/wasmtime-c-api \
   -DBUILD_TESTING=ON
-cmake --build build-wasm --target hyprimate wasm-swarm-package shader-wasm-package-tests shader-wasm-runtime-tests -j2
+cmake --build build-wasm --target hyprimate swarm-package shader-wasm-package-tests shader-wasm-runtime-tests -j2
 ctest --test-dir build-wasm -R "^shader-wasm-" --output-on-failure
 ```
 
-The normal build generates the complete built-in `wasm-swarm` package; `cmake --install` installs it. The combined `compute` example remains a separately staged package at `build-wasm/compute/effect.json`; it is not a replacement for the built-in package or a config default. Copy that package directory to any location, and select it using the existing [effect path configuration](shaders.md#select-effects-independently).
+The normal build generates the complete built-in `swarm` package; `cmake --install` installs it. The combined `compute` example remains a separately staged package at `build-wasm/compute/effect.json`; it is not a replacement for the built-in package or a config default. Copy that package directory to any location, and select it using the existing [effect path configuration](shaders.md#select-effects-independently).
 
 For a standalone 1920×1080 submission sample, build `shader-runtime-bench`
 and pass `--package build-wasm/compute/effect.json`. This does not measure
@@ -304,7 +304,7 @@ an exact post-composition receipt. Blur capability does not override native
 policy, protected-source denial or recentered snapshot proof. See
 [Native blur](shaders.md#native-blur) for route and capture restrictions.
 
-The [Liquid candidate](../examples/shaders/wasm-liquid/) demonstrates the
+The [Liquid candidate](../examples/shaders/liquid/) demonstrates the
 profile with reproducible WASM builds. It remains an opt-in candidate rather
 than a qualified replacement for native Liquid.
 
@@ -641,12 +641,12 @@ that order, the effect retires. Deferred inputs neither extend the 250 ms
 progress deadline nor transfer to Close; only exact scene acceptance can
 authorize a receipt-dependent handoff.
 
-See the [Paper movement example](../examples/shaders/wasm-paper-worker/)
-and the opt-in [Paper Open package](../examples/shaders/wasm-paper-crumple/).
+See the [Paper movement example](../examples/shaders/paper-worker/)
+and the opt-in [Paper Open package](../examples/shaders/paper-crumple/).
 
 
-The opt-in [`wasm-cloth-resize`](../examples/shaders/wasm-cloth-resize/) and
-[`wasm-cloth`](../examples/shaders/wasm-cloth/) packages use v3 normalized
+The opt-in [`cloth-resize`](../examples/shaders/cloth-resize/) and
+[`cloth`](../examples/shaders/cloth-gpu/) packages use v3 normalized
 motion with Cloth-owned drawn-pose handoffs. Resize retains ordered target
 segments under bounded integration debt. Earlier v2 Resize fuel measurements
 do not qualify the v3 build; its fuel and presentation costs need new evidence.

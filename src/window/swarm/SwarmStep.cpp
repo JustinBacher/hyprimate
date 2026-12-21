@@ -151,7 +151,7 @@ namespace hyprimate {
         }
 #if HYPRIMATE_SWARM_MATH_MODE == 2 || HYPRIMATE_SWARM_MATH_MODE == 5
         // The sole backend split: guests batch through the package-local musl helper defined in
-        // effects/wasm-swarm/math.cpp; native computes the identical hm_hypot values element-wise,
+        // effects/swarm/math.cpp; native computes the identical hm_hypot values element-wise,
         // so no hyprimate_swarm_hypot_batch symbol is referenced on native.
         void hypot_batch(const double *inputs, double *outputs, std::uint32_t count) {
 #if defined(__wasi__)

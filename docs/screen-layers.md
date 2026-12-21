@@ -18,7 +18,7 @@ only has to describe its own simulation and drawing.
 | screen guest | advances one owner's state and draws it |
 
 Everything else is in [`hyprimate_screen_layer_v1.hpp`](../examples/shaders/hyprimate_screen_layer_v1.hpp).
-[`examples/shaders/wasm-bubble`](../examples/shaders/wasm-bubble/) is the reference.
+[`examples/shaders/bubble`](../examples/shaders/bubble/) is the reference.
 
 ### Manifest
 

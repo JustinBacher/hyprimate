@@ -28,7 +28,7 @@ from swarm_open_evidence import stable_wallpaper
 IDENT = 'bubble-package-lifecycle'
 DURATION = 1400
 ROOT = Path(__file__).resolve().parents[2]
-BUNDLED_MANIFEST = ROOT / 'effects/wasm-bubble/effect.json'
+BUNDLED_MANIFEST = ROOT / 'effects/bubble/effect.json'
 MIRROR_DESTINATION = 'bubble-wake-mirror'
 
 
@@ -648,7 +648,7 @@ def main():
                                        for p in manifest.parent.iterdir() if p.is_file()}
         result['selector'] = 'explicit-package'
     else:
-        result['selector'] = 'bundled:wasm-bubble (installed default)'
+        result['selector'] = 'bundled:bubble (installed default)'
         if BUNDLED_MANIFEST.is_file():
             result['bundled_manifest_reference'] = evidence.construction.digest(BUNDLED_MANIFEST)
     evidence.save(out / 'observations.json', result)

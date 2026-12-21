@@ -6,7 +6,7 @@ if(NOT BUILD_TESTING AND (HYPRIMATE_SMOKE_PRIVATE_PHASE_MARKER OR HYPRIMATE_SMOK
     message(FATAL_ERROR "HYPRIMATE_SMOKE_PRIVATE_PHASE_MARKER and HYPRIMATE_SMOKE_EVIDENCE_UPDATE_TRAP require BUILD_TESTING")
 endif()
 
-hyprimate_wasm_package_is_staged(wasm-smoke smoke_staged)
+hyprimate_wasm_package_is_staged(smoke smoke_staged)
 if(NOT smoke_staged)
     set(smoke_pressure_counts)
     foreach(iterations RANGE 1 22)
@@ -16,9 +16,9 @@ if(NOT smoke_staged)
         message(FATAL_ERROR "HYPRIMATE_SMOKE_PRESSURE_ITERATIONS must be an integer between 1 and 22")
     endif()
 
-    set(smoke_source_dir "${CMAKE_CURRENT_SOURCE_DIR}/effects/wasm-smoke")
-    set(smoke_output_dir "${CMAKE_CURRENT_BINARY_DIR}/generated-shaders/wasm-smoke")
-    set(smoke_build_dir "${CMAKE_CURRENT_BINARY_DIR}/generated-shaders/wasm-smoke-build")
+    set(smoke_source_dir "${CMAKE_CURRENT_SOURCE_DIR}/effects/smoke")
+    set(smoke_output_dir "${CMAKE_CURRENT_BINARY_DIR}/generated-shaders/smoke")
+    set(smoke_build_dir "${CMAKE_CURRENT_BINARY_DIR}/generated-shaders/smoke-build")
     set(smoke_mode "${smoke_build_dir}/build-mode")
     set(smoke_stage_args --pressure-iterations "${HYPRIMATE_SMOKE_PRESSURE_ITERATIONS}")
     set(smoke_stage_inputs "${smoke_source_dir}/stage.py" "${smoke_source_dir}/smoke.frag")
@@ -57,19 +57,19 @@ if(NOT smoke_staged)
     # from effect.json by the shared generator (MANIFEST below), depending on
     # the staged manifest and the build-mode file; only the simulation entry
     # waits for this target before compiling.
-    add_custom_target(wasm-smoke-stage DEPENDS ${smoke_generated_assets})
+    add_custom_target(smoke-stage DEPENDS ${smoke_generated_assets})
 
-    hyprimate_add_wasm_package(wasm-smoke INSTALL OUTPUT_DIR "${smoke_output_dir}"
+    hyprimate_add_wasm_package(smoke INSTALL OUTPUT_DIR "${smoke_output_dir}"
         MANIFEST "${smoke_output_dir}/effect.json"
         PARAMETER_DEFINES ${smoke_parameter_defines}
         PARAMETER_ALIAS_GROUPS ${smoke_parameter_alias_groups}
         PARAMETER_EXTRA_DEPENDS "${smoke_mode}"
-        SOURCES effects/wasm-smoke/simulation.cpp src/window/smoke/Smoke.cpp src/window/smoke/SmokeTransit.cpp
+        SOURCES effects/smoke/simulation.cpp src/window/smoke/Smoke.cpp src/window/smoke/SmokeTransit.cpp
         ASSETS "${smoke_source_dir}/velocity.frag" "${smoke_source_dir}/divergence.frag"
             "${smoke_source_dir}/pressure.frag" "${smoke_source_dir}/project.frag"
             "${smoke_source_dir}/advect.frag" "${smoke_source_dir}/dye.frag"
-        GENERATED_ASSETS ${smoke_generated_assets} GENERATED_ASSET_TARGETS wasm-smoke-stage
+        GENERATED_ASSETS ${smoke_generated_assets} GENERATED_ASSET_TARGETS smoke-stage
         LINK_OPTIONS ${smoke_link_options}
-        VARIANT_SOURCE effects/wasm-smoke/simulation.cpp VARIANT_OPTIONS ${smoke_entry_options}
-        INCLUDE_DIRS "${smoke_build_dir}" DEPENDS wasm-smoke-stage)
+        VARIANT_SOURCE effects/smoke/simulation.cpp VARIANT_OPTIONS ${smoke_entry_options}
+        INCLUDE_DIRS "${smoke_build_dir}" DEPENDS smoke-stage)
 endif()

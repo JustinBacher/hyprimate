@@ -17,7 +17,7 @@ import smoke_gpu_session
 from smoke_live_phase_evidence import digest, run
 
 
-INSTALLED_MANIFEST = '/usr/local/share/hyprimate/shaders/wasm-smoke/effect.json'
+INSTALLED_MANIFEST = '/usr/local/share/hyprimate/shaders/smoke/effect.json'
 
 
 def exercise_failure(session, kind, count_opens):
@@ -50,7 +50,7 @@ def exercise_failure(session, kind, count_opens):
         log += stream.read()
     if kind == 'fault' and count_opens() <= before:
         raise RuntimeError('faulted Smoke manifest was not opened')
-    if kind == 'missing' and 'bundled shader not found or outside its directory: bundled:wasm-smoke' not in log:
+    if kind == 'missing' and 'bundled shader not found or outside its directory: bundled:smoke' not in log:
         raise RuntimeError('missing bundled Smoke resolution receipt')
     if 'using native fallback' in log or any(row.get('domain') == 'window' and row.get('style') == 'smoke'
                                             and row.get('drawn_frames', 0) for row in report.get('styles', [])):
@@ -86,7 +86,7 @@ def main():
     plugin = args.plugin.resolve(strict=True)
     source = args.bundle_root.resolve(strict=True)
     fault = args.fault_wasm.resolve(strict=True)
-    normal = source / 'wasm-smoke' / 'simulation.wasm'
+    normal = source / 'smoke' / 'simulation.wasm'
     if not normal.is_file() or not (normal.parent / 'effect.json').is_file():
         parser.error('bundle root must contain the normal installed Smoke bundle')
     if digest(normal) == digest(fault):
@@ -99,7 +99,7 @@ def main():
         for kind in ('missing', 'fault'):
             root = work / kind
             shutil.copytree(source, root)
-            bundle = root / 'wasm-smoke'
+            bundle = root / 'smoke'
             if kind == 'missing':
                 shutil.rmtree(bundle)
             else:

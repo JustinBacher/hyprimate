@@ -54,13 +54,13 @@ resize samples as in native Paper.
 From the repository root, configure with `BUILD_TESTING` for the replay
 target. To use a local WASI SDK, set `WASI_SDK_PATH` to its root when
 configuring. The default package directory is
-`build/generated-shaders/wasm-paper-resize/`.
+`build/generated-shaders/paper-resize/`.
 
 ```sh
 cmake -S . -B build -DBUILD_TESTING=ON
-cmake --build build --target wasm-paper-resize-package shader-paper-resize-package-replay
+cmake --build build --target paper-resize-package shader-paper-resize-package-replay
 EGL_PLATFORM=surfaceless build/shader-paper-resize-package-replay \
-  build/generated-shaders/wasm-paper-resize/effect.json
+  build/generated-shaders/paper-resize/effect.json
 ```
 
 To require actual Mesa GLES 3.0, additionally set
@@ -79,7 +79,7 @@ covered by `paper-open-package-replay`.
 ```sh
 python tests/nested/window_resize_lifecycle_evidence.py /tmp/paper-resize-live --style paper \
   --plugin build/hyprimate.so --render-node /dev/dri/renderD128 \
-  --manifest build/generated-shaders/wasm-paper-resize/effect.json
+  --manifest build/generated-shaders/paper-resize/effect.json
 ```
 
 The [private NVIDIA run](/var/tmp/hyprimate-paper-planet-live.hrOMPR/paper/observations.json)

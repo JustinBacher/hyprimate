@@ -100,7 +100,7 @@ results. See [the worker ABI](../../docs/wasm-effects.md#window-worker-profile-v
 
 ## Interaction handoff
 
-Paper Move (`wasm-paper-worker`) and Paper Resize (`wasm-paper-resize`) are
+Paper Move (`paper-worker`) and Paper Resize (`paper-resize`) are
 worker v3 packages that stage a fixed 15,304-byte `PIH1` version-3 record with
 each pose. It contains a checksum, the displayed serial, integral capture
 dimensions, thickness, opacity, shading, shadow, the uniform interaction-face
@@ -144,8 +144,8 @@ both testing and the opt-in Paper replay enabled:
 ```sh
 cmake -S . -B build -DHYPRIMATE_COMPOSITORS=none -DBUILD_TESTING=ON \
   -DHYPRIMATE_PAPER_OPEN_REPLAY=ON
-cmake --build build --target wasm-paper-crumple-package paper-open-package-replay
-manifest=build/generated-shaders/wasm-paper-crumple/effect.json
+cmake --build build --target paper-crumple-package paper-open-package-replay
+manifest=build/generated-shaders/paper-crumple/effect.json
 EGL_PLATFORM=surfaceless build/paper-open-package-replay "$manifest"
 EGL_PLATFORM=surfaceless LIBGL_ALWAYS_SOFTWARE=true MESA_GLES_VERSION_OVERRIDE=3.0 \
   build/paper-open-package-replay "$manifest" --require-es30
@@ -248,7 +248,7 @@ parameters, aspect ratios or High quality.
 `measure.cpp` reproduces the sampling method without a repository build:
 
 ```sh
-c++ -std=c++23 -O2 -DNDEBUG -Isrc effects/wasm-paper-crumple/measure.cpp \
+c++ -std=c++23 -O2 -DNDEBUG -Isrc effects/paper-crumple/measure.cpp \
   src/window/paper/{PaperCrumple,PaperTopology,PaperContact,PaperInteraction}.cpp \
   -o /tmp/paper-crumple-measure
 env -i /tmp/paper-crumple-measure
@@ -284,11 +284,11 @@ From the repository root, configure CMake and build the package:
 
 ```sh
 cmake -S . -B build -DHYPRIMATE_COMPOSITORS=none
-cmake --build build --target wasm-paper-crumple-package
+cmake --build build --target paper-crumple-package
 ```
 
 CMake finds or fetches the WASI SDK; pass `-DWASI_SDK_PATH=/path/to/wasi-sdk`
 at configure time to select a local SDK. The manifest, shaders and
-freestanding module are in `build/generated-shaders/wasm-paper-crumple/`.
+freestanding module are in `build/generated-shaders/paper-crumple/`.
 Normal Hyprimate builds install the package for Paper Open and Close. To use
 a local copy without installing it, select its `effect.json` explicitly.

@@ -1,4 +1,4 @@
-// Actual-Cloth fault isolation for the Resize (wasm-cloth-resize) worker package.
+// Actual-Cloth fault isolation for the Resize (cloth-resize) worker package.
 //
 // The generic hostile-guest cases in WasmPackageTests exercise compute/index
 // passes, not the Cloth window-worker path. Here the real package manifests,
@@ -15,7 +15,7 @@
 // healthy sibling instance of the same package rendering normally. Open/Close
 // lifecycle failures are intentionally out of scope.
 //
-//   shader-cloth-fault-tests <wasm-cloth-resize-dir> [--require-es30]
+//   shader-cloth-fault-tests <cloth-resize-dir> [--require-es30]
 #define main cloth_move_replay_main
 #include "ClothPackageReplay.cpp"
 #undef main
@@ -623,7 +623,7 @@ namespace {
 int main(int argc, char **argv) try {
     const bool es30 = argc == 3 && std::string_view(argv[2]) == "--require-es30";
     if (argc != 2 && !es30) {
-        std::fprintf(stderr, "usage: %s <wasm-cloth-resize-dir> [--require-es30]\n", argv[0]);
+        std::fprintf(stderr, "usage: %s <cloth-resize-dir> [--require-es30]\n", argv[0]);
         return 2;
     }
     run_package(argv[1], true, es30);

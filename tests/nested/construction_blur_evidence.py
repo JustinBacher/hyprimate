@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Bounded Construction package-blur witness in a private KWin -> Hyprland session.
 
-Construction is package-only since 737bdea (``bundled:wasm-construction/
+Construction is package-only since 737bdea (``bundled:construction/
 effect-unified``); there is no native lifecycle/resource trace to parse. This
 runner instead uses current package receipts:
 

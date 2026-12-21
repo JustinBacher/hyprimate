@@ -32,7 +32,7 @@ enabled by this example.
 
 ## Build
 
-This test-only package is not installed or built by `wasm-bubble-package`.
+This test-only package is not installed or built by `bubble-package`.
 From the repository root, enable tests and build the separate target:
 
 ```sh

@@ -26,11 +26,11 @@ foreach(package IN LISTS bundled_shader_packages)
 endforeach()
 if(HYPRIMATE_STAGED_SHADER_DIR)
     set(staged_shader_count 0)
-    if(EXISTS "${HYPRIMATE_STAGED_SHADER_DIR}/wasm-swarm")
-        message(FATAL_ERROR "wasm-swarm is built from the checked-in source and cannot be externally staged")
+    if(EXISTS "${HYPRIMATE_STAGED_SHADER_DIR}/swarm")
+        message(FATAL_ERROR "swarm is built from the checked-in source and cannot be externally staged")
     endif()
-    foreach(package wasm-bubble wasm-burn wasm-claw wasm-cloth-gpu wasm-cloth-resize wasm-cloth-transition wasm-construction wasm-liquid
-            wasm-paper-crumple wasm-paper-resize wasm-paper-worker wasm-smoke)
+    foreach(package bubble burn claw cloth-gpu cloth-resize cloth-transition construction liquid
+            paper-crumple paper-resize paper-worker smoke)
         set(staged "${HYPRIMATE_STAGED_SHADER_DIR}/${package}")
         if(EXISTS "${staged}")
             if(NOT EXISTS "${staged}/effect.json" OR NOT EXISTS "${staged}/simulation.wasm")
@@ -38,7 +38,7 @@ if(HYPRIMATE_STAGED_SHADER_DIR)
             endif()
             install(DIRECTORY "${staged}" DESTINATION "${CMAKE_INSTALL_DATADIR}/hyprimate/shaders"
                 COMPONENT shader-packages)
-            if(NOT package STREQUAL "wasm-claw")
+            if(NOT package STREQUAL "claw")
                 list(APPEND generated_shader_checks "${package}=")
             endif()
             math(EXPR staged_shader_count "${staged_shader_count} + 1")
@@ -520,9 +520,9 @@ if(BUILD_TESTING)
     target_include_directories(shader-liquid-package-replay PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/tests")
 
     if(EXISTS "${WASI_SDK_PATH}/bin/clang++" AND EXISTS "${WASI_SDK_PATH}/share/wasi-sysroot")
-        set(claw_package "${CMAKE_CURRENT_BINARY_DIR}/wasm-claw")
-        set(claw_source "examples/shaders/wasm-claw")
-        hyprimate_add_wasm_package(wasm-claw OUTPUT_DIR "${claw_package}" TARGET shader-claw-package
+        set(claw_package "${CMAKE_CURRENT_BINARY_DIR}/claw")
+        set(claw_source "examples/shaders/claw")
+        hyprimate_add_wasm_package(claw OUTPUT_DIR "${claw_package}" TARGET shader-claw-package
             SOURCES "${claw_source}/simulation.cpp" "${claw_source}/ClawModel.cpp"
             ASSETS "${claw_source}/effect.json" "${claw_source}/claw.glsl" "${claw_source}/rest.frag"
                 "${claw_source}/shreds.vert" "${claw_source}/shreds.frag"

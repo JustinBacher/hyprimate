@@ -11,7 +11,7 @@
 #include <EGL/egl.h>
 #include <GLES3/gl3.h>
 
-#include "../../../../effects/wasm-burn/ground_model.hpp"
+#include "../../../../effects/burn/ground_model.hpp"
 #include "GlHarness.hpp"
 #include "shader/GlesRuntime.hpp"
 #include "window/burn/BurnGround.hpp"

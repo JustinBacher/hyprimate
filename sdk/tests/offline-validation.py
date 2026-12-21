@@ -42,17 +42,17 @@ SHADER_SUFFIXES = frozenset({".vert", ".frag", ".glsl"})
 # the validator from a clean checkout; the rest are checked tree-side.
 BLUEPRINT_VERTEX_ID_SOURCES = (
     "effects/rotation/rotation.vert",
-    "effects/wasm-cloth-gpu/cloth.vert",
+    "effects/cloth-gpu/cloth.vert",
     "effects/bubble-formation/microbubble.vert",
-    "effects/wasm-bubble/microbubble.vert",
-    "effects/wasm-bubble/particle.vert",
-    "effects/wasm-burn/visual.vert",
+    "effects/bubble/microbubble.vert",
+    "effects/bubble/particle.vert",
+    "effects/burn/visual.vert",
     "examples/shaders/compute/compose.vert",
 )
 BLUEPRINT_UINT_SOURCES = (
     "effects/compute-particles/seed.glsl",
-    "effects/wasm-smoke/phase-marker.glsl",
-    "examples/shaders/wasm-claw/claw.glsl",
+    "effects/smoke/phase-marker.glsl",
+    "examples/shaders/claw/claw.glsl",
     "examples/shaders/window-compute/advance.glsl",
 )
 

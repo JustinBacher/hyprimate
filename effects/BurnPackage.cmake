@@ -1,7 +1,7 @@
-hyprimate_wasm_package_is_staged(wasm-burn burn_is_staged)
+hyprimate_wasm_package_is_staged(burn burn_is_staged)
 if(NOT burn_is_staged)
-    set(burn_source "${CMAKE_CURRENT_LIST_DIR}/wasm-burn")
-    set(burn_output "${CMAKE_CURRENT_BINARY_DIR}/generated-shaders/wasm-burn")
+    set(burn_source "${CMAKE_CURRENT_LIST_DIR}/burn")
+    set(burn_output "${CMAKE_CURRENT_BINARY_DIR}/generated-shaders/burn")
     set(burn_mesh_generator "${burn_source}/generate_meshes.py")
     set(burn_meshes
         "${burn_output}/sheet-vertices.f32le"
@@ -13,7 +13,7 @@ if(NOT burn_is_staged)
         DEPENDS "${burn_mesh_generator}"
         VERBATIM)
 
-    hyprimate_add_wasm_package(wasm-burn OUTPUT_DIR "${burn_output}" INSTALL
+    hyprimate_add_wasm_package(burn OUTPUT_DIR "${burn_output}" INSTALL
         MANIFEST "${burn_source}/effect.json"
         PARAMETER_SOURCES "${burn_source}/simulation.cpp" "${burn_source}/ground.cpp"
         SOURCES

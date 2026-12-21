@@ -52,10 +52,10 @@ and build the package target. Enable `BUILD_TESTING` for the replay below.
 
 ```sh
 cmake -S . -B build -G Ninja -DBUILD_TESTING=ON
-cmake --build build --target wasm-construction-package
+cmake --build build --target construction-package
 ```
 
-Use `build/generated-shaders/wasm-construction/` as the package directory.
+Use `build/generated-shaders/construction/` as the package directory.
 It contains all five manifests, the shaders, one WASI guest, and a
 premultiplied copy of the tracked atlas. The guest links the tracked native
 simulations and imports the public lifecycle output layout.
@@ -72,10 +72,10 @@ compositor admission or dynamic pre-blur property parity:
 ```sh
 cmake --build build --target shader-construction-package-replay
 EGL_PLATFORM=surfaceless build/shader-construction-package-replay \
-  build/generated-shaders/wasm-construction/effect-unified.json
+  build/generated-shaders/construction/effect-unified.json
 EGL_PLATFORM=surfaceless LIBGL_ALWAYS_SOFTWARE=true MESA_GLES_VERSION_OVERRIDE=3.0 \
   build/shader-construction-package-replay \
-  build/generated-shaders/wasm-construction/effect-unified.json --require-es30
+  build/generated-shaders/construction/effect-unified.json --require-es30
 ```
 
 The current unified guest passed on NVIDIA GLES 3.2 and actual Mesa GLES
@@ -90,7 +90,7 @@ cmake --build build --target hyprimate
 for mode in crew_carry crane piece_by_piece; do
   python3 tests/nested/mapped_package_blur_evidence.py \
     "/tmp/construction-blur-$mode" --plugin build/hyprimate.so \
-    --manifest build/generated-shaders/wasm-construction/effect-unified.json \
+    --manifest build/generated-shaders/construction/effect-unified.json \
     --transport "$mode"
 done
 ```
@@ -107,7 +107,7 @@ asymmetric print aligned, and restored the exact client and wallpaper.
 Reproduce these with `tests/nested/window_open_lifecycle_evidence.py --style construction`
 and `tests/nested/construction_carry_evidence.py`, respectively.
 The [installed Close run](/var/tmp/hyprimate-installed-construction-close.c6zKfk/evidence/observations.json)
-selected `bundled:wasm-construction/effect-close` on the private output.
+selected `bundled:construction/effect-close` on the private output.
 Fresh Close presented a moving fold, made one authorized crop copy, then
 erased pixel-exactly; protected Close made no crop copy or package draw.
 Use the Open harness with `--close` to reproduce. The

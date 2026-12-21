@@ -68,13 +68,13 @@ def main():
     args = parser.parse_args()
     plugin = args.plugin.resolve(strict=True)
     root = args.bundle_root.resolve(strict=True)
-    manifest = root / 'wasm-smoke' / 'effect.json'
+    manifest = root / 'smoke' / 'effect.json'
     if not manifest.is_file() or not (manifest.parent / 'simulation.wasm').is_file():
-        parser.error('bundle root must contain installed wasm-smoke/effect.json and simulation.wasm')
+        parser.error('bundle root must contain installed smoke/effect.json and simulation.wasm')
     recorder = construction.recorder_path(args.recorder)
     with tempfile.TemporaryDirectory(prefix='smoke-manifest-audit-') as audit_dir:
         audit_env, count_opens = manifest_open_audit(
-            audit_dir, ['/usr/local/share/hyprimate/shaders/wasm-smoke/effect.json'])
+            audit_dir, ['/usr/local/share/hyprimate/shaders/smoke/effect.json'])
         hyprland_env = audit_env | {'HYPRIMATE_SMOKE_SYNCHRONOUS_EVIDENCE': '1'}
         result = smoke_gpu_session.session_run(
             args.out, plugin, lambda session: (run(session, None, recorder, True, 'default') |

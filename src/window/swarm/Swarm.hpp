@@ -11,7 +11,7 @@
 // exercise the production close path. Modes 0/2/4 remain only for the parity probes/benchmarks.
 // The shared sources call the vendored musl subset (hm_*) directly, so no TU binds a bare libm
 // symbol; the sole backend split is in SwarmStep.cpp: guests batch hypot through the package-local
-// helper in effects/wasm-swarm/math.cpp, native computes the identical hm_hypot values
+// helper in effects/swarm/math.cpp, native computes the identical hm_hypot values
 // element-wise.
 #define HYPRIMATE_SWARM_MATH_MODE 5
 #endif

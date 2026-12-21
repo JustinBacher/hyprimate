@@ -10,10 +10,10 @@ From the repository root, configure and build the package. To use an installed W
 
 ```sh
 WASI_SDK_PATH=/opt/wasi-sdk cmake -S . -B build -DHYPRIMATE_COMPOSITORS=none
-cmake --build build --target wasm-liquid-package
+cmake --build build --target liquid-package
 ```
 
-The target compiles the guest and shared solver, links a freestanding module with no start function, and generates the little-endian topology. It stages the manifest, WASM, indices, vertex shader, and two fragment shaders in `build/generated-shaders/wasm-liquid`. The runtime admitted this module without granting WASI or host math imports; the solver math is linked into the module. The authoring sources are not runtime native plugins.
+The target compiles the guest and shared solver, links a freestanding module with no start function, and generates the little-endian topology. It stages the manifest, WASM, indices, vertex shader, and two fragment shaders in `build/generated-shaders/liquid`. The runtime admitted this module without granting WASI or host math imports; the solver math is linked into the module. The authoring sources are not runtime native plugins.
 
 Normal Hyprimate builds install this package and select it for `window.style = "liquid"`. To test a locally built copy, set the event's `effect` to the generated `effect.json` path. For a separate install-time override, see [staging first-party packages](../../docs/shaders.md#installed-first-party-packages). Use positive `effect_duration` and set `effect_parameters = "{\"natural_timing\":false}"` to retime Open rather than using the solver's natural timing.
 
@@ -31,14 +31,14 @@ With `BUILD_TESTING=ON`, build the manual EGL replay executable:
 
 ```sh
 cmake --build build --target shader-liquid-package-replay
-EGL_PLATFORM=surfaceless "$PWD/build/shader-liquid-package-replay" "$PWD/build/generated-shaders/wasm-liquid/effect.json"
+EGL_PLATFORM=surfaceless "$PWD/build/shader-liquid-package-replay" "$PWD/build/generated-shaders/liquid/effect.json"
 ```
 
 Pass the staged ordinary `effect.json` path as the sole positional argument. To require an actual GLES 3.0 context:
 
 ```sh
 EGL_PLATFORM=surfaceless MESA_GLES_VERSION_OVERRIDE=3.0 LIBGL_ALWAYS_SOFTWARE=true \
-  "$PWD/build/shader-liquid-package-replay" "$PWD/build/generated-shaders/wasm-liquid/effect.json" --require-es30
+  "$PWD/build/shader-liquid-package-replay" "$PWD/build/generated-shaders/liquid/effect.json" --require-es30
 ```
 
 The replay compares native and guest geometry, terminal ticks, asymmetric-source RGBA, and warped native blur-shape coverage for natural Open, retimed Open, an interrupted Open followed by Close, and translated Move and Resize. It also checks that same-anchor Resize without an active lifecycle declines. The independent mask oracle temporarily selects `posed` Close; the production manifest still uses `native_unwarped`. The synthetic Close backing does not establish authorization for a real fadeout. Repeated committed renders and matte replays must not re-upload state or replay guest host calls. This target does not compile the WASI guest; build the package separately as shown above.

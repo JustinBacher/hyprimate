@@ -5,7 +5,7 @@ Deliberately NOT the patched-host --bubble-wake witness: no private Hyprland,
 no private continuation env, no explicit package ``effect=`` selection. The
 plugin was compiled with its bundled shader dir beneath /var/tmp (see
 --bubble-bundled-root in private_vkms_hypr_evidence.py); that compile-time
-root is symlinked here to the staged wasm-bubble package, as Cloth maps its
+root is symlinked here to the staged bubble package, as Cloth maps its
 bundled root. style="bubble" thus selects the bundled package by default for
 Open / translated Move / Close; independent (size-only) Resize has no Bubble
 package event and must stay ordinary.
@@ -36,7 +36,7 @@ from swarm_open_evidence import stable_wallpaper
 
 OUT = Path('/evidence')
 PLUGIN = Path('/mnt/artifacts/hyprimate.so')
-STAGED = Path('/mnt/artifacts/bubble')  # contains wasm-bubble/
+STAGED = Path('/mnt/artifacts/bubble')  # contains bubble/
 IDENT = 'bubble-stock-lifecycle'
 DURATION = 8000
 WAKE_DURATION = 6000
@@ -342,9 +342,9 @@ def main():
     target.parent.mkdir(parents=True, exist_ok=True)
     if not target.exists():
         target.symlink_to(STAGED, target_is_directory=True)
-    manifest = target / 'wasm-bubble' / 'effect.json'
-    require(manifest.is_file() and (target / 'wasm-bubble' / 'simulation.wasm').is_file(),
-            ('staged bundled wasm-bubble package missing at compile-time root', str(manifest)))
+    manifest = target / 'bubble' / 'effect.json'
+    require(manifest.is_file() and (target / 'bubble' / 'simulation.wasm').is_file(),
+            ('staged bundled bubble package missing at compile-time root', str(manifest)))
     evidence.DrmSession = GuestDrmSession
     os.environ['HYPRIMATE_EVIDENCE_BACKEND'] = 'drm-vkms'
     output = OUT / 'bubble-stock'

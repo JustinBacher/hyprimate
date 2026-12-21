@@ -3,7 +3,7 @@
 // dispatched through the GLES compute backend. Exit 0 pass, 77 skip, 1 fail.
 //
 // Usage: ClothGpuReplay <manifest> [native|slibs]
-//   The manifest is effects/wasm-cloth-gpu/effect.json. Omitting the backend means Auto.
+//   The manifest is effects/cloth-gpu/effect.json. Omitting the backend means Auto.
 
 #include <algorithm>
 #include <array>

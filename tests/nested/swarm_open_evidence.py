@@ -777,10 +777,10 @@ def main():
         parser.error('--plugin must be the owned private-D/build/hyprimate.so')
     private_d = plugin.parents[1]
     if (len(private_root.parents) < 4 or not private_root.is_dir() or
-            private_root.name != 'wasm-swarm' or private_root.parent.name != 'shaders' or
+            private_root.name != 'swarm' or private_root.parent.name != 'shaders' or
             private_root.parent.parent.name != 'hyprimate' or
             os.path.commonpath((str(private_d), str(private_root))) != str(private_d)):
-        parser.error('--private-package-root must be D-owned hyprimate/shaders/wasm-swarm')
+        parser.error('--private-package-root must be D-owned hyprimate/shaders/swarm')
     raw_root = args.private_package_root.absolute()
     if any(path.is_symlink() for path in (raw_root, *raw_root.parents) if path == private_d or private_d in path.parents):
         parser.error('--private-package-root must not traverse symlinks inside D')

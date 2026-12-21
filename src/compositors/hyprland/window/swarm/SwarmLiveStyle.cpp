@@ -80,7 +80,7 @@ namespace {
     }
 
     void configure_package(auto &spec, const auto &settings) {
-        spec.path = "bundled:wasm-swarm";
+        spec.path = "bundled:swarm";
         spec.asset_key = settings.sprite;
         spec.asset_hook = prepare_swarm_asset;
 
