@@ -293,6 +293,47 @@ namespace {
         CHECK(legacy.carry.y > 50 && std::abs(partial.carry.y - 0.5 * legacy.carry.y) < 1e-9);
     }
 
+    void drag_body_contracts_at_the_cursor_then_reforms() {
+        Smoke smoke, ungrabbed;
+        const Vec2 GRAB{210, -165};
+        smoke.advance(0, SIZE, {}, true, GRAB);
+        const auto flat = smoke_body(smoke.frame(SIZE));
+        CHECK(flat.offset.x == 0 && flat.offset.y == 0);
+        CHECK(flat.half.x == SIZE.x / 2 && flat.half.y == SIZE.y / 2);
+
+        for (int i = 0; i < 180; ++i) {
+            const Vec2 DELTA = i < 120 ? Vec2{10, 0} : Vec2{0, -10};
+            smoke.drive(DELTA, true);
+            ungrabbed.drive(DELTA, true);
+            smoke.advance(1.0 / 120, SIZE, {}, true, GRAB);
+            ungrabbed.advance(1.0 / 120, SIZE);
+        }
+        const auto held = smoke.frame(SIZE);
+        const auto control = ungrabbed.frame(SIZE);
+        const auto body = smoke_body(held);
+        CHECK(held.mass > 0.99);
+        CHECK(std::hypot(body.offset.x + held.carry.x - GRAB.x,
+                  body.offset.y + held.carry.y - GRAB.y) < 1);
+        CHECK(held.position.x == control.position.x && held.position.y == control.position.y);
+        CHECK(held.offset.x == control.offset.x && held.offset.y == control.offset.y);
+
+        // The first release frame must not use the new pointer or jump to the window centre.
+        smoke.advance(1.0 / 120, SIZE, {}, false, Vec2{-200, 100});
+        const auto released = smoke.frame(SIZE);
+        const auto releasing_body = smoke_body(released);
+        CHECK(released.drag_anchor.x == GRAB.x && released.drag_anchor.y == GRAB.y);
+        CHECK(released.drag_anchor_weight > 0 && released.drag_anchor_weight < 1);
+        CHECK(std::hypot(releasing_body.offset.x + released.carry.x - GRAB.x,
+                  releasing_body.offset.y + released.carry.y - GRAB.y) < 30);
+
+        advance_for(smoke, 5.0);
+        const auto rest = smoke.frame(SIZE);
+        const auto reformed = smoke_body(rest);
+        CHECK(!smoke.active() && rest.drag_anchor_weight == 0);
+        CHECK(reformed.offset.x == 0 && reformed.offset.y == 0);
+        CHECK(reformed.half.x == flat.half.x && reformed.half.y == flat.half.y);
+    }
+
     void automatic_trail_lifetime_matches_original_amount_curve() {
         Smoke smoke;
         for (const auto &sample : {Vec2{0.0, 0.55}, Vec2{0.65, 0.94}, Vec2{1.0, 1.15}}) {
@@ -545,6 +586,7 @@ int main() {
     first_layout_move_retains_visible_carry();
     grabbed_body_tracks_turns_without_carry();
     drag_follow_interpolates_body_offset_and_layout_carry();
+    drag_body_contracts_at_the_cursor_then_reforms();
     automatic_trail_lifetime_matches_original_amount_curve();
     explicit_trail_reach_expands_the_damage_bounds();
     movement_contracts_and_reforms_the_body();

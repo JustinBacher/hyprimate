@@ -11,6 +11,7 @@ namespace hyprimate {
         // its lifetime: the age-driven thinning has cleared it by then.
         constexpr double RESIDUAL_LIFETIMES = 1.15;
         constexpr double CLOSE_RESIDUAL_SECONDS = 0.6;
+        constexpr double DRAG_RELEASE_SECONDS = 0.12;
 
         bool finite(Vec2 a) noexcept {
             return std::isfinite(a.x) && std::isfinite(a.y);
@@ -56,7 +57,11 @@ namespace hyprimate {
         m_motion_speed = 0;
     }
 
-    void Smoke::advance(double elapsed, Vec2 size, SmokeParams params, bool pointer_drag) noexcept {
+    void Smoke::advance(double elapsed,
+        Vec2 size,
+        SmokeParams params,
+        bool pointer_drag,
+        std::optional<Vec2> cursor_from_centre) noexcept {
         m_frame.size = safe_size(size);
         m_params.strength = safe_param(params.strength, 0.85, 0.0, 1.5);
         m_params.turbulence = safe_param(params.turbulence, 0.65, 0.0, 1.0);
@@ -94,6 +99,14 @@ namespace hyprimate {
             m_carry_velocity = {};
             m_layout_pending = {};
         }
+        const bool ANCHOR_DRAG = pointer_drag && !TRANSITION && !m_closed && cursor_from_centre &&
+                                 finite(*cursor_from_centre);
+        if (ANCHOR_DRAG) {
+            const Vec2 HALF = mul(m_frame.size, 0.5);
+            m_frame.drag_anchor = Vec2{.x = std::clamp(cursor_from_centre->x, -HALF.x, HALF.x),
+                .y = std::clamp(cursor_from_centre->y, -HALF.y, HALF.y)};
+            m_frame.drag_anchor_weight = 1.0;
+        }
         if (!std::isfinite(elapsed) || elapsed <= 0 || m_closed) {
             return;
         }
@@ -104,8 +117,12 @@ namespace hyprimate {
         m_accumulator += std::min(elapsed, STALL_SECONDS);
         while (m_accumulator + 1e-10 >= STEP) {
             if (!FOLLOW_DRAG) {
-                m_frame.drag_follow =
-                    std::max(0.0, m_frame.drag_follow - DRAG_FOLLOW * (STEP / 0.12));
+                m_frame.drag_follow = std::max(
+                    0.0, m_frame.drag_follow - DRAG_FOLLOW * (STEP / DRAG_RELEASE_SECONDS));
+            }
+            if (!ANCHOR_DRAG && m_frame.drag_anchor_weight > 0.0) {
+                m_frame.drag_anchor_weight =
+                    std::max(0.0, m_frame.drag_anchor_weight - STEP / DRAG_RELEASE_SECONDS);
             }
             const Vec2 DELTA = mul(m_pending, STEP / m_accumulator);
             const double RESIZE_DELTA = m_resize_pending * STEP / m_accumulator;
@@ -278,6 +295,12 @@ namespace hyprimate {
         const double LIMIT = 0.35 * std::min(WINDOW.x, WINDOW.y);
         body.offset = mul(limit(mul(sub(frame.lag, frame.velocity), 0.1), LIMIT),
             MASS * (1.0 - frame.drag_follow));
+        // The shader positions the body relative to the carried window. Aim at the cursor
+        // in capture space as the window contracts, without moving the fluid domain.
+        if (frame.drag_anchor_weight > 0.0) {
+            const double ANCHOR = smoothstep(0.0, 1.0, frame.drag_anchor_weight);
+            body.offset = blend(body.offset, sub(frame.drag_anchor, frame.carry), MASS * ANCHOR);
+        }
         const double SPEED = length(frame.lag);
         if (SPEED > 1e-6) {
             body.stretch = mul(frame.lag, 0.5 * smoothstep(60.0, 1600.0, SPEED) * MASS / SPEED);

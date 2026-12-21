@@ -53,7 +53,7 @@ parameters = {
 }
 for i in range(22):
     parameters[f'p{i:02}'] = {'type':'vec4','default':[0,0,0,0]}
-model_params = [f'capture_model_{i:02}' for i in range(15)] + ['capture_model_color']
+model_params = [f'capture_model_{i:02}' for i in range(16)] + ['capture_model_color']
 history_params = [f'capture_history_{i:02}' for i in range(4)]
 if args.capture_state:
     for name in model_params[:-1] + history_params:

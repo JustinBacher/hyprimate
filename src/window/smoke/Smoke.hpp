@@ -9,9 +9,9 @@
 
 namespace hyprimate {
 
-    // The smoke body's underlying shape: a rounded rectangle around the window centre (plus
-    // carry), stretched along `stretch` and displaced by inertia. Identity at mass zero. During
-    // opening and closing it becomes the head.
+    // The smoke body's underlying shape: a rounded rectangle stretched along its motion and
+    // displaced by inertia or drawn toward the cursor. During opening and closing it becomes
+    // the head.
     struct SmokeBody {
         Vec2 half;  // half extents before stretching
         double radius = 0;
@@ -43,6 +43,8 @@ namespace hyprimate {
         double fade = 0;  // residual smoke visibility once nothing feeds the fluid
         double mass = 0;  // 0 resting window shape, 1 fully contracted moving body
         double drag_follow = 0;  // active attachment weight, fades back to free smoke on release
+        Vec2 drag_anchor;  // last held cursor position relative to the capture centre
+        double drag_anchor_weight = 0;  // fades without tracking the cursor after release
         double contraction = 0;  // body shrink rate in 1/s; negative while expanding
         double settle = 0;  // reforming after motion: strength of wisps peeling off the body
         double mass_size = 0.45;
@@ -111,8 +113,11 @@ namespace hyprimate {
         void begin(
             Transition direction, double duration, Vec2 size, SmokeRoute route = {}) noexcept;
         void drive(Vec2 translation, bool layout_animated = false, Vec2 size_change = {}) noexcept;
-        void advance(
-            double elapsed, Vec2 size, SmokeParams params = {}, bool pointer_drag = false) noexcept;
+        void advance(double elapsed,
+            Vec2 size,
+            SmokeParams params = {},
+            bool pointer_drag = false,
+            std::optional<Vec2> cursor_from_centre = {}) noexcept;
         // Clear simulation state and rewind the transition stream without losing the window's seed.
         void reset() noexcept;
         void stop_motion() noexcept;

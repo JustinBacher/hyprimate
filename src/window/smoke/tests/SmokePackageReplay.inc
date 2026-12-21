@@ -765,9 +765,16 @@ namespace {
             // The draw source is in physical pixels; the native model frame uses logical pixels.
             const Box draw_source = physical_box(read_box(wire.capture), wire.scale);
             const Vec2 size{draw_source.w / wire.scale, draw_source.h / wire.scale};
+            const bool pointer_drag = !(wire.flags & HYPRIMATE_WINDOW_DYING) &&
+                (wire.flags & HYPRIMATE_WINDOW_MOVEMENT_ENABLED) &&
+                (wire.flags & HYPRIMATE_WINDOW_MOVE_HELD);
+            std::optional<Vec2> cursor_from_centre;
+            if (pointer_drag && (wire.flags & HYPRIMATE_WINDOW_POINTER_VALID) &&
+                !(wire.flags & HYPRIMATE_WINDOW_RESIZE_HELD))
+                cursor_from_centre = Vec2{wire.pointer[0] - wire.capture[0] - wire.capture[2] * .5,
+                    wire.pointer[1] - wire.capture[1] - wire.capture[3] * .5};
             native.advance(std::min(wire.delta_s, hyprimate::STALL_SECONDS), size, params,
-                (wire.flags & (HYPRIMATE_WINDOW_POINTER_VALID | HYPRIMATE_WINDOW_MOVE_HELD)) ==
-                    (HYPRIMATE_WINDOW_POINTER_VALID | HYPRIMATE_WINDOW_MOVE_HELD));
+                pointer_drag, cursor_from_centre);
             const SmokeFrame frame = native.frame(size);
             const bool active = native.active();
             const auto expected_status = active ? HYPRIMATE_WINDOW_DRAW : HYPRIMATE_WINDOW_COMPLETE;
@@ -1693,12 +1700,18 @@ namespace {
             const auto run_observation = [&](s::Event event, std::uint32_t prior_event,
                 std::uint32_t flags, double delta, double elapsed, const Box &now, const Box &goal,
                 const std::optional<std::pair<Box, Box>> &motion,
-                const std::optional<hyprimate::EdgeFrame> &edge) {
+                const std::optional<hyprimate::EdgeFrame> &edge,
+                std::optional<Vec2> grab_uv = std::nullopt) {
                 const std::uint64_t event_seed = ACQUISITION_SEED +
                     (event == s::Event::Move ? 1U : event == s::Event::Close ? 2U : 3U);
                 auto wire = make_observation(++tick, event, prior_event, flags, delta, elapsed,
                     now, goal, screen, motion, event_seed, edge);
                 wire.scale = scale;
+                if (grab_uv) {
+                    wire.flags |= HYPRIMATE_WINDOW_MOVE_HELD | HYPRIMATE_WINDOW_POINTER_VALID;
+                    wire.pointer[0] = now.x + now.w * grab_uv->x;
+                    wire.pointer[1] = now.y + now.h * grab_uv->y;
+                }
                 return observe_project(instance, native, params, *values, wire, event_native_origin, error);
             };
 
@@ -1720,7 +1733,7 @@ namespace {
                     HYPRIMATE_WINDOW_OPEN_ENABLED | HYPRIMATE_WINDOW_MOVEMENT_ENABLED |
                         HYPRIMATE_WINDOW_WORKSPACE_VISIBLE | (sample == 0 ? HYPRIMATE_WINDOW_EVENT_ENTRY : 0),
                     delta, move_elapsed, source_box, source_box,
-                    std::pair{previous, source_box}, std::nullopt);
+                    std::pair{previous, source_box}, std::nullopt, Vec2{.x = 0.23, .y = 0.2});
                 require(!state.terminal, "Smoke Move became terminal before Prime/positive replay");
                 const auto native_target = target_for(source_box);
                 const auto source = source_for(source_box);
