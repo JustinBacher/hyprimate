@@ -400,15 +400,7 @@ int main() try {
     assert(near(config.paper.open.settling, .45) && near(config.paper.close.settling, .45));
     assert(near(config.paper.shared.stiffness, .75) && near(config.paper.shared.inertia, .45));
     assert(near(config.paper.shared.settleDamping, .8));
-    assert(config.paper.move.style == PaperMoveStyle::Flutter);
-    assert(near(config.paper.move.flutter.airResistance, .65));
-    assert(near(config.paper.move.flutter.intensity, .5) &&
-           near(config.paper.move.flutter.frequency, 1.2));
-    assert(near(config.paper.move.flutter.lift, .3) && near(config.paper.move.flutter.torsion, .4));
-    assert(near(config.paper.move.glide.friction, .6) &&
-           near(config.paper.move.glide.cornerLift, .25));
-    assert(near(config.paper.move.glide.edgeCurl, .3) &&
-           near(config.paper.move.glide.shadowSeparation, .2));
+    assert(near(config.paper.movement.weight, .45) && near(config.paper.movement.friction, .55));
     assert(near(config.paper.resize.foldIntensity, .6) &&
            near(config.paper.resize.curlIntensity, .45));
     assert(near(config.paper.resize.creaseDensity, .5));
@@ -616,30 +608,30 @@ int main() try {
            near(config.paper.close.paperStiffness, .91));
     assert(near(config.paper.open.settling, .87) && near(config.paper.close.settling, .45));
 
-    set("window:options:paper:move:style", std::string("glide"));
-    set("window:options:paper:move:flutter:air_resistance", .13F);
-    set("window:options:paper:move:glide:edge_curl", .74F);
+    set("window:options:paper:weight", .22F);
+    set("window:options:paper:friction", .81F);
     set("window:options:paper:resize:fold_intensity", .29F);
     config = readConfig(values);
-    assert(config.paper.move.style == PaperMoveStyle::Glide);
-    assert(near(config.paper.move.flutter.airResistance, .13));
-    assert(near(config.paper.move.glide.edgeCurl, .74));
+    assert(near(config.paper.movement.weight, .22));
+    assert(near(config.paper.movement.friction, .81));
     assert(near(config.paper.resize.foldIntensity, .29));
-    set("window:options:paper:move:style", std::string("invalid"));
-    assert(readConfig(values).paper.move.style == PaperMoveStyle::Flutter);
+    set("window:movement:options:paper:weight", .74F);
+    set("window:movement:options:paper:friction", .13F);
+    config = readConfig(values);
+    assert(near(config.paper.movement.weight, .74));
+    assert(near(config.paper.movement.friction, .13));
     set("window:options:paper:stiffness", -1.0F);
     set("window:options:paper:inertia", 2.0F);
     set("window:options:paper:settle_damping", std::numeric_limits<float>::infinity());
-    set("window:options:paper:move:flutter:frequency", std::numeric_limits<float>::quiet_NaN());
-    set("window:options:paper:move:glide:corner_lift", 2.0F);
+    set("window:movement:options:paper:weight", std::numeric_limits<float>::quiet_NaN());
+    set("window:movement:options:paper:friction", 2.0F);
     set("window:options:paper:resize:crease_density", -1.0F);
     config = readConfig(values);
     assert(near(config.paper.shared.stiffness, 0) && near(config.paper.shared.inertia, 1));
     assert(near(config.paper.shared.settleDamping, 0));
     assert(near(config.paper.close.paperStiffness, 0) && near(config.paper.open.settling, 0));
-    assert(near(config.paper.move.flutter.frequency, .1));
-    assert(
-        near(config.paper.move.glide.cornerLift, 1) && near(config.paper.resize.creaseDensity, 0));
+    assert(near(config.paper.movement.weight, 0));
+    assert(near(config.paper.movement.friction, 1) && near(config.paper.resize.creaseDensity, 0));
 } catch (const std::exception &) {
     return 1;
 }

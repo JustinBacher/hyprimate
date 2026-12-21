@@ -467,10 +467,9 @@ void main() {
         require(bool(package), package ? "" : package.error());
         auto values = parameter_values(*package,
             mode == 0   ? "{}"
-            : mode == 1 ? R"({"move_style":1})"
-            : mode == 2
-                ? R"({"move_style":1,"glide_corner_lift":0.8,"glide_edge_curl":0.75,"glide_friction":0.15,"glide_shadow_separation":0.9})"
-                : R"({"flutter_air_resistance":0.3,"flutter_frequency":2.2,"flutter_intensity":0.8,"flutter_lift":0.6,"flutter_torsion":0.7,"inertia":0.6,"settle_damping":0.7,"stiffness":0.4})");
+            : mode == 1 ? R"({"weight":0.15,"friction":0.85})"
+            : mode == 2 ? R"({"weight":0.85,"friction":0.15})"
+                        : R"({"weight":0.3,"friction":0.65,"shading":0.55})");
         require(bool(values), values ? "" : values.error());
         Program program;
         std::string error;
@@ -507,34 +506,14 @@ void main() {
         PaperSurface surface;
         std::array<PaperSurface, 300> poses;
         PaperInteractionParams params{};
-        params.stiffness = .75F;
-        params.inertia = .45F;
-        params.settle_damping = .8F;
-        params.flutter = {.air_resistance = .65F,
-            .intensity = .5F,
-            .frequency = 1.2F,
-            .lift = .3F,
-            .torsion = .4F};
-        if (mode == 3) {
-            params.flutter = {.air_resistance = .3F,
-                .intensity = .8F,
-                .frequency = 2.2F,
-                .lift = .6F,
-                .torsion = .7F};
-            params.inertia = .6F;
-            params.settle_damping = .7F;
-            params.stiffness = .4F;
-        } else if (mode) {
-            params.style = PaperMoveStyle::Glide;
-            params.glide = mode == 1 ? PaperInteractionParams::Glide{.friction = .6F,
-                                           .corner_lift = .25F,
-                                           .edge_curl = .3F,
-                                           .shadow_separation = .2F}
-                                     : PaperInteractionParams::Glide{.friction = .15F,
-                                           .corner_lift = .8F,
-                                           .edge_curl = .75F,
-                                           .shadow_separation = .9F};
+        if (mode == 1) {
+            params.move = {.weight = .15F, .friction = .85F};
+        } else if (mode == 2) {
+            params.move = {.weight = .85F, .friction = .15F};
+        } else if (mode == 3) {
+            params.move = {.weight = .3F, .friction = .65F};
         }
+        surface.shading = mode == 3 ? .55F : .7F;
         constexpr std::array offsets{Vec2{0, 0},
             Vec2{14, 9},
             Vec2{46, 25},
@@ -561,6 +540,7 @@ void main() {
             const Box previous{100 + from.x, 110 + from.y, W, H};
             animation::Step step{};
             step.elapsed = STEP;
+            step.event_seed = 41;
             step.body = body;
             step.capture = CAPTURE;
             if (tick < offsets.size())

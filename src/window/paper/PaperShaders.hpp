@@ -117,7 +117,9 @@ void main() {
     if(shading<=0.0) { color=texel*opacity; return; }
     vec3 n=normalize(surfaceNormal);
     vec3 view=normalize(vec3(0.0,0.0,3.0)-surfacePosition);
-    if(dot(n,view)<0.0) n=-n;
+    bool backSide=dot(n,view)<0.0;
+    if(backSide) n=-n;
+    vec3 baseRgb=backSide?mix(vec3(0.90,0.87,0.81)*texel.a,texel.rgb,0.16):texel.rgb;
     vec3 lightDirection=lightBasis[2];
     float diffuse=dot(n,lightDirection);
     // Flat endpoint is neutral; Lambert/Oren-Nayar-like matte response has no specular.
@@ -142,7 +144,7 @@ void main() {
     float thicknessResponse=thickness/(thickness+0.004);
     float edge=0.18*grazing*grazing*bent*thicknessResponse;
     float shade=mix(1.0,light*(1.0-occlusion)*(1.0-edge)+fibre,clamp(shading,0.0,1.0));
-    color=vec4(min(texel.rgb*shade,vec3(texel.a)),texel.a)*opacity;
+    color=vec4(min(baseRgb*shade,vec3(texel.a)),texel.a)*opacity;
 }
 )GLSL";
 }  // namespace paper_shader

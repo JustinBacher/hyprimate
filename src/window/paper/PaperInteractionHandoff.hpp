@@ -19,9 +19,9 @@ namespace hyprimate::paper_interaction_handoff {
     // them to a 16K canvas; the interaction grid and handoff remain fixed-size.
     inline constexpr double MaxLogicalExtent = 16384;
     inline constexpr std::size_t Bytes = 80 + Points * 3 * sizeof(double);
-    inline constexpr std::size_t SnapshotBytes = 4 + 4 + (12 * 2 + 3) * sizeof(double);
+    inline constexpr std::size_t SnapshotBytes = 4 + 4 + (8 * 2 + 18) * sizeof(double);
     inline constexpr std::size_t V3Bytes = Bytes + SnapshotBytes;
-    static_assert(Bytes == 15080 && V3Bytes == 15304);
+    static_assert(Bytes == 15080 && V3Bytes == 15360);
     inline constexpr std::uint32_t Magic = 0x31484950;
     using Buffer = std::array<std::byte, Bytes>;
     using V3Buffer = std::array<std::byte, V3Bytes>;
@@ -203,12 +203,28 @@ namespace hyprimate::paper_interaction_handoff {
         };
         responses(state.grow);
         responses(state.shrink);
-        responses(state.velocity);
-        responses(state.acceleration);
-        detail::put(std::span(out), at, state.previous_velocity.x);
-        detail::put(std::span(out), at, state.previous_velocity.y);
-        detail::put(std::span(out), at, state.phase);
-        detail::put(std::span(out), at, std::uint32_t{state.initialized ? 1U : 0U});
+        for (double value : {state.velocity.x,
+                 state.velocity.y,
+                 state.acceleration.x,
+                 state.acceleration.y,
+                 state.theta,
+                 state.omega,
+                 state.curl_world.x,
+                 state.curl_world.y,
+                 state.curl_world_vel.x,
+                 state.curl_world_vel.y,
+                 state.brake_kick,
+                 state.brake_kick_vel,
+                 state.hold_blend,
+                 state.pivot.x,
+                 state.pivot.y,
+                 state.grab_local.x,
+                 state.grab_local.y,
+                 state.phase})
+            detail::put(std::span(out), at, value);
+        const std::uint32_t flags =
+            (state.initialized ? 1U : 0U) | (state.has_grab ? 2U : 0U) | (state.was_held ? 4U : 0U);
+        detail::put(std::span(out), at, flags);
         detail::put(std::span(out), at, detail::checksum(std::span(out).first(at)));
         return at == V3Bytes;
     }
@@ -239,14 +255,23 @@ namespace hyprimate::paper_interaction_handoff {
         };
         responses(snapshot.grow);
         responses(snapshot.shrink);
-        responses(snapshot.velocity);
-        responses(snapshot.acceleration);
-        snapshot.previous_velocity = {
-            detail::get<double>(bytes, at), detail::get<double>(bytes, at)};
+        snapshot.velocity = {detail::get<double>(bytes, at), detail::get<double>(bytes, at)};
+        snapshot.acceleration = {detail::get<double>(bytes, at), detail::get<double>(bytes, at)};
+        snapshot.theta = detail::get<double>(bytes, at);
+        snapshot.omega = detail::get<double>(bytes, at);
+        snapshot.curl_world = {detail::get<double>(bytes, at), detail::get<double>(bytes, at)};
+        snapshot.curl_world_vel = {detail::get<double>(bytes, at), detail::get<double>(bytes, at)};
+        snapshot.brake_kick = detail::get<double>(bytes, at);
+        snapshot.brake_kick_vel = detail::get<double>(bytes, at);
+        snapshot.hold_blend = detail::get<double>(bytes, at);
+        snapshot.pivot = {detail::get<double>(bytes, at), detail::get<double>(bytes, at)};
+        snapshot.grab_local = {detail::get<double>(bytes, at), detail::get<double>(bytes, at)};
         snapshot.phase = detail::get<double>(bytes, at);
-        const auto initialized = detail::get<std::uint32_t>(bytes, at);
-        if (initialized > 1) return false;
-        snapshot.initialized = initialized != 0;
+        const auto flags = detail::get<std::uint32_t>(bytes, at);
+        if (flags > 7U) return false;
+        snapshot.initialized = (flags & 1U) != 0;
+        snapshot.has_grab = (flags & 2U) != 0;
+        snapshot.was_held = (flags & 4U) != 0;
         if (at != V3Bytes - sizeof(std::uint64_t) || !PaperInteraction::valid_snapshot(snapshot) ||
             !detail::decode_geometry(bytes.first<detail::GeometryBytes>(), out))
             return false;

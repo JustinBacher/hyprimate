@@ -140,9 +140,9 @@ namespace {
                 }
     }
     void resize_locality_overlap_and_styles() {
-        Harness grow, shrink, opposing, flutter_style, glide_style;
-        glide_style.params.style = PaperMoveStyle::Glide;
-        glide_style.params.glide.shadow_separation = 0;
+        Harness grow, shrink, opposing, light_move, heavy_move;
+        light_move.params.move = {.weight = 0.0, .friction = 0.0};
+        heavy_move.params.move = {.weight = 1.0, .friction = 1.0};
         for (unsigned sample = 0; sample < 20; ++sample) {
             auto body = grow.step.body;
             body.w += 10;
@@ -154,13 +154,13 @@ namespace {
             body.x -= 5;
             body.w += 10;
             CHECK(opposing.move(body));
-            body = flutter_style.step.body;
+            body = light_move.step.body;
             body.w += 8;
             body.h -= 5;
-            CHECK(flutter_style.move(body));
-            CHECK(glide_style.move(body));
-            CHECK(difference(flutter_style.surface, glide_style.surface) == 0);
-            CHECK(flutter_style.surface.shadow_strength == glide_style.surface.shadow_strength);
+            CHECK(light_move.move(body));
+            CHECK(heavy_move.move(body));
+            CHECK(difference(light_move.surface, heavy_move.surface) == 0);
+            CHECK(light_move.surface.shadow_strength == heavy_move.surface.shadow_strength);
         }
         valid(grow.surface);
         valid(shrink.surface);
@@ -190,100 +190,105 @@ namespace {
         CHECK(grow.settle() > 1);
     }
     void movement_styles_and_residuals() {
-        for (const auto style : {PaperMoveStyle::Flutter, PaperMoveStyle::Glide}) {
-            Harness test, reverse;
-            test.params.style = reverse.params.style = style;
-            test.surface.shading = 0.37F;
-            for (unsigned sample = 0; sample < 24; ++sample) {
-                auto body = test.step.body;
-                body.x += 12;
-                body.y += 4;
-                const auto previous = test.surface;
-                CHECK(test.move(body));
-                body = reverse.step.body;
-                body.x -= 12;
-                body.y -= 4;
-                CHECK(reverse.move(body));
-                CHECK(difference(previous, test.surface) < 0.08);
-                valid(test.surface);
-            }
-            CHECK(height(test.surface) > 1e-5);
-            CHECK(test.surface.shadow_strength > 0);
-            CHECK(test.surface.shading == 0.37F);
-            if (style == PaperMoveStyle::Glide) {
-                CHECK(PaperInteraction::sample(test.surface, {0.5, 0.5}).z < 1e-6);
-                CHECK(PaperInteraction::sample(test.surface, {0.95, 0.5}).z >
-                      PaperInteraction::sample(test.surface, {0.05, 0.5}).z);
-                CHECK(PaperInteraction::sample(reverse.surface, {0.05, 0.5}).z >
-                      PaperInteraction::sample(reverse.surface, {0.95, 0.5}).z);
-                test.params.glide.shadow_separation = 0;
-                CHECK(test.idle());
-                CHECK(test.surface.shadow_strength == 0);
-            }
-            CHECK(test.settle() > 1);
-            CHECK(test.surface.shading == 0.37F);
-        }
-        Harness low_friction, high_friction;
-        low_friction.params.style = high_friction.params.style = PaperMoveStyle::Glide;
-        low_friction.params.glide.friction = 0;
-        high_friction.params.glide.friction = 1;
+        Harness right_slide, left_slide;
+        right_slide.params.move = {.weight = 0.45, .friction = 0.0};
+        left_slide.params.move = {.weight = 0.45, .friction = 0.0};
+        right_slide.surface.shading = 0.37F;
         for (unsigned sample = 0; sample < 24; ++sample) {
-            auto body = low_friction.step.body;
-            body.x += 12;
-            low_friction.move(body);
-            high_friction.move(body);
+            auto body = right_slide.step.body;
+            body.x += 18;
+            CHECK(right_slide.move(body));
+            body = left_slide.step.body;
+            body.x -= 18;
+            CHECK(left_slide.move(body));
+            valid(right_slide.surface);
+            valid(left_slide.surface);
         }
-        CHECK(high_friction.settle() < low_friction.settle());
+        CHECK(height(right_slide.surface) > 0.02);
+        CHECK(right_slide.surface.shadow_strength > 0);
+        CHECK(right_slide.surface.shading == 0.37F);
+        CHECK(PaperInteraction::sample(right_slide.surface, {0.98, 0.5}).z > 0.02);
+        CHECK(PaperInteraction::sample(right_slide.surface, {0.5, 0.5}).z < 1e-6);
+        CHECK(PaperInteraction::sample(right_slide.surface, {0.02, 0.5}).z < 1e-6);
+        CHECK(PaperInteraction::sample(left_slide.surface, {0.02, 0.5}).z > 0.02);
+        CHECK(PaperInteraction::sample(left_slide.surface, {0.98, 0.5}).z < 1e-6);
+        CHECK(right_slide.settle() > 1);
+        CHECK(right_slide.surface.shading == 0.37F);
+        CHECK(left_slide.settle() > 1);
+
         Harness residual;
-        residual.params.style = PaperMoveStyle::Glide;
-        residual.params.glide.corner_lift = 0;
+        residual.params.move = {.weight = 0.45, .friction = 0.0};
         for (unsigned sample = 0; sample < 24; ++sample) {
             auto body = residual.step.body;
-            body.x += 12;
+            body.x += 18;
             residual.move(body);
         }
-        for (unsigned frame = 0; frame < 20; ++frame) residual.idle();
+        for (unsigned frame = 0; frame < 15; ++frame) residual.idle();
         double previous_height = height(residual.surface);
         for (unsigned frame = 0; frame < 80; ++frame) {
             residual.idle();
+            CHECK(PaperInteraction::sample(residual.surface, {0.02, 0.5}).z < 1e-6);
             CHECK(height(residual.surface) <= previous_height + 1e-9);
             previous_height = height(residual.surface);
         }
+        residual.settle();
     }
-    void flutter_frequency_acceleration_and_isolation() {
-        Harness slow, fast, no_air, glide, glide_other;
-        slow.params.flutter.frequency = 0.1;
-        fast.params.flutter.frequency = 4;
-        no_air.params.flutter.air_resistance = 0;
-        glide.params.style = glide_other.params.style = PaperMoveStyle::Glide;
-        glide_other.params.flutter = {0, 0, 4, 0, 0};
+    void weight_friction_and_pointer_torque() {
+        Harness light, standard, cardstock;
+        light.params.move = {.weight = 0.10, .friction = 0.0};
+        standard.params.move = {.weight = 0.45, .friction = 0.0};
+        cardstock.params.move = {.weight = 0.95, .friction = 0.0};
         for (unsigned sample = 0; sample < 24; ++sample) {
-            auto body = slow.step.body;
-            body.x += 10;
-            slow.move(body);
-            fast.move(body);
-            no_air.move(body);
-            glide.move(body);
-            glide_other.move(body);
+            auto body = light.step.body;
+            body.x += 22;
+            light.move(body);
+            standard.move(body);
+            cardstock.move(body);
         }
-        CHECK(difference(slow.surface, fast.surface) > 1e-5);
-        CHECK(difference(glide.surface, glide_other.surface) == 0);
-        flat(no_air.surface);
-        Harness uniform, accelerated, untwisted;
-        untwisted.params.flutter.torsion = 0;
-        for (unsigned sample = 0; sample < 12; ++sample) {
-            auto body = uniform.step.body;
-            body.x += 10;
-            body.y += 3;
-            uniform.move(body);
-            auto faster = accelerated.step.body;
-            faster.x += sample < 6 ? 5 : 15;
-            faster.y += 3;
-            accelerated.move(faster);
-            untwisted.move(body);
-        }
-        CHECK(difference(uniform.surface, accelerated.surface) > 1e-5);
-        CHECK(difference(uniform.surface, untwisted.surface) > 1e-7);
+        valid(light.surface);
+        valid(standard.surface);
+        valid(cardstock.surface);
+        CHECK(height(light.surface) > height(standard.surface));
+        CHECK(height(standard.surface) > height(cardstock.surface));
+        CHECK(light.settle() > 1);
+        CHECK(cardstock.settle() > 1);
+
+        Harness slick, desk_tr, high_tr, desk_bl;
+        slick.params.move = {.weight = 0.45, .friction = 0.0};
+        desk_tr.params.move = {.weight = 0.45, .friction = 0.55};
+        high_tr.params.move = {.weight = 0.45, .friction = 1.0};
+        desk_bl.params.move = {.weight = 0.45, .friction = 0.55};
+        const auto run_grab = [](Harness &h, Vec2 uv) {
+            h.step.held = true;
+            h.step.pointer =
+                Vec2{h.step.body.x + uv.x * h.step.body.w, h.step.body.y + uv.y * h.step.body.h};
+            for (unsigned sample = 0; sample < 24; ++sample) {
+                auto body = h.step.body;
+                body.x += 20;
+                CHECK(h.move(body));
+                valid(h.surface);
+            }
+        };
+        run_grab(slick, {0.86, 0.14});
+        run_grab(desk_tr, {0.86, 0.14});
+        run_grab(high_tr, {0.86, 0.14});
+        run_grab(desk_bl, {0.14, 0.86});
+
+        const auto slick_tl = PaperInteraction::sample(slick.surface, {0.0, 0.0});
+        const auto slick_bl = PaperInteraction::sample(slick.surface, {0.0, 1.0});
+        CHECK(std::abs(slick_tl.x - slick_bl.x) < 1e-6);
+
+        CHECK(desk_tr.interaction.snapshot().theta > 0.03);
+        CHECK(high_tr.interaction.snapshot().theta > desk_tr.interaction.snapshot().theta);
+        CHECK(desk_bl.interaction.snapshot().theta < -0.03);
+        CHECK(PaperInteraction::sample(desk_tr.surface, {0.86, 0.14}).z < 0.015);
+        CHECK(PaperInteraction::sample(desk_tr.surface, {0.98, 0.98}).z >
+              PaperInteraction::sample(desk_tr.surface, {0.86, 0.14}).z);
+
+        slick.step.held = desk_tr.step.held = high_tr.step.held = desk_bl.step.held = false;
+        CHECK(desk_tr.settle() > 1);
+        CHECK(high_tr.settle() > 1);
+        CHECK(desk_bl.settle() > 1);
     }
     void timing_rebasing_deadband_and_sampling() {
         for (const double seconds : {1.0 / 30, 1.0 / 60, 1.0 / 144, 1.0 / 240, 0.75}) {
@@ -456,10 +461,12 @@ namespace {
     }
     void interaction_snapshot_continuation() {
         using namespace paper_interaction_handoff;
-        for (const auto style : {PaperMoveStyle::Flutter, PaperMoveStyle::Glide}) {
+        for (const bool held : {false, true}) {
             Harness source({100, 100, 320, 240});
-            source.params.style = style;
+            source.params.move = {.weight = held ? 0.25 : 0.6, .friction = held ? 0.8 : 0.4};
             source.params.resize.fold_intensity = 0.8;
+            source.step.held = held;
+            if (held) source.step.pointer = Vec2{100 + 320 * 0.85, 100 + 240 * 0.15};
             for (unsigned i = 0; i < 12; ++i) {
                 auto body = source.step.body;
                 body.x += 5 + i;
@@ -599,7 +606,7 @@ int main() {
     speeds_boundaries_aspects();
     resize_locality_overlap_and_styles();
     movement_styles_and_residuals();
-    flutter_frequency_acceleration_and_isolation();
+    weight_friction_and_pointer_torque();
     timing_rebasing_deadband_and_sampling();
     parameter_boundaries();
     interaction_handoff();

@@ -86,6 +86,7 @@ namespace hyprimate::animation {
         FrameId model_frame = 0;
         std::uint64_t event_seed = 0;
         Vec2 presentation_offset{};
+        std::optional<Vec2> pointer{};
         const ContinuationAdvance *continuation = nullptr;  // Borrowed only for this style call.
     };
     struct Effects {

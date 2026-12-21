@@ -51,7 +51,9 @@ void main() {
     if (texel.a <= 0.001) discard;
     vec3 n = normalize(surface_normal);
     vec3 view = normalize(vec3(0.0, 0.0, 3.0) - surface_position);
-    if (dot(n, view) < 0.0) n = -n;
+    bool back_side = dot(n, view) < 0.0;
+    if (back_side) n = -n;
+    vec3 base_rgb = back_side ? mix(vec3(0.90, 0.87, 0.81) * texel.a, texel.rgb, 0.16) : texel.rgb;
     float diffuse = dot(n, light_direction.xyz);
     float light = clamp(1.0 + 0.62 * (diffuse - light_direction.z), 0.42, 1.08);
     vec3 geometric_normal = normalize(cross(dFdx(surface_position), dFdy(surface_position)));
@@ -71,5 +73,5 @@ void main() {
     float edge = 0.18 * grazing * grazing * bent * thickness_response;
     float shade = mix(1.0, light * (1.0 - occlusion) * (1.0 - edge) + fibre,
         clamp(paper_values.x, 0.0, 1.0));
-    color = vec4(min(texel.rgb * shade, vec3(texel.a)), texel.a) * paper_values.y;
+    color = vec4(min(base_rgb * shade, vec3(texel.a)), texel.a) * paper_values.y;
 }

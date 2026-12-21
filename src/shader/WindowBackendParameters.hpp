@@ -99,25 +99,13 @@ namespace hyprimate::backend {
                     }
                 } else {
                     const auto &shared = paper.shared;
-                    put(out,
-                        "flutter_air_resistance",
-                        real_value(paper.move.flutter.airResistance));
-                    put(out, "flutter_intensity", real_value(paper.move.flutter.intensity));
-                    put(out, "flutter_frequency", real_value(paper.move.flutter.frequency));
-                    put(out, "flutter_lift", real_value(paper.move.flutter.lift));
-                    put(out, "flutter_torsion", real_value(paper.move.flutter.torsion));
-                    put(out, "glide_friction", real_value(paper.move.glide.friction));
-                    put(out, "glide_corner_lift", real_value(paper.move.glide.cornerLift));
-                    put(out, "glide_edge_curl", real_value(paper.move.glide.edgeCurl));
-                    put(out,
-                        "glide_shadow_separation",
-                        real_value(paper.move.glide.shadowSeparation));
-                    put(out, "move_style", enum_value(paper.move.style));
-                    put(out, "stiffness", real_value(shared.stiffness));
-                    put(out, "inertia", real_value(shared.inertia));
-                    put(out, "settle_damping", real_value(shared.settleDamping));
+                    put(out, "weight", real_value(paper.movement.weight));
+                    put(out, "friction", real_value(paper.movement.friction));
                     put(out, "shading", real_value(shared.shading));
                     if (which == Case::Resize) {
+                        put(out, "stiffness", real_value(shared.stiffness));
+                        put(out, "inertia", real_value(shared.inertia));
+                        put(out, "settle_damping", real_value(shared.settleDamping));
                         put(out, "resize_fold_intensity", real_value(paper.resize.foldIntensity));
                         put(out, "resize_curl_intensity", real_value(paper.resize.curlIntensity));
                         put(out, "resize_crease_density", real_value(paper.resize.creaseDensity));

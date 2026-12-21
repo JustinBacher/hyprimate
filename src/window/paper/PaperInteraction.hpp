@@ -8,26 +8,22 @@
 
 namespace hyprimate {
 
-    enum class PaperMoveStyle : std::uint8_t { Flutter, Glide };
-
     struct PaperInteractionParams {
         double stiffness = 0.75, inertia = 0.45, settle_damping = 0.8;
-        PaperMoveStyle style = PaperMoveStyle::Flutter;
-        struct Flutter {
-            double air_resistance = 0.65, intensity = 0.5, frequency = 1.2;
-            double lift = 0.3, torsion = 0.4;
-        } flutter;
-        struct Glide {
-            double friction = 0.6, corner_lift = 0.25, edge_curl = 0.3;
-            double shadow_separation = 0.2;
-        } glide;
+        struct Move {
+            // Paper weight [0, 1]: 0 = light paper (curls easily), 1 = heavy cardstock (barely
+            // curls)
+            double weight = 0.45;
+            // Table friction [0, 1]: 0 = slick (no rotation), 1 = high-grip table (strong rotation)
+            double friction = 0.55;
+        } move;
         struct Resize {
             double fold_intensity = 0.6, curl_intensity = 0.45, crease_density = 0.5;
         } resize;
     };
 
-    // Fixed shared UV grid. Bending rotates unit material tangents; metric
-    // projection is needed only where independently driven folds cross.
+    // Fixed shared UV grid. Resize bends unit material tangents; movement slides the sheet
+    // across a table with single-leading-edge curl and friction-driven yaw rotation.
     class PaperInteraction {
       public:
         struct ResponseSnapshot {
@@ -36,10 +32,16 @@ namespace hyprimate {
         struct Snapshot {
             std::uint32_t version = 1;
             std::array<ResponseSnapshot, 4> grow{}, shrink{};
-            std::array<ResponseSnapshot, 2> velocity{}, acceleration{};
-            Vec2 previous_velocity{};
+            Vec2 velocity{}, acceleration{};
+            double theta = 0, omega = 0;
+            Vec2 curl_world{}, curl_world_vel{};
+            double brake_kick = 0, brake_kick_vel = 0;
+            double hold_blend = 0;
+            Vec2 pivot{}, grab_local{};
             double phase = 0;
             bool initialized = false;
+            bool has_grab = false;
+            bool was_held = false;
         };
         [[nodiscard]] Snapshot snapshot() const;
         static bool valid_snapshot(const Snapshot &);
@@ -57,21 +59,19 @@ namespace hyprimate {
             double drive = 0, value = 0;
             void advance(double target, double rate, double seconds);
         };
-        struct Movement {
-            std::array<double, CELLS> horizontal{}, vertical{};
-            double lift = 0, torsion = 0, corner = 0, corner_side = 0;
-            double shadow_separation = 1;
-            bool vertical_corner = false;
-        };
         std::array<Response, 4> m_grow{}, m_shrink{};
-        std::array<Response, 2> m_velocity{}, m_acceleration{};
-        Vec2 m_previous_velocity{};
+        Vec2 m_velocity{}, m_acceleration{};
+        double m_theta = 0, m_omega = 0;
+        Vec2 m_curl_world{}, m_curl_world_vel{};
+        double m_brake_kick = 0, m_brake_kick_vel = 0;
+        double m_hold_blend = 0;
+        Vec2 m_pivot{}, m_grab_local{};
         double m_phase = 0;
         bool m_initialized = false;
+        bool m_has_grab = false;
+        bool m_was_held = false;
 
         void mesh(PaperSurface &);
-        [[nodiscard]] Movement flutter(const PaperInteractionParams &) const;
-        [[nodiscard]] Movement glide(const PaperInteractionParams &) const;
         void deform(PaperSurface &, const PaperInteractionParams &, Vec2 material);
     };
 }  // namespace hyprimate

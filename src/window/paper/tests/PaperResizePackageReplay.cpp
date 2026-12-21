@@ -120,7 +120,7 @@ namespace {
             "wrong package profile");
         auto values = s::parameter_values(*package,
             custom
-                ? R"({"move_style":1,"glide_friction":0.35,"resize_fold_intensity":0.8,"resize_curl_intensity":0.7,"resize_crease_density":0.3,"stiffness":0.4,"inertia":0.6,"settle_damping":0.7,"shading":0.55})"
+                ? R"({"weight":0.25,"friction":0.35,"resize_fold_intensity":0.8,"resize_curl_intensity":0.7,"resize_crease_density":0.3,"stiffness":0.4,"inertia":0.6,"settle_damping":0.7,"shading":0.55})"
                 : "{}");
         require(bool(values), values ? "" : values.error());
         s::Program program;
@@ -141,17 +141,10 @@ namespace {
         params.stiffness = .75F;
         params.inertia = .45F;
         params.settle_damping = .8F;
-        params.flutter = {.air_resistance = .65F,
-            .intensity = .5F,
-            .frequency = 1.2F,
-            .lift = .3F,
-            .torsion = .4F};
-        params.glide = {
-            .friction = .6F, .corner_lift = .25F, .edge_curl = .3F, .shadow_separation = .2F};
+        params.move = {.weight = .45F, .friction = .55F};
         params.resize = {.fold_intensity = .6F, .curl_intensity = .45F, .crease_density = .5F};
         if (custom) {
-            params.style = PaperMoveStyle::Glide;
-            params.glide.friction = .35F;
+            params.move = {.weight = .25F, .friction = .35F};
             params.resize = {.fold_intensity = .8F, .curl_intensity = .7F, .crease_density = .3F};
             params.stiffness = .4F;
             params.inertia = .6F;
@@ -190,6 +183,7 @@ namespace {
             const bool moving = tick < trace.size();
             animation::Step step{};
             step.elapsed = DT;
+            step.event_seed = 41;
             step.body = body;
             step.capture = capture;
             if (moving)

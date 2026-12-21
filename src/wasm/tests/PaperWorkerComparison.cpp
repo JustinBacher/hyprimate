@@ -111,6 +111,10 @@ namespace {
         animation::Step step{};
         step.elapsed = elapsed;
         step.stalled = (observation.flags & HYPRIMATE_WINDOW_STALLED) != 0;
+        step.held = (observation.flags & HYPRIMATE_WINDOW_MOVE_HELD) != 0;
+        step.event_seed = observation.event_seed;
+        if (observation.flags & HYPRIMATE_WINDOW_POINTER_VALID)
+            step.pointer = Vec2{observation.pointer[0], observation.pointer[1]};
         step.body = box(observation.body);
         step.capture = box(observation.capture);
         if (observation.motion_flags & HYPRIMATE_WINDOW_MOTION_SAMPLE) {
@@ -332,7 +336,7 @@ namespace {
                 interaction.advance(surface, params, native_step(job.observation, job.advance_s));
         }
         WorkerExchange exchange{};
-        exchange.handoff_bytes = paper_interaction_handoff::Bytes;
+        exchange.handoff_bytes = paper_interaction_handoff::V3Bytes;
         const auto result = instance.run_worker(
             job, worker_parameters, OutputSpecs, packet, storage, nullptr, FuelPerTick, &exchange);
         require(result.has_value(), "worker accepts canonical ordered trace packet");
@@ -341,7 +345,7 @@ namespace {
             "worker status agrees with native PaperInteraction completion");
         if (native_active) {
             const auto offset = packet.outputs[packet.output_count - 1].end;
-            require(packet.handoff_end == offset + paper_interaction_handoff::Bytes &&
+            require(packet.handoff_end == offset + paper_interaction_handoff::V3Bytes &&
                         packet.handoff_end <= storage.size(),
                 "worker publishes bounded handoff");
             if (packet.handoff_end <= storage.size() && packet.handoff_end >= offset) {
@@ -391,17 +395,13 @@ namespace {
         }
         struct Scenario {
             const char *name;
-            float corner, edge, friction, shadow;
-            std::uint32_t style;
+            float weight, friction;
         };
         constexpr std::array scenarios{
-            Scenario{"flutter-default", .25F, .3F, .6F, .2F, 0},
-            Scenario{"glide-default", .25F, .3F, .6F, .2F, 1},
-            Scenario{"glide-corner", 0.F, .3F, .6F, .2F, 1},
-            Scenario{"glide-edge", .25F, 0.F, .6F, .2F, 1},
-            Scenario{"glide-friction", .25F, .3F, 0.F, .2F, 1},
-            Scenario{"glide-shadow", .25F, .3F, .6F, 0.F, 1},
-            Scenario{"glide-custom", .8F, .75F, .15F, .9F, 1},
+            Scenario{"default-slide", .45F, .55F},
+            Scenario{"light-slick", .10F, .05F},
+            Scenario{"heavy-grip", .90F, .95F},
+            Scenario{"custom-mid", .30F, .75F},
         };
 
         constexpr Box capture{0, 0, 800, 600};
@@ -418,7 +418,7 @@ namespace {
             return HyprimateParameterV1{
                 HYPRIMATE_FLOAT, 0, {std::bit_cast<std::uint32_t>(value), 0, 0, 0}};
         };
-        Projection default_glide{};
+        Projection default_slide{};
         for (const auto &scenario : scenarios) {
             auto reservation = StoreReservation::try_acquire();
             require(static_cast<bool>(reservation), "worker store reservation is available");
@@ -427,29 +427,14 @@ namespace {
             const auto initialized = instance.initialize_worker(module, std::move(reservation));
             require(initialized.has_value(), "worker instance initializes");
             if (!initialized) return 1;
-            const std::array worker_parameters{floating(scenario.corner),
-                floating(scenario.edge),
-                floating(scenario.friction),
-                floating(scenario.shadow),
-                HyprimateParameterV1{HYPRIMATE_INT, 0, {scenario.style, 0, 0, 0}},
-                floating(.7F)};
+            // Parameter bank is alphabetically ordered: friction, shading, weight.
+            const std::array worker_parameters{
+                floating(scenario.friction), floating(.7F), floating(scenario.weight)};
             PaperInteraction interaction;
             PaperSurface surface, initial;
             PaperInteractionParams params{};
-            params.stiffness = .75F;
-            params.inertia = .45F;
-            params.settle_damping = .8F;
-            params.flutter = {.air_resistance = .65F,
-                .intensity = .5F,
-                .frequency = 1.2F,
-                .lift = .3F,
-                .torsion = .4F};
-            params.style = scenario.style ? PaperMoveStyle::Glide : PaperMoveStyle::Flutter;
-            params.glide = {.friction = scenario.friction,
-                .corner_lift = scenario.corner,
-                .edge_curl = scenario.edge,
-                .shadow_separation = scenario.shadow};
-            std::array<std::byte, VertexBytes + MaterialBytes + paper_interaction_handoff::Bytes>
+            params.move = {.weight = scenario.weight, .friction = scenario.friction};
+            std::array<std::byte, VertexBytes + MaterialBytes + paper_interaction_handoff::V3Bytes>
                 storage{};
             WorkerPacket packet{};
             double maximum_position_error = 0;
@@ -476,17 +461,14 @@ namespace {
                     maximum_bounds_error,
                     maximum_abs_z);
                 if (i == 0) initial = surface;
-                if (i == 4 && scenario.style) {
+                if (i == 4) {
                     const auto sample = project_native(surface, capture);
-                    if (&scenario == &scenarios[1]) {
-                        default_glide = sample;
-                        require(sample.material[19] > 0, "default Glide exercises desktop shadow");
-                    } else if (&scenario == &scenarios[5]) {
-                        require(sample.material[19] != default_glide.material[19],
-                            "Glide shadow separation changes the material shadow");
-                    } else if (&scenario != &scenarios[6]) {
-                        require(sample.vertices != default_glide.vertices,
-                            "Glide tuning changes the translated mesh");
+                    if (&scenario == &scenarios[0]) {
+                        default_slide = sample;
+                        require(sample.material[19] > 0, "default slide exercises desktop shadow");
+                    } else {
+                        require(sample.vertices != default_slide.vertices,
+                            "weight/friction tuning changes the translated mesh");
                     }
                 }
                 if (active) ++pose_steps;
@@ -545,16 +527,11 @@ namespace {
                         .has_value(),
                 "invalid-case worker initializes");
             WorkerPacket invalid_packet{};
-            std::array<std::byte, VertexBytes + MaterialBytes + paper_interaction_handoff::Bytes>
+            std::array<std::byte, VertexBytes + MaterialBytes + paper_interaction_handoff::V3Bytes>
                 invalid_storage{};
-            const std::array worker_parameters{floating(.25F),
-                floating(.3F),
-                floating(.6F),
-                floating(.2F),
-                HyprimateParameterV1{HYPRIMATE_INT, 0, {1, 0, 0, 0}},
-                floating(.7F)};
+            const std::array worker_parameters{floating(.55F), floating(.7F), floating(.45F)};
             WorkerExchange exchange{};
-            exchange.handoff_bytes = paper_interaction_handoff::Bytes;
+            exchange.handoff_bytes = paper_interaction_handoff::V3Bytes;
             auto begin_job = make_job(trace[0], capture, true);
             const auto begin_result = invalid_instance.run_worker(begin_job,
                 worker_parameters,

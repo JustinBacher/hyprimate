@@ -278,12 +278,11 @@ class ConfigGeneratorTests(unittest.TestCase):
         prefix = 'window.options.paper.'
         items = {item['path'][len(prefix):]: item for item in SCHEMA
                  if item['path'].startswith(prefix)}
+        move_prefix = 'window.movement.options.paper.'
+        move_items = {item['path'][len(move_prefix):]: item for item in SCHEMA
+                      if item['path'].startswith(move_prefix)}
         defaults = {
             'stiffness': .75, 'inertia': .45, 'settle_damping': .8,
-            'move.flutter.air_resistance': .65, 'move.flutter.intensity': .5,
-            'move.flutter.frequency': 1.2, 'move.flutter.lift': .3, 'move.flutter.torsion': .4,
-            'move.glide.friction': .6, 'move.glide.corner_lift': .25,
-            'move.glide.edge_curl': .3, 'move.glide.shadow_separation': .2,
             'resize.fold_intensity': .6, 'resize.curl_intensity': .45, 'resize.crease_density': .5,
         }
         for name, default in defaults.items():
@@ -291,29 +290,34 @@ class ConfigGeneratorTests(unittest.TestCase):
                 item = items[name]
                 self.assertEqual(item['type'], 'float')
                 self.assertEqual(item['default'], default)
-                self.assertEqual((item['min'], item['max']),
-                                 (.1, 4) if name == 'move.flutter.frequency' else (0, 1))
+                self.assertEqual((item['min'], item['max']), (0, 1))
                 self.assertFalse(item.get('optional') or item.get('inherited'))
                 self.assertTrue(item['description'])
-        self.assertEqual(items['move.style']['default'], 'flutter')
-        self.assertEqual(items['move.style']['choices'], ['flutter', 'glide'])
-        self.assertEqual({name for name in items if name.startswith('move.')},
-                         {'move.style'} | {name for name in defaults if name.startswith('move.')})
+        move_defaults = {'weight': .45, 'friction': .55}
+        for name, default in move_defaults.items():
+            with self.subTest(move=name):
+                item = move_items[name]
+                self.assertEqual(item['type'], 'float')
+                self.assertEqual(item['default'], default)
+                self.assertEqual((item['min'], item['max']), (0, 1))
+                self.assertTrue(item.get('inherited'))
+                self.assertTrue(item['description'])
+                self.assertIn(name, items)
+                self.assertTrue(items[name].get('optional'))
+        self.assertEqual(set(move_items), set(move_defaults))
+        self.assertFalse(any(name.startswith('move.') for name in items))
         for direction in ('open', 'close', 'movement'):
-            for name in defaults.keys() | {'move.style'}:
+            for name in defaults:
                 self.assertFalse(any(item['path'] == f'window.{direction}.options.paper.{name}'
                                      for item in SCHEMA))
         header = GEN.settings_header(SCHEMA)
-        self.assertIn('enum class PaperMoveStyle : std::uint8_t { Flutter, Glide };', header)
-        for declaration in ('SPaperMoveFlutter flutter{};', 'SPaperMoveGlide glide{};',
-                            'SPaperMove move{};', 'SPaperResize resize{};',
-                            'PaperMoveStyle style{};', 'double airResistance{};',
-                            'double cornerLift{};', 'double edgeCurl{};',
-                            'double shadowSeparation{};', 'double creaseDensity{};'):
+        self.assertNotIn('PaperMoveStyle', header)
+        for declaration in ('SPaperMovement movement{};', 'SPaperResize resize{};',
+                            'double weight{};', 'double friction{};', 'double creaseDensity{};'):
             self.assertIn(declaration, header)
         generated = GEN.parse_header(SCHEMA)
-        self.assertIn('config.paper.move.flutter.airResistance = detail::clamp_float', generated)
-        self.assertIn('config.paper.move.glide.shadowSeparation = detail::clamp_float', generated)
+        self.assertIn('config.paper.movement.weight = detail::clamp_float', generated)
+        self.assertIn('config.paper.movement.friction = detail::clamp_float', generated)
         self.assertIn('config.paper.resize.foldIntensity = detail::clamp_float', generated)
         self.assertIn('config.paper.shared.settleDamping = detail::clamp_float', generated)
 
@@ -331,7 +335,7 @@ class ConfigGeneratorTests(unittest.TestCase):
     def test_invalid_material_fallbacks_are_rejected(self):
         items = json.loads(SCHEMA_PATH.read_text())
         original = next(item for item in items if item['path'] == 'window.open.options.paper.paper_stiffness')
-        for fallback in ('window.options.paper.missing', 'window.options.paper.move.style',
+        for fallback in ('window.options.paper.missing', 'window.options.paper.crumple_origin',
                          'window.open.options.paper.settling'):
             with self.subTest(fallback=fallback):
                 invalid = [dict(item, fallback=fallback) if item is original else item for item in items]

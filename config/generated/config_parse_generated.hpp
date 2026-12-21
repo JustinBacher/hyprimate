@@ -214,11 +214,6 @@ inline BurnDebrisDirection parse_burn_debris_direction(const std::string& text) 
     return parse_choice(text, CHOICES, BurnDebrisDirection::Natural);
 }
 
-inline PaperMoveStyle parse_paper_move_style(const std::string& text) noexcept {
-    constexpr std::array<std::pair<std::string_view, PaperMoveStyle>, 2> CHOICES{{{"flutter", PaperMoveStyle::Flutter}, {"glide", PaperMoveStyle::Glide}}};
-    return parse_choice(text, CHOICES, PaperMoveStyle::Flutter);
-}
-
 inline ConstructionVariant parse_construction_variant(const std::string& text) noexcept {
     constexpr std::array<std::pair<std::string_view, ConstructionVariant>, 4> CHOICES{{{"native", ConstructionVariant::Native}, {"crew_carry", ConstructionVariant::CrewCarry}, {"crane", ConstructionVariant::Crane}, {"piece_by_piece", ConstructionVariant::PieceByPiece}}};
     return parse_choice(text, CHOICES, ConstructionVariant::CrewCarry);
@@ -232,6 +227,8 @@ inline SConfig resolveConfig(const Values& values) {
     SConfig config;
     config.construction.shared.duration = detail::clamp_float(detail::read_value(values.m_globalConstructionDuration), 0.0F);
     config.burn.shared.duration = detail::clamp_float(detail::read_value(values.m_globalBurnDuration), 0.0F);
+    config.paper.shared.weight = detail::clamp_float(detail::read_value(values.m_globalPaperWeight), 0.0F, 1.0F);
+    config.paper.shared.friction = detail::clamp_float(detail::read_value(values.m_globalPaperFriction), 0.0F, 1.0F);
     config.liquid.shared.strength = detail::clamp_float(detail::read_value(values.m_globalLiquidStrength), 0.0F, 1.5F);
     config.liquid.shared.viscosity = detail::clamp_float(detail::read_value(values.m_globalLiquidViscosity), 0.0F, 1.0F);
     config.liquid.shared.elasticity = detail::clamp_float(detail::read_value(values.m_globalLiquidElasticity), 0.0F, 1.0F);
@@ -403,16 +400,8 @@ inline SConfig resolveConfig(const Values& values) {
     config.paper.shared.stiffness = detail::clamp_float(detail::read_value(values.m_paperStiffness), 0.0F, 1.0F);
     config.paper.shared.inertia = detail::clamp_float(detail::read_value(values.m_paperInertia), 0.0F, 1.0F);
     config.paper.shared.settleDamping = detail::clamp_float(detail::read_value(values.m_paperSettleDamping), 0.0F, 1.0F);
-    config.paper.move.style = detail::parse_paper_move_style(detail::read_value(values.m_paperMoveStyle));
-    config.paper.move.flutter.airResistance = detail::clamp_float(detail::read_value(values.m_paperFlutterAirResistance), 0.0F, 1.0F);
-    config.paper.move.flutter.intensity = detail::clamp_float(detail::read_value(values.m_paperFlutterIntensity), 0.0F, 1.0F);
-    config.paper.move.flutter.frequency = detail::clamp_float(detail::read_value(values.m_paperFlutterFrequency), 0.1F, 4.0F);
-    config.paper.move.flutter.lift = detail::clamp_float(detail::read_value(values.m_paperFlutterLift), 0.0F, 1.0F);
-    config.paper.move.flutter.torsion = detail::clamp_float(detail::read_value(values.m_paperFlutterTorsion), 0.0F, 1.0F);
-    config.paper.move.glide.friction = detail::clamp_float(detail::read_value(values.m_paperGlideFriction), 0.0F, 1.0F);
-    config.paper.move.glide.cornerLift = detail::clamp_float(detail::read_value(values.m_paperGlideCornerLift), 0.0F, 1.0F);
-    config.paper.move.glide.edgeCurl = detail::clamp_float(detail::read_value(values.m_paperGlideEdgeCurl), 0.0F, 1.0F);
-    config.paper.move.glide.shadowSeparation = detail::clamp_float(detail::read_value(values.m_paperGlideShadowSeparation), 0.0F, 1.0F);
+    config.paper.movement.weight = detail::clamp_float((detail::was_set(values.m_movementPaperWeightSet) || !detail::was_set(values.m_globalPaperWeightSet) ? detail::read_value(values.m_movementPaperWeight) : detail::read_value(values.m_globalPaperWeight)), 0.0F, 1.0F);
+    config.paper.movement.friction = detail::clamp_float((detail::was_set(values.m_movementPaperFrictionSet) || !detail::was_set(values.m_globalPaperFrictionSet) ? detail::read_value(values.m_movementPaperFriction) : detail::read_value(values.m_globalPaperFriction)), 0.0F, 1.0F);
     config.paper.resize.foldIntensity = detail::clamp_float(detail::read_value(values.m_paperResizeFoldIntensity), 0.0F, 1.0F);
     config.paper.resize.curlIntensity = detail::clamp_float(detail::read_value(values.m_paperResizeCurlIntensity), 0.0F, 1.0F);
     config.paper.resize.creaseDensity = detail::clamp_float(detail::read_value(values.m_paperResizeCreaseDensity), 0.0F, 1.0F);
