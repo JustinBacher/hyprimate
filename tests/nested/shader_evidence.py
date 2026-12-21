@@ -32,7 +32,9 @@ hl.config({cursor={invisible=true},general={border_size=0},
     decoration={rounding=0,shadow={enabled=false},blur={enabled=false}}})
 hl.animation({leaf="fadeLayers",enabled=false})
 hl.animation({leaf="layers",enabled=false})
-hl.window_rule({name="shader-test",match={title="^PaperEvidence-.*$"},float=true,move="160 160"})
+hl.window_rule({name="shader-test",match={title="^PaperEvidence-.*$"},float=false})
+hl.window_rule({name="shader-floating-open",match={title="^PaperEvidence-floating-open$"},
+    float=true,move="160 160"})
 hl.window_rule({name="shader-side",match={title="^PaperEvidence-reload-close$"},float=true,move="710 160"})
 hl.window_rule({name="shader-no-blur",match={title="^PaperEvidence-no-blur$"},no_blur=true})
 hl.window_rule({name="shader-private",match={title="^PaperEvidence-protected$"},

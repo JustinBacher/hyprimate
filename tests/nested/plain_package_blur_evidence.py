@@ -182,6 +182,20 @@ void main() {
     metrics['retired-residue'] = difference(snap('plain-retired'), baseline)
     if metrics['retired-residue'] > 1:
         raise RuntimeError(('plain blurred Close left pixels behind', metrics))
+    # The same explicit blur-mask package on a floating window must still pose Open.
+    reload_with(selection(local, 4500, green), selection(local, 1600, magenta), BLUR)
+    box = client_box(open_client('floating-open'))
+    time.sleep(1.05)
+    floating_opening = snap('floating-open-posed')
+    metrics['floating-open-green-bias'] = color_bias(floating_opening, box, 'green')
+    hc('eval', 'hl.config({plugin={hyprimate={window={open={enabled=false}}}}})')
+    time.sleep(.15)
+    metrics['floating-open-vs-native'] = difference(
+        floating_opening, snap('floating-open-native-reference'), box)
+    if metrics['floating-open-green-bias'] < 12 or metrics['floating-open-vs-native'] < 8:
+        raise RuntimeError(('floating blurred Open did not present the posed package pair', metrics))
+    close_client('floating-open')
+    time.sleep(1.5)
     # A package that declares no blur_mask gets coverage from its color alpha.
     unmasked = probe_package(runtime, 'plain-alpha', 'tint')
     spec = json.loads(unmasked.read_text())

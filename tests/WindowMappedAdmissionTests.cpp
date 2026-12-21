@@ -148,15 +148,27 @@ int main() {
     }
     {
         Fixture f;
+        f.blur_fn = [] { return true; };
+        f.draws_fn = [](config::Style) -> std::optional<bool> { return false; };
+        f.supports_fn = [](config::Style) -> std::optional<bool> { return true; };
         auto facts = f.facts();
         facts.floating = true;
-        auto plan = WindowMappedAdmission::prepare(facts, f.hooks());
-        CHECK(!plan.opening && !plan.open_override);
-        facts = f.facts();
         facts.animating_in = false;
-        f.admission.native_open_goal = kGoal;
-        (void)WindowMappedAdmission::prepare(facts, f.hooks());
-        CHECK(!f.admission.native_open_goal && !f.admission.opening_seen);
+        auto plan = WindowMappedAdmission::prepare(facts, f.hooks());
+        CHECK(!plan.aborted && plan.opening && plan.open_override);
+        CHECK(
+            f.admission.native_open_goal && detail::same_box(*f.admission.native_open_goal, kGoal));
+        CHECK(f.admission.opening_seen);
+        auto second = WindowMappedAdmission::prepare(facts, f.hooks());
+        CHECK(!second.aborted && !second.opening && !second.open_override);
+        CHECK(f.admission.opening_seen && f.admission.native_open_goal &&
+              detail::same_box(*f.admission.native_open_goal, kGoal));
+        Fixture tiled;
+        auto tiled_facts = tiled.facts();
+        tiled_facts.animating_in = false;
+        tiled.admission.native_open_goal = kGoal;
+        (void)WindowMappedAdmission::prepare(tiled_facts, tiled.hooks());
+        CHECK(!tiled.admission.native_open_goal && !tiled.admission.opening_seen);
     }
     {
         TrackedAdmissionState state;

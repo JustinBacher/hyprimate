@@ -24,8 +24,9 @@ namespace hyprimate::animation {
         TrackedAdmissionState(TrackedAdmissionState &&) = default;
         TrackedAdmissionState &operator=(TrackedAdmissionState &&) = default;
 
-        // Applies the entry opening writes and reports whether this observation
-        // begins a native opening (floating windows never do).
+        // Applies the entry opening writes and reports whether this
+        // observation is the first observation of a floating window or a
+        // native opening.
         bool note_observation(bool floating, bool animating_in, const Box &goal) noexcept;
         void clear_rejected_unless(std::optional<MotionKind> active) noexcept;
         void reject(std::optional<MotionKind> motion) noexcept;

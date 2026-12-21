@@ -3,13 +3,13 @@
 namespace hyprimate::animation {
     bool TrackedAdmissionState::note_observation(
         bool floating, bool animating_in, const Box &goal) noexcept {
-        const bool opening = !floating && animating_in && !opening_seen;
+        const bool opening = (floating || animating_in) && !opening_seen;
         if (opening) {
             opening_edge.reset();
             native_open_goal = goal;
         }
-        if (!animating_in) native_open_goal.reset();
-        opening_seen = animating_in;
+        if (!floating && !animating_in) native_open_goal.reset();
+        opening_seen = floating || animating_in;
         return opening;
     }
     void TrackedAdmissionState::clear_rejected_unless(std::optional<MotionKind> active) noexcept {
@@ -23,7 +23,7 @@ namespace hyprimate::animation {
     }
     void TrackedAdmissionState::reset_for_reload(
         const std::optional<Observation> &previous) noexcept {
-        opening_seen = previous && previous->animating_in;
+        opening_seen = previous && (previous->floating || previous->animating_in);
         native_open_goal = opening_seen ? std::optional{previous->goal_body} : std::nullopt;
         rejected_motion.reset();
     }
