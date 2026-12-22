@@ -5,7 +5,7 @@ static uint64_t last_promoted_tick;
 static uint32_t step_count;
 static uint32_t random_state;
 static float positions[12];
-static const float colors[24] = {
+static const float COLORS[24] = {
     1, 1, 1, 1,  1, 1, 1, 1,  1, 1, 1, 1,
     1, 1, 1, 1,  1, 1, 1, 1,  1, 1, 1, 1,
 };
@@ -77,7 +77,7 @@ static int32_t project_buffers(uint32_t material_only) {
         static float material[4] = {1, 1, 1, 1};
         material[0] = step_count == 1u ? 1.0f : 0.5f;
         if (hyprimate_window_stage_output(1, material, sizeof material) != 0) return 1;
-    } else if (hyprimate_window_stage_output(1, colors, sizeof colors) != 0) {
+    } else if (hyprimate_window_stage_output(1, COLORS, sizeof COLORS) != 0) {
         return 1;
     }
 
@@ -127,7 +127,7 @@ int32_t indexed_prefix_project(void) {
     if (extent_set_int(0, count) != 0 ||
         hyprimate_window_stage_output(0, vertex_count ? vertices : 0,
             vertex_count * 2 * sizeof(float)) != 0 ||
-        hyprimate_window_stage_output(1, vertex_count ? colors : 0,
+        hyprimate_window_stage_output(1, vertex_count ? COLORS : 0,
             vertex_count * 4 * sizeof(float)) != 0) return 1;
     HyprimateWindowPoseResultV1 pose = {0};
     pose.bounds[2] = pose.bounds[3] = 32;

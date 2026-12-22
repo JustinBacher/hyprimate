@@ -5,15 +5,15 @@
 
 #include <stdint.h>
 
-static const float positions[12] = {
+static const float POSITIONS[12] = {
     -0.5f, -0.5f, 0.5f, -0.5f, 0.5f, 0.5f,
     -0.5f, -0.5f, 0.5f, 0.5f, -0.5f, 0.5f,
 };
-static const float colors[24] = {
+static const float COLORS[24] = {
     1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
     1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
 };
-static const uint16_t indices[6] = {0, 1, 2, 3, 4, 5};
+static const uint16_t INDICES[6] = {0, 1, 2, 3, 4, 5};
 static uint32_t close_started;
 static uint8_t handoff[15080];
 /* Private host backpressure fixture; the ordinary Close guest is unchanged. */
@@ -76,7 +76,7 @@ int32_t worker(void) {
         }
         pose.progress = 0.2f + pressure_stage * 0.2f;
         for (uint32_t i = 0; i < 12; ++i)
-            pressure_positions[i] = positions[i] + ((i % 2 == 0) ? pressure_stage * 0.04f : 0);
+            pressure_positions[i] = POSITIONS[i] + ((i % 2 == 0) ? pressure_stage * 0.04f : 0);
         for (uint32_t i = 0; i < 24; i += 4) {
             pressure_colors[i] = pose.progress;
             pressure_colors[i + 1] = 0;
@@ -87,20 +87,20 @@ int32_t worker(void) {
     if (job.observation.acquisition_seed == UINT64_C(0xabcddcba) &&
         job.observation.event == HYPRIMATE_OPEN && job.serial > 1) {
         for (uint32_t i = 0; i < 12; ++i)
-            pressure_positions[i] = positions[i] + ((i % 2 == 0) ? 0.5f : 0);
+            pressure_positions[i] = POSITIONS[i] + ((i % 2 == 0) ? 0.5f : 0);
     }
     if (job.observation.acquisition_seed == 0xface1234u &&
         hyprimate_worker_stage_handoff(handoff, sizeof handoff) != 0) return 1;
     HyprimateWindowWorkerResultV1 result = {0};
     result.status = HYPRIMATE_WINDOW_WORKER_POSE;
     if ((job.observation.acquisition_seed == UINT64_C(0x6a09e667f3bcc909) || pressure) &&
-        hyprimate_window_stage_output(2, indices, sizeof indices) != 0) return 1;
+        hyprimate_window_stage_output(2, INDICES, sizeof INDICES) != 0) return 1;
     if (hyprimate_window_pose_result(&pose) != 0 ||
         hyprimate_window_stage_output(0, (pressure ||
             (job.observation.acquisition_seed == UINT64_C(0xabcddcba) &&
                 job.observation.event == HYPRIMATE_OPEN && job.serial > 1)) ?
-                pressure_positions : positions, sizeof positions) != 0 ||
-        hyprimate_window_stage_output(1, pressure ? pressure_colors : colors, sizeof colors) != 0 ||
+                pressure_positions : POSITIONS, sizeof POSITIONS) != 0 ||
+        hyprimate_window_stage_output(1, pressure ? pressure_colors : COLORS, sizeof COLORS) != 0 ||
         hyprimate_worker_result(&result) != 0) return 1;
     return 0;
 }

@@ -9,7 +9,7 @@ static float positions[12] = {
     -0.5f, -0.5f, 0.5f, -0.5f, 0.5f, 0.5f,
     -0.5f, -0.5f, 0.5f, 0.5f, -0.5f, 0.5f,
 };
-static const float colors[24] = {
+static const float COLORS[24] = {
     1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
     1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
 };
@@ -44,6 +44,6 @@ int32_t project_handoff(void) {
     pose.bounds[3] = observation.capture[3];
     if (hyprimate_window_pose_result(&pose) != 0 ||
         hyprimate_window_stage_output(0, positions, sizeof positions) != 0 ||
-        hyprimate_window_stage_output(1, colors, sizeof colors) != 0) return 1;
+        hyprimate_window_stage_output(1, COLORS, sizeof COLORS) != 0) return 1;
     return hyprimate_worker_stage_handoff(handoff, sizeof handoff);
 }

@@ -4,32 +4,32 @@ static uint64_t last_serial;
 static uint64_t last_tick;
 static uint32_t advances;
 static float positions[12];
-static const float colors[24] = {
+static const float COLORS[24] = {
     1, 1, 1, 1,  1, 1, 1, 1,  1, 1, 1, 1,
     1, 1, 1, 1,  1, 1, 1, 1,  1, 1, 1, 1,
 };
-static const float indexed_positions[12] = {
+static const float INDEXED_POSITIONS[12] = {
     -0.75f, -0.75f,  0.75f, -0.75f, 0.0f, 0.75f,
     -0.75f, -0.75f,  0.75f, -0.75f, 0.0f, 0.75f,
 };
-static const float indexed_colors[24] = {
+static const float INDEXED_COLORS[24] = {
     1, 0, 0, 1,  1, 0, 0, 1,  1, 0, 0, 1,
     0, 1, 0, 0,  0, 1, 0, 0,  0, 1, 0, 0,
 };
-static const float short_positions[6] = {
+static const float SHORT_POSITIONS[6] = {
     -0.5f, -0.5f,  0.5f, -0.5f, 0.0f, 0.5f,
 };
-static const float short_colors[12] = {
+static const float SHORT_COLORS[12] = {
     0, 0, 1, 1,  0, 0, 1, 1,  0, 0, 1, 1,
 };
-static const uint16_t u16_opaque_last[6] __attribute__((aligned(4))) = {
+static const uint16_t U16_OPAQUE_LAST[6] __attribute__((aligned(4))) = {
     3, 4, 5, 0, 1, 2,
 };
-static const uint16_t u16_transparent_last[6] __attribute__((aligned(4))) = {
+static const uint16_t U16_TRANSPARENT_LAST[6] __attribute__((aligned(4))) = {
     0, 1, 2, 3, 4, 5,
 };
-static const uint16_t u16_short[3] __attribute__((aligned(4))) = {0, 1, 2};
-static const uint32_t u32_high[3] __attribute__((aligned(4))) = {
+static const uint16_t U16_SHORT[3] __attribute__((aligned(4))) = {0, 1, 2};
+static const uint32_t U32_HIGH[3] __attribute__((aligned(4))) = {
     65536, 65537, 65538,
 };
 
@@ -61,26 +61,26 @@ static int32_t publish_pose(const HyprimateWindowWorkerJobV1 *job) {
 
     if (job->observation.acquisition_seed == 0xbb67ae8584caa73bULL) {
         if (hyprimate_window_pose_result(&pose) != 0 ||
-            hyprimate_window_stage_output(0, u32_high, sizeof u32_high) != 0 ||
+            hyprimate_window_stage_output(0, U32_HIGH, sizeof U32_HIGH) != 0 ||
             hyprimate_worker_result(&result) != 0) return 1;
         return 0;
     }
 
     if (job->observation.acquisition_seed == 0x6a09e667f3bcc909ULL) {
-        const void *position_data = indexed_positions;
-        const void *color_data = indexed_colors;
-        const void *index_data = job->serial <= 2 ? u16_opaque_last :
-            job->serial == 3 ? u16_transparent_last :
-            job->serial == 4 ? u16_short : 0;
-        uint32_t position_bytes = sizeof indexed_positions;
-        uint32_t color_bytes = sizeof indexed_colors;
-        uint32_t index_bytes = job->serial <= 3 ? sizeof u16_opaque_last :
-            job->serial == 4 ? sizeof u16_short : 0;
+        const void *position_data = INDEXED_POSITIONS;
+        const void *color_data = INDEXED_COLORS;
+        const void *index_data = job->serial <= 2 ? U16_OPAQUE_LAST :
+            job->serial == 3 ? U16_TRANSPARENT_LAST :
+            job->serial == 4 ? U16_SHORT : 0;
+        uint32_t position_bytes = sizeof INDEXED_POSITIONS;
+        uint32_t color_bytes = sizeof INDEXED_COLORS;
+        uint32_t index_bytes = job->serial <= 3 ? sizeof U16_OPAQUE_LAST :
+            job->serial == 4 ? sizeof U16_SHORT : 0;
         if (job->serial == 4) {
-            position_data = short_positions;
-            color_data = short_colors;
-            position_bytes = sizeof short_positions;
-            color_bytes = sizeof short_colors;
+            position_data = SHORT_POSITIONS;
+            color_data = SHORT_COLORS;
+            position_bytes = sizeof SHORT_POSITIONS;
+            color_bytes = sizeof SHORT_COLORS;
         } else if (job->serial >= 5) {
             position_data = color_data = 0;
             position_bytes = color_bytes = 0;
@@ -95,7 +95,7 @@ static int32_t publish_pose(const HyprimateWindowWorkerJobV1 *job) {
 
     if (hyprimate_window_pose_result(&pose) != 0 ||
         hyprimate_window_stage_output(0, positions, sizeof positions) != 0 ||
-        hyprimate_window_stage_output(1, colors, sizeof colors) != 0 ||
+        hyprimate_window_stage_output(1, COLORS, sizeof COLORS) != 0 ||
         hyprimate_worker_result(&result) != 0) return 1;
     return 0;
 }
