@@ -169,6 +169,12 @@ int main() {
         scene.facts.mapped_blur_pair = false;
         const auto opaque = scene.query();
         CHECK(opaque.allowed && opaque.handoff_replay);
+        // An Open still running while dragged has no motion of its own.
+        record->mapped().mapped_motion.reset();
+        CHECK(scene.query().handoff_replay);
+        record->mapped().mapped_motion = MotionKind::Resize;
+        CHECK(!scene.query().handoff_replay);
+        record->mapped().mapped_motion = MotionKind::Move;
         scene.facts.mapped_blur_pair = true;
         const auto good_facts = scene.facts;
         const auto admitted = scene.query();

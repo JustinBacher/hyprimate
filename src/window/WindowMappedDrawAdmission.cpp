@@ -85,7 +85,10 @@ namespace hyprimate::animation {
         // Handoff probe: the previous owner is only replaying the last
         // committed pose over its own isolated, freshly queued native
         // source while the new owner gets the next model step.
-        if (window_lifecycle && entry->mapped().mapped_motion == MotionKind::Move &&
+        // A lifecycle without a motion of its own (an Open still running
+        // while the window is dragged) hands off the same way.
+        const auto motion = entry->mapped().mapped_motion;
+        if (window_lifecycle && (!motion || *motion == MotionKind::Move) &&
             !entry->current.owner_pending && facts.real_pass && !facts.includes_desktop_pixels &&
             facts.window == entry_origin && facts.monitor == entry_monitor && previous &&
             previous->monitor == facts.monitor && observation->monitor != 0 &&
