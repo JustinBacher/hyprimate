@@ -46,8 +46,14 @@ ExtraArgs:
 CheckOptions:
   - key: readability-identifier-naming.NamespaceCase
     value: lower_case
+  # Hyprland upstream namespaces.
+  - key: readability-identifier-naming.NamespaceIgnoredRegexp
+    value: '^(GL|Render)$'
   - key: readability-identifier-naming.StructCase
     value: CamelCase
+  # Stable C sidecar ABI.
+  - key: readability-identifier-naming.StructIgnoredRegexp
+    value: '^hyprimate_gles2_(volume_binding|packed_field_binding|request|source_request|binding|result|mrt_variant|mrt_result)$'
   - key: readability-identifier-naming.ClassCase
     value: CamelCase
   - key: readability-identifier-naming.EnumCase
@@ -56,12 +62,21 @@ CheckOptions:
     value: CamelCase
   - key: readability-identifier-naming.TypeAliasCase
     value: CamelCase
+  # Standard iterator/type-trait names.
+  - key: readability-identifier-naming.TypeAliasIgnoredRegexp
+    value: '^(iterator_concept|iterator_category|value_type|difference_type|reference|pointer|type)$'
   - key: readability-identifier-naming.TemplateParameterCase
     value: CamelCase
   - key: readability-identifier-naming.FunctionCase
     value: lower_case
+  # Names mandated by libFuzzer, the linker and sanitizers.
+  - key: readability-identifier-naming.FunctionIgnoredRegexp
+    value: '^(LLVMFuzzerTestOneInput|__real_[A-Za-z0-9_]+|__wrap_[A-Za-z0-9_]+|__interceptor_[A-Za-z0-9_]+)$'
   - key: readability-identifier-naming.MethodCase
     value: lower_case
+  # Hyprland upstream callback.
+  - key: readability-identifier-naming.MethodIgnoredRegexp
+    value: '^onSceneComposite$'
   - key: readability-identifier-naming.VariableCase
     value: lower_case
   - key: readability-identifier-naming.ParameterCase
@@ -78,6 +93,9 @@ CheckOptions:
     value: UPPER_CASE
   - key: readability-identifier-naming.MacroDefinitionCase
     value: UPPER_CASE
+  # Test entry-point remapping and the libc feature-test macro.
+  - key: readability-identifier-naming.MacroDefinitionIgnoredRegexp
+    value: '^(main|_GNU_SOURCE)$'
 
   # Force explicit braces & clearer control flow
   - key: readability-braces-around-statements.ShortStatementLines
