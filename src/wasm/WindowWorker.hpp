@@ -81,7 +81,8 @@ namespace hyprimate::wasm {
             // final accepted job; every job must describe the same source sample.
             // result describes the first rejection, or Accepted for the full span.
             [[nodiscard]] BatchOffer offer_batch(std::span<const HyprimateWindowWorkerJobV1> jobs,
-                WorkerSourceReservation source = {}) noexcept;
+                WorkerSourceReservation source = {},
+                bool publish = true) noexcept;
             [[nodiscard]] std::uint64_t sample_ready() const noexcept;
             // Choose the newest result at or before the sampled cutoff, retaining it
             // for reselection if not drawn. Older results survive only in existing pins.
