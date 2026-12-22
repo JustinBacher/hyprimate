@@ -111,10 +111,6 @@ namespace hyprimate::shader {
                    std::isfinite(box.h) && box.w > 0 && box.h > 0;
         }
 
-        bool unlocked() {
-            return g_pSessionLockManager && !g_pSessionLockManager->isSessionLocked();
-        }
-
         BodyBox sweep_box(const BodyBox &previous, const BodyBox &current) {
             const double left = std::min(previous.x, current.x);
             const double top = std::min(previous.y, current.y);
@@ -196,7 +192,7 @@ namespace hyprimate::shader {
         }
 
         bool privacy_changed(const PHLMONITOR &monitor) {
-            if (!m_active || !usable_output(monitor) || !unlocked()) {
+            if (!m_active || !usable_output(monitor) || !CHyprWindowPort::session_unlocked()) {
                 return false;
             }
             bool revoked = false;
@@ -226,7 +222,7 @@ namespace hyprimate::shader {
             if (!usable_output(monitor)) {
                 return batch;
             }
-            if (!unlocked()) {
+            if (!CHyprWindowPort::session_unlocked()) {
                 if (m_active) {
                     clear();
                 }

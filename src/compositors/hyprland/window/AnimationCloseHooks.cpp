@@ -27,7 +27,7 @@ namespace {
         "Hyprutils::Memory::CSharedPointer<Render::IFramebuffer>, float, "
         "Hyprutils::Memory::CSharedPointer<Render::IFramebuffer>)";
 #endif
-    constexpr const char *RENDER_SIGNATURE =
+    constexpr const char *RENDER_FADEOUTS_SIGNATURE =
         "Render::IHyprRenderer::renderFadeouts(Render::CRenderContext&, "
         "Hyprutils::Memory::CSharedPointer<Monitor::CMonitor>, "
         "Desktop::eFadeoutPlane, Hyprutils::Memory::CSharedPointer<Workspace::CHLWorkspace>, "
@@ -36,7 +36,7 @@ namespace {
     // findFunctionsByName substring-matches MANGLED symbol names; the exact demangled signature
     // then selects one.
     constexpr const char *CREATE_NAME = "CWindowFadeout6create";
-    constexpr const char *RENDER_NAME = "renderFadeouts";
+    constexpr const char *RENDER_FADEOUTS_NAME = "renderFadeouts";
 
 #ifdef HYPRIMATE_HAS_SNAPSHOT_PAINT
     using CreateFn = SP<Desktop::CWindowFadeout> (*)(PHLWINDOW,
@@ -120,7 +120,7 @@ namespace {
         return created;
     }
 
-    void hook_render(Render::IHyprRenderer *self,
+    void hook_render_fadeouts(Render::IHyprRenderer *self,
         Render::CRenderContext &ctx,
         // NOLINTNEXTLINE(performance-unnecessary-value-param): Pinned host hook ABI passes monitor
         // by value.
@@ -163,7 +163,8 @@ bool CAnimationCloseRenderer::install(std::string &error) {
     const void *create_address =
         exact_symbol(HyprlandAPI::findFunctionsByName(m_handle, CREATE_NAME), CREATE_SIGNATURE);
     const void *render_address =
-        exact_symbol(HyprlandAPI::findFunctionsByName(m_handle, RENDER_NAME), RENDER_SIGNATURE);
+        exact_symbol(HyprlandAPI::findFunctionsByName(m_handle, RENDER_FADEOUTS_NAME),
+            RENDER_FADEOUTS_SIGNATURE);
     if ((create_address == nullptr) || (render_address == nullptr)) {
         LOG(Log::WARN,
             "[hyprimate] close hook signatures unavailable: create={} render={}",
@@ -187,7 +188,7 @@ bool CAnimationCloseRenderer::install(std::string &error) {
         // destination address.
         m_handle,
         render_address,
-        reinterpret_cast<const void *>(&hook_render));
+        reinterpret_cast<const void *>(&hook_render_fadeouts));
     if ((m_create_hook == nullptr) || (m_render_hook == nullptr) || !m_create_hook->hook()) {
         unhook();
         error = "failed to hook CWindowFadeout::create";

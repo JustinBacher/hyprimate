@@ -9,10 +9,10 @@
 
 namespace {
     namespace shader = hyprimate::shader;
-    constexpr std::array EVENTS{
+    constexpr std::array LIVE_EVENTS{
         shader::Event::Open, shader::Event::Close, shader::Event::Move, shader::Event::Resize};
-    constexpr auto MOVE = static_cast<std::size_t>(shader::Event::Move);
-    constexpr auto RESIZE = static_cast<std::size_t>(shader::Event::Resize);
+    constexpr auto LIVE_MOVE = static_cast<std::size_t>(shader::Event::Move);
+    constexpr auto LIVE_RESIZE = static_cast<std::size_t>(shader::Event::Resize);
 
     SShaderModule::Selection prepare_selection(SShaderModule::ResourceData &resources,
         shader::Event event,
@@ -82,13 +82,13 @@ std::array<std::string, SShaderModule::EVENT_COUNT> SShaderModule::refresh(
         auto &request = requests[i];
         const auto &previous = resources.requested[i];
         const bool primary_changed = force || !previous || !request.same_primary(*previous);
-        const bool alternate_changed =
-            i == MOVE && (force || !previous ||
-                             request.translated_resize_move != previous->translated_resize_move);
+        const bool alternate_changed = i == LIVE_MOVE && (force || !previous ||
+                                                             request.translated_resize_move !=
+                                                                 previous->translated_resize_move);
         if (!primary_changed && !alternate_changed) continue;
         if (primary_changed) {
             next[i] = prepare_selection(resources,
-                EVENTS[i],
+                LIVE_EVENTS[i],
                 request,
                 request.parameters,
                 request.duration,
@@ -97,7 +97,7 @@ std::array<std::string, SShaderModule::EVENT_COUNT> SShaderModule::refresh(
         }
         if (alternate_changed) {
             if (const auto &spec = request.translated_resize_move) {
-                auto &error = errors[RESIZE];
+                auto &error = errors[LIVE_RESIZE];
                 resources.configured_move =
                     prepare_selection(resources, shader::Event::Move, *spec, {}, -1, true, error);
                 if (!error.empty()) error.insert(0, "translated resize move: ");

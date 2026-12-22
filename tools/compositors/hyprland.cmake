@@ -104,6 +104,10 @@ add_library(hyprimate SHARED
     src/compositors/hyprland/workspace/WorkspaceSpring.cpp
     src/compositors/hyprland/workspace/planet_hop/PlanetCurves.cpp
 )
+# Off for development, where one edit would recompile its whole batch.
+if(HYPRIMATE_UNITY_PLUGIN)
+    set_target_properties(hyprimate PROPERTIES UNITY_BUILD ON UNITY_BUILD_BATCH_SIZE 4)
+endif()
 if(BUILD_TESTING AND HYPRIMATE_CONTINUATION_WITNESS)
     target_sources(hyprimate PRIVATE src/compositors/hyprland/diagnostics/ContinuationWitness.cpp)
     target_compile_definitions(hyprimate PRIVATE HYPRIMATE_CONTINUATION_WITNESS=1)

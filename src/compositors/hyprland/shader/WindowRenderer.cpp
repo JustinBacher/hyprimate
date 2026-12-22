@@ -23,6 +23,7 @@
 #include "compositors/hyprland/shader/HyprShaderProgram.hpp"
 #include "compositors/hyprland/shader/HyprShaderTarget.hpp"
 #include "compositors/hyprland/shader/ShaderWallpaper.hpp"
+#include "compositors/hyprland/shader/Support.hpp"
 #include "compositors/hyprland/shader/WindowRenderer.hpp"
 #include "compositors/hyprland/shader/WindowRendererPrivate.hpp"
 #include "compositors/hyprland/window/HyprContinuationOutput.hpp"
@@ -67,11 +68,6 @@ namespace hyprimate::shader {
                 static_cast<float>(area.h / reference.h)};
         }
 
-        bool fail(std::string &error, const char *message) {
-            error = message;
-            return false;
-        }
-
         gl::CompositorContextOwner g_alpha_matte_owner;
         gl::AlphaMatte g_alpha_matte;
 
@@ -114,10 +110,6 @@ namespace hyprimate::shader {
         }
 
         using Clock = std::chrono::steady_clock;
-        auto micros(Clock::time_point start, Clock::time_point end = Clock::now()) {
-            return std::chrono::duration_cast<std::chrono::microseconds>(end - start).count();
-        }
-
     }  // namespace
 
     void release_window_alpha_matte() noexcept {

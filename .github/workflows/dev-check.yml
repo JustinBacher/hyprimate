@@ -161,6 +161,7 @@ jobs:
           cmake -S . -B build-install/build -G Ninja \
             -DBUILD_TESTING=OFF \
             -DHYPRIMATE_COMPOSITORS=hyprland \
+            -DHYPRIMATE_UNITY_PLUGIN=ON \
             -DCMAKE_INSTALL_PREFIX="$PREFIX" \
             -DCMAKE_INSTALL_LIBDIR=lib \
             -DCMAKE_INSTALL_DATADIR="$PREFIX/share" \

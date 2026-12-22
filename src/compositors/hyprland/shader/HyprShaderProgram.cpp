@@ -10,16 +10,13 @@
 #include <hyprland/src/debug/log/Logger.hpp>
 
 #include "compositors/hyprland/shader/HyprShaderProgram.hpp"
+#include "compositors/hyprland/shader/Support.hpp"
 #include "shader/BackendParameterValues.hpp"
 #include "shader/PackageSelection.hpp"
 
 namespace hyprimate::shader {
     namespace {
         using Clock = std::chrono::steady_clock;
-        auto micros(Clock::time_point start, Clock::time_point end = Clock::now()) {
-            return std::chrono::duration_cast<std::chrono::microseconds>(end - start).count();
-        }
-
         compute::GlResolver::Proc resolve_compute_proc(const char *name, void *) noexcept {
             return reinterpret_cast<compute::GlResolver::Proc>(eglGetProcAddress(name));
         }

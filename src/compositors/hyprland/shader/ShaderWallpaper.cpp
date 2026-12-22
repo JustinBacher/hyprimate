@@ -26,6 +26,7 @@
 #include "compositors/hyprland/shader/HyprWallpaperSource.hpp"
 #include "compositors/hyprland/shader/SceneShader.hpp"
 #include "compositors/hyprland/shader/ShaderWallpaper.hpp"
+#include "compositors/hyprland/window/HyprWindowPort.hpp"
 #include "perf/GpuTimer.hpp"
 #include "perf/LiveProfiler.hpp"
 #include "shader/GlesRuntime.hpp"
@@ -36,20 +37,16 @@ namespace hyprimate::shader {
         const std::string PASS_NAME = "hyprimate-shader-wallpaper";
 
         constexpr perf::Key PROFILE{perf::Domain::Wallpaper, "shader", "environment"};
-        bool usable_output(const PHLMONITOR &monitor) {
+        bool drawable_output(const PHLMONITOR &monitor) {
             return monitor && monitor->m_output && monitor->m_enabled && monitor->m_dpmsStatus &&
                    !monitor->isMirror() && monitor->m_transformedSize.x > 0 &&
                    monitor->m_transformedSize.y > 0 && monitor->m_scale > 0;
         }
 
-        bool unlocked() {
-            return g_pSessionLockManager && !g_pSessionLockManager->isSessionLocked();
-        }
-
         bool output_context(Render::CRenderContext &ctx, const PHLMONITOR &monitor) {
-            return usable_output(monitor) && unlocked() && ctx.active() &&
-                   ctx.m_data.pMonitor.lock() == monitor && !ctx.m_renderingCapture &&
-                   !ctx.m_renderingSnapshot &&
+            return drawable_output(monitor) && CHyprWindowPort::session_unlocked() &&
+                   ctx.active() && ctx.m_data.pMonitor.lock() == monitor &&
+                   !ctx.m_renderingCapture && !ctx.m_renderingSnapshot &&
                    &Render::IHyprRenderer::currentPass(ctx) == &ctx.m_pass;
         }
 
@@ -67,7 +64,7 @@ namespace hyprimate::shader {
         }
 
         void redraw(const PHLMONITOR &monitor) {
-            if (!g_pHyprRenderer || !usable_output(monitor)) {
+            if (!g_pHyprRenderer || !drawable_output(monitor)) {
                 return;
             }
             monitor->m_blurFBDirty = true;
@@ -564,7 +561,7 @@ namespace hyprimate::shader {
                 }
                 // Native pre-blur later than the wallpaper pass may clean the
                 // blur cache. Invalidate after the pass, for the next animation frame.
-                if (std::exchange(out->redraw_next, false) && unlocked()) {
+                if (std::exchange(out->redraw_next, false) && CHyprWindowPort::session_unlocked()) {
                     redraw(event.monitor);
                 }
                 return;
@@ -604,10 +601,10 @@ namespace hyprimate::shader {
             auto &events = ::Event::bus()->m_events;
             m_pre_checks = events.render.preChecks.listen([this](const PHLMONITOR &monitor) {
                 auto *out = output_for(monitor);
-                if (!out || !unlocked()) return;
+                if (!out || !CHyprWindowPort::session_unlocked()) return;
                 const auto &request = scene_environment(*out->program);
                 if (!monitor) return;
-                if (request.used() && usable_output(monitor)) {
+                if (request.used() && drawable_output(monitor)) {
                     bool dirty = out->update_scope(monitor);
                     if (request.original) dirty |= out->source_changed(original_wallpaper(monitor));
                     if (out->collector && out->collector->privacy_changed(monitor)) {
@@ -617,7 +614,7 @@ namespace hyprimate::shader {
                     if (dirty) redraw(monitor);
                 }
                 // A solitary client can bypass the native background scene.
-                if (!usable_output(monitor) || !monitor->m_solitaryClient.expired())
+                if (!drawable_output(monitor) || !monitor->m_solitaryClient.expired())
                     out->last.reset();
             });
             m_added = events.monitor.added.listen([this](const PHLMONITOR &monitor) {

@@ -23,6 +23,7 @@
 #include "compositors/hyprland/shader/HyprShaderProgram.hpp"
 #include "compositors/hyprland/shader/HyprShaderTarget.hpp"
 #include "compositors/hyprland/shader/SceneShader.hpp"
+#include "compositors/hyprland/shader/Support.hpp"
 #include "shader/GlesInstances.hpp"
 
 namespace hyprimate::shader {
@@ -37,10 +38,6 @@ namespace hyprimate::shader {
         using hyprland::private_target;
         using hyprland::same_encoding;
 
-        bool fail(std::string &error, const char *message) {
-            error = message;
-            return false;
-        }
     }  // namespace
     namespace {
         std::uint64_t scene_bytes(unsigned width, unsigned height, DRMFormat format) {
