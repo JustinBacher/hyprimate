@@ -1,4 +1,4 @@
-# Heavier, advisory analysis: manual or weekly. Each job is independent and tolerates a missing optional tool.
+# Heavier checks: manual or weekly. Static-analysis warnings are advisory; errors and tool failures can block.
 # Sanitizers (ASan/UBSan) run on every PR/push in dev-check.yml.
 # Performance numbers (bench/profile) are deliberately not run here; use a quiet local machine.
 name: dev-analysis
@@ -71,6 +71,9 @@ jobs:
             fi
           done
       - run: python3 tools/dev.py ${{ matrix.command }}
+      - name: Report static analysis advisories
+        if: always() && matrix.command == 'analyze --all'
+        run: python3 tools/report_static_analysis.py build/dev/reports/analyze.json
       - name: Populate WASM SDK cache
         if: steps.wasm-sdks.outputs.cache-hit != 'true'
         run: |

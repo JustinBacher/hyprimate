@@ -5,9 +5,13 @@ import argparse
 from concurrent.futures import ThreadPoolExecutor, as_completed
 import json
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
+
+
+TU_TIMEOUT_SECONDS = 600
 
 
 def jobs_count(value):
@@ -33,6 +37,8 @@ def main():
                         help="parallel clang-tidy processes (1-32, default: 3)")
     parser.add_argument("--clang-tidy", default="clang-tidy",
                         help="clang-tidy executable (default: clang-tidy)")
+    parser.add_argument("--report-only", action="store_true",
+                        help="ignore exit status from completed warning promotions, not compiler or tool failures")
     args = parser.parse_args()
 
     executable = shutil.which(args.clang_tidy)
@@ -68,9 +74,11 @@ def main():
             return subprocess.run(
                 [executable, "-p", str(build_dir), str(source)],
                 cwd=project, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                text=True, errors="replace", check=False,
+                text=True, errors="replace", check=False, timeout=TU_TIMEOUT_SECONDS,
             )
         except OSError as error:
+            return error
+        except subprocess.TimeoutExpired as error:
             return error
 
     failed = False
@@ -83,11 +91,29 @@ def main():
             if isinstance(result, OSError):
                 print(f"Failed to run clang-tidy: {result}", file=sys.stderr, flush=True)
                 failed = True
+            elif isinstance(result, subprocess.TimeoutExpired):
+                if result.output:
+                    output = result.output
+                    if isinstance(output, bytes):
+                        output = output.decode("utf-8", errors="replace")
+                    print(output, end="" if output.endswith("\n") else "\n", flush=True)
+                print(f"clang-tidy timed out after {TU_TIMEOUT_SECONDS} seconds", file=sys.stderr, flush=True)
+                failed = True
             else:
                 print(result.stdout, end="" if result.stdout.endswith("\n") else "\n", flush=True)
                 if result.returncode:
-                    print(f"clang-tidy exited with status {result.returncode}", file=sys.stderr, flush=True)
-                    failed = True
+                    stdout = result.stdout
+                    # clang-tidy returns 1 for both policy promotions and real errors.
+                    completed_with_promotions = (
+                        result.returncode == 1
+                        and re.search(r"^\d+ warnings? treated as errors?$", stdout, re.MULTILINE)
+                        and re.search(r"^.*: error: .*,-warnings-as-errors\]$", stdout, re.MULTILINE)
+                        and not re.search(r"^Error while processing ", stdout, re.MULTILINE)
+                        and "[clang-diagnostic-error]" not in stdout
+                    )
+                    if not (args.report_only and completed_with_promotions):
+                        print(f"clang-tidy exited with status {result.returncode}", file=sys.stderr, flush=True)
+                        failed = True
     return 1 if failed else 0
 
 

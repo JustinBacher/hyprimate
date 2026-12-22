@@ -121,41 +121,36 @@ def run_tidy(args) -> Report:
     try:
         directory = prepare_clang_db()
         log = BUILD_ROOT / "logs" / "clang-tidy.log"
-        result = run([sys.executable, ROOT / "tools" / "check_clang_tidy.py", "--build-dir", directory,
+        result = run([sys.executable, ROOT / "tools" / "check_clang_tidy.py", "--report-only", "--build-dir", directory,
                       "--jobs", str(jobs())], log=log)
     except ToolError as error:
         report.add("clang-tidy", "tool_failed", summary=str(error))
         return report
     findings = diagnostics.parse_tidy(result.stdout)
-    if not findings and result.returncode:
-        report.add("clang-tidy", "tool_failed", summary="clang-tidy failed without diagnostics", output=tail(result.stdout))
-        return report
-    return classify_into(report, "clang-tidy", findings, args, blocking_new=True, log=log,
+    if result.returncode or re.search(r"^.*: error: .* \[clang-diagnostic-error\]$", result.stdout, re.M):
+        report.add("clang-tidy", "tool_failed", summary="clang-tidy failed", output=tail(result.stdout))
+    return classify_into(report, "clang-tidy", findings, args, log=log,
                          version=tool_version("clang-tidy") or "")
 
 
-def classify_into(report: Report, name: str, findings, args, *, blocking_new: bool, log: Path,
+def classify_into(report: Report, name: str, findings, args, *, blocking_new: bool = False, log: Path,
                   version: str, baseline_name: str | None = None) -> Report:
     baseline_name = baseline_name or name
     wanted = {baseline_name, name, "all"} | ({"tidy"} if name == "clang-tidy" else set())
-    if args.update_baseline in wanted:
+    if args.update_baseline in wanted and not any(s.status == "tool_failed" for s in report.sections):
         path = diagnostics.write_baseline(baseline_name, version, findings)
         report.add(f"{name} baseline", "pass", summary=f"wrote {path.relative_to(ROOT)} ({len(findings)} findings)")
     result = diagnostics.classify(findings, diagnostics.load_baseline(baseline_name), diagnostics.load_policy())
     payload = diagnostics.as_json(result)
     payload.update(log=str(log.relative_to(ROOT)), total=len(findings))
-    if not result["has_baseline"]:
-        status = "advisory"
-        note = " (no baseline recorded: run with --update-baseline to record one)"
-    elif result["new"]:
-        status = "fail" if blocking_new else "advisory"
-        note = ""
-    else:
-        status = "pass" if not payload["existing_errors"] else "advisory"
-        note = ""
-    errors = [f for f in result["new"] if f.severity == "error"]
-    if errors:
+    has_baseline = result["has_baseline"]
+    note = "" if has_baseline else " (no baseline recorded; compared with an empty baseline)"
+    if any(f.severity == "error" for f in result["new"]) or (blocking_new and has_baseline and result["new"]):
         status = "fail"
+    elif not has_baseline or result["new"] or payload["existing_errors"]:
+        status = "advisory"
+    else:
+        status = "pass"
     report.add(name, status, summary=diagnostics.summarize(result, len(findings)) + note, **payload)
     for finding in result["new"][:20]:
         print(f"  new: {finding.where()}: {finding.severity}: {finding.message} [{finding.check}]", file=sys.stderr)
@@ -171,11 +166,18 @@ def run_cppcheck(args) -> Report:
     except ToolError as error:
         report.add("cppcheck", "tool_failed", summary=str(error))
         return report
-    if result.returncode:
-        report.add("cppcheck", "tool_failed", summary=f"check_unused.sh exited {result.returncode}", output=tail(result.stdout))
-        return report
     findings = diagnostics.parse_cppcheck(result.stdout)
-    return classify_into(report, "cppcheck", findings, args, blocking_new=False, log=log,
+    summary = f"check_unused.sh exited {result.returncode}" if result.returncode else None
+    # cppcheck's own errors (syntax, preprocessor, internal) must fail even when the script exits zero.
+    cppcheck_errors = re.findall(r"^.*: error: .* "
+                                 r"\[(?:syntaxError|internalAstError|internalError|preprocessorErrorDirective)\]$", result.stdout, re.M)
+    if cppcheck_errors:
+        summary = f"cppcheck reported {len(cppcheck_errors)} error diagnostic(s)"
+    elif re.search(r"^nofile:0:0: information: Active checkers: There was critical errors", result.stdout, re.M):
+        summary = "cppcheck critical errors: some checkers failed"
+    if summary:
+        report.add("cppcheck", "tool_failed", summary=summary, output=tail(result.stdout))
+    return classify_into(report, "cppcheck", findings, args, log=log,
                          version=tool_version("cppcheck") or "")
 
 
@@ -201,24 +203,29 @@ def run_scan_build(args) -> Report:
         shutil.rmtree(out, ignore_errors=True)
         log = BUILD_ROOT / "logs" / "scan-build.log"
         # A clean build every time: ninja would skip up-to-date objects and analyze nothing.
-        run(["cmake", "--build", directory, "--target", "clean"], quiet=True)
+        clean = run(["cmake", "--build", directory, "--target", "clean"], quiet=True,
+                    log=BUILD_ROOT / "logs" / "scan-build-clean.log")
+        if clean.returncode:
+            raise ToolError("scan-build clean failed:\n" + tail(clean.stdout))
         result = run(["scan-build", "--use-analyzer=" + (tool_path("clang") or "clang"), *exclude,
                       "-o", out, "-enable-checker", "alpha.core.CastSize", "cmake", "--build", directory,
                       "--target", "hyprimate-core", "hyprimate"], log=log)
     except ToolError as error:
         report.add("scan-build", "tool_failed", summary=str(error))
         return report
-    if "error:" in result.stdout and "scan-build: 0 bugs found" not in result.stdout and result.returncode:
-        compile_errors = [l for l in result.stdout.splitlines() if ": error:" in l and "[" not in l.split(": error:")[-1][-40:]]
-        if compile_errors:
-            report.add("scan-build", "tool_failed", summary="build failed under scan-build", output=tail(result.stdout))
-            return report
+    processing_error = re.search(r"^Error while processing ", result.stdout, re.M)
+    if result.returncode or processing_error:
+        report.add("scan-build", "tool_failed",
+                   summary=(f"scan-build exited with code {result.returncode}" if result.returncode
+                           else "scan-build reported compiler processing errors"),
+                   output=tail(result.stdout))
     findings = diagnostics.parse_tidy(result.stdout)
     bugs = re.search(r"scan-build: (\d+) bugs? found", result.stdout)
-    report = classify_into(report, "scan-build", findings, args, blocking_new=False, log=log,
+    reported_bugs = int(bugs.group(1)) if bugs else (0 if "No bugs found." in result.stdout else None)
+    report = classify_into(report, "scan-build", findings, args, log=log,
                            version=tool_version("clang", ("--version",)) or "")
     report.sections[-1].data["html_report"] = str(out.relative_to(ROOT)) if out.exists() else None
-    report.sections[-1].data["scan_build_reported_bugs"] = int(bugs.group(1)) if bugs else None
+    report.sections[-1].data["scan_build_reported_bugs"] = reported_bugs
     return report
 
 
@@ -240,6 +247,8 @@ def run_iwyu(args) -> Report:
     # is not ours to rewrite, so keep every include that resolves under hyprland/.
     result = run([sys.executable, tool, "-p", directory, "-j", str(jobs()), *sources, "--",
                   "-Xiwyu", "--keep=*hyprland/*", "-Xiwyu", "--no_comments", "-Xiwyu", "--cxx17ns"], log=log)
+    if result.returncode:
+        report.add("include-what-you-use", "tool_failed", summary="iwyu failed", output=tail(result.stdout))
     adds = len(re.findall(r"^(.*) should add these lines:", result.stdout, re.M))
     removes = len(re.findall(r"^(.*) should remove these lines:", result.stdout, re.M))
     report.add("include-what-you-use", "advisory" if adds or removes else "pass",
@@ -282,7 +291,7 @@ def run_codeql(args) -> Report:
         region = loc.get("region", {})
         findings.append(diagnostics.Finding(rel, region.get("startLine", 0), region.get("startColumn", 0),
                                             r.get("level", "warning"), r["ruleId"], r["message"]["text"]))
-    return classify_into(report, "codeql", findings, args, blocking_new=False, log=sarif,
+    return classify_into(report, "codeql", findings, args, log=sarif,
                          version=tool_version("codeql", ("version",)) or "")
 
 
@@ -299,7 +308,10 @@ def cmd_analyze(args) -> int:
         return 2
     report = Report("analyze")
     for name in chosen:
-        merge_sections(report, ANALYZERS[name](args))
+        try:
+            merge_sections(report, ANALYZERS[name](args))
+        except ToolError as error:
+            report.add(name, "tool_failed", summary=str(error))
     inventory = diagnostics.nolint_inventory()
     report.add("approved-exceptions", "pass" if not inventory["without_explanation"] else "advisory",
                summary=f"{inventory['total']} NOLINT suppressions, {len(inventory['without_explanation'])} without explanation",

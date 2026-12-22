@@ -118,14 +118,14 @@ def classify(findings: list[Finding], baseline: dict | None, policy: dict) -> di
     Deferred and approved findings stay in the counts (nothing is hidden) but never count as new.
     """
     current = Counter(f.key for f in findings)
-    base = Counter(baseline["counts"]) if baseline else Counter()
+    base = Counter(baseline["counts"]) if baseline is not None else Counter()  # no baseline -> zero allowed
     by_key: dict[str, list[Finding]] = {}
     for finding in findings:
         by_key.setdefault(finding.key, []).append(finding)
 
     new, existing, resolved = [], [], []
     for key, items in by_key.items():
-        allowed = base.get(key, 0) if baseline else len(items)
+        allowed = base.get(key, 0)
         # Findings beyond the baselined count are new; report the ones latest in the file.
         existing.extend(items[:allowed])
         new.extend(items[allowed:])
@@ -161,6 +161,9 @@ def as_json(result: dict) -> dict:
         return [{"at": f.where(), "check": f.check, "severity": f.severity, "message": f.message} for f in items]
     return {
         "existing_count": len(result["existing"]),
+        "existing": finding_list(result["existing"]),
+        "deferred": finding_list(result["deferred"]),
+        "approved": finding_list(result["approved"]),
         "new": finding_list(result["new"]),
         "new_exempt": finding_list(result["new_exempt"]),
         "resolved": result["resolved"],

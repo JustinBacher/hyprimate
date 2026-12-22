@@ -6,7 +6,7 @@ Restore the scheduled `dev-analysis` workflow with an error-only blocking static
 
 ## Evidence and current state
 
-- The current clang-tidy gate fails on any new unexempted finding, regardless of severity. The approved change is to retain detection and reporting for all severities while making warning-level findings advisory. Existing reviewed baseline entries and explicit exceptions retain their current treatment, subject to the compiler and execution failure requirements above.
+- Before step 5, the clang-tidy gate failed on any new unexempted finding, regardless of severity. The approved change is to retain detection and reporting for all severities while making warning-level findings advisory. Existing reviewed baseline entries and explicit exceptions retain their current treatment, subject to the compiler and execution failure requirements above.
 - The latest recorded `dev-analysis` run is [50800536405](https://github.com/JustinBacher/hyprimate/actions/runs/50800536405), on `9e0d64ce`. It reported 41,298 new clang-tidy findings and 332 new cppcheck findings against baselines recorded at `32987b28`. These are historical counts, not a measurement of the current checkout.
 - The November 16–24 lint cleanup remains in the current branch's history. `34e5b34` verified 46 translation units with 865 warnings and zero errors while preserving hot-path code generation and model outputs. `bb3807b` and `65013af` subsequently cleared findings in the window and workspace code. The November 25 baseline refresh (`60255d0`) recorded 12,540 clang-tidy and 171 cppcheck findings as existing debt. Recover that prior work when investigating today's backlog.
 - The old clang-tidy CI report included 40,048 warnings and 1,250 errors. Most errors were `misc-const-correctness` (1,207); other error categories included initialization, use-after-move, compiler diagnostics, potential leaks and a potential null dereference. Large warning categories included naming, braces, designated initializers and implicit boolean conversions. The codebase has grown substantially since the baseline. The classifier's keys include file paths, so moving a file can also make an existing diagnostic appear new. At the current revision, 853 clang-tidy baseline occurrences referred to 30 paths that no longer exist. Establish which findings survived moves, which were fixed and later returned, and which are genuinely new before attributing the increase to source regressions.
@@ -36,12 +36,25 @@ Restore the scheduled `dev-analysis` workflow with an error-only blocking static
 
 Check off a sub-step when complete; check off its parent when all applicable sub-steps are complete. Record evidence and explain any inapplicable work. Historical observations alone do not establish completion on the intended revision.
 
+### Progress through `aebb86d`
+
+- **Step 1:** `ab80513` replaced the no-argument Swarm `emplace()` with assignment of an explicit `SPackageWindowRequest::PackageSpec{}`. The affected translation unit compiled with GCC and Clang, and the local Clang scan found no compiler diagnostics. A fresh complete inventory in the workflow's environment is still needed.
+- **Step 2:** Local clang-tidy runs distinguished new from baselined errors before the fixes: 1,357 error-severity findings, 141 baselined. Moved-file reconciliation and per-component counts remain open; renamed identifiers can change diagnostic keys, but the impact has not been measured.
+- **Step 3:** `2361cd9` addressed the reported uninitialized-variable and use-after-move findings, and `9f2813b` cleared the observed const-correctness errors. The follow-up local scan recorded one potential null-dereference error; verify the path before any exception. Sidecar allocation-failure coverage, the wider defect triage, and a fresh cppcheck run are still outstanding.
+- **Step 4:** Naming and const-correctness were handled in reviewable commits; the follow-up local scan showed 679 remaining naming findings, all in three generated configuration headers. Fix those at the generator; the other mechanical checks and any needed hot-path verification remain open.
+- **Step 6:** The local GCC build passed and 181 of 182 tests passed; `offline-shader-validation` failed. This was not complete end-to-end verification, and no fresh GitHub `dev-analysis` run was verified.
+- **Related:** `3371fc4` repaired the diagnostics-enabled build after the refactor. `aebb86d` added the configuration to `dev-check`, and the step passed in a fresh Arch container. It is a separate build regression guard, not a substitute for running `dev-analysis`.
+
+### Step 5 implementation
+
+New unexempted analyzer errors block the gate, including findings promoted by `.clang-tidy`. Compiler errors and failed or incomplete analyzer runs block regardless of baseline or exception status. Other new severities remain advisory in the JSON reports, capped GitHub warning annotations, and the job summary. Baselines and exception policy were unchanged; no residual entries or exceptions were proposed or accepted in step 5. `tests/test_static_analysis_gate.py` covers the classification and is wired into `dev-check`; a local real Clang/cppcheck fixture verified a warning-only pass with annotations, a new promoted error blocking, a baselined promotion passing, and compiler errors blocking regardless of exceptions. A full `dev-analysis` run on GitHub is still outstanding under step 6.
+
 | Status | Step | Area / work |
 | --- | --- | --- |
 | ☐ | 1 | **Clang compilation and reproducible inventory** |
 | ☐ | 1.1 | Identify a stable revision and reproduce the CI environment; record compiler and analyzer versions. |
 | ☐ | 1.2 | Confirm `generate-all` produces the bubble parameter header and configure the Clang compile database. |
-| ☐ | 1.3 | Resolve the Swarm `emplace` compilation failure and verify the affected code with Clang and GCC. |
+| ☑ | 1.3 | Resolve the Swarm `emplace` compilation failure and verify the affected code with Clang and GCC. |
 | ☐ | 1.4 | Investigate other compiler errors directly; run full analysis and retain raw reports, logs, failures, and timeouts. |
 | ☐ | 2 | **Backlog reconciliation** |
 | ☐ | 2.1 | Compare fresh results with the historical CI report, baseline, and November cleanup. |
@@ -56,10 +69,10 @@ Check off a sub-step when complete; check off its parent when all applicable sub
 | ☐ | 4.1 | Group findings by component and check; assess prior fixes and approved exceptions. |
 | ☐ | 4.2 | Apply reviewable batches, preserve ABI and behavior, regenerate generated files correctly, and test affected code. |
 | ☐ | 4.3 | Check code generation or performance where hot-path changes may affect runtime cost. |
-| ☐ | 5 | **Error-only CI gate and ratchet** |
-| ☐ | 5.1 | Make warning-level and lower-severity findings advisory, surface them in GitHub Actions, and keep new unexempted errors and compiler or analyzer failures blocking. |
-| ☐ | 5.2 | Preserve baselines and complete reports; individually review any proposed residual baseline entries, move-related adjustments, and narrowly scoped exceptions. |
-| ☐ | 5.3 | Add classification tests verifying that new warnings are detected and reported without failing CI, new unexempted errors fail, baseline and exception handling is preserved, and compiler or analyzer failures remain blocking. |
+| ☑ | 5 | **Error-only CI gate and ratchet** |
+| ☑ | 5.1 | Make warning-level and lower-severity findings advisory, surface them in GitHub Actions, and keep new unexempted errors and compiler or analyzer failures blocking. |
+| ☑ | 5.2 | Preserve baselines and complete reports; individually review any proposed residual baseline entries, move-related adjustments, and narrowly scoped exceptions. |
+| ☑ | 5.3 | Add classification tests verifying that new warnings are detected and reported without failing CI, new unexempted errors fail, baseline and exception handling is preserved, and compiler or analyzer failures remain blocking. |
 | ☐ | 6 | **End-to-end validation** |
 | ☐ | 6.1 | Run affected GCC and Clang builds, focused tests, and CI Python checks. |
 | ☐ | 6.2 | Run fresh full analysis; inspect all reports and confirm all expected analyzers and translation units complete. |

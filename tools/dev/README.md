@@ -68,12 +68,15 @@ count, so edits above a finding do not read as "resolved + new"):
 | Category | Meaning | Effect |
 |---|---|---|
 | existing | in the baseline | reported, never hidden |
-| new | count above baseline | **blocking** for clang-tidy and format; advisory for cppcheck, scan-build, iwyu, codeql |
+| new | count above baseline | **blocking** for format violations and unexempted static-analysis errors; advisory for warnings and lower severities |
 | resolved | count below baseline | reported; refresh the baseline to keep the gain |
 | deferred | matches `policy.json` → `deferred` | counted, never blocks |
 | approved | matches `policy.json` → `approved`, plus the `NOLINT` inventory | counted; `NOLINT` without an explanation is flagged |
-| confirmed defect | sanitizer/valgrind report, failing test, any *new* clang-tidy `error` (the `WarningsAsErrors` set) | blocking |
-| tool failure | exit 3 | not a code verdict |
+| confirmed defect | sanitizer/Valgrind report, failing test, or a new unexempted static-analysis error (including clang-tidy's `WarningsAsErrors`) | blocking |
+| tool failure | exit 3 | blocking; not a code verdict |
+
+Compile errors and failed or incomplete analyzer runs block regardless of baseline or exemptions.
+An analyzer without a baseline measures against an empty baseline. Full reports and logs are retained for review.
 
 Update a baseline only after reviewing the diff: `python3 tools/dev.py analyze --update-baseline tidy|cppcheck|all`,
 `check --update-baseline format`. `git diff tools/dev/baselines/` is the review artifact.
@@ -94,13 +97,13 @@ new violations fail while existing ones are listed.
 ## Static analysis
 
 * **clang-tidy**: `tools/check_clang_tidy.py` against `build/dev/clang/compile_commands.json` (clang, as the script
-  requires). `.clang-tidy` is unchanged.
-* **cppcheck**: `tools/check_unused.sh` unchanged. Findings of `missingIncludeSystem`/`checkersReport` are configuration
+  requires). It uses the policy in `.clang-tidy`.
+* **cppcheck**: `tools/check_unused.sh`. Findings of `missingIncludeSystem`/`checkersReport` are configuration
   noise and excluded from the baseline.
 * **scan-build** (Clang Static Analyzer): `analyze --only scan-build`. The build tree is configured under scan-build's
   compiler wrappers (the real flags), analyzes `hyprimate-core` and `hyprimate` from a clean state, and
   writes HTML to `build/dev/reports/scan-build-html/`. `clang-analyzer-*` is also part of the clang-tidy policy, so
-  scan-build mostly adds path-sensitive depth; expect overlap and treat it as advisory.
+  scan-build mostly adds path-sensitive depth; expect overlap.
 * **include-what-you-use**: `analyze --only iwyu` runs `iwyu_tool.py` on the compilation database and writes
   recommendations to `build/dev/reports/iwyu.txt`. It never edits files. `--keep=*hyprland/*` leaves Hyprland's own
   include layout alone. Review by hand; IWYU suggests internal headers of libstdc++ and Hyprland that are not part of
@@ -255,5 +258,7 @@ compiler-visible branches including template instantiations, so figures are not 
 
 `.github/workflows/dev-check.yml` (pull requests, pushes to main): `doctor` + `check` in an Arch container (Hyprland
 headers come from the `hyprland` package, so the container's Hyprland version must match the project's expected one).
-`dev-analysis.yml` (manual/weekly): analyze, sanitize, memcheck, coverage, build-profile as independent, non-blocking
-jobs. Performance measurement is not run in CI. These workflows have not been executed on GitHub from this checkout.
+`dev-analysis.yml` (scheduled/manual): analyze, memcheck, coverage and build-profile lanes. In the analyze lane, new
+warning-level and lower-severity diagnostics are advisory with GitHub warning annotations and a job summary; new
+unexempted errors and compiler or analyzer failures block. The other jobs keep their independent failure criteria.
+Performance measurement is not run in CI.
