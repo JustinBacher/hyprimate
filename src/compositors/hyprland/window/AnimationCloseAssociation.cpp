@@ -49,6 +49,11 @@ namespace {
     }
 }  // namespace
 
+void CAnimationCloseRenderer::restore_pre_unmap_snapshot(
+    const PHLWINDOW &window, const SP<Render::IFramebuffer> &target) {
+    m_port.restore_pre_unmap_snapshot(window, target);
+}
+
 void CAnimationCloseRenderer::note_monitor_snapshot(
     const PHLWINDOW &window, const PHLMONITOR &monitor, Render::CRenderContext &ctx) {
     using namespace hyprimate::animation;
@@ -60,7 +65,8 @@ void CAnimationCloseRenderer::note_monitor_snapshot(
 #else
     const bool blocked_read_only = ctx.readOnlyEffects();
 #endif
-    if (!ctx.active() || ctx.m_mode != Render::RENDER_MODE_FULL_FAKE || !ctx.m_renderingSnapshot ||
+    if (m_port.capturing_pre_unmap() || !ctx.active() ||
+        ctx.m_mode != Render::RENDER_MODE_FULL_FAKE || !ctx.m_renderingSnapshot ||
         ctx.m_renderingCapture || blocked_read_only || WorkspaceCaptureScope::for_context(ctx) ||
         WorkspaceCaptureScope::is_destination_live(ctx) || !monitor ||
         ctx.m_data.pMonitor.lock() != monitor || !ctx.m_data.outFB || !m_port.session_unlocked()) {

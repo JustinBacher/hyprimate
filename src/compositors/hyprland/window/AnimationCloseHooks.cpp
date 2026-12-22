@@ -95,6 +95,12 @@ namespace {
             return nullptr;
         }
 
+        if (CALLBACK.valid()) {
+            try {
+                self->restore_pre_unmap_snapshot(window, snapshot);
+            } catch (...) {
+            }
+        }
         // Never move from hooked by-value parameters: disassembly of the pinned host shows callers
         // keep the argument's control-block pointer in a register and release it after the call,
         // ignoring a moved-from slot.

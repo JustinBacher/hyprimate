@@ -1477,20 +1477,62 @@ namespace hyprimate::shader {
                 }
             }
         }
-        if ((close || (open && worker.open_ready)) && !worker.open_preparation) {
-            constexpr double OPEN_SLICE = WorkerAdvanceBacklog::Slice;
+        if (profile.worker_version == 3 && open && !worker.open_ready && !worker.open_preparation &&
+            worker.open_backlog.seconds > 0) {
+            if (!worker.open_publish_serial ||
+                worker.committed_serial >= worker.open_publish_serial) {
+                std::array<HyprimateWindowWorkerJobV1, 24> batch;
+                advance.advance_s = 0;
+                for (std::size_t i = 0; i < batch.size(); ++i) {
+                    advance.serial = worker.serial + i + 1;
+                    batch[i] = advance;
+                }
+                const auto offered =
+                    worker.lease.offer_batch(batch, {source_token, source_declarations}, true);
+                if (source_queued && source_token && offered.accepted) *source_queued = true;
+                if (offered.result == wasm::WindowWorkerPool::Offer::Retired &&
+                    !worker.lease.failed()) {
+                    worker.authorized_tick = expected_tick;
+                    return true;
+                }
+                if (offered.result != wasm::WindowWorkerPool::Offer::Accepted &&
+                    offered.result != wasm::WindowWorkerPool::Offer::Full &&
+                    offered.result != wasm::WindowWorkerPool::Offer::AdvanceLimit)
+                    return reject("worker Open preparation batch offer failed");
+                for (std::size_t i = 0; i < offered.accepted; ++i) {
+                    worker.serial = batch[i].serial;
+                    worker.receipts[worker.serial % worker.receipts.size()] = {
+                        worker.serial, worker.frame};
+                }
+                if (offered.accepted) {
+                    worker.open_publish_serial = batch[offered.accepted - 1].serial;
+                }
+            }
+        } else if ((close || (open && worker.open_ready)) && !worker.open_preparation) {
+            const bool v3 = profile.worker_version == 3;
+            const double slice_limit =
+                (v3 && worker.pending.requested_duration_s > 0)
+                    ? std::clamp(
+                          (1.0 / 120.0) * (worker.pending.requested_duration_s / 1.4), 0.001, 0.05)
+                    : WorkerAdvanceBacklog::Slice;
+            const double min_tail = v3 ? std::min(0.0005, slice_limit * 0.25) : 1e-12;
             std::array<HyprimateWindowWorkerJobV1, 12> batch;
             std::size_t count = 0;
             double remaining = worker.open_backlog.seconds;
             do {
                 advance.serial = worker.serial + count + 1;
-                advance.advance_s = std::min(remaining, OPEN_SLICE);
+                advance.advance_s = std::min(remaining, slice_limit);
                 batch[count++] = advance;
                 remaining = std::max(0.0, remaining - advance.advance_s);
                 if (remaining < 1e-12) remaining = 0;
-            } while (remaining > 0 && count < batch.size());
+            } while (remaining >= min_tail && count < batch.size());
+            const bool publish_batch =
+                !open || !worker.open_publish_serial ||
+                worker.committed_serial >= worker.open_publish_serial ||
+                (worker.pin && worker.pin.serial() >= worker.open_publish_serial &&
+                    w.accepted_tick == expected_tick);
             const auto offered = worker.lease.offer_batch(
-                {batch.data(), count}, {source_token, source_declarations});
+                {batch.data(), count}, {source_token, source_declarations}, publish_batch);
             if (source_queued && source_token && offered.accepted) *source_queued = true;
             if (offered.result == wasm::WindowWorkerPool::Offer::Retired &&
                 !worker.lease.failed()) {
@@ -1506,6 +1548,9 @@ namespace hyprimate::shader {
                 worker.receipts[worker.serial % worker.receipts.size()] = {
                     worker.serial, worker.frame};
                 worker.open_backlog.accepted(batch[i].advance_s);
+            }
+            if (open && publish_batch && offered.accepted) {
+                worker.open_publish_serial = batch[offered.accepted - 1].serial;
             }
             if (worker.open_backlog.seconds < 1e-12) worker.open_backlog.seconds = 0;
 #ifdef HYPRIMATE_WORKER_TIMING_TRACE
@@ -1726,6 +1771,7 @@ namespace hyprimate::shader {
         auto &worker = *state->window->worker;
         worker.pending_authorization = false;
         worker.authorized_tick = 0;
+        worker.open_publish_serial = 0;
         worker.motion_backlog.clear();
         worker.pin = {};
         worker.candidate = {};

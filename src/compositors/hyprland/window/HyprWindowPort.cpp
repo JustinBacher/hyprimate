@@ -3,9 +3,11 @@
 #include <cstdio>
 #include <utility>
 
+#include <GLES3/gl32.h>
 #include <aquamarine/output/Output.hpp>
 #include <hyprland/src/debug/log/Logger.hpp>
 #include <hyprland/src/desktop/state/WindowState.hpp>
+#include <hyprland/src/desktop/view/WLSurface.hpp>
 #include <hyprland/src/desktop/view/types/Geometric.hpp>
 #include <hyprland/src/desktop/view/window/Window.hpp>
 #include <hyprland/src/desktop/view/window/WindowEffectsController.hpp>
@@ -14,12 +16,17 @@
 #include <hyprland/src/layout/LayoutManager.hpp>
 #include <hyprland/src/managers/SessionLockManager.hpp>
 #include <hyprland/src/managers/fullscreen/FullscreenController.hpp>
+#include <hyprland/src/managers/fullscreen/FullscreenTypes.hpp>
 #include <hyprland/src/managers/input/InputManager.hpp>
 #include <hyprland/src/managers/input/UnifiedWorkspaceSwipeGesture.hpp>
 #include <hyprland/src/output/Monitor.hpp>
+#include <hyprland/src/protocols/core/Compositor.hpp>
+#include <hyprland/src/render/Framebuffer.hpp>
+#include <hyprland/src/render/OpenGL.hpp>
 #include <hyprland/src/render/Renderer.hpp>
 #include <hyprland/src/render/Texture.hpp>
 #include <hyprland/src/render/WindowRenderPresentation.hpp>
+#include <hyprland/src/render/gl/GLFramebuffer.hpp>
 #include <hyprland/src/render/scene/SceneSelection.hpp>
 #include <hyprland/src/render/transformer/TransformerList.hpp>
 #include <hyprland/src/state/MonitorState.hpp>
@@ -34,19 +41,56 @@
 #include "HyprWindowPortGeometry.hpp"
 #include "StyleTypes.hpp"
 #include "WindowAnimationPass.hpp"
+#include "compositors/hyprland/gl/CompositorContext.hpp"
 #include "compositors/hyprland/gl/NativeResource.hpp"
+#include "compositors/hyprland/gl/RawGlBracket.hpp"
 #include "compositors/hyprland/window/HyprWindowAnimationBinding.hpp"
 #include "compositors/hyprland/window/shared/StockLowerScene.hpp"
+#include "gl/GlScopes.hpp"
 #include "window/WindowAnimationGeometry.hpp"
 #include "workspace/WorkspaceCapturePolicy.hpp"
 
 using namespace hyprimate::animation;
 using namespace hyprimate::window_port_detail;
+
+struct CHyprWindowPort::PreUnmapEntry {
+    PHLWINDOWREF window;
+    WP<CWLSurfaceResource> surface;
+    CHyprSignalListener surface_precommit;
+    CHyprSignalListener surface_destroy;
+    CHyprSignalListener window_destroy;
+    SP<Render::IFramebuffer> snapshot;
+    hyprimate::gl::CompositorContextOwner snapshot_owner;
+    bool nil_commit_pending = false;
+    bool dead = false;
+
+    void clear_snapshot() noexcept {
+        hyprimate::gl::release_native(snapshot, snapshot_owner);
+        nil_commit_pending = false;
+    }
+
+    ~PreUnmapEntry() {
+        clear_snapshot();
+    }
+};
+
 namespace {
     hyprimate::Box box_of(const CBox &box) {
         return {.x = box.x, .y = box.y, .w = box.w, .h = box.h};
     }
+
+    struct ScopedFlag {
+        bool &flag;
+        explicit ScopedFlag(bool &target) noexcept : flag(target) {
+            flag = true;
+        }
+        ~ScopedFlag() {
+            flag = false;
+        }
+    };
 }  // namespace
+
+CHyprWindowPort::~CHyprWindowPort() = default;
 
 void CHyprWindowPort::bind(HyprWindowAnimations &module) {
     m_module = &module;
@@ -70,12 +114,28 @@ void CHyprWindowPort::bind(HyprWindowAnimations &module) {
                 continue;
             apply_privacy_revocation(*owner, "rule");
         }
+        if (window->m_ruleApplicator &&
+            window->m_ruleApplicator->noScreenShare().valueOrDefault()) {
+            for (const auto &entry : m_pre_unmap) {
+                if (entry && !entry->dead && entry->window.lock() == window) {
+                    entry->clear_snapshot();
+                }
+            }
+        }
     });
+    if (g_pSessionLockManager) {
+        m_session_lock =
+            g_pSessionLockManager->m_events.lock.listen([this] { clear_pre_unmap_snapshots(); });
+    }
 }
 void CHyprWindowPort::disconnect() noexcept {
     // Callbacks are unregistered before registrations are dropped; in-flight
     // callbacks re-resolve weakly and no-op after teardown.
+    m_pre_unmap_enabled = false;
+    m_capturing_pre_unmap = false;
     m_privacy_rules.reset();
+    m_session_lock.reset();
+    m_pre_unmap.clear();
     m_module = nullptr;
     m_privacy_owners.clear();
     CWindowAnimationPass::remove_queued();
@@ -422,7 +482,8 @@ std::optional<Observation> CHyprWindowPort::observe(const WindowRef &ref) const 
     result.window_rounding_power = WINDOW->presentation().roundingPower();
     result.output_transform = static_cast<std::uint32_t>(MONITOR->m_transform);
     result.mapped = WINDOW->mapped();
-    result.fullscreen = Fullscreen::controller()->isFullscreen(WINDOW);
+    result.fullscreen =
+        Fullscreen::controller()->isFullscreen(WINDOW, Fullscreen::FSMODE_FULLSCREEN);
     result.hidden = WINDOW->isHidden();
     result.floating = WINDOW->isFloating();
     result.animating_in = WINDOW->presentation().animatingIn();
@@ -744,4 +805,203 @@ std::span<const hyprimate::Box> CHyprWindowPort::visible_outputs(
         m_visible_outputs.push_back(box);
     }
     return m_visible_outputs;
+}
+
+void CHyprWindowPort::set_pre_unmap_enabled(bool enabled) noexcept {
+    m_pre_unmap_enabled = enabled;
+    if (!enabled) {
+        clear_pre_unmap_snapshots();
+    }
+}
+
+bool CHyprWindowPort::capturing_pre_unmap() const noexcept {
+    return m_capturing_pre_unmap;
+}
+
+void CHyprWindowPort::sweep_pre_unmap_entries() {
+    std::erase_if(m_pre_unmap, [](const auto &entry) {
+        return !entry || entry->dead || entry->window.expired() || entry->surface.expired();
+    });
+}
+
+void CHyprWindowPort::clear_pre_unmap_snapshots() noexcept {
+    for (const auto &entry : m_pre_unmap) {
+        if (entry) {
+            entry->clear_snapshot();
+        }
+    }
+}
+
+void CHyprWindowPort::track_pre_unmap(const PHLWINDOW &window) {
+    if (!window || !window->wlSurface()) {
+        return;
+    }
+    const auto surface = window->wlSurface()->resource();
+    if (!surface) {
+        return;
+    }
+    sweep_pre_unmap_entries();
+    for (const auto &existing : m_pre_unmap) {
+        if (!existing || existing->dead) {
+            continue;
+        }
+        if (existing->window.lock() == window) {
+            if (existing->surface.lock() == surface) {
+                return;
+            }
+            existing->clear_snapshot();
+            existing->dead = true;
+        }
+    }
+    sweep_pre_unmap_entries();
+
+    auto entry = std::make_shared<PreUnmapEntry>();
+    entry->window = PHLWINDOWREF{window};
+    entry->surface = WP<CWLSurfaceResource>{surface};
+    const auto weak_entry = std::weak_ptr<PreUnmapEntry>{entry};
+
+    entry->window_destroy = window->m_events.destroy.listen([weak_entry] {
+        if (const auto locked = weak_entry.lock()) {
+            locked->clear_snapshot();
+            locked->dead = true;
+        }
+    });
+    entry->surface_destroy = surface->m_events.destroy.listen([weak_entry] {
+        if (const auto locked = weak_entry.lock()) {
+            locked->clear_snapshot();
+            locked->dead = true;
+        }
+    });
+    entry->surface_precommit = surface->m_events.precommit.listen([this, weak_entry] {
+        const auto locked = weak_entry.lock();
+        if (!locked || locked->dead || !m_module || !m_pre_unmap_enabled) {
+            return;
+        }
+        const auto w = locked->window.lock();
+        const auto surf = locked->surface.lock();
+        if (!w || !surf) {
+            if (locked) {
+                locked->clear_snapshot();
+                locked->dead = true;
+            }
+            return;
+        }
+        if (!surf->m_pending.updated.bits.buffer) {
+            return;
+        }
+        // Any real buffer commit supersedes a prior unmap-null snapshot.
+        if (surf->m_pending.buffer) {
+            locked->clear_snapshot();
+            return;
+        }
+        if (!surf->m_mapped || surf->m_current.size.x <= 0 || surf->m_current.size.y <= 0 ||
+            !w->mapped() || w->isHidden() ||
+            Fullscreen::controller()->isFullscreen(w, Fullscreen::FSMODE_FULLSCREEN) ||
+            !session_unlocked() || !w->m_ruleApplicator ||
+            w->m_ruleApplicator->noScreenShare().valueOrDefault()) {
+            locked->clear_snapshot();
+            return;
+        }
+        const hyprimate::gl::ScopedCompositorContext gl_ctx;
+        if (!gl_ctx || !g_pHyprRenderer) {
+            return;
+        }
+        hyprimate::gl::CompositorContextOwner owner;
+        if (!owner.ensure_current()) {
+            return;
+        }
+        SP<Render::IFramebuffer> fb;
+        {
+            const ScopedFlag capturing{m_capturing_pre_unmap};
+            fb = g_pHyprRenderer->makeSnapshotFB(w, Render::eSceneMode::MONITOR);
+        }
+        fb = hyprimate::gl::retain_native(std::move(fb));
+        if (!fb || !fb->isAllocated() || !fb->getTexture()) {
+            hyprimate::gl::release_native(fb, owner);
+            return;
+        }
+        locked->clear_snapshot();
+        locked->snapshot = std::move(fb);
+        locked->snapshot_owner = owner;
+        locked->nil_commit_pending = true;
+    });
+    m_pre_unmap.push_back(std::move(entry));
+}
+
+void CHyprWindowPort::restore_pre_unmap_snapshot(
+    const PHLWINDOW &window, const SP<Render::IFramebuffer> &target) {
+    if (!window) {
+        return;
+    }
+    SP<Render::IFramebuffer> captured;
+    hyprimate::gl::CompositorContextOwner captured_owner;
+    bool pending_restore = false;
+    for (const auto &entry : m_pre_unmap) {
+        if (!entry || entry->dead || entry->window.lock() != window) {
+            continue;
+        }
+        if (entry->nil_commit_pending && entry->snapshot) {
+            captured = std::move(entry->snapshot);
+            captured_owner = entry->snapshot_owner;
+            entry->snapshot_owner.reset();
+            entry->nil_commit_pending = false;
+            pending_restore = true;
+        }
+        break;
+    }
+    sweep_pre_unmap_entries();
+    if (!pending_restore || !captured) {
+        return;
+    }
+    struct ReleaseGuard {
+        SP<Render::IFramebuffer> &fb;
+        const hyprimate::gl::CompositorContextOwner &owner;
+        ~ReleaseGuard() {
+            hyprimate::gl::release_native(fb, owner);
+        }
+    } release_guard{captured, captured_owner};
+
+    if (!m_pre_unmap_enabled || !target || !target->isAllocated() || !target->getTexture() ||
+        !captured->isAllocated() || !captured->getTexture() || !session_unlocked() ||
+        !window->m_ruleApplicator || window->m_ruleApplicator->noScreenShare().valueOrDefault()) {
+        return;
+    }
+    if (const auto wls = window->wlSurface() ? window->wlSurface()->resource() : nullptr) {
+        if (wls->m_current.buffer ||
+            (wls->m_mapped && wls->m_current.size.x > 0 && wls->m_current.size.y > 0)) {
+            return;
+        }
+    }
+    const hyprimate::gl::ScopedCompositorContext gl_ctx;
+    if (!gl_ctx || captured_owner.classify_current() != hyprimate::gl::ContextOwnerState::current ||
+        !hyprimate::gl::native_current(captured)) {
+        return;
+    }
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-static-cast-downcast)
+    const auto src_id = static_cast<Render::GL::CGLFramebuffer *>(captured.get())->getFBID();
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-static-cast-downcast)
+    const auto dst_id = static_cast<Render::GL::CGLFramebuffer *>(target.get())->getFBID();
+    const auto src_w = static_cast<GLint>(captured->m_size.x);
+    const auto src_h = static_cast<GLint>(captured->m_size.y);
+    const auto dst_w = static_cast<GLint>(target->m_size.x);
+    const auto dst_h = static_cast<GLint>(target->m_size.y);
+    if (!src_id || !dst_id || src_id == dst_id || src_w <= 0 || src_h <= 0 || dst_w <= 0 ||
+        dst_h <= 0) {
+        return;
+    }
+    hyprimate::gl::detail::SHyprlandRawGlShadow shadow;
+    const hyprimate::gl::FramebufferScissorScope fb_scope{shadow, src_id, dst_id};
+    const hyprimate::gl::ReadBufferScope read_scope;
+    glClearColor(0.0F, 0.0F, 0.0F, 0.0F);
+    glClear(GL_COLOR_BUFFER_BIT);
+    glBlitFramebuffer(0,
+        0,
+        src_w,
+        src_h,
+        0,
+        0,
+        dst_w,
+        dst_h,
+        GL_COLOR_BUFFER_BIT,
+        (src_w == dst_w && src_h == dst_h) ? GL_NEAREST : GL_LINEAR);
 }

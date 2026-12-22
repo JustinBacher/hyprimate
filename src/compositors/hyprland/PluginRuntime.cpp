@@ -205,6 +205,7 @@ void CPluginRuntime::Impl::initialize() {
             const hyprimate::perf::OutsideOutputScope acquisition{
                 m_port.monitor_identity(window->m_monitor.lock()), "open"};
             m_animations.track(PHLWINDOWREF{window});
+            m_port.track_pre_unmap(window);
         }
     });
     m_close_event = Event::bus()->m_events.window.close.listen([this](const PHLWINDOW &window) {
@@ -263,6 +264,7 @@ void CPluginRuntime::Impl::initialize() {
     for (const auto &window : Desktop::windowState()->windows()) {
         if (window) {
             m_animations.track(PHLWINDOWREF{window});
+            m_port.track_pre_unmap(window);
         }
     }
     bool continuation_installed = false;
@@ -474,6 +476,8 @@ void CPluginRuntime::Impl::apply_animation_policy(
         .workspace_movement = m_config.movement.workspaceMovement,
         .during_workspace_switch = m_config.duringWorkspaceSwitch,
         .close_available = m_close_available});
+    m_port.set_pre_unmap_enabled(
+        !m_inert && m_config.enabled && m_config.close.enabled && m_close_available);
 }
 
 void CPluginRuntime::Impl::configure(bool refresh_effects) {
