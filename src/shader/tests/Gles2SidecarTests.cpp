@@ -430,9 +430,9 @@ void main() { hypr_color = texture(hypr_volume, vec3(hypr_value, 0.0, 0.0)); }
         const auto entries = pair_cache_entries(dir);
         check(entries.size() == 1, "the real Fade pair was cached");
         const auto inode = file_inode(entries[0]);
-        const auto [vertex_hit, fragment_hit] =
+        const auto [vertexHit, fragmentHit] =
             loader.translate_sources(capable_source_request(sources.vertex, sources.fragment));
-        check(same_outcome(vertex_hit, vertex) && same_outcome(fragment_hit, fragment) &&
+        check(same_outcome(vertexHit, vertex) && same_outcome(fragmentHit, fragment) &&
                   file_inode(entries[0]) == inode,
             "the cache hit preserves Fade's sampler and uniform reflection without rewriting");
     }
@@ -445,8 +445,8 @@ void main() { hypr_color = texture(hypr_volume, vec3(hypr_value, 0.0, 0.0)); }
         auto plain = capable_source_request(sources.vertex, sources.fragment);
         plain.vertex_uint32_prelude_supported = false;
         plain.fragment_uint32_prelude_supported = false;
-        const auto [plain_v, plain_f] = loader.translate_sources(plain);
-        check(plain_v.admitted() && plain_f.admitted(),
+        const auto [plainV, plainF] = loader.translate_sources(plain);
+        check(plainV.admitted() && plainF.admitted(),
             "ordinary Fade does not require uint emulation");
 
         constexpr std::string_view uintFragment = R"(#version 300 es
@@ -470,12 +470,12 @@ void main() {
         auto vert = capable_source_request(uintVertex, K_PAIR_FRAGMENT);
         frag.vertex_uint32_prelude_supported = false;
         vert.fragment_uint32_prelude_supported = false;
-        const auto [strong_fv, strong_ff] = loader.translate_sources(frag);
-        check(strong_fv.admitted() && strong_ff.admitted(),
+        const auto [strongFv, strongFf] = loader.translate_sources(frag);
+        check(strongFv.admitted() && strongFf.admitted(),
             "qualified fragment can use uint emulation");
-        const auto [strong_vv, strong_vf] = loader.translate_sources(vert);
-        check(strong_vv.admitted() && strong_vf.admitted(),
-            "qualified vertex can use uint emulation");
+        const auto [strongVv, strongVf] = loader.translate_sources(vert);
+        check(
+            strongVv.admitted() && strongVf.admitted(), "qualified vertex can use uint emulation");
         frag.fragment_uint32_prelude_supported = false;
         vert.vertex_uint32_prelude_supported = false;
         for (const auto *request : {&frag, &vert}) {
@@ -551,21 +551,21 @@ void main() {
         Gles2SidecarLoader loader(sidecar_path);
         const auto request = capable_source_request(K_PAIR_VERTEX, K_PAIR_FRAGMENT);
 
-        const auto [vertex_cold, fragment_cold] = loader.translate_sources(request);
-        check(vertex_cold.status == Gles2SidecarStatus::Admitted,
-            vertex_cold.status == Gles2SidecarStatus::Declined ? vertex_cold.reason
-                                                               : "the cold pair is admitted");
-        check(fragment_cold.status == Gles2SidecarStatus::Admitted,
-            fragment_cold.status == Gles2SidecarStatus::Declined ? fragment_cold.reason
-                                                                 : "the cold fragment is admitted");
-        check(vertex_cold.source.starts_with("#version 100"),
-            "the cold pair translates to ESSL 1.00");
+        const auto [vertexCold, fragmentCold] = loader.translate_sources(request);
+        check(vertexCold.status == Gles2SidecarStatus::Admitted,
+            vertexCold.status == Gles2SidecarStatus::Declined ? vertexCold.reason
+                                                              : "the cold pair is admitted");
+        check(fragmentCold.status == Gles2SidecarStatus::Admitted,
+            fragmentCold.status == Gles2SidecarStatus::Declined ? fragmentCold.reason
+                                                                : "the cold fragment is admitted");
+        check(
+            vertexCold.source.starts_with("#version 100"), "the cold pair translates to ESSL 1.00");
         auto entries = pair_cache_entries(dir);
         check(entries.size() == 1, "the cold call stored exactly one pair-cache entry");
         const std::uint64_t inode = file_inode(entries[0]);
 
-        const auto [vertex_hit, fragment_hit] = loader.translate_sources(request);
-        check(same_outcome(vertex_hit, vertex_cold) && same_outcome(fragment_hit, fragment_cold),
+        const auto [vertexHit, fragmentHit] = loader.translate_sources(request);
+        check(same_outcome(vertexHit, vertexCold) && same_outcome(fragmentHit, fragmentCold),
             "the cache hit returns the cold pair unchanged");
         entries = pair_cache_entries(dir);
         check(entries.size() == 1 && file_inode(entries[0]) == inode, "the hit rewrote nothing");
@@ -575,19 +575,19 @@ void main() {
         relabeled.pass = "elsewhere";
         relabeled.vertex_label = "other.vert";
         relabeled.fragment_label = "other.frag";
-        const auto [vertex_relabel, fragment_relabel] = loader.translate_sources(relabeled);
-        check(same_outcome(vertex_relabel, vertex_cold) &&
-                  same_outcome(fragment_relabel, fragment_cold),
+        const auto [vertexRelabel, fragmentRelabel] = loader.translate_sources(relabeled);
+        check(
+            same_outcome(vertexRelabel, vertexCold) && same_outcome(fragmentRelabel, fragmentCold),
             "relabeled requests hit the same entry");
         entries = pair_cache_entries(dir);
         check(entries.size() == 1 && file_inode(entries[0]) == inode,
             "the relabeled hit rewrote nothing");
 
         // Different fragment bytes are a different key.
-        const auto [vertex_src, fragment_src] =
+        const auto [vertexSrc, fragmentSrc] =
             loader.translate_sources(capable_source_request(K_PAIR_VERTEX, K_PAIR_FRAGMENT_TOUCH));
-        check(vertex_src.status == Gles2SidecarStatus::Admitted &&
-                  fragment_src.status == Gles2SidecarStatus::Admitted,
+        check(vertexSrc.status == Gles2SidecarStatus::Admitted &&
+                  fragmentSrc.status == Gles2SidecarStatus::Admitted,
             "the touched pair is admitted");
         entries = pair_cache_entries(dir);
         check(entries.size() == 2, "changed source bytes store a second entry");
@@ -596,8 +596,8 @@ void main() {
         // not the result.
         auto flipped = request;
         flipped.draw_buffers_available = false;
-        const auto [vertex_flip, fragment_flip] = loader.translate_sources(flipped);
-        check(same_outcome(vertex_flip, vertex_cold) && same_outcome(fragment_flip, fragment_cold),
+        const auto [vertexFlip, fragmentFlip] = loader.translate_sources(flipped);
+        check(same_outcome(vertexFlip, vertexCold) && same_outcome(fragmentFlip, fragmentCold),
             "the capability flip returns the same pair");
         entries = pair_cache_entries(dir);
         check(entries.size() == 3, "a semantic option change stores another entry");
@@ -610,9 +610,9 @@ void main() {
         const ScopedCacheEnv env(dir);
         Gles2SidecarLoader loader(sidecar_path);
         const auto request = capable_source_request(K_PAIR_VERTEX, K_PAIR_FRAGMENT);
-        const auto [vertex_ref, fragment_ref] = loader.translate_sources(request);
-        check(vertex_ref.status == Gles2SidecarStatus::Admitted &&
-                  fragment_ref.status == Gles2SidecarStatus::Admitted,
+        const auto [vertexRef, fragmentRef] = loader.translate_sources(request);
+        check(vertexRef.status == Gles2SidecarStatus::Admitted &&
+                  fragmentRef.status == Gles2SidecarStatus::Admitted,
             "the reference pair is admitted");
         auto entries = pair_cache_entries(dir);
         check(entries.size() == 1, "the reference call stored exactly one entry");
@@ -657,7 +657,7 @@ void main() {
         for (std::size_t index = 0; index < corrupt.size(); ++index) {
             write_whole_file(entries[0], corrupt[index]);
             const auto [vertex, fragment] = loader.translate_sources(request);
-            check(same_outcome(vertex, vertex_ref) && same_outcome(fragment, fragment_ref),
+            check(same_outcome(vertex, vertexRef) && same_outcome(fragment, fragmentRef),
                 "variant " + std::to_string(index) +
                     ": a corrupt entry falls back to the live translation");
             const auto after = pair_cache_entries(dir);
@@ -812,18 +812,18 @@ void main() {
             const Gles2SidecarVolumeBinding layoutA =
                 volume_binding("hypr_volume", 2, 1, hyprimate::gl::Gles2VolumeFilter::Nearest);
             request.volume_atlases = std::span<const Gles2SidecarVolumeBinding>(&layoutA, 1);
-            const auto [vertex_a, fragment_a] = loader.translate_sources(request);
+            const auto [vertexA, fragmentA] = loader.translate_sources(request);
 
-            check(vertex_a.status == Gles2SidecarStatus::Admitted &&
-                      fragment_a.status == Gles2SidecarStatus::Admitted,
+            check(vertexA.status == Gles2SidecarStatus::Admitted &&
+                      fragmentA.status == Gles2SidecarStatus::Admitted,
                 "the cold paired call is admitted");
             auto entries = pair_cache_entries(dir);
             check(entries.size() == 1, "the cold call stored exactly one pair-cache entry");
             const std::uint64_t inodeA = file_inode(entries[0]);
 
-            const auto [vertex_hit, fragment_hit] = loader.translate_sources(request);
+            const auto [vertexHit, fragmentHit] = loader.translate_sources(request);
             entries = pair_cache_entries(dir);
-            check(same_outcome(vertex_hit, vertex_a) && same_outcome(fragment_hit, fragment_a) &&
+            check(same_outcome(vertexHit, vertexA) && same_outcome(fragmentHit, fragmentA) &&
                       entries.size() == 1 && file_inode(entries[0]) == inodeA,
                 "the identical request hits the stored entry without rewriting");
 
@@ -831,10 +831,10 @@ void main() {
             const Gles2SidecarVolumeBinding layoutB =
                 volume_binding("hypr_volume", 1, 2, hyprimate::gl::Gles2VolumeFilter::Nearest);
             layout_request.volume_atlases = std::span<const Gles2SidecarVolumeBinding>(&layoutB, 1);
-            const auto [vertex_b, fragment_b] = loader.translate_sources(layout_request);
-            check(vertex_b.status == Gles2SidecarStatus::Admitted &&
-                      fragment_b.status == Gles2SidecarStatus::Admitted &&
-                      fragment_b.source != fragment_a.source,
+            const auto [vertexB, fragmentB] = loader.translate_sources(layout_request);
+            check(vertexB.status == Gles2SidecarStatus::Admitted &&
+                      fragmentB.status == Gles2SidecarStatus::Admitted &&
+                      fragmentB.source != fragmentA.source,
                 "the layout change translates with different baked constants");
             entries = pair_cache_entries(dir);
             check(entries.size() == 2, "the layout change stores a second entry");
@@ -843,10 +843,10 @@ void main() {
             const Gles2SidecarVolumeBinding layoutC =
                 volume_binding("hypr_volume", 2, 1, hyprimate::gl::Gles2VolumeFilter::Linear);
             filter_request.volume_atlases = std::span<const Gles2SidecarVolumeBinding>(&layoutC, 1);
-            const auto [vertex_c, fragment_c] = loader.translate_sources(filter_request);
-            check(vertex_c.status == Gles2SidecarStatus::Admitted &&
-                      fragment_c.status == Gles2SidecarStatus::Admitted &&
-                      fragment_c.source != fragment_a.source,
+            const auto [vertexC, fragmentC] = loader.translate_sources(filter_request);
+            check(vertexC.status == Gles2SidecarStatus::Admitted &&
+                      fragmentC.status == Gles2SidecarStatus::Admitted &&
+                      fragmentC.source != fragmentA.source,
                 "the filter change translates with different baked constants");
             entries = pair_cache_entries(dir);
             check(entries.size() == 3, "the filter change stores a third entry");
@@ -1040,18 +1040,18 @@ void main() {
             binding_a.sampler_name = "hypr_packed";
             binding_a.lanes = 1;
             request.packed_fields = std::span<const Gles2SidecarPackedFieldBinding>(&binding_a, 1);
-            const auto [vertex_a, fragment_a] = loader.translate_sources(request);
+            const auto [vertexA, fragmentA] = loader.translate_sources(request);
 
-            check(vertex_a.status == Gles2SidecarStatus::Admitted &&
-                      fragment_a.status == Gles2SidecarStatus::Admitted,
+            check(vertexA.status == Gles2SidecarStatus::Admitted &&
+                      fragmentA.status == Gles2SidecarStatus::Admitted,
                 "the registered binding admits the pair");
             auto entries = pair_cache_entries(dir);
             check(entries.size() == 1, "the cold call stored exactly one pair-cache entry");
             const std::uint64_t inodeA = file_inode(entries[0]);
 
-            const auto [vertex_hit, fragment_hit] = loader.translate_sources(request);
+            const auto [vertexHit, fragmentHit] = loader.translate_sources(request);
             entries = pair_cache_entries(dir);
-            check(same_outcome(vertex_hit, vertex_a) && same_outcome(fragment_hit, fragment_a) &&
+            check(same_outcome(vertexHit, vertexA) && same_outcome(fragmentHit, fragmentA) &&
                       entries.size() == 1 && file_inode(entries[0]) == inodeA,
                 "the identical request hits the stored entry without rewriting");
 
@@ -1061,10 +1061,10 @@ void main() {
             binding_b.lanes = 2;
             lanes_request.packed_fields =
                 std::span<const Gles2SidecarPackedFieldBinding>(&binding_b, 1);
-            const auto [vertex_b, fragment_b] = loader.translate_sources(lanes_request);
+            const auto [vertexB, fragmentB] = loader.translate_sources(lanes_request);
 
-            check(vertex_b.status == Gles2SidecarStatus::Admitted &&
-                      fragment_b.status == Gles2SidecarStatus::Admitted,
+            check(vertexB.status == Gles2SidecarStatus::Admitted &&
+                      fragmentB.status == Gles2SidecarStatus::Admitted,
                 "the second association is also admitted");
             entries = pair_cache_entries(dir);
 
