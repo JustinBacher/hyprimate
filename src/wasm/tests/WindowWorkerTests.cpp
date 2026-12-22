@@ -160,13 +160,13 @@ namespace {
 
     HyprimateWindowWorkerJobV1 job(std::uint64_t serial, bool begin = false) {
         HyprimateWindowWorkerJobV1 value{};
-        value.op = begin ? HYPRIMATE_WINDOW_WORKER_BEGIN : HYPRIMATE_WINDOW_WORKER_ADVANCE;
+        value.op = begin ? HyprimateWindowWorkerBegin : HyprimateWindowWorkerAdvance;
         value.serial = serial;
         auto &obs = value.observation;
         obs.tick = serial;
-        obs.event = HYPRIMATE_MOVE;
+        obs.event = HyprimateMove;
         obs.previous_event = HYPRIMATE_WINDOW_NO_PREVIOUS_EVENT;
-        obs.phase = HYPRIMATE_WINDOW_PROJECT;
+        obs.phase = HyprimateWindowProject;
         obs.scale = 1;
         for (auto *box :
             {obs.body, obs.capture, obs.goal_body, obs.rest_capture, obs.screen, obs.work_area}) {
@@ -177,8 +177,8 @@ namespace {
     }
     HyprimateWindowWorkerJobV1 open_job(std::uint64_t serial, bool begin = false) {
         auto value = job(serial, begin);
-        value.observation.event = HYPRIMATE_OPEN;
-        value.observation.flags = HYPRIMATE_WINDOW_OPEN_ENABLED;
+        value.observation.event = HyprimateOpen;
+        value.observation.flags = HyprimateWindowOpenEnabled;
         return value;
     }
     constexpr std::array capacities{WorkerOutputSpec{WorkerOutputFormat::F32, 4, 0}};
@@ -996,8 +996,8 @@ namespace {
             for (const auto serial : serials) {
                 auto input = job(serial, count == 0);
                 if (open) {
-                    input.observation.event = HYPRIMATE_OPEN;
-                    input.observation.flags = HYPRIMATE_WINDOW_OPEN_ENABLED;
+                    input.observation.event = HyprimateOpen;
+                    input.observation.flags = HyprimateWindowOpenEnabled;
                 }
                 inputs[count++] = input;
             }
@@ -1092,9 +1092,9 @@ namespace {
             pin = {};
             run->set_presentation_serials(1, rollback, 5);
             auto close = job(3);
-            close.observation.event = HYPRIMATE_CLOSE;
-            close.observation.previous_event = HYPRIMATE_OPEN;
-            close.observation.flags |= HYPRIMATE_WINDOW_DYING;
+            close.observation.event = HyprimateClose;
+            close.observation.previous_event = HyprimateOpen;
+            close.observation.flags |= HyprimateWindowDying;
             run->suspend_for_close();
             if (!run->continue_close(close, {}, rollback)) {
                 expect(false, "admit checkpoint Close");
@@ -1133,9 +1133,9 @@ namespace {
         const auto finishClose =
             [&](WindowWorkerPool::Lease &run, std::uint64_t serial, std::uint64_t last_drawn = 1) {
                 auto close = job(serial);
-                close.observation.event = HYPRIMATE_CLOSE;
-                close.observation.previous_event = HYPRIMATE_OPEN;
-                close.observation.flags |= HYPRIMATE_WINDOW_DYING;
+                close.observation.event = HyprimateClose;
+                close.observation.previous_event = HyprimateOpen;
+                close.observation.flags |= HyprimateWindowDying;
                 run.suspend_for_close();
                 const bool continued = run.continue_close(close, {}, last_drawn);
                 expect(continued, "Close continuation accepts the last acknowledged owner serial");
@@ -1257,9 +1257,9 @@ namespace {
         expect(stopped, "lane paused immediately after Active status load");
         if (stopped) {
             auto close = job(6);
-            close.observation.event = HYPRIMATE_CLOSE;
-            close.observation.previous_event = HYPRIMATE_OPEN;
-            close.observation.flags |= HYPRIMATE_WINDOW_DYING;
+            close.observation.event = HyprimateClose;
+            close.observation.previous_event = HyprimateOpen;
+            close.observation.flags |= HyprimateWindowDying;
             run->suspend_for_close();
             expect(run->continue_close(close, {}, 1),
                 "post Close while lane holds stale Active status");
@@ -1337,9 +1337,9 @@ namespace {
         }
 
         auto close = job(6);
-        close.observation.event = HYPRIMATE_CLOSE;
-        close.observation.previous_event = HYPRIMATE_OPEN;
-        close.observation.flags |= HYPRIMATE_WINDOW_DYING;
+        close.observation.event = HyprimateClose;
+        close.observation.previous_event = HyprimateOpen;
+        close.observation.flags |= HyprimateWindowDying;
         run->suspend_for_close();
         if (!run->continue_close(close, {}, 1)) {
             expect(false, "queue urgent Close");

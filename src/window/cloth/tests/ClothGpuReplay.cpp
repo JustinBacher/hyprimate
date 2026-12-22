@@ -60,13 +60,13 @@ namespace {
         o.tick = tick;
         o.acquisition_seed = SEED;
         o.event_seed = SEED ^ 0xabcdef1234567890ULL;
-        o.event = HYPRIMATE_MOVE;
+        o.event = HyprimateMove;
         o.previous_event = tick == 1 ? HYPRIMATE_WINDOW_NO_PREVIOUS_EVENT
-                                     : static_cast<std::uint32_t>(HYPRIMATE_MOVE);
-        o.phase = HYPRIMATE_WINDOW_OBSERVE;
-        o.flags = HYPRIMATE_WINDOW_MOVEMENT_ENABLED | HYPRIMATE_WINDOW_WORKSPACE_VISIBLE;
-        if (tick == 1) o.flags |= HYPRIMATE_WINDOW_EVENT_ENTRY;
-        if (moved) o.flags |= HYPRIMATE_WINDOW_MOVE_HELD;
+                                     : static_cast<std::uint32_t>(HyprimateMove);
+        o.phase = HyprimateWindowObserve;
+        o.flags = HyprimateWindowMovementEnabled | HyprimateWindowWorkspaceVisible;
+        if (tick == 1) o.flags |= HyprimateWindowEventEntry;
+        if (moved) o.flags |= HyprimateWindowMoveHeld;
         o.delta_s = DT;
         o.event_elapsed_s = static_cast<double>(tick) * DT;
         o.scale = 1;
@@ -77,7 +77,7 @@ namespace {
         box_wire(o.screen, SCREEN);
         box_wire(o.work_area, SCREEN);
         if (moved) {
-            o.motion_flags = HYPRIMATE_WINDOW_MOTION_SAMPLE | HYPRIMATE_WINDOW_TRANSLATED;
+            o.motion_flags = HyprimateWindowMotionSample | HyprimateWindowTranslated;
             box_wire(o.motion_from_body, previous);
             box_wire(o.motion_from_capture, previous);
             box_wire(o.motion_body, current);
@@ -236,17 +236,17 @@ namespace {
             HyprimateWindowStepResultV1 result{};
             const bool observed = instance.observe_window(wire, *values, result, error);
             check(observed, "observe tick " + std::to_string(tick), error);
-            if (result.status != HYPRIMATE_WINDOW_DRAW) {
+            if (result.status != HyprimateWindowDraw) {
                 // The guest finishes the quiet settle with NATIVE or COMPLETE.
-                require(result.status == HYPRIMATE_WINDOW_COMPLETE ||
-                            result.status == HYPRIMATE_WINDOW_NATIVE,
+                require(result.status == HyprimateWindowComplete ||
+                            result.status == HyprimateWindowNative,
                     "unexpected terminal status " + std::to_string(result.status) + " at tick " +
                         std::to_string(tick));
-                end_status = result.status == HYPRIMATE_WINDOW_COMPLETE ? "COMPLETE" : "NATIVE";
+                end_status = result.status == HyprimateWindowComplete ? "COMPLETE" : "NATIVE";
                 break;
             }
 
-            wire.phase = HYPRIMATE_WINDOW_PROJECT;
+            wire.phase = HyprimateWindowProject;
             wire.delta_s = 0;
             s::Frame frame{};
             frame.tick = tick;

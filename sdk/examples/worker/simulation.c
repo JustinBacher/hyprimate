@@ -9,7 +9,7 @@ HYPRIMATE_ENTRY("simulate") int32_t simulate(void) {
     HyprimateWindowWorkerResultV1 result = {0};
     if (hyprimate_worker_job(&job) != 0) return 1;
     for (unsigned i = 0; i < 4; ++i) pose.bounds[i] = job.observation.capture[i];
-    result.status = HYPRIMATE_WINDOW_WORKER_POSE;
+    result.status = HyprimateWindowWorkerPose;
     if (hyprimate_window_pose_result(&pose) != 0 ||
         hyprimate_window_stage_output(0, positions, sizeof positions) != 0 ||
         hyprimate_worker_result(&result) != 0) return 1;

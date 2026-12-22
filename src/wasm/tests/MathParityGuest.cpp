@@ -14,7 +14,7 @@ namespace {
     void record(double value) noexcept {
         if (count >= math_parity::ResultCount) return;
         auto &parameter = results[count++];
-        parameter.type = HYPRIMATE_VEC4;
+        parameter.type = HyprimateVeC4;
         const auto bits = std::bit_cast<std::uint64_t>(value);
         parameter.words[0] = static_cast<std::uint32_t>(bits);
         parameter.words[1] = static_cast<std::uint32_t>(bits >> 32);

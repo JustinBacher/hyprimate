@@ -377,7 +377,7 @@ namespace {
                  hyprimate::Edge::Right})
             sides.add(edge);
         constexpr std::uint32_t edgeSides =
-            HYPRIMATE_WINDOW_EDGE_SIDES_AVAILABLE | HYPRIMATE_WINDOW_EDGE_SIDES_ALONE;
+            HyprimateWindowEdgeSidesAvailable | HyprimateWindowEdgeSidesAlone;
         const Box screen{0, 0, 1920, 1080};
         Box capture{300, 210, double(width), double(height)};
         constexpr std::uint64_t closeSeed = f::EVENT_SEED ^ 0x55ULL;
@@ -396,14 +396,14 @@ namespace {
         const auto render = [&](HyprimateWindowObservationV1 wire,
                                 bool measured,
                                 bool capture_pixels) {
-            wire.phase = HYPRIMATE_WINDOW_PROJECT;
+            wire.phase = HyprimateWindowProject;
             wire.delta_s = 0;
             s::Frame frame{};
             frame.tick = wire.tick;
             frame.seed = f::ACQUISITION_SEED;
-            frame.event = wire.event == HYPRIMATE_OPEN   ? s::Event::Open
-                          : wire.event == HYPRIMATE_MOVE ? s::Event::Move
-                                                         : s::Event::Close;
+            frame.event = wire.event == HyprimateOpen   ? s::Event::Open
+                          : wire.event == HyprimateMove ? s::Event::Move
+                                                        : s::Event::Close;
             frame.elapsed = static_cast<float>(wire.event_elapsed_s);
             frame.delta = static_cast<float>(f::FRAME_SECONDS);
             frame.duration = static_cast<float>(f::DURATION_SECONDS);
@@ -585,11 +585,11 @@ namespace {
         const auto observe = [&](const HyprimateWindowObservationV1 &wire) {
             HyprimateWindowStepResultV1 result{};
             if (!instance.observe_window(
-                    wire, values, result, error, wire.event == HYPRIMATE_MOVE ? 0 : edgeSides))
+                    wire, values, result, error, wire.event == HyprimateMove ? 0 : edgeSides))
                 throw std::runtime_error(
                     "guest Observe tick " + std::to_string(wire.tick) + ": " + error);
-            require(result.status == HYPRIMATE_WINDOW_DRAW, "native/guest active status mismatch");
-            if (result.action == HYPRIMATE_WINDOW_DRIVE)
+            require(result.status == HyprimateWindowDraw, "native/guest active status mismatch");
+            if (result.action == HyprimateWindowDrive)
                 for (unsigned i = 0; i < 4; ++i)
                     require(result.body[i] == wire.goal_body[i],
                         "Open DRIVE did not request the supplied goal");
@@ -647,18 +647,18 @@ namespace {
                 f::DURATION_SECONDS * 1000);
             for (unsigned step = 0; step < 96; ++step) {
                 auto wire = f::observation(++tick, step * f::FRAME_SECONDS, capture, screen);
-                wire.event = HYPRIMATE_CLOSE;
+                wire.event = HyprimateClose;
                 wire.previous_event = HYPRIMATE_WINDOW_NO_PREVIOUS_EVENT;
                 if (retainedOpen)
-                    wire.previous_event = HYPRIMATE_OPEN;
+                    wire.previous_event = HyprimateOpen;
                 else if (retainedMove)
-                    wire.previous_event = HYPRIMATE_MOVE;
+                    wire.previous_event = HyprimateMove;
                 wire.event_seed = closeSeed;
-                wire.flags = HYPRIMATE_WINDOW_DYING | HYPRIMATE_WINDOW_WORKSPACE_VISIBLE;
+                wire.flags = HyprimateWindowDying | HyprimateWindowWorkspaceVisible;
                 if (!step) {
-                    wire.flags |= HYPRIMATE_WINDOW_EVENT_ENTRY;
+                    wire.flags |= HyprimateWindowEventEntry;
                     if (retainedOpen || retainedMove)
-                        wire.flags |= HYPRIMATE_WINDOW_RETAINED_EVENT_ENTRY;
+                        wire.flags |= HyprimateWindowRetainedEventEntry;
                 }
                 wire.delta_s = step ? f::FRAME_SECONDS : 0;
                 require(native.swarm.advance(wire.delta_s), "native Close completed before sample");

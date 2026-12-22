@@ -75,7 +75,7 @@ int main(int argc, char **argv) {
     Instance empty;
     if (!empty.initialize_continuation(program, 0, 64, 64, error) ||
         !empty.update_continuation(screen, output, {}, scratch.target(), result, draws, error) ||
-        result.status != HYPRIMATE_CONTINUATION_COMPLETE || result.draw_count != 0 ||
+        result.status != HyprimateContinuationComplete || result.draw_count != 0 ||
         target.pixel(25, 40) != std::array<unsigned char, 4>{0, 0, 0, 0}) {
         std::fprintf(stderr, "no-record: %s\n", error.c_str());
         return 1;
@@ -89,7 +89,7 @@ int main(int argc, char **argv) {
     if (!consumer.initialize_continuation(program, 0, 64, 64, error) ||
         !consumer.update_continuation(
             screen, output, std::span(&input, 1), scratch.target(), result, draws, error) ||
-        result.status != HYPRIMATE_CONTINUATION_RUNNING || result.draw_count != 1 ||
+        result.status != HyprimateContinuationRunning || result.draw_count != 1 ||
         !consumer.render_continuation(0, target.target(), error) ||
         target.pixel(25, 40) != std::array<unsigned char, 4>{255, 0, 255, 255} ||
         target.pixel(10, 40) != std::array<unsigned char, 4>{0, 0, 0, 0} ||
@@ -100,7 +100,7 @@ int main(int argc, char **argv) {
     screen.tick = 2;
     screen.elapsed_s = 3;
     if (!consumer.update_continuation(screen, output, {}, scratch.target(), result, draws, error) ||
-        result.status != HYPRIMATE_CONTINUATION_COMPLETE || result.draw_count != 0) {
+        result.status != HyprimateContinuationComplete || result.draw_count != 0) {
         std::fprintf(stderr, "expiry: %s\n", error.c_str());
         return 1;
     }

@@ -109,23 +109,22 @@ namespace {
         bool motion,
         bool from_open) {
         auto wire = observation(tick, capture, previous, motion);
-        wire.event = event == s::Event::Open     ? HYPRIMATE_OPEN
-                     : event == s::Event::Close  ? HYPRIMATE_CLOSE
-                     : event == s::Event::Resize ? HYPRIMATE_RESIZE
-                                                 : HYPRIMATE_MOVE;
-        wire.previous_event = from_open ? static_cast<std::uint32_t>(HYPRIMATE_OPEN)
+        wire.event = event == s::Event::Open     ? HyprimateOpen
+                     : event == s::Event::Close  ? HyprimateClose
+                     : event == s::Event::Resize ? HyprimateResize
+                                                 : HyprimateMove;
+        wire.previous_event = from_open ? static_cast<std::uint32_t>(HyprimateOpen)
                                         : HYPRIMATE_WINDOW_NO_PREVIOUS_EVENT;
-        wire.flags =
-            HYPRIMATE_WINDOW_WORKSPACE_VISIBLE | (first ? HYPRIMATE_WINDOW_EVENT_ENTRY : 0);
-        if (event == s::Event::Open) wire.flags |= HYPRIMATE_WINDOW_OPEN_ENABLED;
-        if (event == s::Event::Close) wire.flags |= HYPRIMATE_WINDOW_DYING;
+        wire.flags = HyprimateWindowWorkspaceVisible | (first ? HyprimateWindowEventEntry : 0);
+        if (event == s::Event::Open) wire.flags |= HyprimateWindowOpenEnabled;
+        if (event == s::Event::Close) wire.flags |= HyprimateWindowDying;
         if (event == s::Event::Move || event == s::Event::Resize)
-            wire.flags |= HYPRIMATE_WINDOW_MOVEMENT_ENABLED |
-                          (event == s::Event::Resize ? HYPRIMATE_WINDOW_RESIZE_HELD
-                                                     : HYPRIMATE_WINDOW_MOVE_HELD);
-        if (event == s::Event::Resize && motion) wire.motion_flags |= HYPRIMATE_WINDOW_RESIZED;
+            wire.flags |=
+                HyprimateWindowMovementEnabled |
+                (event == s::Event::Resize ? HyprimateWindowResizeHeld : HyprimateWindowMoveHeld);
+        if (event == s::Event::Resize && motion) wire.motion_flags |= HyprimateWindowResized;
         if (event == s::Event::Open || event == s::Event::Close) {
-            wire.edge = HYPRIMATE_WINDOW_EDGE_BOTTOM;
+            wire.edge = HyprimateWindowEdgeBottom;
             wire.edge_frame[0] = 1;
         }
         wire.delta_s = delta;
@@ -151,12 +150,12 @@ namespace {
             }
             auto input = wire_for(
                 frames.size() + 1, event, current, previous, SLICE, SLICE, true, motion, false);
-            input.flags |= HYPRIMATE_WINDOW_POINTER_VALID;
+            input.flags |= HyprimateWindowPointerValid;
             input.pointer[0] = input.body[0] + 10;
             input.pointer[1] = input.body[1] + 20;
             if (motion) {
                 input.motion_flags |=
-                    HYPRIMATE_WINDOW_PRESENTED_GEOMETRY | HYPRIMATE_WINDOW_SELECTED_MOTION_ACTIVE;
+                    HyprimateWindowPresentedGeometry | HyprimateWindowSelectedMotionActive;
                 box_wire(input.presented_body, current);
                 box_wire(input.previous_presented_body, previous);
             }
@@ -199,7 +198,7 @@ namespace {
         bad["frames"][1]["output_transform"] = 8;
         require(rejects(bad), "recording accepted bad transform");
         bad = original;
-        bad["frames"][1]["motion_flags"] = HYPRIMATE_WINDOW_TRANSLATED;
+        bad["frames"][1]["motion_flags"] = HyprimateWindowTranslated;
         require(rejects(bad), "recording accepted unavailable motion");
     }
 
@@ -496,7 +495,7 @@ namespace {
             require(input.tick > tick && input.tick <= 4096 && input.acquisition_seed == SEED &&
                         input.scale == 1 && input.requested_duration_s == static_cast<double>(1.4),
                 "unsupported Cloth playback input");
-            require(bool(input.flags & HYPRIMATE_WINDOW_EVENT_ENTRY) == first,
+            require(bool(input.flags & HyprimateWindowEventEntry) == first,
                 "unexpected synthetic event entry");
             tick = input.tick;
             elapsed = input.event_elapsed_s;
@@ -504,7 +503,7 @@ namespace {
                 result.capture = {
                     input.capture[0], input.capture[1], input.capture[2], input.capture[3]};
             if (motion) {
-                if (input.flags & HYPRIMATE_WINDOW_EVENT_ENTRY)
+                if (input.flags & HyprimateWindowEventEntry)
                     native.begin_movement(material,
                         SEED,
                         {input.motion_from_capture[0],
@@ -523,7 +522,7 @@ namespace {
             HyprimateWindowStepResultV1 step{};
             std::string error;
             require(instance.observe_window(input, values, step, error), "observe: " + error);
-            input.phase = HYPRIMATE_WINDOW_PROJECT;
+            input.phase = HyprimateWindowProject;
             input.delta_s = 0;
             s::Frame frame{};
             frame.tick = tick;
@@ -835,7 +834,7 @@ namespace {
         HyprimateWindowStepResultV1 step{};
         require(close_instance.observe_window(input, close_values, step, error),
             "Close observe: " + error);
-        input.phase = HYPRIMATE_WINDOW_PROJECT;
+        input.phase = HyprimateWindowProject;
         input.delta_s = 0;
         s::Frame frame{};
         frame.tick = close_tick;
@@ -1208,11 +1207,11 @@ int main(int argc, char **argv) try {
         playback_enabled = true;
         const auto event = playback_inputs.front().input.event;
         std::optional<s::Event> inferred;
-        if (event == HYPRIMATE_OPEN)
+        if (event == HyprimateOpen)
             inferred = s::Event::Open;
-        else if (event == HYPRIMATE_MOVE)
+        else if (event == HyprimateMove)
             inferred = s::Event::Move;
-        else if (event == HYPRIMATE_RESIZE)
+        else if (event == HyprimateResize)
             inferred = s::Event::Resize;
         require(inferred.has_value(), "unsupported synthetic predecessor event");
         require(!selected_case || selected_case == inferred, "synthetic playback case mismatch");

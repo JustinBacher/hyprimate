@@ -50,10 +50,10 @@ class Emitter {
         for (;;) {
             HyprimateContinuationPublicationV2 receipt{};
             if (hyprimate_continuation_publication_result_v4(Declaration, &receipt) || receipt.reserved) return false;
-            if (!receipt.id) return receipt.result == HYPRIMATE_CONTINUATION_PUBLICATION_PENDING;
+            if (!receipt.id) return receipt.result == HyprimateContinuationPublicationPending;
             if (!pending_count_ || receipt.id != pending_[pending_head_] ||
-                receipt.result < HYPRIMATE_CONTINUATION_PUBLICATION_ACCEPTED ||
-                receipt.result > HYPRIMATE_CONTINUATION_PUBLICATION_REVOKED ||
+                receipt.result < HyprimateContinuationPublicationAccepted ||
+                receipt.result > HyprimateContinuationPublicationRevoked ||
                 hyprimate_continuation_acknowledge_v4(Declaration, &receipt.id)) return false;
             pending_head_ = (pending_head_ + 1) % pending_.size();
             --pending_count_;
@@ -141,7 +141,7 @@ struct Frame {
         auto &draw = draws[header.draw_count++];
         draw = {};
         draw.producer_token = detached ? 0 : token;
-        draw.placement = detached ? HYPRIMATE_CONTINUATION_POST_WINDOWS : HYPRIMATE_CONTINUATION_UNDER_OWNER;
+        draw.placement = detached ? HyprimateContinuationPostWindows : HyprimateContinuationUnderOwner;
         draw.first = first;
         draw.count = count;
         for (int i = 0; i < 4; ++i) draw.clip[i] = clip[i];
@@ -268,7 +268,7 @@ class Layer {
         for (int i = 0; i < notice_count; ++i) {
             const auto &n = notices_[i];
             if (!n.producer_token || !scope_valid(n.scope_tag, output) || n.reserved || !n.revision ||
-                n.kind > HYPRIMATE_CONTINUATION_OWNER_DETACHED || !std::isfinite(n.progress) ||
+                n.kind > HyprimateContinuationOwnerDetached || !std::isfinite(n.progress) ||
                 n.progress < 0 || n.progress > 1 || !find_existing(n.producer_token, n.scope_tag)) return -1;
         }
         for (auto &slot : slots_) if (slot.state && !advance(slot, count, notice_count, clock)) return -1;
@@ -285,7 +285,7 @@ class Layer {
         }
         last_tick_ = clock.tick;
         out.result->version = 1;
-        out.result->status = complete ? HYPRIMATE_CONTINUATION_COMPLETE : HYPRIMATE_CONTINUATION_RUNNING;
+        out.result->status = complete ? HyprimateContinuationComplete : HyprimateContinuationRunning;
         return hyprimate_upload(0, out.upload, out.upload_bytes) ||
             hyprimate_continuation_frame_result(out.result);
     }
@@ -344,10 +344,10 @@ class Layer {
         if (!flush()) return false;
         for (int i = 0; i < notice_count; ++i) if (notices_[i].producer_token == slot.token) {
             const auto &n = notices_[i];
-            const bool detached = n.kind == HYPRIMATE_CONTINUATION_OWNER_DETACHED;
+            const bool detached = n.kind == HyprimateContinuationOwnerDetached;
             // Terminal notices and OwnerDetached repeat the revision of the last accepted data.
-            const bool same_revision_ok = detached || n.kind == HYPRIMATE_CONTINUATION_COMPLETED ||
-                n.kind == HYPRIMATE_CONTINUATION_INTERRUPTED;
+            const bool same_revision_ok = detached || n.kind == HyprimateContinuationCompleted ||
+                n.kind == HyprimateContinuationInterrupted;
             if ((!detached && slot.finished) || (detached && slot.detached) || n.scope_tag != slot.scope ||
                 (same_revision_ok ? n.revision < slot.notice_revision : n.revision <= slot.notice_revision) ||
                 (slot.event_known && n.event_seed != slot.event_seed) || (!detached && n.progress < slot.progress))
@@ -358,8 +358,8 @@ class Layer {
             slot.notice_revision = n.revision;
             if (!detached) slot.progress = n.progress;
             if (detached) { slot.detached = true; continue; }
-            const bool ended = n.kind == HYPRIMATE_CONTINUATION_COMPLETED;
-            const bool cancelled = n.kind == HYPRIMATE_CONTINUATION_INTERRUPTED;
+            const bool ended = n.kind == HyprimateContinuationCompleted;
+            const bool cancelled = n.kind == HyprimateContinuationInterrupted;
             if (!Policy::advance(*slot.state, slot.revision + 1, {}, 0, double(slot.progress) * slot.duration,
                     ended, cancelled)) return false;
             ++slot.revision;

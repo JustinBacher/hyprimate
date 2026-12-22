@@ -140,7 +140,7 @@ int main(int argc, char **argv) {
         .revision = 1,
         .event_seed = 9,
         .scope_tag = 1,
-        .kind = HYPRIMATE_CONTINUATION_INTERRUPTED,
+        .kind = HyprimateContinuationInterrupted,
         .progress = 0.5F};
     const auto noticeSpan = std::span(&notice, 1);
     for (const std::size_t count : {511U, 512U, 513U, 768U}) {

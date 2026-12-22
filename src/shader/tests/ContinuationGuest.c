@@ -37,7 +37,7 @@ HYPRIMATE_ENTRY("consumer_update") int consumer_update(void) {
     const int motion = record == 5.0f || record == 6.0f;
     if (motion && (count != 1 || readCount != 1 || record != 5.0f + updates ||
         notices[0].revision != updates + 1)) return 1;
-    const uint32_t expected = motion ? HYPRIMATE_CONTINUATION_PROGRESS : HYPRIMATE_CONTINUATION_INTERRUPTED;
+    const uint32_t expected = motion ? HyprimateContinuationProgress : HyprimateContinuationInterrupted;
     if (readCount && (notices[0].producer_token != 7 || notices[0].scope_tag != scope ||
         notices[0].kind != expected || notices[0].event_seed != 9 ||
         notices[readCount - 1].producer_token != 7)) return 1;
@@ -45,12 +45,12 @@ HYPRIMATE_ENTRY("consumer_update") int consumer_update(void) {
     result.header.reserved = record == 3.0f;
     ++updates;
     result.header.version = 1;
-    result.header.status = HYPRIMATE_CONTINUATION_RUNNING;
+    result.header.status = HyprimateContinuationRunning;
     result.header.draw_count = output.stream_seed == 3 ? 2 : 1;
     result.header.footprint[2] = (float)screen.width;
     result.header.footprint[3] = (float)screen.height;
     result.draw.placement = output.stream_seed == 2 ?
-        HYPRIMATE_CONTINUATION_POST_WALLPAPER : HYPRIMATE_CONTINUATION_POST_WINDOWS;
+        HyprimateContinuationPostWallpaper : HyprimateContinuationPostWindows;
     result.draw.first = 0;
     result.draw.count = 3;
     result.draw.clip[2] = (float)screen.width;
@@ -71,19 +71,19 @@ HYPRIMATE_ENTRY("instance_update") int instance_update(void) {
     const unsigned counts[] = {2, 0, 2, 2};
     const unsigned step = updates < 4 ? updates++ : 3;
     HyprimateParameterV1 count = {0};
-    count.type = HYPRIMATE_INT;
+    count.type = HyprimateInt;
     count.words[0] = counts[step];
     HyprimateContinuationScreenV1 screen = {0};
     if (hyprimate_continuation_screen(&screen) ||
         hyprimate_upload(0, instances, lengths[step] * sizeof(float)) ||
         hyprimate_set_parameter(0, &count)) return 1;
     result.header.version = 1;
-    result.header.status = HYPRIMATE_CONTINUATION_RUNNING;
+    result.header.status = HyprimateContinuationRunning;
     result.header.draw_count = 1;
     result.header.reserved = 0;
     result.header.footprint[2] = (float)screen.width;
     result.header.footprint[3] = (float)screen.height;
-    result.draw.placement = HYPRIMATE_CONTINUATION_POST_WINDOWS;
+    result.draw.placement = HyprimateContinuationPostWindows;
     result.draw.first = 0;
     result.draw.count = 3;
     result.draw.clip[2] = (float)screen.width;
@@ -100,12 +100,12 @@ HYPRIMATE_ENTRY("mixed_update") int mixed_update(void) {
     if (hyprimate_continuation_screen(&screen) ||
         hyprimate_upload(0, values, length * sizeof(float))) return 1;
     result.header.version = 1;
-    result.header.status = HYPRIMATE_CONTINUATION_RUNNING;
+    result.header.status = HyprimateContinuationRunning;
     result.header.draw_count = 1;
     result.header.reserved = 0;
     result.header.footprint[2] = (float)screen.width;
     result.header.footprint[3] = (float)screen.height;
-    result.draw.placement = HYPRIMATE_CONTINUATION_POST_WINDOWS;
+    result.draw.placement = HyprimateContinuationPostWindows;
     result.draw.first = 0;
     result.draw.count = 3;
     result.draw.clip[2] = (float)screen.width;
@@ -138,12 +138,12 @@ HYPRIMATE_ENTRY("vertex_prefix_update") int vertex_prefix_update(void) {
     for (int i = 0; i < 3; ++i)
         if (hyprimate_upload((uint32_t)order[i], data[order[i]], lengths[order[i]])) return 1;
     result.header.version = 1;
-    result.header.status = HYPRIMATE_CONTINUATION_RUNNING;
+    result.header.status = HyprimateContinuationRunning;
     result.header.draw_count = 1;
     result.header.reserved = 0;
     result.header.footprint[2] = (float)screen.width;
     result.header.footprint[3] = (float)screen.height;
-    result.draw.placement = HYPRIMATE_CONTINUATION_POST_WINDOWS;
+    result.draw.placement = HyprimateContinuationPostWindows;
     result.draw.first = 0;
     result.draw.count = 3;
     result.draw.clip[2] = (float)screen.width;

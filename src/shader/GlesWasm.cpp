@@ -18,17 +18,17 @@ namespace hyprimate::shader {
         std::uint32_t event_code(Event event) {
             switch (event) {
                 case Event::Open:
-                    return HYPRIMATE_OPEN;
+                    return HyprimateOpen;
                 case Event::Close:
-                    return HYPRIMATE_CLOSE;
+                    return HyprimateClose;
                 case Event::Move:
-                    return HYPRIMATE_MOVE;
+                    return HyprimateMove;
                 case Event::Resize:
-                    return HYPRIMATE_RESIZE;
+                    return HyprimateResize;
                 case Event::Workspace:
-                    return HYPRIMATE_WORKSPACE;
+                    return HyprimateWorkspace;
                 case Event::Wallpaper:
-                    return HYPRIMATE_WALLPAPER;
+                    return HyprimateWallpaper;
             }
             std::unreachable();
         }
@@ -36,17 +36,17 @@ namespace hyprimate::shader {
         std::uint32_t type_code(ValueType type) {
             switch (type) {
                 case ValueType::Float:
-                    return HYPRIMATE_FLOAT;
+                    return HyprimateFloat;
                 case ValueType::Int:
-                    return HYPRIMATE_INT;
+                    return HyprimateInt;
                 case ValueType::Bool:
-                    return HYPRIMATE_BOOL;
+                    return HyprimateBool;
                 case ValueType::Vec2:
-                    return HYPRIMATE_VEC2;
+                    return HyprimateVeC2;
                 case ValueType::Vec3:
-                    return HYPRIMATE_VEC3;
+                    return HyprimateVeC3;
                 case ValueType::Vec4:
-                    return HYPRIMATE_VEC4;
+                    return HyprimateVeC4;
             }
             std::unreachable();
         }
@@ -54,11 +54,11 @@ namespace hyprimate::shader {
         std::uint32_t scalar_code(compute::Element type) {
             switch (type) {
                 case compute::Element::Float:
-                    return HYPRIMATE_F32;
+                    return HyprimateF32;
                 case compute::Element::Int:
-                    return HYPRIMATE_I32;
+                    return HyprimateI32;
                 case compute::Element::Uint:
-                    return HYPRIMATE_U32;
+                    return HyprimateU32;
             }
             std::unreachable();
         }
@@ -188,16 +188,16 @@ namespace hyprimate::shader {
                 case wasm::Operation::Frame: {
                     const auto &f = call.frame;
                     std::uint32_t flags = 0;
-                    if (f.pointer_valid) flags |= HYPRIMATE_POINTER_VALID;
-                    if (f.fullscreen) flags |= HYPRIMATE_FULLSCREEN;
-                    if (f.held) flags |= HYPRIMATE_HELD;
-                    if (f.settling) flags |= HYPRIMATE_SETTLING;
+                    if (f.pointer_valid) flags |= HyprimatePointerValid;
+                    if (f.fullscreen) flags |= HyprimateFullscreen;
+                    if (f.held) flags |= HyprimateHeld;
+                    if (f.settling) flags |= HyprimateSettling;
                     HyprimateFrameV1 wire{f.tick,
                         f.seed,
                         event_code(f.event),
                         flags,
-                        call.pass.phase == Phase::Initialize ? HYPRIMATE_INITIALIZE
-                                                             : HYPRIMATE_UPDATE,
+                        call.pass.phase == Phase::Initialize ? HyprimateInitialize
+                                                             : HyprimateUpdate,
                         call.iteration,
                         call.pass.iterations,
                         f.progress,
@@ -253,9 +253,9 @@ namespace hyprimate::shader {
                                : isField ? fieldBytes()
                                          : call.program.package.buffers[ref.index].bytes;
             if (op == wasm::Operation::OutputInfo) {
-                HyprimateOutputV1 wire{isIndices ? HYPRIMATE_INDEX_STREAM
-                                       : isField ? HYPRIMATE_FIELD
-                                                 : HYPRIMATE_BUFFER,
+                HyprimateOutputV1 wire{isIndices ? HyprimateIndexStream
+                                       : isField ? HyprimateField
+                                                 : HyprimateBuffer,
                     static_cast<std::uint32_t>(bytes),
                     0,
                     0,
@@ -472,7 +472,7 @@ namespace hyprimate::shader {
                 HyprimateContinuationFrameResultV1 result{};
                 std::memcpy(&result, data.data(), sizeof result);
                 if (result.version != 1 || result.reserved ||
-                    result.status > HYPRIMATE_CONTINUATION_COMPLETE ||
+                    result.status > HyprimateContinuationComplete ||
                     result.draw_count > decl.max_draws || result.draw_count > state.draws.size() ||
                     data.size() !=
                         sizeof result + result.draw_count * sizeof(HyprimateContinuationDrawV1))
@@ -488,10 +488,10 @@ namespace hyprimate::shader {
                 for (std::size_t i = 0; i < result.draw_count; ++i) {
                     HyprimateContinuationDrawV1 draw{};
                     std::memcpy(&draw, data.data() + sizeof result + i * sizeof draw, sizeof draw);
-                    if (draw.reserved || draw.placement > HYPRIMATE_CONTINUATION_POST_WINDOWS ||
+                    if (draw.reserved || draw.placement > HyprimateContinuationPostWindows ||
                         !(decl.limits.placements & (std::uint64_t{1} << draw.placement)) ||
                         !draw.count || std::uint64_t{draw.first} + draw.count > INT32_MAX ||
-                        (draw.placement == HYPRIMATE_CONTINUATION_UNDER_OWNER
+                        (draw.placement == HyprimateContinuationUnderOwner
                                 ? !draw.producer_token
                                 : draw.producer_token != 0) ||
                         !validRect(draw.clip) || draw.clip[2] <= 0 || draw.clip[3] <= 0)

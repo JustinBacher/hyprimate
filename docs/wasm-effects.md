@@ -191,7 +191,7 @@ For a configurable preference, use `preferred_parameter` instead of
 inside, and `1`–`4` prefer Top, Bottom, Left, and Right, respectively.
 The host prefers that side when usable, otherwise tries the existing
 neighbor-aware edge selection with the same tie-breaker. No usable
-edge is reported as `HYPRIMATE_WINDOW_EDGE_NONE`; it does not deny the
+edge is reported as `HyprimateWindowEdgeNone`; it does not deny the
 effect by itself. Selection reads the immutable configured bank for
 that event, not a parameter value written by the guest during a frame.
 

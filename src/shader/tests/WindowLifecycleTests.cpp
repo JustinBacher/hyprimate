@@ -430,17 +430,16 @@ namespace {
         value.tick = tick;
         value.acquisition_seed = acquisition_seed;
         value.event_seed = event_seed;
-        value.event = event == Event::Open     ? HYPRIMATE_OPEN
-                      : event == Event::Close  ? HYPRIMATE_CLOSE
-                      : event == Event::Resize ? HYPRIMATE_RESIZE
-                                               : HYPRIMATE_MOVE;
+        value.event = event == Event::Open     ? HyprimateOpen
+                      : event == Event::Close  ? HyprimateClose
+                      : event == Event::Resize ? HyprimateResize
+                                               : HyprimateMove;
         value.previous_event = tick == 1 ? HYPRIMATE_WINDOW_NO_PREVIOUS_EVENT
-                                         : static_cast<std::uint32_t>(tick == 2   ? HYPRIMATE_OPEN
-                                                                      : tick == 6 ? HYPRIMATE_CLOSE
-                                                                                  : HYPRIMATE_MOVE);
-        value.phase = HYPRIMATE_WINDOW_OBSERVE;
-        value.flags =
-            HYPRIMATE_WINDOW_POINTER_VALID | (tick <= 2 ? HYPRIMATE_WINDOW_EVENT_ENTRY : 0);
+                                         : static_cast<std::uint32_t>(tick == 2   ? HyprimateOpen
+                                                                      : tick == 6 ? HyprimateClose
+                                                                                  : HyprimateMove);
+        value.phase = HyprimateWindowObserve;
+        value.flags = HyprimateWindowPointerValid | (tick <= 2 ? HyprimateWindowEventEntry : 0);
         value.delta_s = 1.0 / 60.0;
         value.event_elapsed_s = static_cast<double>(tick) / 60.0;
         value.sample_s = value.event_elapsed_s;
@@ -457,7 +456,7 @@ namespace {
         setBox(value.screen);
         setBox(value.work_area);
         if (tick > 1) {
-            value.motion_flags = HYPRIMATE_WINDOW_MOTION_SAMPLE;
+            value.motion_flags = HyprimateWindowMotionSample;
             setBox(value.motion_from_body);
             setBox(value.motion_from_capture);
             setBox(value.motion_body);
@@ -522,7 +521,7 @@ namespace {
     HyprimateWindowObservationV1 worker_observation(
         std::uint64_t tick, std::uint64_t acquisition_seed = ACQUISITION_SEED) {
         auto value = observation(tick, Event::Move, acquisition_seed);
-        value.flags |= HYPRIMATE_WINDOW_MOVEMENT_ENABLED;
+        value.flags |= HyprimateWindowMovementEnabled;
         value.delta_s = 1.0 / 60.0;
         value.sample_s = 1.0 / 60.0;
         return value;
@@ -546,7 +545,7 @@ namespace {
         frame.previous_geometry = frame.geometry;
         frame.pointer_x = static_cast<float>(input.pointer[0]);
         frame.pointer_y = static_cast<float>(input.pointer[1]);
-        frame.pointer_valid = (input.flags & HYPRIMATE_WINDOW_POINTER_VALID) != 0;
+        frame.pointer_valid = (input.flags & HyprimateWindowPointerValid) != 0;
         return frame;
     }
 
@@ -563,9 +562,9 @@ namespace {
                 error.c_str());
         CHECK(observed);
         if (!observed) return WindowProjectStatus::Error;
-        CHECK(result.status == HYPRIMATE_WINDOW_DRAW);
+        CHECK(result.status == HyprimateWindowDraw);
         const auto frame = worker_frame(input);
-        input.phase = HYPRIMATE_WINDOW_PROJECT;
+        input.phase = HyprimateWindowProject;
         input.delta_s = 0.0;
         const auto status = instance.project_worker_window(input, frame, error);
         if (status == WindowProjectStatus::Error)
@@ -621,17 +620,17 @@ namespace {
                 error.c_str());
         CHECK(observed);
         if (!observed) return false;
-        CHECK(result.status == HYPRIMATE_WINDOW_DRAW);
-        CHECK(result.action == HYPRIMATE_WINDOW_ACTION_NONE);
-        input.phase = HYPRIMATE_WINDOW_PROJECT;
+        CHECK(result.status == HyprimateWindowDraw);
+        CHECK(result.action == HyprimateWindowActionNone);
+        input.phase = HyprimateWindowProject;
         input.delta_s = 0.0;
         Frame frame{};
         frame.tick = input.tick;
         frame.seed = input.acquisition_seed;
-        frame.event = input.event == HYPRIMATE_OPEN     ? Event::Open
-                      : input.event == HYPRIMATE_CLOSE  ? Event::Close
-                      : input.event == HYPRIMATE_RESIZE ? Event::Resize
-                                                        : Event::Move;
+        frame.event = input.event == HyprimateOpen     ? Event::Open
+                      : input.event == HyprimateClose  ? Event::Close
+                      : input.event == HyprimateResize ? Event::Resize
+                                                       : Event::Move;
         frame.elapsed = static_cast<float>(input.event_elapsed_s);
         frame.duration = static_cast<float>(input.requested_duration_s);
         frame.width = static_cast<float>(input.capture[2]);
@@ -644,7 +643,7 @@ namespace {
         frame.previous_geometry = frame.geometry;
         frame.pointer_x = static_cast<float>(input.pointer[0]);
         frame.pointer_y = static_cast<float>(input.pointer[1]);
-        frame.pointer_valid = (input.flags & HYPRIMATE_WINDOW_POINTER_VALID) != 0;
+        frame.pointer_valid = (input.flags & HyprimateWindowPointerValid) != 0;
         const bool projected = instance.project_window(input, frame, error);
         if (!projected)
             std::fprintf(stderr,
@@ -759,7 +758,7 @@ namespace {
         auto input = observation(4, Event::Move);
         CHECK(observe_only(instance, input, *values, error));
         auto frame = worker_frame(input);
-        input.phase = HYPRIMATE_WINDOW_PROJECT;
+        input.phase = HyprimateWindowProject;
         input.delta_s = 0;
         const auto rejectedUploads = upload_probe::calls;
         const auto rejectedDraws = draw_probe::indexed_calls;
@@ -778,7 +777,7 @@ namespace {
         CHECK(observe_only(split, split_input, *values, error));
         auto split_frame = worker_frame(split_input);
         split_frame.event = Event::Open;
-        split_input.phase = HYPRIMATE_WINDOW_PROJECT;
+        split_input.phase = HyprimateWindowProject;
         split_input.delta_s = 0;
         CHECK(!split.project_window(split_input, split_frame, error));
         CHECK(error == "invalid window mesh draw count");
@@ -1622,7 +1621,7 @@ namespace {
             target.pixel(8, 16), {9, 7, 64, 128}, "late missed stage cannot alter storage"));
 
         auto bypass = observation(5, Event::Move);
-        bypass.flags |= HYPRIMATE_WINDOW_WORKSPACE_BYPASS;
+        bypass.flags |= HyprimateWindowWorkspaceBypass;
         CHECK(observe_only(instance, bypass, *values, error));
         CHECK(instance.window_pose(WindowPoseSelection::Staged) == nullptr);
         CHECK(instance.window_pose(WindowPoseSelection::Committed) == nullptr);
@@ -1831,7 +1830,7 @@ namespace {
         first.body[0] = 4;
         first.goal_body[0] = 16;
         first.pointer[0] = 12;
-        first.motion_flags = HYPRIMATE_WINDOW_MOTION_SAMPLE;
+        first.motion_flags = HyprimateWindowMotionSample;
         std::copy(std::begin(first.body), std::end(first.body), std::begin(first.motion_from_body));
         std::copy(std::begin(first.body), std::end(first.body), std::begin(first.motion_body));
         std::copy(std::begin(first.capture),
@@ -1848,7 +1847,7 @@ namespace {
         CHECK(render(instance, source, target, WindowDrawMode::Owner, 1, error));
         CHECK(pixel_is(target.pixel(8, 16), {64, 128, 128, 255}, "Project inputs reach raster"));
         auto second = observation(2, Event::Move);
-        second.flags &= ~HYPRIMATE_WINDOW_POINTER_VALID;
+        second.flags &= ~HyprimateWindowPointerValid;
         second.pointer[0] = second.pointer[1] = 0;
         second.sample_s = .5;
         CHECK(!hyprimate_window_local_cursor(&second, xy) && xy[0] == 0 && xy[1] == 0);
@@ -1965,7 +1964,7 @@ namespace {
         CHECK(draw_owner(1) == 0);
         for (std::uint64_t tick = 2; tick <= 7; ++tick) {
             auto input = observation(tick, Event::Close);
-            input.previous_event = tick == 2 ? HYPRIMATE_OPEN : HYPRIMATE_CLOSE;
+            input.previous_event = tick == 2 ? HyprimateOpen : HyprimateClose;
             CHECK(observe_project(instance, input, *values, error));
             const auto finishes = draw_owner(tick);
             CHECK(finishes == (enabled && tick <= 5 ? (tick == 2 ? 2U : 4U) : 0U));
@@ -2935,11 +2934,11 @@ namespace {
         if (!pool) return false;
 
         auto entry = observation(1, Event::Open);
-        entry.flags |= HYPRIMATE_WINDOW_OPEN_ENABLED;
+        entry.flags |= HyprimateWindowOpenEnabled;
         entry.delta_s = 0.04;  // Nine full publication slices and one remainder.
         entry.body[0] = entry.capture[0] = -8;
         auto project = entry;
-        project.phase = HYPRIMATE_WINDOW_PROJECT;
+        project.phase = HyprimateWindowProject;
         project.delta_s = 0;
         std::copy(std::begin(entry.goal_body), std::end(entry.goal_body), std::begin(project.body));
         std::copy(std::begin(entry.rest_capture),
@@ -2952,7 +2951,7 @@ namespace {
         CHECK(instance.initialize(program, 32, 32, error));
         HyprimateWindowStepResultV1 step{};
         CHECK(instance.observe_window(entry, *values, step, error));
-        CHECK(step.status == HYPRIMATE_WINDOW_DRAW && step.action == HYPRIMATE_WINDOW_DRIVE);
+        CHECK(step.status == HyprimateWindowDraw && step.action == HyprimateWindowDrive);
         CHECK(std::equal(std::begin(step.body), std::end(step.body), std::begin(entry.goal_body)));
         CHECK(
             instance.project_worker_window(project, frame, error) == WindowProjectStatus::Awaiting);
@@ -2963,13 +2962,13 @@ namespace {
         std::this_thread::sleep_for(std::chrono::milliseconds{100});
         auto next = project;
         next.tick = 2;
-        next.phase = HYPRIMATE_WINDOW_OBSERVE;
-        next.flags &= ~HYPRIMATE_WINDOW_EVENT_ENTRY;
+        next.phase = HyprimateWindowObserve;
+        next.flags &= ~HyprimateWindowEventEntry;
         next.delta_s = 0.04;
         CHECK(instance.observe_window(next, *values, step, error));
         auto next_frame = worker_frame(next);
         next_frame.event = Event::Open;
-        next.phase = HYPRIMATE_WINDOW_PROJECT;
+        next.phase = HyprimateWindowProject;
         next.delta_s = 0;
         CHECK(
             instance.project_worker_window(next, next_frame, error) == WindowProjectStatus::Staged);
@@ -2977,10 +2976,10 @@ namespace {
         CHECK(instance.authorize_worker_window(2, *pool, error));
         std::this_thread::sleep_for(std::chrono::milliseconds{50});
         next.tick = 3;
-        next.phase = HYPRIMATE_WINDOW_OBSERVE;
+        next.phase = HyprimateWindowObserve;
         CHECK(instance.observe_window(next, *values, step, error));
         next_frame.tick = 3;
-        next.phase = HYPRIMATE_WINDOW_PROJECT;
+        next.phase = HyprimateWindowProject;
         CHECK(
             instance.project_worker_window(next, next_frame, error) == WindowProjectStatus::Staged);
         CHECK(instance.window_worker_serial(true) == 12);
@@ -2993,11 +2992,11 @@ namespace {
         // not fault or publish a native duplicate when the queue is full.
         for (std::uint64_t tick = 4; tick <= 12; ++tick) {
             next.tick = tick;
-            next.phase = HYPRIMATE_WINDOW_OBSERVE;
+            next.phase = HyprimateWindowObserve;
             next.delta_s = 0.05;
             CHECK(instance.observe_window(next, *values, step, error));
             next_frame.tick = tick;
-            next.phase = HYPRIMATE_WINDOW_PROJECT;
+            next.phase = HyprimateWindowProject;
             next.delta_s = 0;
             CHECK(instance.project_worker_window(next, next_frame, error) !=
                   WindowProjectStatus::Error);
@@ -3005,11 +3004,11 @@ namespace {
         }
         std::this_thread::sleep_for(std::chrono::milliseconds{100});
         next.tick = 13;
-        next.phase = HYPRIMATE_WINDOW_OBSERVE;
+        next.phase = HyprimateWindowObserve;
         next.delta_s = 0;
         CHECK(instance.observe_window(next, *values, step, error));
         next_frame.tick = 13;
-        next.phase = HYPRIMATE_WINDOW_PROJECT;
+        next.phase = HyprimateWindowProject;
         CHECK(
             instance.project_worker_window(next, next_frame, error) == WindowProjectStatus::Staged);
         CHECK(instance.window_worker_serial(true) > 12);
@@ -3030,7 +3029,7 @@ namespace {
         overdue.event_elapsed_s = overdue.requested_duration_s * 4 + 0.001;
         CHECK(timed_out.observe_window(overdue, *values, step, error));
         auto overdue_project = overdue;
-        overdue_project.phase = HYPRIMATE_WINDOW_PROJECT;
+        overdue_project.phase = HyprimateWindowProject;
         overdue_project.delta_s = 0;
         std::copy(std::begin(overdue.goal_body),
             std::end(overdue.goal_body),
@@ -3051,13 +3050,13 @@ namespace {
         std::copy(
             std::begin(settled.goal_body), std::end(settled.goal_body), std::begin(settled.body));
         CHECK(at_goal.observe_window(settled, *values, step, error));
-        CHECK(step.status == HYPRIMATE_WINDOW_DRAW && step.action == HYPRIMATE_WINDOW_ACTION_NONE);
+        CHECK(step.status == HyprimateWindowDraw && step.action == HyprimateWindowActionNone);
 
         Instance not_entry;
         CHECK(not_entry.initialize(program, 32, 32, error));
-        entry.flags &= ~HYPRIMATE_WINDOW_EVENT_ENTRY;
+        entry.flags &= ~HyprimateWindowEventEntry;
         CHECK(not_entry.observe_window(entry, *values, step, error));
-        CHECK(step.status == HYPRIMATE_WINDOW_DRAW && step.action == HYPRIMATE_WINDOW_ACTION_NONE);
+        CHECK(step.status == HyprimateWindowDraw && step.action == HyprimateWindowActionNone);
         return g_failures == 0;
     }
 
@@ -3076,14 +3075,14 @@ namespace {
             CHECK(instance.initialize(program, 32, 32, error));
             auto input = observation(1, Event::Open, fullRing ? 0x12340002ULL : 0x12340001ULL);
             input.previous_event = HYPRIMATE_WINDOW_NO_PREVIOUS_EVENT;
-            input.flags |= HYPRIMATE_WINDOW_OPEN_ENABLED;
+            input.flags |= HyprimateWindowOpenEnabled;
             auto frame = worker_frame(input);
             frame.event = Event::Open;
             const auto submit = [&](std::uint64_t tick, double delta) {
                 input.tick = tick;
-                input.flags &= ~HYPRIMATE_WINDOW_EVENT_ENTRY;
-                if (tick == 1) input.flags |= HYPRIMATE_WINDOW_EVENT_ENTRY;
-                input.phase = HYPRIMATE_WINDOW_OBSERVE;
+                input.flags &= ~HyprimateWindowEventEntry;
+                if (tick == 1) input.flags |= HyprimateWindowEventEntry;
+                input.phase = HyprimateWindowObserve;
                 input.delta_s = delta;
                 HyprimateWindowStepResultV1 step{};
                 if (!instance.observe_window(input, *values, step, error)) {
@@ -3091,7 +3090,7 @@ namespace {
                     return WindowProjectStatus::Error;
                 }
                 frame.tick = tick;
-                input.phase = HYPRIMATE_WINDOW_PROJECT;
+                input.phase = HyprimateWindowProject;
                 input.delta_s = 0;
                 const auto status = instance.project_worker_window(input, frame, error);
                 CHECK(status != WindowProjectStatus::Error);
@@ -3161,7 +3160,7 @@ namespace {
         CHECK(!instance.observe_window(duplicate_observation, *values, duplicate_step, error));
         CHECK(!instance.observe_window(worker_observation(0), *values, duplicate_step, error));
         auto duplicate_projection = duplicate_observation;
-        duplicate_projection.phase = HYPRIMATE_WINDOW_PROJECT;
+        duplicate_projection.phase = HyprimateWindowProject;
         duplicate_projection.delta_s = 0;
         CHECK(instance.project_worker_window(duplicate_projection,
                   worker_frame(duplicate_observation),
@@ -3191,9 +3190,9 @@ namespace {
             Instance rejected;
             CHECK(rejected.initialize(program, 32, 32, error));
             auto input = worker_observation(1);
-            if (invalid == 0) input.motion_flags |= HYPRIMATE_WINDOW_RESIZED;
-            if (invalid == 1) input.motion_flags |= HYPRIMATE_WINDOW_WORKSPACE_SHIFTED;
-            if (invalid == 2) input.flags |= HYPRIMATE_WINDOW_WORKSPACE_BYPASS;
+            if (invalid == 0) input.motion_flags |= HyprimateWindowResized;
+            if (invalid == 1) input.motion_flags |= HyprimateWindowWorkspaceShifted;
+            if (invalid == 2) input.flags |= HyprimateWindowWorkspaceBypass;
             HyprimateWindowStepResultV1 result{};
             CHECK(!rejected.observe_window(input, *values, result, error));
             CHECK(rejected.window_pose(WindowPoseSelection::Staged) == nullptr);
@@ -3250,7 +3249,7 @@ namespace {
                 auto repeated_observation = worker_observation(tick);
                 CHECK(
                     !instance.observe_window(repeated_observation, *values, repeated_step, error));
-                repeated_observation.phase = HYPRIMATE_WINDOW_PROJECT;
+                repeated_observation.phase = HyprimateWindowProject;
                 repeated_observation.delta_s = 0;
                 CHECK(instance.project_worker_window(repeated_observation,
                           worker_frame(worker_observation(tick)),
@@ -3641,11 +3640,10 @@ namespace {
         const auto resizeObservation = [](std::uint64_t tick) {
             const unsigned width = tick == 1 ? 32 : 40;
             auto input = observation(tick, Event::Resize, ACQUISITION_SEED, EVENT_SEED, width, 32);
-            input.previous_event =
-                tick == 1 ? HYPRIMATE_WINDOW_NO_PREVIOUS_EVENT : HYPRIMATE_RESIZE;
-            input.flags |= HYPRIMATE_WINDOW_MOVEMENT_ENABLED;
+            input.previous_event = tick == 1 ? HYPRIMATE_WINDOW_NO_PREVIOUS_EVENT : HyprimateResize;
+            input.flags |= HyprimateWindowMovementEnabled;
             if (tick > 1) {
-                input.motion_flags |= HYPRIMATE_WINDOW_RESIZED;
+                input.motion_flags |= HyprimateWindowResized;
                 input.motion_from_body[2] = input.motion_from_capture[2] = 32;
             }
             return input;
@@ -3773,15 +3771,15 @@ namespace {
                 auto input = observation(
                     tick, event, handoff ? 0xface1234U : ACQUISITION_SEED, EVENT_SEED, width, 32);
                 input.previous_event = HYPRIMATE_WINDOW_NO_PREVIOUS_EVENT;
-                input.flags |= HYPRIMATE_WINDOW_MOVEMENT_ENABLED;
+                input.flags |= HyprimateWindowMovementEnabled;
                 input.screen[2] = input.work_area[2] = 32;
                 if (event == Event::Resize && tick > 1) {
-                    input.motion_flags |= HYPRIMATE_WINDOW_RESIZED;
+                    input.motion_flags |= HyprimateWindowResized;
                     input.motion_from_body[2] = input.motion_from_capture[2] = 32;
                 }
                 HyprimateWindowStepResultV1 step{};
                 CHECK(instance.observe_window(input, *values, step, error));
-                input.phase = HYPRIMATE_WINDOW_PROJECT;
+                input.phase = HyprimateWindowProject;
                 input.delta_s = 0;
                 auto frame = worker_frame(input);
                 frame.event = event;
@@ -3814,16 +3812,16 @@ namespace {
                     auto submit = [&](std::uint64_t tick, double capture_x) {
                         auto input = observation(tick, event, ACQUISITION_SEED, EVENT_SEED, 40, 32);
                         input.previous_event = HYPRIMATE_WINDOW_NO_PREVIOUS_EVENT;
-                        input.flags |= HYPRIMATE_WINDOW_MOVEMENT_ENABLED;
+                        input.flags |= HyprimateWindowMovementEnabled;
                         input.screen[2] = input.work_area[2] = 32;
-                        input.motion_flags |= HYPRIMATE_WINDOW_RESIZED;
+                        input.motion_flags |= HyprimateWindowResized;
                         input.motion_from_body[2] = input.motion_from_capture[2] = 32;
                         input.body[0] = input.capture[0] = input.goal_body[0] =
                             input.rest_capture[0] = input.motion_body[0] = input.motion_capture[0] =
                                 capture_x;
                         HyprimateWindowStepResultV1 step{};
                         CHECK(instance.observe_window(input, *values, step, error));
-                        input.phase = HYPRIMATE_WINDOW_PROJECT;
+                        input.phase = HyprimateWindowProject;
                         input.delta_s = 0;
                         auto frame = worker_frame(input);
                         frame.event = event;
@@ -3920,11 +3918,11 @@ namespace {
                 for (std::uint64_t tick = 1; tick <= 48 && !drawn; ++tick) {
                     auto input = observation(tick, event, INDEXED_U16_SEED, EVENT_SEED);
                     input.previous_event = HYPRIMATE_WINDOW_NO_PREVIOUS_EVENT;
-                    input.flags |= HYPRIMATE_WINDOW_MOVEMENT_ENABLED;
+                    input.flags |= HyprimateWindowMovementEnabled;
                     input.scale = scale;
                     HyprimateWindowStepResultV1 step{};
                     CHECK(instance.observe_window(input, *values, step, error));
-                    input.phase = HYPRIMATE_WINDOW_PROJECT;
+                    input.phase = HyprimateWindowProject;
                     input.delta_s = 0;
                     auto frame = worker_frame(input);
                     frame.event = event;
@@ -3949,7 +3947,7 @@ namespace {
                 if (drawn) {
                     auto changed = observation(31, event, INDEXED_U16_SEED, EVENT_SEED);
                     changed.previous_event = HYPRIMATE_WINDOW_NO_PREVIOUS_EVENT;
-                    changed.flags |= HYPRIMATE_WINDOW_MOVEMENT_ENABLED;
+                    changed.flags |= HyprimateWindowMovementEnabled;
                     changed.scale = scale == 1.0 ? 1.5 : 1.0;
                     HyprimateWindowStepResultV1 step{};
                     CHECK(!instance.observe_window(changed, *values, step, error));
@@ -3992,8 +3990,8 @@ namespace {
                         worker_lane_gate.store(3, std::memory_order_release);
                         worker_lane_gate.notify_all();
                     }};
-                    const auto heldFlag = event == Event::Move ? HYPRIMATE_WINDOW_MOVE_HELD
-                                                               : HYPRIMATE_WINDOW_RESIZE_HELD;
+                    const auto heldFlag =
+                        event == Event::Move ? HyprimateWindowMoveHeld : HyprimateWindowResizeHeld;
                     const std::uint64_t seed = UINT64_C(0x725192c0) |
                                                (event == Event::Resize ? 1U : 0U) |
                                                (full ? 2U : 0U);
@@ -4004,7 +4002,7 @@ namespace {
                                       unsigned width) {
                         auto input = observation(tick, event, seed, EVENT_SEED, width, 32);
                         input.previous_event = HYPRIMATE_WINDOW_NO_PREVIOUS_EVENT;
-                        input.flags |= HYPRIMATE_WINDOW_MOVEMENT_ENABLED | (held ? heldFlag : 0);
+                        input.flags |= HyprimateWindowMovementEnabled | (held ? heldFlag : 0);
                         input.delta_s = delta;
                         input.screen[2] = input.work_area[2] = 32;
                         if (!sample) {
@@ -4030,7 +4028,7 @@ namespace {
                         }
                         auto frame = worker_frame(input);
                         frame.event = event;
-                        input.phase = HYPRIMATE_WINDOW_PROJECT;
+                        input.phase = HyprimateWindowProject;
                         input.delta_s = 0;
                         const auto status = instance.project_worker_window(input, frame, error);
                         CHECK(status != WindowProjectStatus::Error &&
@@ -4158,26 +4156,26 @@ namespace {
         Program program;
         std::string error;
         CHECK(program.initialize_window(std::move(package), *values, error, eglGetProcAddress));
-        for (std::uint32_t edge = HYPRIMATE_WINDOW_EDGE_TOP; edge <= HYPRIMATE_WINDOW_EDGE_RIGHT;
+        for (std::uint32_t edge = HyprimateWindowEdgeTop; edge <= HyprimateWindowEdgeRight;
             ++edge) {
             Instance instance;
             CHECK(instance.initialize(program, 32, 32, error));
             auto input = observation(1, Event::Close);
-            input.flags |= HYPRIMATE_WINDOW_DYING;
+            input.flags |= HyprimateWindowDying;
             input.previous_event = HYPRIMATE_WINDOW_NO_PREVIOUS_EVENT;
             input.edge = edge;
             input.edge_frame[0] = 1;
             HyprimateWindowStepResultV1 step{};
             CHECK(instance.observe_window(input, *values, step, error));
             input.tick = 2;
-            input.edge = edge == HYPRIMATE_WINDOW_EDGE_TOP ? HYPRIMATE_WINDOW_EDGE_BOTTOM
-                                                           : HYPRIMATE_WINDOW_EDGE_TOP;
+            input.edge =
+                edge == HyprimateWindowEdgeTop ? HyprimateWindowEdgeBottom : HyprimateWindowEdgeTop;
             CHECK(!instance.observe_window(input, *values, step, error));
         }
         Instance missing;
         CHECK(missing.initialize(program, 32, 32, error));
         auto input = observation(1, Event::Close);
-        input.flags |= HYPRIMATE_WINDOW_DYING;
+        input.flags |= HyprimateWindowDying;
         input.previous_event = HYPRIMATE_WINDOW_NO_PREVIOUS_EVENT;
         HyprimateWindowStepResultV1 step{};
         CHECK(!missing.observe_window(input, *values, step, error));
@@ -4249,10 +4247,10 @@ namespace {
         for (std::uint64_t tick = 1; tick <= 20 && !open_draw_tick; ++tick) {
             auto input = observation(tick, Event::Open);
             input.previous_event = HYPRIMATE_WINDOW_NO_PREVIOUS_EVENT;
-            input.flags |= HYPRIMATE_WINDOW_OPEN_ENABLED;
+            input.flags |= HyprimateWindowOpenEnabled;
             HyprimateWindowStepResultV1 step{};
             CHECK(instance.observe_window(input, *open_values, step, error));
-            input.phase = HYPRIMATE_WINDOW_PROJECT;
+            input.phase = HyprimateWindowProject;
             input.delta_s = 0;
             auto frame = worker_frame(input);
             frame.event = Event::Open;
@@ -4278,15 +4276,15 @@ namespace {
 
         const auto makeCloseObservation = [](std::uint64_t tick) {
             auto input = observation(tick, Event::Close);
-            input.previous_event = HYPRIMATE_OPEN;
-            input.flags |= HYPRIMATE_WINDOW_DYING;
+            input.previous_event = HyprimateOpen;
+            input.flags |= HyprimateWindowDying;
             return input;
         };
         const auto closeTick = open_draw_tick + 1;
         auto close_input = makeCloseObservation(closeTick);
         HyprimateWindowStepResultV1 close_step{};
         CHECK(instance.observe_window(close_input, closeValues, close_step, error));
-        close_input.phase = HYPRIMATE_WINDOW_PROJECT;
+        close_input.phase = HyprimateWindowProject;
         close_input.delta_s = 0;
         auto close_frame = worker_frame(close_input);
         close_frame.event = Event::Close;
@@ -4310,7 +4308,7 @@ namespace {
             auto input = makeCloseObservation(tick);
             HyprimateWindowStepResultV1 step{};
             CHECK(instance.observe_window(input, closeValues, step, error));
-            input.phase = HYPRIMATE_WINDOW_PROJECT;
+            input.phase = HyprimateWindowProject;
             input.delta_s = 0;
             auto frame = worker_frame(input);
             frame.event = Event::Close;
@@ -4368,12 +4366,12 @@ namespace {
         for (std::uint64_t tick = 1; tick <= 80 && !last_tick; ++tick) {
             auto input = observation(tick, Event::Open, 0xabcddcba);
             input.previous_event = HYPRIMATE_WINDOW_NO_PREVIOUS_EVENT;
-            input.flags |= HYPRIMATE_WINDOW_OPEN_ENABLED;
+            input.flags |= HyprimateWindowOpenEnabled;
             HyprimateWindowStepResultV1 step{};
             CHECK(instance.observe_window(input, *values, step, error));
             auto frame = worker_frame(input);
             frame.event = Event::Open;
-            input.phase = HYPRIMATE_WINDOW_PROJECT;
+            input.phase = HyprimateWindowProject;
             input.delta_s = 0;
             const auto status = instance.project_worker_window(input, frame, error);
             CHECK(status != WindowProjectStatus::Error && status != WindowProjectStatus::Complete);
@@ -4401,13 +4399,13 @@ namespace {
         CHECK(instance.select_continuation() == first);
         CHECK(instance.suspend_window_worker_for_drawn_close(first));
         auto input = observation(last_tick + 1, Event::Close, 0xabcddcba);
-        input.previous_event = HYPRIMATE_OPEN;
-        input.flags |= HYPRIMATE_WINDOW_DYING;
+        input.previous_event = HyprimateOpen;
+        input.flags |= HyprimateWindowDying;
         HyprimateWindowStepResultV1 step{};
         CHECK(instance.observe_window(input, bank(0.F, 0.F, 1.F), step, error));
         auto frame = worker_frame(input);
         frame.event = Event::Close;
-        input.phase = HYPRIMATE_WINDOW_PROJECT;
+        input.phase = HyprimateWindowProject;
         input.delta_s = 0;
         CHECK(instance.project_worker_window(input, frame, error) == WindowProjectStatus::Awaiting);
         CHECK(instance.authorize_worker_window(input.tick, *pool, error));
@@ -4426,12 +4424,12 @@ namespace {
         for (std::uint64_t tick = input.tick + 1; tick <= input.tick + 30 && !close_drawn; ++tick) {
             std::this_thread::sleep_for(std::chrono::milliseconds{2});
             auto next = observation(tick, Event::Close, 0xabcddcba);
-            next.previous_event = HYPRIMATE_OPEN;
-            next.flags |= HYPRIMATE_WINDOW_DYING;
+            next.previous_event = HyprimateOpen;
+            next.flags |= HyprimateWindowDying;
             CHECK(instance.observe_window(next, bank(0.F, 0.F, 1.F), step, error));
             auto next_frame = worker_frame(next);
             next_frame.event = Event::Close;
-            next.phase = HYPRIMATE_WINDOW_PROJECT;
+            next.phase = HyprimateWindowProject;
             next.delta_s = 0;
             const auto status = instance.project_worker_window(next, next_frame, error);
             CHECK(status != WindowProjectStatus::Error && status != WindowProjectStatus::Complete);
@@ -4475,13 +4473,13 @@ namespace {
         for (std::uint64_t tick = 1; tick <= 40 && draws < 5; ++tick) {
             auto input = observation(tick, Event::Open, 0xabcddcba);
             input.previous_event = HYPRIMATE_WINDOW_NO_PREVIOUS_EVENT;
-            input.flags |= HYPRIMATE_WINDOW_OPEN_ENABLED;
+            input.flags |= HyprimateWindowOpenEnabled;
             input.event_elapsed_s = 0;
             HyprimateWindowStepResultV1 step{};
             CHECK(instance.observe_window(input, *values, step, error));
             auto frame = worker_frame(input);
             frame.event = Event::Open;
-            input.phase = HYPRIMATE_WINDOW_PROJECT;
+            input.phase = HyprimateWindowProject;
             input.delta_s = 0;
             const auto status = instance.project_worker_window(input, frame, error);
             CHECK(status != WindowProjectStatus::Error && status != WindowProjectStatus::Complete);
@@ -4579,8 +4577,8 @@ namespace {
             CHECK(render(instance, source, target, WindowDrawMode::Replay, 1, error));
             CHECK(pixel_is(target.pixel(8, 16), {40, 20, 10, 128}, "color survives matte replay"));
             auto close = observation(2, Event::Close);
-            close.previous_event = HYPRIMATE_OPEN;
-            close.flags |= HYPRIMATE_WINDOW_DYING | HYPRIMATE_WINDOW_EVENT_ENTRY;
+            close.previous_event = HyprimateOpen;
+            close.flags |= HyprimateWindowDying | HyprimateWindowEventEntry;
             if (observe_project(instance, close, *values, error)) {
                 CHECK(render(instance, source, target, WindowDrawMode::Owner, 2, error));
                 CHECK(pixel_is(target.pixel(16, 16),
@@ -4696,9 +4694,9 @@ namespace {
                     assign(input.motion_from_body);
                     assign(input.motion_body);
                 }
-                input.flags |= HYPRIMATE_WINDOW_POINTER_VALID;
+                input.flags |= HyprimateWindowPointerValid;
                 if (event == Event::Close)
-                    input.flags |= HYPRIMATE_WINDOW_DYING | HYPRIMATE_WINDOW_EVENT_ENTRY;
+                    input.flags |= HyprimateWindowDying | HyprimateWindowEventEntry;
                 return input;
             };
             auto raster_pair = [&](WindowDrawMode mode, std::uint64_t tick) {
@@ -4955,7 +4953,7 @@ namespace {
             // Missing either clear would leave the underlying checkerboard altered.
             auto finished = input_for(3, Event::Close, {11.0, 8.0, 16.0, 19.0});
             finished.event_elapsed_s = finished.requested_duration_s;
-            finished.previous_event = HYPRIMATE_CLOSE;
+            finished.previous_event = HyprimateClose;
             CHECK(observe_project(instance, finished, bank(0.F, 1.F, 0.F), error));
             color.target.private_clip =
                 Clip{0, 0, static_cast<GLsizei>(extent / 2), static_cast<GLsizei>(extent)};
@@ -5209,7 +5207,7 @@ namespace {
                     const auto currentTick = tick + 1;
                     auto held = worker_observation(currentTick, seed);
                     held.previous_event = HYPRIMATE_WINDOW_NO_PREVIOUS_EVENT;
-                    held.flags |= HYPRIMATE_WINDOW_MOVE_HELD;
+                    held.flags |= HyprimateWindowMoveHeld;
                     held.motion_flags = 0;
                     std::fill(
                         std::begin(held.motion_from_body), std::end(held.motion_from_body), 0);
@@ -5347,7 +5345,7 @@ namespace {
             CHECK(initialized);
             if (!initialized) return;
             auto input = observation(1, event, available ? 99 : 1);
-            if (bypass) input.flags |= HYPRIMATE_WINDOW_WORKSPACE_BYPASS;
+            if (bypass) input.flags |= HyprimateWindowWorkspaceBypass;
             HyprimateWindowStepResultV1 result{};
             const bool observed = layout ? instance.observe_window_with_output_layout(
                                                input, *values, result, error, *layout)
@@ -5355,7 +5353,7 @@ namespace {
             if (!observed) std::fprintf(stderr, "layout observe: %s\n", error.c_str());
             CHECK(observed);
             if (!observed || !project) return;
-            input.phase = HYPRIMATE_WINDOW_PROJECT;
+            input.phase = HyprimateWindowProject;
             input.delta_s = 0;
             Frame frame{};
             frame.tick = input.tick;
@@ -5847,17 +5845,17 @@ namespace {
         CHECK(model != nullptr);
         if (!model) return false;
         input = *model;
-        input.phase = HYPRIMATE_WINDOW_PROJECT;
+        input.phase = HyprimateWindowProject;
         input.delta_s = 0;
         return true;
     }
 
     Frame capture_frame(const HyprimateWindowObservationV1 &input) {
         auto frame = worker_frame(input);
-        frame.event = input.event == HYPRIMATE_OPEN     ? Event::Open
-                      : input.event == HYPRIMATE_CLOSE  ? Event::Close
-                      : input.event == HYPRIMATE_RESIZE ? Event::Resize
-                                                        : Event::Move;
+        frame.event = input.event == HyprimateOpen     ? Event::Open
+                      : input.event == HyprimateClose  ? Event::Close
+                      : input.event == HyprimateResize ? Event::Resize
+                                                       : Event::Move;
         return frame;
     }
 
@@ -5996,7 +5994,7 @@ namespace {
         }
         for (std::uint64_t tick = 2; tick <= 6; ++tick) {
             auto input = observation(tick, Event::Close);
-            input.previous_event = tick == 2 ? HYPRIMATE_OPEN : HYPRIMATE_CLOSE;
+            input.previous_event = tick == 2 ? HyprimateOpen : HyprimateClose;
             CHECK(observe_project(instance, input, *values, error));
             CHECK(observe_project(control, input, *values, error));
             const auto *stage = instance.window_pose(WindowPoseSelection::Staged);
@@ -6006,7 +6004,7 @@ namespace {
             const auto old_pixel = owner.pixel(16, 16);
             HyprimateWindowObservationV1 capture{};
             const bool have_capture = capture_input(instance, capture);
-            CHECK(have_capture && capture.event == HYPRIMATE_CLOSE);
+            CHECK(have_capture && capture.event == HyprimateClose);
             std::fflush(stderr);
             const auto log_before = std::ftell(log);
             finish_probe::calls = 0;
@@ -6636,7 +6634,7 @@ namespace {
                   (committed3 ? committed3->pose.progress : -1.F));
 
         auto bypass_tick = observation(4, Event::Move);
-        bypass_tick.flags |= HYPRIMATE_WINDOW_WORKSPACE_BYPASS;
+        bypass_tick.flags |= HyprimateWindowWorkspaceBypass;
         CHECK(observe_only(primary, bypass_tick, green, error));
         CHECK(primary.window_pose(WindowPoseSelection::Committed) == nullptr);
         CHECK(observe_only(primary, observation(5, Event::Close), green, error));

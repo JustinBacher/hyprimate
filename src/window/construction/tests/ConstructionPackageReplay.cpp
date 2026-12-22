@@ -49,11 +49,11 @@ namespace {
         o.tick = tick;
         o.acquisition_seed = 7;
         o.event_seed = SEED;
-        o.event = HYPRIMATE_OPEN;
+        o.event = HyprimateOpen;
         o.previous_event = HYPRIMATE_WINDOW_NO_PREVIOUS_EVENT;
-        o.phase = HYPRIMATE_WINDOW_OBSERVE;
-        o.flags = HYPRIMATE_WINDOW_OPEN_ENABLED | HYPRIMATE_WINDOW_WORKSPACE_VISIBLE;
-        if (tick == 1) o.flags |= HYPRIMATE_WINDOW_EVENT_ENTRY;
+        o.phase = HyprimateWindowObserve;
+        o.flags = HyprimateWindowOpenEnabled | HyprimateWindowWorkspaceVisible;
+        if (tick == 1) o.flags |= HyprimateWindowEventEntry;
         o.delta_s = DT;
         o.event_elapsed_s = tick * DT;
         o.requested_duration_s = DURATION;
@@ -206,17 +206,17 @@ namespace {
             step.elapsed = DT;
             step.capture = capture;
             native.step(step);
-            const auto expected = !native.active()           ? HYPRIMATE_WINDOW_COMPLETE
-                                  : identity(native.batch()) ? HYPRIMATE_WINDOW_NATIVE
-                                                             : HYPRIMATE_WINDOW_DRAW;
+            const auto expected = !native.active()           ? HyprimateWindowComplete
+                                  : identity(native.batch()) ? HyprimateWindowNative
+                                                             : HyprimateWindowDraw;
             HyprimateWindowStepResultV1 result{};
             const bool accepted = instance.observe_window(o, *values, result, error);
             require(accepted && result.status == expected,
                 "fractional open status mismatch at " + std::to_string(tick) +
                     " expected=" + std::to_string(expected) +
                     " actual=" + std::to_string(result.status) + " " + error);
-            if (expected == HYPRIMATE_WINDOW_COMPLETE) break;
-            if (expected != HYPRIMATE_WINDOW_DRAW || (tick != 32 && tick != 64)) continue;
+            if (expected == HyprimateWindowComplete) break;
+            if (expected != HyprimateWindowDraw || (tick != 32 && tick != 64)) continue;
             const auto view = CConstructionMaterial::prepare_view({.canvas = {0, 0, OUT_W, OUT_H},
                 .source = {200, 180, double(widthValue), double(heightValue)},
                 .body = body,
@@ -225,7 +225,7 @@ namespace {
                 .image_size = {double(widthValue), double(heightValue)},
                 .scale = current_scale});
             require(bool(view), "fractional native view rejected");
-            o.phase = HYPRIMATE_WINDOW_PROJECT;
+            o.phase = HyprimateWindowProject;
             o.delta_s = 0;
             s::Frame frame{};
             frame.tick = tick;
@@ -282,10 +282,10 @@ namespace {
             Box body = BODY;
             body.x += tick <= 30 ? 2 * tick : tick <= 45 ? 60 - 2 * (tick - 30) : 30;
             auto o = observation(tick);
-            o.event = HYPRIMATE_MOVE;
-            o.flags = HYPRIMATE_WINDOW_MOVEMENT_ENABLED | HYPRIMATE_WINDOW_WORKSPACE_VISIBLE;
-            if (tick == 1) o.flags |= HYPRIMATE_WINDOW_EVENT_ENTRY;
-            if (tick <= 75) o.flags |= HYPRIMATE_WINDOW_MOVE_HELD;
+            o.event = HyprimateMove;
+            o.flags = HyprimateWindowMovementEnabled | HyprimateWindowWorkspaceVisible;
+            if (tick == 1) o.flags |= HyprimateWindowEventEntry;
+            if (tick <= 75) o.flags |= HyprimateWindowMoveHeld;
             put(o.body, body);
             put(o.capture, body);
             animation::Step step{};
@@ -297,8 +297,8 @@ namespace {
             step.movement_enabled = true;
             step.held = tick <= 75;
             if (body.x != previous.x) {
-                o.motion_flags = HYPRIMATE_WINDOW_MOTION_SAMPLE | HYPRIMATE_WINDOW_TRANSLATED |
-                                 HYPRIMATE_WINDOW_CAPTURE_CHANGED;
+                o.motion_flags = HyprimateWindowMotionSample | HyprimateWindowTranslated |
+                                 HyprimateWindowCaptureChanged;
                 o.sample_s = DT;
                 put(o.motion_from_body, previous);
                 put(o.motion_from_capture, previous);
@@ -314,18 +314,18 @@ namespace {
             }
             const auto FRAME = native.advance(step);
             require(!FRAME.interrupted, "native carry interrupted");
-            const auto EXPECTED = !FRAME.running              ? HYPRIMATE_WINDOW_COMPLETE
-                                  : FRAME.native_presentation ? HYPRIMATE_WINDOW_NATIVE
-                                                              : HYPRIMATE_WINDOW_DRAW;
+            const auto EXPECTED = !FRAME.running              ? HyprimateWindowComplete
+                                  : FRAME.native_presentation ? HyprimateWindowNative
+                                                              : HyprimateWindowDraw;
             HyprimateWindowStepResultV1 result{};
             require(instance.observe_window(o, *values, result, error), "carry observe: " + error);
-            require(result.status == EXPECTED && result.action == HYPRIMATE_WINDOW_ACTION_NONE,
+            require(result.status == EXPECTED && result.action == HyprimateWindowActionNone,
                 "carry lifecycle mismatch at " + std::to_string(tick));
-            if (EXPECTED == HYPRIMATE_WINDOW_COMPLETE) {
+            if (EXPECTED == HyprimateWindowComplete) {
                 completed = true;
                 break;
             }
-            if (EXPECTED == HYPRIMATE_WINDOW_NATIVE) {
+            if (EXPECTED == HyprimateWindowNative) {
                 saw_native = true;
                 previous = body;
                 continue;
@@ -344,7 +344,7 @@ namespace {
                     q.uv == std::array{0.F, 0.F, float(W), float(H)})
                     saw_settled_source = true;
             }
-            o.phase = HYPRIMATE_WINDOW_PROJECT;
+            o.phase = HyprimateWindowProject;
             o.delta_s = 0;
             s::Frame project{};
             project.tick = tick;
@@ -442,11 +442,11 @@ namespace {
             s::Instance denied;
             require(denied.initialize(program, W, H, error), error);
             auto o = observation(1);
-            o.event = HYPRIMATE_MOVE;
-            o.flags = HYPRIMATE_WINDOW_EVENT_ENTRY | HYPRIMATE_WINDOW_MOVEMENT_ENABLED |
-                      HYPRIMATE_WINDOW_WORKSPACE_VISIBLE | HYPRIMATE_WINDOW_MOVE_HELD;
-            o.motion_flags = HYPRIMATE_WINDOW_MOTION_SAMPLE | HYPRIMATE_WINDOW_TRANSLATED |
-                             HYPRIMATE_WINDOW_CAPTURE_CHANGED;
+            o.event = HyprimateMove;
+            o.flags = HyprimateWindowEventEntry | HyprimateWindowMovementEnabled |
+                      HyprimateWindowWorkspaceVisible | HyprimateWindowMoveHeld;
+            o.motion_flags = HyprimateWindowMotionSample | HyprimateWindowTranslated |
+                             HyprimateWindowCaptureChanged;
             o.sample_s = DT;
             put(o.motion_from_body, BODY);
             put(o.motion_from_capture, BODY);
@@ -464,10 +464,10 @@ namespace {
                 put(o.motion_body, Box{});
                 put(o.motion_capture, Box{});
             }
-            if (invalid == 1) o.motion_flags &= ~HYPRIMATE_WINDOW_TRANSLATED;
-            if (invalid == 2) o.motion_flags |= HYPRIMATE_WINDOW_WORKSPACE_SHIFTED;
-            if (invalid == 3) o.flags |= HYPRIMATE_WINDOW_RETAINED_EVENT_ENTRY;
-            if (invalid == 4) o.flags &= ~HYPRIMATE_WINDOW_WORKSPACE_VISIBLE;
+            if (invalid == 1) o.motion_flags &= ~HyprimateWindowTranslated;
+            if (invalid == 2) o.motion_flags |= HyprimateWindowWorkspaceShifted;
+            if (invalid == 3) o.flags |= HyprimateWindowRetainedEventEntry;
+            if (invalid == 4) o.flags &= ~HyprimateWindowWorkspaceVisible;
             if (invalid == 5) o.scale = 0;
             if (invalid == 6) o.motion_from_capture[2] = 0;
             HyprimateWindowStepResultV1 result{};
@@ -476,7 +476,7 @@ namespace {
                 // stays pending; it must not fault the instance (the grab may
                 // simply not have moved yet). Malformed samples still reject.
                 require(denied.observe_window(o, *values, result, error) &&
-                            result.status == HYPRIMATE_WINDOW_NATIVE,
+                            result.status == HyprimateWindowNative,
                     "stationary held carry entry faulted: " + error);
             } else {
                 require(!denied.observe_window(o, *values, result, error),
@@ -494,12 +494,11 @@ namespace {
             HyprimateWindowStepResultV1 result{};
             for (unsigned tick = 1; tick <= 3; ++tick) {
                 auto o = observation(tick);
-                o.event = HYPRIMATE_MOVE;
-                o.flags = HYPRIMATE_WINDOW_MOVEMENT_ENABLED | HYPRIMATE_WINDOW_WORKSPACE_VISIBLE |
-                          HYPRIMATE_WINDOW_MOVE_HELD |
-                          (tick == 1 ? HYPRIMATE_WINDOW_EVENT_ENTRY : 0);
+                o.event = HyprimateMove;
+                o.flags = HyprimateWindowMovementEnabled | HyprimateWindowWorkspaceVisible |
+                          HyprimateWindowMoveHeld | (tick == 1 ? HyprimateWindowEventEntry : 0);
                 require(held.observe_window(o, *values, result, error) &&
-                            result.status == HYPRIMATE_WINDOW_NATIVE,
+                            result.status == HyprimateWindowNative,
                     "stationary held carry did not defer natively: " + error);
             }
             construction::MotionSite reference(7, variant);
@@ -510,9 +509,9 @@ namespace {
                 Box body = BODY;
                 body.x += k <= 30 ? 2 * int(k) : k <= 45 ? int(60 - 2 * (k - 30)) : 30;
                 auto o = observation(tick);
-                o.event = HYPRIMATE_MOVE;
-                o.flags = HYPRIMATE_WINDOW_MOVEMENT_ENABLED | HYPRIMATE_WINDOW_WORKSPACE_VISIBLE |
-                          (k <= 75 ? HYPRIMATE_WINDOW_MOVE_HELD : 0);
+                o.event = HyprimateMove;
+                o.flags = HyprimateWindowMovementEnabled | HyprimateWindowWorkspaceVisible |
+                          (k <= 75 ? HyprimateWindowMoveHeld : 0);
                 put(o.body, body);
                 put(o.capture, body);
                 animation::Step step{};
@@ -524,8 +523,8 @@ namespace {
                 step.movement_enabled = true;
                 step.held = k <= 75;
                 if (body.x != previous.x) {
-                    o.motion_flags = HYPRIMATE_WINDOW_MOTION_SAMPLE | HYPRIMATE_WINDOW_TRANSLATED |
-                                     HYPRIMATE_WINDOW_CAPTURE_CHANGED;
+                    o.motion_flags = HyprimateWindowMotionSample | HyprimateWindowTranslated |
+                                     HyprimateWindowCaptureChanged;
                     o.sample_s = DT;
                     put(o.motion_from_body, previous);
                     put(o.motion_from_capture, previous);
@@ -542,11 +541,11 @@ namespace {
                 const auto FRAME = reference.advance(step);
                 require(!FRAME.interrupted && held.observe_window(o, *values, result, error),
                     "held-stationary carry failed after deferral: " + error);
-                const auto EXPECTED = !FRAME.running              ? HYPRIMATE_WINDOW_COMPLETE
-                                      : FRAME.native_presentation ? HYPRIMATE_WINDOW_NATIVE
-                                                                  : HYPRIMATE_WINDOW_DRAW;
+                const auto EXPECTED = !FRAME.running              ? HyprimateWindowComplete
+                                      : FRAME.native_presentation ? HyprimateWindowNative
+                                                                  : HyprimateWindowDraw;
                 require(result.status == EXPECTED, "held-stationary carry lifecycle mismatch");
-                saw_draw |= EXPECTED == HYPRIMATE_WINDOW_DRAW;
+                saw_draw |= EXPECTED == HyprimateWindowDraw;
                 previous = body;
                 if (!FRAME.running) {
                     finished = true;
@@ -564,31 +563,30 @@ namespace {
             HyprimateWindowStepResultV1 result{};
             for (unsigned tick = 1; tick <= 3; ++tick) {
                 auto o = observation(tick);
-                o.event = HYPRIMATE_MOVE;
-                o.flags = HYPRIMATE_WINDOW_MOVEMENT_ENABLED | HYPRIMATE_WINDOW_WORKSPACE_VISIBLE |
-                          HYPRIMATE_WINDOW_MOVE_HELD |
-                          (tick == 1 ? HYPRIMATE_WINDOW_EVENT_ENTRY : 0);
+                o.event = HyprimateMove;
+                o.flags = HyprimateWindowMovementEnabled | HyprimateWindowWorkspaceVisible |
+                          HyprimateWindowMoveHeld | (tick == 1 ? HyprimateWindowEventEntry : 0);
                 require(released.observe_window(o, *values, result, error) &&
-                            result.status == HYPRIMATE_WINDOW_NATIVE,
+                            result.status == HyprimateWindowNative,
                     "held-stationary carry did not defer natively: " + error);
             }
             {
                 auto o = observation(4);
-                o.event = HYPRIMATE_MOVE;
-                o.flags = HYPRIMATE_WINDOW_MOVEMENT_ENABLED | HYPRIMATE_WINDOW_WORKSPACE_VISIBLE;
+                o.event = HyprimateMove;
+                o.flags = HyprimateWindowMovementEnabled | HyprimateWindowWorkspaceVisible;
                 require(released.observe_window(o, *values, result, error) &&
-                            result.status == HYPRIMATE_WINDOW_COMPLETE,
+                            result.status == HyprimateWindowComplete,
                     "released stationary carry did not complete: " + error);
             }
             s::Instance unheld;
             require(unheld.initialize(program, W, H, error), error);
             {
                 auto o = observation(1);
-                o.event = HYPRIMATE_MOVE;
-                o.flags = HYPRIMATE_WINDOW_EVENT_ENTRY | HYPRIMATE_WINDOW_MOVEMENT_ENABLED |
-                          HYPRIMATE_WINDOW_WORKSPACE_VISIBLE;
+                o.event = HyprimateMove;
+                o.flags = HyprimateWindowEventEntry | HyprimateWindowMovementEnabled |
+                          HyprimateWindowWorkspaceVisible;
                 require(unheld.observe_window(o, *values, result, error) &&
-                            result.status == HYPRIMATE_WINDOW_COMPLETE,
+                            result.status == HyprimateWindowComplete,
                     "unheld sample-less carry entry did not complete: " + error);
             }
         }
@@ -602,8 +600,8 @@ namespace {
             bool finished = false;
             for (unsigned tick = 1; tick <= 180; ++tick) {
                 auto o = observation(tick);
-                o.event = HYPRIMATE_MOVE;
-                o.flags = HYPRIMATE_WINDOW_MOVEMENT_ENABLED | HYPRIMATE_WINDOW_WORKSPACE_VISIBLE;
+                o.event = HyprimateMove;
+                o.flags = HyprimateWindowMovementEnabled | HyprimateWindowWorkspaceVisible;
                 put(o.body, moved);
                 put(o.capture, moved);
                 animation::Step step{};
@@ -614,9 +612,9 @@ namespace {
                 step.work_area = SCREEN;
                 step.movement_enabled = true;
                 if (tick == 1) {
-                    o.flags |= HYPRIMATE_WINDOW_EVENT_ENTRY;
-                    o.motion_flags = HYPRIMATE_WINDOW_MOTION_SAMPLE | HYPRIMATE_WINDOW_TRANSLATED |
-                                     HYPRIMATE_WINDOW_CAPTURE_CHANGED;
+                    o.flags |= HyprimateWindowEventEntry;
+                    o.motion_flags = HyprimateWindowMotionSample | HyprimateWindowTranslated |
+                                     HyprimateWindowCaptureChanged;
                     o.sample_s = DT;
                     put(o.motion_from_body, BODY);
                     put(o.motion_from_capture, BODY);
@@ -634,10 +632,10 @@ namespace {
                 require(
                     !FRAME.interrupted && programmatic.observe_window(o, *values, result, error),
                     "programmatic carry failed: " + error);
-                const auto EXPECTED = !FRAME.running              ? HYPRIMATE_WINDOW_COMPLETE
-                                      : FRAME.native_presentation ? HYPRIMATE_WINDOW_NATIVE
-                                                                  : HYPRIMATE_WINDOW_DRAW;
-                require(result.status == EXPECTED && result.action == HYPRIMATE_WINDOW_ACTION_NONE,
+                const auto EXPECTED = !FRAME.running              ? HyprimateWindowComplete
+                                      : FRAME.native_presentation ? HyprimateWindowNative
+                                                                  : HyprimateWindowDraw;
+                require(result.status == EXPECTED && result.action == HyprimateWindowActionNone,
                     "programmatic carry lifecycle mismatch");
                 if (!FRAME.running) {
                     finished = true;
@@ -650,11 +648,11 @@ namespace {
             s::Instance changed;
             require(changed.initialize(program, W, H, error), error);
             auto o = observation(1);
-            o.event = HYPRIMATE_MOVE;
-            o.flags = HYPRIMATE_WINDOW_EVENT_ENTRY | HYPRIMATE_WINDOW_MOVEMENT_ENABLED |
-                      HYPRIMATE_WINDOW_WORKSPACE_VISIBLE;
-            o.motion_flags = HYPRIMATE_WINDOW_MOTION_SAMPLE | HYPRIMATE_WINDOW_TRANSLATED |
-                             HYPRIMATE_WINDOW_CAPTURE_CHANGED;
+            o.event = HyprimateMove;
+            o.flags = HyprimateWindowEventEntry | HyprimateWindowMovementEnabled |
+                      HyprimateWindowWorkspaceVisible;
+            o.motion_flags = HyprimateWindowMotionSample | HyprimateWindowTranslated |
+                             HyprimateWindowCaptureChanged;
             o.sample_s = DT;
             put(o.motion_from_body, BODY);
             put(o.motion_from_capture, BODY);
@@ -668,7 +666,7 @@ namespace {
             require(changed.observe_window(o, *values, result, error),
                 "carry acquisition failed: " + error);
             o.tick = 2;
-            o.flags &= ~HYPRIMATE_WINDOW_EVENT_ENTRY;
+            o.flags &= ~HyprimateWindowEventEntry;
             o.motion_flags = 0;
             o.capture[2] += 1;
             require(!changed.observe_window(o, *values, result, error),
@@ -721,10 +719,10 @@ namespace {
             shrank |= body.w < previous.w;
             reversed |= tick > 50 && body.w > previous.w;
             auto o = observation(tick);
-            o.event = HYPRIMATE_RESIZE;
-            o.flags = HYPRIMATE_WINDOW_MOVEMENT_ENABLED | HYPRIMATE_WINDOW_WORKSPACE_VISIBLE;
-            if (tick == 1) o.flags |= HYPRIMATE_WINDOW_EVENT_ENTRY;
-            if (tick <= 75) o.flags |= HYPRIMATE_WINDOW_RESIZE_HELD;
+            o.event = HyprimateResize;
+            o.flags = HyprimateWindowMovementEnabled | HyprimateWindowWorkspaceVisible;
+            if (tick == 1) o.flags |= HyprimateWindowEventEntry;
+            if (tick <= 75) o.flags |= HyprimateWindowResizeHeld;
             put(o.body, body);
             put(o.capture, CAPTURE);
             animation::Step step{};
@@ -736,8 +734,8 @@ namespace {
             step.movement_enabled = true;
             step.resize_held = tick <= 75;
             if (CHANGED) {
-                o.motion_flags = HYPRIMATE_WINDOW_MOTION_SAMPLE | HYPRIMATE_WINDOW_TRANSLATED |
-                                 HYPRIMATE_WINDOW_RESIZED | HYPRIMATE_WINDOW_CAPTURE_CHANGED;
+                o.motion_flags = HyprimateWindowMotionSample | HyprimateWindowTranslated |
+                                 HyprimateWindowResized | HyprimateWindowCaptureChanged;
                 o.sample_s = DT;
                 put(o.motion_from_body, previous);
                 put(o.motion_from_capture, OLD_CAPTURE);
@@ -754,20 +752,20 @@ namespace {
             }
             const auto FRAME = native.advance(step);
             require(!FRAME.interrupted, "native resize interrupted");
-            const auto EXPECTED = !FRAME.running              ? HYPRIMATE_WINDOW_COMPLETE
-                                  : FRAME.native_presentation ? HYPRIMATE_WINDOW_NATIVE
-                                                              : HYPRIMATE_WINDOW_DRAW;
+            const auto EXPECTED = !FRAME.running              ? HyprimateWindowComplete
+                                  : FRAME.native_presentation ? HyprimateWindowNative
+                                                              : HyprimateWindowDraw;
             HyprimateWindowStepResultV1 result{};
             require(instance.observe_window(o, *values, result, error), "resize observe: " + error);
-            require(result.status == EXPECTED && result.action == HYPRIMATE_WINDOW_ACTION_NONE,
+            require(result.status == EXPECTED && result.action == HyprimateWindowActionNone,
                 "resize lifecycle mismatch at " + std::to_string(tick));
-            if (EXPECTED == HYPRIMATE_WINDOW_COMPLETE) {
+            if (EXPECTED == HyprimateWindowComplete) {
                 require(!instance.window_pose(s::WindowPoseSelection::Committed),
                     "resize completion retained pose");
                 completed = true;
                 break;
             }
-            if (EXPECTED == HYPRIMATE_WINDOW_NATIVE) {
+            if (EXPECTED == HyprimateWindowNative) {
                 saw_native = true;
                 previous = body;
                 previous_tick = 0;
@@ -784,7 +782,7 @@ namespace {
                 "resize did not use current capture as intact source");
             for (std::size_t i = 1; i < batch.count; ++i)
                 saw_crew |= batch.quads[i].surface == ConstructionSurface::Atlas;
-            o.phase = HYPRIMATE_WINDOW_PROJECT;
+            o.phase = HyprimateWindowProject;
             o.delta_s = 0;
             s::Frame project{};
             project.tick = tick;
@@ -916,11 +914,11 @@ namespace {
             s::Instance denied;
             require(denied.initialize(program, W, H, error), error);
             auto o = observation(1);
-            o.event = HYPRIMATE_RESIZE;
-            o.flags = HYPRIMATE_WINDOW_EVENT_ENTRY | HYPRIMATE_WINDOW_MOVEMENT_ENABLED |
-                      HYPRIMATE_WINDOW_WORKSPACE_VISIBLE | HYPRIMATE_WINDOW_RESIZE_HELD;
-            o.motion_flags = HYPRIMATE_WINDOW_MOTION_SAMPLE | HYPRIMATE_WINDOW_RESIZED |
-                             HYPRIMATE_WINDOW_CAPTURE_CHANGED;
+            o.event = HyprimateResize;
+            o.flags = HyprimateWindowEventEntry | HyprimateWindowMovementEnabled |
+                      HyprimateWindowWorkspaceVisible | HyprimateWindowResizeHeld;
+            o.motion_flags = HyprimateWindowMotionSample | HyprimateWindowResized |
+                             HyprimateWindowCaptureChanged;
             o.sample_s = DT;
             Box body = BODY;
             body.w += 2;
@@ -938,32 +936,32 @@ namespace {
                 put(o.motion_body, Box{});
                 put(o.motion_capture, Box{});
             }
-            if (invalid == 1) o.flags |= HYPRIMATE_WINDOW_RETAINED_EVENT_ENTRY;
+            if (invalid == 1) o.flags |= HyprimateWindowRetainedEventEntry;
             if (invalid >= 2 && invalid <= 4)
-                o.previous_event = invalid == 2   ? HYPRIMATE_MOVE
-                                   : invalid == 3 ? HYPRIMATE_OPEN
-                                                  : HYPRIMATE_CLOSE;
-            if (invalid == 5) o.flags |= HYPRIMATE_WINDOW_WORKSPACE_MOVING;
-            if (invalid == 6) o.motion_flags |= HYPRIMATE_WINDOW_WORKSPACE_SHIFTED;
+                o.previous_event = invalid == 2   ? HyprimateMove
+                                   : invalid == 3 ? HyprimateOpen
+                                                  : HyprimateClose;
+            if (invalid == 5) o.flags |= HyprimateWindowWorkspaceMoving;
+            if (invalid == 6) o.motion_flags |= HyprimateWindowWorkspaceShifted;
             if (invalid == 7) o.scale = 0;
             if (invalid == 8) o.capture[0] += .5;
-            if (invalid == 9) o.flags &= ~HYPRIMATE_WINDOW_MOVEMENT_ENABLED;
+            if (invalid == 9) o.flags &= ~HyprimateWindowMovementEnabled;
             if (invalid == 10) o.motion_from_capture[0] += .5;
-            if (invalid == 11) o.motion_flags &= ~HYPRIMATE_WINDOW_RESIZED;
+            if (invalid == 11) o.motion_flags &= ~HyprimateWindowResized;
             HyprimateWindowStepResultV1 result{};
             if (invalid == 0) {
                 require(denied.observe_window(o, *values, result, error) &&
-                            result.status == HYPRIMATE_WINDOW_NATIVE,
+                            result.status == HyprimateWindowNative,
                     "stationary held resize entry faulted: " + error);
             } else if (invalid == 6 || invalid == 8 || invalid == 10) {
                 // Native accepts a real resize despite a workspace-shift flag,
                 // as well as fractional presented/from capture geometry.
                 require(denied.observe_window(o, *values, result, error) &&
-                            (result.status == HYPRIMATE_WINDOW_DRAW ||
-                                result.status == HYPRIMATE_WINDOW_NATIVE),
+                            (result.status == HyprimateWindowDraw ||
+                                result.status == HyprimateWindowNative),
                     "fractional resize geometry produced no visible output: " + error);
-                if (result.status == HYPRIMATE_WINDOW_DRAW) {
-                    o.phase = HYPRIMATE_WINDOW_PROJECT;
+                if (result.status == HyprimateWindowDraw) {
+                    o.phase = HyprimateWindowProject;
                     o.delta_s = 0;
                     s::Frame project{};
                     project.tick = o.tick;
@@ -994,13 +992,12 @@ namespace {
             const Box restCapture = captureFor(BODY);
             for (unsigned tick = 1; tick <= 3; ++tick) {
                 auto o = observation(tick);
-                o.event = HYPRIMATE_RESIZE;
-                o.flags = HYPRIMATE_WINDOW_MOVEMENT_ENABLED | HYPRIMATE_WINDOW_WORKSPACE_VISIBLE |
-                          HYPRIMATE_WINDOW_RESIZE_HELD |
-                          (tick == 1 ? HYPRIMATE_WINDOW_EVENT_ENTRY : 0);
+                o.event = HyprimateResize;
+                o.flags = HyprimateWindowMovementEnabled | HyprimateWindowWorkspaceVisible |
+                          HyprimateWindowResizeHeld | (tick == 1 ? HyprimateWindowEventEntry : 0);
                 put(o.capture, restCapture);
                 require(held.observe_window(o, *values, result, error) &&
-                            result.status == HYPRIMATE_WINDOW_NATIVE,
+                            result.status == HyprimateWindowNative,
                     "stationary held resize did not defer natively: " + error);
             }
             construction::MotionSite reference(7, variant);
@@ -1017,9 +1014,9 @@ namespace {
                 const bool CHANGED =
                     body.x != previous.x || body.w != previous.w || body.h != previous.h;
                 auto o = observation(tick);
-                o.event = HYPRIMATE_RESIZE;
-                o.flags = HYPRIMATE_WINDOW_MOVEMENT_ENABLED | HYPRIMATE_WINDOW_WORKSPACE_VISIBLE |
-                          (k <= 75 ? HYPRIMATE_WINDOW_RESIZE_HELD : 0);
+                o.event = HyprimateResize;
+                o.flags = HyprimateWindowMovementEnabled | HyprimateWindowWorkspaceVisible |
+                          (k <= 75 ? HyprimateWindowResizeHeld : 0);
                 put(o.body, body);
                 put(o.capture, CAPTURE);
                 animation::Step step{};
@@ -1031,8 +1028,8 @@ namespace {
                 step.movement_enabled = true;
                 step.resize_held = k <= 75;
                 if (CHANGED) {
-                    o.motion_flags = HYPRIMATE_WINDOW_MOTION_SAMPLE | HYPRIMATE_WINDOW_TRANSLATED |
-                                     HYPRIMATE_WINDOW_RESIZED | HYPRIMATE_WINDOW_CAPTURE_CHANGED;
+                    o.motion_flags = HyprimateWindowMotionSample | HyprimateWindowTranslated |
+                                     HyprimateWindowResized | HyprimateWindowCaptureChanged;
                     o.sample_s = DT;
                     put(o.motion_from_body, previous);
                     put(o.motion_from_capture, OLD_CAPTURE);
@@ -1050,11 +1047,11 @@ namespace {
                 const auto FRAME = reference.advance(step);
                 require(!FRAME.interrupted && held.observe_window(o, *values, result, error),
                     "held-stationary resize failed after deferral: " + error);
-                const auto EXPECTED = !FRAME.running              ? HYPRIMATE_WINDOW_COMPLETE
-                                      : FRAME.native_presentation ? HYPRIMATE_WINDOW_NATIVE
-                                                                  : HYPRIMATE_WINDOW_DRAW;
+                const auto EXPECTED = !FRAME.running              ? HyprimateWindowComplete
+                                      : FRAME.native_presentation ? HyprimateWindowNative
+                                                                  : HyprimateWindowDraw;
                 require(result.status == EXPECTED, "held-stationary resize lifecycle mismatch");
-                saw_draw |= EXPECTED == HYPRIMATE_WINDOW_DRAW;
+                saw_draw |= EXPECTED == HyprimateWindowDraw;
                 previous = body;
                 if (!FRAME.running) {
                     finished = true;
@@ -1071,34 +1068,33 @@ namespace {
             const Box releaseCapture = captureFor(BODY);
             for (unsigned tick = 1; tick <= 3; ++tick) {
                 auto o = observation(tick);
-                o.event = HYPRIMATE_RESIZE;
-                o.flags = HYPRIMATE_WINDOW_MOVEMENT_ENABLED | HYPRIMATE_WINDOW_WORKSPACE_VISIBLE |
-                          HYPRIMATE_WINDOW_RESIZE_HELD |
-                          (tick == 1 ? HYPRIMATE_WINDOW_EVENT_ENTRY : 0);
+                o.event = HyprimateResize;
+                o.flags = HyprimateWindowMovementEnabled | HyprimateWindowWorkspaceVisible |
+                          HyprimateWindowResizeHeld | (tick == 1 ? HyprimateWindowEventEntry : 0);
                 put(o.capture, releaseCapture);
                 require(released.observe_window(o, *values, result, error) &&
-                            result.status == HYPRIMATE_WINDOW_NATIVE,
+                            result.status == HyprimateWindowNative,
                     "held-stationary resize did not defer natively: " + error);
             }
             {
                 auto o = observation(4);
-                o.event = HYPRIMATE_RESIZE;
-                o.flags = HYPRIMATE_WINDOW_MOVEMENT_ENABLED | HYPRIMATE_WINDOW_WORKSPACE_VISIBLE;
+                o.event = HyprimateResize;
+                o.flags = HyprimateWindowMovementEnabled | HyprimateWindowWorkspaceVisible;
                 put(o.capture, releaseCapture);
                 require(released.observe_window(o, *values, result, error) &&
-                            result.status == HYPRIMATE_WINDOW_COMPLETE,
+                            result.status == HyprimateWindowComplete,
                     "released stationary resize did not complete: " + error);
             }
             s::Instance unheld;
             require(unheld.initialize(program, W, H, error), error);
             {
                 auto o = observation(1);
-                o.event = HYPRIMATE_RESIZE;
-                o.flags = HYPRIMATE_WINDOW_EVENT_ENTRY | HYPRIMATE_WINDOW_MOVEMENT_ENABLED |
-                          HYPRIMATE_WINDOW_WORKSPACE_VISIBLE;
+                o.event = HyprimateResize;
+                o.flags = HyprimateWindowEventEntry | HyprimateWindowMovementEnabled |
+                          HyprimateWindowWorkspaceVisible;
                 put(o.capture, releaseCapture);
                 require(unheld.observe_window(o, *values, result, error) &&
-                            result.status == HYPRIMATE_WINDOW_COMPLETE,
+                            result.status == HyprimateWindowComplete,
                     "unheld sample-less resize entry did not complete: " + error);
             }
         }
@@ -1109,11 +1105,11 @@ namespace {
             Box body = BODY;
             body.w += 2;
             auto o = observation(1);
-            o.event = HYPRIMATE_RESIZE;
-            o.flags = HYPRIMATE_WINDOW_EVENT_ENTRY | HYPRIMATE_WINDOW_MOVEMENT_ENABLED |
-                      HYPRIMATE_WINDOW_WORKSPACE_VISIBLE | HYPRIMATE_WINDOW_RESIZE_HELD;
-            o.motion_flags = HYPRIMATE_WINDOW_MOTION_SAMPLE | HYPRIMATE_WINDOW_RESIZED |
-                             HYPRIMATE_WINDOW_CAPTURE_CHANGED;
+            o.event = HyprimateResize;
+            o.flags = HyprimateWindowEventEntry | HyprimateWindowMovementEnabled |
+                      HyprimateWindowWorkspaceVisible | HyprimateWindowResizeHeld;
+            o.motion_flags = HyprimateWindowMotionSample | HyprimateWindowResized |
+                             HyprimateWindowCaptureChanged;
             o.sample_s = DT;
             put(o.body, body);
             put(o.capture, captureFor(body));
@@ -1140,7 +1136,7 @@ namespace {
             HyprimateWindowStepResultV1 result{};
             require(FRAME.running && FRAME.native_presentation &&
                         hidden.observe_window(o, *hidden_values, result, error) &&
-                        result.status == HYPRIMATE_WINDOW_NATIVE,
+                        result.status == HyprimateWindowNative,
                 "hidden resize crew did not hand off to native presentation");
             saw_native = true;
         }
@@ -1149,11 +1145,11 @@ namespace {
             s::Instance changed;
             require(changed.initialize(program, W, H, error), error);
             auto o = observation(1);
-            o.event = HYPRIMATE_RESIZE;
-            o.flags = HYPRIMATE_WINDOW_EVENT_ENTRY | HYPRIMATE_WINDOW_MOVEMENT_ENABLED |
-                      HYPRIMATE_WINDOW_WORKSPACE_VISIBLE | HYPRIMATE_WINDOW_RESIZE_HELD;
-            o.motion_flags = HYPRIMATE_WINDOW_MOTION_SAMPLE | HYPRIMATE_WINDOW_RESIZED |
-                             HYPRIMATE_WINDOW_CAPTURE_CHANGED;
+            o.event = HyprimateResize;
+            o.flags = HyprimateWindowEventEntry | HyprimateWindowMovementEnabled |
+                      HyprimateWindowWorkspaceVisible | HyprimateWindowResizeHeld;
+            o.motion_flags = HyprimateWindowMotionSample | HyprimateWindowResized |
+                             HyprimateWindowCaptureChanged;
             o.sample_s = DT;
             Box body = BODY;
             body.w += 2;
@@ -1169,7 +1165,7 @@ namespace {
             require(bad_project.observe_window(o, *values, result, error),
                 "resize project acquisition failed: " + error);
             auto projected = o;
-            projected.phase = HYPRIMATE_WINDOW_PROJECT;
+            projected.phase = HyprimateWindowProject;
             projected.delta_s = 0;
             projected.capture[2] += 1;
             s::Frame bad_frame{};
@@ -1187,7 +1183,7 @@ namespace {
             require(changed.observe_window(o, *values, result, error),
                 "resize acquisition failed: " + error);
             o.tick = 2;
-            o.flags &= ~HYPRIMATE_WINDOW_EVENT_ENTRY;
+            o.flags &= ~HyprimateWindowEventEntry;
             o.motion_flags = 0;
             o.screen[0] += 1;
             require(!changed.observe_window(o, *values, result, error),
@@ -1273,9 +1269,9 @@ namespace {
              overlapped = false;
         for (unsigned tick = 1; tick <= 110; ++tick) {
             auto o = observation(tick);
-            o.event = HYPRIMATE_CLOSE;
-            o.flags = HYPRIMATE_WINDOW_DYING | HYPRIMATE_WINDOW_WORKSPACE_VISIBLE;
-            if (tick == 1) o.flags |= HYPRIMATE_WINDOW_EVENT_ENTRY;
+            o.event = HyprimateClose;
+            o.flags = HyprimateWindowDying | HyprimateWindowWorkspaceVisible;
+            if (tick == 1) o.flags |= HyprimateWindowEventEntry;
             put(o.body, body);
             animation::Step step{};
             step.elapsed = DT;
@@ -1287,9 +1283,9 @@ namespace {
             require(!nativeFrame.interrupted, "native close interrupted");
             HyprimateWindowStepResultV1 result{};
             require(instance.observe_window(o, *values, result, error), "close observe: " + error);
-            require(result.status == (nativeFrame.running ? HYPRIMATE_WINDOW_DRAW
-                                                          : HYPRIMATE_WINDOW_COMPLETE) &&
-                        result.action == HYPRIMATE_WINDOW_ACTION_NONE,
+            require(result.status ==
+                            (nativeFrame.running ? HyprimateWindowDraw : HyprimateWindowComplete) &&
+                        result.action == HyprimateWindowActionNone,
                 "close lifecycle mismatch");
             if (!nativeFrame.running) {
                 completed = true;
@@ -1300,7 +1296,7 @@ namespace {
                 folded |= std::abs(v.position.x - v.source.x) > .1 ||
                           std::abs(v.position.y - v.source.y) > .1 || std::abs(v.position.z) > .1;
             saw_effects |= effects.count != 0;
-            o.phase = HYPRIMATE_WINDOW_PROJECT;
+            o.phase = HyprimateWindowProject;
             o.delta_s = 0;
             s::Frame project{};
             project.tick = tick;
@@ -1410,21 +1406,21 @@ namespace {
             s::Instance denied;
             require(denied.initialize(program, W, H, error), error);
             auto o = observation(1);
-            o.event = HYPRIMATE_CLOSE;
-            o.flags = HYPRIMATE_WINDOW_EVENT_ENTRY | HYPRIMATE_WINDOW_DYING |
-                      HYPRIMATE_WINDOW_WORKSPACE_VISIBLE;
+            o.event = HyprimateClose;
+            o.flags =
+                HyprimateWindowEventEntry | HyprimateWindowDying | HyprimateWindowWorkspaceVisible;
             put(o.body, body);
-            if (invalid == 0) o.previous_event = HYPRIMATE_OPEN;
-            if (invalid == 1) o.flags |= HYPRIMATE_WINDOW_RETAINED_EVENT_ENTRY;
+            if (invalid == 0) o.previous_event = HyprimateOpen;
+            if (invalid == 1) o.flags |= HyprimateWindowRetainedEventEntry;
             if (invalid == 2) o.scale = 0;
             if (invalid == 3) o.capture[0] = body.x + 1;
             if (invalid == 4) o.capture[0] = -1;
-            if (invalid == 5) o.flags |= HYPRIMATE_WINDOW_STALLED;
-            if (invalid == 6) o.flags &= ~HYPRIMATE_WINDOW_DYING;
-            if (invalid == 7) o.flags |= HYPRIMATE_WINDOW_WORKSPACE_MOVING;
+            if (invalid == 5) o.flags |= HyprimateWindowStalled;
+            if (invalid == 6) o.flags &= ~HyprimateWindowDying;
+            if (invalid == 7) o.flags |= HyprimateWindowWorkspaceMoving;
             if (invalid == 8) o.scale = -1;
             if (invalid == 9) o.capture[2] = 1;
-            if (invalid == 10) o.flags &= ~HYPRIMATE_WINDOW_EVENT_ENTRY;
+            if (invalid == 10) o.flags &= ~HyprimateWindowEventEntry;
             HyprimateWindowStepResultV1 result{};
             require(
                 !denied.observe_window(o, *values, result, error), "unsupported close accepted");
@@ -1433,15 +1429,15 @@ namespace {
             s::Instance changed;
             require(changed.initialize(program, W, H, error), error);
             auto o = observation(1);
-            o.event = HYPRIMATE_CLOSE;
-            o.flags = HYPRIMATE_WINDOW_EVENT_ENTRY | HYPRIMATE_WINDOW_DYING |
-                      HYPRIMATE_WINDOW_WORKSPACE_VISIBLE;
+            o.event = HyprimateClose;
+            o.flags =
+                HyprimateWindowEventEntry | HyprimateWindowDying | HyprimateWindowWorkspaceVisible;
             put(o.body, body);
             HyprimateWindowStepResultV1 result{};
             require(changed.observe_window(o, *values, result, error),
                 "close acquisition failed: " + error);
             o.tick = 2;
-            o.flags &= ~HYPRIMATE_WINDOW_EVENT_ENTRY;
+            o.flags &= ~HyprimateWindowEventEntry;
             o.capture[2] -= 1;
             require(!changed.observe_window(o, *values, result, error), "reframed close accepted");
         }
@@ -1457,21 +1453,21 @@ namespace {
         std::string error;
         require(program.initialize_window(std::move(*package), *values, error, eglGetProcAddress),
             error);
-        for (const auto eventValue : {HYPRIMATE_MOVE, HYPRIMATE_RESIZE}) {
+        for (const auto eventValue : {HyprimateMove, HyprimateResize}) {
             s::Instance instance;
             require(instance.initialize(program, W, H, error), error);
             auto o = observation(1);
             o.event = eventValue;
-            o.flags = HYPRIMATE_WINDOW_EVENT_ENTRY | HYPRIMATE_WINDOW_MOVEMENT_ENABLED |
-                      HYPRIMATE_WINDOW_WORKSPACE_VISIBLE;
-            o.motion_flags = HYPRIMATE_WINDOW_MOTION_SAMPLE | HYPRIMATE_WINDOW_CAPTURE_CHANGED |
-                             (eventValue == HYPRIMATE_MOVE ? HYPRIMATE_WINDOW_TRANSLATED
-                                                           : HYPRIMATE_WINDOW_RESIZED);
+            o.flags = HyprimateWindowEventEntry | HyprimateWindowMovementEnabled |
+                      HyprimateWindowWorkspaceVisible;
+            o.motion_flags =
+                HyprimateWindowMotionSample | HyprimateWindowCaptureChanged |
+                (eventValue == HyprimateMove ? HyprimateWindowTranslated : HyprimateWindowResized);
             o.sample_s = DT;
             put(o.motion_from_body, BODY);
             put(o.motion_from_capture, BODY);
             Box changed = BODY;
-            if (eventValue == HYPRIMATE_MOVE)
+            if (eventValue == HyprimateMove)
                 changed.x += 8;
             else
                 changed.w += 8;
@@ -1481,8 +1477,8 @@ namespace {
             put(o.motion_capture, changed);
             HyprimateWindowStepResultV1 result{};
             require(instance.observe_window(o, *values, result, error) &&
-                        result.status == HYPRIMATE_WINDOW_COMPLETE &&
-                        result.action == HYPRIMATE_WINDOW_ACTION_NONE,
+                        result.status == HyprimateWindowComplete &&
+                        result.action == HyprimateWindowActionNone,
                 "native transport must opt out of Move and Resize: " + error);
         }
         for (const auto *parameters : {R"({"transport":2})", R"({"transport":3})"}) {
@@ -1491,11 +1487,11 @@ namespace {
             s::Instance instance;
             require(instance.initialize(program, W, H, error), error);
             auto o = observation(1);
-            o.event = HYPRIMATE_MOVE;
-            o.flags = HYPRIMATE_WINDOW_EVENT_ENTRY | HYPRIMATE_WINDOW_MOVEMENT_ENABLED |
-                      HYPRIMATE_WINDOW_WORKSPACE_VISIBLE | HYPRIMATE_WINDOW_MOVE_HELD;
-            o.motion_flags = HYPRIMATE_WINDOW_MOTION_SAMPLE | HYPRIMATE_WINDOW_CAPTURE_CHANGED |
-                             HYPRIMATE_WINDOW_TRANSLATED;
+            o.event = HyprimateMove;
+            o.flags = HyprimateWindowEventEntry | HyprimateWindowMovementEnabled |
+                      HyprimateWindowWorkspaceVisible | HyprimateWindowMoveHeld;
+            o.motion_flags = HyprimateWindowMotionSample | HyprimateWindowCaptureChanged |
+                             HyprimateWindowTranslated;
             o.sample_s = DT;
             put(o.motion_from_body, BODY);
             put(o.motion_from_capture, BODY);
@@ -1546,10 +1542,10 @@ namespace {
             Box body = BODY;
             body.x += tick <= 30 ? 2 * tick : 60;
             auto o = observation(tick);
-            o.event = HYPRIMATE_MOVE;
-            o.flags = HYPRIMATE_WINDOW_MOVEMENT_ENABLED | HYPRIMATE_WINDOW_WORKSPACE_VISIBLE;
-            if (tick == 1) o.flags |= HYPRIMATE_WINDOW_EVENT_ENTRY;
-            if (tick <= 80) o.flags |= HYPRIMATE_WINDOW_MOVE_HELD;
+            o.event = HyprimateMove;
+            o.flags = HyprimateWindowMovementEnabled | HyprimateWindowWorkspaceVisible;
+            if (tick == 1) o.flags |= HyprimateWindowEventEntry;
+            if (tick <= 80) o.flags |= HyprimateWindowMoveHeld;
             put(o.body, body);
             put(o.capture, body);
             animation::Step step{};
@@ -1563,12 +1559,12 @@ namespace {
             step.visible_output_owner = ownerValue;
             step.visible_outputs = outputs;
             if (std::string_view(manifest) == "effect-unified.json") {
-                o.flags |= HYPRIMATE_WINDOW_PINNED;
+                o.flags |= HyprimateWindowPinned;
                 step.pinned = true;
             }
             if (body.x != previous.x) {
-                o.motion_flags = HYPRIMATE_WINDOW_MOTION_SAMPLE | HYPRIMATE_WINDOW_TRANSLATED |
-                                 HYPRIMATE_WINDOW_CAPTURE_CHANGED;
+                o.motion_flags = HyprimateWindowMotionSample | HyprimateWindowTranslated |
+                                 HyprimateWindowCaptureChanged;
                 o.sample_s = DT;
                 put(o.motion_from_body, previous);
                 put(o.motion_from_capture, previous);
@@ -1587,10 +1583,10 @@ namespace {
             HyprimateWindowStepResultV1 result{};
             require(instance.observe_window_with_output_layout(o, *values, result, error, layout),
                 "alternate Move observe: " + error);
-            require(result.status == (!expected.running                 ? HYPRIMATE_WINDOW_COMPLETE
-                                         : expected.native_presentation ? HYPRIMATE_WINDOW_NATIVE
-                                                                        : HYPRIMATE_WINDOW_DRAW) &&
-                        result.action == HYPRIMATE_WINDOW_ACTION_NONE,
+            require(result.status == (!expected.running                 ? HyprimateWindowComplete
+                                         : expected.native_presentation ? HyprimateWindowNative
+                                                                        : HyprimateWindowDraw) &&
+                        result.action == HyprimateWindowActionNone,
                 "alternate Move lifecycle mismatch");
             previous = body;
             if (!expected.running) {
@@ -1603,7 +1599,7 @@ namespace {
                 art |= native.batch().quads[i].surface == ConstructionSurface::Atlas;
                 client |= native.batch().quads[i].surface == ConstructionSurface::Client;
             }
-            o.phase = HYPRIMATE_WINDOW_PROJECT;
+            o.phase = HyprimateWindowProject;
             o.delta_s = 0;
             s::Frame project{};
             project.tick = tick;
@@ -1688,11 +1684,11 @@ namespace {
             s::Instance denied;
             require(denied.initialize(program, W, H, error), error);
             auto o = observation(1);
-            o.event = HYPRIMATE_MOVE;
-            o.flags = HYPRIMATE_WINDOW_EVENT_ENTRY | HYPRIMATE_WINDOW_MOVEMENT_ENABLED |
-                      HYPRIMATE_WINDOW_WORKSPACE_VISIBLE | HYPRIMATE_WINDOW_MOVE_HELD;
-            o.motion_flags = HYPRIMATE_WINDOW_MOTION_SAMPLE | HYPRIMATE_WINDOW_CAPTURE_CHANGED |
-                             HYPRIMATE_WINDOW_TRANSLATED;
+            o.event = HyprimateMove;
+            o.flags = HyprimateWindowEventEntry | HyprimateWindowMovementEnabled |
+                      HyprimateWindowWorkspaceVisible | HyprimateWindowMoveHeld;
+            o.motion_flags = HyprimateWindowMotionSample | HyprimateWindowCaptureChanged |
+                             HyprimateWindowTranslated;
             o.sample_s = DT;
             put(o.motion_from_body, BODY);
             put(o.motion_from_capture, BODY);
@@ -1722,11 +1718,11 @@ namespace {
             s::Instance changed;
             require(changed.initialize(program, W, H, error), error);
             auto o = observation(1);
-            o.event = HYPRIMATE_MOVE;
-            o.flags = HYPRIMATE_WINDOW_EVENT_ENTRY | HYPRIMATE_WINDOW_MOVEMENT_ENABLED |
-                      HYPRIMATE_WINDOW_WORKSPACE_VISIBLE | HYPRIMATE_WINDOW_MOVE_HELD;
-            o.motion_flags = HYPRIMATE_WINDOW_MOTION_SAMPLE | HYPRIMATE_WINDOW_CAPTURE_CHANGED |
-                             HYPRIMATE_WINDOW_TRANSLATED;
+            o.event = HyprimateMove;
+            o.flags = HyprimateWindowEventEntry | HyprimateWindowMovementEnabled |
+                      HyprimateWindowWorkspaceVisible | HyprimateWindowMoveHeld;
+            o.motion_flags = HyprimateWindowMotionSample | HyprimateWindowCaptureChanged |
+                             HyprimateWindowTranslated;
             o.sample_s = DT;
             put(o.motion_from_body, BODY);
             put(o.motion_from_capture, BODY);
@@ -1740,7 +1736,7 @@ namespace {
             require(changed.observe_window_with_output_layout(o, *values, result, error, layout),
                 "alternate Move acquisition failed: " + error);
             o.tick = 2;
-            o.flags &= ~HYPRIMATE_WINDOW_EVENT_ENTRY;
+            o.flags &= ~HyprimateWindowEventEntry;
             o.motion_flags = 0;
             auto changed_layout = layout;
             if (invalid == 1) {
@@ -1763,15 +1759,15 @@ namespace {
             unsigned tick = 0;
             for (tick = 1; tick <= 80; ++tick) {
                 auto o = observation(tick);
-                o.event = HYPRIMATE_MOVE;
-                o.flags = HYPRIMATE_WINDOW_MOVEMENT_ENABLED | HYPRIMATE_WINDOW_WORKSPACE_VISIBLE |
-                          HYPRIMATE_WINDOW_MOVE_HELD;
+                o.event = HyprimateMove;
+                o.flags = HyprimateWindowMovementEnabled | HyprimateWindowWorkspaceVisible |
+                          HyprimateWindowMoveHeld;
                 put(o.body, moved);
                 put(o.capture, moved);
                 if (tick == 1) {
-                    o.flags |= HYPRIMATE_WINDOW_EVENT_ENTRY;
-                    o.motion_flags = HYPRIMATE_WINDOW_MOTION_SAMPLE |
-                                     HYPRIMATE_WINDOW_CAPTURE_CHANGED | HYPRIMATE_WINDOW_TRANSLATED;
+                    o.flags |= HyprimateWindowEventEntry;
+                    o.motion_flags = HyprimateWindowMotionSample | HyprimateWindowCaptureChanged |
+                                     HyprimateWindowTranslated;
                     o.sample_s = DT;
                     put(o.motion_from_body, BODY);
                     put(o.motion_from_capture, BODY);
@@ -1782,8 +1778,8 @@ namespace {
                 require(
                     attached.observe_window_with_output_layout(o, *values, result, error, layout),
                     "attached crane observe: " + error);
-                if (result.status != HYPRIMATE_WINDOW_DRAW) continue;
-                o.phase = HYPRIMATE_WINDOW_PROJECT;
+                if (result.status != HyprimateWindowDraw) continue;
+                o.phase = HyprimateWindowProject;
                 o.delta_s = 0;
                 s::Frame frame{};
                 frame.tick = tick;
@@ -1809,10 +1805,10 @@ namespace {
             }
             require(promoted, "attached crane did not publish a pose");
             auto close = observation(tick + 1);
-            close.event = HYPRIMATE_CLOSE;
-            close.previous_event = HYPRIMATE_MOVE;
-            close.flags = HYPRIMATE_WINDOW_EVENT_ENTRY | HYPRIMATE_WINDOW_RETAINED_EVENT_ENTRY |
-                          HYPRIMATE_WINDOW_DYING | HYPRIMATE_WINDOW_WORKSPACE_VISIBLE;
+            close.event = HyprimateClose;
+            close.previous_event = HyprimateMove;
+            close.flags = HyprimateWindowEventEntry | HyprimateWindowRetainedEventEntry |
+                          HyprimateWindowDying | HyprimateWindowWorkspaceVisible;
             put(close.body, moved);
             put(close.capture, moved);
             HyprimateWindowStepResultV1 result{};
@@ -1849,16 +1845,16 @@ namespace {
                 else
                     body.x += 2;
                 auto o = observation(tick);
-                o.event = resize ? HYPRIMATE_RESIZE : HYPRIMATE_MOVE;
+                o.event = resize ? HyprimateResize : HyprimateMove;
                 o.previous_event = tick <= 12   ? HYPRIMATE_WINDOW_NO_PREVIOUS_EVENT
-                                   : tick <= 24 ? HYPRIMATE_MOVE
-                                                : HYPRIMATE_RESIZE;
-                o.flags = HYPRIMATE_WINDOW_MOVEMENT_ENABLED | HYPRIMATE_WINDOW_WORKSPACE_VISIBLE |
-                          (resize ? HYPRIMATE_WINDOW_RESIZE_HELD : HYPRIMATE_WINDOW_MOVE_HELD);
-                if (entry) o.flags |= HYPRIMATE_WINDOW_EVENT_ENTRY;
-                if (entry && tick > 1) o.flags |= HYPRIMATE_WINDOW_RETAINED_EVENT_ENTRY;
-                o.motion_flags = HYPRIMATE_WINDOW_MOTION_SAMPLE | HYPRIMATE_WINDOW_CAPTURE_CHANGED |
-                                 (resize ? HYPRIMATE_WINDOW_RESIZED : HYPRIMATE_WINDOW_TRANSLATED);
+                                   : tick <= 24 ? HyprimateMove
+                                                : HyprimateResize;
+                o.flags = HyprimateWindowMovementEnabled | HyprimateWindowWorkspaceVisible |
+                          (resize ? HyprimateWindowResizeHeld : HyprimateWindowMoveHeld);
+                if (entry) o.flags |= HyprimateWindowEventEntry;
+                if (entry && tick > 1) o.flags |= HyprimateWindowRetainedEventEntry;
+                o.motion_flags = HyprimateWindowMotionSample | HyprimateWindowCaptureChanged |
+                                 (resize ? HyprimateWindowResized : HyprimateWindowTranslated);
                 o.sample_s = DT;
                 put(o.body, body);
                 put(o.capture, body);
@@ -1887,13 +1883,12 @@ namespace {
                 HyprimateWindowStepResultV1 result{};
                 require(!expected.interrupted && instance.observe_window(o, *values, result, error),
                     "motion handoff observe: " + error);
-                require(
-                    result.status == (!expected.running                 ? HYPRIMATE_WINDOW_COMPLETE
-                                         : expected.native_presentation ? HYPRIMATE_WINDOW_NATIVE
-                                                                        : HYPRIMATE_WINDOW_DRAW),
+                require(result.status == (!expected.running ? HyprimateWindowComplete
+                                             : expected.native_presentation ? HyprimateWindowNative
+                                                                            : HyprimateWindowDraw),
                     "motion handoff status mismatch");
-                if (result.status == HYPRIMATE_WINDOW_DRAW) {
-                    o.phase = HYPRIMATE_WINDOW_PROJECT;
+                if (result.status == HyprimateWindowDraw) {
+                    o.phase = HyprimateWindowProject;
                     o.delta_s = 0;
                     s::Frame frame{};
                     frame.tick = tick;
@@ -2012,8 +2007,8 @@ namespace {
             HyprimateWindowStepResultV1 result{};
             require(instance.observe_window(o, *values, result, error),
                 "handoff open observe: " + error);
-            if (result.status != HYPRIMATE_WINDOW_DRAW) continue;
-            o.phase = HYPRIMATE_WINDOW_PROJECT;
+            if (result.status != HyprimateWindowDraw) continue;
+            o.phase = HyprimateWindowProject;
             o.delta_s = 0;
             s::Frame frame{};
             frame.tick = tick;
@@ -2060,12 +2055,11 @@ namespace {
         for (unsigned n = 1; n <= 110; ++n) {
             const unsigned tickValue = handoff_tick + n;
             auto o = observation(tickValue);
-            o.event = HYPRIMATE_CLOSE;
-            o.previous_event = HYPRIMATE_OPEN;
+            o.event = HyprimateClose;
+            o.previous_event = HyprimateOpen;
             o.event_seed = SEED + 1;
-            o.flags = HYPRIMATE_WINDOW_DYING | HYPRIMATE_WINDOW_WORKSPACE_VISIBLE;
-            if (n == 1)
-                o.flags |= HYPRIMATE_WINDOW_EVENT_ENTRY | HYPRIMATE_WINDOW_RETAINED_EVENT_ENTRY;
+            o.flags = HyprimateWindowDying | HyprimateWindowWorkspaceVisible;
+            if (n == 1) o.flags |= HyprimateWindowEventEntry | HyprimateWindowRetainedEventEntry;
             animation::Step step{};
             step.elapsed = DT;
             step.body = BODY;
@@ -2078,14 +2072,14 @@ namespace {
                 "retained close observe: " + error);
             require(!expected.interrupted &&
                         result.status ==
-                            (expected.running ? HYPRIMATE_WINDOW_DRAW : HYPRIMATE_WINDOW_COMPLETE),
+                            (expected.running ? HyprimateWindowDraw : HyprimateWindowComplete),
                 "retained close status mismatch");
             if (!expected.running) {
                 complete = true;
                 break;
             }
             require(native.emit({0, 0, W, H}, mesh, effects), "retained native close emit");
-            o.phase = HYPRIMATE_WINDOW_PROJECT;
+            o.phase = HyprimateWindowProject;
             o.delta_s = 0;
             s::Frame frame{};
             frame.tick = tickValue;
@@ -2137,22 +2131,22 @@ namespace {
             auto o = observation(tick);
             HyprimateWindowStepResultV1 result{};
             require(instance.observe_window(o, *values, result, error), "seated open: " + error);
-            if (result.status == HYPRIMATE_WINDOW_NATIVE) {
+            if (result.status == HyprimateWindowNative) {
                 seated = tick;
                 break;
             }
-            require(result.status == HYPRIMATE_WINDOW_DRAW, "open completed before seating");
+            require(result.status == HyprimateWindowDraw, "open completed before seating");
         }
         require(seated != 0, "open never seated");
         auto close = observation(seated + 1);
-        close.event = HYPRIMATE_CLOSE;
-        close.previous_event = HYPRIMATE_OPEN;
-        close.flags = HYPRIMATE_WINDOW_DYING | HYPRIMATE_WINDOW_WORKSPACE_VISIBLE |
-                      HYPRIMATE_WINDOW_EVENT_ENTRY | HYPRIMATE_WINDOW_RETAINED_EVENT_ENTRY;
+        close.event = HyprimateClose;
+        close.previous_event = HyprimateOpen;
+        close.flags = HyprimateWindowDying | HyprimateWindowWorkspaceVisible |
+                      HyprimateWindowEventEntry | HyprimateWindowRetainedEventEntry;
         if (changed) close.capture[0] += 1;
         HyprimateWindowStepResultV1 result{};
         const bool accepted = instance.observe_window(close, *values, result, error);
-        require(changed ? !accepted : accepted && result.status == HYPRIMATE_WINDOW_DRAW,
+        require(changed ? !accepted : accepted && result.status == HyprimateWindowDraw,
             "seated close geometry admission mismatch: " + error);
     }
 
@@ -2222,10 +2216,10 @@ namespace {
         ConstructionBatch effects;
         for (unsigned tick = 1; tick <= 64; ++tick) {
             auto o = observation(tick);
-            o.event = HYPRIMATE_CLOSE;
+            o.event = HyprimateClose;
             o.scale = scale;
-            o.flags = HYPRIMATE_WINDOW_DYING | HYPRIMATE_WINDOW_WORKSPACE_VISIBLE |
-                      (tick == 1 ? HYPRIMATE_WINDOW_EVENT_ENTRY : 0);
+            o.flags = HyprimateWindowDying | HyprimateWindowWorkspaceVisible |
+                      (tick == 1 ? HyprimateWindowEventEntry : 0);
             put(o.body, capture);
             put(o.capture, capture);
             animation::Step step{};
@@ -2238,7 +2232,7 @@ namespace {
             HyprimateWindowStepResultV1 result{};
             require(!expected.interrupted && instance.observe_window(o, *values, result, error) &&
                         result.status ==
-                            (expected.running ? HYPRIMATE_WINDOW_DRAW : HYPRIMATE_WINDOW_COMPLETE),
+                            (expected.running ? HyprimateWindowDraw : HyprimateWindowComplete),
                 "fractional close status: " + error);
             if (!expected.running) break;
             if (tick != 32 && tick != 64) continue;
@@ -2246,7 +2240,7 @@ namespace {
                 native.emit(
                     {clipped ? 40.0 : 0.0, 0, clipped ? W - 40.0 : double(W), H}, mesh, effects),
                 "fractional close native emit");
-            o.phase = HYPRIMATE_WINDOW_PROJECT;
+            o.phase = HyprimateWindowProject;
             o.delta_s = 0;
             s::Frame frame{};
             frame.tick = tick;
@@ -2328,7 +2322,7 @@ namespace {
             }
             auto o = observation(tick);
             o.scale = scale;
-            o.event = resize ? HYPRIMATE_RESIZE : HYPRIMATE_MOVE;
+            o.event = resize ? HyprimateResize : HyprimateMove;
             const Box workArea = tick < 20 ? SCREEN : Box{0, 0, 1280, 940};
             const Box screen = tick >= 20 && variant == construction::TransportVariant::CrewCarry
                                    ? Box{0, 0, 1270, 960}
@@ -2336,10 +2330,9 @@ namespace {
             put(o.screen, screen);
             put(o.work_area, workArea);
             o.flags =
-                HYPRIMATE_WINDOW_MOVEMENT_ENABLED | HYPRIMATE_WINDOW_WORKSPACE_VISIBLE |
-                (tick == 1 ? HYPRIMATE_WINDOW_EVENT_ENTRY : 0) |
-                (tick <= 75 ? (resize ? HYPRIMATE_WINDOW_RESIZE_HELD : HYPRIMATE_WINDOW_MOVE_HELD)
-                            : 0);
+                HyprimateWindowMovementEnabled | HyprimateWindowWorkspaceVisible |
+                (tick == 1 ? HyprimateWindowEventEntry : 0) |
+                (tick <= 75 ? (resize ? HyprimateWindowResizeHeld : HyprimateWindowMoveHeld) : 0);
             put(o.body, body);
             put(o.capture, BODY);
             animation::Step step{};
@@ -2355,9 +2348,9 @@ namespace {
             step.visible_output_owner = SCREEN;
             step.visible_outputs = outputs;
             if (tick <= 40) {
-                o.motion_flags = HYPRIMATE_WINDOW_MOTION_SAMPLE |
-                                 (resize ? HYPRIMATE_WINDOW_RESIZED : HYPRIMATE_WINDOW_TRANSLATED) |
-                                 (incidental_resize ? HYPRIMATE_WINDOW_RESIZED : 0);
+                o.motion_flags = HyprimateWindowMotionSample |
+                                 (resize ? HyprimateWindowResized : HyprimateWindowTranslated) |
+                                 (incidental_resize ? HyprimateWindowResized : 0);
                 o.sample_s = DT;
                 put(o.motion_from_body, previous);
                 put(o.motion_from_capture, BODY);
@@ -2376,14 +2369,14 @@ namespace {
             HyprimateWindowStepResultV1 result{};
             require(instance.observe_window_with_output_layout(o, *values, result, error, layout),
                 "fractional motion observe: " + error);
-            require(result.status == (!expected.running                 ? HYPRIMATE_WINDOW_COMPLETE
-                                         : expected.native_presentation ? HYPRIMATE_WINDOW_NATIVE
-                                                                        : HYPRIMATE_WINDOW_DRAW),
+            require(result.status == (!expected.running                 ? HyprimateWindowComplete
+                                         : expected.native_presentation ? HyprimateWindowNative
+                                                                        : HyprimateWindowDraw),
                 "fractional motion lifecycle mismatch");
             previous = body;
             if (!expected.running) break;
             if (expected.native_presentation || (tick != 32 && tick != 64)) continue;
-            o.phase = HYPRIMATE_WINDOW_PROJECT;
+            o.phase = HyprimateWindowProject;
             o.delta_s = 0;
             s::Frame frame{};
             frame.tick = tick;
@@ -2505,22 +2498,22 @@ namespace {
             step.capture = BODY;
             native.step(step);
             const auto &batch = native.batch();
-            const auto expected = !native.active()  ? HYPRIMATE_WINDOW_COMPLETE
-                                  : identity(batch) ? HYPRIMATE_WINDOW_NATIVE
-                                                    : HYPRIMATE_WINDOW_DRAW;
+            const auto expected = !native.active()  ? HyprimateWindowComplete
+                                  : identity(batch) ? HyprimateWindowNative
+                                                    : HyprimateWindowDraw;
             HyprimateWindowStepResultV1 result{};
             require(instance.observe_window(o, *values, result, error), "observe: " + error);
             require(result.status == expected,
                 "native lifecycle status mismatch at " + std::to_string(tick));
-            require(result.action == (tick == 1      ? HYPRIMATE_WINDOW_DRIVE
-                                         : tick == 2 ? HYPRIMATE_WINDOW_RELEASE
-                                                     : HYPRIMATE_WINDOW_ACTION_NONE),
+            require(result.action == (tick == 1      ? HyprimateWindowDrive
+                                         : tick == 2 ? HyprimateWindowRelease
+                                                     : HyprimateWindowActionNone),
                 "body action mismatch");
-            if (expected == HYPRIMATE_WINDOW_COMPLETE) {
+            if (expected == HyprimateWindowComplete) {
                 completed = true;
                 break;
             }
-            if (expected == HYPRIMATE_WINDOW_NATIVE) {
+            if (expected == HyprimateWindowNative) {
                 saw_native = true;
                 continue;
             }
@@ -2528,7 +2521,7 @@ namespace {
                 saw_crew |= batch.quads[i].surface == ConstructionSurface::Atlas;
                 saw_client |= batch.quads[i].surface == ConstructionSurface::Client;
             }
-            o.phase = HYPRIMATE_WINDOW_PROJECT;
+            o.phase = HyprimateWindowProject;
             o.delta_s = 0;
             s::Frame frame{};
             frame.tick = tick;
@@ -2611,8 +2604,8 @@ namespace {
             auto o = observation(1);
             if (invalid == 0) o.scale = 0;
             if (invalid == 1) o.rest_capture[2] = 0;
-            if (invalid == 2) o.flags |= HYPRIMATE_WINDOW_STALLED;
-            if (invalid == 3) o.flags &= ~HYPRIMATE_WINDOW_OPEN_ENABLED;
+            if (invalid == 2) o.flags |= HyprimateWindowStalled;
+            if (invalid == 3) o.flags &= ~HyprimateWindowOpenEnabled;
             HyprimateWindowStepResultV1 result{};
             require(
                 !denied.observe_window(o, *values, result, error), "unsupported opening accepted");
@@ -2624,8 +2617,8 @@ namespace {
             o.scale = 2;
             HyprimateWindowStepResultV1 result{};
             require(scaled.observe_window(o, *values, result, error) &&
-                        result.status == HYPRIMATE_WINDOW_DRAW &&
-                        result.action == HYPRIMATE_WINDOW_DRIVE,
+                        result.status == HyprimateWindowDraw &&
+                        result.action == HyprimateWindowDrive,
                 "integral scale Open rejected: " + error);
             o = observation(2);
             o.scale = 2;
@@ -2642,8 +2635,8 @@ namespace {
             HyprimateWindowStepResultV1 result{};
             auto o = observation(1);
             require(presented.observe_window(o, *values, result, error) &&
-                        result.status == HYPRIMATE_WINDOW_DRAW &&
-                        result.action == HYPRIMATE_WINDOW_DRIVE,
+                        result.status == HyprimateWindowDraw &&
+                        result.action == HyprimateWindowDrive,
                 "presented-geometry open entry rejected: " + error);
             for (unsigned tick = 2; tick <= 4; ++tick) {
                 o = observation(tick);
@@ -2662,12 +2655,12 @@ namespace {
                 // Tick 2 legitimately carries RELEASE after tick 1's DRIVE;
                 // the regression is that it must not fault or re-drive.
                 require(presented.observe_window(o, *values, result, error) &&
-                            (result.status == HYPRIMATE_WINDOW_DRAW ||
-                                result.status == HYPRIMATE_WINDOW_NATIVE) &&
-                            result.action != HYPRIMATE_WINDOW_DRIVE,
+                            (result.status == HyprimateWindowDraw ||
+                                result.status == HyprimateWindowNative) &&
+                            result.action != HyprimateWindowDrive,
                     "fractional presented open geometry faulted the instance: " + error);
-                if (result.status == HYPRIMATE_WINDOW_DRAW) {
-                    o.phase = HYPRIMATE_WINDOW_PROJECT;
+                if (result.status == HyprimateWindowDraw) {
+                    o.phase = HyprimateWindowProject;
                     o.delta_s = 0;
                     s::Frame project{};
                     project.tick = tick;
@@ -2714,15 +2707,15 @@ namespace {
                     body.y += .75;
                 }
                 auto o = observation(tick);
-                o.event = HYPRIMATE_MOVE;
-                o.flags = HYPRIMATE_WINDOW_MOVEMENT_ENABLED | HYPRIMATE_WINDOW_WORKSPACE_VISIBLE |
-                          (tick == 1 ? HYPRIMATE_WINDOW_EVENT_ENTRY : 0) |
-                          (tick <= 75 ? HYPRIMATE_WINDOW_MOVE_HELD : 0);
+                o.event = HyprimateMove;
+                o.flags = HyprimateWindowMovementEnabled | HyprimateWindowWorkspaceVisible |
+                          (tick == 1 ? HyprimateWindowEventEntry : 0) |
+                          (tick <= 75 ? HyprimateWindowMoveHeld : 0);
                 put(o.body, body);
                 put(o.capture, body);
                 if (body.x != previous.x || body.y != previous.y) {
-                    o.motion_flags = HYPRIMATE_WINDOW_MOTION_SAMPLE | HYPRIMATE_WINDOW_TRANSLATED |
-                                     HYPRIMATE_WINDOW_CAPTURE_CHANGED;
+                    o.motion_flags = HyprimateWindowMotionSample | HyprimateWindowTranslated |
+                                     HyprimateWindowCaptureChanged;
                     o.sample_s = DT;
                     put(o.motion_from_body, previous);
                     put(o.motion_from_capture, previous);
@@ -2731,13 +2724,13 @@ namespace {
                 }
                 require(fractional.observe_window(o, *carry_values, result, error),
                     "fractional move faulted the instance: " + error);
-                if (result.status == HYPRIMATE_WINDOW_COMPLETE) {
+                if (result.status == HyprimateWindowComplete) {
                     completed = true;
                     break;
                 }
-                if (result.status == HYPRIMATE_WINDOW_DRAW) {
+                if (result.status == HyprimateWindowDraw) {
                     saw_draw = true;
-                    o.phase = HYPRIMATE_WINDOW_PROJECT;
+                    o.phase = HyprimateWindowProject;
                     o.delta_s = 0;
                     s::Frame project{};
                     project.tick = tick;
@@ -2786,15 +2779,15 @@ namespace {
                     body.h += .25;
                 }
                 auto o = observation(tick);
-                o.event = HYPRIMATE_RESIZE;
-                o.flags = HYPRIMATE_WINDOW_MOVEMENT_ENABLED | HYPRIMATE_WINDOW_WORKSPACE_VISIBLE |
-                          (tick == 1 ? HYPRIMATE_WINDOW_EVENT_ENTRY : 0) |
-                          (tick <= 60 ? HYPRIMATE_WINDOW_RESIZE_HELD : 0);
+                o.event = HyprimateResize;
+                o.flags = HyprimateWindowMovementEnabled | HyprimateWindowWorkspaceVisible |
+                          (tick == 1 ? HyprimateWindowEventEntry : 0) |
+                          (tick <= 60 ? HyprimateWindowResizeHeld : 0);
                 put(o.body, body);
                 put(o.capture, body);
                 if (body.w != previous.w || body.h != previous.h) {
-                    o.motion_flags = HYPRIMATE_WINDOW_MOTION_SAMPLE | HYPRIMATE_WINDOW_RESIZED |
-                                     HYPRIMATE_WINDOW_CAPTURE_CHANGED;
+                    o.motion_flags = HyprimateWindowMotionSample | HyprimateWindowResized |
+                                     HyprimateWindowCaptureChanged;
                     o.sample_s = DT;
                     put(o.motion_from_body, previous);
                     put(o.motion_from_capture, previous);
@@ -2803,13 +2796,13 @@ namespace {
                 }
                 require(fractional.observe_window(o, *resize_values, result, error),
                     "fractional resize faulted the instance: " + error);
-                if (result.status == HYPRIMATE_WINDOW_COMPLETE) {
+                if (result.status == HyprimateWindowComplete) {
                     completed = true;
                     break;
                 }
-                if (result.status == HYPRIMATE_WINDOW_DRAW) {
+                if (result.status == HyprimateWindowDraw) {
                     saw_draw = true;
-                    o.phase = HYPRIMATE_WINDOW_PROJECT;
+                    o.phase = HyprimateWindowProject;
                     o.delta_s = 0;
                     s::Frame project{};
                     project.tick = tick;

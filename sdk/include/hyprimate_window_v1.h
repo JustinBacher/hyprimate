@@ -12,43 +12,43 @@ extern "C" {
 
 /* All records are little-endian. Optional absent fields and reserved fields are zero. */
 enum HyprimateWindowPhaseV1 {
-    HYPRIMATE_WINDOW_INITIALIZE = 0, HYPRIMATE_WINDOW_OBSERVE = 1, HYPRIMATE_WINDOW_PROJECT = 2
+    HyprimateWindowInitialize = 0, HyprimateWindowObserve = 1, HyprimateWindowProject = 2
 };
 enum HyprimateWindowEdgeV1 {
-    HYPRIMATE_WINDOW_EDGE_NONE = 0, HYPRIMATE_WINDOW_EDGE_TOP = 1,
-    HYPRIMATE_WINDOW_EDGE_BOTTOM = 2, HYPRIMATE_WINDOW_EDGE_LEFT = 3, HYPRIMATE_WINDOW_EDGE_RIGHT = 4
+    HyprimateWindowEdgeNone = 0, HyprimateWindowEdgeTop = 1,
+    HyprimateWindowEdgeBottom = 2, HyprimateWindowEdgeLeft = 3, HyprimateWindowEdgeRight = 4
 };
 enum HyprimateWindowFlagsV1 {
-    HYPRIMATE_WINDOW_EVENT_ENTRY = 1u << 0, HYPRIMATE_WINDOW_RETAINED_EVENT_ENTRY = 1u << 1,
-    HYPRIMATE_WINDOW_DYING = 1u << 2, HYPRIMATE_WINDOW_STALLED = 1u << 3,
-    HYPRIMATE_WINDOW_MOVE_HELD = 1u << 4, HYPRIMATE_WINDOW_RESIZE_HELD = 1u << 5,
-    HYPRIMATE_WINDOW_MOVEMENT_ENABLED = 1u << 6, HYPRIMATE_WINDOW_OPEN_ENABLED = 1u << 7,
-    HYPRIMATE_WINDOW_WORKSPACE_VISIBLE = 1u << 8, HYPRIMATE_WINDOW_WORKSPACE_MOVING = 1u << 9,
-    HYPRIMATE_WINDOW_PINNED = 1u << 10, HYPRIMATE_WINDOW_POINTER_VALID = 1u << 11,
-    HYPRIMATE_WINDOW_WORKSPACE_BYPASS = 1u << 12
+    HyprimateWindowEventEntry = 1u << 0, HyprimateWindowRetainedEventEntry = 1u << 1,
+    HyprimateWindowDying = 1u << 2, HyprimateWindowStalled = 1u << 3,
+    HyprimateWindowMoveHeld = 1u << 4, HyprimateWindowResizeHeld = 1u << 5,
+    HyprimateWindowMovementEnabled = 1u << 6, HyprimateWindowOpenEnabled = 1u << 7,
+    HyprimateWindowWorkspaceVisible = 1u << 8, HyprimateWindowWorkspaceMoving = 1u << 9,
+    HyprimateWindowPinned = 1u << 10, HyprimateWindowPointerValid = 1u << 11,
+    HyprimateWindowWorkspaceBypass = 1u << 12
 };
 enum HyprimateWindowEdgeSidesV1 {
-    HYPRIMATE_WINDOW_EDGE_SIDES_AVAILABLE = 1u << 0,
-    HYPRIMATE_WINDOW_EDGE_SIDES_TOP = 1u << HYPRIMATE_WINDOW_EDGE_TOP,
-    HYPRIMATE_WINDOW_EDGE_SIDES_BOTTOM = 1u << HYPRIMATE_WINDOW_EDGE_BOTTOM,
-    HYPRIMATE_WINDOW_EDGE_SIDES_LEFT = 1u << HYPRIMATE_WINDOW_EDGE_LEFT,
-    HYPRIMATE_WINDOW_EDGE_SIDES_RIGHT = 1u << HYPRIMATE_WINDOW_EDGE_RIGHT,
-    HYPRIMATE_WINDOW_EDGE_SIDES_ALONE = 1u << 5
+    HyprimateWindowEdgeSidesAvailable = 1u << 0,
+    HyprimateWindowEdgeSidesTop = 1u << HyprimateWindowEdgeTop,
+    HyprimateWindowEdgeSidesBottom = 1u << HyprimateWindowEdgeBottom,
+    HyprimateWindowEdgeSidesLeft = 1u << HyprimateWindowEdgeLeft,
+    HyprimateWindowEdgeSidesRight = 1u << HyprimateWindowEdgeRight,
+    HyprimateWindowEdgeSidesAlone = 1u << 5
 };
 enum HyprimateWindowMotionFlagsV1 {
-    HYPRIMATE_WINDOW_MOTION_SAMPLE = 1u << 0, HYPRIMATE_WINDOW_TRANSLATED = 1u << 1,
-    HYPRIMATE_WINDOW_RESIZED = 1u << 2, HYPRIMATE_WINDOW_CAPTURE_CHANGED = 1u << 3,
-    HYPRIMATE_WINDOW_LAYOUT_ANIMATED = 1u << 4, HYPRIMATE_WINDOW_WORKSPACE_SHIFTED = 1u << 5,
-    HYPRIMATE_WINDOW_PRESENTED_GEOMETRY = 1u << 6, HYPRIMATE_WINDOW_SELECTED_MOTION_ACTIVE = 1u << 7
+    HyprimateWindowMotionSample = 1u << 0, HyprimateWindowTranslated = 1u << 1,
+    HyprimateWindowResized = 1u << 2, HyprimateWindowCaptureChanged = 1u << 3,
+    HyprimateWindowLayoutAnimated = 1u << 4, HyprimateWindowWorkspaceShifted = 1u << 5,
+    HyprimateWindowPresentedGeometry = 1u << 6, HyprimateWindowSelectedMotionActive = 1u << 7
 };
 enum HyprimateWindowStatusV1 {
-    HYPRIMATE_WINDOW_DECLINE = 0, HYPRIMATE_WINDOW_DRAW = 1,
-    HYPRIMATE_WINDOW_NATIVE = 2, HYPRIMATE_WINDOW_COMPLETE = 3
+    HyprimateWindowDecline = 0, HyprimateWindowDraw = 1,
+    HyprimateWindowNative = 2, HyprimateWindowComplete = 3
 };
 enum HyprimateWindowActionV1 {
-    HYPRIMATE_WINDOW_ACTION_NONE = 0, HYPRIMATE_WINDOW_DRIVE = 1, HYPRIMATE_WINDOW_RELEASE = 2
+    HyprimateWindowActionNone = 0, HyprimateWindowDrive = 1, HyprimateWindowRelease = 2
 };
-enum HyprimateWindowPoseFlagsV1 { HYPRIMATE_WINDOW_CLIP_PRESENT = 1u << 0 };
+enum HyprimateWindowPoseFlagsV1 { HyprimateWindowClipPresent = 1u << 0 };
 #define HYPRIMATE_WINDOW_NO_PREVIOUS_EVENT UINT32_MAX
 
 typedef struct {
@@ -69,7 +69,7 @@ typedef struct {
 static inline int hyprimate_window_local_cursor(
     const HyprimateWindowObservationV1 *observation, double out[2]) {
     out[0] = out[1] = 0;
-    if (!(observation->flags & HYPRIMATE_WINDOW_POINTER_VALID)) return 0;
+    if (!(observation->flags & HyprimateWindowPointerValid)) return 0;
     const double x = observation->pointer[0] - observation->body[0];
     const double y = observation->pointer[1] - observation->body[1];
     if (!(x >= -DBL_MAX && x <= DBL_MAX && y >= -DBL_MAX && y <= DBL_MAX)) return 0;
@@ -85,7 +85,7 @@ static inline int hyprimate_window_drag_velocity(
     const HyprimateWindowObservationV1 *observation, double out[2]) {
     out[0] = out[1] = 0;
     const double sample = observation->sample_s;
-    if (!(observation->motion_flags & HYPRIMATE_WINDOW_MOTION_SAMPLE) ||
+    if (!(observation->motion_flags & HyprimateWindowMotionSample) ||
         !(sample > 0 && sample <= DBL_MAX)) return 0;
     const double x = (observation->motion_body[0] - observation->motion_from_body[0]) / sample;
     const double y = (observation->motion_body[1] - observation->motion_from_body[1]) / sample;
@@ -109,7 +109,7 @@ typedef struct {
 } HyprimateWindowOutputLayoutV1;
 
 enum HyprimateWindowOutputLayoutStatusV1 {
-    HYPRIMATE_WINDOW_OUTPUT_LAYOUT_OK = 0, HYPRIMATE_WINDOW_OUTPUT_LAYOUT_UNAVAILABLE = 1
+    HyprimateWindowOutputLayoutOk = 0, HyprimateWindowOutputLayoutUnavailable = 1
 };
 
 typedef struct {

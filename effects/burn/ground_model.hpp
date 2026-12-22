@@ -19,11 +19,11 @@ class BurnGroundModel {
         using namespace hyprimate::animation;
         const auto box = [](const float *p) { return Box{p[0], p[1], p[2], p[3]}; };
         const auto frontBox = box(r.capture), from = box(r.from_capture), to = box(r.to_capture);
-        constexpr auto forbidden = HYPRIMATE_WINDOW_STALLED | HYPRIMATE_WINDOW_WORKSPACE_BYPASS |
-            HYPRIMATE_WINDOW_WORKSPACE_MOVING;
-        if (!owner || r.event > HYPRIMATE_RESIZE || (r.flags & ~0x1FFFU) ||
+        constexpr auto forbidden = HyprimateWindowStalled | HyprimateWindowWorkspaceBypass |
+            HyprimateWindowWorkspaceMoving;
+        if (!owner || r.event > HyprimateResize || (r.flags & ~0x1FFFU) ||
             (r.motion_flags & ~0xFFU) || (r.flags & forbidden) ||
-            !(r.flags & HYPRIMATE_WINDOW_WORKSPACE_VISIBLE) || !is_usable(frontBox) ||
+            !(r.flags & HyprimateWindowWorkspaceVisible) || !is_usable(frontBox) ||
             !std::isfinite(r.progress) || r.progress < 0 || r.progress > 1 ||
             !std::isfinite(r.sample_s) || r.sample_s < 0 || !std::isfinite(r.elapsed_s) || r.elapsed_s < 0 ||
             !std::isfinite(r.variation) || r.variation < 0 || r.variation > 1 ||
@@ -36,12 +36,12 @@ class BurnGroundModel {
             !std::isfinite(r.gravity_strength) || r.gravity_strength < 0 || r.gravity_strength > 1800 ||
             !std::isfinite(r.scorch_lifetime) || r.scorch_lifetime < 0 || r.scorch_lifetime > 60 ||
             !std::isfinite(r.healing_duration) || r.healing_duration < .001 || r.healing_duration > 60 ||
-            (r.motion_flags & HYPRIMATE_WINDOW_WORKSPACE_SHIFTED) || r.finish > 2) return false;
-        const bool moving = r.event == HYPRIMATE_MOVE || r.event == HYPRIMATE_RESIZE;
-        const bool sample = r.motion_flags & HYPRIMATE_WINDOW_MOTION_SAMPLE;
-        if (moving && (!(r.flags & HYPRIMATE_WINDOW_MOVEMENT_ENABLED) || (r.flags & HYPRIMATE_WINDOW_DYING))) return false;
-        if (!sample && (r.motion_flags & (HYPRIMATE_WINDOW_TRANSLATED | HYPRIMATE_WINDOW_RESIZED |
-                HYPRIMATE_WINDOW_CAPTURE_CHANGED))) return false;
+            (r.motion_flags & HyprimateWindowWorkspaceShifted) || r.finish > 2) return false;
+        const bool moving = r.event == HyprimateMove || r.event == HyprimateResize;
+        const bool sample = r.motion_flags & HyprimateWindowMotionSample;
+        if (moving && (!(r.flags & HyprimateWindowMovementEnabled) || (r.flags & HyprimateWindowDying))) return false;
+        if (!sample && (r.motion_flags & (HyprimateWindowTranslated | HyprimateWindowResized |
+                HyprimateWindowCaptureChanged))) return false;
         if (sample && (!is_usable(from) || !is_usable(to))) return false;
         const std::uint64_t seed = std::uint64_t(r.seed_lo) | (std::uint64_t(r.seed_hi) << 32);
         BurnParams p;
@@ -54,15 +54,15 @@ class BurnGroundModel {
         step.elapsed = r.elapsed_s; step.capture = frontBox; step.screen = screen.screen;
         step.monitor = screen.monitor; step.workspace = scope; step.pinned = scope == 0;
         step.window = owner; step.workspace_visible = true;
-        step.movement_enabled = r.flags & HYPRIMATE_WINDOW_MOVEMENT_ENABLED;
-        step.dying = r.flags & HYPRIMATE_WINDOW_DYING;
+        step.movement_enabled = r.flags & HyprimateWindowMovementEnabled;
+        step.dying = r.flags & HyprimateWindowDying;
         if (sample) {
             Motion motion{}; motion.from_capture = from; motion.capture = to;
-            motion.translated = r.motion_flags & HYPRIMATE_WINDOW_TRANSLATED;
-            motion.resized = r.motion_flags & HYPRIMATE_WINDOW_RESIZED;
+            motion.translated = r.motion_flags & HyprimateWindowTranslated;
+            motion.resized = r.motion_flags & HyprimateWindowResized;
             motion.sample_seconds = r.sample_s; step.motion = motion;
         }
-        ground.stamp_routed({frontBox, r.progress, r.event == HYPRIMATE_CLOSE, seed}, p, step, !moving);
+        ground.stamp_routed({frontBox, r.progress, r.event == HyprimateClose, seed}, p, step, !moving);
         return true;
     }
 };

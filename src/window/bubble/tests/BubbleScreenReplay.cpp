@@ -67,9 +67,9 @@ namespace {
                 HyprimateContinuationFrameResultV1 frame{};
                 std::memcpy(&frame, bytes.data(), bytes.size());
                 if (frame.version != 1 || frame.draw_count ||
-                    frame.status > HYPRIMATE_CONTINUATION_COMPLETE)
+                    frame.status > HyprimateContinuationComplete)
                     return -1;
-                self.complete = frame.status == HYPRIMATE_CONTINUATION_COMPLETE;
+                self.complete = frame.status == HyprimateContinuationComplete;
                 self.result = true;
             } else
                 return -1;
@@ -83,7 +83,7 @@ namespace {
                 .revision = frame.tick,
                 .event_seed = 9,
                 .scope_tag = 1,
-                .kind = HYPRIMATE_CONTINUATION_PROGRESS,
+                .kind = HyprimateContinuationProgress,
                 .progress = progress};
             notice_count = 1;
         }
@@ -201,7 +201,7 @@ int main(int argc, char **argv) try {
         h.metadata[1].producer_token = 8;
         h.notices[1] = h.notices[0];
         h.notices[1].producer_token = 8;
-        h.notices[1].kind = HYPRIMATE_CONTINUATION_OWNER_DETACHED;
+        h.notices[1].kind = HyprimateContinuationOwnerDetached;
         h.notice_count = 2;
         const w::ContinuationInvocation drawableInvocation{
             w::ContinuationPhase::ConsumerUpdate, std::span(&stride, 1), 8};
@@ -210,10 +210,10 @@ int main(int argc, char **argv) try {
             "drawable update");
         require(h.result && h.screen_result.draw_count == 2 && h.vertices.size() == 6 &&
                     h.draws[0].producer_token == 7 &&
-                    h.draws[0].placement == HYPRIMATE_CONTINUATION_UNDER_OWNER &&
+                    h.draws[0].placement == HyprimateContinuationUnderOwner &&
                     h.draws[0].first == 0 && h.draws[0].count == 3 &&
                     h.draws[1].producer_token == 0 &&
-                    h.draws[1].placement == HYPRIMATE_CONTINUATION_POST_WINDOWS &&
+                    h.draws[1].placement == HyprimateContinuationPostWindows &&
                     h.draws[1].first == 3 && h.draws[1].count == 3 &&
                     h.vertices[0].data0[0] == 100 && h.vertices[3].data0[0] == 300,
             "drawable producer ranges, positions, or placement differ");
@@ -332,7 +332,7 @@ int main(int argc, char **argv) try {
         "malformed guest record published");
     // Records and terminal notices can share a tick: first deposit, then
     // cancel only pending impacts or detach them from the producer clock.
-    for (const auto kind : {HYPRIMATE_CONTINUATION_INTERRUPTED, HYPRIMATE_CONTINUATION_COMPLETED}) {
+    for (const auto kind : {HyprimateContinuationInterrupted, HyprimateContinuationCompleted}) {
         w::Instance terminal;
         require(bool(terminal.initialize_continuation(module)), "terminal guest initialize");
         Host h;
@@ -360,7 +360,7 @@ int main(int argc, char **argv) try {
         require(bool(terminal.begin_tick()) &&
                     bool(terminal.run_continuation(1, Host::call, &h, invocation)),
             "post-terminal advance rejected");
-        require(h.view.counts[3] == (kind == HYPRIMATE_CONTINUATION_COMPLETED ? 2.F : 1.F),
+        require(h.view.counts[3] == (kind == HyprimateContinuationCompleted ? 2.F : 1.F),
             "terminal notice mishandled pending bead");
         require(!h.complete, "settled while landed or pending beads remain");
         for (unsigned tick = 3; tick <= 30 && !h.complete; ++tick) {
@@ -387,7 +387,7 @@ int main(int argc, char **argv) try {
         r.duration = 2;
         h.set(r, .1F);
         h.notices[1] = h.notices[0];
-        h.notices[1].kind = HYPRIMATE_CONTINUATION_OWNER_DETACHED;
+        h.notices[1].kind = HyprimateContinuationOwnerDetached;
         h.notice_count = 2;
         require(bool(detached.begin_tick()) &&
                     bool(detached.run_continuation(1, Host::call, &h, invocation)),
@@ -398,7 +398,7 @@ int main(int argc, char **argv) try {
         h.count = 0;
         h.uploaded = h.result = false;
         h.notices[0].revision = 2;
-        h.notices[0].kind = HYPRIMATE_CONTINUATION_COMPLETED;
+        h.notices[0].kind = HyprimateContinuationCompleted;
         h.notice_count = 1;
         require(bool(detached.begin_tick()) &&
                     bool(detached.run_continuation(1, Host::call, &h, invocation)),
@@ -435,11 +435,11 @@ int main(int argc, char **argv) try {
         h.metadata[1] = h.metadata[0];
         h.metadata[1].producer_token = 8;
         h.metadata[1].scope_tag = 2;
-        h.notices[0].kind = HYPRIMATE_CONTINUATION_INTERRUPTED;
+        h.notices[0].kind = HyprimateContinuationInterrupted;
         h.notices[1] = h.notices[0];
         h.notices[1].producer_token = 8;
         h.notices[1].scope_tag = 2;
-        h.notices[1].kind = HYPRIMATE_CONTINUATION_COMPLETED;
+        h.notices[1].kind = HyprimateContinuationCompleted;
         h.notice_count = 2;
         require(
             bool(mixed.begin_tick()) && bool(mixed.run_continuation(1, Host::call, &h, invocation)),

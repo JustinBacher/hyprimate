@@ -44,11 +44,11 @@ namespace {
         o.tick = tick;
         o.acquisition_seed = replay_seed + 1;
         o.event_seed = replay_seed;
-        o.event = HYPRIMATE_OPEN;
+        o.event = HyprimateOpen;
         o.previous_event = HYPRIMATE_WINDOW_NO_PREVIOUS_EVENT;
-        o.phase = HYPRIMATE_WINDOW_OBSERVE;
-        o.flags = HYPRIMATE_WINDOW_OPEN_ENABLED | HYPRIMATE_WINDOW_WORKSPACE_VISIBLE;
-        if (tick == 1) o.flags |= HYPRIMATE_WINDOW_EVENT_ENTRY;
+        o.phase = HyprimateWindowObserve;
+        o.flags = HyprimateWindowOpenEnabled | HyprimateWindowWorkspaceVisible;
+        if (tick == 1) o.flags |= HyprimateWindowEventEntry;
         o.delta_s = DT;
         o.event_elapsed_s = tick * DT;
         o.requested_duration_s = DURATION;
@@ -238,8 +238,8 @@ namespace {
         HyprimateContinuationScreenV1 screen{1, 0, DT, wValue, hValue, {0, 0}};
         const HyprimateContinuationOutputV1 output{{0, 0, wValue, hValue}, 1, 11, 0, 1};
         BurnGroundRecord record{};
-        record.event = HYPRIMATE_CLOSE;
-        record.flags = HYPRIMATE_WINDOW_WORKSPACE_VISIBLE | HYPRIMATE_WINDOW_DYING;
+        record.event = HyprimateClose;
+        record.flags = HyprimateWindowWorkspaceVisible | HyprimateWindowDying;
         record.seed_lo = static_cast<std::uint32_t>(replay_seed);
         record.seed_hi = static_cast<std::uint32_t>(replay_seed >> 32);
         record.capture[0] = capture.x;
@@ -330,11 +330,11 @@ namespace {
                 for (const auto byte : rgba)
                     frame_checksum = (frame_checksum ^ byte) * 1099511628211ULL;
             }
-            if (result.status == HYPRIMATE_CONTINUATION_COMPLETE) {
+            if (result.status == HyprimateContinuationComplete) {
                 terminal = tick;
                 break;
             }
-            require(result.status == HYPRIMATE_CONTINUATION_RUNNING, "unexpected tail status");
+            require(result.status == HyprimateContinuationRunning, "unexpected tail status");
         }
         require(terminal > warm + phase && phase_updates == phase && samples.size() == phase,
             "tail did not draw the full measured phase and complete");
@@ -407,16 +407,16 @@ namespace {
             require(emptyUpdated, "empty visual update: " + error);
             require(visual.statistics().allocations == initialAllocations,
                 "update-only scratch allocated an output depth group");
-            require(result.status == HYPRIMATE_CONTINUATION_COMPLETE && result.draw_count == 0,
+            require(result.status == HyprimateContinuationComplete && result.draw_count == 0,
                 "empty visual prefix produced a draw");
             require(visual.statistics().upload_bytes == emptyUploadBytes,
                 "empty visual prefix uploaded bytes");
             require(visual.accept_continuation(screen.tick), "empty visual candidate acceptance");
 
             BurnGroundRecord record{};
-            record.event = HYPRIMATE_CLOSE;
+            record.event = HyprimateClose;
             record.seed_lo = 71;
-            record.flags = HYPRIMATE_WINDOW_WORKSPACE_VISIBLE | HYPRIMATE_WINDOW_DYING;
+            record.flags = HyprimateWindowWorkspaceVisible | HyprimateWindowDying;
             record.capture[0] = 100;
             record.capture[1] = 100;
             record.capture[2] = 250;
@@ -441,9 +441,9 @@ namespace {
             require(nonemptyUpdated, "nonempty visual update: " + error);
             require(visual.statistics().allocations == initialAllocations,
                 "update-only scratch allocated an output depth group");
-            require(result.status == HYPRIMATE_CONTINUATION_RUNNING && result.draw_count == 1 &&
+            require(result.status == HyprimateContinuationRunning && result.draw_count == 1 &&
                         draws[0].count > 0 &&
-                        draws[0].placement == HYPRIMATE_CONTINUATION_POST_WALLPAPER,
+                        draws[0].placement == HyprimateContinuationPostWallpaper,
                 "scoped visual record did not produce a draw");
             require(visual.statistics().upload_bytes > emptyUploadBytes,
                 "nonempty visual prefix was not uploaded");
@@ -710,16 +710,15 @@ int main(int argc, char **argv) try {
             "Open rim probe observe tick " + std::to_string(tick) + ": " + error);
         require(default_step.status == step.status && default_step.action == step.action,
             "opening rim changed lifecycle");
-        require(
-            step.status == (native.active() ? HYPRIMATE_WINDOW_DRAW : HYPRIMATE_WINDOW_COMPLETE),
+        require(step.status == (native.active() ? HyprimateWindowDraw : HyprimateWindowComplete),
             "handoff tick differs");
-        require(step.action == (tick == 1 ? HYPRIMATE_WINDOW_DRIVE : HYPRIMATE_WINDOW_ACTION_NONE),
+        require(step.action == (tick == 1 ? HyprimateWindowDrive : HyprimateWindowActionNone),
             "body action differs");
         if (!native.active()) {
             complete = tick;
             break;
         }
-        wire.phase = HYPRIMATE_WINDOW_PROJECT;
+        wire.phase = HyprimateWindowProject;
         wire.delta_s = 0;
         s::Frame const frame{.tick = tick,
             .seed = replay_seed,
@@ -795,7 +794,7 @@ int main(int argc, char **argv) try {
         require(default_open.render_window(source, target, s::WindowDrawMode::Owner, tick, error),
             "default open render: " + error);
         const auto warm = pixels(pkgFbo);
-        if (rim_step.status == HYPRIMATE_WINDOW_DRAW) {
+        if (rim_step.status == HyprimateWindowDraw) {
             require(
                 rim_open.project_window(wire, frame, error), "Open rim probe project: " + error);
             require(rim_open.render_window(source, target, s::WindowDrawMode::Owner, tick, error),
@@ -879,8 +878,8 @@ int main(int argc, char **argv) try {
                     auto wire = observation(tick);
                     wire.scale = 1.5;
                     if (closing) {
-                        wire.event = HYPRIMATE_CLOSE;
-                        wire.flags |= HYPRIMATE_WINDOW_DYING;
+                        wire.event = HyprimateClose;
+                        wire.flags |= HyprimateWindowDying;
                     }
                     put(wire.body, scaledCapture);
                     put(wire.capture, scaledCapture);
@@ -890,9 +889,9 @@ int main(int argc, char **argv) try {
                     HyprimateWindowStepResultV1 step{};
                     require(subject.observe_window(wire, native_values, step, error),
                         "scaled observe: " + error);
-                    require(step.status == HYPRIMATE_WINDOW_DRAW, "scaled fixture ended early");
+                    require(step.status == HyprimateWindowDraw, "scaled fixture ended early");
                     if (tick != 16 && tick != 48) continue;
-                    wire.phase = HYPRIMATE_WINDOW_PROJECT;
+                    wire.phase = HyprimateWindowProject;
                     wire.delta_s = 0;
                     s::Frame const frame{.tick = tick,
                         .seed = replay_seed,
@@ -948,21 +947,21 @@ int main(int argc, char **argv) try {
             unsigned terminal = 0;
             for (unsigned tick = 1; tick < 700; ++tick) {
                 auto wire = observation(tick);
-                wire.event = HYPRIMATE_CLOSE;
-                wire.flags |= HYPRIMATE_WINDOW_DYING;
+                wire.event = HyprimateClose;
+                wire.flags |= HyprimateWindowDying;
                 expected.advance(DT, CAPTURE);
                 HyprimateWindowStepResultV1 step{};
                 require(
                     closing.observe_window(wire, values, step, error), "close observe: " + error);
                 require(step.status ==
-                            (expected.active() ? HYPRIMATE_WINDOW_DRAW : HYPRIMATE_WINDOW_COMPLETE),
+                            (expected.active() ? HyprimateWindowDraw : HyprimateWindowComplete),
                     "close completion differs");
-                require(step.action == HYPRIMATE_WINDOW_ACTION_NONE, "close drove body");
+                require(step.action == HyprimateWindowActionNone, "close drove body");
                 if (!expected.active()) {
                     terminal = tick;
                     break;
                 }
-                wire.phase = HYPRIMATE_WINDOW_PROJECT;
+                wire.phase = HyprimateWindowProject;
                 wire.delta_s = 0;
                 s::Frame const frame{.tick = tick,
                     .seed = replay_seed,
@@ -1127,8 +1126,8 @@ int main(int argc, char **argv) try {
                      terminal = false;
                 for (unsigned tick = 1; tick < 700; ++tick) {
                     auto wire = observation(tick);
-                    wire.event = HYPRIMATE_CLOSE;
-                    wire.flags |= HYPRIMATE_WINDOW_DYING;
+                    wire.event = HyprimateClose;
+                    wire.flags |= HyprimateWindowDying;
                     put(wire.body, capture);
                     put(wire.capture, capture);
                     put(wire.goal_body, capture);
@@ -1144,8 +1143,8 @@ int main(int argc, char **argv) try {
                         require(
                             veil_step.status == step.status, "veil changed large close lifecycle");
                     }
-                    require(step.status == (expected.active() ? HYPRIMATE_WINDOW_DRAW
-                                                              : HYPRIMATE_WINDOW_COMPLETE),
+                    require(step.status ==
+                                (expected.active() ? HyprimateWindowDraw : HyprimateWindowComplete),
                         "large close completion differs");
                     if (!expected.active()) {
                         terminal = true;
@@ -1161,7 +1160,7 @@ int main(int argc, char **argv) try {
                     if ((!aged || compared_aged) && (!child || compared_child) &&
                         (!tail || compared_tail))
                         continue;
-                    wire.phase = HYPRIMATE_WINDOW_PROJECT;
+                    wire.phase = HyprimateWindowProject;
                     wire.delta_s = 0;
                     s::Frame const frame{.tick = tick,
                         .seed = replay_seed,
@@ -1309,11 +1308,11 @@ int main(int argc, char **argv) try {
                 HyprimateWindowStepResultV1 step{};
                 require(opening.observe_window(wire, open_values, step, error),
                     "inset Open observe: " + error);
-                require(step.status == (expected_open.active() ? HYPRIMATE_WINDOW_DRAW
-                                                               : HYPRIMATE_WINDOW_COMPLETE),
+                require(step.status == (expected_open.active() ? HyprimateWindowDraw
+                                                               : HyprimateWindowComplete),
                     "inset Open completion differs");
                 if (!expected_open.active()) break;
-                wire.phase = HYPRIMATE_WINDOW_PROJECT;
+                wire.phase = HyprimateWindowProject;
                 wire.delta_s = 0;
                 s::Frame const frame{.tick = tick,
                     .seed = replay_seed,
@@ -1421,7 +1420,7 @@ int main(int argc, char **argv) try {
             HyprimateWindowStepResultV1 step{};
             require(retained.observe_window(wire, native_values, step, error),
                 "retained open observe: " + error);
-            wire.phase = HYPRIMATE_WINDOW_PROJECT;
+            wire.phase = HyprimateWindowProject;
             wire.delta_s = 0;
             s::Frame const frame{.tick = tick,
                 .seed = replay_seed,
@@ -1438,21 +1437,21 @@ int main(int argc, char **argv) try {
         expected.close(CAPTURE, params, replay_seed + 19);
         for (unsigned tick = 25; tick < 700; ++tick) {
             auto wire = observation(tick);
-            wire.event = HYPRIMATE_CLOSE;
+            wire.event = HyprimateClose;
             wire.event_seed = replay_seed + 19;
-            wire.previous_event = HYPRIMATE_OPEN;
-            wire.flags |= HYPRIMATE_WINDOW_DYING;
+            wire.previous_event = HyprimateOpen;
+            wire.flags |= HyprimateWindowDying;
             if (tick == 25)
-                wire.flags |= HYPRIMATE_WINDOW_EVENT_ENTRY | HYPRIMATE_WINDOW_RETAINED_EVENT_ENTRY;
+                wire.flags |= HyprimateWindowEventEntry | HyprimateWindowRetainedEventEntry;
             expected.advance(DT, CAPTURE);
             HyprimateWindowStepResultV1 step{};
             require(retained.observe_window(wire, native_values, step, error),
                 "retained close observe: " + error);
-            require(step.status ==
-                        (expected.active() ? HYPRIMATE_WINDOW_DRAW : HYPRIMATE_WINDOW_COMPLETE),
+            require(
+                step.status == (expected.active() ? HyprimateWindowDraw : HyprimateWindowComplete),
                 "retained close completion differs");
             if (!expected.active()) break;
-            wire.phase = HYPRIMATE_WINDOW_PROJECT;
+            wire.phase = HyprimateWindowProject;
             wire.delta_s = 0;
             s::Frame const frame{.tick = tick,
                 .seed = replay_seed + 19,
@@ -1483,19 +1482,19 @@ int main(int argc, char **argv) try {
         bool observed = false, terminal = false;
         for (unsigned tick = 1; tick < 700; ++tick) {
             auto wire = observation(tick);
-            wire.event = HYPRIMATE_CLOSE;
-            wire.flags |= HYPRIMATE_WINDOW_DYING;
+            wire.event = HyprimateClose;
+            wire.flags |= HyprimateWindowDying;
             HyprimateWindowStepResultV1 a{}, b{};
             require(veiled.observe_window(wire, veil_values, a, error), "veil observe: " + error);
             require(clear.observe_window(wire, native_values, b, error), "clear observe: " + error);
             require(a.status == b.status, "veil changed lifecycle status");
-            if (a.status == HYPRIMATE_WINDOW_COMPLETE) {
+            if (a.status == HyprimateWindowComplete) {
                 terminal = true;
                 break;
             }
-            require(a.status == HYPRIMATE_WINDOW_DRAW, "veil close did not draw");
+            require(a.status == HyprimateWindowDraw, "veil close did not draw");
             if (tick != 24 && tick != 48 && tick != 72) continue;
-            wire.phase = HYPRIMATE_WINDOW_PROJECT;
+            wire.phase = HyprimateWindowProject;
             wire.delta_s = 0;
             s::Frame const frame{.tick = tick,
                 .seed = replay_seed,
@@ -1530,8 +1529,8 @@ int main(int argc, char **argv) try {
         HyprimateContinuationFrameResultV1 result{};
         std::array<HyprimateContinuationDrawV1, 1> draws{};
         BurnGroundRecord record{};
-        record.event = HYPRIMATE_CLOSE;
-        record.flags = HYPRIMATE_WINDOW_WORKSPACE_VISIBLE | HYPRIMATE_WINDOW_DYING;
+        record.event = HyprimateClose;
+        record.flags = HyprimateWindowWorkspaceVisible | HyprimateWindowDying;
         record.seed_lo = 71;
         record.seed_hi = 19;
         record.capture[0] = 160;
@@ -1549,7 +1548,7 @@ int main(int argc, char **argv) try {
         require(visual.update_continuation(
                     screen, output, std::span(&input, 1), visual_target, result, draws, error),
             "scorch visual update: " + error);
-        require(result.status == HYPRIMATE_CONTINUATION_RUNNING && result.draw_count == 1,
+        require(result.status == HyprimateContinuationRunning && result.draw_count == 1,
             "settled close did not publish scorch");
         require(
             visual.render_continuation(0, visual_target, error), "scorch visual draw: " + error);
@@ -1573,7 +1572,7 @@ int main(int argc, char **argv) try {
         require(visual.update_continuation(
                     screen, output, std::span(&distant, 1), visual_target, result, draws, error),
             "distant scorch update: " + error);
-        require(result.status == HYPRIMATE_CONTINUATION_RUNNING && result.draw_count == 1,
+        require(result.status == HyprimateContinuationRunning && result.draw_count == 1,
             "distant scorch did not publish a draw");
         require(
             visual.render_continuation(0, visual_target, error), "distant scorch draw: " + error);
@@ -1593,7 +1592,7 @@ int main(int argc, char **argv) try {
         screen.elapsed_s = 10;
         require(visual.update_continuation(screen, output, {}, visual_target, result, draws, error),
             "scorch expiry update: " + error);
-        require(result.status == HYPRIMATE_CONTINUATION_COMPLETE && result.draw_count == 0,
+        require(result.status == HyprimateContinuationComplete && result.draw_count == 0,
             "settled scorch did not eventually clear");
         require(visual.accept_continuation(screen.tick), "scorch expiry acceptance");
         // A new contribution after complete expiry must start a fresh footprint.
@@ -1605,7 +1604,7 @@ int main(int argc, char **argv) try {
             visual.update_continuation(
                 screen, output, std::span(&reburnInput, 1), visual_target, result, draws, error),
             "reburn visual update: " + error);
-        require(result.status == HYPRIMATE_CONTINUATION_RUNNING && result.draw_count == 1,
+        require(result.status == HyprimateContinuationRunning && result.draw_count == 1,
             "reburn did not publish a draw");
         require(
             visual.render_continuation(0, visual_target, error), "reburn visual draw: " + error);
@@ -1617,7 +1616,7 @@ int main(int argc, char **argv) try {
         screen.elapsed_s = 20;
         require(visual.update_continuation(screen, output, {}, visual_target, result, draws, error),
             "reburn expiry update: " + error);
-        require(result.status == HYPRIMATE_CONTINUATION_COMPLETE && result.draw_count == 0,
+        require(result.status == HyprimateContinuationComplete && result.draw_count == 0,
             "reburn did not eventually clear");
         require(visual.accept_continuation(screen.tick), "reburn expiry acceptance");
     }
@@ -1625,12 +1624,12 @@ int main(int argc, char **argv) try {
         s::Instance disabled;
         require(disabled.initialize(program, WIDTH, HEIGHT, error), error);
         auto wire = observation(1);
-        wire.flags &= ~HYPRIMATE_WINDOW_OPEN_ENABLED;
+        wire.flags &= ~HyprimateWindowOpenEnabled;
         HyprimateWindowStepResultV1 step{};
         require(disabled.observe_window(wire, *defaults, step, error),
             "disabled open observe: " + error);
-        require(step.status == HYPRIMATE_WINDOW_DECLINE, "disabled open did not decline");
-        require(step.action == HYPRIMATE_WINDOW_ACTION_NONE, "disabled open drove the body");
+        require(step.status == HyprimateWindowDecline, "disabled open did not decline");
+        require(step.action == HyprimateWindowActionNone, "disabled open drove the body");
     }
     {
         s::Instance uncommitted;
@@ -1640,10 +1639,10 @@ int main(int argc, char **argv) try {
         require(uncommitted.observe_window(wire, *defaults, step, error),
             "uncommitted open observe: " + error);
         wire = observation(2);
-        wire.event = HYPRIMATE_CLOSE;
-        wire.previous_event = HYPRIMATE_OPEN;
-        wire.flags |= HYPRIMATE_WINDOW_EVENT_ENTRY | HYPRIMATE_WINDOW_RETAINED_EVENT_ENTRY |
-                      HYPRIMATE_WINDOW_DYING;
+        wire.event = HyprimateClose;
+        wire.previous_event = HyprimateOpen;
+        wire.flags |=
+            HyprimateWindowEventEntry | HyprimateWindowRetainedEventEntry | HyprimateWindowDying;
         require(!uncommitted.observe_window(wire, *defaults, step, error),
             "uncommitted retained close accepted");
     }
@@ -1655,7 +1654,7 @@ int main(int argc, char **argv) try {
         wire.event_elapsed_s = 0;
         HyprimateWindowStepResultV1 step{};
         require(zero.observe_window(wire, *defaults, step, error), "zero open observe: " + error);
-        wire.phase = HYPRIMATE_WINDOW_PROJECT;
+        wire.phase = HyprimateWindowProject;
         s::Frame const frame{.tick = 1,
             .seed = replay_seed,
             .event = s::Event::Open,
@@ -1663,7 +1662,7 @@ int main(int argc, char **argv) try {
             .width = WIDTH,
             .height = HEIGHT,
             .scale = 1};
-        require(step.status == HYPRIMATE_WINDOW_DRAW, "zero open did not retain ownership");
+        require(step.status == HyprimateWindowDraw, "zero open did not retain ownership");
         const bool projected = zero.project_window(wire, frame, error);
         require(projected, "zero open project: " + error);
         const bool rendered =
@@ -1674,10 +1673,10 @@ int main(int argc, char **argv) try {
                     zeroPixels.begin(), zeroPixels.end(), [](unsigned char c) { return c == 0; }),
             "zero open did not render transparently");
         wire = observation(2);
-        wire.event = HYPRIMATE_CLOSE;
-        wire.previous_event = HYPRIMATE_OPEN;
-        wire.flags |= HYPRIMATE_WINDOW_EVENT_ENTRY | HYPRIMATE_WINDOW_RETAINED_EVENT_ENTRY |
-                      HYPRIMATE_WINDOW_DYING;
+        wire.event = HyprimateClose;
+        wire.previous_event = HyprimateOpen;
+        wire.flags |=
+            HyprimateWindowEventEntry | HyprimateWindowRetainedEventEntry | HyprimateWindowDying;
         require(!zero.observe_window(wire, *defaults, step, error),
             "zero-history retained close accepted");
     }
@@ -1685,14 +1684,14 @@ int main(int argc, char **argv) try {
         s::Instance changed;
         require(changed.initialize(program, WIDTH, HEIGHT, error), error);
         auto wire = observation(1);
-        wire.event = HYPRIMATE_CLOSE;
-        wire.flags |= HYPRIMATE_WINDOW_DYING;
+        wire.event = HyprimateClose;
+        wire.flags |= HyprimateWindowDying;
         HyprimateWindowStepResultV1 step{};
         require(
             changed.observe_window(wire, *defaults, step, error), "fixed close observe: " + error);
         wire = observation(2);
-        wire.event = HYPRIMATE_CLOSE;
-        wire.flags |= HYPRIMATE_WINDOW_DYING;
+        wire.event = HyprimateClose;
+        wire.flags |= HyprimateWindowDying;
         wire.capture[0] += 1;
         require(!changed.observe_window(wire, *defaults, step, error), "recentered close accepted");
     }
@@ -1700,14 +1699,14 @@ int main(int argc, char **argv) try {
         s::Instance fractional;
         require(fractional.initialize(program, WIDTH, HEIGHT, error), error);
         auto wire = observation(1);
-        wire.event = HYPRIMATE_CLOSE;
-        wire.flags |= HYPRIMATE_WINDOW_DYING;
+        wire.event = HyprimateClose;
+        wire.flags |= HyprimateWindowDying;
         HyprimateWindowStepResultV1 step{};
         require(fractional.observe_window(wire, *defaults, step, error),
             "initial close observe: " + error);
         wire = observation(2);
-        wire.event = HYPRIMATE_CLOSE;
-        wire.flags |= HYPRIMATE_WINDOW_DYING;
+        wire.event = HyprimateClose;
+        wire.flags |= HyprimateWindowDying;
         wire.scale = 1.5;
         require(!fractional.observe_window(wire, *defaults, step, error),
             "mid-close scale change accepted");
@@ -1728,23 +1727,23 @@ int main(int argc, char **argv) try {
         bool projected = false, terminal = false;
         for (unsigned tick = 1; tick < 700; ++tick) {
             auto wire = observation(tick);
-            wire.event = HYPRIMATE_CLOSE;
-            wire.flags |= HYPRIMATE_WINDOW_DYING;
+            wire.event = HyprimateClose;
+            wire.flags |= HyprimateWindowDying;
             put(wire.screen, {1000, 1000, 1280, 960});
             put(wire.work_area, {1000, 1000, 1280, 960});
             expected.advance(DT, CAPTURE);
             HyprimateWindowStepResultV1 step{};
             require(closing.observe_window(wire, *defaults, step, error),
                 "offscreen observe: " + error);
-            require(step.status ==
-                        (expected.active() ? HYPRIMATE_WINDOW_DRAW : HYPRIMATE_WINDOW_COMPLETE),
+            require(
+                step.status == (expected.active() ? HyprimateWindowDraw : HyprimateWindowComplete),
                 "offscreen terminal differs");
             if (!expected.active()) {
                 terminal = true;
                 break;
             }
             if (tick != 1) continue;
-            wire.phase = HYPRIMATE_WINDOW_PROJECT;
+            wire.phase = HyprimateWindowProject;
             wire.delta_s = 0;
             s::Frame const frame{.tick = tick,
                 .seed = replay_seed,
@@ -1833,7 +1832,7 @@ int main(int argc, char **argv) try {
                                  HyprimateWindowObservationV1 &wire,
                                  unsigned width,
                                  unsigned height) {
-            wire.phase = HYPRIMATE_WINDOW_PROJECT;
+            wire.phase = HyprimateWindowProject;
             wire.delta_s = 0;
             s::Frame frame{.tick = wire.tick,
                 .seed = replay_seed,
@@ -1859,11 +1858,11 @@ int main(int argc, char **argv) try {
                             "idle matte changed native Shape coverage");
                 }
         };
-        for (const auto event : {HYPRIMATE_MOVE, HYPRIMATE_RESIZE}) {
-            const unsigned width = WIDTH + (event == HYPRIMATE_RESIZE ? 8 : 0);
-            const unsigned height = HEIGHT + (event == HYPRIMATE_RESIZE ? 6 : 0);
+        for (const auto event : {HyprimateMove, HyprimateResize}) {
+            const unsigned width = WIDTH + (event == HyprimateResize ? 8 : 0);
+            const unsigned height = HEIGHT + (event == HyprimateResize ? 6 : 0);
             // Pure horizontal drag and bottom-right expansion (no wallpaper revealed).
-            const Box capture{CAPTURE.x + (event == HYPRIMATE_MOVE ? 12 : 0),
+            const Box capture{CAPTURE.x + (event == HyprimateMove ? 12 : 0),
                 CAPTURE.y,
                 double(width),
                 double(height)};
@@ -1887,10 +1886,10 @@ int main(int argc, char **argv) try {
                 require(motion.initialize(program, width, height, error), error);
                 auto wire = observation(1);
                 wire.event = event;
-                wire.flags |= HYPRIMATE_WINDOW_MOVEMENT_ENABLED;
-                wire.motion_flags = HYPRIMATE_WINDOW_MOTION_SAMPLE |
-                                    (event == HYPRIMATE_MOVE ? HYPRIMATE_WINDOW_TRANSLATED
-                                                             : HYPRIMATE_WINDOW_RESIZED);
+                wire.flags |= HyprimateWindowMovementEnabled;
+                wire.motion_flags =
+                    HyprimateWindowMotionSample |
+                    (event == HyprimateMove ? HyprimateWindowTranslated : HyprimateWindowResized);
                 put(wire.body, capture);
                 put(wire.capture, capture);
                 put(wire.goal_body, capture);
@@ -1903,7 +1902,7 @@ int main(int argc, char **argv) try {
                 HyprimateWindowStepResultV1 step{};
                 require(motion.observe_window(wire, *defaults, step, error),
                     "motion observe: " + error);
-                require(step.status == HYPRIMATE_WINDOW_DRAW, "motion must draw client");
+                require(step.status == HyprimateWindowDraw, "motion must draw client");
                 project(motion, wire, width, height);
                 require(motion.render_window_pair(
                             client, destination, s::WindowDrawMode::Owner, 1, &matte, error),
@@ -1915,7 +1914,7 @@ int main(int argc, char **argv) try {
                         for (unsigned x = 0; x < width; ++x) {
                             const auto p = (std::size_t(y + 96) * CANVAS_W + x + 144) * 4;
                             const auto q = (std::size_t(y) * backingW + x) * 4;
-                            const bool movingEdge = event == HYPRIMATE_MOVE
+                            const bool movingEdge = event == HyprimateMove
                                                         ? x < 14
                                                         : x + 14 >= width || y + 14 >= height;
                             for (unsigned c = 0; c < 4; ++c)
@@ -1923,7 +1922,7 @@ int main(int argc, char **argv) try {
                                     require(std::abs(int(color[p + c]) - int(input[q + c])) <= 3,
                                         "motion changed coverage, stationary edge or client "
                                         "interior");
-                            if ((event == HYPRIMATE_MOVE ? x == 0 : x + 1 == width) &&
+                            if ((event == HyprimateMove ? x == 0 : x + 1 == width) &&
                                 color[p] > color[p + 2] + 32)
                                 ++hot_contact;
                         }
@@ -1944,10 +1943,10 @@ int main(int argc, char **argv) try {
                 const auto zero = pixels(matteFbo);
                 require(std::all_of(zero.begin(), zero.end(), [](auto c) { return c == 0; }),
                     "red-zero/alpha-one Shape produced matte");
-                wire.phase = HYPRIMATE_WINDOW_OBSERVE;
+                wire.phase = HyprimateWindowObserve;
                 wire.delta_s = DT;
-                wire.flags &= ~HYPRIMATE_WINDOW_EVENT_ENTRY;
-                wire.motion_flags = HYPRIMATE_WINDOW_MOTION_SAMPLE;
+                wire.flags &= ~HyprimateWindowEventEntry;
+                wire.motion_flags = HyprimateWindowMotionSample;
                 put(wire.motion_from_body, capture);
                 put(wire.motion_from_capture, capture);
                 for (unsigned i = 0; i < 14; ++i) {
@@ -1964,14 +1963,14 @@ int main(int argc, char **argv) try {
                     error);
                 checkMotion(false);
                 checkIdentityMatte(width, height);
-                wire.phase = HYPRIMATE_WINDOW_OBSERVE;
+                wire.phase = HyprimateWindowObserve;
                 wire.delta_s = DT;
                 ++wire.tick;
-                wire.motion_flags |= HYPRIMATE_WINDOW_WORKSPACE_SHIFTED;
+                wire.motion_flags |= HyprimateWindowWorkspaceShifted;
                 require(motion.observe_window(wire, *defaults, step, error),
                     "shifted motion observe: " + error);
                 require(
-                    step.status == HYPRIMATE_WINDOW_DECLINE, "workspace displacement must decline");
+                    step.status == HyprimateWindowDecline, "workspace displacement must decline");
             }
         }
         glBindTexture(GL_TEXTURE_2D, clientTexture);
@@ -1990,9 +1989,9 @@ int main(int argc, char **argv) try {
         moving_native.open(CAPTURE, params, replay_seed);
         Box previous = CAPTURE;
         for (unsigned tick = 1; tick <= 36; ++tick) {
-            const auto event = tick <= 12   ? HYPRIMATE_OPEN
-                               : tick <= 24 ? HYPRIMATE_MOVE
-                                            : HYPRIMATE_RESIZE;
+            const auto event = tick <= 12   ? HyprimateOpen
+                               : tick <= 24 ? HyprimateMove
+                                            : HyprimateResize;
             Box capture = CAPTURE;
             if (tick > 12) {
                 capture.x += std::min(tick - 12, 12U);
@@ -2010,16 +2009,15 @@ int main(int argc, char **argv) try {
             put(wire.capture, capture);
             put(wire.goal_body, capture);
             put(wire.rest_capture, capture);
-            if (event != HYPRIMATE_OPEN) {
-                wire.flags |= HYPRIMATE_WINDOW_MOVEMENT_ENABLED;
-                wire.motion_flags = HYPRIMATE_WINDOW_MOTION_SAMPLE |
-                                    (event == HYPRIMATE_MOVE ? HYPRIMATE_WINDOW_TRANSLATED
-                                                             : HYPRIMATE_WINDOW_RESIZED);
-                wire.previous_event = event == HYPRIMATE_MOVE ? HYPRIMATE_OPEN : HYPRIMATE_MOVE;
-                wire.event_elapsed_s = (tick - (event == HYPRIMATE_MOVE ? 12 : 24)) * DT;
+            if (event != HyprimateOpen) {
+                wire.flags |= HyprimateWindowMovementEnabled;
+                wire.motion_flags =
+                    HyprimateWindowMotionSample |
+                    (event == HyprimateMove ? HyprimateWindowTranslated : HyprimateWindowResized);
+                wire.previous_event = event == HyprimateMove ? HyprimateOpen : HyprimateMove;
+                wire.event_elapsed_s = (tick - (event == HyprimateMove ? 12 : 24)) * DT;
                 if (tick == 13 || tick == 25)
-                    wire.flags |=
-                        HYPRIMATE_WINDOW_EVENT_ENTRY | HYPRIMATE_WINDOW_RETAINED_EVENT_ENTRY;
+                    wire.flags |= HyprimateWindowEventEntry | HyprimateWindowRetainedEventEntry;
                 put(wire.motion_from_body, previous);
                 put(wire.motion_from_capture, previous);
                 put(wire.motion_body, capture);
@@ -2030,8 +2028,8 @@ int main(int argc, char **argv) try {
             HyprimateWindowStepResultV1 step{};
             require(moving.observe_window(wire, native_values, step, error),
                 "retained motion observe: " + error);
-            require(step.status == HYPRIMATE_WINDOW_DRAW,
-                "active Open material was lost during motion");
+            require(
+                step.status == HyprimateWindowDraw, "active Open material was lost during motion");
             project(moving, wire, width, height);
             const auto *pose = moving.window_pose(s::WindowPoseSelection::Staged);
             require(pose, "missing retained motion pose");

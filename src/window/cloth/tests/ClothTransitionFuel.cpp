@@ -27,31 +27,31 @@ namespace {
 
     std::array<HyprimateParameterV1, 9> parameters() {
         std::array<HyprimateParameterV1, 9> result{};
-        for (const auto i : {0U, 1U, 2U, 4U, 5U}) result[i].type = HYPRIMATE_INT;
+        for (const auto i : {0U, 1U, 2U, 4U, 5U}) result[i].type = HyprimateInt;
         result[1].words[0] = result[5].words[0] = 1;
         constexpr std::array indices{3U, 6U, 7U, 8U};
         constexpr std::array values{.5F, .7F, 0.F, .5F};
         for (std::size_t i = 0; i < indices.size(); ++i) {
-            result[indices[i]].type = HYPRIMATE_FLOAT;
+            result[indices[i]].type = HyprimateFloat;
             result[indices[i]].words[0] = std::bit_cast<std::uint32_t>(values[i]);
         }
         return result;
     }
     HyprimateWindowWorkerJobV1 job(unsigned event) {
         HyprimateWindowWorkerJobV1 value{};
-        value.op = HYPRIMATE_WINDOW_WORKER_BEGIN;
+        value.op = HyprimateWindowWorkerBegin;
         value.serial = 1;
         auto &o = value.observation;
         o.tick = 1;
         o.event = event;
         o.previous_event = HYPRIMATE_WINDOW_NO_PREVIOUS_EVENT;
-        o.phase = HYPRIMATE_WINDOW_PROJECT;
+        o.phase = HyprimateWindowProject;
         o.scale = 1.25;
         o.requested_duration_s = 1.4;
         o.acquisition_seed = 10;
         o.event_seed = 20;
-        o.flags = event == HYPRIMATE_OPEN ? HYPRIMATE_WINDOW_OPEN_ENABLED : HYPRIMATE_WINDOW_DYING;
-        o.edge = HYPRIMATE_WINDOW_EDGE_BOTTOM;
+        o.flags = event == HyprimateOpen ? HyprimateWindowOpenEnabled : HyprimateWindowDying;
+        o.edge = HyprimateWindowEdgeBottom;
         o.edge_frame[0] = 1;
         for (auto *b : {o.body, o.capture, o.goal_body, o.rest_capture}) {
             b[0] = 300.25;
@@ -88,7 +88,7 @@ namespace {
         bool complete = false;
         for (unsigned tick = 0; tick < 600; ++tick) {
             if (tick) {
-                work.op = HYPRIMATE_WINDOW_WORKER_ADVANCE;
+                work.op = HyprimateWindowWorkerAdvance;
                 work.advance_s = 1.0 / 240.0;
                 work.serial = tick + 1;
                 work.observation.tick = tick + 1;
@@ -126,7 +126,7 @@ namespace {
     void checkpoint_rollback(const Module &module, bool missing) {
         Instance instance;
         CHECK(initialize(instance, module));
-        auto work = job(HYPRIMATE_OPEN);
+        auto work = job(HyprimateOpen);
         auto params = parameters();
         HyprimateWindowWorkerObstaclesV3 obstacles{};
         WorkerExchange exchange{};
@@ -141,7 +141,7 @@ namespace {
             work.serial = serial;
             work.observation.tick = serial;
             if (serial > 1) {
-                work.op = HYPRIMATE_WINDOW_WORKER_ADVANCE;
+                work.op = HyprimateWindowWorkerAdvance;
                 work.advance_s = 1.0 / 120;
             }
             exchange.publish_eligible = serial >= 27;
@@ -164,9 +164,9 @@ namespace {
         work.serial = 30;
         work.advance_s = 0;
         work.observation.tick = 30;
-        work.observation.event = HYPRIMATE_CLOSE;
-        work.observation.previous_event = HYPRIMATE_OPEN;
-        work.observation.flags = HYPRIMATE_WINDOW_DYING;
+        work.observation.event = HyprimateClose;
+        work.observation.previous_event = HyprimateOpen;
+        work.observation.flags = HyprimateWindowDying;
         exchange.open_to_close = true;
         exchange.rollback_serial = missing ? 26 : 27;
         exchange.confirmed_serial = 27;
@@ -198,7 +198,7 @@ namespace {
         {
             Instance instance;
             CHECK(initialize(instance, module));
-            auto work = job(HYPRIMATE_OPEN);
+            auto work = job(HyprimateOpen);
             // One fuel unit is a yield interval, not the total invocation budget.
             // Poll the same invocation until its fixed 16-quantum budget traps.
             std::fill(storage.begin(), storage.end(), std::byte{0xa5});
@@ -273,7 +273,7 @@ namespace {
         {
             Instance instance;
             CHECK(initialize(instance, module));
-            auto work = job(HYPRIMATE_OPEN);
+            auto work = job(HyprimateOpen);
             work.observation.capture[0] = std::numeric_limits<double>::quiet_NaN();
             CHECK(!instance.run_worker(work,
                 params,
@@ -287,7 +287,7 @@ namespace {
         {
             Instance instance;
             CHECK(initialize(instance, module));
-            auto work = job(HYPRIMATE_OPEN);
+            auto work = job(HyprimateOpen);
             obstacles.count = HYPRIMATE_WINDOW_WORKER_MAX_OBSTACLES + 1;
             CHECK(!instance.run_worker(work,
                 params,
@@ -302,7 +302,7 @@ namespace {
         {
             Instance instance;
             CHECK(initialize(instance, module));
-            auto work = job(HYPRIMATE_CLOSE);
+            auto work = job(HyprimateClose);
             cloth_detail::handoff::Buffer bytes{};
             auto position = cloth_detail::rest_grid();
             SheetGrid velocity{};
@@ -322,7 +322,7 @@ namespace {
         {
             Instance instance;
             CHECK(initialize(instance, module));
-            auto work = job(HYPRIMATE_CLOSE);
+            auto work = job(HyprimateClose);
             std::array<std::byte, 1> bytes{};
             exchange.handoff = bytes;
             exchange.last_drawn_serial = 77;
@@ -372,8 +372,8 @@ int main(int argc, char **argv) {
         std::as_bytes(std::span(bytes)), EXPORTS, ImportProfile::WindowWorkerV3Obstacles);
     CHECK(prepared.has_value());
     if (!prepared) return 1;
-    replay(module, HYPRIMATE_OPEN);
-    replay(module, HYPRIMATE_CLOSE);
+    replay(module, HyprimateOpen);
+    replay(module, HyprimateClose);
     rejected_inputs(module);
     checkpoint_rollback(module, false);
     checkpoint_rollback(module, true);

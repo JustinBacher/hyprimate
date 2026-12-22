@@ -843,11 +843,11 @@ namespace {
         bool entry,
         std::uint64_t tick) {
         if (entry) {
-            require(result.action == HYPRIMATE_WINDOW_DRIVE,
+            require(result.action == HyprimateWindowDrive,
                 "tick " + std::to_string(tick) + " did not drive the first Open body to its goal");
             compare_box(result.body, goal, "entry body", tick);
         } else {
-            require(result.action == HYPRIMATE_WINDOW_ACTION_NONE &&
+            require(result.action == HyprimateWindowActionNone &&
                         std::ranges::all_of(result.body, [](double value) { return value == 0.0; }),
                 "tick " + std::to_string(tick) +
                     " unexpectedly changed the stationary window body");
@@ -992,7 +992,7 @@ namespace {
             double max_bounds_error = 0;
             bool saw_open_raster = false;
             const std::uint32_t edgeSides =
-                HYPRIMATE_WINDOW_EDGE_SIDES_AVAILABLE | HYPRIMATE_WINDOW_EDGE_SIDES_ALONE;
+                HyprimateWindowEdgeSidesAvailable | HyprimateWindowEdgeSidesAlone;
 
             for (std::uint64_t tick = 1; tick <= PUBLISHED_TICKS; ++tick) {
                 const double elapsed = static_cast<double>(tick) * FRAME_SECONDS;
@@ -1007,7 +1007,7 @@ namespace {
                 if (!instance.observe_window(wire, fixture_values, result, error, edgeSides))
                     fail("observe tick " + std::to_string(tick) + ": " + error);
                 const auto nativeStatus =
-                    nativeActive ? HYPRIMATE_WINDOW_DRAW : HYPRIMATE_WINDOW_COMPLETE;
+                    nativeActive ? HyprimateWindowDraw : HyprimateWindowComplete;
                 require(result.status == nativeStatus,
                     "published Draw/Complete status differs at tick " + std::to_string(tick));
                 compare_body_action(result, goal, tick == 1 && nativeActive, tick);
@@ -1020,7 +1020,7 @@ namespace {
                     break;
                 }
 
-                wire.phase = HYPRIMATE_WINDOW_PROJECT;
+                wire.phase = HyprimateWindowProject;
                 wire.delta_s = 0.0;
                 s::Frame frame{};
                 frame.tick = tick;
@@ -1182,10 +1182,10 @@ namespace {
         double scale = 1.25;
         constexpr Box screen{0, 0, 1280, 960};
         constexpr std::uint32_t allEdges =
-            HYPRIMATE_WINDOW_EDGE_SIDES_AVAILABLE | HYPRIMATE_WINDOW_EDGE_SIDES_ALONE;
-        constexpr std::uint32_t closeEdges = HYPRIMATE_WINDOW_EDGE_SIDES_AVAILABLE |
-                                             HYPRIMATE_WINDOW_EDGE_SIDES_TOP |
-                                             HYPRIMATE_WINDOW_EDGE_SIDES_LEFT;
+            HyprimateWindowEdgeSidesAvailable | HyprimateWindowEdgeSidesAlone;
+        constexpr std::uint32_t closeEdges = HyprimateWindowEdgeSidesAvailable |
+                                             HyprimateWindowEdgeSidesTop |
+                                             HyprimateWindowEdgeSidesLeft;
         constexpr std::uint64_t closeSeed = 0x27c8328a6cb31455ULL;
         ReplayTargets targets(402, 277, true);
         evidence_scale = scale;
@@ -1222,7 +1222,7 @@ namespace {
             const auto project = [&](HyprimateWindowObservationV1 wire,
                                      s::Event event,
                                      bool sample) {
-                wire.phase = HYPRIMATE_WINDOW_PROJECT;
+                wire.phase = HyprimateWindowProject;
                 wire.delta_s = 0;
                 const double sourceWidth = capture.w * scale;
                 const double sourceHeight = capture.h * scale;
@@ -1304,16 +1304,16 @@ namespace {
                 auto wire = moving ? move_observation(tick, capture, &previous, true, screen)
                                    : observation(tick, step * FRAME_SECONDS, capture, screen);
                 if (moving && (step == 12 || (step == 20 && variant == 1)))
-                    wire.motion_flags |= HYPRIMATE_WINDOW_RESIZED;
+                    wire.motion_flags |= HyprimateWindowResized;
                 wire.scale = scale;
                 const bool active = native.advance(FRAME_SECONDS, moving);
                 HyprimateWindowStepResultV1 result{};
                 require(
                     instance.observe_window(wire, values, result, error, moving ? 0 : allEdges) &&
-                        active && result.status == HYPRIMATE_WINDOW_DRAW,
+                        active && result.status == HyprimateWindowDraw,
                     std::string(scenario) + " Observe prelude: " + error);
                 if (moving)
-                    require(result.action == HYPRIMATE_WINDOW_ACTION_NONE,
+                    require(result.action == HyprimateWindowActionNone,
                         "fractional Move unexpectedly drove the body");
                 else
                     compare_body_action(result, capture, step == 1, tick);
@@ -1336,19 +1336,18 @@ namespace {
                 ++tick;
                 auto wire = observation(tick, step * FRAME_SECONDS, capture, screen);
                 wire.scale = scale;
-                wire.event = HYPRIMATE_CLOSE;
-                wire.previous_event = moving ? HYPRIMATE_MOVE : HYPRIMATE_OPEN;
+                wire.event = HyprimateClose;
+                wire.previous_event = moving ? HyprimateMove : HyprimateOpen;
                 wire.event_seed = closeSeed;
-                wire.flags = HYPRIMATE_WINDOW_DYING | HYPRIMATE_WINDOW_WORKSPACE_VISIBLE;
+                wire.flags = HyprimateWindowDying | HyprimateWindowWorkspaceVisible;
                 if (step == 0)
-                    wire.flags |=
-                        HYPRIMATE_WINDOW_EVENT_ENTRY | HYPRIMATE_WINDOW_RETAINED_EVENT_ENTRY;
+                    wire.flags |= HyprimateWindowEventEntry | HyprimateWindowRetainedEventEntry;
                 wire.delta_s = step == 0 ? 0 : FRAME_SECONDS;
                 const bool active = native.advance(wire.delta_s);
                 HyprimateWindowStepResultV1 result{};
                 require(instance.observe_window(wire, values, result, error, closeEdges) &&
-                            active && result.status == HYPRIMATE_WINDOW_DRAW &&
-                            result.action == HYPRIMATE_WINDOW_ACTION_NONE,
+                            active && result.status == HyprimateWindowDraw &&
+                            result.action == HyprimateWindowActionNone,
                     std::string(scenario) + " Observe Close: " + error);
                 project(wire, s::Event::Close, step == 0 || step == 24 || step == 48);
             }
@@ -1422,10 +1421,9 @@ namespace {
                 max_math_calls =
                     std::max(max_math_calls, instance.wasm_statistics().math_calls - mathBefore);
             };
-            require(
-                result.status == (nativeActive ? HYPRIMATE_WINDOW_DRAW : HYPRIMATE_WINDOW_COMPLETE),
+            require(result.status == (nativeActive ? HyprimateWindowDraw : HyprimateWindowComplete),
                 "Move Draw/Complete status differs at tick " + std::to_string(tick));
-            require(result.action == HYPRIMATE_WINDOW_ACTION_NONE,
+            require(result.action == HyprimateWindowActionNone,
                 "Move tick " + std::to_string(tick) + " unexpectedly drove or released the body");
             if (!nativeActive) {
                 if (catchup) recordMath();
@@ -1433,7 +1431,7 @@ namespace {
                 break;
             }
 
-            wire.phase = HYPRIMATE_WINDOW_PROJECT;
+            wire.phase = HyprimateWindowProject;
             wire.delta_s = 0.0;
             s::Frame frame{};
             frame.tick = tick;
@@ -1524,11 +1522,11 @@ namespace {
         double scale) {
         constexpr Box screen{0.0, 0.0, 1280.0, 960.0};
         constexpr std::uint64_t closeSeed = 0x27c8328a6cb31455ULL;
-        constexpr std::uint32_t closeEdges = HYPRIMATE_WINDOW_EDGE_SIDES_AVAILABLE |
-                                             HYPRIMATE_WINDOW_EDGE_SIDES_TOP |
-                                             HYPRIMATE_WINDOW_EDGE_SIDES_LEFT;
+        constexpr std::uint32_t closeEdges = HyprimateWindowEdgeSidesAvailable |
+                                             HyprimateWindowEdgeSidesTop |
+                                             HyprimateWindowEdgeSidesLeft;
         constexpr std::uint32_t allEdges =
-            HYPRIMATE_WINDOW_EDGE_SIDES_AVAILABLE | HYPRIMATE_WINDOW_EDGE_SIDES_ALONE;
+            HyprimateWindowEdgeSidesAvailable | HyprimateWindowEdgeSidesAlone;
         EdgeSet native_close_edges;
         native_close_edges.add(Edge::Top);
         native_close_edges.add(Edge::Left);
@@ -1553,7 +1551,7 @@ namespace {
                 "cannot initialize entry-motion recovery fixture: " + error);
             auto wire = observation(1, FRAME_SECONDS, goal, screen);
             wire.scale = scale;
-            wire.motion_flags = HYPRIMATE_WINDOW_MOTION_SAMPLE | HYPRIMATE_WINDOW_TRANSLATED;
+            wire.motion_flags = HyprimateWindowMotionSample | HyprimateWindowTranslated;
             put_box(wire.motion_from_body, goal);
             put_box(wire.motion_from_capture, goal);
             put_box(wire.motion_body, away);
@@ -1561,51 +1559,51 @@ namespace {
             wire.sample_s = FRAME_SECONDS;
             HyprimateWindowStepResultV1 result{};
             require(instance.observe_window(wire, values, result, error, allEdges) &&
-                        result.status == HYPRIMATE_WINDOW_DRAW,
+                        result.status == HyprimateWindowDraw,
                 "cannot establish entry-motion recovery fixture: " + error);
             wire.tick = 2;
-            wire.flags &= ~HYPRIMATE_WINDOW_EVENT_ENTRY;
+            wire.flags &= ~HyprimateWindowEventEntry;
             put_box(wire.motion_from_body, away);
             put_box(wire.motion_from_capture, away);
             put_box(wire.motion_body, goal);
             put_box(wire.motion_capture, goal);
             require(instance.observe_window(wire, values, result, error, allEdges) &&
-                        result.status == HYPRIMATE_WINDOW_DRAW,
+                        result.status == HyprimateWindowDraw,
                 "cannot restore entry-motion solver placement: " + error);
             wire = observation(3, 0, goal, screen);
             wire.scale = scale;
-            wire.event = HYPRIMATE_CLOSE;
-            wire.previous_event = HYPRIMATE_OPEN;
-            wire.flags = HYPRIMATE_WINDOW_DYING | HYPRIMATE_WINDOW_EVENT_ENTRY |
-                         HYPRIMATE_WINDOW_RETAINED_EVENT_ENTRY;
+            wire.event = HyprimateClose;
+            wire.previous_event = HyprimateOpen;
+            wire.flags = HyprimateWindowDying | HyprimateWindowEventEntry |
+                         HyprimateWindowRetainedEventEntry;
             wire.delta_s = 0;
             require(instance.observe_window(wire, close_values, result, error, closeEdges) &&
-                        result.status == HYPRIMATE_WINDOW_DRAW,
+                        result.status == HyprimateWindowDraw,
                 "restored entry-motion placement did not retain Close: " + error);
         }
 
         if (scale == 1.25) {
             const Box aligned{300.0, 208.0, CANVAS_WIDTH / scale, CANVAS_HEIGHT / scale};
-            for (unsigned const event : {HYPRIMATE_OPEN, HYPRIMATE_MOVE, HYPRIMATE_CLOSE}) {
+            for (unsigned const event : {HyprimateOpen, HyprimateMove, HyprimateClose}) {
                 for (unsigned component = 2; component != 4; ++component) {
                     s::Instance instance;
                     std::string error;
                     require(instance.initialize(program, CANVAS_WIDTH, CANVAS_HEIGHT, error),
                         "cannot initialize scaled geometry denial fixture: " + error);
-                    auto wire = event == HYPRIMATE_MOVE
+                    auto wire = event == HyprimateMove
                                     ? move_observation(1, aligned, &aligned, true, screen)
                                     : observation(1, 0, aligned, screen);
                     wire.scale = scale;
                     wire.event = event;
-                    if (event == HYPRIMATE_CLOSE)
-                        wire.flags = HYPRIMATE_WINDOW_EVENT_ENTRY | HYPRIMATE_WINDOW_DYING;
-                    double *capture = event == HYPRIMATE_OPEN ? wire.rest_capture : wire.capture;
+                    if (event == HyprimateClose)
+                        wire.flags = HyprimateWindowEventEntry | HyprimateWindowDying;
+                    double *capture = event == HyprimateOpen ? wire.rest_capture : wire.capture;
                     capture[component] += 0.4;
                     HyprimateWindowStepResultV1 result{};
                     const bool accepted = instance.observe_window(
-                        wire, values, result, error, event == HYPRIMATE_MOVE ? 0 : allEdges);
+                        wire, values, result, error, event == HyprimateMove ? 0 : allEdges);
                     require(expanded_control ? !accepted
-                                             : accepted && result.status == HYPRIMATE_WINDOW_DRAW,
+                                             : accepted && result.status == HyprimateWindowDraw,
                         "fractional scaled capture was rejected for event " +
                             std::to_string(event) + " component " + std::to_string(component) +
                             ": " + error);
@@ -1615,19 +1613,18 @@ namespace {
                     std::string error;
                     require(instance.initialize(program, CANVAS_WIDTH, CANVAS_HEIGHT, error),
                         "cannot initialize nonfinite geometry denial fixture: " + error);
-                    auto wire = event == HYPRIMATE_MOVE
+                    auto wire = event == HyprimateMove
                                     ? move_observation(1, aligned, &aligned, true, screen)
                                     : observation(1, 0, aligned, screen);
                     wire.scale = scale;
                     wire.event = event;
-                    if (event == HYPRIMATE_CLOSE)
-                        wire.flags = HYPRIMATE_WINDOW_EVENT_ENTRY | HYPRIMATE_WINDOW_DYING;
-                    double *capture = event == HYPRIMATE_OPEN ? wire.rest_capture : wire.capture;
+                    if (event == HyprimateClose)
+                        wire.flags = HyprimateWindowEventEntry | HyprimateWindowDying;
+                    double *capture = event == HyprimateOpen ? wire.rest_capture : wire.capture;
                     capture[component] = std::numeric_limits<double>::quiet_NaN();
                     HyprimateWindowStepResultV1 result{};
-                    require(
-                        !instance.observe_window(
-                            wire, values, result, error, event == HYPRIMATE_MOVE ? 0 : allEdges),
+                    require(!instance.observe_window(
+                                wire, values, result, error, event == HyprimateMove ? 0 : allEdges),
                         "nonfinite scaled capture origin was accepted");
                 }
             }
@@ -1640,21 +1637,20 @@ namespace {
                 wire.scale = scale;
                 HyprimateWindowStepResultV1 result{};
                 require(instance.observe_window(wire, values, result, error, allEdges) &&
-                            result.status == HYPRIMATE_WINDOW_DRAW,
+                            result.status == HyprimateWindowDraw,
                     "cannot establish mixed-scale Open fixture: " + error);
                 wire.tick = 2;
                 wire.scale = 1.0;
-                wire.flags = HYPRIMATE_WINDOW_WORKSPACE_VISIBLE;
+                wire.flags = HyprimateWindowWorkspaceVisible;
                 if (retained) {
-                    wire.event = HYPRIMATE_CLOSE;
-                    wire.previous_event = HYPRIMATE_OPEN;
-                    wire.flags |=
-                        HYPRIMATE_WINDOW_EVENT_ENTRY | HYPRIMATE_WINDOW_RETAINED_EVENT_ENTRY;
+                    wire.event = HyprimateClose;
+                    wire.previous_event = HyprimateOpen;
+                    wire.flags |= HyprimateWindowEventEntry | HyprimateWindowRetainedEventEntry;
                 }
                 const bool accepted =
                     instance.observe_window(wire, values, result, error, allEdges);
-                require(expanded_control ? !accepted
-                                         : accepted && result.status == HYPRIMATE_WINDOW_DRAW,
+                require(
+                    expanded_control ? !accepted : accepted && result.status == HyprimateWindowDraw,
                     "active scale transition was rejected: " + error);
             }
             if (!expanded_control) {
@@ -1675,9 +1671,9 @@ namespace {
                     const bool active = native.advance(FRAME_SECONDS);
                     HyprimateWindowStepResultV1 result{};
                     require(instance.observe_window(wire, values, result, error, allEdges) &&
-                                active && result.status == HYPRIMATE_WINDOW_DRAW,
+                                active && result.status == HyprimateWindowDraw,
                         "active scale continuity Observe: " + error);
-                    wire.phase = HYPRIMATE_WINDOW_PROJECT;
+                    wire.phase = HyprimateWindowProject;
                     wire.delta_s = 0;
                     s::Frame frame{};
                     frame.tick = tick;
@@ -1730,9 +1726,9 @@ namespace {
                     const bool active = native.advance(FRAME_SECONDS, true);
                     HyprimateWindowStepResultV1 result{};
                     require(instance.observe_window(wire, bank, result, error) && active &&
-                                result.status == HYPRIMATE_WINDOW_DRAW,
+                                result.status == HyprimateWindowDraw,
                         "live Move tuning Observe: " + error);
-                    wire.phase = HYPRIMATE_WINDOW_PROJECT;
+                    wire.phase = HyprimateWindowProject;
                     wire.delta_s = 0;
                     s::Frame frame{};
                     frame.tick = tick;
@@ -1753,7 +1749,7 @@ namespace {
                 }
             }
             if (!expanded_control) {
-                for (const auto event : {HYPRIMATE_OPEN, HYPRIMATE_CLOSE}) {
+                for (const auto event : {HyprimateOpen, HyprimateClose}) {
                     for (const double duration : {-0.001, 0.0}) {
                         s::Instance instance;
                         std::string error;
@@ -1763,14 +1759,13 @@ namespace {
                         wire.scale = 1.25;
                         wire.event = event;
                         wire.requested_duration_s = duration;
-                        if (event == HYPRIMATE_CLOSE)
-                            wire.flags = HYPRIMATE_WINDOW_EVENT_ENTRY | HYPRIMATE_WINDOW_DYING;
+                        if (event == HyprimateClose)
+                            wire.flags = HyprimateWindowEventEntry | HyprimateWindowDying;
                         HyprimateWindowStepResultV1 result{};
                         const bool accepted =
                             instance.observe_window(wire, values, result, error, allEdges);
-                        require(duration == 0.0
-                                    ? !accepted
-                                    : accepted && result.status == HYPRIMATE_WINDOW_DRAW,
+                        require(duration == 0.0 ? !accepted
+                                                : accepted && result.status == HyprimateWindowDraw,
                             "incorrect natural/disabled duration admission: " + error);
                     }
                 }
@@ -1784,19 +1779,19 @@ namespace {
         };
         constexpr std::array cases{CloseFixture{HYPRIMATE_WINDOW_NO_PREVIOUS_EVENT, 0, false},
             CloseFixture{HYPRIMATE_WINDOW_NO_PREVIOUS_EVENT, 0, true},
-            CloseFixture{HYPRIMATE_OPEN, 48, false},
-            CloseFixture{HYPRIMATE_OPEN, 48, false, true},
-            CloseFixture{HYPRIMATE_OPEN, 56, false},
-            CloseFixture{HYPRIMATE_MOVE, 20, false},
-            CloseFixture{HYPRIMATE_OPEN, 64, false}};
+            CloseFixture{HyprimateOpen, 48, false},
+            CloseFixture{HyprimateOpen, 48, false, true},
+            CloseFixture{HyprimateOpen, 56, false},
+            CloseFixture{HyprimateMove, 20, false},
+            CloseFixture{HyprimateOpen, 64, false}};
         for (const auto &[previous, prelude, grown, relatch] : cases) {
             if ((grown || relatch) && scale != 1.0) continue;
-            if (scale == 1.0 && previous == HYPRIMATE_OPEN && prelude == 56) continue;
-            const char *scenario = relatch                      ? "relatched Open-to-Close"
-                                   : previous == HYPRIMATE_OPEN ? "Open-to-Close"
-                                   : previous == HYPRIMATE_MOVE ? "Move-to-Close"
-                                   : grown                      ? "resized fresh Close"
-                                                                : "fresh Close";
+            if (scale == 1.0 && previous == HyprimateOpen && prelude == 56) continue;
+            const char *scenario = relatch                     ? "relatched Open-to-Close"
+                                   : previous == HyprimateOpen ? "Open-to-Close"
+                                   : previous == HyprimateMove ? "Move-to-Close"
+                                   : grown                     ? "resized fresh Close"
+                                                               : "fresh Close";
             s::Instance instance;
             std::string error;
             const bool startsSmall = previous == HYPRIMATE_WINDOW_NO_PREVIOUS_EVENT && !grown;
@@ -1814,7 +1809,7 @@ namespace {
             bool distinguished_rebuild = false;
             Box capture{300.0 / scale, 210.0 / scale, CANVAS_WIDTH / scale, CANVAS_HEIGHT / scale};
             // Preserve the original long scaled fixture's seeded trajectory.
-            if (scale == 1.25 && previous == HYPRIMATE_OPEN && prelude == 64) {
+            if (scale == 1.25 && previous == HyprimateOpen && prelude == 64) {
                 capture.x = 300.8;
                 capture.y = 208.8;
             }
@@ -1841,7 +1836,7 @@ namespace {
                 const auto currentTarget = physicalWidth > 480   ? grown_targets.target()
                                            : physicalWidth < 420 ? resized_targets.target()
                                                                  : target;
-                wire.phase = HYPRIMATE_WINDOW_PROJECT;
+                wire.phase = HyprimateWindowProject;
                 wire.delta_s = 0;
                 s::Frame frame{};
                 frame.tick = wire.tick;
@@ -1973,7 +1968,7 @@ namespace {
             };
 
             // Cover both Open interruption phases, including the long scaled case.
-            if (previous == HYPRIMATE_OPEN) {
+            if (previous == HyprimateOpen) {
                 native.begin(Transition::Open,
                     native_params,
                     EVENT_SEED,
@@ -1984,7 +1979,7 @@ namespace {
             for (unsigned step = 1; step <= prelude; ++step) {
                 ++tick;
                 HyprimateWindowObservationV1 wire{};
-                if (previous == HYPRIMATE_MOVE) {
+                if (previous == HyprimateMove) {
                     const auto from = capture;
                     if (step != 15) {
                         capture.x = (std::round(capture.x * scale) + 15.0) / scale;
@@ -1996,9 +1991,8 @@ namespace {
                     }
                     wire = move_observation(tick, capture, &from, true, screen);
                     if (step == 10 || step == 15)
-                        wire.motion_flags = HYPRIMATE_WINDOW_MOTION_SAMPLE |
-                                            HYPRIMATE_WINDOW_RESIZED |
-                                            (step == 10 ? HYPRIMATE_WINDOW_TRANSLATED : 0);
+                        wire.motion_flags = HyprimateWindowMotionSample | HyprimateWindowResized |
+                                            (step == 10 ? HyprimateWindowTranslated : 0);
                     if (step == 1)
                         native.begin_movement(native_params,
                             ACQUISITION_SEED,
@@ -2022,8 +2016,7 @@ namespace {
                         Box before = capture;
                         before.x = (std::round(capture.x * scale) - (step == 1 ? 30 : 15)) / scale;
                         const Box after = capture;
-                        wire.motion_flags =
-                            HYPRIMATE_WINDOW_MOTION_SAMPLE | HYPRIMATE_WINDOW_TRANSLATED;
+                        wire.motion_flags = HyprimateWindowMotionSample | HyprimateWindowTranslated;
                         put_box(wire.motion_from_body, before);
                         put_box(wire.motion_from_capture, before);
                         put_box(wire.motion_body, after);
@@ -2031,9 +2024,9 @@ namespace {
                         wire.sample_s = FRAME_SECONDS;
                     }
                     if (prelude == 48 && (step == 6 || step == 10)) {
-                        wire.motion_flags = HYPRIMATE_WINDOW_MOTION_SAMPLE |
-                                            HYPRIMATE_WINDOW_TRANSLATED |
-                                            (step == 10 ? HYPRIMATE_WINDOW_RESIZED : 0);
+                        wire.motion_flags = HyprimateWindowMotionSample |
+                                            HyprimateWindowTranslated |
+                                            (step == 10 ? HyprimateWindowResized : 0);
                         put_box(wire.motion_from_body, beforeMotion);
                         put_box(wire.motion_from_capture, beforeMotion);
                         put_box(wire.motion_body, capture);
@@ -2044,20 +2037,20 @@ namespace {
                         // The host can recompute rest after DRIVE without a solver move.
                         wire.rest_capture[0] += 8 / scale;
                     }
-                    if (wire.motion_flags & HYPRIMATE_WINDOW_MOTION_SAMPLE)
+                    if (wire.motion_flags & HyprimateWindowMotionSample)
                         native.update_movement(
                             {.capture = capture, .body = capture, .screen = screen});
                 }
                 wire.scale = scale;
-                require(native.advance(FRAME_SECONDS, previous == HYPRIMATE_MOVE),
+                require(native.advance(FRAME_SECONDS, previous == HyprimateMove),
                     std::string(scenario) + " prelude completed before interruption");
                 HyprimateWindowStepResultV1 result{};
                 require(
                     instance.observe_window(
-                        wire, values, result, error, previous == HYPRIMATE_OPEN ? allEdges : 0) &&
-                        result.status == HYPRIMATE_WINDOW_DRAW,
+                        wire, values, result, error, previous == HyprimateOpen ? allEdges : 0) &&
+                        result.status == HyprimateWindowDraw,
                     std::string(scenario) + " prelude observe: " + error);
-                if (previous == HYPRIMATE_OPEN) {
+                if (previous == HyprimateOpen) {
                     compare_body_action(result, capture, step == 1, tick);
                     // The host applies DRIVE and rereads the actual placement before project.
                     put_box(wire.body, capture);
@@ -2065,10 +2058,10 @@ namespace {
                     if (step == 1) wire.rest_capture[0] += 8 / scale;
                 }
                 const auto sample = prelude == 48 && step == 10 ? RasterSample::LateClose
-                                    : previous == HYPRIMATE_MOVE && (step == 10 || step == 15)
+                                    : previous == HyprimateMove && (step == 10 || step == 15)
                                         ? RasterSample::Mixed
                                         : RasterSample::None;
-                project(wire, previous == HYPRIMATE_OPEN ? s::Event::Open : s::Event::Move, sample);
+                project(wire, previous == HyprimateOpen ? s::Event::Open : s::Event::Move, sample);
             }
 
             // A retained event entry can adopt a new placement, even after sampled Open motion.
@@ -2103,13 +2096,13 @@ namespace {
                 auto wire = observation(tick, step * FRAME_SECONDS, capture, close_screen);
                 put_box(wire.body, close_body);
                 wire.scale = scale;
-                wire.event = HYPRIMATE_CLOSE;
+                wire.event = HyprimateClose;
                 wire.previous_event = previous;
                 wire.event_seed = closeSeed;
-                wire.flags = HYPRIMATE_WINDOW_DYING | HYPRIMATE_WINDOW_WORKSPACE_VISIBLE;
+                wire.flags = HyprimateWindowDying | HyprimateWindowWorkspaceVisible;
                 if (step == 0) {
-                    wire.flags |= HYPRIMATE_WINDOW_EVENT_ENTRY;
-                    if (prelude) wire.flags |= HYPRIMATE_WINDOW_RETAINED_EVENT_ENTRY;
+                    wire.flags |= HyprimateWindowEventEntry;
+                    if (prelude) wire.flags |= HyprimateWindowRetainedEventEntry;
                 }
                 wire.delta_s = step == 0 ? 0 : FRAME_SECONDS;
                 const bool active = native.advance(wire.delta_s);
@@ -2117,10 +2110,9 @@ namespace {
                 HyprimateWindowStepResultV1 result{};
                 require(instance.observe_window(wire, close_values, result, error, closeEdges),
                     std::string(scenario) + " observe: " + error);
-                require(
-                    result.status == (active ? HYPRIMATE_WINDOW_DRAW : HYPRIMATE_WINDOW_COMPLETE) &&
-                        result.action == HYPRIMATE_WINDOW_ACTION_NONE &&
-                        std::ranges::all_of(result.body, [](double v) { return v == 0; }),
+                require(result.status == (active ? HyprimateWindowDraw : HyprimateWindowComplete) &&
+                            result.action == HyprimateWindowActionNone &&
+                            std::ranges::all_of(result.body, [](double v) { return v == 0; }),
                     std::string(scenario) + " status or body receipt differs");
                 if (step == 0 && prelude)
                     require(!instance.window_pose(s::WindowPoseSelection::Committed),
@@ -2160,14 +2152,14 @@ namespace {
                 static_cast<double>(CANVAS_WIDTH),
                 static_cast<double>(CANVAS_HEIGHT)};
             auto wire = observation(1, 0, goal, screen);
-            wire.event = HYPRIMATE_CLOSE;
-            wire.flags = HYPRIMATE_WINDOW_EVENT_ENTRY | HYPRIMATE_WINDOW_DYING;
+            wire.event = HyprimateClose;
+            wire.flags = HyprimateWindowEventEntry | HyprimateWindowDying;
             wire.delta_s = 0;
             auto sides = closeEdges;
-            if (invalid == 3) sides = HYPRIMATE_WINDOW_EDGE_SIDES_AVAILABLE;
+            if (invalid == 3) sides = HyprimateWindowEdgeSidesAvailable;
             if (invalid == 6) sides = 0;
-            if (invalid == 7) wire.flags = HYPRIMATE_WINDOW_DYING;
-            if (invalid == 8) wire.flags |= HYPRIMATE_WINDOW_RETAINED_EVENT_ENTRY;
+            if (invalid == 7) wire.flags = HyprimateWindowDying;
+            if (invalid == 8) wire.flags |= HyprimateWindowRetainedEventEntry;
             HyprimateWindowStepResultV1 result{};
             require(!instance.observe_window(wire, close_values, result, error, sides),
                 "incompatible Close fixture was accepted: " + std::to_string(invalid));
@@ -2192,22 +2184,22 @@ namespace {
                 static_cast<double>(CANVAS_HEIGHT)};
             auto const opening = observation(1, FRAME_SECONDS, goal, screen);
             auto closing = observation(2, 0, goal, screen);
-            closing.event = HYPRIMATE_CLOSE;
-            closing.previous_event = HYPRIMATE_OPEN;
-            closing.flags = HYPRIMATE_WINDOW_EVENT_ENTRY | HYPRIMATE_WINDOW_RETAINED_EVENT_ENTRY |
-                            HYPRIMATE_WINDOW_DYING | HYPRIMATE_WINDOW_WORKSPACE_VISIBLE;
+            closing.event = HyprimateClose;
+            closing.previous_event = HyprimateOpen;
+            closing.flags = HyprimateWindowEventEntry | HyprimateWindowRetainedEventEntry |
+                            HyprimateWindowDying | HyprimateWindowWorkspaceVisible;
             closing.delta_s = 0;
             HyprimateWindowStepResultV1 result{};
             require(instance.observe_window(opening, values, result, error, allEdges) &&
-                        result.status == HYPRIMATE_WINDOW_DRAW,
+                        result.status == HyprimateWindowDraw,
                 "cannot establish Close drift Open fixture: " + error);
             require(instance.observe_window(closing, close_values, result, error, closeEdges) &&
-                        result.status == HYPRIMATE_WINDOW_DRAW,
+                        result.status == HyprimateWindowDraw,
                 "cannot establish Close drift Close entry: " + error);
             auto drift = observation(3, FRAME_SECONDS, goal, screen);
-            drift.event = HYPRIMATE_CLOSE;
-            drift.previous_event = HYPRIMATE_OPEN;
-            drift.flags = HYPRIMATE_WINDOW_DYING | HYPRIMATE_WINDOW_WORKSPACE_VISIBLE;
+            drift.event = HyprimateClose;
+            drift.previous_event = HyprimateOpen;
+            drift.flags = HyprimateWindowDying | HyprimateWindowWorkspaceVisible;
             if (field == 0) drift.capture[0] = std::nextafter(goal.x, goal.x + 1);
             if (field == 1) drift.body[0] += 2;
             if (field == 2) drift.screen[0] += 2;

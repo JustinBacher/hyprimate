@@ -36,7 +36,7 @@ int main(int argc, char **argv) {
     std::array<HyprimateParameterV1, 7> parameters{};
     constexpr std::array values{0.5F, 1.F, 0.7F, 0.5F, 0.5F, 1.5F, 0.5F};
     for (std::size_t i = 0; i < values.size(); ++i) {
-        parameters[i].type = HYPRIMATE_FLOAT;
+        parameters[i].type = HyprimateFloat;
         parameters[i].words[0] = std::bit_cast<std::uint32_t>(values[i]);
     }
     constexpr std::array specs{WorkerOutputSpec{WorkerOutputFormat::F32, 129960, 0},
@@ -47,17 +47,17 @@ int main(int argc, char **argv) {
     exchange.handoff_bytes = 78008;
     exchange.presentation_checkpoints = true;
     HyprimateWindowWorkerJobV1 job{};
-    job.op = HYPRIMATE_WINDOW_WORKER_BEGIN;
+    job.op = HyprimateWindowWorkerBegin;
     job.serial = 1;
     auto &o = job.observation;
     o.tick = 1;
-    o.event = HYPRIMATE_RESIZE;
+    o.event = HyprimateResize;
     o.previous_event = HYPRIMATE_WINDOW_NO_PREVIOUS_EVENT;
-    o.phase = HYPRIMATE_WINDOW_PROJECT;
+    o.phase = HyprimateWindowProject;
     o.scale = 1;
-    o.flags = HYPRIMATE_WINDOW_MOVEMENT_ENABLED;
+    o.flags = HyprimateWindowMovementEnabled;
     o.motion_flags =
-        HYPRIMATE_WINDOW_MOTION_SAMPLE | HYPRIMATE_WINDOW_TRANSLATED | HYPRIMATE_WINDOW_RESIZED;
+        HyprimateWindowMotionSample | HyprimateWindowTranslated | HyprimateWindowResized;
     for (auto *b : {o.body,
              o.capture,
              o.goal_body,
@@ -84,7 +84,7 @@ int main(int argc, char **argv) {
     std::uint64_t begin_fuel = 0;
     bool complete = false;
     for (unsigned tick = 0; tick < 90; ++tick) {
-        job.op = tick ? HYPRIMATE_WINDOW_WORKER_ADVANCE : HYPRIMATE_WINDOW_WORKER_BEGIN;
+        job.op = tick ? HyprimateWindowWorkerAdvance : HyprimateWindowWorkerBegin;
         job.serial = tick + 1;
         o.tick = tick + 1;
         const unsigned steps = tick == 0 ? 0 : tick == 1 ? 0 : tick == 2 ? 1 : 2;

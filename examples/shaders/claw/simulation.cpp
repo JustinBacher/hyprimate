@@ -27,25 +27,25 @@ bool same(const double (&a)[4], const double (&b)[4]) {
     return a[0] == b[0] && a[1] == b[1] && a[2] == b[2] && a[3] == b[3];
 }
 bool admissible(const HyprimateWindowObservationV1 &o) {
-    return o.event == HYPRIMATE_CLOSE && o.previous_event == HYPRIMATE_WINDOW_NO_PREVIOUS_EVENT &&
-        (o.flags & HYPRIMATE_WINDOW_DYING) &&
-        !(o.flags & (HYPRIMATE_WINDOW_RETAINED_EVENT_ENTRY | HYPRIMATE_WINDOW_WORKSPACE_MOVING |
-            HYPRIMATE_WINDOW_WORKSPACE_BYPASS)) && std::isfinite(o.scale) && o.scale > 0;
+    return o.event == HyprimateClose && o.previous_event == HYPRIMATE_WINDOW_NO_PREVIOUS_EVENT &&
+        (o.flags & HyprimateWindowDying) &&
+        !(o.flags & (HyprimateWindowRetainedEventEntry | HyprimateWindowWorkspaceMoving |
+            HyprimateWindowWorkspaceBypass)) && std::isfinite(o.scale) && o.scale > 0;
 }
 bool read_float(Parameter index, double &result) {
     HyprimateParameterV1 value{};
-    if (hyprimate_parameter(index, &value) != 0 || value.type != HYPRIMATE_FLOAT) return false;
+    if (hyprimate_parameter(index, &value) != 0 || value.type != HyprimateFloat) return false;
     result = std::bit_cast<float>(value.words[0]);
     return std::isfinite(result);
 }
 bool read_int(Parameter index, int &result) {
     HyprimateParameterV1 value{};
-    if (hyprimate_parameter(index, &value) != 0 || value.type != HYPRIMATE_INT) return false;
+    if (hyprimate_parameter(index, &value) != 0 || value.type != HyprimateInt) return false;
     result = std::bit_cast<std::int32_t>(value.words[0]);
     return true;
 }
 int set_int(std::uint32_t slot, std::uint32_t count) {
-    const HyprimateParameterV1 value{HYPRIMATE_INT, 0, {count, 0, 0, 0}};
+    const HyprimateParameterV1 value{HyprimateInt, 0, {count, 0, 0, 0}};
     return hyprimate_set_parameter(slot, &value);
 }
 }
@@ -57,8 +57,8 @@ extern "C" HYPRIMATE_ENTRY("begin") std::int32_t begin() {
 
 extern "C" HYPRIMATE_ENTRY("observe") std::int32_t observe() {
     HyprimateWindowObservationV1 o{};
-    if (!state || hyprimate_window_observation(&o) != 0 || o.phase != HYPRIMATE_WINDOW_OBSERVE || !admissible(o)) return -1;
-    const bool entry = o.flags & HYPRIMATE_WINDOW_EVENT_ENTRY;
+    if (!state || hyprimate_window_observation(&o) != 0 || o.phase != HyprimateWindowObserve || !admissible(o)) return -1;
+    const bool entry = o.flags & HyprimateWindowEventEntry;
     if (!state->begun) {
         claw::ClawParams p;
         if (!entry || !read_float(Air, p.air) || !read_float(Curl, p.curl) || !read_float(Fling, p.fling) ||
@@ -71,10 +71,10 @@ extern "C" HYPRIMATE_ENTRY("observe") std::int32_t observe() {
     }
     state->model.advance(o.delta_s);
     state->projection = o;
-    state->projection.phase = HYPRIMATE_WINDOW_PROJECT;
+    state->projection.phase = HyprimateWindowProject;
     state->projection.delta_s = 0;
     HyprimateWindowStepResultV1 result{};
-    result.status = state->model.complete() ? HYPRIMATE_WINDOW_COMPLETE : HYPRIMATE_WINDOW_DRAW;
+    result.status = state->model.complete() ? HyprimateWindowComplete : HyprimateWindowDraw;
     return hyprimate_window_step_result(&result);
 }
 

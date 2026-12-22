@@ -293,9 +293,9 @@ namespace {
                     std::optional<hyprimate::EdgeFrame> edge;
                     if (event == s::Event::Close) edge = hyprimate::resolve_edge_frame(box, box, screen, {}, hyprimate::Edge::Bottom, true);
                     require(event != s::Event::Close || edge.has_value(), "cannot resolve solver Close edge");
-                    const std::uint32_t flags = HYPRIMATE_WINDOW_OPEN_ENABLED | HYPRIMATE_WINDOW_WORKSPACE_VISIBLE |
-                        (event == s::Event::Close ? HYPRIMATE_WINDOW_DYING : 0) |
-                        (sample == 0 ? HYPRIMATE_WINDOW_EVENT_ENTRY : 0);
+                    const std::uint32_t flags = HyprimateWindowOpenEnabled | HyprimateWindowWorkspaceVisible |
+                        (event == s::Event::Close ? HyprimateWindowDying : 0) |
+                        (sample == 0 ? HyprimateWindowEventEntry : 0);
                     const auto wire = make_observation(sample + 1, event, HYPRIMATE_WINDOW_NO_PREVIOUS_EVENT, flags,
                         sample ? FRAME_SECONDS : 0, sample * FRAME_SECONDS, box, box, screen, std::nullopt,
                         ACQUISITION_SEED + 3, edge, duration);
@@ -520,10 +520,10 @@ namespace {
                     std::optional<hyprimate::EdgeFrame> edge;
                     if (event == s::Event::Close) edge = hyprimate::resolve_edge_frame(box, box, screen, {}, hyprimate::Edge::Bottom, true);
                     if (event == s::Event::Close) require(edge.has_value(), "cannot resolve Bottom Close edge");
-                    const std::uint32_t flags = HYPRIMATE_WINDOW_OPEN_ENABLED | HYPRIMATE_WINDOW_WORKSPACE_VISIBLE |
-                        ((event == s::Event::Move || event == s::Event::Resize) ? HYPRIMATE_WINDOW_MOVEMENT_ENABLED : 0) |
-                        (event == s::Event::Close ? HYPRIMATE_WINDOW_DYING : 0) |
-                        (sample == 0 ? HYPRIMATE_WINDOW_EVENT_ENTRY : 0);
+                    const std::uint32_t flags = HyprimateWindowOpenEnabled | HyprimateWindowWorkspaceVisible |
+                        ((event == s::Event::Move || event == s::Event::Resize) ? HyprimateWindowMovementEnabled : 0) |
+                        (event == s::Event::Close ? HyprimateWindowDying : 0) |
+                        (sample == 0 ? HyprimateWindowEventEntry : 0);
                     const auto wire = make_observation(sample + 1, event, HYPRIMATE_WINDOW_NO_PREVIOUS_EVENT, flags,
                         sample ? FRAME_SECONDS : 0, sample * FRAME_SECONDS, box, box, screen, motion,
                         ACQUISITION_SEED + 3, edge, event == s::Event::Open ? OPEN_SECONDS : CLOSE_SECONDS);

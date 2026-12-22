@@ -123,7 +123,7 @@ Capture and body must be finite rectangles, 1–16,384 logical pixels per side, 
 any positive output scale, with coordinates in [-1,000,000, 1,000,000]. Capture
 size and parameters must remain fixed. Intermediate targets carry 64 device
 pixels of padding per side; conservative bounds beyond that are clipped
-(`HYPRIMATE_WINDOW_CLIP_PRESENT`) and counted by the profiler rather than
+(`HyprimateWindowClipPresent`) and counted by the profiler rather than
 faulting. Mapped blur uses the host's separate color and shape inputs where
 authorized; that does not authorize blurred worker-predecessor handoff. The
 packet reserves at most 1,006 physical faces,

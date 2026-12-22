@@ -107,10 +107,10 @@ namespace {
         o.tick = tick;
         o.acquisition_seed = 37;
         o.event_seed = replay_seed;
-        o.event = HYPRIMATE_OPEN;
+        o.event = HyprimateOpen;
         o.previous_event = HYPRIMATE_WINDOW_NO_PREVIOUS_EVENT;
-        o.phase = HYPRIMATE_WINDOW_OBSERVE;
-        o.flags = HYPRIMATE_WINDOW_OPEN_ENABLED | (tick == 1 ? HYPRIMATE_WINDOW_EVENT_ENTRY : 0);
+        o.phase = HyprimateWindowObserve;
+        o.flags = HyprimateWindowOpenEnabled | (tick == 1 ? HyprimateWindowEventEntry : 0);
         o.delta_s = DT;
         o.sample_s = DT;
         o.event_elapsed_s = (tick - 1) * DT;
@@ -134,8 +134,8 @@ namespace {
         double body_x = 100,
         double body_y = 100) {
         auto o = observation(tick);
-        o.event = HYPRIMATE_CLOSE;
-        o.flags = HYPRIMATE_WINDOW_DYING | (tick == 1 ? HYPRIMATE_WINDOW_EVENT_ENTRY : 0);
+        o.event = HyprimateClose;
+        o.flags = HyprimateWindowDying | (tick == 1 ? HyprimateWindowEventEntry : 0);
         o.requested_duration_s = duration;
         put(o.body, {body_x, body_y, width, height});
         put(o.goal_body, {body_x, body_y, width, height});
@@ -548,11 +548,11 @@ namespace {
         for (const auto &v : values) {
             HyprimateParameterV1 p{};
             if (v.type == s::ValueType::Int) {
-                p.type = HYPRIMATE_INT;
+                p.type = HyprimateInt;
                 p.words[0] = static_cast<std::uint32_t>(v.integer);
             } else {
                 require(v.type == s::ValueType::Float, "unexpected parameter type");
-                p.type = HYPRIMATE_FLOAT;
+                p.type = HyprimateFloat;
                 p.words[0] = std::bit_cast<std::uint32_t>(v.numbers[0]);
             }
             out.push_back(p);
@@ -603,9 +603,9 @@ namespace {
         w::WorkerPacket packet{};
         HyprimateWindowWorkerJobV1 job{};
         job.serial = 1;
-        job.op = HYPRIMATE_WINDOW_WORKER_BEGIN;
+        job.op = HyprimateWindowWorkerBegin;
         job.observation = observation(1);
-        job.observation.phase = HYPRIMATE_WINDOW_PROJECT;
+        job.observation.phase = HyprimateWindowProject;
         job.observation.delta_s = 0;
         put(job.observation.body, {100, 100, double(width), double(height)});
         put(job.observation.goal_body, {100, 100, double(width), double(height)});
@@ -648,7 +648,7 @@ namespace {
         for (std::uint64_t serial = 1; serial < max_serials; ++serial) {
             job.serial = serial;
             if (serial > 1) {
-                job.op = HYPRIMATE_WINDOW_WORKER_ADVANCE;
+                job.op = HyprimateWindowWorkerAdvance;
                 job.advance_s = DT;
                 backlog = std::min(backlog + DT, .05);
                 if (const auto pending = native.pending_open_steps()) {
@@ -709,9 +709,9 @@ namespace {
                     ++close.serial;
                     close.advance_s = 0;
                     close.observation = close_observation(close.serial, width, height);
-                    close.observation.phase = HYPRIMATE_WINDOW_PROJECT;
+                    close.observation.phase = HyprimateWindowProject;
                     close.observation.delta_s = 0;
-                    close.observation.previous_event = HYPRIMATE_OPEN;
+                    close.observation.previous_event = HyprimateOpen;
                     stalled_exchange.open_to_close = true;
                     stalled_exchange.rollback_serial = first_stalled_draw;
                     stalled_packet.output_count = 3;
@@ -806,7 +806,7 @@ namespace {
         w::Instance exhausted;
         initialized = exhausted.initialize_worker(module, std::move(denied));
         require(bool(initialized), initialized ? "" : initialized.error());
-        job.op = HYPRIMATE_WINDOW_WORKER_BEGIN;
+        job.op = HyprimateWindowWorkerBegin;
         job.serial = 1;
         job.advance_s = 0;
         exchange.last_drawn_serial = 0;
@@ -969,11 +969,11 @@ namespace {
             exchange.last_drawn_serial = accepted_serial;
         }
         HyprimateWindowWorkerJobV1 job{};
-        job.op = HYPRIMATE_WINDOW_WORKER_BEGIN;
+        job.op = HyprimateWindowWorkerBegin;
         job.serial = 1;
         job.observation =
             close_observation(1, width, height, duration, capture_x, capture_y, body_x, body_y);
-        job.observation.phase = HYPRIMATE_WINDOW_PROJECT;
+        job.observation.phase = HyprimateWindowProject;
         job.observation.delta_s = 0;
         PaperCrumple native;
         const auto params = parameters(package, values);
@@ -995,7 +995,7 @@ namespace {
         for (std::uint64_t serial = 1; serial < max_jobs; ++serial) {
             job.serial = serial;
             if (serial > 1) {
-                job.op = HYPRIMATE_WINDOW_WORKER_ADVANCE;
+                job.op = HyprimateWindowWorkerAdvance;
                 job.advance_s = 1.0 / 240;
                 if (native.advance(job.advance_s)) native.frame(surface);
                 job.observation.tick = serial;
@@ -1085,7 +1085,7 @@ namespace {
                 w::Instance denied;
                 require(
                     bool(denied.initialize_worker(module, std::move(credit))), "denial initialize");
-                job.op = HYPRIMATE_WINDOW_WORKER_BEGIN;
+                job.op = HyprimateWindowWorkerBegin;
                 job.serial = 1;
                 job.advance_s = 0;
                 packet.output_count = 3;
@@ -1186,7 +1186,7 @@ namespace {
             // readbacks cannot consume the host's real-time stretch allowance.
             o.event_elapsed_s = last ? static_cast<double>(last - 1) / 240 : 0;
             require(instance.observe_window(o, *values, step, error) &&
-                        step.status == HYPRIMATE_WINDOW_DRAW,
+                        step.status == HyprimateWindowDraw,
                 "close observe: " + error);
             const s::Frame frame{.tick = tick,
                 .event = s::Event::Close,
@@ -1196,7 +1196,7 @@ namespace {
                 .width = float(capture.w),
                 .height = float(capture.h),
                 .scale = float(replay_scale)};
-            o.phase = HYPRIMATE_WINDOW_PROJECT;
+            o.phase = HyprimateWindowProject;
             o.delta_s = 0;
             const auto status = instance.project_worker_window(o, frame, error);
             require(status != s::WindowProjectStatus::Error, "close project: " + error);
@@ -1337,10 +1337,10 @@ namespace {
         exchange.presentation_checkpoints =
             bool(package.window_lifecycle->presentation_checkpoints);
         HyprimateWindowWorkerJobV1 job{};
-        job.op = HYPRIMATE_WINDOW_WORKER_BEGIN;
+        job.op = HyprimateWindowWorkerBegin;
         job.serial = 1;
         job.observation = observation(1);
-        job.observation.phase = HYPRIMATE_WINDOW_PROJECT;
+        job.observation.phase = HyprimateWindowProject;
         job.observation.delta_s = 0;
         PaperCrumple native;
         const auto params = parameters(package, values);
@@ -1353,7 +1353,7 @@ namespace {
         for (std::uint64_t serial = 1; serial < 500 && !drawn; ++serial) {
             job.serial = serial;
             if (serial > 1) {
-                job.op = HYPRIMATE_WINDOW_WORKER_ADVANCE;
+                job.op = HyprimateWindowWorkerAdvance;
                 job.advance_s = 1.0 / 240;
                 backlog = std::min(backlog + job.advance_s, .05);
                 if (const auto pending = native.pending_open_steps()) {
@@ -1401,9 +1401,9 @@ namespace {
         ++job.serial;
         job.advance_s = 0;
         job.observation = close_observation(job.serial);
-        job.observation.phase = HYPRIMATE_WINDOW_PROJECT;
+        job.observation.phase = HyprimateWindowProject;
         job.observation.delta_s = 0;
-        job.observation.previous_event = HYPRIMATE_OPEN;
+        job.observation.previous_event = HyprimateOpen;
         job.observation.event_seed = 71;
         exchange.open_to_close = true;
         exchange.publish_eligible = true;
@@ -1516,7 +1516,7 @@ namespace {
             const auto o = observation(tick);
             HyprimateWindowStepResultV1 step{};
             require(instance.observe_window(o, *values, step, error) &&
-                        step.status == HYPRIMATE_WINDOW_DRAW,
+                        step.status == HyprimateWindowDraw,
                 "best-effort Open observe: " + error);
             const s::Frame frame{.tick = tick,
                 .event = s::Event::Open,
@@ -1527,7 +1527,7 @@ namespace {
                 .height = H,
                 .scale = float(replay_scale)};
             auto project = o;
-            project.phase = HYPRIMATE_WINDOW_PROJECT;
+            project.phase = HyprimateWindowProject;
             project.delta_s = 0;
             const auto status = instance.project_worker_window(project, frame, error);
             require(status != s::WindowProjectStatus::Error &&
@@ -1577,7 +1577,7 @@ namespace {
             const auto o = observation(tick);
             HyprimateWindowStepResultV1 step{};
             require(instance.observe_window(o, *values, step, error) &&
-                        step.status == HYPRIMATE_WINDOW_DRAW,
+                        step.status == HyprimateWindowDraw,
                 "best-effort future Open observe: " + error);
             const s::Frame frame{.tick = tick,
                 .event = s::Event::Open,
@@ -1588,7 +1588,7 @@ namespace {
                 .height = H,
                 .scale = float(replay_scale)};
             auto project = o;
-            project.phase = HYPRIMATE_WINDOW_PROJECT;
+            project.phase = HyprimateWindowProject;
             project.delta_s = 0;
             const auto status = instance.project_worker_window(project, frame, error);
             require(status != s::WindowProjectStatus::Error &&
@@ -1668,14 +1668,14 @@ namespace {
             o.event_seed = closeSeed;
             o.delta_s = slice;
             o.event_elapsed_s = closeSteps * slice;
-            o.flags = HYPRIMATE_WINDOW_DYING |
-                      (closeSteps == 0
-                              ? HYPRIMATE_WINDOW_EVENT_ENTRY | HYPRIMATE_WINDOW_RETAINED_EVENT_ENTRY
-                              : 0);
-            o.previous_event = HYPRIMATE_OPEN;
+            o.flags =
+                HyprimateWindowDying |
+                (closeSteps == 0 ? HyprimateWindowEventEntry | HyprimateWindowRetainedEventEntry
+                                 : 0);
+            o.previous_event = HyprimateOpen;
             HyprimateWindowStepResultV1 step{};
             require(instance.observe_window(o, *values, step, error) &&
-                        step.status == HYPRIMATE_WINDOW_DRAW,
+                        step.status == HyprimateWindowDraw,
                 "best-effort Close observe: " + error);
             const s::Frame frame{.tick = tick,
                 .event = s::Event::Close,
@@ -1686,7 +1686,7 @@ namespace {
                 .height = H,
                 .scale = float(replay_scale)};
             auto project = o;
-            project.phase = HYPRIMATE_WINDOW_PROJECT;
+            project.phase = HyprimateWindowProject;
             project.delta_s = 0;
             const auto status = instance.project_worker_window(project, frame, error);
             require(
@@ -1852,8 +1852,8 @@ namespace {
             auto o = close_observation(tick);
             o.event_seed = 41;
             HyprimateWindowStepResultV1 step{};
-            require(owner.observe_window(o, *values, step, error) &&
-                        step.status == HYPRIMATE_WINDOW_DRAW,
+            require(
+                owner.observe_window(o, *values, step, error) && step.status == HyprimateWindowDraw,
                 "concurrent Close observe: " + error);
             const s::Frame frame{.tick = tick,
                 .event = s::Event::Close,
@@ -1863,7 +1863,7 @@ namespace {
                 .width = W,
                 .height = H,
                 .scale = float(replay_scale)};
-            o.phase = HYPRIMATE_WINDOW_PROJECT;
+            o.phase = HyprimateWindowProject;
             o.delta_s = 0;
             const auto status = owner.project_worker_window(o, frame, error);
             require(status != s::WindowProjectStatus::Error, "concurrent Close project: " + error);
@@ -1983,7 +1983,7 @@ namespace {
             auto o = observation(tick);
             HyprimateWindowStepResultV1 step{};
             require(instance.observe_window(o, *values, step, error) &&
-                        step.status == HYPRIMATE_WINDOW_DRAW,
+                        step.status == HyprimateWindowDraw,
                 "observe: " + error);
             const s::Frame frame{.tick = tick,
                 .event = s::Event::Open,
@@ -1993,7 +1993,7 @@ namespace {
                 .width = W,
                 .height = H,
                 .scale = float(replay_scale)};
-            o.phase = HYPRIMATE_WINDOW_PROJECT;
+            o.phase = HyprimateWindowProject;
             o.delta_s = 0;
             const auto status = instance.project_worker_window(o, frame, error);
             require(status != s::WindowProjectStatus::Error, "project: " + error);
@@ -2111,7 +2111,7 @@ namespace {
         exchange.publish_eligible = true;
         auto o = close_observation(1);
         o.event_seed = 16395720442988922074ULL;
-        o.phase = HYPRIMATE_WINDOW_PROJECT;
+        o.phase = HyprimateWindowProject;
         o.delta_s = 0;
         put(o.body, {100, 100, 320, 220});
         put(o.goal_body, {100, 100, 320, 220});
@@ -2123,7 +2123,7 @@ namespace {
         for (std::uint64_t serial = 1; serial <= 400; ++serial) {
             job.serial = serial;
             job.observation.tick = serial;
-            job.op = serial == 1 ? HYPRIMATE_WINDOW_WORKER_BEGIN : HYPRIMATE_WINDOW_WORKER_ADVANCE;
+            job.op = serial == 1 ? HyprimateWindowWorkerBegin : HyprimateWindowWorkerAdvance;
             job.advance_s = serial == 1 ? 0 : 1.0 / 240;
             w::ExecutionStatistics stats{};
             const auto result = run_worker_to_terminal(

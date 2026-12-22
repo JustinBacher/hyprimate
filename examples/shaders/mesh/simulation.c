@@ -7,7 +7,7 @@ static int32_t upload_offsets(float progress) {
 }
 
 static int32_t set_int(uint32_t slot, uint32_t value) {
-    const HyprimateParameterV1 parameter = {HYPRIMATE_INT, 0, {value, 0, 0, 0}};
+    const HyprimateParameterV1 parameter = {HyprimateInt, 0, {value, 0, 0, 0}};
     return hyprimate_set_parameter(slot, &parameter);
 }
 

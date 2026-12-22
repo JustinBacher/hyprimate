@@ -173,18 +173,18 @@ namespace {
     }
 
     std::uint32_t edge_code(std::optional<Edge> edge) noexcept {
-        if (!edge) return HYPRIMATE_WINDOW_EDGE_NONE;
+        if (!edge) return HyprimateWindowEdgeNone;
         switch (*edge) {
             case Edge::Top:
-                return HYPRIMATE_WINDOW_EDGE_TOP;
+                return HyprimateWindowEdgeTop;
             case Edge::Bottom:
-                return HYPRIMATE_WINDOW_EDGE_BOTTOM;
+                return HyprimateWindowEdgeBottom;
             case Edge::Left:
-                return HYPRIMATE_WINDOW_EDGE_LEFT;
+                return HyprimateWindowEdgeLeft;
             case Edge::Right:
-                return HYPRIMATE_WINDOW_EDGE_RIGHT;
+                return HyprimateWindowEdgeRight;
         }
-        return HYPRIMATE_WINDOW_EDGE_NONE;
+        return HyprimateWindowEdgeNone;
     }
 
     std::optional<Edge> preferred_edge(
@@ -192,24 +192,24 @@ namespace {
         switch (values[*rule.preferred_parameter].integer) {
             case -1:
                 return rule.fallback ? std::optional{package_edge(*rule.fallback)} : std::nullopt;
-            case HYPRIMATE_WINDOW_EDGE_TOP:
+            case HyprimateWindowEdgeTop:
                 return Edge::Top;
-            case HYPRIMATE_WINDOW_EDGE_BOTTOM:
+            case HyprimateWindowEdgeBottom:
                 return Edge::Bottom;
-            case HYPRIMATE_WINDOW_EDGE_LEFT:
+            case HyprimateWindowEdgeLeft:
                 return Edge::Left;
-            case HYPRIMATE_WINDOW_EDGE_RIGHT:
+            case HyprimateWindowEdgeRight:
                 return Edge::Right;
             default:
                 return std::nullopt;
         }
     }
     std::uint32_t edge_side_bits(EdgeSet sides) noexcept {
-        std::uint32_t bits = HYPRIMATE_WINDOW_EDGE_SIDES_AVAILABLE;
-        if (sides.has(Edge::Top)) bits |= 1U << HYPRIMATE_WINDOW_EDGE_TOP;
-        if (sides.has(Edge::Bottom)) bits |= 1U << HYPRIMATE_WINDOW_EDGE_BOTTOM;
-        if (sides.has(Edge::Left)) bits |= 1U << HYPRIMATE_WINDOW_EDGE_LEFT;
-        if (sides.has(Edge::Right)) bits |= 1U << HYPRIMATE_WINDOW_EDGE_RIGHT;
+        std::uint32_t bits = HyprimateWindowEdgeSidesAvailable;
+        if (sides.has(Edge::Top)) bits |= 1U << HyprimateWindowEdgeTop;
+        if (sides.has(Edge::Bottom)) bits |= 1U << HyprimateWindowEdgeBottom;
+        if (sides.has(Edge::Left)) bits |= 1U << HyprimateWindowEdgeLeft;
+        if (sides.has(Edge::Right)) bits |= 1U << HyprimateWindowEdgeRight;
         return bits;
     }
 
@@ -248,7 +248,7 @@ namespace {
             const auto &body = event == shader::Event::Open ? place.goal_body : place.body;
             if (place.near.alone) {
                 state.edge_sides =
-                    HYPRIMATE_WINDOW_EDGE_SIDES_AVAILABLE | HYPRIMATE_WINDOW_EDGE_SIDES_ALONE;
+                    HyprimateWindowEdgeSidesAvailable | HyprimateWindowEdgeSidesAlone;
             } else {
                 const auto resolved =
                     resolve_edge_sides(body, place.screen, place.near.tiled_goals);
@@ -973,20 +973,20 @@ namespace {
         wire.event_seed = state.event_seed;
         wire.event = static_cast<std::uint32_t>(state.event);
         wire.previous_event = state.previous_event;
-        wire.phase = HYPRIMATE_WINDOW_OBSERVE;
-        wire.flags = (state.event_entry ? HYPRIMATE_WINDOW_EVENT_ENTRY : 0) |
-                     (state.retained_entry ? HYPRIMATE_WINDOW_RETAINED_EVENT_ENTRY : 0) |
-                     (step.dying ? HYPRIMATE_WINDOW_DYING : 0) |
-                     (step.stalled ? HYPRIMATE_WINDOW_STALLED : 0) |
-                     (step.held ? HYPRIMATE_WINDOW_MOVE_HELD : 0) |
-                     (step.resize_held ? HYPRIMATE_WINDOW_RESIZE_HELD : 0) |
-                     (step.movement_enabled ? HYPRIMATE_WINDOW_MOVEMENT_ENABLED : 0) |
-                     (step.open_enabled ? HYPRIMATE_WINDOW_OPEN_ENABLED : 0) |
-                     (step.workspace_visible ? HYPRIMATE_WINDOW_WORKSPACE_VISIBLE : 0) |
-                     (step.workspace_moving ? HYPRIMATE_WINDOW_WORKSPACE_MOVING : 0) |
-                     (step.pinned ? HYPRIMATE_WINDOW_PINNED : 0) |
-                     (state.plain_timing.pointer_valid ? HYPRIMATE_WINDOW_POINTER_VALID : 0) |
-                     (step.workspace_bypass ? HYPRIMATE_WINDOW_WORKSPACE_BYPASS : 0);
+        wire.phase = HyprimateWindowObserve;
+        wire.flags = (state.event_entry ? HyprimateWindowEventEntry : 0) |
+                     (state.retained_entry ? HyprimateWindowRetainedEventEntry : 0) |
+                     (step.dying ? HyprimateWindowDying : 0) |
+                     (step.stalled ? HyprimateWindowStalled : 0) |
+                     (step.held ? HyprimateWindowMoveHeld : 0) |
+                     (step.resize_held ? HyprimateWindowResizeHeld : 0) |
+                     (step.movement_enabled ? HyprimateWindowMovementEnabled : 0) |
+                     (step.open_enabled ? HyprimateWindowOpenEnabled : 0) |
+                     (step.workspace_visible ? HyprimateWindowWorkspaceVisible : 0) |
+                     (step.workspace_moving ? HyprimateWindowWorkspaceMoving : 0) |
+                     (step.pinned ? HyprimateWindowPinned : 0) |
+                     (state.plain_timing.pointer_valid ? HyprimateWindowPointerValid : 0) |
+                     (step.workspace_bypass ? HyprimateWindowWorkspaceBypass : 0);
         wire.motion_flags = 0;
         wire.edge = edge_code(
             state.edge_frame ? std::optional<Edge>{state.edge_frame->edge} : std::nullopt);
@@ -1017,12 +1017,12 @@ namespace {
         store_box(wire.work_area, step.work_area);
         if (step.motion) {
             const auto &m = *step.motion;
-            wire.motion_flags |= HYPRIMATE_WINDOW_MOTION_SAMPLE |
-                                 (m.translated ? HYPRIMATE_WINDOW_TRANSLATED : 0) |
-                                 (m.resized ? HYPRIMATE_WINDOW_RESIZED : 0) |
-                                 (m.capture_changed ? HYPRIMATE_WINDOW_CAPTURE_CHANGED : 0) |
-                                 (m.layout_animated ? HYPRIMATE_WINDOW_LAYOUT_ANIMATED : 0) |
-                                 (m.workspace_shifted ? HYPRIMATE_WINDOW_WORKSPACE_SHIFTED : 0);
+            wire.motion_flags |= HyprimateWindowMotionSample |
+                                 (m.translated ? HyprimateWindowTranslated : 0) |
+                                 (m.resized ? HyprimateWindowResized : 0) |
+                                 (m.capture_changed ? HyprimateWindowCaptureChanged : 0) |
+                                 (m.layout_animated ? HyprimateWindowLayoutAnimated : 0) |
+                                 (m.workspace_shifted ? HyprimateWindowWorkspaceShifted : 0);
             store_box(wire.motion_from_body, m.from_body);
             store_box(wire.motion_from_capture, m.from_capture);
             store_box(wire.motion_body, m.body);
@@ -1038,8 +1038,8 @@ namespace {
         }
         if (step.motion_geometry) {
             wire.motion_flags |=
-                HYPRIMATE_WINDOW_PRESENTED_GEOMETRY |
-                (step.motion_geometry->active ? HYPRIMATE_WINDOW_SELECTED_MOTION_ACTIVE : 0);
+                HyprimateWindowPresentedGeometry |
+                (step.motion_geometry->active ? HyprimateWindowSelectedMotionActive : 0);
             store_box(wire.presented_body, step.motion_geometry->current);
             store_box(wire.previous_presented_body, step.motion_geometry->previous);
         } else {
@@ -1065,7 +1065,7 @@ namespace {
         store_box(result.capture, translated(step.capture));
         if (step.motion && !step.motion->workspace_shifted &&
             (step.motion->translated || step.motion->resized)) {
-            result.flags = HYPRIMATE_CONTINUATION_HAS_MOTION;
+            result.flags = HyprimateContinuationHasMotion;
             store_box(result.from_capture, translated(step.motion->from_capture));
         }
         return result;
@@ -1212,9 +1212,9 @@ namespace {
 #ifdef HYPRIMATE_DIAGNOSTICS
         if (!observed)
             lifecycle_log("observe-failed");
-        else if (result.status == HYPRIMATE_WINDOW_DECLINE)
+        else if (result.status == HyprimateWindowDecline)
             lifecycle_log("decline");
-        else if (result.status == HYPRIMATE_WINDOW_COMPLETE)
+        else if (result.status == HyprimateWindowComplete)
             lifecycle_log("complete");
 #endif
         if (!observed) {
@@ -1224,20 +1224,20 @@ namespace {
         state.source.observation = wire;
         state.rebind_pending = false;
         state.event_entry = state.retained_entry = false;
-        if (result.action == HYPRIMATE_WINDOW_DRIVE)
+        if (result.action == HyprimateWindowDrive)
             effects.drive_body =
                 Box{result.body[0], result.body[1], result.body[2], result.body[3]};
-        else if (result.action == HYPRIMATE_WINDOW_RELEASE)
+        else if (result.action == HyprimateWindowRelease)
             effects.release_body = true;
-        if (result.status == HYPRIMATE_WINDOW_DECLINE) {
+        if (result.status == HyprimateWindowDecline) {
             if (advance && advance->host)
                 while (staged_count) advance->host->discard_staged(staged[--staged_count]);
             return {.interrupted = true};
         }
         const bool requested = staged_count != 0;
-        if (result.status == HYPRIMATE_WINDOW_COMPLETE)
+        if (result.status == HyprimateWindowComplete)
             return {.publish_continuation_observation = requested};
-        if (result.status == HYPRIMATE_WINDOW_NATIVE || step.workspace_bypass)
+        if (result.status == HyprimateWindowNative || step.workspace_bypass)
             return {.running = true,
                 .native_presentation = true,
                 .publish_continuation_observation = requested};
@@ -1379,7 +1379,7 @@ hyprimate::animation::Frame SPackageWindowBackend::advance(
 namespace {
     shader::Frame mapped_project_input(
         SPackageWindowState &state, const Step &actual, HyprimateWindowObservationV1 &wire) {
-        wire.phase = HYPRIMATE_WINDOW_PROJECT;
+        wire.phase = HyprimateWindowProject;
         wire.delta_s = 0;
         wire.scale = actual.scale;
         store_box(wire.body, actual.body);
@@ -1990,7 +1990,7 @@ namespace {
         actual.fullscreen = source.fullscreen;
         actual.held = source.held;
         actual.resize_held = source.resize_held;
-        if (model->motion_flags & HYPRIMATE_WINDOW_PRESENTED_GEOMETRY) {
+        if (model->motion_flags & HyprimateWindowPresentedGeometry) {
             actual.motion_geometry =
                 MotionGeometry{hyprimate::animation::detail::presented_body(source),
                     {model->previous_presented_body[0],
@@ -1998,7 +1998,7 @@ namespace {
                         model->previous_presented_body[2],
                         model->previous_presented_body[3]},
                     model->sample_s,
-                    bool(model->motion_flags & HYPRIMATE_WINDOW_SELECTED_MOTION_ACTIVE)};
+                    bool(model->motion_flags & HyprimateWindowSelectedMotionActive)};
         }
         return draw_projected_capture(state, draw, actual, error);
     }

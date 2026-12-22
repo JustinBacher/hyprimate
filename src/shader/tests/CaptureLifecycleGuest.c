@@ -5,7 +5,7 @@ static uint32_t heap_count;
 static int32_t set_float(uint32_t slot, float number) {
     union { float f; uint32_t u; } bits = {number};
     HyprimateParameterV1 value = {0};
-    value.type = HYPRIMATE_FLOAT;
+    value.type = HyprimateFloat;
     value.words[0] = bits.u;
     return hyprimate_set_parameter(slot, &value);
 }
@@ -21,12 +21,12 @@ int32_t capture_observe(void) {
     if (input.acquisition_seed != 101 && set_float(0, (float)input.tick / 10.0f)) return 1;
     if (input.acquisition_seed == 102) {
         HyprimateParameterV1 invalid = {0};
-        invalid.type = HYPRIMATE_INT;
+        invalid.type = HyprimateInt;
         if (hyprimate_set_parameter(0, &invalid)) return 1;
     }
     if (input.acquisition_seed == 103) __builtin_trap();
     HyprimateWindowStepResultV1 result = {0};
-    result.status = input.acquisition_seed == 104 ? 999 : HYPRIMATE_WINDOW_DRAW;
+    result.status = input.acquisition_seed == 104 ? 999 : HyprimateWindowDraw;
     return hyprimate_window_step_result(&result);
 }
 

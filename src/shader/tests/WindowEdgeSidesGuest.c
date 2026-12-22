@@ -16,9 +16,9 @@ HYPRIMATE_ENTRY("observe") int32_t observe(void) {
     if (hyprimate_window_observation(&input) || input.reserved) return 1;
     observed_sides = hyprimate_window_edge_sides();
     if ((observations++ == 0 && observed_sides != initial_sides) ||
-        (((input.flags & HYPRIMATE_WINDOW_WORKSPACE_BYPASS) || input.event == HYPRIMATE_MOVE ||
-          input.event == HYPRIMATE_RESIZE) && observed_sides != 0)) return 1;
-    const HyprimateWindowStepResultV1 step = {.status = HYPRIMATE_WINDOW_DRAW};
+        (((input.flags & HyprimateWindowWorkspaceBypass) || input.event == HyprimateMove ||
+          input.event == HyprimateResize) && observed_sides != 0)) return 1;
+    const HyprimateWindowStepResultV1 step = {.status = HyprimateWindowDraw};
     return hyprimate_window_step_result(&step);
 }
 

@@ -1212,7 +1212,7 @@ namespace hyprimate::shader {
                 return fail(error, "retired window output exceeds shader storage budget");
             target->private_output =
                 PrivateOutput{output_size->width, output_size->height, actualAncillary};
-            if (pose->pose.flags & HYPRIMATE_WINDOW_CLIP_PRESENT) {
+            if (pose->pose.flags & HyprimateWindowClipPresent) {
                 const auto &clip = pose->pose.clip;
                 const auto left =
                     std::clamp(std::floor(pose_source.x + clip[0] * draw.scale - canvas.x),

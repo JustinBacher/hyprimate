@@ -29,15 +29,15 @@ static unsigned prior_draws;           /* successful DRAW step_results, this eve
 static int selected_fault_close(void) {
     double dx = observation.body[0] - FAULT_X;
     if (dx < 0) dx = -dx;
-    return observation.event == HYPRIMATE_CLOSE && dx < FAULT_X_TOLERANCE &&
+    return observation.event == HyprimateClose && dx < FAULT_X_TOLERANCE &&
         prior_draws >= FAULT_MIN_PRIOR_DRAWS &&
         observation.event_elapsed_s >= FAULT_MIN_ELAPSED_S;
 }
 
 HYPRIMATE_ENTRY("initialize") int initialize(void) {
     if (hyprimate_window_observation(&observation)) return 1;
-    if (observation.event != HYPRIMATE_OPEN && observation.event != HYPRIMATE_MOVE &&
-        observation.event != HYPRIMATE_CLOSE)
+    if (observation.event != HyprimateOpen && observation.event != HyprimateMove &&
+        observation.event != HyprimateClose)
         return 1;
     current_event = observation.event;
     return 0;
@@ -55,10 +55,10 @@ HYPRIMATE_ENTRY("observe") int observe(void) {
     projected = 0;
 
     const uint32_t status = observation.event_elapsed_s < observation.requested_duration_s
-        ? HYPRIMATE_WINDOW_DRAW : HYPRIMATE_WINDOW_COMPLETE;
+        ? HyprimateWindowDraw : HyprimateWindowComplete;
     const HyprimateWindowStepResultV1 step = {.status = status};
     if (hyprimate_window_step_result(&step)) return 1;
-    if (status == HYPRIMATE_WINDOW_DRAW) prior_draws++;
+    if (status == HyprimateWindowDraw) prior_draws++;
     return 0;
 }
 

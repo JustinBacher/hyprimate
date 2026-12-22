@@ -99,9 +99,9 @@ int32_t wide_indices(void) {
 HYPRIMATE_ENTRY("parameter_batch")
 int32_t parameter_batch(void) {
     const HyprimateParameterV1 values[] = {
-        {HYPRIMATE_VEC4, 0, {11, 12, 13, 14}},
-        {HYPRIMATE_INT, 0, {21, 0, 0, 0}},
-        {HYPRIMATE_BOOL, 0, {1, 0, 0, 0}},
+        {HyprimateVeC4, 0, {11, 12, 13, 14}},
+        {HyprimateInt, 0, {21, 0, 0, 0}},
+        {HyprimateBool, 0, {1, 0, 0, 0}},
     };
     return hyprimate_set_parameters(3, values, 3);
 }

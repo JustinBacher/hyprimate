@@ -78,32 +78,32 @@ namespace {
 
     HyprimateParameterV1 make_float(float value) noexcept {
         HyprimateParameterV1 p{};
-        p.type = HYPRIMATE_FLOAT;
+        p.type = HyprimateFloat;
         std::memcpy(&p.words[0], &value, sizeof(value));
         return p;
     }
     HyprimateParameterV1 make_int(std::int32_t value) noexcept {
         HyprimateParameterV1 p{};
-        p.type = HYPRIMATE_INT;
+        p.type = HyprimateInt;
         std::memcpy(&p.words[0], &value, sizeof(value));
         return p;
     }
     HyprimateParameterV1 make_bool(bool value) noexcept {
         HyprimateParameterV1 p{};
-        p.type = HYPRIMATE_BOOL;
+        p.type = HyprimateBool;
         p.words[0] = value ? 1U : 0U;
         return p;
     }
     HyprimateParameterV1 make_vec4(const std::array<float, 4> &v) noexcept {
         HyprimateParameterV1 p{};
-        p.type = HYPRIMATE_VEC4;
+        p.type = HyprimateVeC4;
         std::memcpy(p.words, v.data(), sizeof(p.words));
         return p;
     }
 
     bool read_float(std::uint32_t index, double &out) noexcept {
         HyprimateParameterV1 p{};
-        if (hyprimate_parameter(index, &p) != 0 || p.type != HYPRIMATE_FLOAT) return false;
+        if (hyprimate_parameter(index, &p) != 0 || p.type != HyprimateFloat) return false;
         float v = 0;
         std::memcpy(&v, &p.words[0], sizeof(v));
         out = v;
@@ -248,15 +248,15 @@ int32_t observe() {
     }
     s.tick = obs.tick;
     s.capture = capture;
-    s.stall = (obs.flags & HYPRIMATE_WINDOW_STALLED) || obs.delta_s > STALL_SECONDS;
+    s.stall = (obs.flags & HyprimateWindowStalled) || obs.delta_s > STALL_SECONDS;
     s.now += s.stall ? 0 : std::min(obs.delta_s, MAX_STEPS * STEP_SECONDS);
     s.observed = true;
-    const bool translating = (obs.motion_flags & HYPRIMATE_WINDOW_TRANSLATED) ||
+    const bool translating = (obs.motion_flags & HyprimateWindowTranslated) ||
                              capture.x != s.previous.box.x || capture.y != s.previous.box.y;
     HyprimateWindowStepResultV1 step{};
-    step.status = !translating && s.flat >= 1 && !(obs.flags & HYPRIMATE_WINDOW_MOVE_HELD)
-                      ? HYPRIMATE_WINDOW_COMPLETE
-                      : HYPRIMATE_WINDOW_DRAW;
+    step.status = !translating && s.flat >= 1 && !(obs.flags & HyprimateWindowMoveHeld)
+                      ? HyprimateWindowComplete
+                      : HyprimateWindowDraw;
     return hyprimate_window_step_result(&step) == 0 ? 0 : 1;
 }
 

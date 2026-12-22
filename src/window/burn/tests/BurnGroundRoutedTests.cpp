@@ -22,10 +22,10 @@ namespace {
     }
     BurnGroundRecord motion(Box from, Box to, unsigned seed) {
         BurnGroundRecord r{};
-        r.event = HYPRIMATE_MOVE;
+        r.event = HyprimateMove;
         r.seed_lo = seed;
-        r.flags = HYPRIMATE_WINDOW_WORKSPACE_VISIBLE | HYPRIMATE_WINDOW_MOVEMENT_ENABLED;
-        r.motion_flags = HYPRIMATE_WINDOW_MOTION_SAMPLE | HYPRIMATE_WINDOW_TRANSLATED;
+        r.flags = HyprimateWindowWorkspaceVisible | HyprimateWindowMovementEnabled;
+        r.motion_flags = HyprimateWindowMotionSample | HyprimateWindowTranslated;
         put(r.capture, to);
         put(r.from_capture, from);
         put(r.to_capture, to);
@@ -80,10 +80,10 @@ int main() {
                   first->cells, [](const auto &c) { return c.movement_damage() > 0; }),
             "native field burned");
     auto invalid = r;
-    invalid.flags |= HYPRIMATE_WINDOW_WORKSPACE_BYPASS;
+    invalid.flags |= HyprimateWindowWorkspaceBypass;
     check(!model.apply(invalid, 44, 1, screen), "workspace bypass rejected");
     invalid = r;
-    invalid.motion_flags |= HYPRIMATE_WINDOW_WORKSPACE_SHIFTED;
+    invalid.motion_flags |= HyprimateWindowWorkspaceShifted;
     check(!model.apply(invalid, 44, 1, screen), "workspace displacement rejected");
     {
         BurnGroundModel output;
@@ -91,8 +91,8 @@ int main() {
         other.screen = {960, 0, 960, 640};
         output.tick(other);
         auto across = motion({850, 80, 250, 250}, {1030, 150, 200, 300}, 91);
-        across.event = HYPRIMATE_RESIZE;
-        across.motion_flags |= HYPRIMATE_WINDOW_RESIZED;
+        across.event = HyprimateResize;
+        across.motion_flags |= HyprimateWindowResized;
         check(output.apply(across, 91, 1, other), "cross-output diagonal resize");
         bool damaged = false;
         for (const auto &area : output.ground.areas())
@@ -104,15 +104,15 @@ int main() {
         BurnGroundModel fronts;
         fronts.tick(screen);
         auto front = motion({100, 100, 300, 300}, {100, 100, 300, 300}, 19);
-        front.event = HYPRIMATE_OPEN;
+        front.event = HyprimateOpen;
         front.motion_flags = 0;
         front.progress = .4F;
         check(fronts.apply(front, 19, 1, screen), "opening front accepted");
         bool rim = false;
         for (const auto &area : fronts.ground.areas()) rim |= area.opening_count == 1;
         check(rim, "opening rim retained");
-        front.event = HYPRIMATE_CLOSE;
-        front.flags |= HYPRIMATE_WINDOW_DYING;
+        front.event = HyprimateClose;
+        front.flags |= HyprimateWindowDying;
         front.progress = .45F;
         check(fronts.apply(front, 19, 1, screen), "interrupted closing front accepted");
         bool scorch = false;
@@ -123,7 +123,7 @@ int main() {
         check(scorch, "closing interval produces scorch");
     }
     invalid = r;
-    invalid.flags |= HYPRIMATE_WINDOW_STALLED;
+    invalid.flags |= HyprimateWindowStalled;
     check(!model.apply(invalid, 44, 1, screen), "stalled observation rejected");
     for (unsigned scope = 2; scope <= 9; ++scope) {
         auto next = motion({100, 100, 400, 300}, {110, 100, 400, 300}, scope);

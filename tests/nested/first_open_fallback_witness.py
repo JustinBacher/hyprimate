@@ -60,9 +60,9 @@ def make_fixtures(out):
     wasm_manifest.pop('event_capabilities')
     (wasm / 'effect.json').write_text(json.dumps(wasm_manifest))
     source = (wasm / 'simulation.c').read_text()
-    require('HYPRIMATE_CLOSE' in source and 'observation.body[0] < 64.0' in source,
+    require('HyprimateClose' in source and 'observation.body[0] < 64.0' in source,
             'lifecycle fixture no longer supports selective trap adaptation')
-    (wasm / 'simulation.c').write_text(source.replace('HYPRIMATE_CLOSE', 'HYPRIMATE_OPEN'))
+    (wasm / 'simulation.c').write_text(source.replace('HyprimateClose', 'HyprimateOpen'))
     subprocess.run([evidence.wasm_tool('clang'), '--target=wasm32', '-O2', '-ffreestanding',
                     '-I', str(ROOT / 'sdk/include'), '-c',
                     str(wasm / 'simulation.c'), '-o', str(wasm / 'simulation.o')], check=True)

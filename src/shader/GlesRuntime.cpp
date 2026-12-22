@@ -1996,7 +1996,7 @@ namespace hyprimate::shader {
 #ifdef HYPRIMATE_SMOKE_DIAGNOSTICS
         if (m_impl && request.mode == WindowDrawMode::Owner && !m_impl->diagnostics.enabled &&
             !m_impl->capture_lane_role && m_impl->guest.window() &&
-            m_impl->guest.window()->observation.event == HYPRIMATE_CLOSE &&
+            m_impl->guest.window()->observation.event == HyprimateClose &&
             m_impl->smoke_live.frames < 4 && smoke_live_timing_enabled()) {
             auto &instance = *m_impl;
             auto &live = instance.smoke_live;
@@ -2263,7 +2263,7 @@ namespace hyprimate::shader {
         if (!w.worker || !w.worker->lease.live() || w.worker->lease.failed() ||
             !w.worker->committed_serial ||
             w.worker->accepted_serial != w.worker->committed_serial ||
-            w.observation.event != HYPRIMATE_OPEN)
+            w.observation.event != HyprimateOpen)
             return false;
         suspend_open_worker_for_close(w);
         return true;
@@ -2278,7 +2278,7 @@ namespace hyprimate::shader {
         auto &window = *m_impl->guest.window();
         auto *worker = window.worker.get();
         if (!worker || !window.has_commit || window.committed.frame.event != Event::Open ||
-            window.observation.event != HYPRIMATE_OPEN || worker->completed ||
+            window.observation.event != HyprimateOpen || worker->completed ||
             worker->closing_requested || !worker->lease.live() || worker->lease.failed())
             return false;
         if (profile->presentation_checkpoints) {
@@ -2478,7 +2478,7 @@ namespace hyprimate::shader {
             !source.workspace_views.empty() || source.workspace_scene)
             return fail(error, "invalid retired window presentation or scratch lease");
         if (target.private_clip.has_value() !=
-            ((receipt.pose.flags & HYPRIMATE_WINDOW_CLIP_PRESENT) != 0))
+            ((receipt.pose.flags & HyprimateWindowClipPresent) != 0))
             return fail(error, "retired window target clip does not match its receipt");
         return true;
     }

@@ -79,16 +79,16 @@ namespace {
     // independent of the fixed integration quantum, just as the package ABI does.
     HyprimateWindowWorkerJobV1 make_job(const TraceSample &sample, Box capture, bool begin) {
         HyprimateWindowWorkerJobV1 job{};
-        job.op = begin ? HYPRIMATE_WINDOW_WORKER_BEGIN : HYPRIMATE_WINDOW_WORKER_ADVANCE;
+        job.op = begin ? HyprimateWindowWorkerBegin : HyprimateWindowWorkerAdvance;
         job.serial = sample.serial;
         job.advance_s = begin ? 0.0 : ADVANCE_SECONDS;
         auto &observation = job.observation;
         observation.tick = sample.serial;
         observation.acquisition_seed = 37;
         observation.event_seed = 41;
-        observation.event = HYPRIMATE_MOVE;
+        observation.event = HyprimateMove;
         observation.previous_event = HYPRIMATE_WINDOW_NO_PREVIOUS_EVENT;
-        observation.phase = HYPRIMATE_WINDOW_PROJECT;
+        observation.phase = HyprimateWindowProject;
         observation.scale = 1.0;
         set_box(observation.body, sample.body);
         set_box(observation.capture, capture);
@@ -97,7 +97,7 @@ namespace {
         set_box(observation.screen, {0, 0, 1920, 1080});
         set_box(observation.work_area, {0, 0, 1920, 1080});
         if (sample.has_motion) {
-            observation.motion_flags = HYPRIMATE_WINDOW_MOTION_SAMPLE | HYPRIMATE_WINDOW_TRANSLATED;
+            observation.motion_flags = HyprimateWindowMotionSample | HyprimateWindowTranslated;
             observation.sample_s = ADVANCE_SECONDS;
             set_box(observation.motion_from_body, sample.from_body);
             set_box(observation.motion_from_capture, capture);
@@ -110,23 +110,23 @@ namespace {
     animation::Step native_step(const HyprimateWindowObservationV1 &observation, double elapsed) {
         animation::Step step{};
         step.elapsed = elapsed;
-        step.stalled = (observation.flags & HYPRIMATE_WINDOW_STALLED) != 0;
-        step.held = (observation.flags & HYPRIMATE_WINDOW_MOVE_HELD) != 0;
+        step.stalled = (observation.flags & HyprimateWindowStalled) != 0;
+        step.held = (observation.flags & HyprimateWindowMoveHeld) != 0;
         step.event_seed = observation.event_seed;
-        if (observation.flags & HYPRIMATE_WINDOW_POINTER_VALID)
+        if (observation.flags & HyprimateWindowPointerValid)
             step.pointer = Vec2{observation.pointer[0], observation.pointer[1]};
         step.body = box(observation.body);
         step.capture = box(observation.capture);
-        if (observation.motion_flags & HYPRIMATE_WINDOW_MOTION_SAMPLE) {
+        if (observation.motion_flags & HyprimateWindowMotionSample) {
             animation::Motion motion{};
             motion.from_body = box(observation.motion_from_body);
             motion.from_capture = box(observation.motion_from_capture);
             motion.body = box(observation.motion_body);
             motion.capture = box(observation.motion_capture);
-            motion.translated = (observation.motion_flags & HYPRIMATE_WINDOW_TRANSLATED) != 0;
-            motion.resized = (observation.motion_flags & HYPRIMATE_WINDOW_RESIZED) != 0;
+            motion.translated = (observation.motion_flags & HyprimateWindowTranslated) != 0;
+            motion.resized = (observation.motion_flags & HyprimateWindowResized) != 0;
             motion.capture_changed =
-                (observation.motion_flags & HYPRIMATE_WINDOW_CAPTURE_CHANGED) != 0;
+                (observation.motion_flags & HyprimateWindowCaptureChanged) != 0;
             motion.sample_seconds = observation.sample_s;
             step.motion = motion;
         }
@@ -422,7 +422,7 @@ namespace {
         };
         const auto floating = [](float value) {
             return HyprimateParameterV1{
-                HYPRIMATE_FLOAT, 0, {std::bit_cast<std::uint32_t>(value), 0, 0, 0}};
+                HyprimateFloat, 0, {std::bit_cast<std::uint32_t>(value), 0, 0, 0}};
         };
         Projection default_slide{};
         for (const auto &scenario : scenarios) {

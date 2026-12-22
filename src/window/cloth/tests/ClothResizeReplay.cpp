@@ -72,15 +72,15 @@ namespace {
             opacity[tick] = static_cast<float>(native.opacity());
             auto wire = observation(tick, capture, previous, true);
             wire.scale = 1;  // normalized v3 workers are scale-1 only
-            wire.event = HYPRIMATE_RESIZE;
+            wire.event = HyprimateResize;
             wire.previous_event = tick == 1 ? HYPRIMATE_WINDOW_NO_PREVIOUS_EVENT
-                                            : static_cast<std::uint32_t>(HYPRIMATE_RESIZE);
-            wire.flags &= ~HYPRIMATE_WINDOW_MOVE_HELD;
-            wire.flags |= HYPRIMATE_WINDOW_RESIZE_HELD;
-            wire.motion_flags |= HYPRIMATE_WINDOW_RESIZED;
+                                            : static_cast<std::uint32_t>(HyprimateResize);
+            wire.flags &= ~HyprimateWindowMoveHeld;
+            wire.flags |= HyprimateWindowResizeHeld;
+            wire.motion_flags |= HyprimateWindowResized;
             HyprimateWindowStepResultV1 result{};
             require(instance.observe_window(wire, *defaults, result, error), "observe: " + error);
-            wire.phase = HYPRIMATE_WINDOW_PROJECT;
+            wire.phase = HyprimateWindowProject;
             wire.delta_s = 0;
             s::Frame frame{};
             frame.tick = tick;
@@ -115,7 +115,7 @@ namespace {
                 if (compared >= 5 && !changed_extent_same_serial) {
                     auto next = wire;
                     next.tick = tick + 1;
-                    next.phase = HYPRIMATE_WINDOW_OBSERVE;
+                    next.phase = HyprimateWindowObserve;
                     next.delta_s = 0;
                     next.motion_flags = 0;
                     for (auto *box : {next.motion_from_body,
@@ -129,7 +129,7 @@ namespace {
                     HyprimateWindowStepResultV1 next_step{};
                     require(instance.observe_window(next, *defaults, next_step, error),
                         "second observe: " + error);
-                    next.phase = HYPRIMATE_WINDOW_PROJECT;
+                    next.phase = HyprimateWindowProject;
                     auto next_frame = frame;
                     next_frame.tick = next.tick;
                     next_frame.width = static_cast<float>(next.capture[2]);

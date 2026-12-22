@@ -49,16 +49,16 @@ namespace {
     }
     bool edge(std::uint32_t value, Edge &out) {
         switch (value) {
-            case HYPRIMATE_WINDOW_EDGE_TOP:
+            case HyprimateWindowEdgeTop:
                 out = Edge::Top;
                 return true;
-            case HYPRIMATE_WINDOW_EDGE_BOTTOM:
+            case HyprimateWindowEdgeBottom:
                 out = Edge::Bottom;
                 return true;
-            case HYPRIMATE_WINDOW_EDGE_LEFT:
+            case HyprimateWindowEdgeLeft:
                 out = Edge::Left;
                 return true;
-            case HYPRIMATE_WINDOW_EDGE_RIGHT:
+            case HyprimateWindowEdgeRight:
                 out = Edge::Right;
                 return true;
             default:
@@ -83,7 +83,7 @@ namespace {
             PARAM_FLUTTER, PARAM_SHADING, PARAM_SHINE, PARAM_VARIATION};
         for (std::uint32_t i = 0; i < words.size(); ++i) {
             HyprimateParameterV1 value{};
-            if (hyprimate_parameter(indices[i], &value) != 0 || value.type != HYPRIMATE_FLOAT)
+            if (hyprimate_parameter(indices[i], &value) != 0 || value.type != HyprimateFloat)
                 return false;
             words[i] = value.words[0];
             const float f = std::bit_cast<float>(words[i]);
@@ -106,7 +106,7 @@ namespace {
             return false;
         s.capture = box(o.capture);
         s.screen = box(o.screen);
-        s.kind = o.event == HYPRIMATE_OPEN ? Transition::Open : Transition::Close;
+        s.kind = o.event == HyprimateOpen ? Transition::Open : Transition::Close;
         s.params = params;
         s.words = words;
         s.time = s.wanted = 0;
@@ -269,7 +269,7 @@ extern "C" HYPRIMATE_ENTRY("simulate") std::int32_t simulate() {
         job.advance_s > .05 || job.observation.delta_s != 0)
         return -1;
     const auto &o = job.observation;
-    if (o.event != HYPRIMATE_OPEN && o.event != HYPRIMATE_CLOSE) return -1;
+    if (o.event != HyprimateOpen && o.event != HyprimateClose) return -1;
     ClothParams params;
     std::array<std::uint32_t, 4> words{};
     if (!parameters(o, params, words)) return -1;
@@ -283,12 +283,12 @@ extern "C" HYPRIMATE_ENTRY("simulate") std::int32_t simulate() {
             [&](handoff::Buffer &entry) { entry.swap(state->candidate); });
         state->drawn_serial = std::exchange(state->candidate_serial, 0);
     }
-    if (job.op == HYPRIMATE_WINDOW_WORKER_BEGIN) {
+    if (job.op == HyprimateWindowWorkerBegin) {
         if (state || publication.open_to_close || job.advance_s != 0) return -1;
         state = new (storage) State{};
         state->serial = job.serial;
         bool inherited = false;
-        if (o.event == HYPRIMATE_CLOSE) {
+        if (o.event == HyprimateClose) {
             const int received =
                 hyprimate_worker_read_handoff(state->incoming.data(), state->incoming.size());
             if (received < 0 || received > 1 || (received == 1 && publication.last_drawn_serial))
@@ -296,9 +296,9 @@ extern "C" HYPRIMATE_ENTRY("simulate") std::int32_t simulate() {
             inherited = received == 0;
         }
         if (!begin(o, params, words, inherited, publication.last_drawn_serial)) return -1;
-    } else if (job.op == HYPRIMATE_WINDOW_WORKER_ADVANCE && publication.open_to_close) {
+    } else if (job.op == HyprimateWindowWorkerAdvance && publication.open_to_close) {
         const auto serial = publication.rollback_serial;
-        if (!state || state->kind != Transition::Open || o.event != HYPRIMATE_CLOSE ||
+        if (!state || state->kind != Transition::Open || o.event != HyprimateClose ||
             job.serial <= state->serial || job.advance_s != 0 || !serial)
             return -1;
         auto *checkpoint = state->drawn.find(serial);
@@ -307,9 +307,9 @@ extern "C" HYPRIMATE_ENTRY("simulate") std::int32_t simulate() {
         state->candidate_serial = state->drawn_serial = 0;
         state->serial = job.serial;
         if (!begin(o, params, words, true, serial)) return -1;
-    } else if (job.op == HYPRIMATE_WINDOW_WORKER_ADVANCE) {
+    } else if (job.op == HyprimateWindowWorkerAdvance) {
         if (!state || job.serial <= state->serial || words != state->words ||
-            o.event != (state->kind == Transition::Open ? HYPRIMATE_OPEN : HYPRIMATE_CLOSE) ||
+            o.event != (state->kind == Transition::Open ? HyprimateOpen : HyprimateClose) ||
             !same_box(box(o.capture), state->capture) || !same_box(box(o.screen), state->screen))
             return -1;
         state->serial = job.serial;
@@ -320,7 +320,7 @@ extern "C" HYPRIMATE_ENTRY("simulate") std::int32_t simulate() {
         state->time = std::min(state->wanted, state->last_frame * STEP_SECONDS);
         if (state->wanted - state->time > .25) return -1;
         if (state->time >= state->length - 1e-10) {
-            const HyprimateWindowWorkerResultV1 done{HYPRIMATE_WINDOW_WORKER_COMPLETE, 0};
+            const HyprimateWindowWorkerResultV1 done{HyprimateWindowWorkerComplete, 0};
             return hyprimate_worker_result(&done);
         }
     } else
@@ -329,6 +329,6 @@ extern "C" HYPRIMATE_ENTRY("simulate") std::int32_t simulate() {
         state->kind == Transition::Open && publication.publish_eligible && state->ready;
     if (candidate && state->candidate_serial) return -1;
     if (!(state->ready ? project(o, candidate) : empty_pose(o))) return -1;
-    const HyprimateWindowWorkerResultV1 result{HYPRIMATE_WINDOW_WORKER_POSE, 0};
+    const HyprimateWindowWorkerResultV1 result{HyprimateWindowWorkerPose, 0};
     return hyprimate_worker_result(&result);
 }

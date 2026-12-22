@@ -109,20 +109,20 @@ HYPRIMATE_ENTRY("simulate") int32_t simulate(void) {
     if (job.reserved || publication.reserved ||
         publication.publish_eligible > 1 || publication.open_to_close > 1 ||
         job.observation.reserved ||
-        job.observation.phase != HYPRIMATE_WINDOW_PROJECT)
+        job.observation.phase != HyprimateWindowProject)
         return 1;
-    if (job.op != HYPRIMATE_WINDOW_WORKER_BEGIN &&
-        job.op != HYPRIMATE_WINDOW_WORKER_ADVANCE)
+    if (job.op != HyprimateWindowWorkerBegin &&
+        job.op != HyprimateWindowWorkerAdvance)
         return 1;
     const HyprimateWindowObservationV1 *o = &job.observation;
     const uint32_t event = o->event;
-    if (job.op == HYPRIMATE_WINDOW_WORKER_ADVANCE) accumulated += job.advance_s;
+    if (job.op == HyprimateWindowWorkerAdvance) accumulated += job.advance_s;
 
     double bounds[4];
     float progress;
     int restored = 0;
 
-    if (job.op == HYPRIMATE_WINDOW_WORKER_BEGIN) {
+    if (job.op == HyprimateWindowWorkerBegin) {
         if (job.advance_s != 0) return 1;
         for (uint32_t i = 0; i < CHECKPOINTS; ++i) checkpoints[i].serial = 0;
         closing = 0;
@@ -134,7 +134,7 @@ HYPRIMATE_ENTRY("simulate") int32_t simulate(void) {
         bounds[0] = bounds[1] = 0;
         bounds[2] = o->capture[2];
         bounds[3] = o->capture[3];
-        if (event == HYPRIMATE_CLOSE) {
+        if (event == HyprimateClose) {
             closing = 1;
             HandoffV1 incoming;
             const int32_t received =
@@ -144,8 +144,8 @@ HYPRIMATE_ENTRY("simulate") int32_t simulate(void) {
                    fresh Close job. This Close consumes motion handoffs. */
                 if (!incoming.serial ||
                     incoming.serial != publication.last_drawn_serial ||
-                    (incoming.event != HYPRIMATE_MOVE &&
-                     incoming.event != HYPRIMATE_RESIZE) ||
+                    (incoming.event != HyprimateMove &&
+                     incoming.event != HyprimateResize) ||
                     incoming.bounds[0] != 0 || incoming.bounds[1] != 0 ||
                     !(incoming.bounds[2] > 0 && incoming.bounds[2] <= DBL_MAX) ||
                     !(incoming.bounds[3] > 0 && incoming.bounds[3] <= DBL_MAX) ||
@@ -164,7 +164,7 @@ HYPRIMATE_ENTRY("simulate") int32_t simulate(void) {
         }
     } else if (publication.open_to_close) {
         /* Same-store Open -> Close: zero-delta transition, exact rollback. */
-        if (event != HYPRIMATE_CLOSE || active_event != HYPRIMATE_OPEN ||
+        if (event != HyprimateClose || active_event != HyprimateOpen ||
             job.advance_s != 0 || closing)
             return 1;
         const CheckpointV1 *checkpoint =
@@ -175,12 +175,12 @@ HYPRIMATE_ENTRY("simulate") int32_t simulate(void) {
         progress = base_progress; /* zero-delta: emit the restored state */
         restored = 1;
         closing = 1;
-        active_event = HYPRIMATE_CLOSE;
+        active_event = HyprimateClose;
     } else {
         bounds[0] = bounds[1] = 0;
         bounds[2] = o->capture[2];
         bounds[3] = o->capture[3];
-        progress = (closing && event == HYPRIMATE_CLOSE)
+        progress = (closing && event == HyprimateClose)
                        ? base_progress +
                              (1.0f - base_progress) * event_fraction(o)
                        : event_fraction(o);
@@ -191,16 +191,16 @@ HYPRIMATE_ENTRY("simulate") int32_t simulate(void) {
     /* Open pose.progress must be exactly 1 for every publishable result,
        including intermediate POSEs well before COMPLETE; the fractional
        serialized state lives only in the staged state buffer. */
-    pose.progress = event == HYPRIMATE_OPEN ? 1.0f : progress;
+    pose.progress = event == HyprimateOpen ? 1.0f : progress;
 
-    const int motion = event == HYPRIMATE_MOVE || event == HYPRIMATE_RESIZE;
+    const int motion = event == HyprimateMove || event == HyprimateResize;
     result.status =
         !motion && !restored &&
                 (o->requested_duration_s <= 0 ||
                  o->event_elapsed_s >= o->requested_duration_s)
-            ? HYPRIMATE_WINDOW_WORKER_COMPLETE
-            : HYPRIMATE_WINDOW_WORKER_POSE;
-    if (result.status == HYPRIMATE_WINDOW_WORKER_COMPLETE) {
+            ? HyprimateWindowWorkerComplete
+            : HyprimateWindowWorkerPose;
+    if (result.status == HyprimateWindowWorkerComplete) {
         /* COMPLETE carries no pose/outputs: WasmRuntime rejects them
            (lease fault -> 'no authorized window lifecycle pose'). */
         return hyprimate_worker_result(&result) != 0;
@@ -208,7 +208,7 @@ HYPRIMATE_ENTRY("simulate") int32_t simulate(void) {
     if (publication.publish_eligible) {
         retain_checkpoint(job.serial, bounds, progress, event,
                           publication.retain_from_serial);
-        if (event == HYPRIMATE_OPEN || motion) {
+        if (event == HyprimateOpen || motion) {
             outgoing.serial = job.serial;
             for (uint32_t i = 0; i < 4; ++i) outgoing.bounds[i] = bounds[i];
             outgoing.progress = progress;

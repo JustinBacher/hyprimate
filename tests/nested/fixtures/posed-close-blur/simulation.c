@@ -6,7 +6,7 @@ static uint64_t observed_tick;
 static unsigned projected;
 
 HYPRIMATE_ENTRY("initialize") int initialize(void) {
-    return hyprimate_window_observation(&observation) || observation.event != HYPRIMATE_CLOSE;
+    return hyprimate_window_observation(&observation) || observation.event != HyprimateClose;
 }
 
 HYPRIMATE_ENTRY("observe") int observe(void) {
@@ -16,7 +16,7 @@ HYPRIMATE_ENTRY("observe") int observe(void) {
     projected = 0;
     const HyprimateWindowStepResultV1 step = {
         .status = observation.event_elapsed_s < observation.requested_duration_s
-            ? HYPRIMATE_WINDOW_DRAW : HYPRIMATE_WINDOW_COMPLETE,
+            ? HyprimateWindowDraw : HyprimateWindowComplete,
     };
     return hyprimate_window_step_result(&step);
 }

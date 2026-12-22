@@ -42,12 +42,12 @@ void update_motion_heat(const HyprimateWindowObservationV1 &o) {
     // The ground burns only where a receding edge reveals wallpaper. Heat the
     // moving edges too, including an expanding resize over other windows.
     for (auto &heat : motion_heat) heat = std::max(0.F, heat - float(o.delta_s / .18));
-    if (!(o.motion_flags & HYPRIMATE_WINDOW_MOTION_SAMPLE)) return;
+    if (!(o.motion_flags & HyprimateWindowMotionSample)) return;
     const auto from = box(o.motion_from_body), to = box(o.motion_body);
     const double dx = to.x - from.x, dy = to.y - from.y;
     const std::array travel{dx, dy, dx + to.w - from.w, dy + to.h - from.h};
     const double full_heat = std::max(1., 320. * o.sample_s);
-    const bool resize = o.event == HYPRIMATE_RESIZE;
+    const bool resize = o.event == HyprimateResize;
     for (unsigned i = 0; i < travel.size(); ++i) {
         // Left/top edges recede when they move inward (positive travel);
         // right/bottom when they move inward (negative travel). Growing
@@ -69,26 +69,26 @@ bool fixed(const HyprimateWindowObservationV1 &o, Box b) {
 }
 bool number(std::uint32_t slot, double &out) {
     HyprimateParameterV1 value{};
-    if (hyprimate_parameter(slot, &value) != 0 || value.type != HYPRIMATE_FLOAT) return false;
+    if (hyprimate_parameter(slot, &value) != 0 || value.type != HyprimateFloat) return false;
     out = std::bit_cast<float>(value.words[0]);
     return std::isfinite(out);
 }
 bool integer(std::uint32_t slot, std::uint32_t &out) {
     HyprimateParameterV1 value{};
-    if (hyprimate_parameter(slot, &value) != 0 || value.type != HYPRIMATE_INT) return false;
+    if (hyprimate_parameter(slot, &value) != 0 || value.type != HyprimateInt) return false;
     out = value.words[0];
     return true;
 }
 int set_float(std::uint32_t slot, float value) {
-    const HyprimateParameterV1 wire{HYPRIMATE_FLOAT, 0, {std::bit_cast<std::uint32_t>(value), 0, 0, 0}};
+    const HyprimateParameterV1 wire{HyprimateFloat, 0, {std::bit_cast<std::uint32_t>(value), 0, 0, 0}};
     return hyprimate_set_parameter(slot, &wire);
 }
 int set_int(std::uint32_t slot, std::uint32_t value) {
-    const HyprimateParameterV1 wire{HYPRIMATE_INT, 0, {value, 0, 0, 0}};
+    const HyprimateParameterV1 wire{HyprimateInt, 0, {value, 0, 0, 0}};
     return hyprimate_set_parameter(slot, &wire);
 }
 int set_vec4(std::uint32_t slot, const std::array<float, 4> &value) {
-    const HyprimateParameterV1 wire{HYPRIMATE_VEC4, 0, {
+    const HyprimateParameterV1 wire{HyprimateVeC4, 0, {
         std::bit_cast<std::uint32_t>(value[0]), std::bit_cast<std::uint32_t>(value[1]),
         std::bit_cast<std::uint32_t>(value[2]), std::bit_cast<std::uint32_t>(value[3])}};
     return hyprimate_set_parameter(slot, &wire);
@@ -110,16 +110,16 @@ bool read_params(double duration) {
 }
 bool stage_ground(const HyprimateWindowObservationV1 &o, const BurnFront &front) {
     const bool oracle = hyprimate_continuation_can_stage(0);
-    const bool visual = o.event != HYPRIMATE_OPEN && hyprimate_continuation_can_stage(1);
+    const bool visual = o.event != HyprimateOpen && hyprimate_continuation_can_stage(1);
     if (!oracle && !visual) return true;
-    if ((o.flags & (HYPRIMATE_WINDOW_STALLED | HYPRIMATE_WINDOW_WORKSPACE_BYPASS |
-            HYPRIMATE_WINDOW_WORKSPACE_MOVING)) || !(o.flags & HYPRIMATE_WINDOW_WORKSPACE_VISIBLE))
+    if ((o.flags & (HyprimateWindowStalled | HyprimateWindowWorkspaceBypass |
+            HyprimateWindowWorkspaceMoving)) || !(o.flags & HyprimateWindowWorkspaceVisible))
         return true; // Continue the window timeline, but stage no observation.
     HyprimateContinuationObserveGeometryV1 geometry{};
     if (hyprimate_continuation_observe_geometry(&geometry)) return false;
     BurnGroundRecord r{};
     HyprimateParameterV1 color{};
-    if (hyprimate_parameter(PARAM_FIRE_COLOR, &color) || color.type != HYPRIMATE_VEC4) return false;
+    if (hyprimate_parameter(PARAM_FIRE_COLOR, &color) || color.type != HyprimateVeC4) return false;
     r.fire_color = std::bit_cast<std::array<float, 4>>(color.words);
     std::uint32_t finish;
     if (!integer(PARAM_FINISH, finish) || finish > 2) return false;
@@ -133,7 +133,7 @@ bool stage_ground(const HyprimateWindowObservationV1 &o, const BurnFront &front)
     };
     const double capture[] = {front.capture.x, front.capture.y, front.capture.w, front.capture.h};
     copy(r.capture, capture);
-    if (o.motion_flags & HYPRIMATE_WINDOW_MOTION_SAMPLE) {
+    if (o.motion_flags & HyprimateWindowMotionSample) {
         copy(r.from_capture, o.motion_from_body);
         copy(r.to_capture, o.motion_body);
     }
@@ -160,16 +160,16 @@ extern "C" HYPRIMATE_ENTRY("begin") std::int32_t begin() {
 }
 extern "C" HYPRIMATE_ENTRY("observe") std::int32_t observe() {
     HyprimateWindowObservationV1 o{};
-    if (hyprimate_window_observation(&o) != 0 || o.event > HYPRIMATE_RESIZE) return -1;
+    if (hyprimate_window_observation(&o) != 0 || o.event > HyprimateResize) return -1;
     if (begun && o.scale != acquisition_scale) return -1;
     movement_frame = false;
-    if (o.event == HYPRIMATE_MOVE || o.event == HYPRIMATE_RESIZE) {
-        if (!(o.flags & HYPRIMATE_WINDOW_MOVEMENT_ENABLED) ||
-            (o.flags & (HYPRIMATE_WINDOW_DYING | HYPRIMATE_WINDOW_STALLED |
-                HYPRIMATE_WINDOW_WORKSPACE_BYPASS | HYPRIMATE_WINDOW_WORKSPACE_MOVING)) ||
-            !(o.flags & HYPRIMATE_WINDOW_WORKSPACE_VISIBLE) ||
-            (o.motion_flags & HYPRIMATE_WINDOW_WORKSPACE_SHIFTED) || !is_usable(box(o.capture))) {
-            HyprimateWindowStepResultV1 result{}; result.status = HYPRIMATE_WINDOW_DECLINE;
+    if (o.event == HyprimateMove || o.event == HyprimateResize) {
+        if (!(o.flags & HyprimateWindowMovementEnabled) ||
+            (o.flags & (HyprimateWindowDying | HyprimateWindowStalled |
+                HyprimateWindowWorkspaceBypass | HyprimateWindowWorkspaceMoving)) ||
+            !(o.flags & HyprimateWindowWorkspaceVisible) ||
+            (o.motion_flags & HyprimateWindowWorkspaceShifted) || !is_usable(box(o.capture))) {
+            HyprimateWindowStepResultV1 result{}; result.status = HyprimateWindowDecline;
             return hyprimate_window_step_result(&result);
         }
         update_motion_heat(o);
@@ -187,50 +187,50 @@ extern "C" HYPRIMATE_ENTRY("observe") std::int32_t observe() {
             const BurnFront front{movement_capture, 1, false, movement_seed};
             if (!stage_ground(o, front)) return -1;
         }
-        HyprimateWindowStepResultV1 result{}; result.status = HYPRIMATE_WINDOW_DRAW;
+        HyprimateWindowStepResultV1 result{}; result.status = HyprimateWindowDraw;
         return hyprimate_window_step_result(&result);
     }
-    if (o.event == HYPRIMATE_OPEN && !(o.flags & HYPRIMATE_WINDOW_OPEN_ENABLED)) {
-        HyprimateWindowStepResultV1 result{}; result.status = HYPRIMATE_WINDOW_DECLINE;
+    if (o.event == HyprimateOpen && !(o.flags & HyprimateWindowOpenEnabled)) {
+        HyprimateWindowStepResultV1 result{}; result.status = HyprimateWindowDecline;
         return hyprimate_window_step_result(&result);
     }
-    const bool entry = o.flags & HYPRIMATE_WINDOW_EVENT_ENTRY;
-    const bool retained = o.flags & HYPRIMATE_WINDOW_RETAINED_EVENT_ENTRY;
-    if (entry || retained || o.event != HYPRIMATE_OPEN) open_sliding = false;
+    const bool entry = o.flags & HyprimateWindowEventEntry;
+    const bool retained = o.flags & HyprimateWindowRetainedEventEntry;
+    if (entry || retained || o.event != HyprimateOpen) open_sliding = false;
     if (!begun || o.event != event) {
         if (!entry) return -31;
         if (!read_params(o.requested_duration_s)) return -32;
         if (!begun) {
-            if (retained && (o.event != HYPRIMATE_CLOSE ||
-                    (event != HYPRIMATE_MOVE && event != HYPRIMATE_RESIZE) ||
+            if (retained && (o.event != HyprimateClose ||
+                    (event != HyprimateMove && event != HyprimateResize) ||
                     o.previous_event != event)) return -33;
-            original = o.event == HYPRIMATE_OPEN ? box(o.rest_capture) : box(o.capture);
+            original = o.event == HyprimateOpen ? box(o.rest_capture) : box(o.capture);
             screen = box(o.screen);
             if (!fixed(o, original)) return -34;
             acquisition_scale = o.scale;
-            if (o.event == HYPRIMATE_OPEN) {
+            if (o.event == HyprimateOpen) {
                 // Native Open never uses the close-only style or debris direction.
                 params.consume = false;
                 params.direction = BurnDirection::Natural;
                 simulation.open(original, params, o.event_seed);
             }
             else {
-                if (o.motion_flags & HYPRIMATE_WINDOW_MOTION_SAMPLE) return -1;
+                if (o.motion_flags & HyprimateWindowMotionSample) return -1;
                 simulation.close(original, params, o.event_seed);
             }
             begun = simulation.initialized();
             if (!begun) return -35;
         } else {
             std::uint64_t promoted = 0;
-            if (!retained || event != HYPRIMATE_OPEN || o.event != HYPRIMATE_CLOSE ||
-                o.previous_event != HYPRIMATE_OPEN || !positive_open ||
+            if (!retained || event != HyprimateOpen || o.event != HyprimateClose ||
+                o.previous_event != HyprimateOpen || !positive_open ||
                 hyprimate_window_last_promoted_tick(&promoted) != 0 || promoted != last_open_tick ||
                 !same(original, box(o.capture)) || !same(screen, box(o.screen)) ||
-                !fixed(o, box(o.capture)) || (o.motion_flags & HYPRIMATE_WINDOW_MOTION_SAMPLE)) return -1;
+                !fixed(o, box(o.capture)) || (o.motion_flags & HyprimateWindowMotionSample)) return -1;
             simulation.close(original, params, o.event_seed);
         }
         event = o.event;
-    } else if (event == HYPRIMATE_OPEN && !entry && !retained && same(screen, box(o.screen)) &&
+    } else if (event == HyprimateOpen && !entry && !retained && same(screen, box(o.screen)) &&
         is_usable(box(o.capture)) &&
         !(moved_capture_valid && same(movement_capture, box(o.capture)))) {
         // A tiling layout can slide the opening window. Mid-slide its capture
@@ -240,19 +240,19 @@ extern "C" HYPRIMATE_ENTRY("observe") std::int32_t observe() {
         open_sliding = !fixed(o, box(o.capture));
         if (!open_sliding) original = box(o.capture);
     } else if (entry || retained ||
-        (!same(original, box(o.capture)) && !(event == HYPRIMATE_OPEN && moved_capture_valid &&
+        (!same(original, box(o.capture)) && !(event == HyprimateOpen && moved_capture_valid &&
             same(movement_capture, box(o.capture)))) ||
         !same(screen, box(o.screen)) || !fixed(o, box(o.capture)) ||
-        (o.motion_flags & HYPRIMATE_WINDOW_MOTION_SAMPLE)) return -36;
+        (o.motion_flags & HyprimateWindowMotionSample)) return -36;
     simulation.advance(o.delta_s, open_sliding ? original : box(o.capture));
-    if (event == HYPRIMATE_OPEN) {
+    if (event == HyprimateOpen) {
         last_open_tick = o.tick;
         positive_open |= o.delta_s > 0;
     }
     HyprimateWindowStepResultV1 result{};
-    result.status = simulation.active() ? HYPRIMATE_WINDOW_DRAW : HYPRIMATE_WINDOW_COMPLETE;
-    if (event == HYPRIMATE_OPEN && result.status == HYPRIMATE_WINDOW_DRAW && entry) {
-        result.action = HYPRIMATE_WINDOW_DRIVE;
+    result.status = simulation.active() ? HyprimateWindowDraw : HyprimateWindowComplete;
+    if (event == HyprimateOpen && result.status == HyprimateWindowDraw && entry) {
+        result.action = HyprimateWindowDrive;
         std::copy(std::begin(o.goal_body), std::end(o.goal_body), result.body);
     }
     if (!stage_ground(o, simulation.front())) return -37;
@@ -265,8 +265,8 @@ extern "C" HYPRIMATE_ENTRY("project") std::int32_t project() {
     if (movement_frame) {
         if (o.event != movement_event || !same(movement_capture, box(o.capture))) return -1;
     } else if (!begun || o.event != event || !same(screen, box(o.screen)) ||
-        (!(event == HYPRIMATE_OPEN && open_sliding) &&
-            ((!same(original, box(o.capture)) && !(event == HYPRIMATE_OPEN && moved_capture_valid &&
+        (!(event == HyprimateOpen && open_sliding) &&
+            ((!same(original, box(o.capture)) && !(event == HyprimateOpen && moved_capture_valid &&
                 same(movement_capture, box(o.capture)))) || !fixed(o, box(o.capture))))) return -1;
     const Box capture = box(o.capture), body = box(o.body);
     if (!is_usable(capture) || !is_usable(body)) return -1;
@@ -275,7 +275,7 @@ extern "C" HYPRIMATE_ENTRY("project") std::int32_t project() {
         static_cast<float>((body.y - capture.y) / capture.h),
         static_cast<float>(body.w / capture.w), static_cast<float>(body.h / capture.h)};
     if (set_vec4(PASS_PROJECT_MOTION_HEAT, motion_heat)) return -1;
-    const Box pose_origin = movement_frame || (event == HYPRIMATE_OPEN && moved_capture_valid &&
+    const Box pose_origin = movement_frame || (event == HyprimateOpen && moved_capture_valid &&
         same(movement_capture, box(o.capture))) ? movement_capture : original;
     if (movement_frame && !simulation.initialized()) {
         HyprimateWindowPoseResultV1 pose{};
@@ -299,7 +299,7 @@ extern "C" HYPRIMATE_ENTRY("project") std::int32_t project() {
     count += burn_particle_vertices<Vertex>(std::span{vertices}.subspan(count),
         simulation.particles(), pose_origin, {0, 0, pose_origin.w, pose_origin.h}, {0, 0});
     auto bounds = simulation.bounds();
-    if ((o.flags & HYPRIMATE_WINDOW_DYING) && is_usable(screen)) {
+    if ((o.flags & HyprimateWindowDying) && is_usable(screen)) {
         const double right = std::min(bounds.x + bounds.w, screen.x + screen.w);
         const double bottom = std::min(bounds.y + bounds.h, screen.y + screen.h);
         bounds.x = std::max(bounds.x, screen.x);
@@ -319,7 +319,7 @@ extern "C" HYPRIMATE_ENTRY("project") std::int32_t project() {
     HyprimateWindowPoseResultV1 pose{};
     pose.bounds[0] = bounds.x; pose.bounds[1] = bounds.y;
     pose.bounds[2] = bounds.w; pose.bounds[3] = bounds.h;
-    const bool open_event = o.event == HYPRIMATE_OPEN;
+    const bool open_event = o.event == HyprimateOpen;
     return hyprimate_window_stage_output(0, count ? vertices.data() : nullptr,
         static_cast<std::uint32_t>(count * sizeof(Vertex))) ||
         set_vec4(PASS_PROJECT_BODY_CAPTURE, body_capture) || set_int(PASS_PROJECT_CLOSING, simulation.front().closing ? 1 : 0) ||

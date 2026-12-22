@@ -44,11 +44,11 @@ bool parameter(std::uint32_t i, std::uint32_t type, HyprimateParameterV1 &v) {
     return hyprimate_parameter(i,&v)==0 && v.type==type;
 }
 bool scalar(std::uint32_t i,double &v) {
-    HyprimateParameterV1 p{}; if(!parameter(i,HYPRIMATE_FLOAT,p)) return false;
+    HyprimateParameterV1 p{}; if(!parameter(i,HyprimateFloat,p)) return false;
     v=std::bit_cast<float>(p.words[0]); return std::isfinite(v);
 }
 bool color(std::uint32_t i,std::uint32_t &v) {
-    HyprimateParameterV1 p{}; if(!parameter(i,HYPRIMATE_VEC4,p)) return false;
+    HyprimateParameterV1 p{}; if(!parameter(i,HyprimateVeC4,p)) return false;
     v=(static_cast<std::uint32_t>(std::clamp(std::lround(std::bit_cast<float>(p.words[3])*255),0L,255L))<<24) |
       (static_cast<std::uint32_t>(std::clamp(std::lround(std::bit_cast<float>(p.words[0])*255),0L,255L))<<16) |
       (static_cast<std::uint32_t>(std::clamp(std::lround(std::bit_cast<float>(p.words[1])*255),0L,255L))<<8) |
@@ -68,19 +68,19 @@ bool read_config() {
     return true;
 }
 int put_bool(std::uint32_t i,bool v) {
-    HyprimateParameterV1 p{HYPRIMATE_BOOL,0,{v?1u:0u,0,0,0}}; return hyprimate_set_parameter(i,&p);
+    HyprimateParameterV1 p{HyprimateBool,0,{v?1u:0u,0,0,0}}; return hyprimate_set_parameter(i,&p);
 }
 int put_int(std::uint32_t i,std::uint32_t v) {
-    HyprimateParameterV1 p{HYPRIMATE_INT,0,{v,0,0,0}}; return hyprimate_set_parameter(i,&p);
+    HyprimateParameterV1 p{HyprimateInt,0,{v,0,0,0}}; return hyprimate_set_parameter(i,&p);
 }
 SmokeRoute edge_route(const HyprimateWindowObservationV1 &o) {
     if (!(o.edge_frame[0] > 0) || !std::isfinite(o.edge_frame[0])) return {};
     Vec2 direction{};
     switch (o.edge) {
-        case HYPRIMATE_WINDOW_EDGE_LEFT: direction = {-1, 0}; break;
-        case HYPRIMATE_WINDOW_EDGE_RIGHT: direction = {1, 0}; break;
-        case HYPRIMATE_WINDOW_EDGE_TOP: direction = {0, -1}; break;
-        case HYPRIMATE_WINDOW_EDGE_BOTTOM: direction = {0, 1}; break;
+        case HyprimateWindowEdgeLeft: direction = {-1, 0}; break;
+        case HyprimateWindowEdgeRight: direction = {1, 0}; break;
+        case HyprimateWindowEdgeTop: direction = {0, -1}; break;
+        case HyprimateWindowEdgeBottom: direction = {0, 1}; break;
         default: return {};
     }
     return {.edge = true, .direction = direction, .reach = o.edge_frame[0]};
@@ -137,7 +137,7 @@ int pack(const SmokeFrame &f, const FluidHistory &old, const FluidHistory &prese
         put_int(WRITE_PROJECT_GRID_HEIGHT, height)) return -1;
     std::array<HyprimateParameterV1, 22> values{};
     for (std::size_t i = 0; i < p.size(); ++i) {
-        values[i].type = HYPRIMATE_VEC4;
+        values[i].type = HyprimateVeC4;
         for (unsigned j = 0; j < 4; ++j)
             values[i].words[j] = std::bit_cast<std::uint32_t>(p[i][j]);
     }
@@ -171,30 +171,30 @@ extern "C" HYPRIMATE_ENTRY("observe") std::int32_t observe() {
     if (o.delta_s > 0) __builtin_trap();
 #endif
     const Vec2 size{o.capture[2], o.capture[3]};
-    if (o.flags & HYPRIMATE_WINDOW_EVENT_ENTRY) {
+    if (o.flags & HyprimateWindowEventEntry) {
         if (!read_config()) return -1;
-        if (o.event == HYPRIMATE_OPEN) {
+        if (o.event == HyprimateOpen) {
             if (!(o.requested_duration_s > 0)) return -1;
             opening_turbulence = cfg.transit_turbulence;
             model.begin(Transition::Open, o.requested_duration_s,
                 {o.rest_capture[2], o.rest_capture[3]}, edge_route(o));
-        } else if (o.event == HYPRIMATE_CLOSE) {
+        } else if (o.event == HyprimateClose) {
             if (!(o.requested_duration_s > 0)) return -1;
             model.begin(Transition::Close, o.requested_duration_s, size, edge_route(o));
         }
     }
-    const bool dying = o.flags & HYPRIMATE_WINDOW_DYING;
-    const bool movement = o.flags & HYPRIMATE_WINDOW_MOVEMENT_ENABLED;
-    const bool pointer_drag = !dying && movement && (o.flags & HYPRIMATE_WINDOW_MOVE_HELD);
-    if (!dying && !(o.flags & HYPRIMATE_WINDOW_OPEN_ENABLED) && model.opening()) model.reset();
+    const bool dying = o.flags & HyprimateWindowDying;
+    const bool movement = o.flags & HyprimateWindowMovementEnabled;
+    const bool pointer_drag = !dying && movement && (o.flags & HyprimateWindowMoveHeld);
+    if (!dying && !(o.flags & HyprimateWindowOpenEnabled) && model.opening()) model.reset();
     if (!dying && !movement) model.stop_motion();
     if (!dying && movement && cfg.movement.strength > 0 &&
-        (o.motion_flags & HYPRIMATE_WINDOW_MOTION_SAMPLE) &&
-        (o.motion_flags & (HYPRIMATE_WINDOW_TRANSLATED | HYPRIMATE_WINDOW_RESIZED))) {
+        (o.motion_flags & HyprimateWindowMotionSample) &&
+        (o.motion_flags & (HyprimateWindowTranslated | HyprimateWindowResized))) {
         const auto a = box(o.motion_from_capture), b = box(o.motion_capture);
         model.drive({b.x + b.w * .5 - a.x - a.w * .5, b.y + b.h * .5 - a.y - a.h * .5},
-            (o.motion_flags & HYPRIMATE_WINDOW_LAYOUT_ANIMATED) &&
-                !(o.flags & HYPRIMATE_WINDOW_WORKSPACE_MOVING) &&
+            (o.motion_flags & HyprimateWindowLayoutAnimated) &&
+                !(o.flags & HyprimateWindowWorkspaceMoving) &&
                 !(pointer_drag && cfg.movement.drag_follow == 1.0),
             {b.w - a.w, b.h - a.h});
     }
@@ -207,18 +207,18 @@ extern "C" HYPRIMATE_ENTRY("observe") std::int32_t observe() {
     }
     if (!dying && !movement) params.strength = 0;
     std::optional<Vec2> cursor_from_centre;
-    if (pointer_drag && (o.flags & HYPRIMATE_WINDOW_POINTER_VALID) &&
-        !(o.flags & HYPRIMATE_WINDOW_RESIZE_HELD)) {
+    if (pointer_drag && (o.flags & HyprimateWindowPointerValid) &&
+        !(o.flags & HyprimateWindowResizeHeld)) {
         cursor_from_centre = Vec2{o.pointer[0] - o.capture[0] - size.x * .5,
             o.pointer[1] - o.capture[1] - size.y * .5};
     }
     model.advance(std::min(o.delta_s, STALL_SECONDS), size, params, pointer_drag,
         cursor_from_centre);
     HyprimateWindowStepResultV1 result{};
-    result.status=model.active()?HYPRIMATE_WINDOW_DRAW:HYPRIMATE_WINDOW_COMPLETE;
-    if (result.status == HYPRIMATE_WINDOW_DRAW &&
-        (o.flags & HYPRIMATE_WINDOW_EVENT_ENTRY) && o.event == HYPRIMATE_OPEN) {
-        result.action=HYPRIMATE_WINDOW_DRIVE;
+    result.status=model.active()?HyprimateWindowDraw:HyprimateWindowComplete;
+    if (result.status == HyprimateWindowDraw &&
+        (o.flags & HyprimateWindowEventEntry) && o.event == HyprimateOpen) {
+        result.action=HyprimateWindowDrive;
         std::copy(std::begin(o.goal_body),std::end(o.goal_body),result.body);
     }
 #ifdef HYPRIMATE_CAPTURE_STATE

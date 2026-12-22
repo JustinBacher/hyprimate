@@ -51,13 +51,13 @@ static int32_t publish_pose(const HyprimateWindowWorkerJobV1 *job) {
     pose.bounds[1] = job->observation.capture[1];
     pose.bounds[2] = job->observation.capture[2];
     pose.bounds[3] = job->observation.capture[3];
-    pose.progress = job->observation.event == HYPRIMATE_OPEN ? 1.0f : 0.375f;
+    pose.progress = job->observation.event == HyprimateOpen ? 1.0f : 0.375f;
     if (job->observation.acquisition_seed == 0x12340001ULL)
         pose.progress = job->serial >= 3 ? 1.0f : 0.0f;
     if (job->observation.acquisition_seed == 0x12340002ULL)
         pose.progress = job->serial >= 33 ? 1.0f : 0.0f;
     HyprimateWindowWorkerResultV1 result = {0};
-    result.status = HYPRIMATE_WINDOW_WORKER_POSE;
+    result.status = HyprimateWindowWorkerPose;
 
     if (job->observation.acquisition_seed == 0xbb67ae8584caa73bULL) {
         if (hyprimate_window_pose_result(&pose) != 0 ||
@@ -106,7 +106,7 @@ int32_t worker(void) {
     if (hyprimate_worker_job(&job) != 0) malformed();
     if (job.observation.acquisition_seed == 0x12340001ULL ||
         job.observation.acquisition_seed == 0x12340002ULL) {
-        if (job.op == HYPRIMATE_WINDOW_WORKER_BEGIN) {
+        if (job.op == HyprimateWindowWorkerBegin) {
             // Keep the lane busy while the compositor fills credit or the input ring.
             volatile uint32_t value = 0;
             for (uint32_t i = 0; i < 1500000; ++i) value += i;
@@ -118,16 +118,16 @@ int32_t worker(void) {
             (job.observation.tick != 32 || job.advance_s != 0))
             malformed();
     }
-    if (job.observation.event == HYPRIMATE_OPEN) {
-        if (job.reserved || job.observation.reserved || job.observation.phase != HYPRIMATE_WINDOW_PROJECT ||
-            !(job.observation.flags & HYPRIMATE_WINDOW_OPEN_ENABLED) || job.observation.delta_s != 0 ||
+    if (job.observation.event == HyprimateOpen) {
+        if (job.reserved || job.observation.reserved || job.observation.phase != HyprimateWindowProject ||
+            !(job.observation.flags & HyprimateWindowOpenEnabled) || job.observation.delta_s != 0 ||
             job.serial != last_serial + 1 || job.observation.tick < last_tick)
             malformed();
         if (!last_serial) {
-            if (job.op != HYPRIMATE_WINDOW_WORKER_BEGIN || job.advance_s != 0) malformed();
+            if (job.op != HyprimateWindowWorkerBegin || job.advance_s != 0) malformed();
             set_quad(-0.5f);
         } else {
-            if (job.op != HYPRIMATE_WINDOW_WORKER_ADVANCE || job.advance_s < 0 ||
+            if (job.op != HyprimateWindowWorkerAdvance || job.advance_s < 0 ||
                 job.advance_s > ((job.observation.acquisition_seed == 0x12340001ULL ||
                     job.observation.acquisition_seed == 0x12340002ULL || !advances) ? 0.05 : 1.0 / 240.0))
                 malformed();
@@ -138,22 +138,22 @@ int32_t worker(void) {
         return publish_pose(&job);
     }
     if (job.reserved != 0 ||
-        job.observation.reserved != 0 || job.observation.event != HYPRIMATE_MOVE ||
-        job.observation.phase != HYPRIMATE_WINDOW_PROJECT || job.observation.delta_s != 0.0 ||
-        !(job.observation.flags & HYPRIMATE_WINDOW_MOVEMENT_ENABLED) ||
-        (job.observation.flags & (HYPRIMATE_WINDOW_WORKSPACE_BYPASS | HYPRIMATE_WINDOW_WORKSPACE_MOVING |
-            HYPRIMATE_WINDOW_RESIZE_HELD)) ||
-        (job.observation.motion_flags & (HYPRIMATE_WINDOW_RESIZED | HYPRIMATE_WINDOW_WORKSPACE_SHIFTED)))
+        job.observation.reserved != 0 || job.observation.event != HyprimateMove ||
+        job.observation.phase != HyprimateWindowProject || job.observation.delta_s != 0.0 ||
+        !(job.observation.flags & HyprimateWindowMovementEnabled) ||
+        (job.observation.flags & (HyprimateWindowWorkspaceBypass | HyprimateWindowWorkspaceMoving |
+            HyprimateWindowResizeHeld)) ||
+        (job.observation.motion_flags & (HyprimateWindowResized | HyprimateWindowWorkspaceShifted)))
         malformed();
 
     if (!last_serial) {
-        if (job.op != HYPRIMATE_WINDOW_WORKER_BEGIN || job.serial != 1 || job.advance_s != 0.0)
+        if (job.op != HyprimateWindowWorkerBegin || job.serial != 1 || job.advance_s != 0.0)
             malformed();
         last_serial = job.serial;
         last_tick = job.observation.tick;
         set_quad(-0.5f);
     } else {
-        if (job.op != HYPRIMATE_WINDOW_WORKER_ADVANCE || job.serial != last_serial + 1 ||
+        if (job.op != HyprimateWindowWorkerAdvance || job.serial != last_serial + 1 ||
             job.advance_s <= 0.0 || job.advance_s > 0.05 ||
             job.advance_s != job.observation.sample_s ||
             job.observation.tick < last_tick ||
@@ -165,7 +165,7 @@ int32_t worker(void) {
         ++advances;
         if (advances == 12u) {
             HyprimateWindowWorkerResultV1 complete = {0};
-            complete.status = HYPRIMATE_WINDOW_WORKER_COMPLETE;
+            complete.status = HyprimateWindowWorkerComplete;
             return hyprimate_worker_result(&complete);
         }
     }

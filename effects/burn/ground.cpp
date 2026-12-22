@@ -126,17 +126,17 @@ static std::int32_t update(bool visual) {
     if (notice_count < 0 || notice_count > static_cast<int>(MAX_RECORDS)) return -1;
     if (notice_count && hyprimate_continuation_read_notices(0, notices.data(), notice_count)) return -1;
     for (int i = 0; i < notice_count; ++i)
-        if (notices[i].kind == HYPRIMATE_CONTINUATION_INTERRUPTED)
+        if (notices[i].kind == HyprimateContinuationInterrupted)
             model.ground.release_routed(notices[i].event_seed, notices[i].producer_token);
     if (visual) {
         // The shared program may predate a config reload. Follow the latest
         // approved window sample and retain its tint and finish while the trail cools.
         if (count) {
             const auto &rgba = records[count - 1].fire_color;
-            HyprimateParameterV1 color{HYPRIMATE_VEC4, 0, {}};
+            HyprimateParameterV1 color{HyprimateVeC4, 0, {}};
             for (unsigned i = 0; i < 4; ++i) color.words[i] = std::bit_cast<std::uint32_t>(rgba[i]);
             if (hyprimate_set_parameter(PASS_VISUAL_UPDATE_FIRE_COLOR, &color)) return -1;
-            const HyprimateParameterV1 finish{HYPRIMATE_INT, 0, {records[count - 1].finish, 0, 0, 0}};
+            const HyprimateParameterV1 finish{HyprimateInt, 0, {records[count - 1].finish, 0, 0, 0}};
             if (hyprimate_set_parameter(PASS_VISUAL_UPDATE_FINISH, &finish)) return -1;
         }
         std::size_t visual_count = 0;
@@ -285,9 +285,9 @@ static std::int32_t update(bool visual) {
                     {kind, birth_angle, float(p.position.x), float(p.position.y)}});
             }
         }
-        const HyprimateParameterV1 visual_parameter{HYPRIMATE_INT, 0,
+        const HyprimateParameterV1 visual_parameter{HyprimateInt, 0,
             {static_cast<std::uint32_t>(visual_count), 0, 0, 0}};
-        const HyprimateParameterV1 logical_screen_parameter{HYPRIMATE_VEC4, 0,
+        const HyprimateParameterV1 logical_screen_parameter{HyprimateVeC4, 0,
             {std::bit_cast<std::uint32_t>(static_cast<float>(box.x)),
                 std::bit_cast<std::uint32_t>(static_cast<float>(box.y)),
                 std::bit_cast<std::uint32_t>(static_cast<float>(box.w)),
@@ -297,8 +297,8 @@ static std::int32_t update(bool visual) {
                 hyprimate_upload(0, visual_instances.data(), visual_count * sizeof(VisualInstance))) return -1;
         struct Result { HyprimateContinuationFrameResultV1 header; HyprimateContinuationDrawV1 draw; } result{};
         result.header.version = 1;
-        result.header.status = model.ground.active(1) ? HYPRIMATE_CONTINUATION_RUNNING : HYPRIMATE_CONTINUATION_COMPLETE;
-        if (result.header.status == HYPRIMATE_CONTINUATION_RUNNING && visual_count) {
+        result.header.status = model.ground.active(1) ? HyprimateContinuationRunning : HyprimateContinuationComplete;
+        if (result.header.status == HyprimateContinuationRunning && visual_count) {
             const float pad_x = std::ceil(12.F * clock.width / float(box.w)) + 1.F;
             const float pad_y = std::ceil(12.F * clock.height / float(box.h)) + 1.F;
             const float x0 = std::max(0.F, std::floor(left * clock.width) - pad_x);
@@ -306,7 +306,7 @@ static std::int32_t update(bool visual) {
             const float x1 = std::min(float(clock.width), std::ceil(right * clock.width) + pad_x);
             const float y1 = std::min(float(clock.height), std::ceil(bottom * clock.height) + pad_y);
             result.header.draw_count = 1;
-            result.draw.placement = HYPRIMATE_CONTINUATION_POST_WALLPAPER;
+            result.draw.placement = HyprimateContinuationPostWallpaper;
             result.draw.count = 4;
             result.header.footprint[0] = result.draw.clip[0] = x0;
             result.header.footprint[1] = result.draw.clip[1] = y0;
@@ -384,11 +384,11 @@ static std::int32_t update(bool visual) {
     if (hyprimate_upload(0, vertices.data(), sizeof vertices)) return -1;
     struct Result { HyprimateContinuationFrameResultV1 header; HyprimateContinuationDrawV1 draw[2]; } result{};
     result.header.version = 1;
-    result.header.status = model.ground.active(1) ? HYPRIMATE_CONTINUATION_RUNNING : HYPRIMATE_CONTINUATION_COMPLETE;
-    if (result.header.status == HYPRIMATE_CONTINUATION_RUNNING) {
+    result.header.status = model.ground.active(1) ? HyprimateContinuationRunning : HyprimateContinuationComplete;
+    if (result.header.status == HyprimateContinuationRunning) {
         result.header.draw_count = 2; result.header.footprint[2] = clock.width; result.header.footprint[3] = clock.height;
         for (unsigned i = 0; i < 2; ++i) {
-            result.draw[i].placement = HYPRIMATE_CONTINUATION_POST_WALLPAPER;
+            result.draw[i].placement = HyprimateContinuationPostWallpaper;
             result.draw[i].first = i * CELLS * 6;
             result.draw[i].count = CELLS * 6;
             result.draw[i].clip[2] = clock.width; result.draw[i].clip[3] = clock.height;

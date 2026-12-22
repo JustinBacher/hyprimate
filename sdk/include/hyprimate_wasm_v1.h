@@ -18,20 +18,20 @@ extern "C" {
  * See docs/wasm-effects.md for per-import bounds, ownership and lifetimes. */
 
 enum HyprimateEventV1 {
-    HYPRIMATE_OPEN, HYPRIMATE_CLOSE, HYPRIMATE_MOVE, HYPRIMATE_RESIZE,
-    HYPRIMATE_WORKSPACE, HYPRIMATE_WALLPAPER
+    HyprimateOpen, HyprimateClose, HyprimateMove, HyprimateResize,
+    HyprimateWorkspace, HyprimateWallpaper
 };
 enum HyprimateFrameFlagsV1 {
-    HYPRIMATE_POINTER_VALID = 1, HYPRIMATE_FULLSCREEN = 2,
-    HYPRIMATE_HELD = 4, HYPRIMATE_SETTLING = 8
+    HyprimatePointerValid = 1, HyprimateFullscreen = 2,
+    HyprimateHeld = 4, HyprimateSettling = 8
 };
-enum HyprimatePhaseV1 { HYPRIMATE_INITIALIZE, HYPRIMATE_UPDATE };
+enum HyprimatePhaseV1 { HyprimateInitialize, HyprimateUpdate };
 enum HyprimateParameterTypeV1 {
-    HYPRIMATE_FLOAT, HYPRIMATE_INT, HYPRIMATE_BOOL,
-    HYPRIMATE_VEC2, HYPRIMATE_VEC3, HYPRIMATE_VEC4
+    HyprimateFloat, HyprimateInt, HyprimateBool,
+    HyprimateVeC2, HyprimateVeC3, HyprimateVeC4
 };
-enum HyprimateOutputKindV1 { HYPRIMATE_BUFFER, HYPRIMATE_FIELD, HYPRIMATE_INDEX_STREAM };
-enum HyprimateFieldScalarV1 { HYPRIMATE_F32, HYPRIMATE_I32, HYPRIMATE_U32 };
+enum HyprimateOutputKindV1 { HyprimateBuffer, HyprimateField, HyprimateIndexStream };
+enum HyprimateFieldScalarV1 { HyprimateF32, HyprimateI32, HyprimateU32 };
 
 typedef struct {
     uint64_t tick, seed;

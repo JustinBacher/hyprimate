@@ -141,7 +141,7 @@ namespace hyprimate::shader {
         if (notices_in.size() > notice_read.size()) return "too many continuation notices";
         for (const auto &notice : notices_in) {
             if (!notice.producer_token || !validScope(notice.scope_tag) ||
-                notice.kind > HYPRIMATE_CONTINUATION_OWNER_DETACHED || notice.reserved ||
+                notice.kind > HyprimateContinuationOwnerDetached || notice.reserved ||
                 !std::isfinite(notice.progress) || notice.progress < 0 || notice.progress > 1)
                 return "invalid continuation notice";
         }

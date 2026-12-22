@@ -39,7 +39,7 @@ namespace {
 extern "C" {
 int32_t hyprimate_parameter(uint32_t slot, HyprimateParameterV1 *v) {
     const bool integer = slot == PARAM_MOVEMENT_SHAPE || slot == PARAM_OPEN_COUNT;
-    *v = {static_cast<uint32_t>(integer ? HYPRIMATE_INT : HYPRIMATE_FLOAT), 0, {0, 0, 0, 0}};
+    *v = {static_cast<uint32_t>(integer ? HyprimateInt : HyprimateFloat), 0, {0, 0, 0, 0}};
     if (integer)
         v->words[0] = slot == PARAM_OPEN_COUNT ? 140 : 0;
     else
@@ -96,10 +96,10 @@ int32_t hyprimate_continuation_stage_records_v4(
 int main() {
     observation.acquisition_seed = 17;
     observation.event_seed = 19;
-    observation.event = HYPRIMATE_MOVE;
-    observation.flags = HYPRIMATE_WINDOW_MOVEMENT_ENABLED | HYPRIMATE_WINDOW_WORKSPACE_VISIBLE |
-                        HYPRIMATE_WINDOW_EVENT_ENTRY;
-    observation.motion_flags = HYPRIMATE_WINDOW_MOTION_SAMPLE | HYPRIMATE_WINDOW_TRANSLATED;
+    observation.event = HyprimateMove;
+    observation.flags = HyprimateWindowMovementEnabled | HyprimateWindowWorkspaceVisible |
+                        HyprimateWindowEventEntry;
+    observation.motion_flags = HyprimateWindowMotionSample | HyprimateWindowTranslated;
     observation.capture[2] = observation.body[2] = observation.motion_body[2] =
         observation.motion_from_body[2] = 160;
     observation.capture[3] = observation.body[3] = observation.motion_body[3] =
@@ -114,7 +114,7 @@ int main() {
         observation.motion_body[0] += 8;
         observation.body[0] = observation.capture[0] = observation.motion_body[0];
         require(observe() == 0);
-        observation.flags &= ~HYPRIMATE_WINDOW_EVENT_ENTRY;
+        observation.flags &= ~HyprimateWindowEventEntry;
         require(project() == 0);
     }
     require(staged_id && !staged.empty());
@@ -137,7 +137,7 @@ int main() {
         dropped = staged_id == before && staged_id == first + 7;
     }
     require(dropped && staged_id == first + 7);
-    publication = {first, HYPRIMATE_CONTINUATION_PUBLICATION_REJECTED, 0};
+    publication = {first, HyprimateContinuationPublicationRejected, 0};
     for (unsigned i = 0; i < 400 && staged_id < first + 8; ++i) {
         ++observation.tick;
         observation.motion_from_body[0] = observation.motion_body[0];
@@ -147,6 +147,6 @@ int main() {
     }
     require(staged_id == first + 8);
     require(acknowledged.size() == 1 && acknowledged[0] == first);
-    publication = {first + 1, HYPRIMATE_CONTINUATION_PUBLICATION_ACCEPTED, 0};
+    publication = {first + 1, HyprimateContinuationPublicationAccepted, 0};
     require(project() == 0 && acknowledged.size() == 2 && acknowledged[1] == first + 1);
 }

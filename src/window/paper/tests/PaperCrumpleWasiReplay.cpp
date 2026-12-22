@@ -246,7 +246,7 @@ namespace {
         o.capture[3] = 480;
         o.pointer[0] = o.capture[0] + o.capture[2] * 0.17;
         o.pointer[1] = o.capture[1] + o.capture[3] * 0.81;
-        o.flags = HYPRIMATE_WINDOW_POINTER_VALID;
+        o.flags = HyprimateWindowPointerValid;
         const auto deadline = Clock::now() + std::chrono::minutes(20);
         std::array<Header, 3> headers{};
         std::array<std::vector<Point>, 3> points;

@@ -68,7 +68,7 @@ namespace {
         for (std::uint32_t i = 0; i < words.size(); ++i) {
             HyprimateParameterV1 parameter{};
             if (hyprimate_parameter(indices[i], &parameter) != 0 ||
-                parameter.type != HYPRIMATE_FLOAT)
+                parameter.type != HyprimateFloat)
                 return false;
             words[i] = parameter.words[0];
             const float number = std::bit_cast<float>(words[i]);
@@ -91,10 +91,10 @@ namespace {
                b.h <= paper_interaction_handoff::MaxLogicalExtent;
     }
     bool geometry(const HyprimateWindowObservationV1 &o) {
-        if (o.event != HYPRIMATE_RESIZE || !std::isfinite(o.scale) || o.scale <= 0 ||
+        if (o.event != HyprimateResize || !std::isfinite(o.scale) || o.scale <= 0 ||
             !valid_box(box(o.body)) || !valid_box(box(o.capture)))
             return false;
-        if (o.motion_flags & HYPRIMATE_WINDOW_MOTION_SAMPLE)
+        if (o.motion_flags & HyprimateWindowMotionSample)
             return valid_box(box(o.motion_from_body)) && valid_box(box(o.motion_from_capture)) &&
                    valid_box(box(o.motion_body)) && valid_box(box(o.motion_capture)) &&
                    std::isfinite(o.sample_s) && o.sample_s >= 0;
@@ -194,7 +194,7 @@ namespace {
         pose.bounds[3] = bottom - top;
         if (left != bounds.x || top != bounds.y || edge != bounds.x + bounds.w ||
             bottom != bounds.y + bounds.h) {
-            pose.flags = HYPRIMATE_WINDOW_CLIP_PRESENT;
+            pose.flags = HyprimateWindowClipPresent;
             std::copy(std::begin(pose.bounds), std::end(pose.bounds), std::begin(pose.clip));
         }
         return hyprimate_window_stage_output(0, vertices.data(), sizeof(vertices)) == 0 &&
@@ -208,23 +208,23 @@ namespace {
     animation::Step step(const HyprimateWindowObservationV1 &observation, double seconds) {
         animation::Step result{};
         result.elapsed = seconds;
-        result.stalled = (observation.flags & HYPRIMATE_WINDOW_STALLED) != 0;
-        result.held = (observation.flags & HYPRIMATE_WINDOW_MOVE_HELD) != 0;
+        result.stalled = (observation.flags & HyprimateWindowStalled) != 0;
+        result.held = (observation.flags & HyprimateWindowMoveHeld) != 0;
         result.event_seed = observation.event_seed;
-        if (observation.flags & HYPRIMATE_WINDOW_POINTER_VALID)
+        if (observation.flags & HyprimateWindowPointerValid)
             result.pointer = Vec2{observation.pointer[0], observation.pointer[1]};
         result.body = box(observation.body);
         result.capture = box(observation.capture);
-        if (observation.motion_flags & HYPRIMATE_WINDOW_MOTION_SAMPLE) {
+        if (observation.motion_flags & HyprimateWindowMotionSample) {
             animation::Motion motion{};
             motion.from_body = box(observation.motion_from_body);
             motion.from_capture = box(observation.motion_from_capture);
             motion.body = box(observation.motion_body);
             motion.capture = box(observation.motion_capture);
-            motion.translated = (observation.motion_flags & HYPRIMATE_WINDOW_TRANSLATED) != 0;
-            motion.resized = (observation.motion_flags & HYPRIMATE_WINDOW_RESIZED) != 0;
+            motion.translated = (observation.motion_flags & HyprimateWindowTranslated) != 0;
+            motion.resized = (observation.motion_flags & HyprimateWindowResized) != 0;
             motion.capture_changed =
-                (observation.motion_flags & HYPRIMATE_WINDOW_CAPTURE_CHANGED) != 0;
+                (observation.motion_flags & HyprimateWindowCaptureChanged) != 0;
             motion.sample_seconds = observation.sample_s;
             result.motion = motion;
         }
@@ -244,7 +244,7 @@ extern "C" HYPRIMATE_ENTRY("simulate") std::int32_t simulate() {
         return -1;
     const auto &observation = job.observation;
     std::array<std::uint32_t, 9> words{};
-    if (job.op == HYPRIMATE_WINDOW_WORKER_BEGIN) {
+    if (job.op == HyprimateWindowWorkerBegin) {
         if (state || job.advance_s != 0) return -1;
         state = new (storage) State{};
         if (!configure(*state, words)) return -1;
@@ -265,7 +265,7 @@ extern "C" HYPRIMATE_ENTRY("simulate") std::int32_t simulate() {
             initial.motion.reset();
             state->interaction.advance(state->surface, state->params, initial);
         }
-    } else if (job.op == HYPRIMATE_WINDOW_WORKER_ADVANCE) {
+    } else if (job.op == HyprimateWindowWorkerAdvance) {
         const auto old_words = state ? state->parameter_words : std::array<std::uint32_t, 9>{};
         if (!state || job.serial <= state->serial || !configure(*state, words) ||
             words != old_words)
@@ -287,7 +287,7 @@ extern "C" HYPRIMATE_ENTRY("simulate") std::int32_t simulate() {
         state->serial = job.serial;
         if (!state->interaction.advance(
                 state->surface, state->params, step(observation, job.advance_s))) {
-            const HyprimateWindowWorkerResultV1 result{HYPRIMATE_WINDOW_WORKER_COMPLETE, 0};
+            const HyprimateWindowWorkerResultV1 result{HyprimateWindowWorkerComplete, 0};
             return hyprimate_worker_result(&result);
         }
     } else
@@ -296,6 +296,6 @@ extern "C" HYPRIMATE_ENTRY("simulate") std::int32_t simulate() {
     if (publication.publish_eligible)
         state->checkpoints.record(
             job.serial, publication.retain_from_serial, state->interaction, handoff);
-    const HyprimateWindowWorkerResultV1 result{HYPRIMATE_WINDOW_WORKER_POSE, 0};
+    const HyprimateWindowWorkerResultV1 result{HyprimateWindowWorkerPose, 0};
     return hyprimate_worker_result(&result);
 }

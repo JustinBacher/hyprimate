@@ -97,11 +97,11 @@ namespace swarm_acceptance_fixture {
         input.tick = tick;
         input.acquisition_seed = ACQUISITION_SEED;
         input.event_seed = EVENT_SEED;
-        input.event = HYPRIMATE_OPEN;
+        input.event = HyprimateOpen;
         input.previous_event = HYPRIMATE_WINDOW_NO_PREVIOUS_EVENT;
-        input.phase = HYPRIMATE_WINDOW_OBSERVE;
-        input.flags = HYPRIMATE_WINDOW_OPEN_ENABLED | HYPRIMATE_WINDOW_WORKSPACE_VISIBLE;
-        if (tick == 1) input.flags |= HYPRIMATE_WINDOW_EVENT_ENTRY;
+        input.phase = HyprimateWindowObserve;
+        input.flags = HyprimateWindowOpenEnabled | HyprimateWindowWorkspaceVisible;
+        if (tick == 1) input.flags |= HyprimateWindowEventEntry;
         input.delta_s = FRAME_SECONDS;
         input.event_elapsed_s = elapsed;
         input.requested_duration_s = DURATION_SECONDS;
@@ -121,12 +121,12 @@ namespace swarm_acceptance_fixture {
         input.tick = tick;
         input.acquisition_seed = ACQUISITION_SEED;
         input.event_seed = EVENT_SEED;
-        input.event = HYPRIMATE_MOVE;
+        input.event = HyprimateMove;
         input.previous_event = HYPRIMATE_WINDOW_NO_PREVIOUS_EVENT;
-        input.phase = HYPRIMATE_WINDOW_OBSERVE;
-        input.flags = HYPRIMATE_WINDOW_MOVEMENT_ENABLED | HYPRIMATE_WINDOW_WORKSPACE_VISIBLE;
-        if (tick == 1) input.flags |= HYPRIMATE_WINDOW_EVENT_ENTRY;
-        if (held) input.flags |= HYPRIMATE_WINDOW_MOVE_HELD;
+        input.phase = HyprimateWindowObserve;
+        input.flags = HyprimateWindowMovementEnabled | HyprimateWindowWorkspaceVisible;
+        if (tick == 1) input.flags |= HyprimateWindowEventEntry;
+        if (held) input.flags |= HyprimateWindowMoveHeld;
         input.delta_s = FRAME_SECONDS;
         input.event_elapsed_s = static_cast<double>(tick) * FRAME_SECONDS;
         input.requested_duration_s = DURATION_SECONDS;
@@ -138,7 +138,7 @@ namespace swarm_acceptance_fixture {
         put_box(input.screen, screen);
         put_box(input.work_area, screen);
         if (from) {
-            input.motion_flags = HYPRIMATE_WINDOW_MOTION_SAMPLE | HYPRIMATE_WINDOW_TRANSLATED;
+            input.motion_flags = HyprimateWindowMotionSample | HyprimateWindowTranslated;
             put_box(input.motion_from_body, *from);
             put_box(input.motion_from_capture, *from);
             put_box(input.motion_body, capture);

@@ -311,11 +311,11 @@ int main(int argc, char **argv) try {
     for (const auto &v : *values) {
         HyprimateParameterV1 wire{};
         if (v.type == s::ValueType::Int) {
-            wire.type = HYPRIMATE_INT;
+            wire.type = HyprimateInt;
             wire.words[0] = static_cast<std::uint32_t>(v.integer);
         } else {
             require(v.type == s::ValueType::Float, "unexpected parameter type");
-            wire.type = HYPRIMATE_FLOAT;
+            wire.type = HyprimateFloat;
             wire.words[0] = std::bit_cast<std::uint32_t>(v.numbers[0]);
         }
         bank.push_back(wire);
@@ -352,16 +352,16 @@ int main(int argc, char **argv) try {
     exchange.handoff_bytes = package->window_lifecycle->handoff_bytes.value_or(0);
     exchange.publish_eligible = true;
     HyprimateWindowWorkerJobV1 job{};
-    job.op = HYPRIMATE_WINDOW_WORKER_BEGIN;
+    job.op = HyprimateWindowWorkerBegin;
     job.serial = 1;
     auto &o = job.observation;
     o.tick = 1;
     o.acquisition_seed = 37;
     o.event_seed = 41;
-    o.event = HYPRIMATE_CLOSE;
+    o.event = HyprimateClose;
     o.previous_event = HYPRIMATE_WINDOW_NO_PREVIOUS_EVENT;
-    o.phase = HYPRIMATE_WINDOW_PROJECT;
-    o.flags = HYPRIMATE_WINDOW_DYING | HYPRIMATE_WINDOW_EVENT_ENTRY;
+    o.phase = HyprimateWindowProject;
+    o.flags = HyprimateWindowDying | HyprimateWindowEventEntry;
     o.sample_s = 1.0 / 60;
     o.requested_duration_s = 5;
     o.scale = 1;
@@ -389,7 +389,7 @@ int main(int argc, char **argv) try {
         o.tick = serial;
         o.event_elapsed_s = (serial - 1) / 240.0;
         if (serial > 1) {
-            job.op = HYPRIMATE_WINDOW_WORKER_ADVANCE;
+            job.op = HyprimateWindowWorkerAdvance;
             job.advance_s = 1.0 / 240;
         }
         auto start = Clock::now();

@@ -322,7 +322,7 @@ void main() {
             }
             wat += "\")";
         };
-        const HyprimateWindowWorkerResultV1 result{HYPRIMATE_WINDOW_WORKER_POSE, 0};
+        const HyprimateWindowWorkerResultV1 result{HyprimateWindowWorkerPose, 0};
         HyprimateWindowPoseResultV1 pose{};
         box(pose.bounds, {-PAD, -PAD, CW, CH});
         data(600, std::span{&result, 1});
@@ -352,12 +352,12 @@ void main() {
         for (std::uint64_t tick = 1; tick <= 30; ++tick) {
             HyprimateWindowObservationV1 input{};
             input.tick = tick;
-            input.event = HYPRIMATE_MOVE;
-            input.phase = HYPRIMATE_WINDOW_OBSERVE;
+            input.event = HyprimateMove;
+            input.phase = HyprimateWindowObserve;
             input.previous_event = tick == 1 ? HYPRIMATE_WINDOW_NO_PREVIOUS_EVENT
-                                             : static_cast<std::uint32_t>(HYPRIMATE_MOVE);
-            input.flags = HYPRIMATE_WINDOW_MOVEMENT_ENABLED;
-            if (tick == 1) input.flags |= HYPRIMATE_WINDOW_EVENT_ENTRY;
+                                             : static_cast<std::uint32_t>(HyprimateMove);
+            input.flags = HyprimateWindowMovementEnabled;
+            if (tick == 1) input.flags |= HyprimateWindowEventEntry;
             input.delta_s = STEP;
             input.sample_s = STEP;
             input.scale = 1;
@@ -369,9 +369,9 @@ void main() {
             box(input.work_area, CAPTURE);
             HyprimateWindowStepResultV1 observed{};
             const bool observedOk = instance.observe_window(input, values, observed, error);
-            require(observedOk && observed.status == HYPRIMATE_WINDOW_DRAW, error);
+            require(observedOk && observed.status == HyprimateWindowDraw, error);
             const Frame frame{.tick = tick, .event = Event::Move, .width = W, .height = H};
-            input.phase = HYPRIMATE_WINDOW_PROJECT;
+            input.phase = HyprimateWindowProject;
             input.delta_s = 0;
             const auto status = instance.project_worker_window(input, frame, error);
             require(status != WindowProjectStatus::Error, error);
@@ -564,12 +564,12 @@ void main() {
             input.tick = tick;
             input.acquisition_seed = 37;
             input.event_seed = 41;
-            input.event = HYPRIMATE_MOVE;
+            input.event = HyprimateMove;
             input.previous_event = tick == 1 ? HYPRIMATE_WINDOW_NO_PREVIOUS_EVENT
-                                             : static_cast<std::uint32_t>(HYPRIMATE_MOVE);
-            input.phase = HYPRIMATE_WINDOW_OBSERVE;
-            input.flags = HYPRIMATE_WINDOW_MOVEMENT_ENABLED;
-            if (tick == 1) input.flags |= HYPRIMATE_WINDOW_EVENT_ENTRY;
+                                             : static_cast<std::uint32_t>(HyprimateMove);
+            input.phase = HyprimateWindowObserve;
+            input.flags = HyprimateWindowMovementEnabled;
+            if (tick == 1) input.flags |= HyprimateWindowEventEntry;
             input.delta_s = step.elapsed;
             input.sample_s = STEP;
             input.event_elapsed_s = (tick - 1) * STEP;
@@ -582,7 +582,7 @@ void main() {
             box(input.screen, {0, 0, 1280, 960});
             box(input.work_area, {0, 0, 1280, 960});
             if (step.motion) {
-                input.motion_flags = HYPRIMATE_WINDOW_MOTION_SAMPLE | HYPRIMATE_WINDOW_TRANSLATED;
+                input.motion_flags = HyprimateWindowMotionSample | HyprimateWindowTranslated;
                 box(input.motion_from_body, previous);
                 box(input.motion_from_capture, CAPTURE);
                 box(input.motion_body, body);
@@ -599,8 +599,8 @@ void main() {
                 .scale = 1};
             HyprimateWindowStepResultV1 result{};
             const bool observed = instance.observe_window(input, *values, result, error);
-            require(observed && result.status == HYPRIMATE_WINDOW_DRAW, "Paper observe: " + error);
-            input.phase = HYPRIMATE_WINDOW_PROJECT;
+            require(observed && result.status == HyprimateWindowDraw, "Paper observe: " + error);
+            input.phase = HyprimateWindowProject;
             input.delta_s = 0;
             const auto status = instance.project_worker_window(input, frame, error);
             require(status != WindowProjectStatus::Error, "Paper project: " + error);

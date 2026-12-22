@@ -484,9 +484,9 @@ namespace {
             movement.shape_speed = 100;
             movement.transparency = 1;
         }
-        unsigned event = (scenario == 1 || scenario == 6) ? HYPRIMATE_CLOSE
-                         : scenario == 3                  ? HYPRIMATE_MOVE
-                                                          : HYPRIMATE_OPEN;
+        unsigned event = (scenario == 1 || scenario == 6) ? HyprimateClose
+                         : scenario == 3                  ? HyprimateMove
+                                                          : HyprimateOpen;
         const auto closeSeed = scenario == 6 ? std::uint64_t{19} : CLOSE_SEED;
         const double closeDuration = scenario == 6 ? 2.0 : .42;
         double x = 200, y = 160;
@@ -497,46 +497,46 @@ namespace {
             const auto label = "count=" + std::to_string(count) +
                                " scenario=" + std::to_string(scenario) +
                                " tick=" + std::to_string(tick);
-            if (scenario == 4 && event == HYPRIMATE_OPEN && bubble.landed()) {
+            if (scenario == 4 && event == HyprimateOpen && bubble.landed()) {
                 previous = event;
-                event = HYPRIMATE_MOVE;
+                event = HyprimateMove;
                 first = true;
                 move_start = tick;
             }
             if ((scenario == 2 && tick == 18) || (scenario == 3 && tick == 25) ||
                 (scenario == 4 && move_start && tick == move_start + 24)) {
                 previous = event;
-                event = HYPRIMATE_CLOSE;
+                event = HyprimateClose;
                 first = true;
             }
             HyprimateWindowObservationV1 o{};
             o.tick = tick;
             o.acquisition_seed = ACQUIRE;
-            o.event_seed = event == HYPRIMATE_CLOSE ? closeSeed : OPEN_SEED;
+            o.event_seed = event == HyprimateClose ? closeSeed : OPEN_SEED;
             o.event = event;
             o.previous_event = previous;
-            o.phase = HYPRIMATE_WINDOW_OBSERVE;
-            o.flags = HYPRIMATE_WINDOW_OPEN_ENABLED | HYPRIMATE_WINDOW_MOVEMENT_ENABLED |
-                      HYPRIMATE_WINDOW_WORKSPACE_VISIBLE;
-            if (event == HYPRIMATE_CLOSE) o.flags |= HYPRIMATE_WINDOW_DYING;
+            o.phase = HyprimateWindowObserve;
+            o.flags = HyprimateWindowOpenEnabled | HyprimateWindowMovementEnabled |
+                      HyprimateWindowWorkspaceVisible;
+            if (event == HyprimateClose) o.flags |= HyprimateWindowDying;
             if (first)
                 o.flags |=
-                    HYPRIMATE_WINDOW_EVENT_ENTRY | (previous != HYPRIMATE_WINDOW_NO_PREVIOUS_EVENT
-                                                           ? HYPRIMATE_WINDOW_RETAINED_EVENT_ENTRY
-                                                           : 0);
-            o.delta_s = first && event != HYPRIMATE_MOVE             ? 0
+                    HyprimateWindowEventEntry | (previous != HYPRIMATE_WINDOW_NO_PREVIOUS_EVENT
+                                                        ? HyprimateWindowRetainedEventEntry
+                                                        : 0);
+            o.delta_s = first && event != HyprimateMove              ? 0
                         : scenario == 5 && (tick == 2 || tick == 20) ? .25
                                                                      : 1. / 60;
             o.event_elapsed_s = tick / 60.;
-            o.requested_duration_s = event == HYPRIMATE_CLOSE ? closeDuration : 1.;
+            o.requested_duration_s = event == HyprimateClose ? closeDuration : 1.;
             o.scale = scale;
             Box old{x, y, W, H};
-            if (event == HYPRIMATE_MOVE) {
+            if (event == HyprimateMove) {
                 const bool forward = scenario == 4 ? tick < move_start + 12 : tick < 13;
                 x += forward ? 4 : -3;
                 y += forward ? 1 : -.7;
-                o.motion_flags = HYPRIMATE_WINDOW_MOTION_SAMPLE | HYPRIMATE_WINDOW_TRANSLATED |
-                                 (count == 0 ? 0 : HYPRIMATE_WINDOW_LAYOUT_ANIMATED);
+                o.motion_flags = HyprimateWindowMotionSample | HyprimateWindowTranslated |
+                                 (count == 0 ? 0 : HyprimateWindowLayoutAnimated);
                 put(o.motion_from_body, old);
                 put(o.motion_from_capture, old);
                 put(o.motion_body, {x, y, W, H});
@@ -550,25 +550,25 @@ namespace {
             put(o.rest_capture, current);
             put(o.screen, {0, 0, 1280, 960});
             put(o.work_area, {0, 0, 1280, 960});
-            if (first && event == HYPRIMATE_OPEN)
+            if (first && event == HyprimateOpen)
                 bubble.begin(Transition::Open, {1}, OPEN_SEED, {W, H}, formation);
-            if (first && event == HYPRIMATE_CLOSE)
+            if (first && event == HyprimateClose)
                 bubble.begin(Transition::Close, {closeDuration}, closeSeed, {W, H});
-            if (event == HYPRIMATE_CLOSE)
+            if (event == HyprimateClose)
                 bubble.advance(o.delta_s);
             else {
-                if (event == HYPRIMATE_MOVE && (!bubble.active() || bubble.landed()))
+                if (event == HyprimateMove && (!bubble.active() || bubble.landed()))
                     bubble.drive({x - old.x, y - old.y}, count != 0);
                 bubble.advance(o.delta_s, {W, H}, {-W * .5, -H * .5, W, H}, movement);
                 bubble.clear_emissions();
             }
             HyprimateWindowStepResultV1 step{};
             checked(instance.observe_window(o, *values, step, error), "observe " + label, error);
-            const bool running = bubble.active() || (event != HYPRIMATE_CLOSE && bubble.stirred());
-            require(step.status == (running ? HYPRIMATE_WINDOW_DRAW : HYPRIMATE_WINDOW_COMPLETE),
+            const bool running = bubble.active() || (event != HyprimateClose && bubble.stirred());
+            require(step.status == (running ? HyprimateWindowDraw : HyprimateWindowComplete),
                 "completion differs " + label);
             if (!running) break;
-            o.phase = HYPRIMATE_WINDOW_PROJECT;
+            o.phase = HyprimateWindowProject;
             o.delta_s = 0;
             const s::Frame frame{.tick = tick,
                 .seed = o.event_seed,
@@ -614,7 +614,7 @@ namespace {
                     "pose mismatch " + label + " lane=" + std::to_string(j) +
                         " guest=" + std::to_string(pose->pose.bounds[j]) +
                         " native=" + std::to_string(bounds[j]));
-            if (matte && event == HYPRIMATE_CLOSE) {
+            if (matte && event == HyprimateClose) {
                 const s::WindowMatteTarget pair{matte->fbo, matte->tex, &shapeSource};
                 checked(instance.render_window_pair(
                             source, target, s::WindowDrawMode::Owner, tick, &pair, error),
@@ -633,7 +633,7 @@ namespace {
             continuation.finish(std::span(staged).first(ingress.count),
                 progress,
                 o.event_seed,
-                event == HYPRIMATE_CLOSE);
+                event == HyprimateClose);
             native.draw(reference, image, bubble.frame({W, H}), sourceWidth, sourceHeight);
             const auto output = actual.pixels(), nativePixels = reference.pixels();
             for (std::size_t i = 3; i < nativePixels.size(); i += 4)
@@ -707,11 +707,11 @@ namespace {
             require(instance.initialize(program, W, H, error), "malformed fixture instance");
             HyprimateWindowObservationV1 input{};
             input.tick = 1;
-            input.event = HYPRIMATE_OPEN;
+            input.event = HyprimateOpen;
             input.previous_event = HYPRIMATE_WINDOW_NO_PREVIOUS_EVENT;
-            input.phase = HYPRIMATE_WINDOW_OBSERVE;
-            input.flags = HYPRIMATE_WINDOW_EVENT_ENTRY | HYPRIMATE_WINDOW_OPEN_ENABLED |
-                          HYPRIMATE_WINDOW_WORKSPACE_VISIBLE;
+            input.phase = HyprimateWindowObserve;
+            input.flags = HyprimateWindowEventEntry | HyprimateWindowOpenEnabled |
+                          HyprimateWindowWorkspaceVisible;
             input.scale = 1;
             input.requested_duration_s = 1;
             put(input.body, {200, 160, W, H});

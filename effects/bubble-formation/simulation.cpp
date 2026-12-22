@@ -34,7 +34,7 @@ extern "C" HYPRIMATE_ENTRY("step") std::int32_t step() {
             float(b.thickness), float(b.seed), float(b.flow), float(b.visibility),
             float(b.squash.x), float(b.squash.y), 0, 0};
     }
-    HyprimateParameterV1 value{HYPRIMATE_INT, 0, {count, 0, 0, 0}};
+    HyprimateParameterV1 value{HyprimateInt, 0, {count, 0, 0, 0}};
     return hyprimate_set_parameter(PASS_STEP_INSTANCE_COUNT, &value) ||
         hyprimate_upload(0, instances.data(), sizeof(instances)) ? -1 : 0;
 }

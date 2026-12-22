@@ -363,12 +363,12 @@ int main(int argc, char **argv) try {
         wire.tick = 1;
         wire.acquisition_seed = seed;
         wire.event_seed = seed + 1;
-        wire.event = HYPRIMATE_RESIZE;
+        wire.event = HyprimateResize;
         wire.previous_event = HYPRIMATE_WINDOW_NO_PREVIOUS_EVENT;
-        wire.phase = HYPRIMATE_WINDOW_OBSERVE;
-        wire.flags = HYPRIMATE_WINDOW_EVENT_ENTRY | HYPRIMATE_WINDOW_MOVEMENT_ENABLED |
-                     HYPRIMATE_WINDOW_WORKSPACE_VISIBLE;
-        wire.motion_flags = HYPRIMATE_WINDOW_MOTION_SAMPLE | HYPRIMATE_WINDOW_RESIZED;
+        wire.phase = HyprimateWindowObserve;
+        wire.flags = HyprimateWindowEventEntry | HyprimateWindowMovementEnabled |
+                     HyprimateWindowWorkspaceVisible;
+        wire.motion_flags = HyprimateWindowMotionSample | HyprimateWindowResized;
         wire.requested_duration_s = duration;
         wire.scale = 1;
         const Box resized{goal.x, goal.y, goal.w + 20, goal.h + 10};
@@ -385,8 +385,8 @@ int main(int argc, char **argv) try {
         wire.sample_s = elapsed;
         HyprimateWindowStepResultV1 result{};
         require(runtime.observe_window(wire, *defaults, result, error), error);
-        require(result.status == HYPRIMATE_WINDOW_DECLINE &&
-                    result.action == HYPRIMATE_WINDOW_ACTION_NONE,
+        require(
+            result.status == HyprimateWindowDecline && result.action == HyprimateWindowActionNone,
             "same-anchor resize started Liquid motion");
     }
     for (unsigned trial = 0; trial < 6; ++trial) {
@@ -451,16 +451,16 @@ int main(int argc, char **argv) try {
                                                                      : 1);
             wire.event = static_cast<std::uint32_t>(event);
             wire.previous_event = event == s::Event::Close
-                                      ? static_cast<std::uint32_t>(HYPRIMATE_OPEN)
+                                      ? static_cast<std::uint32_t>(HyprimateOpen)
                                   : event == s::Event::Resize && !translatedResize
-                                      ? static_cast<std::uint32_t>(HYPRIMATE_MOVE)
+                                      ? static_cast<std::uint32_t>(HyprimateMove)
                                       : HYPRIMATE_WINDOW_NO_PREVIOUS_EVENT;
-            wire.phase = HYPRIMATE_WINDOW_OBSERVE;
-            wire.flags = HYPRIMATE_WINDOW_OPEN_ENABLED | HYPRIMATE_WINDOW_MOVEMENT_ENABLED |
-                         HYPRIMATE_WINDOW_WORKSPACE_VISIBLE;
-            if (tick == 1 || closeNow || resizeNow) wire.flags |= HYPRIMATE_WINDOW_EVENT_ENTRY;
-            if (closeNow) wire.flags |= HYPRIMATE_WINDOW_RETAINED_EVENT_ENTRY;
-            if (event == s::Event::Close) wire.flags |= HYPRIMATE_WINDOW_DYING;
+            wire.phase = HyprimateWindowObserve;
+            wire.flags = HyprimateWindowOpenEnabled | HyprimateWindowMovementEnabled |
+                         HyprimateWindowWorkspaceVisible;
+            if (tick == 1 || closeNow || resizeNow) wire.flags |= HyprimateWindowEventEntry;
+            if (closeNow) wire.flags |= HyprimateWindowRetainedEventEntry;
+            if (event == s::Event::Close) wire.flags |= HyprimateWindowDying;
             wire.delta_s = tick == 1 || closeNow || resizeNow ? 0 : elapsed;
             time += wire.delta_s;
             wire.event_elapsed_s = time;
@@ -473,7 +473,7 @@ int main(int argc, char **argv) try {
             put(wire.screen, screen);
             put(wire.work_area, screen);
             if (!move) {
-                wire.edge = HYPRIMATE_WINDOW_EDGE_BOTTOM;
+                wire.edge = HyprimateWindowEdgeBottom;
                 wire.edge_frame[0] = edge->edge_distance;
                 wire.edge_frame[1] = edge->capture_far;
                 wire.edge_frame[2] = edge->body_near;
@@ -484,8 +484,8 @@ int main(int argc, char **argv) try {
             std::optional<LiquidTranslation> input;
             if (translation) {
                 input.emplace(previous, body);
-                wire.motion_flags = HYPRIMATE_WINDOW_MOTION_SAMPLE | HYPRIMATE_WINDOW_TRANSLATED |
-                                    (translatedResize ? HYPRIMATE_WINDOW_RESIZED : 0);
+                wire.motion_flags = HyprimateWindowMotionSample | HyprimateWindowTranslated |
+                                    (translatedResize ? HyprimateWindowResized : 0);
                 put(wire.motion_from_body, previous);
                 put(wire.motion_from_capture, previous);
                 put(wire.motion_body, body);
@@ -498,25 +498,25 @@ int main(int argc, char **argv) try {
             const bool observed =
                 runtime.observe_window(wire, retime ? *retimed : *defaults, result, error);
             require(observed, "observe " + std::to_string(tick) + ": " + error);
-            require(result.status ==
-                        (expected.running ? HYPRIMATE_WINDOW_DRAW : HYPRIMATE_WINDOW_COMPLETE),
+            require(
+                result.status == (expected.running ? HyprimateWindowDraw : HyprimateWindowComplete),
                 "terminal stage differs at " + std::to_string(tick));
             require(result.action == (expected.placement == LiquidPlacement::Drive
-                                             ? HYPRIMATE_WINDOW_DRIVE
+                                             ? HyprimateWindowDrive
                                          : expected.placement == LiquidPlacement::Release
-                                             ? HYPRIMATE_WINDOW_RELEASE
-                                             : HYPRIMATE_WINDOW_ACTION_NONE),
+                                             ? HyprimateWindowRelease
+                                             : HyprimateWindowActionNone),
                 "body action differs at " + std::to_string(tick));
-            if (result.action == HYPRIMATE_WINDOW_DRIVE) {
+            if (result.action == HyprimateWindowDrive) {
                 compare(result.body, expected.body, "body");
                 body = expected.body;
-            } else if (result.action == HYPRIMATE_WINDOW_RELEASE)
+            } else if (result.action == HyprimateWindowRelease)
                 body = rest;
             if (!expected.running) {
                 finished = tick;
                 break;
             }
-            wire.phase = HYPRIMATE_WINDOW_PROJECT;
+            wire.phase = HyprimateWindowProject;
             wire.delta_s = 0;
             put(wire.body, body);
             put(wire.capture, body);
@@ -577,7 +577,7 @@ int main(int argc, char **argv) try {
                 static_cast<float>(bounds.y / body.h),
                 static_cast<float>(bounds.w / body.w),
                 static_cast<float>(bounds.h / body.h)};
-            target.private_clip = (staged->pose.flags & HYPRIMATE_WINDOW_CLIP_PRESENT)
+            target.private_clip = (staged->pose.flags & HyprimateWindowClipPresent)
                                       ? std::optional{s::Clip{0, 0, 96, 64}}
                                       : std::nullopt;
             const auto beforeWasm = runtime.wasm_statistics();

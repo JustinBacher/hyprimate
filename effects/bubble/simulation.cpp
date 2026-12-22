@@ -56,9 +56,9 @@ bool stage_emissions(const HyprimateWindowObservationV1 &o) {
     // accept a sample for this tick (no route, receipts outstanding, a workspace
     // in motion) the emissions of this tick are dropped, never queued for a later
     // tick or published under another owner, and the body keeps rendering.
-    const bool blocked = (o.flags & (HYPRIMATE_WINDOW_STALLED | HYPRIMATE_WINDOW_WORKSPACE_BYPASS |
-            HYPRIMATE_WINDOW_WORKSPACE_MOVING)) || !(o.flags & HYPRIMATE_WINDOW_WORKSPACE_VISIBLE) ||
-        (o.motion_flags & HYPRIMATE_WINDOW_WORKSPACE_SHIFTED);
+    const bool blocked = (o.flags & (HyprimateWindowStalled | HyprimateWindowWorkspaceBypass |
+            HyprimateWindowWorkspaceMoving)) || !(o.flags & HyprimateWindowWorkspaceVisible) ||
+        (o.motion_flags & HyprimateWindowWorkspaceShifted);
     if (!emitter.ready(blocked)) {
         shell_impacts |= shell_ready;
         window_impacts |= window_ready;
@@ -116,13 +116,13 @@ bool stage_emissions(const HyprimateWindowObservationV1 &o) {
 // Manifest parameter indices are lexicographic.
 bool number(unsigned index, double &out) {
     HyprimateParameterV1 value{};
-    if (hyprimate_parameter(index,&value) || value.type != HYPRIMATE_FLOAT) return false;
+    if (hyprimate_parameter(index,&value) || value.type != HyprimateFloat) return false;
     out=std::bit_cast<float>(value.words[0]);
     return std::isfinite(out);
 }
 bool integer(unsigned index, int &out) {
     HyprimateParameterV1 value{};
-    if (hyprimate_parameter(index,&value) || value.type != HYPRIMATE_INT) return false;
+    if (hyprimate_parameter(index,&value) || value.type != HyprimateInt) return false;
     out=static_cast<int>(value.words[0]);
     return true;
 }
@@ -142,7 +142,7 @@ bool tunings() {
     return true;
 }
 int count(unsigned slot, unsigned amount) {
-    const HyprimateParameterV1 value{HYPRIMATE_INT,0,{amount,0,0,0}};
+    const HyprimateParameterV1 value{HyprimateInt,0,{amount,0,0,0}};
     return hyprimate_set_parameter(slot,&value);
 }
 }
@@ -159,43 +159,43 @@ extern "C" HYPRIMATE_ENTRY("observe") std::int32_t observe() {
     HyprimateWindowStepResultV1 result{};
     if (!model->motion().trail().empty() || !model->motion().releases().empty()) return -1;
     observed_tick = o.tick;
-    if (o.flags & HYPRIMATE_WINDOW_EVENT_ENTRY) {
-        blur_weight = o.event == HYPRIMATE_CLOSE
-            ? ((o.flags & HYPRIMATE_WINDOW_RETAINED_EVENT_ENTRY) &&
-               (o.previous_event == HYPRIMATE_OPEN || o.previous_event == HYPRIMATE_MOVE) ? .25f : 0.0f)
+    if (o.flags & HyprimateWindowEventEntry) {
+        blur_weight = o.event == HyprimateClose
+            ? ((o.flags & HyprimateWindowRetainedEventEntry) &&
+               (o.previous_event == HyprimateOpen || o.previous_event == HyprimateMove) ? .25f : 0.0f)
             : 1.0f;
-        if (o.event == HYPRIMATE_OPEN || o.event == HYPRIMATE_CLOSE) {
+        if (o.event == HyprimateOpen || o.event == HyprimateClose) {
             shell_impacts = window_impacts = false;
-            const auto &r = o.event == HYPRIMATE_OPEN ? o.rest_capture : o.capture;
-            model->begin(o.event == HYPRIMATE_OPEN ? Transition::Open : Transition::Close,
+            const auto &r = o.event == HyprimateOpen ? o.rest_capture : o.capture;
+            model->begin(o.event == HyprimateOpen ? Transition::Open : Transition::Close,
                 BubbleDuration{o.requested_duration_s},o.event_seed,{r[2],r[3]},formation);
             if (!model->active()) return hyprimate_window_step_result(&result);
-            if (o.event == HYPRIMATE_OPEN) {
-                result.action = HYPRIMATE_WINDOW_DRIVE;
+            if (o.event == HyprimateOpen) {
+                result.action = HyprimateWindowDrive;
                 for (int i=0;i<4;++i) result.body[i]=o.goal_body[i];
             }
         } else if (movement.strength <= 0) return hyprimate_window_step_result(&result);
     }
-    if (o.flags & HYPRIMATE_WINDOW_DYING) model->advance(o.delta_s);
+    if (o.flags & HyprimateWindowDying) model->advance(o.delta_s);
     else {
-        if (!(o.flags & HYPRIMATE_WINDOW_OPEN_ENABLED) && model->opening()) model->reset();
-        if (!(o.flags & HYPRIMATE_WINDOW_MOVEMENT_ENABLED) && model->stirred()) model->stop_motion();
-        if ((o.flags & HYPRIMATE_WINDOW_MOVEMENT_ENABLED) && movement.strength>0 &&
-            (o.motion_flags & HYPRIMATE_WINDOW_MOTION_SAMPLE) &&
-            (o.motion_flags & HYPRIMATE_WINDOW_TRANSLATED) && (!model->active() || model->landed())) {
+        if (!(o.flags & HyprimateWindowOpenEnabled) && model->opening()) model->reset();
+        if (!(o.flags & HyprimateWindowMovementEnabled) && model->stirred()) model->stop_motion();
+        if ((o.flags & HyprimateWindowMovementEnabled) && movement.strength>0 &&
+            (o.motion_flags & HyprimateWindowMotionSample) &&
+            (o.motion_flags & HyprimateWindowTranslated) && (!model->active() || model->landed())) {
             model->drive({o.motion_body[0]+o.motion_body[2]*.5-o.motion_from_body[0]-o.motion_from_body[2]*.5,
                           o.motion_body[1]+o.motion_body[3]*.5-o.motion_from_body[1]-o.motion_from_body[3]*.5},
-                (o.motion_flags & HYPRIMATE_WINDOW_LAYOUT_ANIMATED) &&
-                !(o.flags & HYPRIMATE_WINDOW_WORKSPACE_MOVING));
+                (o.motion_flags & HyprimateWindowLayoutAnimated) &&
+                !(o.flags & HyprimateWindowWorkspaceMoving));
         }
         const Box body{o.body[0]-o.capture[0]-o.capture[2]*.5,
             o.body[1]-o.capture[1]-o.capture[3]*.5,o.body[2],o.body[3]};
         model->advance(o.delta_s,{o.capture[2],o.capture[3]},body,
-            (o.flags & HYPRIMATE_WINDOW_MOVEMENT_ENABLED) ? movement : BubbleMotionParams{});
+            (o.flags & HyprimateWindowMovementEnabled) ? movement : BubbleMotionParams{});
     }
-    result.status = model->active() || (!(o.flags & HYPRIMATE_WINDOW_DYING) && model->stirred())
-        ? HYPRIMATE_WINDOW_DRAW : HYPRIMATE_WINDOW_COMPLETE;
-    if (result.status != HYPRIMATE_WINDOW_DRAW) result.action = HYPRIMATE_WINDOW_ACTION_NONE;
+    result.status = model->active() || (!(o.flags & HyprimateWindowDying) && model->stirred())
+        ? HyprimateWindowDraw : HyprimateWindowComplete;
+    if (result.status != HyprimateWindowDraw) result.action = HyprimateWindowActionNone;
     return hyprimate_window_step_result(&result);
 }
 extern "C" HYPRIMATE_ENTRY("project") std::int32_t project() {
@@ -205,7 +205,7 @@ extern "C" HYPRIMATE_ENTRY("project") std::int32_t project() {
     bubble_package::project(*model,{o.capture[2],o.capture[3]},o.scale,packet,scratch);
     if (!is_usable(packet.bounds)) return -1;
     HyprimateWindowPoseResultV1 pose{};
-    const HyprimateParameterV1 blur{HYPRIMATE_FLOAT,0,{std::bit_cast<std::uint32_t>(blur_weight),0,0,0}};
+    const HyprimateParameterV1 blur{HyprimateFloat,0,{std::bit_cast<std::uint32_t>(blur_weight),0,0,0}};
     pose.bounds[0]=packet.bounds.x; pose.bounds[1]=packet.bounds.y;
     pose.bounds[2]=packet.bounds.w; pose.bounds[3]=packet.bounds.h;
     if (hyprimate_window_stage_output(0,&packet.surfaces,sizeof(packet.surfaces)) ||

@@ -1729,26 +1729,26 @@ namespace hyprimate::wasm {
         }
         bool worker_observation_ok(
             const HyprimateWindowObservationV1 &v, bool resize, bool v3) noexcept {
-            const bool open = !resize && v.event == HYPRIMATE_OPEN;
-            const bool close = v3 && v.event == HYPRIMATE_CLOSE;
-            const bool resizeJob = resize || (v3 && v.event == HYPRIMATE_RESIZE);
-            if (close && !(v.flags & HYPRIMATE_WINDOW_DYING)) return false;
+            const bool open = !resize && v.event == HyprimateOpen;
+            const bool close = v3 && v.event == HyprimateClose;
+            const bool resizeJob = resize || (v3 && v.event == HyprimateResize);
+            if (close && !(v.flags & HyprimateWindowDying)) return false;
             if (!v.tick ||
-                (!close && !open && v.event != (resize ? HYPRIMATE_RESIZE : HYPRIMATE_MOVE) &&
-                    !(v3 && v.event == HYPRIMATE_RESIZE)) ||
+                (!close && !open && v.event != (resize ? HyprimateResize : HyprimateMove) &&
+                    !(v3 && v.event == HyprimateResize)) ||
                 (v.previous_event != HYPRIMATE_WINDOW_NO_PREVIOUS_EVENT &&
-                    v.previous_event > HYPRIMATE_RESIZE) ||
-                v.phase != HYPRIMATE_WINDOW_PROJECT || v.reserved || (v.flags & ~0x1fffU) ||
-                (v.motion_flags & ~0xffU) || v.edge > HYPRIMATE_WINDOW_EDGE_RIGHT ||
-                v.opening_edge > HYPRIMATE_WINDOW_EDGE_RIGHT || v.delta_s != 0 ||
+                    v.previous_event > HyprimateResize) ||
+                v.phase != HyprimateWindowProject || v.reserved || (v.flags & ~0x1fffU) ||
+                (v.motion_flags & ~0xffU) || v.edge > HyprimateWindowEdgeRight ||
+                v.opening_edge > HyprimateWindowEdgeRight || v.delta_s != 0 ||
                 !std::isfinite(v.event_elapsed_s) || v.event_elapsed_s < 0 ||
                 !std::isfinite(v.sample_s) || !std::isfinite(v.requested_duration_s) ||
                 !std::isfinite(v.scale) || v.scale <= 0 ||
-                (v.flags & (HYPRIMATE_WINDOW_WORKSPACE_BYPASS |
-                               (close ? 0U : static_cast<unsigned>(HYPRIMATE_WINDOW_DYING)) |
-                               (resizeJob || close
-                                       ? 0U
-                                       : static_cast<unsigned>(HYPRIMATE_WINDOW_RESIZE_HELD)))) ||
+                (v.flags &
+                    (HyprimateWindowWorkspaceBypass |
+                        (close ? 0U : static_cast<unsigned>(HyprimateWindowDying)) |
+                        (resizeJob || close ? 0U
+                                            : static_cast<unsigned>(HyprimateWindowResizeHeld)))) ||
                 !worker_box(v.body, true) || !worker_box(v.capture, true) ||
                 !worker_box(v.goal_body, true) || !worker_box(v.rest_capture, true) ||
                 !worker_box(v.screen, true) || !worker_box(v.work_area, true) ||
@@ -1760,49 +1760,49 @@ namespace hyprimate::wasm {
                 if (!std::isfinite(x)) return false;
             for (double x : v.edge_frame)
                 if (!std::isfinite(x)) return false;
-            if (!(v.flags & HYPRIMATE_WINDOW_POINTER_VALID) &&
+            if (!(v.flags & HyprimateWindowPointerValid) &&
                 (v.pointer[0] != 0 || v.pointer[1] != 0))
                 return false;
-            if (v.edge == HYPRIMATE_WINDOW_EDGE_NONE)
+            if (v.edge == HyprimateWindowEdgeNone)
                 for (double x : v.edge_frame)
                     if (x != 0) return false;
-            if (!(v.motion_flags & HYPRIMATE_WINDOW_MOTION_SAMPLE) &&
-                ((v.motion_flags & (HYPRIMATE_WINDOW_TRANSLATED | HYPRIMATE_WINDOW_RESIZED |
-                                       HYPRIMATE_WINDOW_CAPTURE_CHANGED)) ||
+            if (!(v.motion_flags & HyprimateWindowMotionSample) &&
+                ((v.motion_flags & (HyprimateWindowTranslated | HyprimateWindowResized |
+                                       HyprimateWindowCaptureChanged)) ||
                     !worker_zero_box(v.motion_from_body) ||
                     !worker_zero_box(v.motion_from_capture) || !worker_zero_box(v.motion_body) ||
                     !worker_zero_box(v.motion_capture)))
                 return false;
-            if (open && (!(v.flags & HYPRIMATE_WINDOW_OPEN_ENABLED) ||
+            if (open && (!(v.flags & HyprimateWindowOpenEnabled) ||
                             v.previous_event != HYPRIMATE_WINDOW_NO_PREVIOUS_EVENT ||
-                            (v.flags & (HYPRIMATE_WINDOW_RETAINED_EVENT_ENTRY |
-                                           HYPRIMATE_WINDOW_WORKSPACE_MOVING)) ||
-                            (v.motion_flags & HYPRIMATE_WINDOW_WORKSPACE_SHIFTED) ||
+                            (v.flags & (HyprimateWindowRetainedEventEntry |
+                                           HyprimateWindowWorkspaceMoving)) ||
+                            (v.motion_flags & HyprimateWindowWorkspaceShifted) ||
                             !std::ranges::equal(v.body, v.goal_body) ||
                             !std::ranges::equal(v.capture, v.rest_capture)))
                 return false;
             if (resizeJob && ((v.previous_event != HYPRIMATE_WINDOW_NO_PREVIOUS_EVENT &&
-                                  v.previous_event != HYPRIMATE_RESIZE &&
-                                  !(v3 && v.previous_event == HYPRIMATE_MOVE)) ||
-                                 (v.flags & (HYPRIMATE_WINDOW_RETAINED_EVENT_ENTRY |
-                                                HYPRIMATE_WINDOW_WORKSPACE_MOVING)) ||
-                                 (v.motion_flags & HYPRIMATE_WINDOW_WORKSPACE_SHIFTED) ||
+                                  v.previous_event != HyprimateResize &&
+                                  !(v3 && v.previous_event == HyprimateMove)) ||
+                                 (v.flags & (HyprimateWindowRetainedEventEntry |
+                                                HyprimateWindowWorkspaceMoving)) ||
+                                 (v.motion_flags & HyprimateWindowWorkspaceShifted) ||
                                  (resize && v.scale != 1) ||
-                                 ((v.motion_flags & HYPRIMATE_WINDOW_MOTION_SAMPLE) &&
+                                 ((v.motion_flags & HyprimateWindowMotionSample) &&
                                      (!worker_box(v.motion_from_body, true) ||
                                          !worker_box(v.motion_from_capture, true) ||
                                          !worker_box(v.motion_body, true) ||
                                          !worker_box(v.motion_capture, true)))))
                 return false;
-            return (v.motion_flags & HYPRIMATE_WINDOW_PRESENTED_GEOMETRY) ||
+            return (v.motion_flags & HyprimateWindowPresentedGeometry) ||
                    (worker_zero_box(v.presented_body) &&
                        worker_zero_box(v.previous_presented_body));
         }
         bool worker_pose_ok(const HyprimateWindowPoseResultV1 &pose) noexcept {
-            if ((pose.flags & ~HYPRIMATE_WINDOW_CLIP_PRESENT) || !worker_box(pose.bounds, true) ||
+            if ((pose.flags & ~HyprimateWindowClipPresent) || !worker_box(pose.bounds, true) ||
                 !worker_box(pose.clip) || !std::isfinite(pose.progress))
                 return false;
-            if (!(pose.flags & HYPRIMATE_WINDOW_CLIP_PRESENT)) return worker_zero_box(pose.clip);
+            if (!(pose.flags & HyprimateWindowClipPresent)) return worker_zero_box(pose.clip);
             return worker_box(pose.clip, true) && pose.clip[0] >= pose.bounds[0] &&
                    pose.clip[1] >= pose.bounds[1] &&
                    pose.clip[0] + pose.clip[2] <= pose.bounds[0] + pose.bounds[2] &&
@@ -1948,18 +1948,18 @@ namespace hyprimate::wasm {
                     if (!call.exchange || !call.exchange->handoff_bytes || call.wrote_handoff ||
                         data.size() != call.exchange->handoff_bytes ||
                         (!call.exchange->presentation_checkpoints &&
-                            call.job.observation.event != HYPRIMATE_MOVE &&
-                            call.job.observation.event != HYPRIMATE_RESIZE))
+                            call.job.observation.event != HyprimateMove &&
+                            call.job.observation.event != HyprimateResize))
                         return -1;
                     call.handoff = {offset, static_cast<std::uint32_t>(data.size())};
                     call.wrote_handoff = true;
                     return 0;
                 case Operation::WorkerReadHandoff:
                     if (!call.exchange || !call.exchange->handoff_bytes || call.read_handoff ||
-                        call.job.op != HYPRIMATE_WINDOW_WORKER_BEGIN ||
-                        (call.job.observation.event != HYPRIMATE_CLOSE &&
-                            call.job.observation.event != HYPRIMATE_MOVE &&
-                            call.job.observation.event != HYPRIMATE_RESIZE) ||
+                        call.job.op != HyprimateWindowWorkerBegin ||
+                        (call.job.observation.event != HyprimateClose &&
+                            call.job.observation.event != HyprimateMove &&
+                            call.job.observation.event != HyprimateResize) ||
                         data.size() != call.exchange->handoff_bytes)
                         return -1;
                     call.read_handoff = true;
@@ -1972,8 +1972,8 @@ namespace hyprimate::wasm {
                     std::memcpy(&call.result, data.data(), sizeof call.result);
                     call.wrote_result = true;
                     return call.result.reserved == 0 &&
-                                   (call.result.status == HYPRIMATE_WINDOW_WORKER_POSE ||
-                                       call.result.status == HYPRIMATE_WINDOW_WORKER_COMPLETE)
+                                   (call.result.status == HyprimateWindowWorkerPose ||
+                                       call.result.status == HyprimateWindowWorkerComplete)
                                ? 0
                                : -1;
                 case Operation::WindowPoseResult:
@@ -2000,8 +2000,8 @@ namespace hyprimate::wasm {
                     const auto width = spec.format == WorkerOutputFormat::U16 ? 2U : 4U;
                     const HyprimateOutputV1 info =
                         spec.format == WorkerOutputFormat::F32
-                            ? HyprimateOutputV1{HYPRIMATE_BUFFER, spec.bytes, 0, 0, 0, 0}
-                            : HyprimateOutputV1{HYPRIMATE_INDEX_STREAM,
+                            ? HyprimateOutputV1{HyprimateBuffer, spec.bytes, 0, 0, 0, 0}
+                            : HyprimateOutputV1{HyprimateIndexStream,
                                   spec.bytes,
                                   spec.vertices,
                                   spec.bytes / width,
@@ -2040,8 +2040,8 @@ namespace hyprimate::wasm {
             (state.worker_faulted ||
                 (state.worker_complete &&
                     !(worker_v3_profile(state.import_profile) && exchange &&
-                        exchange->open_to_close && state.worker_identity.event == HYPRIMATE_OPEN &&
-                        job.observation.event == HYPRIMATE_CLOSE))))
+                        exchange->open_to_close && state.worker_identity.event == HyprimateOpen &&
+                        job.observation.event == HyprimateClose))))
             return std::unexpected("Worker is no longer runnable");
         const auto fault = [&](std::string message) -> std::expected<WorkerStatus, std::string> {
             if (impl_->worker && impl_->worker->call.exchange) {
@@ -2086,11 +2086,11 @@ namespace hyprimate::wasm {
             if (fuel_per_quantum == 0 || fuel_per_quantum > MAX_WORKER_FUEL_PER_QUANTUM)
                 return fault("Invalid worker fuel quantum");
             const bool resize = state.import_profile == ImportProfile::WindowWorkerResizeV2;
-            const bool resizeJob = resize || (v3 && job.observation.event == HYPRIMATE_RESIZE);
+            const bool resizeJob = resize || (v3 && job.observation.event == HyprimateResize);
             const bool transition = v3 && exchange && exchange->open_to_close &&
                                     state.worker_started &&
-                                    state.worker_identity.event == HYPRIMATE_OPEN &&
-                                    job.observation.event == HYPRIMATE_CLOSE &&
+                                    state.worker_identity.event == HyprimateOpen &&
+                                    job.observation.event == HyprimateClose &&
                                     (exchange->presentation_checkpoints ? exchange->rollback_serial
                                                                         : exchange->scene_serial) &&
                                     job.advance_s == 0;
@@ -2104,8 +2104,8 @@ namespace hyprimate::wasm {
                 (state.worker_started && job.observation.event != state.worker_identity.event &&
                     !transition) ||
                 (!state.worker_started
-                        ? (job.op != HYPRIMATE_WINDOW_WORKER_BEGIN || job.advance_s != 0)
-                        : job.op != HYPRIMATE_WINDOW_WORKER_ADVANCE))
+                        ? (job.op != HyprimateWindowWorkerBegin || job.advance_s != 0)
+                        : job.op != HyprimateWindowWorkerAdvance))
                 return fault("Invalid worker job");
             if (state.import_profile == ImportProfile::WindowWorkerV3Obstacles &&
                 (!exchange->obstacles || !valid_worker_obstacles(*exchange->obstacles)))
@@ -2113,15 +2113,15 @@ namespace hyprimate::wasm {
             if (!valid_worker_output_specs(output_specs) || parameters.size() > 64)
                 return fault("Invalid worker metadata");
             for (const auto &parameter : parameters) {
-                if (parameter.reserved || parameter.type > HYPRIMATE_VEC4)
+                if (parameter.reserved || parameter.type > HyprimateVeC4)
                     return fault("Invalid worker parameter");
-                const auto lanes = parameter.type == HYPRIMATE_VEC2   ? 2U
-                                   : parameter.type == HYPRIMATE_VEC3 ? 3U
-                                   : parameter.type == HYPRIMATE_VEC4 ? 4U
-                                                                      : 1U;
-                if (parameter.type == HYPRIMATE_BOOL && parameter.words[0] > 1)
+                const auto lanes = parameter.type == HyprimateVeC2   ? 2U
+                                   : parameter.type == HyprimateVeC3 ? 3U
+                                   : parameter.type == HyprimateVeC4 ? 4U
+                                                                     : 1U;
+                if (parameter.type == HyprimateBool && parameter.words[0] > 1)
                     return fault("Invalid worker boolean");
-                if (parameter.type != HYPRIMATE_INT && parameter.type != HYPRIMATE_BOOL)
+                if (parameter.type != HyprimateInt && parameter.type != HyprimateBool)
                     for (unsigned i = 0; i < lanes; ++i) {
                         float value;
                         std::memcpy(&value, &parameter.words[i], sizeof value);
@@ -2133,11 +2133,11 @@ namespace hyprimate::wasm {
             if (transition) state.worker_identity = job.observation;
             if (transition) state.worker_complete = false;
             if (!state.worker_started) state.worker_identity.event = job.observation.event;
-            if (resizeJob || job.observation.event == HYPRIMATE_OPEN) {
+            if (resizeJob || job.observation.event == HyprimateOpen) {
                 const auto &o = job.observation;
                 if (!state.worker_started) {
                     constexpr auto translated =
-                        HYPRIMATE_WINDOW_MOTION_SAMPLE | HYPRIMATE_WINDOW_TRANSLATED;
+                        HyprimateWindowMotionSample | HyprimateWindowTranslated;
                     if (!v3 && resize && (o.motion_flags & translated) != translated)
                         return fault("Resize worker requires translated acquisition");
                     state.worker_identity = o;
@@ -2295,11 +2295,11 @@ namespace hyprimate::wasm {
         const bool workerV3 = worker_v3_profile(state.import_profile);
         if (!call.read_job || !call.wrote_result || (workerV3 && !call.read_publication))
             return fault("Missing worker job, publication or result");
-        if (workerV3 && active_job.op == HYPRIMATE_WINDOW_WORKER_BEGIN &&
-            active_job.observation.event == HYPRIMATE_CLOSE && !activeExchange->handoff.empty() &&
+        if (workerV3 && active_job.op == HyprimateWindowWorkerBegin &&
+            active_job.observation.event == HyprimateClose && !activeExchange->handoff.empty() &&
             !call.read_handoff)
             return fault("Close worker did not read its handoff");
-        if (call.result.status == HYPRIMATE_WINDOW_WORKER_COMPLETE) {
+        if (call.result.status == HyprimateWindowWorkerComplete) {
             if (call.wrote_pose || call.outputs || call.wrote_handoff ||
                 std::ranges::any_of(call.continuations, [](const auto &v) { return v.bytes != 0; }))
                 return fault("Complete worker returned pose data");
@@ -2312,8 +2312,8 @@ namespace hyprimate::wasm {
         const auto expected = (std::uint32_t{1} << activeSpecs.size()) - 1;
         if (!call.wrote_pose || call.outputs != expected) return fault("Incomplete worker pose");
         if (workerV3 && activeExchange->handoff_bytes &&
-            (active_job.observation.event == HYPRIMATE_MOVE ||
-                active_job.observation.event == HYPRIMATE_RESIZE) &&
+            (active_job.observation.event == HyprimateMove ||
+                active_job.observation.event == HyprimateResize) &&
             !call.wrote_handoff)
             return fault("Missing worker handoff");
         WorkerPacket candidate{};

@@ -5,7 +5,7 @@ template <std::size_t N>
 int write_vectors(unsigned first, const std::array<std::array<float, 4>, N> &vectors) {
     std::array<HyprimateParameterV1, N> values{};
     for (std::size_t i = 0; i < N; ++i) {
-        values[i].type = HYPRIMATE_VEC4;
+        values[i].type = HyprimateVeC4;
         for (unsigned j = 0; j < 4; ++j)
             values[i].words[j] = std::bit_cast<std::uint32_t>(vectors[i][j]);
     }
@@ -16,7 +16,7 @@ template <std::size_t N>
 bool read_vectors(unsigned first, std::array<std::array<float, 4>, N> &vectors) {
     for (std::size_t i = 0; i < N; ++i) {
         HyprimateParameterV1 value{};
-        if (!parameter(first + i, HYPRIMATE_VEC4, value)) return false;
+        if (!parameter(first + i, HyprimateVeC4, value)) return false;
         for (unsigned j = 0; j < 4; ++j) {
             vectors[i][j] = std::bit_cast<float>(value.words[j]);
             if (!std::isfinite(vectors[i][j])) return false;
@@ -54,7 +54,7 @@ bool read_model(SmokeFrame &f) {
     CaptureVectors v{};
     HyprimateParameterV1 color_value{};
     if (!read_vectors(PARAM_CAPTURE_MODEL_00, v) ||
-        !parameter(PARAM_CAPTURE_MODEL_COLOR, HYPRIMATE_INT, color_value)) return false;
+        !parameter(PARAM_CAPTURE_MODEL_COLOR, HyprimateInt, color_value)) return false;
     f.velocity={v[0][0],v[0][1]}; f.lag={v[0][2],v[0][3]};
     f.carry={v[1][0],v[1][1]}; f.position={v[1][2],v[1][3]};
     f.offset={v[2][0],v[2][1]}; f.head={v[2][2],v[2][3]};

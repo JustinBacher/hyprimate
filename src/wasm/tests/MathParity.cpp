@@ -29,7 +29,7 @@ namespace {
         if (operation != Operation::SetParameter) return 0;
         if (bytes.size() != sizeof(HyprimateParameterV1)) return 0;
         const auto *param = reinterpret_cast<const HyprimateParameterV1 *>(bytes.data());
-        if (param->type != HYPRIMATE_VEC4) return 0;
+        if (param->type != HyprimateVeC4) return 0;
         const std::uint64_t bits = (static_cast<std::uint64_t>(param->words[1]) << 32) |
                                    static_cast<std::uint64_t>(param->words[0]);
         if (cap.values.size() <= slot) cap.values.resize(slot + 1);

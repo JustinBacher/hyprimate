@@ -1479,13 +1479,13 @@ namespace {
         };
         const auto job = [] {
             HyprimateWindowWorkerJobV1 result{};
-            result.op = HYPRIMATE_WINDOW_WORKER_BEGIN;
+            result.op = HyprimateWindowWorkerBegin;
             result.serial = 1;
             auto &o = result.observation;
             o.tick = 1;
-            o.event = HYPRIMATE_MOVE;
+            o.event = HyprimateMove;
             o.previous_event = HYPRIMATE_WINDOW_NO_PREVIOUS_EVENT;
-            o.phase = HYPRIMATE_WINDOW_PROJECT;
+            o.phase = HyprimateWindowProject;
             o.scale = 1;
             for (auto *box :
                 {o.body, o.capture, o.goal_body, o.rest_capture, o.screen, o.work_area}) {
@@ -1596,7 +1596,7 @@ namespace {
                 store(body, 628, 0x3ff00000);
                 call(body, 2, {600});
                 call(body, 3, {0, 712, 4});
-                store(body, 704, HYPRIMATE_WINDOW_WORKER_POSE);
+                store(body, 704, HyprimateWindowWorkerPose);
                 call(body, 1, {704});
                 success(body);
                 const std::array functions{body};
@@ -1629,7 +1629,7 @@ namespace {
                         expect(stats.math_calls == 2 && stats.math_host_calls == 1,
                             "worker batch counts operations separately from crossings");
                     auto advance = job;
-                    advance.op = HYPRIMATE_WINDOW_WORKER_ADVANCE;
+                    advance.op = HyprimateWindowWorkerAdvance;
                     ++advance.serial;
                     expect(instance.run_worker(advance, {}, specs, packet, storage).has_value(),
                         "math budget resets each worker quantum");
@@ -1645,7 +1645,7 @@ namespace {
                     }
                     expect(packet.output_count == 0, "math failure publishes no output");
                     auto advance = job;
-                    advance.op = HYPRIMATE_WINDOW_WORKER_ADVANCE;
+                    advance.op = HyprimateWindowWorkerAdvance;
                     ++advance.serial;
                     expect(!instance.run_worker(advance, {}, specs, packet, storage),
                         "math failure retires worker");
@@ -1676,9 +1676,7 @@ namespace {
                     store(body, 712, 0x3f800000);  // copied after return, not at stage call
                 if (mode == 8) store(body, 712, 0x7f800000);  // infinity after staging
             }
-            store(body,
-                704,
-                mode == 2 ? HYPRIMATE_WINDOW_WORKER_COMPLETE : HYPRIMATE_WINDOW_WORKER_POSE);
+            store(body, 704, mode == 2 ? HyprimateWindowWorkerComplete : HyprimateWindowWorkerPose);
             if (mode == 6) store(body, 708, 1);  // reserved result word
             if (mode != 7) call(body, 1, {704});
             if (mode == 9) call(body, 1, {704});
@@ -1704,7 +1702,7 @@ namespace {
             constexpr std::array capacities{WorkerOutputSpec{WorkerOutputFormat::F32, 4, 0}};
             auto input = job;
             if (mode == 14) input.reserved = 1;
-            if (mode == 15) input.op = HYPRIMATE_WINDOW_WORKER_ADVANCE;
+            if (mode == 15) input.op = HyprimateWindowWorkerAdvance;
             const auto result = instance.run_worker(input, {}, capacities, packet, storage);
             expect(result.has_value() == accepted, "worker invocation validity");
             if (accepted && result) {
@@ -1720,14 +1718,14 @@ namespace {
                         expect(copied == 1.0F, "worker copies final staged memory");
                     }
                     auto advance = job;
-                    advance.op = HYPRIMATE_WINDOW_WORKER_ADVANCE;
+                    advance.op = HyprimateWindowWorkerAdvance;
                     ++advance.serial;
                     expect(
                         instance.run_worker(advance, {}, capacities, packet, storage).has_value(),
                         "worker accepts ordered advance");
                 } else {
                     auto advance = job;
-                    advance.op = HYPRIMATE_WINDOW_WORKER_ADVANCE;
+                    advance.op = HyprimateWindowWorkerAdvance;
                     ++advance.serial;
                     expect(!instance.run_worker(advance, {}, capacities, packet, storage),
                         "complete worker is terminal");
@@ -1735,7 +1733,7 @@ namespace {
             } else {
                 expect(packet.output_count == 0, "failed worker has no packet");
                 auto advance = job;
-                advance.op = HYPRIMATE_WINDOW_WORKER_ADVANCE;
+                advance.op = HyprimateWindowWorkerAdvance;
                 ++advance.serial;
                 expect(!instance.run_worker(advance, {}, capacities, packet, storage),
                     "worker fault is terminal");
@@ -1765,7 +1763,7 @@ namespace {
             store(body, 620, 0x3ff00000);
             store(body, 628, 0x3ff00000);
             call(body, 2, {600});
-            store(body, 704, HYPRIMATE_WINDOW_WORKER_POSE);
+            store(body, 704, HyprimateWindowWorkerPose);
             call(body, 1, {704});
             success(body);
             const std::array functions{body};
@@ -1804,7 +1802,7 @@ namespace {
                     "first profiled job counts its own host calls and bytes");
                 const auto afterFirst = stats;
                 auto advance = job;
-                advance.op = HYPRIMATE_WINDOW_WORKER_ADVANCE;
+                advance.op = HyprimateWindowWorkerAdvance;
                 ++advance.serial;
                 const auto second = poll(advance, oneSpec);
                 expect(second && *second == WorkerStatus::Pose, "second profiled worker job poses");
@@ -1824,7 +1822,7 @@ namespace {
             store(body, 628, 0x3ff00000);
             call(body, 2, {600});
             call(body, 3, {0, 712, 4});
-            store(body, 704, HYPRIMATE_WINDOW_WORKER_POSE);
+            store(body, 704, HyprimateWindowWorkerPose);
             call(body, 1, {704});
             success(body);
             const std::array functions{body};
@@ -1844,11 +1842,11 @@ namespace {
             }
             auto input = job;
             auto &observation = input.observation;
-            observation.event = HYPRIMATE_RESIZE;
+            observation.event = HyprimateResize;
             observation.acquisition_seed = 4;
             observation.event_seed = 7;
-            observation.motion_flags = HYPRIMATE_WINDOW_MOTION_SAMPLE |
-                                       HYPRIMATE_WINDOW_TRANSLATED | HYPRIMATE_WINDOW_RESIZED;
+            observation.motion_flags =
+                HyprimateWindowMotionSample | HyprimateWindowTranslated | HyprimateWindowResized;
             for (auto *box : {observation.motion_from_body,
                      observation.motion_from_capture,
                      observation.motion_body,
@@ -1856,10 +1854,10 @@ namespace {
                 box[2] = 100;
                 box[3] = 100;
             }
-            if (mode == 1) observation.event = HYPRIMATE_MOVE;
-            if (mode == 2) observation.motion_flags &= ~HYPRIMATE_WINDOW_TRANSLATED;
+            if (mode == 1) observation.event = HyprimateMove;
+            if (mode == 2) observation.motion_flags &= ~HyprimateWindowTranslated;
             if (mode == 3) observation.motion_capture[2] = 0;
-            if (mode == 4) observation.flags |= HYPRIMATE_WINDOW_WORKSPACE_MOVING;
+            if (mode == 4) observation.flags |= HyprimateWindowWorkspaceMoving;
             WorkerPacket packet{};
             std::array<std::byte, 4> storage{};
             constexpr std::array specs{WorkerOutputSpec{WorkerOutputFormat::F32, 4, 0}};
@@ -1868,12 +1866,12 @@ namespace {
             expect(bool(begin) == (mode == 0 || mode >= 5), "resize BEGIN boundary");
             if (!begin) continue;
             expect(stats.worker_fuel > 0, "worker fuel is measured");
-            input.op = HYPRIMATE_WINDOW_WORKER_ADVANCE;
+            input.op = HyprimateWindowWorkerAdvance;
             ++input.serial;
             ++observation.tick;
             if (mode == 5) ++observation.event_seed;
             if (mode == 6) observation.screen[2] += 1;
-            if (mode == 7) observation.flags |= HYPRIMATE_WINDOW_RETAINED_EVENT_ENTRY;
+            if (mode == 7) observation.flags |= HyprimateWindowRetainedEventEntry;
             const auto advance = instance.run_worker(input, {}, specs, packet, storage);
             expect(bool(advance) == (mode == 0), "resize identity and workspace boundary");
         }
@@ -1897,7 +1895,7 @@ namespace {
             };
             for (int slot = 0; slot < 3; ++slot) {
                 call(body, 4, {slot, 900});
-                checkWord(900, slot == 1 ? HYPRIMATE_BUFFER : HYPRIMATE_INDEX_STREAM);
+                checkWord(900, slot == 1 ? HyprimateBuffer : HyprimateIndexStream);
                 checkWord(904, slot == 0 ? 6 : 4);
                 checkWord(908, slot == 0 ? 3 : slot == 2 ? 65537 : 0);
                 checkWord(912, slot == 0 ? 3 : slot == 2 ? 1 : 0);
@@ -1942,9 +1940,8 @@ namespace {
             if (mode == 15) store(body, 812, -1);
             if (mode == 16) store(body, 808, 0x7f800000);
             if (mode == 17) store(body, 804, 1);  // valid mutation after staging
-            store(body,
-                704,
-                mode == 18 ? HYPRIMATE_WINDOW_WORKER_COMPLETE : HYPRIMATE_WINDOW_WORKER_POSE);
+            store(
+                body, 704, mode == 18 ? HyprimateWindowWorkerComplete : HyprimateWindowWorkerPose);
             call(body, 1, {704});
             success(body);
             const std::array functions{body};
@@ -2073,13 +2070,13 @@ namespace {
         constexpr std::array<std::string_view, 1> exports{"f0"};
         Module module;
         HyprimateWindowWorkerJobV1 job{};
-        job.op = HYPRIMATE_WINDOW_WORKER_BEGIN;
+        job.op = HyprimateWindowWorkerBegin;
         job.serial = 1;
         auto &o = job.observation;
         o.tick = 1;
-        o.event = HYPRIMATE_MOVE;
+        o.event = HyprimateMove;
         o.previous_event = HYPRIMATE_WINDOW_NO_PREVIOUS_EVENT;
-        o.phase = HYPRIMATE_WINDOW_PROJECT;
+        o.phase = HyprimateWindowProject;
         o.scale = 1;
         for (auto *box : {o.body, o.capture, o.goal_body, o.rest_capture, o.screen, o.work_area}) {
             box[2] = 32;
@@ -2178,7 +2175,7 @@ namespace {
             body.insert(body.end(), {0x36, 2, 0});
             call(body, 3, {600});
             literal(body, 704);
-            literal(body, HYPRIMATE_WINDOW_WORKER_POSE);
+            literal(body, HyprimateWindowWorkerPose);
             body.insert(body.end(), {0x36, 2, 0});
             call(body, 4, {704});
             success(body);
@@ -2196,15 +2193,15 @@ namespace {
             Instance instance;
             if (!instance.initialize_worker(module, std::move(reservation))) return false;
             HyprimateWindowWorkerJobV1 job{};
-            job.op = HYPRIMATE_WINDOW_WORKER_BEGIN;
+            job.op = HyprimateWindowWorkerBegin;
             job.serial = 1;
             auto &observation = job.observation;
             observation.tick = 1;
-            observation.event = HYPRIMATE_OPEN;
+            observation.event = HyprimateOpen;
             observation.previous_event = HYPRIMATE_WINDOW_NO_PREVIOUS_EVENT;
-            observation.phase = HYPRIMATE_WINDOW_PROJECT;
+            observation.phase = HyprimateWindowProject;
             observation.scale = 1;
-            observation.flags = HYPRIMATE_WINDOW_OPEN_ENABLED;
+            observation.flags = HyprimateWindowOpenEnabled;
             for (auto *box : {observation.body,
                      observation.capture,
                      observation.goal_body,
@@ -2262,13 +2259,13 @@ namespace {
 
         const auto makeJob = [](std::uint32_t event) {
             HyprimateWindowWorkerJobV1 value{};
-            value.op = HYPRIMATE_WINDOW_WORKER_BEGIN;
+            value.op = HyprimateWindowWorkerBegin;
             value.serial = 1;
             auto &observation = value.observation;
             observation.tick = 1;
             observation.event = event;
             observation.previous_event = HYPRIMATE_WINDOW_NO_PREVIOUS_EVENT;
-            observation.phase = HYPRIMATE_WINDOW_PROJECT;
+            observation.phase = HyprimateWindowProject;
             observation.scale = 1;
             for (auto *box : {observation.body,
                      observation.capture,
@@ -2318,7 +2315,7 @@ namespace {
             body.insert(body.end(), {0x36, 2, 0});
             call(body, 4, {0, 20000, 4});
             literal(body, 704);
-            literal(body, HYPRIMATE_WINDOW_WORKER_POSE);
+            literal(body, HyprimateWindowWorkerPose);
             body.insert(body.end(), {0x36, 2, 0});
             call(body, 5, {704});
             success(body);
@@ -2367,7 +2364,7 @@ namespace {
             WorkerPacket packet{};
             std::array<std::byte, payloadBytes + 4> storage{};
             WorkerExchange exchange{{}, payloadBytes, 41, true, false};
-            const auto result = instance.run_worker(makeJob(HYPRIMATE_MOVE),
+            const auto result = instance.run_worker(makeJob(HyprimateMove),
                 {},
                 specs,
                 packet,
@@ -2458,9 +2455,9 @@ namespace {
             WorkerPacket packet{};
             std::array<std::byte, payloadBytes + 4> storage{};
             WorkerExchange exchange{handoff, handoff_bytes, producer_serial, true, false};
-            auto job = makeJob(HYPRIMATE_CLOSE);
-            job.observation.previous_event = HYPRIMATE_OPEN;
-            job.observation.flags |= HYPRIMATE_WINDOW_DYING;
+            auto job = makeJob(HyprimateClose);
+            job.observation.previous_event = HyprimateOpen;
+            job.observation.flags |= HyprimateWindowDying;
             const auto result = instance.run_worker(
                 job, {}, specs, packet, storage, nullptr, FUEL_PER_TICK, &exchange);
             return result.has_value() && packet.handoff_end == output.size() &&
@@ -2597,9 +2594,9 @@ namespace {
         expect(
             instance.run(12, callback, &capture, &stats).has_value(), "parameter batch succeeds");
         expect(capture.count == 3 && capture.slots == std::array<std::uint32_t, 3>{3, 4, 5} &&
-                   capture.values[0].type == HYPRIMATE_VEC4 && capture.values[0].words[3] == 14 &&
-                   capture.values[1].type == HYPRIMATE_INT && capture.values[1].words[0] == 21 &&
-                   capture.values[2].type == HYPRIMATE_BOOL && capture.values[2].words[0] == 1 &&
+                   capture.values[0].type == HyprimateVeC4 && capture.values[0].words[3] == 14 &&
+                   capture.values[1].type == HyprimateInt && capture.values[1].words[0] == 21 &&
+                   capture.values[2].type == HyprimateBool && capture.values[2].words[0] == 1 &&
                    stats.host_calls == 1 && stats.transfer_bytes == 3 * PARAMETER_BYTES,
             "batch delivers ordered typed values in one crossing");
         capture = {};

@@ -35,7 +35,7 @@ Supported inputs are finite body and capture boxes, each 1–16,384 logical pixe
 in both dimensions with coordinates between -1,000,000 and +1,000,000. Every
 box in a motion sample must meet the same limits. Unsupported input fails before
 publishing a pose. Conservative Paper bounds beyond the 32-device-pixel padding
-of the intermediate surfaces are clipped (`HYPRIMATE_WINDOW_CLIP_PRESENT`)
+of the intermediate surfaces are clipped (`HyprimateWindowClipPresent`)
 rather than failing the worker. This package does not provide Open/Close.
 The compositor's other lifecycle, source, output and resource limits still apply.
 

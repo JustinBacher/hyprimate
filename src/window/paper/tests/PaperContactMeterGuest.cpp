@@ -80,7 +80,7 @@ extern "C" __attribute__((export_name("simulate"))) std::int32_t simulate() {
     HyprimateWindowWorkerJobV1 job{};
     if (meter_job(&job) != 0 || job.reserved || !std::isfinite(job.advance_s) ||
         job.advance_s < 0 || job.advance_s > .05 || job.observation.delta_s != 0 ||
-        !geometry(job.observation) || job.observation.event != HYPRIMATE_CLOSE)
+        !geometry(job.observation) || job.observation.event != HyprimateClose)
         return -1;
     HyprimateWindowWorkerPublicationV3 publication{};
     if (hyprimate_worker_publication(&publication) != 0 || publication.reserved ||
@@ -92,12 +92,12 @@ extern "C" __attribute__((export_name("simulate"))) std::int32_t simulate() {
     PaperParams p;
     if (!parameters(words, p)) return -1;
     Vec2 cursor{.5, .5};
-    if (o.flags & HYPRIMATE_WINDOW_POINTER_VALID) {
+    if (o.flags & HyprimateWindowPointerValid) {
         if (!std::isfinite(o.pointer[0]) || !std::isfinite(o.pointer[1])) return -1;
         cursor = {std::clamp((o.pointer[0] - o.capture[0]) / o.capture[2], 0., 1.),
             std::clamp((o.pointer[1] - o.capture[1]) / o.capture[3], 0., 1.)};
     }
-    if (job.op == HYPRIMATE_WINDOW_WORKER_BEGIN) {
+    if (job.op == HyprimateWindowWorkerBegin) {
         if (state || job.advance_s != 0) return -1;
         state = new (storage) State{};
         state->words = words;
@@ -122,7 +122,7 @@ extern "C" __attribute__((export_name("simulate"))) std::int32_t simulate() {
             received == 0 ? &initial : nullptr);
         if (!state->solver.active()) return -1;
         if (received == 0) state->surface = std::move(initial);
-    } else if (job.op == HYPRIMATE_WINDOW_WORKER_ADVANCE) {
+    } else if (job.op == HyprimateWindowWorkerAdvance) {
         if (!state || job.serial <= state->serial || words != state->words ||
             o.event != state->event || o.capture[2] != state->width ||
             o.capture[3] != state->height)
@@ -135,7 +135,7 @@ extern "C" __attribute__((export_name("simulate"))) std::int32_t simulate() {
         const double dt = std::min(state->backlog, PUBLICATION_SLICE);
         state->backlog -= dt;
         if (!state->solver.advance(dt)) {
-            const HyprimateWindowWorkerResultV1 done{HYPRIMATE_WINDOW_WORKER_COMPLETE, 0};
+            const HyprimateWindowWorkerResultV1 done{HyprimateWindowWorkerComplete, 0};
             return hyprimate_worker_result(&done);
         }
     } else
@@ -149,7 +149,7 @@ extern "C" __attribute__((export_name("simulate"))) std::int32_t simulate() {
     pose.progress = 1;
     pose.bounds[2] = o.capture[2];
     pose.bounds[3] = o.capture[3];
-    const HyprimateWindowWorkerResultV1 result{HYPRIMATE_WINDOW_WORKER_POSE, 0};
+    const HyprimateWindowWorkerResultV1 result{HyprimateWindowWorkerPose, 0};
     return meter_output(0, nullptr, 0) == 0 && hyprimate_window_stage_output(1, nullptr, 0) == 0 &&
                    hyprimate_window_stage_output(2, nullptr, 0) == 0 &&
                    hyprimate_window_pose_result(&pose) == 0 && hyprimate_worker_result(&result) == 0

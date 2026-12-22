@@ -542,7 +542,7 @@ namespace hyprimate::wasm {
                 Run::Slot *output) {
                 const auto &job = input.job;
                 const bool openPose = result && *result == WorkerStatus::Pose &&
-                                      job.observation.event == HYPRIMATE_OPEN;
+                                      job.observation.event == HyprimateOpen;
                 const float progress = output->packet.pose.progress;
                 if (!result || (openPose && ((progress != 0 && progress != 1) ||
                                                 (item->open_ready && progress != 1)))) {
@@ -596,7 +596,7 @@ namespace hyprimate::wasm {
                     }
                 }
                 if (!witness_held && *result == WorkerStatus::Pose &&
-                    job.observation.event == HYPRIMATE_CLOSE &&
+                    job.observation.event == HyprimateClose &&
                     !hold_close_witness(output->packet.source_token,
                         job.serial,
                         first_correlation,
@@ -615,8 +615,8 @@ namespace hyprimate::wasm {
                     }
                     if (!indexed || nonempty) item->fence_serial = job.serial;
                 }
-                if (*result == WorkerStatus::Pose && job.observation.event == HYPRIMATE_CLOSE &&
-                    (closing || job.op == HYPRIMATE_WINDOW_WORKER_BEGIN))
+                if (*result == WorkerStatus::Pose && job.observation.event == HyprimateClose &&
+                    (closing || job.op == HyprimateWindowWorkerBegin))
                     item->fence_serial = job.serial;
                 return publish;
             }
@@ -1007,8 +1007,8 @@ namespace hyprimate::wasm {
                     ? scene_serial != run_->rollback_serial.load(std::memory_order_acquire)
                     : scene_serial != run_->scene_serial.load(std::memory_order_acquire)) ||
             run_->close_serial || job.serial <= run_->last_serial || job.reserved ||
-            job.op != HYPRIMATE_WINDOW_WORKER_ADVANCE || job.advance_s != 0 ||
-            job.observation.event != HYPRIMATE_CLOSE ||
+            job.op != HyprimateWindowWorkerAdvance || job.advance_s != 0 ||
+            job.observation.event != HyprimateClose ||
             parameters.size() > WindowWorkerMaxParameters ||
             (obstacles && !valid_worker_obstacles(*obstacles)))
             return false;
@@ -1072,12 +1072,12 @@ namespace hyprimate::wasm {
             // Only the last accepted job receives the source below, before the
             // producer publishes the prefix to the worker lane.
             if (job.reserved || !job.serial || (began && job.serial <= last_serial) ||
-                (!began && job.op != HYPRIMATE_WINDOW_WORKER_BEGIN) ||
-                (began && job.op != HYPRIMATE_WINDOW_WORKER_ADVANCE) ||
+                (!began && job.op != HyprimateWindowWorkerBegin) ||
+                (began && job.op != HyprimateWindowWorkerAdvance) ||
                 !std::isfinite(job.advance_s) || job.advance_s < 0 ||
                 job.advance_s > MAX_QUEUED_SECONDS || !std::isfinite(job.observation.sample_s) ||
                 job.observation.sample_s < 0 ||
-                (job.op == HYPRIMATE_WINDOW_WORKER_BEGIN && job.advance_s != 0)) {
+                (job.op == HyprimateWindowWorkerBegin && job.advance_s != 0)) {
                 result = Offer::Invalid;
                 break;
             }

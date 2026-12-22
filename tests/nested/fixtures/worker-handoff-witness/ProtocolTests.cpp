@@ -41,7 +41,7 @@ namespace {
         job.op = op;
         job.serial = serial;
         job.observation.event = event;
-        job.observation.phase = HYPRIMATE_WINDOW_PROJECT;
+        job.observation.phase = HyprimateWindowProject;
         job.observation.capture[2] = 120;
         job.observation.capture[3] = 80;
         job.observation.requested_duration_s = 1;
@@ -51,23 +51,23 @@ namespace {
     void open_sequence(uint64_t floor, unsigned count) {
         read_status = 1;
         for (unsigned i = 1; i <= count; ++i) {
-            setup(HYPRIMATE_OPEN,
-                i == 1 ? HYPRIMATE_WINDOW_WORKER_BEGIN : HYPRIMATE_WINDOW_WORKER_ADVANCE,
+            setup(HyprimateOpen,
+                i == 1 ? HyprimateWindowWorkerBegin : HyprimateWindowWorkerAdvance,
                 i,
                 i / 20.0);
             publication.retain_from_serial = floor;
-            expect(simulate() == 0 && result.status == HYPRIMATE_WINDOW_WORKER_POSE,
+            expect(simulate() == 0 && result.status == HyprimateWindowWorkerPose,
                 "Open checkpoint produced");
             expect(pose.progress == 1.0F, "Open enum zero emits full pose progress");
         }
     }
     void rollback(uint64_t serial, bool present, float expected) {
-        setup(HYPRIMATE_CLOSE, HYPRIMATE_WINDOW_WORKER_ADVANCE, 100);
+        setup(HyprimateClose, HyprimateWindowWorkerAdvance, 100);
         publication.open_to_close = 1;
         publication.rollback_serial = serial;
         const int rc = simulate();
         if (present) {
-            expect(rc == 0 && result.status == HYPRIMATE_WINDOW_WORKER_POSE &&
+            expect(rc == 0 && result.status == HyprimateWindowWorkerPose &&
                        std::fabs(state - expected) < 0.00001F && pose.progress == state,
                 "exact rollback restores selected pose");
         } else {
@@ -78,11 +78,11 @@ namespace {
     void close_with_handoff(const HandoffV1 &value, bool valid) {
         incoming = value;
         read_status = 0;
-        setup(HYPRIMATE_CLOSE, HYPRIMATE_WINDOW_WORKER_BEGIN, 900);
+        setup(HyprimateClose, HyprimateWindowWorkerBegin, 900);
         publication.last_drawn_serial = 17;
         const int rc = simulate();
         if (valid) {
-            expect(rc == 0 && result.status == HYPRIMATE_WINDOW_WORKER_POSE &&
+            expect(rc == 0 && result.status == HyprimateWindowWorkerPose &&
                        pose.bounds[2] == value.bounds[2] && pose.bounds[3] == value.bounds[3] &&
                        state == value.progress,
                 "fresh Close restores predecessor handoff");
@@ -138,25 +138,25 @@ int main() {
     open_sequence(5, 8);
     rollback(1, false, 0);
     open_sequence(0, 2);
-    setup(HYPRIMATE_OPEN, HYPRIMATE_WINDOW_WORKER_ADVANCE, 3, 0.15);
+    setup(HyprimateOpen, HyprimateWindowWorkerAdvance, 3, 0.15);
     publication.publish_eligible = 0;
     expect(simulate() == 0 && handoffs == 0, "ineligible Open does not stage handoff");
     rollback(3, false, 0);
 
-    setup(HYPRIMATE_OPEN, HYPRIMATE_WINDOW_WORKER_BEGIN, 1, 1);
-    expect(simulate() == 0 && results == 1 && result.status == HYPRIMATE_WINDOW_WORKER_COMPLETE &&
+    setup(HyprimateOpen, HyprimateWindowWorkerBegin, 1, 1);
+    expect(simulate() == 0 && results == 1 && result.status == HyprimateWindowWorkerComplete &&
                poses == 0 && outputs == 0 && handoffs == 0,
         "COMPLETE is result-only for Open enum zero");
 
-    setup(HYPRIMATE_MOVE, HYPRIMATE_WINDOW_WORKER_BEGIN, 17, 0.4);
+    setup(HyprimateMove, HyprimateWindowWorkerBegin, 17, 0.4);
     expect(simulate() == 0 && handoffs == 1 && outgoing.serial == 17 &&
-               outgoing.event == HYPRIMATE_MOVE,
+               outgoing.event == HyprimateMove,
         "motion stages its own handoff");
     HandoffV1 valid = outgoing;
     close_with_handoff(valid, true);
-    valid.event = HYPRIMATE_OPEN;
+    valid.event = HyprimateOpen;
     close_with_handoff(valid, false);
-    valid.event = HYPRIMATE_RESIZE;
+    valid.event = HyprimateResize;
     close_with_handoff(valid, true);
     auto bad = valid;
     bad.serial = 0;
@@ -165,7 +165,7 @@ int main() {
     bad.serial = 18;
     close_with_handoff(bad, false);
     bad = valid;
-    bad.event = HYPRIMATE_CLOSE;
+    bad.event = HyprimateClose;
     close_with_handoff(bad, false);
     bad = valid;
     bad.event = 999;
@@ -193,15 +193,15 @@ int main() {
     close_with_handoff(bad, false);
     incoming = valid;
     read_status = 0;
-    setup(HYPRIMATE_CLOSE, HYPRIMATE_WINDOW_WORKER_BEGIN, 900);
+    setup(HyprimateClose, HyprimateWindowWorkerBegin, 900);
     expect(simulate() != 0 && results == 0 && poses == 0 && outputs == 0,
         "handoff without source receipt is rejected");
     read_status = 1;
-    setup(HYPRIMATE_CLOSE, HYPRIMATE_WINDOW_WORKER_BEGIN, 901);
+    setup(HyprimateClose, HyprimateWindowWorkerBegin, 901);
     publication.last_drawn_serial = 17;
     expect(simulate() != 0 && results == 0 && poses == 0 && outputs == 0,
         "missing handoff with source receipt is rejected");
-    setup(HYPRIMATE_CLOSE, HYPRIMATE_WINDOW_WORKER_BEGIN, 901);
+    setup(HyprimateClose, HyprimateWindowWorkerBegin, 901);
     expect(simulate() == 0 && state == 0, "absent handoff starts fresh Close");
     return failures ? 1 : 0;
 }

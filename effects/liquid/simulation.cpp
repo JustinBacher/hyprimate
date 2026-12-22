@@ -41,10 +41,10 @@ void store_box(double (&out)[4], const Box &b) {
 std::optional<EdgeFrame> frame(const HyprimateWindowObservationV1 &o) {
     Edge edge;
     switch (o.edge) {
-        case HYPRIMATE_WINDOW_EDGE_TOP: edge = Edge::Top; break;
-        case HYPRIMATE_WINDOW_EDGE_BOTTOM: edge = Edge::Bottom; break;
-        case HYPRIMATE_WINDOW_EDGE_LEFT: edge = Edge::Left; break;
-        case HYPRIMATE_WINDOW_EDGE_RIGHT: edge = Edge::Right; break;
+        case HyprimateWindowEdgeTop: edge = Edge::Top; break;
+        case HyprimateWindowEdgeBottom: edge = Edge::Bottom; break;
+        case HyprimateWindowEdgeLeft: edge = Edge::Left; break;
+        case HyprimateWindowEdgeRight: edge = Edge::Right; break;
         default: return std::nullopt;
     }
     return EdgeFrame{edge, o.edge_frame[0], o.edge_frame[1], o.edge_frame[2],
@@ -55,19 +55,19 @@ bool get(std::uint32_t index, std::uint32_t type, HyprimateParameterV1 &value) {
 }
 bool number(std::uint32_t index, double &value) {
     HyprimateParameterV1 wire{};
-    if (!get(index, HYPRIMATE_FLOAT, wire)) return false;
+    if (!get(index, HyprimateFloat, wire)) return false;
     value = std::bit_cast<float>(wire.words[0]);
     return true;
 }
 bool boolean(std::uint32_t index, bool &value) {
     HyprimateParameterV1 wire{};
-    if (!get(index, HYPRIMATE_BOOL, wire)) return false;
+    if (!get(index, HyprimateBool, wire)) return false;
     value = wire.words[0] != 0;
     return true;
 }
 bool read_tunings(double duration_s) {
     bool natural;
-    if (!get(PARAM_CLOSE_COLOR, HYPRIMATE_VEC4, tuning.close_color) ||
+    if (!get(PARAM_CLOSE_COLOR, HyprimateVeC4, tuning.close_color) ||
         !number(PARAM_CLOSE_ELASTICITY, tuning.close.elasticity) ||
         !number(PARAM_CLOSE_MOMENTUM, tuning.close.momentum) || !boolean(PARAM_CLOSE_SPLASH, tuning.splash) ||
         !number(PARAM_CLOSE_STRENGTH, tuning.close_strength) || !number(PARAM_EMERGE_DRAG, tuning.emerge_drag) ||
@@ -76,7 +76,7 @@ bool read_tunings(double duration_s) {
         !number(PARAM_MOVEMENT_STRENGTH, tuning.movement_strength) ||
         !number(PARAM_MOVEMENT_VARIATION, tuning.movement.variation) ||
         !number(PARAM_MOVEMENT_VISCOSITY, tuning.movement.viscosity) || !boolean(PARAM_NATURAL_TIMING, natural) ||
-        !get(PARAM_OPEN_COLOR, HYPRIMATE_VEC4, tuning.open_color) ||
+        !get(PARAM_OPEN_COLOR, HyprimateVeC4, tuning.open_color) ||
         !number(PARAM_OPEN_ELASTICITY, tuning.open.elasticity) ||
         !number(PARAM_OPEN_MOMENTUM, tuning.open.momentum) || !number(PARAM_OPEN_STRENGTH, tuning.open_strength))
         return false;
@@ -84,7 +84,7 @@ bool read_tunings(double duration_s) {
     return true;
 }
 int set_int(std::uint32_t slot, std::uint32_t count) {
-    const HyprimateParameterV1 value{HYPRIMATE_INT, 0, {count, 0, 0, 0}};
+    const HyprimateParameterV1 value{HyprimateInt, 0, {count, 0, 0, 0}};
     return hyprimate_set_parameter(slot, &value);
 }
 } // namespace
@@ -100,23 +100,23 @@ extern "C" HYPRIMATE_ENTRY("observe") std::int32_t observe() {
     HyprimateWindowObservationV1 o{};
     if (!lifecycle || hyprimate_window_observation(&o)) return -1;
     HyprimateWindowStepResultV1 result{};
-    if (o.flags & HYPRIMATE_WINDOW_EVENT_ENTRY) {
+    if (o.flags & HyprimateWindowEventEntry) {
         if (!read_tunings(o.requested_duration_s)) return -1;
-        if (o.event == HYPRIMATE_OPEN) {
+        if (o.event == HyprimateOpen) {
             const auto edge = frame(o);
             if (!edge || !lifecycle->begin_open(*edge, tuning.open, tuning.open_strength))
                 return hyprimate_window_step_result(&result);
-        } else if (o.event == HYPRIMATE_CLOSE) {
+        } else if (o.event == HyprimateClose) {
             const auto close = lifecycle->begin_close(box(o.body), box(o.goal_body), frame(o),
                 tuning.close, tuning.close_strength, tuning.splash);
             if (close != LiquidClose::Owned) {
-                result.status = close == LiquidClose::Native ? HYPRIMATE_WINDOW_NATIVE : HYPRIMATE_WINDOW_DECLINE;
+                result.status = close == LiquidClose::Native ? HyprimateWindowNative : HyprimateWindowDecline;
                 return hyprimate_window_step_result(&result);
             }
         } else {
-            constexpr auto translated_sample = HYPRIMATE_WINDOW_MOTION_SAMPLE | HYPRIMATE_WINDOW_TRANSLATED;
+            constexpr auto translated_sample = HyprimateWindowMotionSample | HyprimateWindowTranslated;
             const bool translated = (o.motion_flags & translated_sample) == translated_sample;
-            if (!liquid_starts_motion(translated && (o.flags & HYPRIMATE_WINDOW_MOVEMENT_ENABLED),
+            if (!liquid_starts_motion(translated && (o.flags & HyprimateWindowMovementEnabled),
                     {tuning.movement_strength}) && !lifecycle->transition.active() && lifecycle->mesh.settled())
                 return hyprimate_window_step_result(&result);
         }
@@ -124,18 +124,18 @@ extern "C" HYPRIMATE_ENTRY("observe") std::int32_t observe() {
     const Box body = box(o.body), capture = box(o.capture), rest = box(o.rest_capture);
     const Box from_body = box(o.motion_from_body), motion_body = box(o.motion_body);
     std::optional<LiquidTranslation> translation;
-    if ((o.motion_flags & (HYPRIMATE_WINDOW_MOTION_SAMPLE | HYPRIMATE_WINDOW_TRANSLATED)) ==
-        (HYPRIMATE_WINDOW_MOTION_SAMPLE | HYPRIMATE_WINDOW_TRANSLATED))
+    if ((o.motion_flags & (HyprimateWindowMotionSample | HyprimateWindowTranslated)) ==
+        (HyprimateWindowMotionSample | HyprimateWindowTranslated))
         translation.emplace(from_body, motion_body);
     const auto step = lifecycle->advance({o.delta_s, body, capture, rest, translation,
-            bool(o.flags & HYPRIMATE_WINDOW_MOVEMENT_ENABLED), bool(o.flags & HYPRIMATE_WINDOW_OPEN_ENABLED)},
+            bool(o.flags & HyprimateWindowMovementEnabled), bool(o.flags & HyprimateWindowOpenEnabled)},
         tuning.movement, {tuning.movement_strength}, {tuning.emerge_drag});
-    result.status = step.running ? HYPRIMATE_WINDOW_DRAW : HYPRIMATE_WINDOW_COMPLETE;
+    result.status = step.running ? HyprimateWindowDraw : HyprimateWindowComplete;
     if (step.placement == LiquidPlacement::Drive) {
-        result.action = HYPRIMATE_WINDOW_DRIVE;
+        result.action = HyprimateWindowDrive;
         store_box(result.body, step.body);
     } else if (step.placement == LiquidPlacement::Release) {
-        result.action = HYPRIMATE_WINDOW_RELEASE;
+        result.action = HyprimateWindowRelease;
     }
     return hyprimate_window_step_result(&result);
 }
@@ -160,7 +160,7 @@ extern "C" HYPRIMATE_ENTRY("project") std::int32_t project() {
     store_box(result.bounds, bounds);
     if (visible) {
         store_box(result.clip, bounds);
-        result.flags = HYPRIMATE_WINDOW_CLIP_PRESENT;
+        result.flags = HyprimateWindowClipPresent;
     }
     if (draw_surface)
         write_liquid_render_lattice(pose, local, 1.0, local, {0, 0}, {local.w, local.h},
@@ -169,7 +169,7 @@ extern "C" HYPRIMATE_ENTRY("project") std::int32_t project() {
         write_liquid_meniscus_mesh(pose, local, 1.0, local,
             std::span<LiquidVertex, LIQUID_MENISCUS_VERTEX_COUNT>{meniscus});
     HyprimateParameterV1 color = lifecycle->dying ? tuning.close_color : tuning.open_color;
-    color.type = HYPRIMATE_VEC4;
+    color.type = HyprimateVeC4;
     return hyprimate_window_stage_output(0, draw_surface ? surface.data() : nullptr,
                draw_surface ? sizeof(surface) : 0) ||
         hyprimate_window_stage_output(1, draw_meniscus ? meniscus.data() : nullptr,

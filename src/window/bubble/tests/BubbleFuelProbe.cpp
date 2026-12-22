@@ -33,17 +33,17 @@ namespace {
         auto initialized = guest.initialize_worker(module, std::move(reservation));
         require(bool(initialized), initialized ? "" : initialized.error());
         HyprimateWindowWorkerJobV1 job{};
-        job.op = HYPRIMATE_WINDOW_WORKER_BEGIN;
+        job.op = HyprimateWindowWorkerBegin;
         job.serial = 1;
         auto &o = job.observation;
         o.tick = 1;
         o.acquisition_seed = 0x123456789abcdef0ULL;
         o.event_seed = 0x8537491abcULL;
-        o.event = HYPRIMATE_OPEN;
+        o.event = HyprimateOpen;
         o.previous_event = HYPRIMATE_WINDOW_NO_PREVIOUS_EVENT;
-        o.phase = HYPRIMATE_WINDOW_PROJECT;
-        o.flags = HYPRIMATE_WINDOW_OPEN_ENABLED | HYPRIMATE_WINDOW_MOVEMENT_ENABLED |
-                  HYPRIMATE_WINDOW_WORKSPACE_VISIBLE;
+        o.phase = HyprimateWindowProject;
+        o.flags = HyprimateWindowOpenEnabled | HyprimateWindowMovementEnabled |
+                  HyprimateWindowWorkspaceVisible;
         o.requested_duration_s = 1;
         o.scale = 1;
         o.sample_s = sample;
@@ -53,14 +53,14 @@ namespace {
         put(o.rest_capture, 200, 160, 160, 120);
         put(o.screen, 0, 0, 1280, 960);
         put(o.work_area, 0, 0, 1280, 960);
-        const std::array params{HyprimateParameterV1{HYPRIMATE_INT, 0, {count, 0, 0, 0}},
-            HyprimateParameterV1{HYPRIMATE_INT, 0, {steps, 0, 0, 0}},
-            HyprimateParameterV1{HYPRIMATE_INT, 0, {extreme ? 1U : 0U, 0, 0, 0}}};
+        const std::array params{HyprimateParameterV1{HyprimateInt, 0, {count, 0, 0, 0}},
+            HyprimateParameterV1{HyprimateInt, 0, {steps, 0, 0, 0}},
+            HyprimateParameterV1{HyprimateInt, 0, {extreme ? 1U : 0U, 0, 0, 0}}};
         w::WorkerPacket packet{};
         w::ExecutionStatistics stats{};
         for (unsigned call = 0; call < calls; ++call) {
             if (call) {
-                job.op = HYPRIMATE_WINDOW_WORKER_ADVANCE;
+                job.op = HyprimateWindowWorkerAdvance;
                 job.serial++;
                 o.tick++;
                 job.advance_s = .05;

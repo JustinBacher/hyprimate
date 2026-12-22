@@ -33,14 +33,14 @@ namespace {
         BurnGroundRecord r{};
         r.event = event;
         r.seed_lo = seed;
-        r.flags = HYPRIMATE_WINDOW_WORKSPACE_VISIBLE | HYPRIMATE_WINDOW_MOVEMENT_ENABLED;
-        if (event == HYPRIMATE_CLOSE) r.flags |= HYPRIMATE_WINDOW_DYING;
+        r.flags = HyprimateWindowWorkspaceVisible | HyprimateWindowMovementEnabled;
+        if (event == HyprimateClose) r.flags |= HyprimateWindowDying;
         box(r.capture, to);
         box(r.from_capture, from);
         box(r.to_capture, to);
-        if (event >= HYPRIMATE_MOVE)
-            r.motion_flags = HYPRIMATE_WINDOW_MOTION_SAMPLE | HYPRIMATE_WINDOW_TRANSLATED |
-                             (event == HYPRIMATE_RESIZE ? HYPRIMATE_WINDOW_RESIZED : 0);
+        if (event >= HyprimateMove)
+            r.motion_flags = HyprimateWindowMotionSample | HyprimateWindowTranslated |
+                             (event == HyprimateResize ? HyprimateWindowResized : 0);
         r.progress = progress;
         r.sample_s = 1.F / 60;
         r.elapsed_s = 1.F / 60;
@@ -261,23 +261,23 @@ int main(int argc, char **argv) try {
                 step.capture = b(r.capture);
                 step.elapsed = r.elapsed_s;
                 step.movement_enabled = true;
-                step.dying = r.flags & HYPRIMATE_WINDOW_DYING;
-                if (r.motion_flags & HYPRIMATE_WINDOW_MOTION_SAMPLE) {
+                step.dying = r.flags & HyprimateWindowDying;
+                if (r.motion_flags & HyprimateWindowMotionSample) {
                     Motion m{};
                     m.from_capture = b(r.from_capture);
                     m.capture = b(r.to_capture);
-                    m.translated = r.motion_flags & HYPRIMATE_WINDOW_TRANSLATED;
-                    m.resized = r.motion_flags & HYPRIMATE_WINDOW_RESIZED;
+                    m.translated = r.motion_flags & HyprimateWindowTranslated;
+                    m.resized = r.motion_flags & HyprimateWindowResized;
                     m.sample_seconds = r.sample_s;
                     step.motion = m;
                 }
-                reference.stamp({b(r.capture), r.progress, r.event == HYPRIMATE_CLOSE, r.seed_lo},
+                reference.stamp({b(r.capture), r.progress, r.event == HyprimateClose, r.seed_lo},
                     p,
                     step,
-                    r.event < HYPRIMATE_MOVE);
+                    r.event < HyprimateMove);
             }
             for (const auto &notice : notices)
-                if (notice.kind == HYPRIMATE_CONTINUATION_INTERRUPTED)
+                if (notice.kind == HyprimateContinuationInterrupted)
                     reference.release_routed(notice.event_seed, notice.producer_token);
             HyprimateContinuationScreenV1 frame{tick, time, dt, 96, 64, {0, 0}};
             HyprimateContinuationFrameResultV1 result{};
@@ -387,22 +387,22 @@ int main(int argc, char **argv) try {
         close_only_consumer, close_only_native, {0, 0, 960, 640}, 11, 3102, close_only_field);
     auto overlap =
         runner(overlap_consumer, overlap_native, {0, 0, 960, 640}, 11, 3103, overlap_field);
-    move_only({record(HYPRIMATE_MOVE, isolatedA, isolatedB, 1.F, 301)}, .016);
+    move_only({record(HyprimateMove, isolatedA, isolatedB, 1.F, 301)}, .016);
     require(move_only_field.movement > 0 && move_only_field.scorch == 0,
         "Move continuation did not remain isolated in the movement channel");
     require(move_only_field.ragged_movement_edge(), "Move continuation has a rectangular edge");
-    close_only({record(HYPRIMATE_CLOSE, isolatedA, isolatedA, .6F, 302)}, .016);
+    close_only({record(HyprimateClose, isolatedA, isolatedA, .6F, 302)}, .016);
     require(close_only_field.scorch > 0 && close_only_field.movement == 0,
         "Close continuation did not remain isolated in the scorch channel");
     const std::vector<BurnGroundRecord> simultaneous{
-        record(HYPRIMATE_CLOSE, isolatedA, isolatedA, .6F, 303),
-        record(HYPRIMATE_MOVE, isolatedA, isolatedB, 1.F, 304)};
+        record(HyprimateClose, isolatedA, isolatedA, .6F, 303),
+        record(HyprimateMove, isolatedA, isolatedB, 1.F, 304)};
     overlap(simultaneous, .016);
     require(overlap_field.scorch > 0 && overlap_field.movement > 0 && overlap_field.overlap > 0,
         "overlapping Close and Move records did not retain both visible channels");
     for (int i = 0; i < 200; ++i) overlap({}, .025);
     require(overlap_field.scorch == 0 && overlap_field.movement == 0 &&
-                overlap({}, .025) == HYPRIMATE_CONTINUATION_COMPLETE,
+                overlap({}, .025) == HyprimateContinuationComplete,
         "overlapping ground channels did not cleanly heal");
 
     s::Instance move_visual_consumer, no_debris_consumer, close_visual_consumer,
@@ -439,7 +439,7 @@ int main(int argc, char **argv) try {
         true);
     const Box visualScreen{0, 0, 960, 640}, visualClose{100, 130, 400, 250};
     const Box visualFrom{400, 180, 320, 220}, visualTo{650, 200, 320, 220};
-    auto move_record = record(HYPRIMATE_MOVE, visualFrom, visualTo, 1.F, 401);
+    auto move_record = record(HyprimateMove, visualFrom, visualTo, 1.F, 401);
     move_visual({move_record}, .016);
     require(move_visual_pixels.visible > 0 && move_visual_pixels.ragged_visual_edge(),
         "POST_WALLPAPER Move trail is invisible or has a rectangular edge");
@@ -500,7 +500,7 @@ int main(int argc, char **argv) try {
     require(hotContact() >= 3, "fast retrace detached the hot trail from the moving edge");
     for (int i = 0; i < 4; ++i) no_debris({}, .15);
     require(hotContact() == 0, "contact reheated the persistent scorch");
-    auto close_record = record(HYPRIMATE_CLOSE, visualClose, visualClose, 0.F, 402);
+    auto close_record = record(HyprimateClose, visualClose, visualClose, 0.F, 402);
     close_visual({close_record}, .016);
     require(close_visual_pixels.visible > 0,
         "POST_WALLPAPER Close rendered no visible pixels: " +
@@ -538,7 +538,7 @@ int main(int argc, char **argv) try {
     require(overlap_visual_pixels.differs(close_visual_pixels),
         "POST_WALLPAPER overlap did not add Move to Close output");
     for (int i = 0; i < 200; ++i) overlap_visual({}, .025);
-    require(overlap_visual({}, .025) == HYPRIMATE_CONTINUATION_COMPLETE &&
+    require(overlap_visual({}, .025) == HyprimateContinuationComplete &&
                 overlap_visual_pixels.visible == 0,
         "POST_WALLPAPER visual continuation did not clean up after healing");
     s::Instance visual_left_consumer, visual_right_consumer;
@@ -558,7 +558,7 @@ int main(int argc, char **argv) try {
         visual_right_pixels,
         true);
     const Box acrossOutputs{795, 80, 250, 240};
-    const auto sharedClose = record(HYPRIMATE_CLOSE, acrossOutputs, acrossOutputs, 0.F, 505);
+    const auto sharedClose = record(HyprimateClose, acrossOutputs, acrossOutputs, 0.F, 505);
     visual_left({sharedClose}, .016);
     visual_right({sharedClose}, .016);
     const auto leftWorldCoverage = visual_left_pixels.visible_in_x(leftScreen, 820, 940);
@@ -576,17 +576,17 @@ int main(int argc, char **argv) try {
         run({value}, .016);
         destination({value}, .016);
     };
-    crossStep(record(HYPRIMATE_OPEN, crossA, crossA, .35F, 71));
-    crossStep(record(HYPRIMATE_CLOSE, crossA, crossA, .6F, 71));
-    crossStep(record(HYPRIMATE_MOVE, crossA, crossB, 1, 72));
-    crossStep(record(HYPRIMATE_RESIZE, crossB, crossC, 1, 72));
+    crossStep(record(HyprimateOpen, crossA, crossA, .35F, 71));
+    crossStep(record(HyprimateClose, crossA, crossA, .6F, 71));
+    crossStep(record(HyprimateMove, crossA, crossB, 1, 72));
+    crossStep(record(HyprimateResize, crossB, crossC, 1, 72));
     require(native.active(1) && other_native.active(1),
         "diagonal sweep did not affect both output partitions");
     require(native_field.scorch > 0 && native_field.movement > 0 && native_field.overlap > 0,
         "ground replay did not preserve independent, overlapping scorch and movement channels");
     require(native_field.ragged_movement_edge(),
         "movement damage edge collapsed to a rectangular footprint");
-    require(destination({}, .02) == HYPRIMATE_CONTINUATION_RUNNING,
+    require(destination({}, .02) == HyprimateContinuationRunning,
         "destination clock advances independently");
     // The opt-in visual continuation samples each output's own asymmetric source.
     std::vector<unsigned char> source_a(96 * 64 * 4), source_b(96 * 64 * 4);
@@ -625,14 +625,14 @@ int main(int argc, char **argv) try {
     environment_a.original_uv = environment_b.original_uv = {0, 0, 1, 1};
     // Switch the finish on an already cooling trail without changing the
     // program, re-stamping the paper, or advancing the simulation clock.
-    for (const auto event : {HYPRIMATE_MOVE, HYPRIMATE_RESIZE}) {
+    for (const auto event : {HyprimateMove, HyprimateResize}) {
         s::Instance consumer;
         require(consumer.initialize_continuation(program, 1, 96, 64, error), error);
         CBurnGround ground;
         FieldShape pixels;
         auto render = runner(consumer, ground, leftScreen, 11, 9411, pixels, true, &environment_a);
         const Box from{124, 113, 420, 326};
-        const Box to{374, 113, event == HYPRIMATE_RESIZE ? 170. : 420., 326};
+        const Box to{374, 113, event == HyprimateResize ? 170. : 420., 326};
         auto sample = record(event, from, to, 1.F, 9411);
         sample.fragment_density = sample.smoke_density = sample.ember_density = 0;
         render({sample}, .016);
@@ -674,9 +674,9 @@ int main(int argc, char **argv) try {
         FieldShape pixels;
         auto render = runner(consumer, ground, leftScreen, 11, 9412, pixels, true, &environment_a);
         const Box small{371, 144, 180, 224}, large{123, 144, 428, 224};
-        render({record(HYPRIMATE_RESIZE, small, large, 1.F, 9412)}, .016);
+        render({record(HyprimateResize, small, large, 1.F, 9412)}, .016);
         require(!pixels.visible, "expansion scorched untouched wallpaper");
-        render({record(HYPRIMATE_RESIZE, large, small, 1.F, 9412)}, .016);
+        render({record(HyprimateResize, large, small, 1.F, 9412)}, .016);
         render({}, .12);
         require(pixels.visible, "contracting edge left no trail");
         for (int y = 0; y < 64; ++y)
@@ -711,10 +711,9 @@ int main(int argc, char **argv) try {
         true,
         &environment_b);
     const Box wallpaperFrom{400, 180, 320, 220}, wallpaperTo{650, 200, 320, 220};
-    wallpaper_left({record(HYPRIMATE_MOVE, wallpaperFrom, wallpaperTo, 1.F, 9401)}, .016);
+    wallpaper_left({record(HyprimateMove, wallpaperFrom, wallpaperTo, 1.F, 9401)}, .016);
     const Box wallpaperFromRight{1360, 180, 320, 220}, wallpaperToRight{1610, 200, 320, 220};
-    wallpaper_right(
-        {record(HYPRIMATE_MOVE, wallpaperFromRight, wallpaperToRight, 1.F, 9401)}, .016);
+    wallpaper_right({record(HyprimateMove, wallpaperFromRight, wallpaperToRight, 1.F, 9401)}, .016);
     require(wallpaper_left_pixels.visible > 0 && wallpaper_right_pixels.visible > 0,
         "wallpaper-backed Burn movement rendered no visible visual field");
     require(wallpaper_left_pixels.differs(wallpaper_right_pixels),
@@ -728,7 +727,7 @@ int main(int argc, char **argv) try {
 
     // Let a fresh strip heal before its shreds land. With no surface, smoke
     // or embers, only the airborne paper can respond to a change of print.
-    auto peel = record(HYPRIMATE_RESIZE, {50, 80, 320, 440}, {50, 80, 80, 440}, 1.F, 9401);
+    auto peel = record(HyprimateResize, {50, 80, 320, 440}, {50, 80, 80, 440}, 1.F, 9401);
     peel.scorch_lifetime = peel.smoke_density = peel.ember_density = 0;
     peel.healing_duration = .04F;
     peel.fragment_density = 2;
@@ -743,22 +742,22 @@ int main(int argc, char **argv) try {
     glDeleteTextures(1, &sourceTextureA);
     glDeleteTextures(1, &sourceTextureB);
     const Box a{100, 100, 250, 190}, b{160, 145, 250, 190}, c{200, 145, 180, 240};
-    run({record(HYPRIMATE_OPEN, a, a, .4F, 1)}, .016);
-    run({record(HYPRIMATE_OPEN, a, a, 1.F, 1), record(HYPRIMATE_CLOSE, a, a, .55F, 2)}, .016);
-    run({record(HYPRIMATE_MOVE, a, b, 1, 3)}, .016);
-    run({record(HYPRIMATE_RESIZE, b, c, 1, 3)}, .016);
+    run({record(HyprimateOpen, a, a, .4F, 1)}, .016);
+    run({record(HyprimateOpen, a, a, 1.F, 1), record(HyprimateClose, a, a, .55F, 2)}, .016);
+    run({record(HyprimateMove, a, b, 1, 3)}, .016);
+    run({record(HyprimateResize, b, c, 1, 3)}, .016);
     const HyprimateContinuationNoticeV1 interrupted{
-        3, 1, 3, 11, HYPRIMATE_CONTINUATION_INTERRUPTED, 1, 0};
+        3, 1, 3, 11, HyprimateContinuationInterrupted, 1, 0};
     run({}, .016, std::span(&interrupted, 1));
     for (int i = 0; i < 40; ++i)
-        run({record(HYPRIMATE_MOVE,
+        run({record(HyprimateMove,
                 {double(i * 10), 80, 200, 200},
                 {double(i * 10 + 10), 90, 200, 200},
                 1,
                 10 + i)},
             .016);
     for (int i = 0; i < 200; ++i) run({}, .025);
-    require(run({}, .025) == HYPRIMATE_CONTINUATION_COMPLETE, "terminal healing");
+    require(run({}, .025) == HyprimateContinuationComplete, "terminal healing");
     require(native_field.scorch == 0 && native_field.movement == 0 && native_field.overlap == 0,
         "healed continuation retained visible scorch or movement field data");
     glDeleteFramebuffers(1, &fbo);

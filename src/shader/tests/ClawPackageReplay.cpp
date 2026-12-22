@@ -55,11 +55,11 @@ namespace {
         o.tick = tick;
         o.acquisition_seed = seed;
         o.event_seed = seed;
-        o.event = HYPRIMATE_CLOSE;
+        o.event = HyprimateClose;
         o.previous_event = HYPRIMATE_WINDOW_NO_PREVIOUS_EVENT;
-        o.phase = HYPRIMATE_WINDOW_OBSERVE;
-        o.flags = HYPRIMATE_WINDOW_DYING | HYPRIMATE_WINDOW_WORKSPACE_VISIBLE;
-        if (tick == 1) o.flags |= HYPRIMATE_WINDOW_EVENT_ENTRY;
+        o.phase = HyprimateWindowObserve;
+        o.flags = HyprimateWindowDying | HyprimateWindowWorkspaceVisible;
+        if (tick == 1) o.flags |= HyprimateWindowEventEntry;
         o.delta_s = DT;
         o.event_elapsed_s = tick * DT;
         o.requested_duration_s = DURATION;
@@ -231,16 +231,16 @@ int main(int argc, char **argv) try {
             HyprimateWindowStepResultV1 step{};
             require(instance.observe_window(wire, values, step, error),
                 "observe tick " + std::to_string(tick) + ": " + error);
-            require(step.action == HYPRIMATE_WINDOW_ACTION_NONE,
+            require(step.action == HyprimateWindowActionNone,
                 "close drove body at tick " + std::to_string(tick));
             // A COMPLETE observation ends this tick without invoking the project pass.
-            if (step.status == HYPRIMATE_WINDOW_COMPLETE) {
+            if (step.status == HyprimateWindowComplete) {
                 completed = tick;
                 break;
             }
-            require(step.status == HYPRIMATE_WINDOW_DRAW,
+            require(step.status == HyprimateWindowDraw,
                 "unexpected close status at tick " + std::to_string(tick));
-            wire.phase = HYPRIMATE_WINDOW_PROJECT;
+            wire.phase = HyprimateWindowProject;
             wire.delta_s = 0;
             s::Frame frame{.tick = tick,
                 .seed = seed,
@@ -396,8 +396,8 @@ int main(int argc, char **argv) try {
         require(!instance.observe_window(wire, values, result, error),
             std::string(label) + " was admitted");
     };
-    rejection([](auto &o) { o.event = HYPRIMATE_OPEN; }, "Open event");
-    rejection([](auto &o) { o.flags |= HYPRIMATE_WINDOW_RETAINED_EVENT_ENTRY; }, "retained entry");
+    rejection([](auto &o) { o.event = HyprimateOpen; }, "Open event");
+    rejection([](auto &o) { o.flags |= HyprimateWindowRetainedEventEntry; }, "retained entry");
     {
         s::Instance instance;
         require(instance.initialize(program, WIDTH, HEIGHT, error),

@@ -214,13 +214,12 @@ namespace {
             o.tick = tick;
             o.acquisition_seed = 37;
             o.event_seed = 41;
-            o.event = HYPRIMATE_RESIZE;
+            o.event = HyprimateResize;
             o.previous_event =
-                tick == 1 ? HYPRIMATE_WINDOW_NO_PREVIOUS_EVENT : std::uint32_t{HYPRIMATE_RESIZE};
-            o.phase = HYPRIMATE_WINDOW_OBSERVE;
-            o.flags = HYPRIMATE_WINDOW_MOVEMENT_ENABLED |
-                      (moving ? HYPRIMATE_WINDOW_RESIZE_HELD : 0) |
-                      (tick == 1 ? HYPRIMATE_WINDOW_EVENT_ENTRY : 0);
+                tick == 1 ? HYPRIMATE_WINDOW_NO_PREVIOUS_EVENT : std::uint32_t{HyprimateResize};
+            o.phase = HyprimateWindowObserve;
+            o.flags = HyprimateWindowMovementEnabled | (moving ? HyprimateWindowResizeHeld : 0) |
+                      (tick == 1 ? HyprimateWindowEventEntry : 0);
             o.delta_s = DT;
             o.event_elapsed_s = tick * DT;
             o.requested_duration_s = 1;
@@ -232,9 +231,9 @@ namespace {
             put(o.screen, {0, 0, 1280, 960});
             put(o.work_area, {0, 0, 1280, 960});
             if (moving) {
-                o.motion_flags = HYPRIMATE_WINDOW_MOTION_SAMPLE | HYPRIMATE_WINDOW_RESIZED |
-                                 HYPRIMATE_WINDOW_CAPTURE_CHANGED;
-                if (step.motion->translated) o.motion_flags |= HYPRIMATE_WINDOW_TRANSLATED;
+                o.motion_flags = HyprimateWindowMotionSample | HyprimateWindowResized |
+                                 HyprimateWindowCaptureChanged;
+                if (step.motion->translated) o.motion_flags |= HyprimateWindowTranslated;
                 o.sample_s = DT;
                 put(o.motion_from_body, previous);
                 put(o.motion_from_capture, oldCapture);
@@ -243,10 +242,10 @@ namespace {
             }
             HyprimateWindowStepResultV1 result{};
             require(instance.observe_window(o, *values, result, error), "observe: " + error);
-            require(result.status == HYPRIMATE_WINDOW_DRAW ||
-                        result.status == HYPRIMATE_WINDOW_COMPLETE,
+            require(
+                result.status == HyprimateWindowDraw || result.status == HyprimateWindowComplete,
                 "invalid worker observation status at tick " + std::to_string(tick));
-            o.phase = HYPRIMATE_WINDOW_PROJECT;
+            o.phase = HyprimateWindowProject;
             o.delta_s = 0;
             const s::Frame frame{.tick = tick,
                 .event = s::Event::Resize,
@@ -386,10 +385,10 @@ namespace {
             for (const auto &value : *values) {
                 HyprimateParameterV1 parameter{};
                 if (value.type == s::ValueType::Int) {
-                    parameter.type = HYPRIMATE_INT;
+                    parameter.type = HyprimateInt;
                     parameter.words[0] = static_cast<std::uint32_t>(value.integer);
                 } else {
-                    parameter.type = HYPRIMATE_FLOAT;
+                    parameter.type = HyprimateFloat;
                     parameter.words[0] = std::bit_cast<std::uint32_t>(value.numbers[0]);
                 }
                 bank.push_back(parameter);
@@ -407,9 +406,9 @@ namespace {
             exchange.handoff_bytes = paper_interaction_handoff::V3Bytes;
             exchange.publish_eligible = true;
             HyprimateWindowWorkerJobV1 job{};
-            job.op = HYPRIMATE_WINDOW_WORKER_BEGIN;
+            job.op = HyprimateWindowWorkerBegin;
             job.serial = 1;
-            observation.phase = HYPRIMATE_WINDOW_PROJECT;
+            observation.phase = HyprimateWindowProject;
             observation.delta_s = 0;
             job.observation = observation;
             auto result = guest.run_worker(job,
@@ -435,10 +434,10 @@ namespace {
         };
         HyprimateWindowObservationV1 o{};
         o.tick = 1;
-        o.event = HYPRIMATE_RESIZE;
+        o.event = HyprimateResize;
         o.previous_event = HYPRIMATE_WINDOW_NO_PREVIOUS_EVENT;
-        o.phase = HYPRIMATE_WINDOW_PROJECT;
-        o.flags = HYPRIMATE_WINDOW_EVENT_ENTRY | HYPRIMATE_WINDOW_MOVEMENT_ENABLED;
+        o.phase = HyprimateWindowProject;
+        o.flags = HyprimateWindowEventEntry | HyprimateWindowMovementEnabled;
         o.delta_s = 0;
         o.requested_duration_s = 1;
         o.scale = 1;
@@ -460,19 +459,19 @@ namespace {
         require(bad_project.initialize(program, 320, 240, error), error);
         put(o.capture, {0, 0, 335, 250});
         put(o.body, trace[1]);
-        o.motion_flags = HYPRIMATE_WINDOW_MOTION_SAMPLE | HYPRIMATE_WINDOW_RESIZED |
-                         HYPRIMATE_WINDOW_CAPTURE_CHANGED;
+        o.motion_flags =
+            HyprimateWindowMotionSample | HyprimateWindowResized | HyprimateWindowCaptureChanged;
         o.sample_s = DT;
         put(o.motion_from_body, trace[0]);
         put(o.motion_from_capture, {0, 0, 320, 240});
         put(o.motion_body, trace[1]);
         put(o.motion_capture, {0, 0, 335, 250});
-        o.phase = HYPRIMATE_WINDOW_OBSERVE;
+        o.phase = HyprimateWindowObserve;
         o.delta_s = DT;
         require(bad_project.observe_window(o, *values, rejected, error) &&
-                    rejected.status == HYPRIMATE_WINDOW_DRAW,
+                    rejected.status == HyprimateWindowDraw,
             "valid resize observation rejected: " + error);
-        o.phase = HYPRIMATE_WINDOW_PROJECT;
+        o.phase = HyprimateWindowProject;
         o.delta_s = 0;
         put(o.capture, {0, 0, oversizedCapture, 250});
         const s::Frame badFrame{.tick = 1,
@@ -512,7 +511,7 @@ namespace {
             std::vector<HyprimateParameterV1> bank;
             for (const auto &value : *values) {
                 HyprimateParameterV1 parameter{};
-                parameter.type = value.type == s::ValueType::Int ? HYPRIMATE_INT : HYPRIMATE_FLOAT;
+                parameter.type = value.type == s::ValueType::Int ? HyprimateInt : HyprimateFloat;
                 parameter.words[0] = value.type == s::ValueType::Int
                                          ? static_cast<std::uint32_t>(value.integer)
                                          : std::bit_cast<std::uint32_t>(value.numbers[0]);
@@ -541,19 +540,19 @@ namespace {
             exchange.publish_eligible = true;
             exchange.presentation_checkpoints = true;
             HyprimateWindowWorkerJobV1 job{};
-            job.op = HYPRIMATE_WINDOW_WORKER_BEGIN;
+            job.op = HyprimateWindowWorkerBegin;
             job.serial = 1;
             auto &o = job.observation;
             o.tick = input.empty() ? 1 : 3;
             o.acquisition_seed = 37;
             o.event_seed = 41;
             o.event = event;
-            o.phase = HYPRIMATE_WINDOW_PROJECT;
+            o.phase = HyprimateWindowProject;
             o.scale = scale;
-            o.flags = HYPRIMATE_WINDOW_EVENT_ENTRY | HYPRIMATE_WINDOW_MOVEMENT_ENABLED;
-            if (event == HYPRIMATE_RESIZE) o.flags |= HYPRIMATE_WINDOW_RESIZE_HELD;
+            o.flags = HyprimateWindowEventEntry | HyprimateWindowMovementEnabled;
+            if (event == HyprimateResize) o.flags |= HyprimateWindowResizeHeld;
             o.previous_event = input.empty() ? HYPRIMATE_WINDOW_NO_PREVIOUS_EVENT
-                                             : (from_resize ? HYPRIMATE_RESIZE : HYPRIMATE_MOVE);
+                                             : (from_resize ? HyprimateResize : HyprimateMove);
             const Box body = input.empty() ? startBody : endBody;
             const Box capture = input.empty() ? startCapture : endCapture;
             put(o.body, body);
@@ -599,16 +598,16 @@ namespace {
             if (advance) {
                 exchange.handoff = {};
                 exchange.scene_serial = 0;
-                job.op = HYPRIMATE_WINDOW_WORKER_ADVANCE;
+                job.op = HyprimateWindowWorkerAdvance;
                 job.serial = 2;
                 job.advance_s = DT;
                 o.tick = 2;
                 o.event_elapsed_s = DT;
-                o.flags &= ~HYPRIMATE_WINDOW_EVENT_ENTRY;
+                o.flags &= ~HyprimateWindowEventEntry;
                 o.previous_event = event;
-                o.motion_flags = HYPRIMATE_WINDOW_MOTION_SAMPLE | HYPRIMATE_WINDOW_TRANSLATED;
+                o.motion_flags = HyprimateWindowMotionSample | HyprimateWindowTranslated;
                 if (from_resize)
-                    o.motion_flags |= HYPRIMATE_WINDOW_RESIZED | HYPRIMATE_WINDOW_CAPTURE_CHANGED;
+                    o.motion_flags |= HyprimateWindowResized | HyprimateWindowCaptureChanged;
                 put(o.motion_from_body, startBody);
                 put(o.motion_from_capture, startCapture);
                 put(o.body, endBody);
@@ -630,11 +629,11 @@ namespace {
                 packet.pose};
         };
         const auto produced = runGuest(from_resize ? resize_path : move_path,
-            from_resize ? HYPRIMATE_RESIZE : HYPRIMATE_MOVE,
+            from_resize ? HyprimateResize : HyprimateMove,
             {},
             true);
         const auto received = runGuest(from_resize ? move_path : resize_path,
-            from_resize ? HYPRIMATE_MOVE : HYPRIMATE_RESIZE,
+            from_resize ? HyprimateMove : HyprimateResize,
             produced.handoff,
             false);
         PaperSurface before, after;

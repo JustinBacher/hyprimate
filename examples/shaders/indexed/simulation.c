@@ -6,7 +6,7 @@ int32_t update(void) HYPRIMATE_ENTRY("update");
 int32_t update(void) {
     if (!element_bytes) {
         HyprimateOutputV1 info;
-        if (hyprimate_output_info(0, &info) || info.kind != HYPRIMATE_INDEX_STREAM ||
+        if (hyprimate_output_info(0, &info) || info.kind != HyprimateIndexStream ||
             info.y < 3 || (info.type != 2 && info.type != 4))
             return 1;
         element_bytes = info.type;

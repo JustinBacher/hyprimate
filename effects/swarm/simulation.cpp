@@ -76,19 +76,19 @@ namespace {
     }
     bool number(std::uint32_t index, double &value) {
         HyprimateParameterV1 wire{};
-        if (!parameter(index, HYPRIMATE_FLOAT, wire)) return false;
+        if (!parameter(index, HyprimateFloat, wire)) return false;
         value = std::bit_cast<float>(wire.words[0]);
         return std::isfinite(value);
     }
     bool integer(std::uint32_t index, std::uint32_t &value) {
         HyprimateParameterV1 wire{};
-        if (!parameter(index, HYPRIMATE_INT, wire)) return false;
+        if (!parameter(index, HyprimateInt, wire)) return false;
         value = wire.words[0];
         return true;
     }
     bool encoded_double(std::uint32_t index, double &result) {
         HyprimateParameterV1 wire{};
-        if (!parameter(index, HYPRIMATE_VEC4, wire)) return false;
+        if (!parameter(index, HyprimateVeC4, wire)) return false;
         std::uint64_t bits = 0;
         for (unsigned i = 0; i < 4; ++i) {
             const float chunk = std::bit_cast<float>(wire.words[i]);
@@ -160,16 +160,16 @@ namespace {
     }
     EdgeSet allowed_sides(std::uint32_t wire, std::uint32_t lone_sides) {
         EdgeSet sides;
-        if (wire & HYPRIMATE_WINDOW_EDGE_SIDES_ALONE) {
+        if (wire & HyprimateWindowEdgeSidesAlone) {
             if (lone_sides & (1U << 0)) sides.add(Edge::Top);
             if (lone_sides & (1U << 1)) sides.add(Edge::Bottom);
             if (lone_sides & (1U << 2)) sides.add(Edge::Left);
             if (lone_sides & (1U << 3)) sides.add(Edge::Right);
         } else {
-            if (wire & HYPRIMATE_WINDOW_EDGE_SIDES_LEFT) sides.add(Edge::Left);
-            if (wire & HYPRIMATE_WINDOW_EDGE_SIDES_RIGHT) sides.add(Edge::Right);
-            if (wire & HYPRIMATE_WINDOW_EDGE_SIDES_TOP) sides.add(Edge::Top);
-            if (wire & HYPRIMATE_WINDOW_EDGE_SIDES_BOTTOM) sides.add(Edge::Bottom);
+            if (wire & HyprimateWindowEdgeSidesLeft) sides.add(Edge::Left);
+            if (wire & HyprimateWindowEdgeSidesRight) sides.add(Edge::Right);
+            if (wire & HyprimateWindowEdgeSidesTop) sides.add(Edge::Top);
+            if (wire & HyprimateWindowEdgeSidesBottom) sides.add(Edge::Bottom);
         }
         return sides;
     }
@@ -177,7 +177,7 @@ namespace {
         return std::bit_cast<std::uint32_t>(value);
     }
     HyprimateParameterV1 int_value(std::uint32_t value) {
-        return {HYPRIMATE_INT, 0, {value, 0, 0, 0}};
+        return {HyprimateInt, 0, {value, 0, 0, 0}};
     }
     template <typename T>
     int stage(std::uint32_t slot, const std::vector<T> &data) {
@@ -193,17 +193,17 @@ extern "C" HYPRIMATE_ENTRY("begin") std::int32_t begin() {
 }
 
 std::int32_t begin_event(const HyprimateWindowObservationV1 &observation) {
-    const bool retained = observation.flags & HYPRIMATE_WINDOW_RETAINED_EVENT_ENTRY;
-    if (!(observation.flags & HYPRIMATE_WINDOW_EVENT_ENTRY)) return TransitionMode;
+    const bool retained = observation.flags & HyprimateWindowRetainedEventEntry;
+    if (!(observation.flags & HyprimateWindowEventEntry)) return TransitionMode;
     if ((state->begun && (!retained || observation.previous_event != state->event)) ||
         (!state->begun && retained))
         return Continuity;
     if (!read_params()) return -1;
     if (!state->begun && !read_sprite()) return -1;
-    if (observation.event == HYPRIMATE_MOVE) {
+    if (observation.event == HyprimateMove) {
         // A retained Open-to-Move changes the native routing, not just the event label.
         if (state->begun) return TransitionMode;
-        constexpr auto translated = HYPRIMATE_WINDOW_MOTION_SAMPLE | HYPRIMATE_WINDOW_TRANSLATED;
+        constexpr auto translated = HyprimateWindowMotionSample | HyprimateWindowTranslated;
         if ((observation.motion_flags & translated) != translated) return TransitionMode;
         if (!fixed_capture(observation, observation.capture) ||
             !fixed_capture(observation, observation.motion_from_capture) ||
@@ -216,10 +216,10 @@ std::int32_t begin_event(const HyprimateWindowObservationV1 &observation) {
                 .screen = box(observation.screen)});
         remember_placement(
             observation.motion_from_capture, observation.motion_from_body, observation.screen);
-    } else if (observation.event == HYPRIMATE_OPEN || observation.event == HYPRIMATE_CLOSE) {
-        const bool closing = observation.event == HYPRIMATE_CLOSE;
+    } else if (observation.event == HyprimateOpen || observation.event == HyprimateClose) {
+        const bool closing = observation.event == HyprimateClose;
         if (state->begun) {
-            if (!closing || (state->event != HYPRIMATE_OPEN && state->event != HYPRIMATE_MOVE))
+            if (!closing || (state->event != HyprimateOpen && state->event != HyprimateMove))
                 return TransitionMode;
             // Tiling can resize a window after Open placed its creatures. The
             // model continues loose agents from where they are toward the new
@@ -232,7 +232,7 @@ std::int32_t begin_event(const HyprimateWindowObservationV1 &observation) {
             return CaptureGeometry;
         const auto reported = hyprimate_window_edge_sides();
         if (reported < 0) return -1;
-        if (!(reported & HYPRIMATE_WINDOW_EDGE_SIDES_AVAILABLE)) return EdgeUnavailable;
+        if (!(reported & HyprimateWindowEdgeSidesAvailable)) return EdgeUnavailable;
         const auto sides = allowed_sides(static_cast<std::uint32_t>(reported), state->lone_sides);
         if (sides.empty()) return EdgeEmpty;
         const auto &capture = closing ? observation.capture : observation.rest_capture;
@@ -263,14 +263,14 @@ extern "C" HYPRIMATE_ENTRY("observe") std::int32_t observe() {
     }
     if (!std::isfinite(observation.scale) || observation.scale <= 0) return CaptureGeometry;
     state->scale = observation.scale;
-    if (observation.event == HYPRIMATE_CLOSE) {
+    if (observation.event == HyprimateClose) {
         if (!fixed_capture(observation, observation.capture)) return CaptureGeometry;
         if (const auto error = placement_error(observation)) return error;
     }
-    if (observation.event == HYPRIMATE_OPEN) {
+    if (observation.event == HyprimateOpen) {
         // Native keeps the Open solver while motion re-cuts its tile homes.
         // Rest-only updates do not move it. Close latches its own capture placement.
-        if (observation.motion_flags & HYPRIMATE_WINDOW_MOTION_SAMPLE) {
+        if (observation.motion_flags & HyprimateWindowMotionSample) {
             if (!fixed_capture(observation, observation.motion_capture)) return CaptureGeometry;
             state->swarm.update_movement({.capture = box(observation.motion_capture),
                 .body = box(observation.motion_body),
@@ -279,16 +279,16 @@ extern "C" HYPRIMATE_ENTRY("observe") std::int32_t observe() {
                 observation.motion_capture, observation.motion_body, observation.screen);
         }
     }
-    if (observation.event == HYPRIMATE_MOVE) {
+    if (observation.event == HyprimateMove) {
         // begin_event already read this immutable observation's parameter bank.
         if (!entering && !read_params()) return -1;
-        if (!(observation.flags & HYPRIMATE_WINDOW_MOVEMENT_ENABLED)) {
+        if (!(observation.flags & HyprimateWindowMovementEnabled)) {
             HyprimateWindowStepResultV1 result{};
-            result.status = HYPRIMATE_WINDOW_COMPLETE;
+            result.status = HyprimateWindowComplete;
             return hyprimate_window_step_result(&result);
         }
         if (!fixed_capture(observation, observation.capture)) return CaptureGeometry;
-        if (observation.motion_flags & HYPRIMATE_WINDOW_MOTION_SAMPLE) {
+        if (observation.motion_flags & HyprimateWindowMotionSample) {
             if (!fixed_capture(observation, observation.motion_from_capture) ||
                 !fixed_capture(observation, observation.motion_capture))
                 return CaptureGeometry;
@@ -301,13 +301,13 @@ extern "C" HYPRIMATE_ENTRY("observe") std::int32_t observe() {
         state->swarm.set_movement_params(state->params);
     }
     const bool active = state->swarm.advance(observation.delta_s,
-        (observation.flags & HYPRIMATE_WINDOW_MOVEMENT_ENABLED) &&
-            (observation.flags & HYPRIMATE_WINDOW_MOVE_HELD));
+        (observation.flags & HyprimateWindowMovementEnabled) &&
+            (observation.flags & HyprimateWindowMoveHeld));
     HyprimateWindowStepResultV1 result{};
-    result.status = active ? HYPRIMATE_WINDOW_DRAW : HYPRIMATE_WINDOW_COMPLETE;
-    if (active && observation.event == HYPRIMATE_OPEN &&
-        (observation.flags & HYPRIMATE_WINDOW_EVENT_ENTRY)) {
-        result.action = HYPRIMATE_WINDOW_DRIVE;
+    result.status = active ? HyprimateWindowDraw : HyprimateWindowComplete;
+    if (active && observation.event == HyprimateOpen &&
+        (observation.flags & HyprimateWindowEventEntry)) {
+        result.action = HyprimateWindowDrive;
         for (unsigned i = 0; i < 4; ++i) result.body[i] = observation.goal_body[i];
     }
     return hyprimate_window_step_result(&result);
@@ -367,8 +367,8 @@ extern "C" HYPRIMATE_ENTRY("project") std::int32_t project() {
     values[PASS_PROJECT_CREATURE_COUNT] = int_value(meshes.creatures.size());
     values[PASS_PROJECT_CUT_COUNT] = int_value(meshes.walking_cut.size());
     values[PASS_PROJECT_CORNER_RADIUS] = {
-        HYPRIMATE_FLOAT, 0, {float_word(meshes.corner_radius), 0, 0, 0}};
-    values[PASS_PROJECT_LAYER_DATA] = {HYPRIMATE_VEC4,
+        HyprimateFloat, 0, {float_word(meshes.corner_radius), 0, 0, 0}};
+    values[PASS_PROJECT_LAYER_DATA] = {HyprimateVeC4,
         0,
         {float_word(size.x),
             float_word(size.y),
@@ -379,7 +379,7 @@ extern "C" HYPRIMATE_ENTRY("project") std::int32_t project() {
     values[PASS_PROJECT_STANDING_PRESENT] = int_value(standing_present ? 1 : 0);
     values[PASS_PROJECT_SMOOTHING_PRESENT] = int_value(meshes.smoothing_radius > 0.0 ? 1 : 0);
     values[PASS_PROJECT_OUTPUT_INVERSE_SIZE] = {
-        HYPRIMATE_VEC2, 0, {float_word(1.0 / source.w), float_word(1.0 / source.h), 0, 0}};
+        HyprimateVeC2, 0, {float_word(1.0 / source.w), float_word(1.0 / source.h), 0, 0}};
     return stage(0, meshes.mask) || stage(1, meshes.walking_cut) || stage(2, meshes.creatures) ||
            stage(3, meshes.content) || stage(4, meshes.pieces) || stage(5, meshes.bodies) ||
            hyprimate_set_parameters(0, values.data(), static_cast<std::uint32_t>(values.size())) ||

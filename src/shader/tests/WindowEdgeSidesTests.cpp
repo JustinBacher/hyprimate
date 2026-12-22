@@ -14,10 +14,10 @@
 namespace {
     using namespace hyprimate::shader;
 
-    constexpr std::uint32_t AVAILABLE = HYPRIMATE_WINDOW_EDGE_SIDES_AVAILABLE;
-    constexpr std::uint32_t ALONE = HYPRIMATE_WINDOW_EDGE_SIDES_ALONE;
-    constexpr std::uint32_t TOP = 1U << HYPRIMATE_WINDOW_EDGE_TOP;
-    constexpr std::uint32_t RIGHT = 1U << HYPRIMATE_WINDOW_EDGE_RIGHT;
+    constexpr std::uint32_t AVAILABLE = HyprimateWindowEdgeSidesAvailable;
+    constexpr std::uint32_t ALONE = HyprimateWindowEdgeSidesAlone;
+    constexpr std::uint32_t TOP = 1U << HyprimateWindowEdgeTop;
+    constexpr std::uint32_t RIGHT = 1U << HyprimateWindowEdgeRight;
 
     Package fixture(std::string wasm) {
         Package package;
@@ -52,8 +52,8 @@ namespace {
         input.tick = tick;
         input.event = static_cast<std::uint32_t>(event);
         input.previous_event = HYPRIMATE_WINDOW_NO_PREVIOUS_EVENT;
-        input.phase = HYPRIMATE_WINDOW_OBSERVE;
-        input.flags = HYPRIMATE_WINDOW_EVENT_ENTRY;
+        input.phase = HyprimateWindowObserve;
+        input.flags = HyprimateWindowEventEntry;
         input.requested_duration_s = input.scale = 1;
         for (double *box : {input.body,
                  input.capture,
@@ -69,7 +69,7 @@ namespace {
         HyprimateWindowObservationV1 input,
         std::uint32_t mask,
         std::string &error) {
-        input.phase = HYPRIMATE_WINDOW_PROJECT;
+        input.phase = HyprimateWindowProject;
         Frame frame{};
         frame.tick = input.tick;
         frame.event = static_cast<Event>(input.event);
@@ -126,7 +126,7 @@ namespace {
         CHECK(instance.observe_window(resize, *values, step, error));
         CHECK(projected_mask(instance, resize, 0, error));
         auto bypass = observation(5, Event::Open);
-        bypass.flags |= HYPRIMATE_WINDOW_WORKSPACE_BYPASS;
+        bypass.flags |= HyprimateWindowWorkspaceBypass;
         CHECK(!instance.observe_window(bypass, *values, step, error, AVAILABLE | TOP));
         CHECK(instance.observe_window(bypass, *values, step, error));
     }

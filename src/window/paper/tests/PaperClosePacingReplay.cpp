@@ -84,10 +84,10 @@ int main(int argc, char **argv) try {
         o.tick = tick;
         o.acquisition_seed = 37;
         o.event_seed = 41;
-        o.event = HYPRIMATE_CLOSE;
+        o.event = HyprimateClose;
         o.previous_event = HYPRIMATE_WINDOW_NO_PREVIOUS_EVENT;
-        o.phase = HYPRIMATE_WINDOW_OBSERVE;
-        o.flags = HYPRIMATE_WINDOW_DYING | (tick == 1 ? HYPRIMATE_WINDOW_EVENT_ENTRY : 0);
+        o.phase = HyprimateWindowObserve;
+        o.flags = HyprimateWindowDying | (tick == 1 ? HyprimateWindowEventEntry : 0);
         o.delta_s = delta;
         o.sample_s = delta;
         o.event_elapsed_s = elapsed;
@@ -109,7 +109,7 @@ int main(int argc, char **argv) try {
             .width = 320,
             .height = 240,
             .scale = 1};
-        o.phase = HYPRIMATE_WINDOW_PROJECT;
+        o.phase = HyprimateWindowProject;
         o.delta_s = 0;
         const auto status = instance.project_worker_window(o, frame, error);
         require(status != s::WindowProjectStatus::Error, "project: " + error);

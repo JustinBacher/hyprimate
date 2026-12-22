@@ -42,7 +42,7 @@ struct State {
     std::array<std::uint32_t, 15> words{};
     double width = 0, height = 0, backlog = 0;
     std::uint64_t serial = 0;
-    std::uint32_t event = HYPRIMATE_OPEN;
+    std::uint32_t event = HyprimateOpen;
 };
 alignas(State) std::byte storage[sizeof(State)];
 State *state = nullptr;
@@ -58,7 +58,7 @@ bool valid_box(Box b) {
         b.h <= paper_interaction_handoff::MaxLogicalExtent;
 }
 bool geometry(const HyprimateWindowObservationV1 &o) {
-    return (o.event == HYPRIMATE_OPEN || o.event == HYPRIMATE_CLOSE) &&
+    return (o.event == HyprimateOpen || o.event == HyprimateClose) &&
         std::isfinite(o.scale) && o.scale > 0 && valid_box(box(o.capture)) && valid_box(box(o.body));
 }
 // Ascending manifest-name order. Native settings are stored as floats.
@@ -73,7 +73,7 @@ bool parameters(std::array<std::uint32_t, 15> &words, PaperParams &p) {
     for (std::uint32_t i = 0; i < words.size(); ++i) {
         HyprimateParameterV1 value{};
         const bool integer = indices[i] == PARAM_CRUMPLE_ORIGIN || indices[i] == PARAM_FORCE_DIRECTION || indices[i] == PARAM_SIMULATION_QUALITY;
-        if (hyprimate_parameter(indices[i], &value) != 0 || value.type != (integer ? HYPRIMATE_INT : HYPRIMATE_FLOAT)) return false;
+        if (hyprimate_parameter(indices[i], &value) != 0 || value.type != (integer ? HyprimateInt : HyprimateFloat)) return false;
         words[i] = value.words[0];
         if (integer) {
             const std::uint32_t lo = indices[i] == PARAM_SIMULATION_QUALITY ? 1 : 0;
@@ -152,7 +152,7 @@ bool project(const HyprimateWindowObservationV1 &o) {
     pose.progress = 1;
     pose.bounds[0]=left; pose.bounds[1]=top; pose.bounds[2]=clipped_right-left; pose.bounds[3]=bottom-top;
     if (clipped) {
-        pose.flags = HYPRIMATE_WINDOW_CLIP_PRESENT;
+        pose.flags = HyprimateWindowClipPresent;
         std::copy(std::begin(pose.bounds), std::end(pose.bounds), std::begin(pose.clip));
     }
     return hyprimate_window_stage_output(0,vertices.data(),vertices.size_bytes()) == 0 &&
@@ -173,7 +173,7 @@ extern "C" HYPRIMATE_ENTRY("simulate") std::int32_t simulate() {
     std::array<std::uint32_t, 15> words{};
     PaperParams p;
     if (!parameters(words,p)) return -1;
-    if (state && state->event == HYPRIMATE_OPEN && publication.last_drawn_serial &&
+    if (state && state->event == HyprimateOpen && publication.last_drawn_serial &&
         publication.last_drawn_serial != state->drawn_serial) {
         if (publication.last_drawn_serial != state->candidate_serial) return -1;
         // Open checkpoints are best effort: retain the newest eight, as before.
@@ -182,17 +182,17 @@ extern "C" HYPRIMATE_ENTRY("simulate") std::int32_t simulate() {
         state->drawn_serial = std::exchange(state->candidate_serial, 0);
     }
     Vec2 cursor{.5,.5};
-    if (o.flags & HYPRIMATE_WINDOW_POINTER_VALID) {
+    if (o.flags & HyprimateWindowPointerValid) {
         if (!std::isfinite(o.pointer[0]) || !std::isfinite(o.pointer[1])) return -1;
         cursor={std::clamp((o.pointer[0]-o.capture[0])/o.capture[2],0.,1.),
                 std::clamp((o.pointer[1]-o.capture[1])/o.capture[3],0.,1.)};
     }
-    if (job.op == HYPRIMATE_WINDOW_WORKER_BEGIN) {
+    if (job.op == HyprimateWindowWorkerBegin) {
         if (state || job.advance_s != 0 || publication.open_to_close) return -1;
         state = new (storage) State{};
         state->words=words; state->params=p; state->width=o.capture[2]; state->height=o.capture[3]; state->serial=job.serial;
         state->event=o.event;
-        if (o.event == HYPRIMATE_OPEN) {
+        if (o.event == HyprimateOpen) {
             if (!state->solver.setup_open(p,o.event_seed,{state->width,state->height},cursor)) return -1;
             flat(state->surface,state->width,state->height);
         } else {
@@ -210,9 +210,9 @@ extern "C" HYPRIMATE_ENTRY("simulate") std::int32_t simulate() {
             if (received == 0) state->surface = std::move(initial);
             else state->solver.frame(state->surface);
         }
-    } else if (job.op == HYPRIMATE_WINDOW_WORKER_ADVANCE && publication.open_to_close) {
+    } else if (job.op == HyprimateWindowWorkerAdvance && publication.open_to_close) {
         const auto close_serial = publication.rollback_serial;
-        if (!state || state->event != HYPRIMATE_OPEN || o.event != HYPRIMATE_CLOSE ||
+        if (!state || state->event != HyprimateOpen || o.event != HyprimateClose ||
             job.serial <= state->serial || job.advance_s != 0 || !close_serial) return -1;
         auto *checkpoint = state->published.find(close_serial);
         if (!checkpoint) return -1;
@@ -224,7 +224,7 @@ extern "C" HYPRIMATE_ENTRY("simulate") std::int32_t simulate() {
         state->solver.begin(Transition::Close,p,o.event_seed,{state->width,state->height},cursor);
         if (!state->solver.active()) return -1;
         state->solver.frame(state->surface);
-    } else if (job.op == HYPRIMATE_WINDOW_WORKER_ADVANCE) {
+    } else if (job.op == HyprimateWindowWorkerAdvance) {
         if (!state || job.serial <= state->serial || words != state->words ||
             o.event != state->event || o.capture[2] != state->width || o.capture[3] != state->height) return -1;
         state->serial=job.serial;
@@ -239,13 +239,13 @@ extern "C" HYPRIMATE_ENTRY("simulate") std::int32_t simulate() {
             const double dt=std::min(state->backlog,PUBLICATION_SLICE);
             state->backlog-=dt;
             if (!state->solver.advance(dt)) {
-                const HyprimateWindowWorkerResultV1 done{HYPRIMATE_WINDOW_WORKER_COMPLETE,0};
+                const HyprimateWindowWorkerResultV1 done{HyprimateWindowWorkerComplete,0};
                 return hyprimate_worker_result(&done);
             }
             if (publication.publish_eligible) state->solver.frame(state->surface);
         }
     } else return -1;
-    if (state->event == HYPRIMATE_OPEN && publication.publish_eligible) {
+    if (state->event == HyprimateOpen && publication.publish_eligible) {
         state->candidate = state->solver;
         state->candidate_serial = job.serial;
     }
@@ -258,13 +258,13 @@ extern "C" HYPRIMATE_ENTRY("simulate") std::int32_t simulate() {
         // of whether this pose contains geometry.
         pose.progress = state->solver.pending_open_steps() ? 0 : 1;
         pose.bounds[2] = o.capture[2]; pose.bounds[3] = o.capture[3];
-        const HyprimateWindowWorkerResultV1 result{HYPRIMATE_WINDOW_WORKER_POSE,0};
+        const HyprimateWindowWorkerResultV1 result{HyprimateWindowWorkerPose,0};
         return hyprimate_window_stage_output(0,nullptr,0) == 0 &&
             hyprimate_window_stage_output(1,nullptr,0) == 0 &&
             hyprimate_window_stage_output(2,nullptr,0) == 0 &&
             hyprimate_window_pose_result(&pose) == 0 && hyprimate_worker_result(&result) == 0 ? 0 : -1;
     }
     if (!project(o)) return -1;
-    const HyprimateWindowWorkerResultV1 result{HYPRIMATE_WINDOW_WORKER_POSE,0};
+    const HyprimateWindowWorkerResultV1 result{HyprimateWindowWorkerPose,0};
     return hyprimate_worker_result(&result);
 }

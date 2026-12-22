@@ -451,7 +451,7 @@ namespace {
             wire.event_seed = event_seed;
             wire.event = static_cast<std::uint32_t>(event);
             wire.previous_event = previous_event;
-            wire.phase = HYPRIMATE_WINDOW_OBSERVE;
+            wire.phase = HyprimateWindowObserve;
             wire.flags = flags;
             wire.delta_s = delta;
             wire.event_elapsed_s = elapsed;
@@ -464,13 +464,13 @@ namespace {
             put_box(wire.screen, screen);
             put_box(wire.work_area, screen);
             if (motion) {
-                wire.motion_flags = HYPRIMATE_WINDOW_MOTION_SAMPLE;
+                wire.motion_flags = HyprimateWindowMotionSample;
                 if (!close(motion->first.x, motion->second.x) || !close(motion->first.y, motion->second.y))
-                    wire.motion_flags |= HYPRIMATE_WINDOW_TRANSLATED;
+                    wire.motion_flags |= HyprimateWindowTranslated;
                 if (!close(motion->first.w, motion->second.w) || !close(motion->first.h, motion->second.h))
-                    wire.motion_flags |= HYPRIMATE_WINDOW_RESIZED;
-                if ((wire.motion_flags & (HYPRIMATE_WINDOW_TRANSLATED | HYPRIMATE_WINDOW_RESIZED)) != 0)
-                    wire.motion_flags |= HYPRIMATE_WINDOW_CAPTURE_CHANGED;
+                    wire.motion_flags |= HyprimateWindowResized;
+                if ((wire.motion_flags & (HyprimateWindowTranslated | HyprimateWindowResized)) != 0)
+                    wire.motion_flags |= HyprimateWindowCaptureChanged;
                 put_box(wire.motion_from_body, motion->first);
                 put_box(wire.motion_from_capture, motion->first);
                 put_box(wire.motion_body, motion->second);
@@ -478,7 +478,7 @@ namespace {
                 wire.sample_s = FRAME_SECONDS;
             }
             if (edge) {
-                wire.edge = HYPRIMATE_WINDOW_EDGE_BOTTOM;
+                wire.edge = HyprimateWindowEdgeBottom;
                 wire.edge_frame[0] = edge->edge_distance;
                 wire.edge_frame[1] = edge->capture_far;
                 wire.edge_frame[2] = edge->body_near;
@@ -500,39 +500,39 @@ namespace {
                 fail("input contract mismatch at " + context + " Observe: " +
                     (error.empty() ? "runtime returned no diagnostic" : error));
 
-            const bool entry = (wire.flags & HYPRIMATE_WINDOW_EVENT_ENTRY) != 0;
+            const bool entry = (wire.flags & HyprimateWindowEventEntry) != 0;
             if (entry) event_native_origin = native.frame({wire.capture[2], wire.capture[3]}).time;
-            if (entry && (wire.event == HYPRIMATE_OPEN || wire.event == HYPRIMATE_CLOSE)) {
-                const bool opening = wire.event == HYPRIMATE_OPEN;
-                const SmokeRoute route{.edge = wire.edge == HYPRIMATE_WINDOW_EDGE_BOTTOM,
+            if (entry && (wire.event == HyprimateOpen || wire.event == HyprimateClose)) {
+                const bool opening = wire.event == HyprimateOpen;
+                const SmokeRoute route{.edge = wire.edge == HyprimateWindowEdgeBottom,
                     .direction = {0, 1}, .reach = wire.edge_frame[0]};
                 const auto &capture = opening ? wire.rest_capture : wire.capture;
                 native.begin(opening ? hyprimate::Transition::Open : hyprimate::Transition::Close,
                     wire.requested_duration_s, {capture[2], capture[3]}, route);
             }
-            if (!(wire.flags & HYPRIMATE_WINDOW_DYING) && !(wire.flags & HYPRIMATE_WINDOW_MOVEMENT_ENABLED))
+            if (!(wire.flags & HyprimateWindowDying) && !(wire.flags & HyprimateWindowMovementEnabled))
                 native.stop_motion();
-            if ((wire.motion_flags & HYPRIMATE_WINDOW_MOTION_SAMPLE) &&
-                !(wire.flags & HYPRIMATE_WINDOW_DYING) &&
-                (wire.flags & HYPRIMATE_WINDOW_MOVEMENT_ENABLED)) {
+            if ((wire.motion_flags & HyprimateWindowMotionSample) &&
+                !(wire.flags & HyprimateWindowDying) &&
+                (wire.flags & HyprimateWindowMovementEnabled)) {
                 const Box from = read_box(wire.motion_from_capture);
                 const Box to = read_box(wire.motion_capture);
                 native.drive({to.x + to.w * 0.5 - from.x - from.w * 0.5,
                     to.y + to.h * 0.5 - from.y - from.h * 0.5},
-                    (wire.motion_flags & HYPRIMATE_WINDOW_LAYOUT_ANIMATED) != 0,
+                    (wire.motion_flags & HyprimateWindowLayoutAnimated) != 0,
                     {to.w - from.w, to.h - from.h});
             }
             // The draw source is in physical pixels; the native model frame uses logical pixels.
             const Box draw_source = physical_box(read_box(wire.capture), wire.scale);
             const Vec2 size{draw_source.w / wire.scale, draw_source.h / wire.scale};
             native.advance(std::min(wire.delta_s, hyprimate::STALL_SECONDS), size, params,
-                (wire.flags & (HYPRIMATE_WINDOW_POINTER_VALID | HYPRIMATE_WINDOW_MOVE_HELD)) ==
-                    (HYPRIMATE_WINDOW_POINTER_VALID | HYPRIMATE_WINDOW_MOVE_HELD));
+                (wire.flags & (HyprimateWindowPointerValid | HyprimateWindowMoveHeld)) ==
+                    (HyprimateWindowPointerValid | HyprimateWindowMoveHeld));
             const SmokeFrame frame = native.frame(size);
             const bool active = native.active();
-            const auto expected_status = active ? HYPRIMATE_WINDOW_DRAW : HYPRIMATE_WINDOW_COMPLETE;
+            const auto expected_status = active ? HyprimateWindowDraw : HyprimateWindowComplete;
             const auto expected_action = (entry && wire.event == static_cast<std::uint32_t>(s::Event::Open))
-                ? HYPRIMATE_WINDOW_DRIVE : HYPRIMATE_WINDOW_ACTION_NONE;
+                ? HyprimateWindowDrive : HyprimateWindowActionNone;
             if (result.status != expected_status || result.action != expected_action)
                 fail("input contract mismatch at " + context + " Observe: native status/action=" +
                     std::to_string(expected_status) + "/" + std::to_string(expected_action) +
@@ -555,7 +555,7 @@ namespace {
             }
 
             auto project = wire;
-            project.phase = HYPRIMATE_WINDOW_PROJECT;
+            project.phase = HyprimateWindowProject;
             project.delta_s = 0;
             const s::Frame shader_frame{.tick = wire.tick,
                 .seed = wire.acquisition_seed,

@@ -127,7 +127,7 @@ namespace {
             const Box goal{300, 210, double(width), double(height)};
             constexpr Box screen{0, 0, 1920, 1080};
             constexpr std::uint32_t edgeSides =
-                HYPRIMATE_WINDOW_EDGE_SIDES_AVAILABLE | HYPRIMATE_WINDOW_EDGE_SIDES_ALONE;
+                HyprimateWindowEdgeSidesAvailable | HyprimateWindowEdgeSidesAlone;
             const auto source = targets.source();
             const auto target = targets.target();
             for (std::uint64_t tick = 1; tick <= 94; ++tick) {
@@ -137,7 +137,7 @@ namespace {
                 require(instance.observe_window(wire, *values, result, error, edgeSides),
                     "observe tick " + std::to_string(tick) + ": " + error);
                 if (tick != 48 && tick != 84 && tick != 94) continue;
-                wire.phase = HYPRIMATE_WINDOW_PROJECT;
+                wire.phase = HyprimateWindowProject;
                 wire.delta_s = 0;
                 s::Frame frame{};
                 frame.tick = tick;
@@ -236,7 +236,7 @@ namespace {
         const auto target = targets.target();
         constexpr Box screen{0, 0, 1920, 1080};
         constexpr std::uint32_t edgeSides =
-            HYPRIMATE_WINDOW_EDGE_SIDES_AVAILABLE | HYPRIMATE_WINDOW_EDGE_SIDES_ALONE;
+            HyprimateWindowEdgeSidesAvailable | HyprimateWindowEdgeSidesAlone;
         using Clock = std::chrono::steady_clock;
         for (const bool move : {false, true}) {
             s::Instance instance;
@@ -258,8 +258,8 @@ namespace {
                 HyprimateWindowStepResultV1 result{};
                 require(instance.observe_window(wire, *values, result, error, move ? 0 : edgeSides),
                     "observe tick " + std::to_string(step) + ": " + error);
-                require(result.status == HYPRIMATE_WINDOW_DRAW, "guest active status mismatch");
-                wire.phase = HYPRIMATE_WINDOW_PROJECT;
+                require(result.status == HyprimateWindowDraw, "guest active status mismatch");
+                wire.phase = HyprimateWindowProject;
                 wire.delta_s = 0;
                 s::Frame frame{};
                 frame.tick = step;

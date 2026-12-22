@@ -6,8 +6,8 @@
 
 static int32_t fault_job(HyprimateWindowWorkerJobV1 *job) {
     const int32_t result = hyprimate_worker_job(job);
-    if (result == 0 && job->op == HYPRIMATE_WINDOW_WORKER_BEGIN &&
-        job->observation.event == HYPRIMATE_OPEN && job->observation.requested_duration_s > 1.39 &&
+    if (result == 0 && job->op == HyprimateWindowWorkerBegin &&
+        job->observation.event == HyprimateOpen && job->observation.requested_duration_s > 1.39 &&
         job->observation.requested_duration_s < 1.41) {
         HyprimateParameterV1 value{};
         for (int i = 0; i < 80; ++i)

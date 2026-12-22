@@ -21,9 +21,9 @@ int main(int argc, char **argv) {
     auto ready = instance.initialize_worker(module, std::move(reservation));
     if (!ready) { std::fprintf(stderr, "%s\n", ready.error().c_str()); return 1; }
     HyprimateWindowWorkerJobV1 job{};
-    job.op = HYPRIMATE_WINDOW_WORKER_BEGIN; job.serial = 1;
-    job.observation.tick = 1; job.observation.event = HYPRIMATE_MOVE;
-    job.observation.phase = HYPRIMATE_WINDOW_PROJECT; job.observation.scale = 1;
+    job.op = HyprimateWindowWorkerBegin; job.serial = 1;
+    job.observation.tick = 1; job.observation.event = HyprimateMove;
+    job.observation.phase = HyprimateWindowProject; job.observation.scale = 1;
     for (auto *box : {job.observation.body, job.observation.capture, job.observation.goal_body,
                       job.observation.rest_capture, job.observation.screen, job.observation.work_area}) {
         box[2] = 64; box[3] = 48;
@@ -40,7 +40,7 @@ int main(int argc, char **argv) {
             std::memcmp(storage.data(), expected, sizeof expected) != 0) {
             std::fprintf(stderr, "worker packet mismatch\n"); return 1;
         }
-        job.op = HYPRIMATE_WINDOW_WORKER_ADVANCE; job.advance_s = 0.01;
+        job.op = HyprimateWindowWorkerAdvance; job.advance_s = 0.01;
         ++job.serial; ++job.observation.tick;
     }
     std::puts("PASS: external worker BEGIN and ADVANCE produced valid pose and vertex data");

@@ -64,7 +64,7 @@ namespace hyprimate::test::recording {
         auto zero = [](const auto &a) {
             return std::all_of(std::begin(a), std::end(a), [](double x) { return x == 0; });
         };
-        return v.tick && v.phase == HYPRIMATE_WINDOW_OBSERVE && v.event <= 3 &&
+        return v.tick && v.phase == HyprimateWindowObserve && v.event <= 3 &&
                (v.previous_event == HYPRIMATE_WINDOW_NO_PREVIOUS_EVENT || v.previous_event <= 3) &&
                !v.reserved && !(v.flags & ~0x1fffU) && !(v.motion_flags & ~0xffU) && v.edge <= 4 &&
                v.opening_edge <= 4 && finite(v.delta_s) && v.delta_s >= 0 &&
@@ -78,15 +78,15 @@ namespace hyprimate::test::recording {
                box(v.previous_presented_body, false) &&
                std::all_of(std::begin(v.pointer), std::end(v.pointer), finite) &&
                std::all_of(std::begin(v.edge_frame), std::end(v.edge_frame), finite) &&
-               ((v.flags & HYPRIMATE_WINDOW_POINTER_VALID) || zero(v.pointer)) &&
+               ((v.flags & HyprimateWindowPointerValid) || zero(v.pointer)) &&
                (v.edge || zero(v.edge_frame)) &&
-               ((v.motion_flags & HYPRIMATE_WINDOW_MOTION_SAMPLE) ||
-                   (!(v.motion_flags & (HYPRIMATE_WINDOW_TRANSLATED | HYPRIMATE_WINDOW_RESIZED |
-                                           HYPRIMATE_WINDOW_CAPTURE_CHANGED)) &&
+               ((v.motion_flags & HyprimateWindowMotionSample) ||
+                   (!(v.motion_flags & (HyprimateWindowTranslated | HyprimateWindowResized |
+                                           HyprimateWindowCaptureChanged)) &&
                        !v.sample_s && zero(v.motion_from_body) && zero(v.motion_from_capture) &&
                        zero(v.motion_body) && zero(v.motion_capture))) &&
-               ((v.motion_flags & HYPRIMATE_WINDOW_PRESENTED_GEOMETRY) ||
-                   (!(v.motion_flags & HYPRIMATE_WINDOW_SELECTED_MOTION_ACTIVE) &&
+               ((v.motion_flags & HyprimateWindowPresentedGeometry) ||
+                   (!(v.motion_flags & HyprimateWindowSelectedMotionActive) &&
                        zero(v.presented_body) && zero(v.previous_presented_body))) &&
                f.output_extent[0] && f.output_extent[1] && f.output_extent[0] <= 8192 &&
                f.output_extent[1] <= 8192 && f.output_transform <= 7;
@@ -198,7 +198,7 @@ namespace hyprimate::test::recording {
             HYPR_RECORD_FIELD(requested_duration_s);
             HYPR_RECORD_FIELD(scale);
 #undef HYPR_RECORD_FIELD
-            v.phase = HYPRIMATE_WINDOW_OBSERVE;
+            v.phase = HyprimateWindowObserve;
             j.at("output_extent").get_to(f.output_extent);
             j.at("output_transform").get_to(f.output_transform);
 #define HYPR_RECORD_ARRAY(name)                                                                \

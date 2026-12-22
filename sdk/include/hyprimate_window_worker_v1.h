@@ -24,10 +24,10 @@ extern "C" {
 #endif
 
 enum HyprimateWindowWorkerOperationV1 {
-    HYPRIMATE_WINDOW_WORKER_BEGIN = 1, HYPRIMATE_WINDOW_WORKER_ADVANCE = 2
+    HyprimateWindowWorkerBegin = 1, HyprimateWindowWorkerAdvance = 2
 };
 enum HyprimateWindowWorkerStatusV1 {
-    HYPRIMATE_WINDOW_WORKER_POSE = 1, HYPRIMATE_WINDOW_WORKER_COMPLETE = 2
+    HyprimateWindowWorkerPose = 1, HyprimateWindowWorkerComplete = 2
 };
 
 /* Little-endian; reserved fields are zero. BEGIN has zero advance; on ADVANCE,

@@ -27,13 +27,13 @@ HYPRIMATE_ENTRY("simulate") int32_t simulate(void) {
     if (hyprimate_worker_job(&job) != 0 || hyprimate_worker_publication(&publication) != 0)
         return 1;
     /* Fresh Close only: never an Open continuation, never another event. */
-    if (job.observation.event != HYPRIMATE_CLOSE || publication.open_to_close ||
+    if (job.observation.event != HyprimateClose || publication.open_to_close ||
         job.reserved || job.observation.reserved ||
-        job.observation.phase != HYPRIMATE_WINDOW_PROJECT)
+        job.observation.phase != HyprimateWindowProject)
         return 1;
-    if (job.op != HYPRIMATE_WINDOW_WORKER_BEGIN && job.op != HYPRIMATE_WINDOW_WORKER_ADVANCE)
+    if (job.op != HyprimateWindowWorkerBegin && job.op != HyprimateWindowWorkerAdvance)
         return 1;
-    if (job.op == HYPRIMATE_WINDOW_WORKER_BEGIN && job.advance_s != 0)
+    if (job.op == HyprimateWindowWorkerBegin && job.advance_s != 0)
         return 1;
 
     const double duration = job.observation.requested_duration_s;
@@ -45,8 +45,8 @@ HYPRIMATE_ENTRY("simulate") int32_t simulate(void) {
     if (pose.progress < 0.0f) pose.progress = 0.0f;
     if (pose.progress > 1.0f) pose.progress = 1.0f;
 
-    result.status = duration <= 0 || elapsed >= duration ? HYPRIMATE_WINDOW_WORKER_COMPLETE
-                                                          : HYPRIMATE_WINDOW_WORKER_POSE;
+    result.status = duration <= 0 || elapsed >= duration ? HyprimateWindowWorkerComplete
+                                                          : HyprimateWindowWorkerPose;
     if (hyprimate_window_pose_result(&pose) != 0 ||
         hyprimate_window_stage_output(0, positions, sizeof positions) != 0 ||
         hyprimate_worker_result(&result) != 0)

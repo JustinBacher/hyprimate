@@ -106,7 +106,7 @@ bool valid_movement(ClothMovementParams &p, const Box &capture) {
 
 bool parameter(std::uint32_t index, double &out) {
     HyprimateParameterV1 p{};
-    if (hyprimate_parameter(index, &p) != 0 || p.type != HYPRIMATE_FLOAT) return false;
+    if (hyprimate_parameter(index, &p) != 0 || p.type != HyprimateFloat) return false;
     out = std::bit_cast<float>(p.words[0]);
     return true;
 }
@@ -382,7 +382,7 @@ bool project(const HyprimateWindowObservationV1 &observation) {
            hyprimate_worker_stage_handoff(m.checkpoint.data(), m.checkpoint.size()) == 0;
 }
 
-constexpr std::uint32_t TRANSLATED = HYPRIMATE_WINDOW_MOTION_SAMPLE | HYPRIMATE_WINDOW_TRANSLATED;
+constexpr std::uint32_t TRANSLATED = HyprimateWindowMotionSample | HyprimateWindowTranslated;
 }  // namespace
 
 extern "C" HYPRIMATE_ENTRY("simulate") std::int32_t simulate() {
@@ -396,10 +396,10 @@ extern "C" HYPRIMATE_ENTRY("simulate") std::int32_t simulate() {
     const Box capture = box(observation.capture);
     ClothMovementParams params{};
     if (!read_params(params) || !sanitize_movement(params)) return -1;
-    if (job.op == HYPRIMATE_WINDOW_WORKER_BEGIN) {
+    if (job.op == HyprimateWindowWorkerBegin) {
         if (model || job.advance_s != 0 || (observation.motion_flags & TRANSLATED) != TRANSLATED ||
 #ifndef HYPRIMATE_CLOTH_RESIZE
-            (observation.motion_flags & HYPRIMATE_WINDOW_RESIZED) ||
+            (observation.motion_flags & HyprimateWindowResized) ||
 #endif
             !valid_box(capture)) return -1;
         model = new (storage) Model{};
@@ -410,18 +410,18 @@ extern "C" HYPRIMATE_ENTRY("simulate") std::int32_t simulate() {
             model = nullptr;
             return -1;
         }
-    } else if (job.op == HYPRIMATE_WINDOW_WORKER_ADVANCE) {
+    } else if (job.op == HyprimateWindowWorkerAdvance) {
         if (!model || job.serial <= model->serial ||
 #ifndef HYPRIMATE_CLOTH_RESIZE
             capture.w != model->width || capture.h != model->height ||
-            (observation.motion_flags & HYPRIMATE_WINDOW_RESIZED) ||
+            (observation.motion_flags & HyprimateWindowResized) ||
 #endif
             !valid_box(capture)) return -1;
         model->serial = job.serial;
         if (params != model->params) {
             model->params = params;
         }
-        if (observation.motion_flags & HYPRIMATE_WINDOW_MOTION_SAMPLE) {
+        if (observation.motion_flags & HyprimateWindowMotionSample) {
             update_movement(box(observation.motion_capture), job.advance_s);
         }
         if (active()) advance(job.advance_s);
@@ -431,13 +431,13 @@ extern "C" HYPRIMATE_ENTRY("simulate") std::int32_t simulate() {
         if (!active()) {
             model->~Model();
             model = nullptr;
-            const HyprimateWindowWorkerResultV1 done{HYPRIMATE_WINDOW_WORKER_COMPLETE, 0};
+            const HyprimateWindowWorkerResultV1 done{HyprimateWindowWorkerComplete, 0};
             return hyprimate_worker_result(&done);
         }
     } else {
         return -1;
     }
     if (!project(observation)) return -1;
-    const HyprimateWindowWorkerResultV1 result{HYPRIMATE_WINDOW_WORKER_POSE, 0};
+    const HyprimateWindowWorkerResultV1 result{HyprimateWindowWorkerPose, 0};
     return hyprimate_worker_result(&result);
 }

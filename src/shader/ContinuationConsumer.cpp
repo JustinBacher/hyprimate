@@ -430,7 +430,7 @@ namespace hyprimate::shader {
         }
         const animation::ScreenMaterial material{m_placements,
             {result.footprint[0], result.footprint[1], result.footprint[2], result.footprint[3]},
-            result.status == HYPRIMATE_CONTINUATION_RUNNING};
+            result.status == HyprimateContinuationRunning};
         if (!m_host.stage_screen(*m_tick, material) || m_revoke) {
             retire();
             return false;

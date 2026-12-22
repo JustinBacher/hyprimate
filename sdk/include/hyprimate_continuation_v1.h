@@ -9,13 +9,13 @@ extern "C" {
 #endif
 
 enum HyprimateContinuationStatusV1 {
-    HYPRIMATE_CONTINUATION_RUNNING = 0,
-    HYPRIMATE_CONTINUATION_COMPLETE = 1
+    HyprimateContinuationRunning = 0,
+    HyprimateContinuationComplete = 1
 };
 enum HyprimateContinuationPlacementV1 {
-    HYPRIMATE_CONTINUATION_POST_WALLPAPER = 0,
-    HYPRIMATE_CONTINUATION_UNDER_OWNER = 1,
-    HYPRIMATE_CONTINUATION_POST_WINDOWS = 2
+    HyprimateContinuationPostWallpaper = 0,
+    HyprimateContinuationUnderOwner = 1,
+    HyprimateContinuationPostWindows = 2
 };
 typedef struct {
     uint64_t tick;
@@ -30,17 +30,17 @@ typedef struct {
     uint64_t stream_seed;
 } HyprimateContinuationOutputV1;
 
-enum HyprimateContinuationObserveFlagsV1 { HYPRIMATE_CONTINUATION_HAS_MOTION = 1 };
+enum HyprimateContinuationObserveFlagsV1 { HyprimateContinuationHasMotion = 1 };
 typedef struct {
     double presentation_offset[2], body[4], capture[4], from_capture[4];
     uint32_t flags, reserved;
 } HyprimateContinuationObserveGeometryV1;
 
 enum HyprimateContinuationNoticeKindV1 {
-    HYPRIMATE_CONTINUATION_PROGRESS = 0,
-    HYPRIMATE_CONTINUATION_COMPLETED = 1,
-    HYPRIMATE_CONTINUATION_INTERRUPTED = 2,
-    HYPRIMATE_CONTINUATION_OWNER_DETACHED = 3
+    HyprimateContinuationProgress = 0,
+    HyprimateContinuationCompleted = 1,
+    HyprimateContinuationInterrupted = 2,
+    HyprimateContinuationOwnerDetached = 3
 };
 typedef struct {
     uint64_t producer_token, revision, event_seed;
@@ -72,11 +72,11 @@ typedef struct {
 // Publication acknowledgments are independent of draw promotion. A zero id
 // means no terminal result has been recorded for this declaration.
 enum HyprimateContinuationPublicationResultV2 {
-    HYPRIMATE_CONTINUATION_PUBLICATION_PENDING = 0,
-    HYPRIMATE_CONTINUATION_PUBLICATION_ACCEPTED = 1,
-    HYPRIMATE_CONTINUATION_PUBLICATION_REJECTED = 2,
-    HYPRIMATE_CONTINUATION_PUBLICATION_EXPIRED = 3,
-    HYPRIMATE_CONTINUATION_PUBLICATION_REVOKED = 4
+    HyprimateContinuationPublicationPending = 0,
+    HyprimateContinuationPublicationAccepted = 1,
+    HyprimateContinuationPublicationRejected = 2,
+    HyprimateContinuationPublicationExpired = 3,
+    HyprimateContinuationPublicationRevoked = 4
 };
 typedef struct {
     uint64_t id;
