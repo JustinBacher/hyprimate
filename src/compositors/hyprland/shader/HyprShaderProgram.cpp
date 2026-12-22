@@ -17,6 +17,7 @@
 namespace hyprimate::shader {
     namespace {
         using Clock = std::chrono::steady_clock;
+
         compute::GlResolver::Proc resolve_compute_proc(const char *name, void *) noexcept {
             return reinterpret_cast<compute::GlResolver::Proc>(eglGetProcAddress(name));
         }

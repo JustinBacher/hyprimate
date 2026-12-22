@@ -799,7 +799,7 @@ namespace hyprimate::shader {
                 const auto &pass = package.passes[i];
                 if (window && i < window->raster_begin() && !pass.cpu.empty()) continue;
                 if (window && (pass.depth_test != DepthTest::Disabled ||
-                                  (i != final_index && pass.phase != Phase::Update)))
+                                  (i != finalIndex && pass.phase != Phase::Update)))
                     return std::unexpected("GLES 2.0 window grid requires color-only updates");
                 if (pass.compute || pass.transform_feedback || !pass.cpu.empty() ||
                     !pass.kernel.empty())
@@ -1072,8 +1072,8 @@ namespace hyprimate::shader {
             request.standard_derivatives_available = caps.standard_derivatives.available;
             request.shader_texture_lod_available = caps.shader_texture_lod.available;
             request.draw_buffers_available = caps.draw_buffers.available;
-            const auto prepare_variant = [&](Gles2SidecarOutcome vertex,
-                                             Gles2SidecarOutcome fragment) {
+            const auto prepareVariant = [&](Gles2SidecarOutcome vertex,
+                                            Gles2SidecarOutcome fragment) {
                 if (!vertex.admitted()) return fail(error, "GLES 2.0 sidecar: " + vertex.reason);
                 if (!fragment.admitted())
                     return fail(error, "GLES 2.0 sidecar: " + fragment.reason);
@@ -1085,7 +1085,7 @@ namespace hyprimate::shader {
                         for (const auto &binding : pass.inputs) {
                             if (binding.resource.kind != ResourceKind::Texture ||
                                 !volume_layouts[binding.resource.index] ||
-                                !reflects_sampler(*stage, binding.name))
+                                !reflectsSampler(*stage, binding.name))
                                 continue;
                             if (native_volume_uploaded)
                                 return fail(error, "inconsistent GLES 2.0 volume shader variants");

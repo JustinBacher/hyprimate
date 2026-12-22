@@ -712,8 +712,8 @@ namespace hyprimate::shader {
             if (std::ranges::find(prepared.samplers_, binding->name, &SamplerSlot::name) !=
                 prepared.samplers_.end())
                 continue;
-            const auto ref = sampler_source(binding->name);
-            const GLint native_location = ref && volume_texture(*ref)
+            const auto ref = samplerSource(binding->name);
+            const GLint native_location = ref && volumeTexture(*ref)
                                               ? glGetUniformLocation(prepared.program_,
                                                     ("hypr_volume_native_" + binding->name).c_str())
                                               : -1;

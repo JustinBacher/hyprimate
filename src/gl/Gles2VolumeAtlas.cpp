@@ -220,8 +220,8 @@ namespace hyprimate::gl {
         // The host can opt into hardware trilinear filtering at link time.
         // Keep the atlas variant usable by older hosts and plain ESSL 100.
         source += "#ifdef HYPRIMATE_NATIVE_VOLUME\n";
-        source += "HYPRIMATE_NATIVE_VOLUME(hypr_volume_native_" + identifier + ", " +
-                  function_name + ")\n";
+        source += "HYPRIMATE_NATIVE_VOLUME(hypr_volume_native_" + identifier + ", " + functionName +
+                  ")\n";
         source += "#else\n";
         // Match the eight fractional coordinate bits and round-to-even byte
         // interpolation observed in Mesa's R8 sampler. Quantize before repeat

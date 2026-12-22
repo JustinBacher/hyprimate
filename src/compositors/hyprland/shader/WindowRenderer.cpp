@@ -110,6 +110,7 @@ namespace hyprimate::shader {
         }
 
         using Clock = std::chrono::steady_clock;
+
     }  // namespace
 
     void release_window_alpha_matte() noexcept {

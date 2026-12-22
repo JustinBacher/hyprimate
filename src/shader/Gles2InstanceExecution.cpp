@@ -243,7 +243,7 @@ namespace hyprimate::shader {
                 const bool runInitialize = commit && !transaction.primed;
                 for (std::size_t i = 0; i + 1 < passes.size(); ++i) {
                     const auto &pass = passes[i];
-                    if (!pass.cpu.empty() || (pass.phase == Phase::Initialize && !run_initialize) ||
+                    if (!pass.cpu.empty() || (pass.phase == Phase::Initialize && !runInitialize) ||
                         (pass.phase == Phase::Update && !commit))
                         continue;
                     for (unsigned iteration = 0; iteration < pass.iterations; ++iteration) {
