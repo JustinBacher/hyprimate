@@ -1643,10 +1643,17 @@ namespace hyprimate::shader {
                 Impl::GpuResourceStore::WindowOutputDepth::bytes(instance.gpu.window_depth.size);
             owned += Impl::GpuResourceStore::WindowOutputDepth::bytes(size);
         }
-        return instance.budget_fits(instance.gpu.owned_budget_bytes(instance.stats.allocated_bytes),
+        // Output color, blur matte and depth are sized by the window rather than
+        // the package, so they get headroom beyond the instance budget.
+        auto limit = instance.storage_limit();
+        if (!limit) return false;
+        *limit += WINDOW_OUTPUT_HEADROOM_BYTES;
+        return Impl::GpuResourceStore::budget_fits(limit,
+                   instance.gpu.owned_budget_bytes(instance.stats.allocated_bytes),
                    instance.gpu.asset_budget_bytes,
                    ancillary) &&
-               instance.budget_fits(owned, instance.gpu.asset_budget_bytes, ancillary);
+               Impl::GpuResourceStore::budget_fits(
+                   limit, owned, instance.gpu.asset_budget_bytes, ancillary);
     }
 
     void Instance::advance(const Frame &frame) noexcept {

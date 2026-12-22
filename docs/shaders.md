@@ -989,7 +989,9 @@ scene and never clears it; disjoint damage scissors preserve untouched tiles.
 Packages are bounded to 32 passes, 32 iterations per pass, 16 textures,
 16 buffers, 16 meshes and 64 parameters. The 128 MiB instance admission
 budget includes mutable storage, both ping-pong sides, immutable image and
-static index bytes, and applicable ancillary reservations. Immutable assets
+static index bytes, and applicable ancillary reservations. A mapped window's
+output color, blur matte and depth are sized by the window, so drawing them may
+use a further 64 MiB. Immutable assets
 are allocated once per prepared generation, not once per instance.
 A buffer is limited to 32 MiB; a pass is limited to 4,194,304 vertex
 invocations. Target images are limited to 8192 per dimension and 16,777,216
