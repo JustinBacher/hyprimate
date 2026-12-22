@@ -1036,20 +1036,22 @@ namespace hyprimate::shader {
             CBox box{pose_source.x + fitted.x, pose_source.y + fitted.y, fitted.w, fitted.h};
             const auto snapped = Render::pixelBoxForLogical(box.expand(1.0), 1.0);
             const Box receipt{snapped.x, snapped.y, snapped.w, snapped.h};
-            const auto raster = extent(receipt.w, receipt.h);
+            // This viewport preserves the full pose but draws into the clipped, scissored
+            // backing above. Only the backing needs a pixel-area allocation limit.
             // The composited work texture is top-first (GL row zero is displayed at the top).
             const double x = receipt.x - canvas.x, y = receipt.y - canvas.y;
             const auto coord = [](double value) {
                 return value >= std::numeric_limits<GLint>::min() &&
                        value <= std::numeric_limits<GLint>::max();
             };
-            if (!raster || !coord(x) || !coord(y))
+            if (!is_usable(receipt) || !coord(receipt.w) || !coord(receipt.h) ||
+                !coord(x) || !coord(y))
                 return fail(error, "window receipt viewport exceeds limits");
             domain = relative(receipt, pose_source);
             viewport = Clip{static_cast<GLint>(x),
                 static_cast<GLint>(y),
-                static_cast<GLsizei>(raster->width),
-                static_cast<GLsizei>(raster->height)};
+                static_cast<GLsizei>(receipt.w),
+                static_cast<GLsizei>(receipt.h)};
         }
         request.domain = domain;
         request.viewport = viewport;

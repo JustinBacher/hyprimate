@@ -3046,8 +3046,6 @@ namespace hyprimate::shader {
         if (const auto &view = target.final_viewport;
             view &&
             (!needs.allow_final_viewport || view->width <= 0 || view->height <= 0 ||
-                !Extent{static_cast<unsigned>(view->width), static_cast<unsigned>(view->height)}
-                    .bounded() ||
                 !program.limits.viewport_fits(view->width, view->height) ||
                 std::int64_t{view->x} + view->width > MAX_COORDINATE ||
                 std::int64_t{view->y} + view->height > MAX_COORDINATE))
