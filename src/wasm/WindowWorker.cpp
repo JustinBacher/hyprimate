@@ -284,6 +284,7 @@ namespace hyprimate::wasm {
         std::atomic<bool> presentation_checkpoints{};
         std::atomic<std::uint64_t> fence_ack{};
         std::uint64_t fence_serial{};  // Lane only.
+        bool fence_close{};  // Lane only.
         std::uint64_t close_serial{};  // Consumer only.
         std::array<Input, INPUT_COUNT> inputs{};
         std::array<Slot, OUTPUT_COUNT> slots;
@@ -426,17 +427,21 @@ namespace hyprimate::wasm {
                     if (!load_status(candidate, hooks)) continue;
                     if (!candidate.closing && item->suspended.load(std::memory_order_acquire))
                         continue;
-                    if (!candidate.closing && item->fence_serial &&
-                        item->fence_ack.load(std::memory_order_acquire) < item->fence_serial)
-                        continue;
                     candidate.read = item->input_read.load(std::memory_order_relaxed);
                     if (!candidate.closing &&
                         candidate.read == item->input_write.load(std::memory_order_acquire))
                         continue;
-                    // Only new ordinary invocations are paced. Scan on for
-                    // Close handoffs and resumptions without moving the cursor.
-                    if (!candidate.closing && !item->pending && last_start != Clock::time_point{} &&
-                        Clock::now() < deadline) {
+                    const bool next_publish =
+                        !candidate.closing && item->inputs[candidate.read % INPUT_COUNT].publish;
+                    if (!candidate.closing && item->fence_serial &&
+                        (item->fence_close || next_publish) &&
+                        item->fence_ack.load(std::memory_order_acquire) < item->fence_serial)
+                        continue;
+                    // Only new published ordinary invocations are paced. Scan on for
+                    // Close handoffs, unpublished batch sub-slices, and resumptions
+                    // without moving the cursor.
+                    if (!candidate.closing && !item->pending && next_publish &&
+                        last_start != Clock::time_point{} && Clock::now() < deadline) {
                         if (!paced_work) {
                             paced_work = std::ranges::any_of(item->slots, [](const auto &slot) {
                                 return slot.state.load(std::memory_order_acquire) ==
@@ -614,11 +619,16 @@ namespace hyprimate::wasm {
                             nonempty |= output->packet.outputs[i].end > start;
                         }
                     }
-                    if (!indexed || nonempty) item->fence_serial = job.serial;
+                    if (!indexed || nonempty) {
+                        item->fence_serial = job.serial;
+                        item->fence_close = false;
+                    }
                 }
                 if (*result == WorkerStatus::Pose && job.observation.event == HyprimateClose &&
-                    (closing || job.op == HyprimateWindowWorkerBegin))
+                    (closing || job.op == HyprimateWindowWorkerBegin)) {
                     item->fence_serial = job.serial;
+                    item->fence_close = true;
+                }
                 return publish;
             }
 
@@ -1042,8 +1052,10 @@ namespace hyprimate::wasm {
     }
 
     WindowWorkerPool::BatchOffer WindowWorkerPool::Lease::offer_batch(
-        std::span<const HyprimateWindowWorkerJobV1> jobs, WorkerSourceReservation source) noexcept {
-        return offer_impl(jobs, true, source);
+        std::span<const HyprimateWindowWorkerJobV1> jobs,
+        WorkerSourceReservation source,
+        bool publish) noexcept {
+        return offer_impl(jobs, publish, source);
     }
 
     WindowWorkerPool::BatchOffer WindowWorkerPool::Lease::offer_impl(

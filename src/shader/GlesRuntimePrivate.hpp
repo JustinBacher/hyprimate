@@ -462,7 +462,7 @@ namespace hyprimate::shader {
         HyprimateWindowObservationV1 pending{};
         Frame frame{};
         std::uint64_t serial = 0, committed_serial = 0, accepted_serial = 0, seen_serial = 0,
-                      authorized_tick = 0;
+                      open_publish_serial = 0, authorized_tick = 0;
         std::optional<OpenPreparation> open_preparation;
         MotionBacklog motion_backlog;
         gles_detail::WorkerAdvanceBacklog open_backlog;

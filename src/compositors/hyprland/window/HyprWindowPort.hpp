@@ -18,6 +18,7 @@
 #include "window/WindowAnimationPort.hpp"
 
 class IHyprContinuationBinding;
+class CWLSurfaceResource;
 namespace Render {
     class IWindowTransformer;
     class CRenderContext;
@@ -25,6 +26,7 @@ namespace Render {
 
 class CHyprWindowPort {
   public:
+    ~CHyprWindowPort();
     using WindowRef = PHLWINDOWREF;
     using Canvas = CHyprAnimationCanvas;
     using Backdrop = Canvas::Backdrop;
@@ -38,6 +40,11 @@ class CHyprWindowPort {
         return true;
     }
     void forget_workspace_switch(const PHLMONITOR &monitor);
+    void set_pre_unmap_enabled(bool enabled) noexcept;
+    [[nodiscard]] bool capturing_pre_unmap() const noexcept;
+    void track_pre_unmap(const PHLWINDOW &window);
+    void restore_pre_unmap_snapshot(
+        const PHLWINDOW &window, const SP<Render::IFramebuffer> &target);
     struct VisualCache {
         ~VisualCache() {
             hyprimate::gl::release_native(image, image_owner);
@@ -214,6 +221,13 @@ class CHyprWindowPort {
 #endif
     };
     std::vector<FadeoutIdentity> m_fadeouts;
+    struct PreUnmapEntry;
+    std::vector<std::shared_ptr<PreUnmapEntry>> m_pre_unmap;
+    CHyprSignalListener m_session_lock;
+    bool m_pre_unmap_enabled = false;
+    bool m_capturing_pre_unmap = false;
+    void sweep_pre_unmap_entries();
+    void clear_pre_unmap_snapshots() noexcept;
     mutable std::uint64_t m_next_window = 1, m_next_monitor = 1, m_next_workspace = 1;
     std::uint64_t m_next_fadeout = 1;
     std::vector<Visual> m_visuals;

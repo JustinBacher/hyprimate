@@ -43,6 +43,8 @@ class CAnimationCloseRenderer {
         const PHLWINDOW &window, const PHLMONITOR &monitor, Render::CRenderContext &ctx);
     void begin_monitor_frame(const PHLMONITOR &monitor, Render::CRenderContext &ctx);
     void finish_monitor_frame(const PHLMONITOR &monitor, Render::CRenderContext &ctx);
+    void restore_pre_unmap_snapshot(
+        const PHLWINDOW &window, const SP<Render::IFramebuffer> &target);
     void on_fadeout_created(const PHLWINDOW &window,
         const SP<Desktop::CWindowFadeout> &created,
         hyprimate::animation::Handle pending
