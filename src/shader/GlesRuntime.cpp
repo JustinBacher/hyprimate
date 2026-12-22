@@ -456,7 +456,7 @@ namespace hyprimate::shader {
                 owner->values[0].numbers[0],
                 time.frame.delta,
                 {outputs.data(), pass.outputs.size()});
-            publish_outputs();
+            publishOutputs();
             return true;
         }
 #endif

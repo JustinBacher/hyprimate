@@ -974,7 +974,7 @@ void CHyprStockContinuationOutput::process_observations(
                 : !m->close_producer(*now->continuation_owner, item.staged.producer) ? "producer"
                 : now->monitor != w.output.monitor                                   ? "monitor"
                 : now->workspace != item.fadeout.workspace                           ? "workspace"
-                : !same_box(now->native_box, item.fadeout.native_box)                ? "box"
+                : !sameBox(now->native_box, item.fadeout.native_box)                 ? "box"
                 : (now->image_size.x != item.fadeout.image_size.x ||
                       now->image_size.y != item.fadeout.image_size.y)
                     ? "image_size"

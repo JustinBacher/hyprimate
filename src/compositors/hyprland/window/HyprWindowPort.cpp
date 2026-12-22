@@ -204,12 +204,12 @@ bool CHyprWindowPort::track_owner_privacy(WindowId id, Handle handle) {
 #ifdef HYPRIMATE_DIAGNOSTICS
                 std::fprintf(stderr,
                     "[hyprimate] owner privacy final owner=%llu protected=%u\n",
-                    static_cast<unsigned long long>(owner->id),
-                    unsigned(!owner->final_unprotected));
+                    static_cast<unsigned long long>(ownerValue->id),
+                    unsigned(!ownerValue->final_unprotected));
                 std::fprintf(stderr,
                     "[hyprimate] owner privacy registry size=%zu event=destroy-final owner=%llu\n",
                     m_privacy_owners.size(),
-                    static_cast<unsigned long long>(owner->id));
+                    static_cast<unsigned long long>(ownerValue->id));
 #endif
                 if (!ownerValue->final_unprotected) {
                     apply_privacy_revocation(*ownerValue, "destroy_protected");
@@ -254,9 +254,9 @@ std::optional<FadeoutFacts> CHyprWindowPort::continuation_close_facts(std::uint6
         std::fprintf(stderr,
             "[hyprimate] owner privacy revoked owner=%llu reason=%s\n",
             static_cast<unsigned long long>(owned->continuation_owner->window),
-            privacy.state == OwnerPrivacyState::Unknown     ? "unknown"
-            : privacy.state == OwnerPrivacyState::Destroyed ? "destroy_protected"
-                                                            : "rule");
+            privacyValue.state == OwnerPrivacyState::Unknown     ? "unknown"
+            : privacyValue.state == OwnerPrivacyState::Destroyed ? "destroy_protected"
+                                                                 : "rule");
 #endif
         return std::nullopt;
     }

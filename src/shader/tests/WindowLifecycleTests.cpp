@@ -6775,7 +6775,7 @@ namespace {
 
 int main(int argc, char *const *argv) {
 #ifdef HYPRIMATE_SMOKE_DIAGNOSTICS
-    const bool smoke_diagnostics =
+    const bool smokeDiagnostics =
         argc == 3 && (std::string_view(argv[1]) == "--smoke-diagnostics" ||
                          std::string_view(argv[1]) == "--smoke-live-off" ||
                          std::string_view(argv[1]) == "--smoke-live-on");
@@ -6796,7 +6796,7 @@ int main(int argc, char *const *argv) {
         return 77;
     }
 #ifdef HYPRIMATE_SMOKE_DIAGNOSTICS
-    if (smoke_diagnostics) {
+    if (smokeDiagnostics) {
         std::ifstream guest(argv[2], std::ios::binary);
         if (!guest) {
             std::fprintf(stderr, "cannot read lifecycle guest\n");

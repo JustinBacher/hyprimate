@@ -553,12 +553,12 @@ void CHyprContinuationPresentation::on_result(const CommitReceipt &receipt) noex
         const gl::ScopedCompositorContext contextValue{*s->program->owner};
         const bool promotedValue = contextValue && s->consumer.result(receipt, revisionValue);
 #ifdef HYPRIMATE_DIAGNOSTICS
-        if (m_output.stock_profile() && !promoted)
+        if (m_output.stock_profile() && !promotedValue)
             std::fprintf(stderr,
                 "[hyprimate] stock continuation denied: result not promoted context=%d "
                 "revision=%d\n",
-                int(bool(context)),
-                int(revision.has_value()));
+                int(bool(contextValue)),
+                int(revisionValue.has_value()));
 #endif
         if (!promotedValue || s->drop) {
             retire(*s);
@@ -589,7 +589,7 @@ void CHyprContinuationPresentation::on_result(const CommitReceipt &receipt) noex
                 static_cast<unsigned long long>(receipt.witness.serial),
                 static_cast<unsigned long long>(receipt.witness.exclusion_epoch),
                 static_cast<unsigned long long>(s->token),
-                static_cast<unsigned long long>(revision->value),
+                static_cast<unsigned long long>(revisionValue->value),
                 static_cast<unsigned long long>(s->id.key.prepared_generation),
                 unsigned(s->id.key.declaration),
                 static_cast<unsigned long long>(receipt.commit_id));
@@ -600,7 +600,7 @@ void CHyprContinuationPresentation::on_result(const CommitReceipt &receipt) noex
                 static_cast<unsigned long long>(receipt.witness.output.monitor),
                 static_cast<unsigned long long>(receipt.witness.output.incarnation),
                 static_cast<unsigned long long>(receipt.witness.serial),
-                static_cast<unsigned long long>(revision->value),
+                static_cast<unsigned long long>(revisionValue->value),
                 static_cast<unsigned long long>(s->id.key.prepared_generation),
                 unsigned(s->id.key.declaration));
             s->reported_commit = true;

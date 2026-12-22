@@ -142,7 +142,7 @@ namespace hyprimate::shader {
             if (const auto iterations = m_impl->instance.benchmark_cpu_dispatches(); iterations > 0)
                 LOG(Log::DEBUG,
                     "[hyprimate] compute benchmark cpu instance_id={} iterations={}",
-                    m_impl->receipt_id,
+                    m_impl->RECEIPT_ID,
                     iterations);
 #endif
         const gl::ScopedCompositorContext context{owner};
