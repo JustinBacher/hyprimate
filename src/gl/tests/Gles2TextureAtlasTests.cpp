@@ -57,7 +57,7 @@ namespace {
     // texel edges (k/8) and centres ((k + 0.5)/8), just across the wrap
     // boundary, and three values that are not binary-exact so that weight
     // precision is exercised. 16^3 = 4096 samples fill a 64x64 framebuffer.
-    constexpr float kGrid[16] = {-2.5F,
+    constexpr float K_GRID[16] = {-2.5F,
         -0.5F,
         -0.0625F,
         0.0F,
@@ -73,7 +73,7 @@ namespace {
         0.31F,
         2.73F,
         5.13F};
-    constexpr std::string_view kGridText[16] = {"-2.5",
+    constexpr std::string_view K_GRID_TEXT[16] = {"-2.5",
         "-0.5",
         "-0.0625",
         "0.0",
@@ -89,13 +89,13 @@ namespace {
         "0.31",
         "2.73",
         "5.13"};
-    constexpr int kGridSide = 64;  // kGridSide^2 >= 16^3
+    constexpr int K_GRID_SIDE = 64;  // K_GRID_SIDE^2 >= 16^3
 
-    constexpr std::uint32_t kVolumeSize = 8;
+    constexpr std::uint32_t K_VOLUME_SIZE = 8;
 
     [[nodiscard]] std::vector<std::uint8_t> make_volume() {
         std::vector<std::uint8_t> volume(
-            static_cast<std::size_t>(kVolumeSize) * kVolumeSize * kVolumeSize);
+            static_cast<std::size_t>(K_VOLUME_SIZE) * K_VOLUME_SIZE * K_VOLUME_SIZE);
         std::uint32_t state = 0x1234567U;
         for (std::uint8_t &byte : volume) {
             state ^= state << 13;
@@ -108,7 +108,8 @@ namespace {
 
     [[nodiscard]] Gles2VolumeDescriptor make_descriptor(
         Gles2VolumeFilter filter, std::array<Gles2VolumeWrap, 3> wrap) {
-        return Gles2VolumeDescriptor{kVolumeSize, kVolumeSize, kVolumeSize, filter, wrap, false};
+        return Gles2VolumeDescriptor{
+            K_VOLUME_SIZE, K_VOLUME_SIZE, K_VOLUME_SIZE, filter, wrap, false};
     }
 
     // ---- CPU reference sampler (float64) ----
@@ -164,9 +165,9 @@ namespace {
         double x,
         double y,
         double z) {
-        const AxisTap tap_x = axis_tap(x, descriptor.width, descriptor.wrap[0], descriptor.filter);
-        const AxisTap tap_y = axis_tap(y, descriptor.height, descriptor.wrap[1], descriptor.filter);
-        const AxisTap tap_z = axis_tap(z, descriptor.depth, descriptor.wrap[2], descriptor.filter);
+        const AxisTap tapX = axis_tap(x, descriptor.width, descriptor.wrap[0], descriptor.filter);
+        const AxisTap tapY = axis_tap(y, descriptor.height, descriptor.wrap[1], descriptor.filter);
+        const AxisTap tapZ = axis_tap(z, descriptor.depth, descriptor.wrap[2], descriptor.filter);
         const auto texel = [&](double xi, double yi, double zi) {
             const std::size_t index =
                 static_cast<std::size_t>(zi) * descriptor.height * descriptor.width +
@@ -175,15 +176,15 @@ namespace {
         };
         double value = 0.0;
         if (descriptor.filter == Gles2VolumeFilter::Nearest) {
-            value = texel(tap_x.lo, tap_y.lo, tap_z.lo);
+            value = texel(tapX.lo, tapY.lo, tapZ.lo);
         } else {
             for (int corner = 0; corner < 8; ++corner) {
-                const double xi = (corner & 1) ? tap_x.hi : tap_x.lo;
-                const double yi = (corner & 2) ? tap_y.hi : tap_y.lo;
-                const double zi = (corner & 4) ? tap_z.hi : tap_z.lo;
-                const double wx = (corner & 1) ? tap_x.weight : 1.0 - tap_x.weight;
-                const double wy = (corner & 2) ? tap_y.weight : 1.0 - tap_y.weight;
-                const double wz = (corner & 4) ? tap_z.weight : 1.0 - tap_z.weight;
+                const double xi = (corner & 1) ? tapX.hi : tapX.lo;
+                const double yi = (corner & 2) ? tapY.hi : tapY.lo;
+                const double zi = (corner & 4) ? tapZ.hi : tapZ.lo;
+                const double wx = (corner & 1) ? tapX.weight : 1.0 - tapX.weight;
+                const double wy = (corner & 2) ? tapY.weight : 1.0 - tapY.weight;
+                const double wz = (corner & 4) ? tapZ.weight : 1.0 - tapZ.weight;
                 value += wx * wy * wz * texel(xi, yi, zi);
             }
         }
@@ -218,15 +219,15 @@ namespace {
             return shader;
         };
         const GLuint program = glCreateProgram();
-        const GLuint vertex_shader = compile(GL_VERTEX_SHADER, vertex);
-        const GLuint fragment_shader = compile(GL_FRAGMENT_SHADER, fragment);
-        glAttachShader(program, vertex_shader);
-        glAttachShader(program, fragment_shader);
+        const GLuint vertexShader = compile(GL_VERTEX_SHADER, vertex);
+        const GLuint fragmentShader = compile(GL_FRAGMENT_SHADER, fragment);
+        glAttachShader(program, vertexShader);
+        glAttachShader(program, fragmentShader);
         GLint location = 0;
         for (const char *name : attributes) glBindAttribLocation(program, location++, name);
         glLinkProgram(program);
-        glDeleteShader(vertex_shader);
-        glDeleteShader(fragment_shader);
+        glDeleteShader(vertexShader);
+        glDeleteShader(fragmentShader);
         GLint linked = GL_FALSE;
         glGetProgramiv(program, GL_LINK_STATUS, &linked);
         if (linked == GL_FALSE) {
@@ -292,11 +293,11 @@ namespace {
         // Declines.
         Gles2VolumeDescriptor mipmapped = smoke;
         mipmapped.mipmapped = true;
-        const auto declined_mip = plan_gles2_texture_atlas(mipmapped, 2048);
-        CHECK(!declined_mip.has_value());
-        CHECK(declined_mip.error().find("mipmapped") != std::string::npos);
+        const auto declinedMip = plan_gles2_texture_atlas(mipmapped, 2048);
+        CHECK(!declinedMip.has_value());
+        CHECK(declinedMip.error().find("mipmapped") != std::string::npos);
 
-        const auto too_wide = plan_gles2_texture_atlas(
+        const auto tooWide = plan_gles2_texture_atlas(
             Gles2VolumeDescriptor{256,
                 1,
                 1,
@@ -305,11 +306,11 @@ namespace {
                     Gles2VolumeWrap::Repeat, Gles2VolumeWrap::Repeat, Gles2VolumeWrap::Repeat},
                 false},
             64);
-        CHECK(!too_wide.has_value());
-        CHECK(too_wide.error().find("GL_MAX_TEXTURE_SIZE") != std::string::npos);
+        CHECK(!tooWide.has_value());
+        CHECK(tooWide.error().find("GL_MAX_TEXTURE_SIZE") != std::string::npos);
 
         // 2x2x256 at 16: any tiling needs at least 32 rows of height 2.
-        const auto too_deep = plan_gles2_texture_atlas(
+        const auto tooDeep = plan_gles2_texture_atlas(
             Gles2VolumeDescriptor{2,
                 2,
                 256,
@@ -318,8 +319,8 @@ namespace {
                     Gles2VolumeWrap::Repeat, Gles2VolumeWrap::Repeat, Gles2VolumeWrap::Repeat},
                 false},
             16);
-        CHECK(!too_deep.has_value());
-        CHECK(too_deep.error().find("GL_MAX_TEXTURE_SIZE") != std::string::npos);
+        CHECK(!tooDeep.has_value());
+        CHECK(tooDeep.error().find("GL_MAX_TEXTURE_SIZE") != std::string::npos);
 
         const auto zero = plan_gles2_texture_atlas(
             Gles2VolumeDescriptor{0,
@@ -445,11 +446,11 @@ namespace {
 
         Gles2VolumeDescriptor nearest = smoke;
         nearest.filter = Gles2VolumeFilter::Nearest;
-        const auto nearest_rewrite = generate_gles2_volume_sampler(nearest, *layout, "u_noise");
-        CHECK(nearest_rewrite.has_value());
-        if (nearest_rewrite) {
-            CHECK(count_occurrences(nearest_rewrite->source, "texture2D(") == 1);
-            CHECK(nearest_rewrite->source.find("mix(") == std::string::npos);
+        const auto nearestRewrite = generate_gles2_volume_sampler(nearest, *layout, "u_noise");
+        CHECK(nearestRewrite.has_value());
+        if (nearestRewrite) {
+            CHECK(count_occurrences(nearestRewrite->source, "texture2D(") == 1);
+            CHECK(nearestRewrite->source.find("mix(") == std::string::npos);
         }
 
         const auto clamped = generate_gles2_volume_sampler(
@@ -504,7 +505,7 @@ namespace {
         ctx.display = display;
         ctx.surface = surface;
         const EGLint renderable = es3 ? EGL_OPENGL_ES3_BIT : EGL_OPENGL_ES2_BIT;
-        const EGLint config_attributes[] = {EGL_SURFACE_TYPE,
+        const EGLint configAttributes[] = {EGL_SURFACE_TYPE,
             EGL_PBUFFER_BIT,
             EGL_RENDERABLE_TYPE,
             renderable,
@@ -519,11 +520,11 @@ namespace {
             EGL_NONE};
         EGLConfig config{};
         EGLint config_count = 0;
-        if (eglChooseConfig(display, config_attributes, &config, 1, &config_count) == EGL_FALSE ||
+        if (eglChooseConfig(display, configAttributes, &config, 1, &config_count) == EGL_FALSE ||
             config_count != 1)
             return ctx;
-        const EGLint context_attributes[] = {EGL_CONTEXT_CLIENT_VERSION, es3 ? 3 : 2, EGL_NONE};
-        ctx.context = eglCreateContext(display, config, EGL_NO_CONTEXT, context_attributes);
+        const EGLint contextAttributes[] = {EGL_CONTEXT_CLIENT_VERSION, es3 ? 3 : 2, EGL_NONE};
+        ctx.context = eglCreateContext(display, config, EGL_NO_CONTEXT, contextAttributes);
         if (ctx.context == EGL_NO_CONTEXT ||
             eglMakeCurrent(display, surface, surface, ctx.context) == EGL_FALSE)
             return ctx;
@@ -538,13 +539,13 @@ namespace {
 
     // Both dialects share the grid decomposition: pixel (x, y) samples
     // grid[y * 64 + x] decomposed base-16 into (gx, gy, gz).
-    constexpr const char *kEs2Vertex = R"GLSL(
+    constexpr const char *K_ES2_VERTEX = R"GLSL(
 attribute vec2 a_position;
 void main() {
     gl_Position = vec4(a_position, 0.0, 1.0);
 }
 )GLSL";
-    constexpr const char *kEs3Vertex = R"GLSL(
+    constexpr const char *K_ES3_VERTEX = R"GLSL(
 #version 300 es
 in vec2 a_position;
 void main() {
@@ -553,11 +554,11 @@ void main() {
 )GLSL";
 
     [[nodiscard]] std::string es2_grid_function() {
-        // Maps the integer grid index (passed as a float) to kGrid[index].
+        // Maps the integer grid index (passed as a float) to K_GRID[index].
         std::string source = "float hypr_grid(float i) {\n    return ";
         for (std::size_t index = 0; index < 16; ++index) {
             source += "i == " + std::to_string(index) + ".0 ? ";
-            source += kGridText[index];
+            source += K_GRID_TEXT[index];
             source += index == 15 ? " : 0.0;\n" : " : ";
         }
         source += "}\n";
@@ -569,7 +570,7 @@ void main() {
         source += helper;
         source += es2_grid_function();
         source += "void main() {\n";
-        source += "    int idx = int(gl_FragCoord.y) * " + std::to_string(kGridSide) +
+        source += "    int idx = int(gl_FragCoord.y) * " + std::to_string(K_GRID_SIDE) +
                   " + int(gl_FragCoord.x);\n";
         source += R"GLSL(    int a = idx / 16;
     int b = idx - a * 16;
@@ -589,7 +590,7 @@ void main() {
             "sampler3D u_noise;\nout vec4 frag_color;\nconst float GRID[16] = float[16](\n";
         for (std::size_t index = 0; index < 16; ++index) {
             source += "    ";
-            source += kGridText[index];
+            source += K_GRID_TEXT[index];
             source += index == 15 ? ");\n" : ",\n";
         }
         source += R"GLSL(
@@ -607,7 +608,7 @@ void main() {
         std::array<Gles2VolumeWrap, 3> wrap;
         const char *name;
     };
-    constexpr ModeSet kModeSets[4] = {
+    constexpr ModeSet K_MODE_SETS[4] = {
         {{Gles2VolumeWrap::Repeat, Gles2VolumeWrap::Repeat, Gles2VolumeWrap::Repeat}, "repeat"},
         {{Gles2VolumeWrap::ClampToEdge, Gles2VolumeWrap::ClampToEdge, Gles2VolumeWrap::ClampToEdge},
             "clamp"},
@@ -648,8 +649,8 @@ void main() {
     // back; the texture bound on the sampler unit is whatever the program's
     // u_noise resolves to.
     void sample_grid(GLuint program, const QuadBuffer &quad, std::vector<std::uint8_t> &pixels) {
-        pixels.assign(static_cast<std::size_t>(kGridSide) * kGridSide * 4, 0);
-        glViewport(0, 0, kGridSide, kGridSide);
+        pixels.assign(static_cast<std::size_t>(K_GRID_SIDE) * K_GRID_SIDE * 4, 0);
+        glViewport(0, 0, K_GRID_SIDE, K_GRID_SIDE);
         glClearColor(0.0F, 0.0F, 0.0F, 1.0F);
         glClear(GL_COLOR_BUFFER_BIT);
         glUseProgram(program);
@@ -657,7 +658,7 @@ void main() {
         glEnableVertexAttribArray(0);
         glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 2 * sizeof(float), nullptr);
         glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
-        glReadPixels(0, 0, kGridSide, kGridSide, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
+        glReadPixels(0, 0, K_GRID_SIDE, K_GRID_SIDE, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
         require_gl("grid sampling");
     }
 
@@ -675,9 +676,9 @@ void main() {
             worst,
             bound,
             worst_idx,
-            worst_idx >= 0 ? kGrid[worst_idx % 16] : 0.0F,
-            worst_idx >= 0 ? kGrid[(worst_idx / 16) % 16] : 0.0F,
-            worst_idx >= 0 ? kGrid[worst_idx / 256] : 0.0F);
+            worst_idx >= 0 ? K_GRID[worst_idx % 16] : 0.0F,
+            worst_idx >= 0 ? K_GRID[(worst_idx / 16) % 16] : 0.0F,
+            worst_idx >= 0 ? K_GRID[worst_idx / 256] : 0.0F);
     }
 
     void check_atlas_pixels(const std::vector<std::uint8_t> &volume,
@@ -688,9 +689,9 @@ void main() {
         const int bound = descriptor.filter == Gles2VolumeFilter::Nearest ? 0 : 1;
         int worst = 0;
         int worst_idx = -1;
-        for (int idx = 0; idx < kGridSide * kGridSide && idx < 16 * 16 * 16; ++idx) {
+        for (int idx = 0; idx < K_GRID_SIDE * K_GRID_SIDE && idx < 16 * 16 * 16; ++idx) {
             const std::uint8_t expected = reference_sample(
-                volume, descriptor, kGrid[idx % 16], kGrid[(idx / 16) % 16], kGrid[idx / 256]);
+                volume, descriptor, K_GRID[idx % 16], K_GRID[(idx / 16) % 16], K_GRID[idx / 256]);
             const std::uint8_t got = pixels[static_cast<std::size_t>(idx) * 4];
             const int diff = std::abs(static_cast<int>(got) - static_cast<int>(expected));
             if (diff > worst) {
@@ -711,11 +712,10 @@ void main() {
         const int bound = descriptor.filter == Gles2VolumeFilter::Nearest ? 0 : 1;
         int worst = 0;
         int worst_idx = -1;
-        for (int idx = 0; idx < kGridSide * kGridSide && idx < 16 * 16 * 16; ++idx) {
-            const std::uint8_t hardware_byte = hardware[static_cast<std::size_t>(idx) * 4];
-            const std::uint8_t atlas_byte = atlas[static_cast<std::size_t>(idx) * 4];
-            const int diff =
-                std::abs(static_cast<int>(hardware_byte) - static_cast<int>(atlas_byte));
+        for (int idx = 0; idx < K_GRID_SIDE * K_GRID_SIDE && idx < 16 * 16 * 16; ++idx) {
+            const std::uint8_t hardwareByte = hardware[static_cast<std::size_t>(idx) * 4];
+            const std::uint8_t atlasByte = atlas[static_cast<std::size_t>(idx) * 4];
+            const int diff = std::abs(static_cast<int>(hardwareByte) - static_cast<int>(atlasByte));
             if (diff > worst) {
                 worst = diff;
                 worst_idx = idx;
@@ -733,7 +733,7 @@ void main() {
         EGLint major = 0, minor = 0;
         if (eglInitialize(display, &major, &minor) == EGL_FALSE) return 77;
         if (eglBindAPI(EGL_OPENGL_ES_API) == EGL_FALSE) return 77;
-        const EGLint config_attributes[] = {EGL_SURFACE_TYPE,
+        const EGLint configAttributes[] = {EGL_SURFACE_TYPE,
             EGL_PBUFFER_BIT,
             EGL_RENDERABLE_TYPE,
             EGL_OPENGL_ES2_BIT,
@@ -748,11 +748,12 @@ void main() {
             EGL_NONE};
         EGLConfig config{};
         EGLint config_count = 0;
-        if (eglChooseConfig(display, config_attributes, &config, 1, &config_count) == EGL_FALSE ||
+        if (eglChooseConfig(display, configAttributes, &config, 1, &config_count) == EGL_FALSE ||
             config_count != 1)
             return 77;
-        const EGLint surface_attributes[] = {EGL_WIDTH, kGridSide, EGL_HEIGHT, kGridSide, EGL_NONE};
-        const EGLSurface surface = eglCreatePbufferSurface(display, config, surface_attributes);
+        const EGLint surfaceAttributes[] = {
+            EGL_WIDTH, K_GRID_SIDE, EGL_HEIGHT, K_GRID_SIDE, EGL_NONE};
+        const EGLSurface surface = eglCreatePbufferSurface(display, config, surfaceAttributes);
         if (surface == EGL_NO_SURFACE) return 77;
         const Context es2 = create_context(display, surface, false);
         if (!es2.valid) return 77;
@@ -762,20 +763,20 @@ void main() {
 
         GLint max_texture_size = 0;
         glGetIntegerv(GL_MAX_TEXTURE_SIZE, &max_texture_size);
-        CHECK(max_texture_size >= static_cast<GLint>(kVolumeSize));
+        CHECK(max_texture_size >= static_cast<GLint>(K_VOLUME_SIZE));
         const auto volume = make_volume();
         const QuadBuffer quad;
 
         // Upload restores every piece of GL state it touches.
         {
             const auto layout = plan_gles2_texture_atlas(
-                make_descriptor(Gles2VolumeFilter::Linear, kModeSets[0].wrap), max_texture_size);
+                make_descriptor(Gles2VolumeFilter::Linear, K_MODE_SETS[0].wrap), max_texture_size);
             CHECK(layout.has_value());
             if (layout) {
                 std::vector<std::uint8_t> atlas(
                     static_cast<std::size_t>(layout->atlas_width) * layout->atlas_height);
                 CHECK(repack_gles2_volume_r8(
-                    volume, kVolumeSize, kVolumeSize, kVolumeSize, *layout, atlas)
+                    volume, K_VOLUME_SIZE, K_VOLUME_SIZE, K_VOLUME_SIZE, *layout, atlas)
                         .has_value());
                 GLuint marker0 = 0, marker3 = 0;
                 glGenTextures(1, &marker0);
@@ -809,7 +810,7 @@ void main() {
         }
 
         // Helper vs CPU reference over every wrap set and both filters.
-        for (const ModeSet &modes : kModeSets) {
+        for (const ModeSet &modes : K_MODE_SETS) {
             for (const Gles2VolumeFilter filter :
                 {Gles2VolumeFilter::Nearest, Gles2VolumeFilter::Linear}) {
                 const auto descriptor = make_descriptor(filter, modes.wrap);
@@ -819,7 +820,7 @@ void main() {
                 std::vector<std::uint8_t> atlas(
                     static_cast<std::size_t>(layout->atlas_width) * layout->atlas_height);
                 CHECK(repack_gles2_volume_r8(
-                    volume, kVolumeSize, kVolumeSize, kVolumeSize, *layout, atlas)
+                    volume, K_VOLUME_SIZE, K_VOLUME_SIZE, K_VOLUME_SIZE, *layout, atlas)
                         .has_value());
                 const auto texture = upload_gles2_texture_atlas(0, *layout, atlas);
                 CHECK(texture.has_value() && *texture != 0);
@@ -830,8 +831,8 @@ void main() {
                     glDeleteTextures(1, &*texture);
                     continue;
                 }
-                const GLuint program =
-                    build_program(kEs2Vertex, es2_fragment_source(rewrite->source), {"a_position"});
+                const GLuint program = build_program(
+                    K_ES2_VERTEX, es2_fragment_source(rewrite->source), {"a_position"});
                 glActiveTexture(GL_TEXTURE0);
                 glBindTexture(GL_TEXTURE_2D, *texture);
                 std::vector<std::uint8_t> pixels;
@@ -853,7 +854,7 @@ void main() {
     int run_compare() {
         const auto volume = make_volume();
         std::vector<std::vector<std::uint8_t>> hardware(
-            std::size(kModeSets) * 2);  // [mode set][filter]
+            std::size(K_MODE_SETS) * 2);  // [mode set][filter]
 
         // Phase 1: hardware texture(sampler3D, p) on a real ES 3.0 context.
         {
@@ -882,7 +883,7 @@ void main() {
                 config_count != 1)
                 return 77;
             const EGLint surface_attributes[] = {
-                EGL_WIDTH, kGridSide, EGL_HEIGHT, kGridSide, EGL_NONE};
+                EGL_WIDTH, K_GRID_SIDE, EGL_HEIGHT, K_GRID_SIDE, EGL_NONE};
             const EGLSurface surface = eglCreatePbufferSurface(display, config, surface_attributes);
             if (surface == EGL_NO_SURFACE) return 77;
             const Context es3 = create_context(display, surface, true);
@@ -892,8 +893,8 @@ void main() {
             if (!version.starts_with("OpenGL ES 3.")) return 77;
 
             const QuadBuffer quad;
-            for (std::size_t mode_index = 0; mode_index < std::size(kModeSets); ++mode_index) {
-                const ModeSet &modes = kModeSets[mode_index];
+            for (std::size_t mode_index = 0; mode_index < std::size(K_MODE_SETS); ++mode_index) {
+                const ModeSet &modes = K_MODE_SETS[mode_index];
                 for (const Gles2VolumeFilter filter :
                     {Gles2VolumeFilter::Nearest, Gles2VolumeFilter::Linear}) {
                     const std::size_t slot =
@@ -904,9 +905,9 @@ void main() {
                     glTexImage3D(GL_TEXTURE_3D,
                         0,
                         GL_R8,
-                        kVolumeSize,
-                        kVolumeSize,
-                        kVolumeSize,
+                        K_VOLUME_SIZE,
+                        K_VOLUME_SIZE,
+                        K_VOLUME_SIZE,
                         0,
                         GL_RED,
                         GL_UNSIGNED_BYTE,
@@ -922,7 +923,7 @@ void main() {
                                                      : axis == GL_TEXTURE_WRAP_T ? 1
                                                                                  : 2]));
                     const GLuint program =
-                        build_program(kEs3Vertex, es3_fragment_source(), {"a_position"});
+                        build_program(K_ES3_VERTEX, es3_fragment_source(), {"a_position"});
                     glActiveTexture(GL_TEXTURE0);
                     glBindTexture(GL_TEXTURE_3D, texture);
                     sample_grid(program, quad, hardware[slot]);
@@ -959,7 +960,7 @@ void main() {
                 config_count != 1)
                 return 77;
             const EGLint surface_attributes[] = {
-                EGL_WIDTH, kGridSide, EGL_HEIGHT, kGridSide, EGL_NONE};
+                EGL_WIDTH, K_GRID_SIDE, EGL_HEIGHT, K_GRID_SIDE, EGL_NONE};
             const EGLSurface surface = eglCreatePbufferSurface(display, config, surface_attributes);
             if (surface == EGL_NO_SURFACE) return 77;
             const Context es2 = create_context(display, surface, false);
@@ -976,8 +977,8 @@ void main() {
             GLint max_texture_size = 0;
             glGetIntegerv(GL_MAX_TEXTURE_SIZE, &max_texture_size);
             const QuadBuffer quad;
-            for (std::size_t mode_index = 0; mode_index < std::size(kModeSets); ++mode_index) {
-                const ModeSet &modes = kModeSets[mode_index];
+            for (std::size_t mode_index = 0; mode_index < std::size(K_MODE_SETS); ++mode_index) {
+                const ModeSet &modes = K_MODE_SETS[mode_index];
                 for (const Gles2VolumeFilter filter :
                     {Gles2VolumeFilter::Nearest, Gles2VolumeFilter::Linear}) {
                     const std::size_t slot =
@@ -989,7 +990,7 @@ void main() {
                     std::vector<std::uint8_t> atlas(
                         static_cast<std::size_t>(layout->atlas_width) * layout->atlas_height);
                     CHECK(repack_gles2_volume_r8(
-                        volume, kVolumeSize, kVolumeSize, kVolumeSize, *layout, atlas)
+                        volume, K_VOLUME_SIZE, K_VOLUME_SIZE, K_VOLUME_SIZE, *layout, atlas)
                             .has_value());
                     const auto texture = upload_gles2_texture_atlas(0, *layout, atlas);
                     CHECK(texture.has_value() && *texture != 0);
@@ -1002,7 +1003,7 @@ void main() {
                         continue;
                     }
                     const GLuint program = build_program(
-                        kEs2Vertex, es2_fragment_source(rewrite->source), {"a_position"});
+                        K_ES2_VERTEX, es2_fragment_source(rewrite->source), {"a_position"});
                     glActiveTexture(GL_TEXTURE0);
                     glBindTexture(GL_TEXTURE_2D, *texture);
                     std::vector<std::uint8_t> pixels;

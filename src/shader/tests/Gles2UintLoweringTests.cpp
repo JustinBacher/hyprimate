@@ -95,7 +95,7 @@ layout(location = 0) in vec2 position;
 void main() { gl_Position = vec4(position, 0.0, 1.0); }
 )";
 
-    constexpr const char *uint_fragment_source = R"(#version 310 es
+    constexpr const char *UINT_FRAGMENT_SOURCE = R"(#version 310 es
 precision highp float;
 precision highp int;
 layout(location = 0) out vec4 color;
@@ -114,7 +114,7 @@ void main() {
 }
 )";
 
-    constexpr const char *parity_fragment_source = R"(#version 310 es
+    constexpr const char *PARITY_FRAGMENT_SOURCE = R"(#version 310 es
     precision highp float;
     precision highp int;
     uniform highp uint a;
@@ -176,7 +176,7 @@ void main() {
     }
 
     void uint32_helpers_emitted() {
-        const auto source = translate(compile_fragment(uint_fragment_source),
+        const auto source = translate(compile_fragment(UINT_FRAGMENT_SOURCE),
             hyprimate::shader::Gles2Stage::Fragment,
             hyprimate::shader::Gles2Options{});
         check(source.starts_with("#version 100"), "uint32 emulation emits the ESSL 1.00 dialect");
@@ -199,7 +199,7 @@ void main() {
     }
 
     void uint32_logical_operators() {
-        constexpr const char *fragment_source = R"(#version 310 es
+        constexpr const char *fragmentSource = R"(#version 310 es
 precision highp float;
 precision highp int;
 layout(location = 0) out vec4 color;
@@ -212,7 +212,7 @@ void main() {
     color = vec4(float(compared & 255u) / 255.0, 0.0, 0.0, 1.0);
 }
 )";
-        const auto source = translate(compile_fragment(fragment_source),
+        const auto source = translate(compile_fragment(fragmentSource),
             hyprimate::shader::Gles2Stage::Fragment,
             hyprimate::shader::Gles2Options{});
         for (const char *helper : {"g_u_not", "g_u_lt", "g_u_eq"}) {
@@ -222,7 +222,7 @@ void main() {
     }
 
     void uint32_vector_operands() {
-        constexpr const char *fragment_source = R"(#version 310 es
+        constexpr const char *fragmentSource = R"(#version 310 es
 precision highp float;
 precision highp int;
 layout(location = 0) out vec4 color;
@@ -232,7 +232,7 @@ void main() {
     color = vec4(float(s.x & 255u) / 255.0, float(s.y & 255u) / 255.0, 0.0, 1.0);
 }
 )";
-        const auto source = translate(compile_fragment(fragment_source),
+        const auto source = translate(compile_fragment(fragmentSource),
             hyprimate::shader::Gles2Stage::Fragment,
             hyprimate::shader::Gles2Options{});
         check(
@@ -247,7 +247,7 @@ void main() {
         hyprimate::shader::Gles2Options options;
         options.emulate_uint32 = false;
         const auto translated =
-            hyprimate::shader::translate_gles2(compile_fragment(uint_fragment_source),
+            hyprimate::shader::translate_gles2(compile_fragment(UINT_FRAGMENT_SOURCE),
                 hyprimate::shader::Gles2Stage::Fragment,
                 options);
         check(!static_cast<bool>(translated), "uint32 use is rejected when emulation is disabled");
@@ -256,12 +256,12 @@ void main() {
     }
 
     void float_shader_without_prelude() {
-        constexpr const char *fragment_source = R"(#version 310 es
+        constexpr const char *fragmentSource = R"(#version 310 es
 precision highp float;
 layout(location = 0) out vec4 color;
 void main() { color = vec4(gl_FragCoord.xy / 1024.0, 0.0, 1.0); }
 )";
-        const auto source = translate(compile_fragment(fragment_source),
+        const auto source = translate(compile_fragment(fragmentSource),
             hyprimate::shader::Gles2Stage::Fragment,
             hyprimate::shader::Gles2Options{});
         check(source.find("g_u_add") == std::string::npos,
@@ -274,11 +274,11 @@ void main() { color = vec4(gl_FragCoord.xy / 1024.0, 0.0, 1.0); }
     constexpr std::size_t PAIR_COUNT = 4;
     using Pixels = std::array<std::uint8_t, PAIR_COUNT * PIXEL_BYTES>;
 
-    const std::uint32_t seed = 747796405U;
-    const std::uint32_t shift = seed & 31U;
+    const std::uint32_t SEED = 747796405U;
+    const std::uint32_t SHIFT = SEED & 31U;
     // Known operand pairs: 0/1 (borrow), all-ones (carry/overflow),
     // high-bit/one, and split halves.
-    const std::array<std::uint32_t, 8> operands{
+    const std::array<std::uint32_t, 8> OPERANDS{
         0U, 1U, 0xFFFFFFFFU, 0xFFFFFFFFU, 0x80000000U, 1U, 0xFFFF0000U, 0x0000FFFFU};
 
     struct EglContext {
@@ -295,7 +295,7 @@ void main() { color = vec4(gl_FragCoord.xy / 1024.0, 0.0, 1.0); }
                 eglBindAPI(EGL_OPENGL_ES_API) == EGL_FALSE)
                 return;
             const EGLint renderable = version >= 3 ? EGL_OPENGL_ES3_BIT_KHR : EGL_OPENGL_ES2_BIT;
-            const EGLint config_attributes[] = {EGL_SURFACE_TYPE,
+            const EGLint configAttributes[] = {EGL_SURFACE_TYPE,
                 EGL_PBUFFER_BIT,
                 EGL_RENDERABLE_TYPE,
                 renderable,
@@ -310,17 +310,17 @@ void main() { color = vec4(gl_FragCoord.xy / 1024.0, 0.0, 1.0); }
                 EGL_NONE};
             EGLConfig config{};
             EGLint count = 0;
-            if (eglChooseConfig(display, config_attributes, &config, 1, &count) == EGL_FALSE ||
+            if (eglChooseConfig(display, configAttributes, &config, 1, &count) == EGL_FALSE ||
                 count != 1)
                 return;
-            const EGLint surface_attributes[] = {EGL_WIDTH,
+            const EGLint surfaceAttributes[] = {EGL_WIDTH,
                 static_cast<EGLint>(WIDTH),
                 EGL_HEIGHT,
                 static_cast<EGLint>(HEIGHT),
                 EGL_NONE};
-            const EGLint context_attributes[] = {EGL_CONTEXT_CLIENT_VERSION, version, EGL_NONE};
-            surface = eglCreatePbufferSurface(display, config, surface_attributes);
-            context = eglCreateContext(display, config, EGL_NO_CONTEXT, context_attributes);
+            const EGLint contextAttributes[] = {EGL_CONTEXT_CLIENT_VERSION, version, EGL_NONE};
+            surface = eglCreatePbufferSurface(display, config, surfaceAttributes);
+            context = eglCreateContext(display, config, EGL_NO_CONTEXT, contextAttributes);
             valid = surface != EGL_NO_SURFACE && context != EGL_NO_CONTEXT &&
                     eglMakeCurrent(display, surface, surface, context) != EGL_FALSE;
         }
@@ -465,7 +465,7 @@ void main() { color = vec4(gl_FragCoord.xy / 1024.0, 0.0, 1.0); }
             status = 77;
         } else {
             std::string vertex(vertex_source);
-            std::string fragment(parity_fragment_source);
+            std::string fragment(PARITY_FRAGMENT_SOURCE);
             vertex.replace(sizeof("#version ") - 1, 3, "300");
             fragment.replace(sizeof("#version ") - 1, 3, "300");
             const GLuint program = link_program(vertex.c_str(), fragment.c_str());
@@ -477,18 +477,18 @@ void main() { color = vec4(gl_FragCoord.xy / 1024.0, 0.0, 1.0); }
                 glBufferData(GL_ARRAY_BUFFER, sizeof(positions), positions.data(), GL_STATIC_DRAW);
                 glEnableVertexAttribArray(0);
                 glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 0, nullptr);
-                const GLint uniform_a = glGetUniformLocation(program, "a");
-                const GLint uniform_b = glGetUniformLocation(program, "b");
-                const GLint uniform_seed = glGetUniformLocation(program, "seed");
+                const GLint uniformA = glGetUniformLocation(program, "a");
+                const GLint uniformB = glGetUniformLocation(program, "b");
+                const GLint uniformSeed = glGetUniformLocation(program, "seed");
                 glViewport(0, 0, WIDTH, HEIGHT);
                 glClearColor(0.0F, 0.0F, 0.0F, 1.0F);
                 glUseProgram(program);
-                bool drawn = uniform_a != -1 && uniform_b != -1 && uniform_seed != -1;
-                for (std::size_t operand = 0; drawn && operand < operands.size() / 2; ++operand) {
+                bool drawn = uniformA != -1 && uniformB != -1 && uniformSeed != -1;
+                for (std::size_t operand = 0; drawn && operand < OPERANDS.size() / 2; ++operand) {
                     glClear(GL_COLOR_BUFFER_BIT);
-                    glUniform1ui(uniform_a, operands[2 * operand]);
-                    glUniform1ui(uniform_b, operands[2 * operand + 1]);
-                    glUniform1ui(uniform_seed, seed);
+                    glUniform1ui(uniformA, OPERANDS[2 * operand]);
+                    glUniform1ui(uniformB, OPERANDS[2 * operand + 1]);
+                    glUniform1ui(uniformSeed, SEED);
                     glDrawArrays(GL_TRIANGLES, 0, 3);
                     glReadPixels(0,
                         0,
@@ -513,10 +513,10 @@ void main() { color = vec4(gl_FragCoord.xy / 1024.0, 0.0, 1.0); }
         const auto reference = es3_reference(executable);
         if (!reference) return 77;
 
-        const auto pair = compile_pair(vertex_source, parity_fragment_source);
-        const auto emulated_vertex = translate(
+        const auto pair = compile_pair(vertex_source, PARITY_FRAGMENT_SOURCE);
+        const auto emulatedVertex = translate(
             pair.vertex, hyprimate::shader::Gles2Stage::Vertex, hyprimate::shader::Gles2Options{});
-        const auto emulated_fragment = translate_translation(pair.fragment,
+        const auto emulatedFragment = translate_translation(pair.fragment,
             hyprimate::shader::Gles2Stage::Fragment,
             hyprimate::shader::Gles2Options{});
 
@@ -529,23 +529,23 @@ void main() { color = vec4(gl_FragCoord.xy / 1024.0, 0.0, 1.0); }
                   << '\n';
 
         const GLuint program =
-            link_program(emulated_vertex.c_str(), emulated_fragment.source.c_str());
+            link_program(emulatedVertex.c_str(), emulatedFragment.source.c_str());
         if (program == 0) throw std::runtime_error("the emulated ESSL 1.00 program does not build");
 
         // Lowered uint32 uniforms upload as lo16/hi16 vec2 pairs; the
         // reflection source names identify them inside the ESSL 1.00 program.
-        const auto uniform_source = [&](const char *name) {
-            for (const auto &uniform : emulated_fragment.reflection.uniforms) {
+        const auto uniformSource = [&](const char *name) {
+            for (const auto &uniform : emulatedFragment.reflection.uniforms) {
                 if (uniform.name == name &&
                     uniform.role == hyprimate::shader::Gles2UniformRole::LoweredUint32)
                     return uniform.source;
             }
             throw std::runtime_error(std::string("uint32 uniform reflection is missing: ") + name);
         };
-        const auto emulated_a = glGetUniformLocation(program, uniform_source("a").c_str());
-        const auto emulated_b = glGetUniformLocation(program, uniform_source("b").c_str());
-        const auto emulated_seed = glGetUniformLocation(program, uniform_source("seed").c_str());
-        if (emulated_a == -1 || emulated_b == -1 || emulated_seed == -1)
+        const auto emulatedA = glGetUniformLocation(program, uniformSource("a").c_str());
+        const auto emulatedB = glGetUniformLocation(program, uniformSource("b").c_str());
+        const auto emulatedSeed = glGetUniformLocation(program, uniformSource("seed").c_str());
+        if (emulatedA == -1 || emulatedB == -1 || emulatedSeed == -1)
             throw std::runtime_error("the uint32 uniforms are missing from the emulated program");
 
         const std::array<GLfloat, 6> positions{-1.0F, -1.0F, 3.0F, -1.0F, -1.0F, 3.0F};
@@ -560,16 +560,16 @@ void main() { color = vec4(gl_FragCoord.xy / 1024.0, 0.0, 1.0); }
         glClearColor(0.0F, 0.0F, 0.0F, 1.0F);
         glUseProgram(program);
 
-        const auto prng_mix = [](std::uint32_t value) {
+        const auto prngMix = [](std::uint32_t value) {
             value ^= value << 13U;
             value ^= value >> 17U;
             value ^= value << 5U;
             return value;
         };
 
-        for (std::size_t operand = 0; operand < operands.size() / 2; ++operand) {
-            const auto a = operands[2 * operand];
-            const auto b = operands[2 * operand + 1];
+        for (std::size_t operand = 0; operand < OPERANDS.size() / 2; ++operand) {
+            const auto a = OPERANDS[2 * operand];
+            const auto b = OPERANDS[2 * operand + 1];
             const std::array<std::uint32_t, 14> results{a + b,
                 a - b,
                 a * b,
@@ -579,20 +579,20 @@ void main() { color = vec4(gl_FragCoord.xy / 1024.0, 0.0, 1.0); }
                 ~a,
                 a << 13U,
                 a >> 5U,
-                a << shift,
-                a >> shift,
+                a << SHIFT,
+                a >> SHIFT,
                 (a < b) ? 1U : 0U,
                 (a == b) ? 1U : 0U,
-                prng_mix(seed)};
+                prngMix(SEED)};
 
             glClear(GL_COLOR_BUFFER_BIT);
             glUniform2f(
-                emulated_a, static_cast<GLfloat>(a & 0xFFFFU), static_cast<GLfloat>(a >> 16));
+                emulatedA, static_cast<GLfloat>(a & 0xFFFFU), static_cast<GLfloat>(a >> 16));
             glUniform2f(
-                emulated_b, static_cast<GLfloat>(b & 0xFFFFU), static_cast<GLfloat>(b >> 16));
-            glUniform2f(emulated_seed,
-                static_cast<GLfloat>(seed & 0xFFFFU),
-                static_cast<GLfloat>(seed >> 16));
+                emulatedB, static_cast<GLfloat>(b & 0xFFFFU), static_cast<GLfloat>(b >> 16));
+            glUniform2f(emulatedSeed,
+                static_cast<GLfloat>(SEED & 0xFFFFU),
+                static_cast<GLfloat>(SEED >> 16));
             glDrawArrays(GL_TRIANGLES, 0, 3);
             Pixels emulated{};
             glReadPixels(0, 0, WIDTH, HEIGHT, GL_RGBA, GL_UNSIGNED_BYTE, emulated.data());

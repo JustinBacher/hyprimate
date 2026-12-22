@@ -61,32 +61,32 @@ namespace {
         return caps;
     }
 
-    constexpr const char *kVertexSource = R"(#version 310 es
+    constexpr const char *K_VERTEX_SOURCE = R"(#version 310 es
 layout(location = 0) in vec2 position;
 uniform float gain;
 void main() { gl_Position = vec4(position * gain, 0.0, 1.0); }
 )";
 
-    constexpr const char *kSimpleFragment = R"(#version 310 es
+    constexpr const char *K_SIMPLE_FRAGMENT = R"(#version 310 es
 precision highp float;
 layout(location = 0) out vec4 color;
 void main() { color = vec4(1.0); }
 )";
 
-    constexpr const char *kDerivativeFragment = R"(#version 310 es
+    constexpr const char *K_DERIVATIVE_FRAGMENT = R"(#version 310 es
 precision highp float;
 layout(location = 0) out vec4 color;
 void main() { color = vec4(dFdx(gl_FragCoord.x), dFdy(gl_FragCoord.y), fwidth(gl_FragCoord.x), 1.0); }
 )";
 
-    constexpr const char *kMrtFragment = R"(#version 310 es
+    constexpr const char *K_MRT_FRAGMENT = R"(#version 310 es
 precision highp float;
 layout(location = 0) out vec4 first;
 layout(location = 1) out vec4 second;
 void main() { first = vec4(1.0); second = vec4(0.0, 1.0, 0.0, 1.0); }
 )";
 
-    constexpr const char *kIntegerSamplerFragment = R"(#version 310 es
+    constexpr const char *K_INTEGER_SAMPLER_FRAGMENT = R"(#version 310 es
 precision highp float;
 precision highp int;
 uniform highp isampler2D signed_tex;
@@ -96,13 +96,13 @@ void main() { color = vec4(texelFetch(signed_tex, ivec2(0), 0)); }
 
     void supported_package_admitted() {
         const auto caps = capable_snapshot();
-        const std::vector<std::uint32_t> vertex_spirv =
-            compile_shader(kVertexSource, EShLangVertex);
-        const std::vector<std::uint32_t> fragment_spirv =
-            compile_shader(kDerivativeFragment, EShLangFragment);
+        const std::vector<std::uint32_t> vertexSpirv =
+            compile_shader(K_VERTEX_SOURCE, EShLangVertex);
+        const std::vector<std::uint32_t> fragmentSpirv =
+            compile_shader(K_DERIVATIVE_FRAGMENT, EShLangFragment);
         const std::vector<Gles2PackageShader> package = {
-            {"scene", "scene.vert", Gles2Stage::Vertex, vertex_spirv},
-            {"scene", "scene.frag", Gles2Stage::Fragment, fragment_spirv},
+            {"scene", "scene.vert", Gles2Stage::Vertex, vertexSpirv},
+            {"scene", "scene.frag", Gles2Stage::Fragment, fragmentSpirv},
         };
         const auto admitted = admit_gles2_package(package, caps);
         check(static_cast<bool>(admitted), admitted ? "" : admitted.error());
@@ -121,13 +121,13 @@ void main() { color = vec4(texelFetch(signed_tex, ivec2(0), 0)); }
     }
 
     void missing_extension_declined() {
-        const std::vector<std::uint32_t> derivative_spirv =
-            compile_shader(kDerivativeFragment, EShLangFragment);
+        const std::vector<std::uint32_t> derivativeSpirv =
+            compile_shader(K_DERIVATIVE_FRAGMENT, EShLangFragment);
         {
             auto caps = capable_snapshot();
             caps.standard_derivatives = {false, false};
             const std::vector<Gles2PackageShader> package = {
-                {"scene", "scene.frag", Gles2Stage::Fragment, derivative_spirv},
+                {"scene", "scene.frag", Gles2Stage::Fragment, derivativeSpirv},
             };
             const auto declined = admit_gles2_package(package, caps);
             check(!declined, "an unavailable derivative extension declines the package");
@@ -139,10 +139,10 @@ void main() { color = vec4(texelFetch(signed_tex, ivec2(0), 0)); }
         {
             auto caps = capable_snapshot();
             caps.draw_buffers = {false, false};
-            const std::vector<std::uint32_t> mrt_spirv =
-                compile_shader(kMrtFragment, EShLangFragment);
+            const std::vector<std::uint32_t> mrtSpirv =
+                compile_shader(K_MRT_FRAGMENT, EShLangFragment);
             const std::vector<Gles2PackageShader> package = {
-                {"scene", "scene.frag", Gles2Stage::Fragment, mrt_spirv},
+                {"scene", "scene.frag", Gles2Stage::Fragment, mrtSpirv},
             };
             const auto declined = admit_gles2_package(package, caps);
             check(!declined, "multiple outputs without draw buffers decline the package");
@@ -155,13 +155,13 @@ void main() { color = vec4(texelFetch(signed_tex, ivec2(0), 0)); }
     void missing_fragment_highp_declined() {
         auto caps = capable_snapshot();
         caps.fragment_highp_float = false;
-        const std::vector<std::uint32_t> fragment_spirv =
-            compile_shader(kSimpleFragment, EShLangFragment);
-        const std::vector<std::uint32_t> vertex_spirv =
-            compile_shader(kVertexSource, EShLangVertex);
+        const std::vector<std::uint32_t> fragmentSpirv =
+            compile_shader(K_SIMPLE_FRAGMENT, EShLangFragment);
+        const std::vector<std::uint32_t> vertexSpirv =
+            compile_shader(K_VERTEX_SOURCE, EShLangVertex);
 
         const std::vector<Gles2PackageShader> package = {
-            {"shade", "shade.frag", Gles2Stage::Fragment, fragment_spirv},
+            {"shade", "shade.frag", Gles2Stage::Fragment, fragmentSpirv},
         };
         const auto declined = admit_gles2_package(package, caps);
         check(!declined, "a fragment stage without context highp declines the package");
@@ -170,19 +170,19 @@ void main() { color = vec4(texelFetch(signed_tex, ivec2(0), 0)); }
                   "(GL_FRAGMENT_PRECISION_HIGH / glGetShaderPrecisionFormat)",
             "the decline names the highp mechanism exactly");
 
-        const std::vector<Gles2PackageShader> vertex_only = {
-            {"shade", "shade.vert", Gles2Stage::Vertex, vertex_spirv},
+        const std::vector<Gles2PackageShader> vertexOnly = {
+            {"shade", "shade.vert", Gles2Stage::Vertex, vertexSpirv},
         };
-        const auto admitted = admit_gles2_package(vertex_only, caps);
+        const auto admitted = admit_gles2_package(vertexOnly, caps);
         check(static_cast<bool>(admitted), "a vertex-only package does not need fragment highp");
     }
 
     void unsupported_shader_declined() {
         const auto caps = capable_snapshot();
-        const std::vector<std::uint32_t> fragment_spirv =
-            compile_shader(kIntegerSamplerFragment, EShLangFragment);
+        const std::vector<std::uint32_t> fragmentSpirv =
+            compile_shader(K_INTEGER_SAMPLER_FRAGMENT, EShLangFragment);
         const std::vector<Gles2PackageShader> package = {
-            {"shade", "shade.frag", Gles2Stage::Fragment, fragment_spirv},
+            {"shade", "shade.frag", Gles2Stage::Fragment, fragmentSpirv},
         };
         const auto declined = admit_gles2_package(package, caps);
         check(!declined, "an untranslatable shader declines the package");
@@ -196,10 +196,10 @@ void main() { color = vec4(texelFetch(signed_tex, ivec2(0), 0)); }
 
     void non_es2_context_declined() {
         const Gles2Capabilities caps;  // Default: not an OpenGL ES 2.0 context.
-        const std::vector<std::uint32_t> vertex_spirv =
-            compile_shader(kVertexSource, EShLangVertex);
+        const std::vector<std::uint32_t> vertexSpirv =
+            compile_shader(K_VERTEX_SOURCE, EShLangVertex);
         const std::vector<Gles2PackageShader> package = {
-            {"shade", "shade.vert", Gles2Stage::Vertex, vertex_spirv},
+            {"shade", "shade.vert", Gles2Stage::Vertex, vertexSpirv},
         };
         const auto declined = admit_gles2_package(package, caps);
         check(!declined, "a non-ES2 context never admits a package");

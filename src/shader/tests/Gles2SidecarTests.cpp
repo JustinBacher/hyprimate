@@ -67,13 +67,13 @@ namespace {
         return words;
     }
 
-    constexpr const char *kVertexSource = R"(#version 310 es
+    constexpr const char *K_VERTEX_SOURCE = R"(#version 310 es
 layout(location = 0) in vec2 position;
 layout(location = 0) uniform float gain;
 void main() { gl_Position = vec4(position * gain, 0.0, 1.0); }
 )";
 
-    constexpr const char *kDerivativeFragment = R"(#version 310 es
+    constexpr const char *K_DERIVATIVE_FRAGMENT = R"(#version 310 es
 precision highp float;
 layout(location = 0) out vec4 color;
 void main() { color = vec4(dFdx(gl_FragCoord.x), dFdy(gl_FragCoord.y), fwidth(gl_FragCoord.x), 1.0); }
@@ -82,13 +82,13 @@ void main() { color = vec4(dFdx(gl_FragCoord.x), dFdy(gl_FragCoord.y), fwidth(gl
     // A minimal hand-authored ESSL 300 es pair: the frontend trusts sources
     // that open with the generated '#version 300 es' line, and the matched
     // hypr_value varying links cleanly.
-    constexpr const char *kPairVertex = R"(#version 300 es
+    constexpr const char *K_PAIR_VERTEX = R"(#version 300 es
 in vec2 hypr_position;
 out float hypr_value;
 void main() { gl_Position = vec4(hypr_position, 0.0, 1.0); hypr_value = hypr_position.x; }
 )";
 
-    constexpr const char *kPairFragment = R"(#version 300 es
+    constexpr const char *K_PAIR_FRAGMENT = R"(#version 300 es
 precision highp float;
 in float hypr_value;
 out vec4 hypr_color;
@@ -97,14 +97,14 @@ void main() { hypr_color = vec4(hypr_value); }
 
     // The same pair with different fragment bytes: a valid program, a
     // different cache key.
-    constexpr std::string_view kPairFragmentTouch =
+    constexpr std::string_view K_PAIR_FRAGMENT_TOUCH =
         "#version 300 es\nprecision highp float;\nin float hypr_value;\n"
         "out vec4 hypr_color;\nvoid main() { hypr_color = vec4(hypr_value); }\n// touched\n";
 
     // A hand-authored ESSL 300 es pair whose fragment samples a sampler3D:
     // admitted only when the request pairs the sampler with a volume-atlas
     // binding, and the translation injects the generated atlas helper.
-    constexpr std::string_view kPairFragmentVolume = R"(#version 300 es
+    constexpr std::string_view K_PAIR_FRAGMENT_VOLUME = R"(#version 300 es
 precision highp float;
 precision highp sampler3D;
 in float hypr_value;
@@ -116,7 +116,7 @@ void main() { hypr_color = texture(hypr_volume, vec3(hypr_value, 0.0, 0.0)); }
     // A hand-authored ESSL 300 es pair whose fragment samples a usampler2D:
     // admitted only when the request pairs the sampler with a packed-field
     // binding.
-    constexpr std::string_view kPairFragmentPacked = R"(#version 300 es
+    constexpr std::string_view K_PAIR_FRAGMENT_PACKED = R"(#version 300 es
     precision highp float;
     precision highp usampler2D;
     in float hypr_value;
@@ -295,7 +295,7 @@ void main() { hypr_color = texture(hypr_volume, vec3(hypr_value, 0.0, 0.0)); }
     }
 
     void supported_shader_admitted(const std::string &sidecar_path) {
-        const std::vector<std::uint32_t> spirv = compile_shader(kVertexSource, EShLangVertex);
+        const std::vector<std::uint32_t> spirv = compile_shader(K_VERTEX_SOURCE, EShLangVertex);
         Gles2SidecarLoader loader(sidecar_path);
         const auto outcome = loader.translate(capable_request(spirv, Gles2SidecarStage::Vertex));
         check(outcome.status == Gles2SidecarStatus::Admitted,
@@ -324,7 +324,7 @@ void main() { hypr_color = texture(hypr_volume, vec3(hypr_value, 0.0, 0.0)); }
         Gles2SidecarLoader loader(sidecar_path);
         {
             const std::vector<std::uint32_t> spirv =
-                compile_shader(kDerivativeFragment, EShLangFragment);
+                compile_shader(K_DERIVATIVE_FRAGMENT, EShLangFragment);
             auto request = capable_request(spirv, Gles2SidecarStage::Fragment);
             request.standard_derivatives_available = false;
             const auto outcome = loader.translate(request);
@@ -334,9 +334,9 @@ void main() { hypr_color = texture(hypr_volume, vec3(hypr_value, 0.0, 0.0)); }
                 "the decline names the missing extension exactly");
         }
         {
-            const std::vector<std::uint32_t> vertex_spirv =
-                compile_shader(kVertexSource, EShLangVertex);
-            auto request = capable_request(vertex_spirv, Gles2SidecarStage::Vertex);
+            const std::vector<std::uint32_t> vertexSpirv =
+                compile_shader(K_VERTEX_SOURCE, EShLangVertex);
+            auto request = capable_request(vertexSpirv, Gles2SidecarStage::Vertex);
             request.is_es = false;
             const auto outcome = loader.translate(request);
             check(outcome.status == Gles2SidecarStatus::Declined,
@@ -347,7 +347,7 @@ void main() { hypr_color = texture(hypr_volume, vec3(hypr_value, 0.0, 0.0)); }
     }
 
     void absent_library_declined(const std::string &) {
-        const std::vector<std::uint32_t> spirv = compile_shader(kVertexSource, EShLangVertex);
+        const std::vector<std::uint32_t> spirv = compile_shader(K_VERTEX_SOURCE, EShLangVertex);
         Gles2SidecarLoader loader("/nonexistent/libhyprimate-gles2-compat.so");
         const auto outcome = loader.translate(capable_request(spirv, Gles2SidecarStage::Vertex));
         check(outcome.status == Gles2SidecarStatus::LibraryAbsent,
@@ -357,7 +357,7 @@ void main() { hypr_color = texture(hypr_volume, vec3(hypr_value, 0.0, 0.0)); }
     }
 
     void abi_mismatch_declined(const std::string &sidecar_path) {
-        const std::vector<std::uint32_t> spirv = compile_shader(kVertexSource, EShLangVertex);
+        const std::vector<std::uint32_t> spirv = compile_shader(K_VERTEX_SOURCE, EShLangVertex);
         // A deliberately wrong host-side version check: the sidecar reports
         // HYPRIMATE_GLES2_ABI_VERSION, the host demands one more.
         Gles2SidecarLoader loader(sidecar_path, HYPRIMATE_GLES2_ABI_VERSION + 1);
@@ -369,7 +369,7 @@ void main() { hypr_color = texture(hypr_volume, vec3(hypr_value, 0.0, 0.0)); }
     }
 
     void symbol_missing_declined(const std::string &) {
-        const std::vector<std::uint32_t> spirv = compile_shader(kVertexSource, EShLangVertex);
+        const std::vector<std::uint32_t> spirv = compile_shader(K_VERTEX_SOURCE, EShLangVertex);
         // Any library without the ABI symbols exercises SymbolMissing; libm is
         // present on every glibc system.
         void *probe = dlopen("libm.so.6", RTLD_LAZY);
@@ -449,14 +449,14 @@ void main() { hypr_color = texture(hypr_volume, vec3(hypr_value, 0.0, 0.0)); }
         check(plain_v.admitted() && plain_f.admitted(),
             "ordinary Fade does not require uint emulation");
 
-        constexpr std::string_view uint_fragment = R"(#version 300 es
+        constexpr std::string_view uintFragment = R"(#version 300 es
 precision highp float;
 precision highp int;
 uniform uint u_input;
 out vec4 hypr_color;
 void main() { hypr_color = vec4(float((u_input >> 24u) & 255u) / 255.0); }
 )";
-        constexpr std::string_view uint_vertex = R"(#version 300 es
+        constexpr std::string_view uintVertex = R"(#version 300 es
 precision highp float;
 precision highp int;
 uniform uint u_input;
@@ -466,8 +466,8 @@ void main() {
     gl_Position = vec4(0.0, 0.0, 0.0, 1.0);
 }
 )";
-        auto frag = capable_source_request(kPairVertex, uint_fragment);
-        auto vert = capable_source_request(uint_vertex, kPairFragment);
+        auto frag = capable_source_request(K_PAIR_VERTEX, uintFragment);
+        auto vert = capable_source_request(uintVertex, K_PAIR_FRAGMENT);
         frag.vertex_uint32_prelude_supported = false;
         vert.fragment_uint32_prelude_supported = false;
         const auto [strong_fv, strong_ff] = loader.translate_sources(frag);
@@ -527,9 +527,9 @@ void main() {
         {
             // An embedded NUL in the fragment source is detected by the
             // length-aware helper and declines both stages.
-            const std::string with_nul = sources.fragment + '\0' + "not valid GLSL";
+            const std::string withNul = sources.fragment + '\0' + "not valid GLSL";
             const auto [vertex, fragment] =
-                loader.translate_sources(capable_source_request(sources.vertex, with_nul));
+                loader.translate_sources(capable_source_request(sources.vertex, withNul));
             check(vertex.status == Gles2SidecarStatus::Declined,
                 "an embedded NUL declines the vertex stage too");
             check(fragment.status == Gles2SidecarStatus::Declined,
@@ -549,7 +549,7 @@ void main() {
         const std::string dir = make_temp_cache_dir();
         const ScopedCacheEnv env(dir);
         Gles2SidecarLoader loader(sidecar_path);
-        const auto request = capable_source_request(kPairVertex, kPairFragment);
+        const auto request = capable_source_request(K_PAIR_VERTEX, K_PAIR_FRAGMENT);
 
         const auto [vertex_cold, fragment_cold] = loader.translate_sources(request);
         check(vertex_cold.status == Gles2SidecarStatus::Admitted,
@@ -585,7 +585,7 @@ void main() {
 
         // Different fragment bytes are a different key.
         const auto [vertex_src, fragment_src] =
-            loader.translate_sources(capable_source_request(kPairVertex, kPairFragmentTouch));
+            loader.translate_sources(capable_source_request(K_PAIR_VERTEX, K_PAIR_FRAGMENT_TOUCH));
         check(vertex_src.status == Gles2SidecarStatus::Admitted &&
                   fragment_src.status == Gles2SidecarStatus::Admitted,
             "the touched pair is admitted");
@@ -609,7 +609,7 @@ void main() {
         const std::string dir = make_temp_cache_dir();
         const ScopedCacheEnv env(dir);
         Gles2SidecarLoader loader(sidecar_path);
-        const auto request = capable_source_request(kPairVertex, kPairFragment);
+        const auto request = capable_source_request(K_PAIR_VERTEX, K_PAIR_FRAGMENT);
         const auto [vertex_ref, fragment_ref] = loader.translate_sources(request);
         check(vertex_ref.status == Gles2SidecarStatus::Admitted &&
                   fragment_ref.status == Gles2SidecarStatus::Admitted,
@@ -672,7 +672,7 @@ void main() {
         const std::string dir = make_temp_cache_dir();
         const ScopedCacheEnv env(dir);
         Gles2SidecarLoader loader(sidecar_path);
-        const auto request = capable_source_request(kPairVertex, kPairFragment);
+        const auto request = capable_source_request(K_PAIR_VERTEX, K_PAIR_FRAGMENT);
 
         constexpr int kWriters = 2;
         for (int writer = 0; writer < kWriters; ++writer) {
@@ -722,7 +722,7 @@ void main() {
         // Matching association: admitted, helper injected, sampler reflected
         // as sampler2D under its own name.
         {
-            auto request = capable_source_request(kPairVertex, kPairFragmentVolume);
+            auto request = capable_source_request(K_PAIR_VERTEX, K_PAIR_FRAGMENT_VOLUME);
             const Gles2SidecarVolumeBinding matching =
                 volume_binding("hypr_volume", 2, 1, hyprimate::gl::Gles2VolumeFilter::Nearest);
             request.volume_atlases = std::span<const Gles2SidecarVolumeBinding>(&matching, 1);
@@ -751,7 +751,7 @@ void main() {
         // Absent binding: the unpaired sampler3D declines both stages and the
         // reason names the exact lowering.
         {
-            auto request = capable_source_request(kPairVertex, kPairFragmentVolume);
+            auto request = capable_source_request(K_PAIR_VERTEX, K_PAIR_FRAGMENT_VOLUME);
             const auto [vertex, fragment] = loader.translate_sources(request);
             check(vertex.status == Gles2SidecarStatus::Declined &&
                       fragment.status == Gles2SidecarStatus::Declined &&
@@ -764,7 +764,7 @@ void main() {
         // Mismatched binding: a different sampler name leaves hypr_volume
         // unpaired, so the pair declines the same way.
         {
-            auto request = capable_source_request(kPairVertex, kPairFragmentVolume);
+            auto request = capable_source_request(K_PAIR_VERTEX, K_PAIR_FRAGMENT_VOLUME);
             const Gles2SidecarVolumeBinding other =
                 volume_binding("hypr_other", 2, 1, hyprimate::gl::Gles2VolumeFilter::Nearest);
             request.volume_atlases = std::span<const Gles2SidecarVolumeBinding>(&other, 1);
@@ -780,7 +780,7 @@ void main() {
         // before any shader work, and an oversized association array fails at
         // the loader bound.
         {
-            auto request = capable_source_request(kPairVertex, kPairFragmentVolume);
+            auto request = capable_source_request(K_PAIR_VERTEX, K_PAIR_FRAGMENT_VOLUME);
             const Gles2SidecarVolumeBinding bad =
                 volume_binding("hypr-vol", 2, 1, hyprimate::gl::Gles2VolumeFilter::Nearest);
             request.volume_atlases = std::span<const Gles2SidecarVolumeBinding>(&bad, 1);
@@ -790,7 +790,7 @@ void main() {
                 "an invalid sampler identifier declines precisely");
         }
         {
-            auto request = capable_source_request(kPairVertex, kPairFragmentVolume);
+            auto request = capable_source_request(K_PAIR_VERTEX, K_PAIR_FRAGMENT_VOLUME);
             std::vector<Gles2SidecarVolumeBinding> too_many(HYPRIMATE_GLES2_MAX_VOLUME_ATLASES + 1);
             for (std::size_t index = 0; index < too_many.size(); ++index)
                 too_many[index] = volume_binding(
@@ -808,10 +808,10 @@ void main() {
         {
             const std::string dir = make_temp_cache_dir();
             const ScopedCacheEnv env(dir);
-            auto request = capable_source_request(kPairVertex, kPairFragmentVolume);
-            const Gles2SidecarVolumeBinding layout_a =
+            auto request = capable_source_request(K_PAIR_VERTEX, K_PAIR_FRAGMENT_VOLUME);
+            const Gles2SidecarVolumeBinding layoutA =
                 volume_binding("hypr_volume", 2, 1, hyprimate::gl::Gles2VolumeFilter::Nearest);
-            request.volume_atlases = std::span<const Gles2SidecarVolumeBinding>(&layout_a, 1);
+            request.volume_atlases = std::span<const Gles2SidecarVolumeBinding>(&layoutA, 1);
             const auto [vertex_a, fragment_a] = loader.translate_sources(request);
 
             check(vertex_a.status == Gles2SidecarStatus::Admitted &&
@@ -819,19 +819,18 @@ void main() {
                 "the cold paired call is admitted");
             auto entries = pair_cache_entries(dir);
             check(entries.size() == 1, "the cold call stored exactly one pair-cache entry");
-            const std::uint64_t inode_a = file_inode(entries[0]);
+            const std::uint64_t inodeA = file_inode(entries[0]);
 
             const auto [vertex_hit, fragment_hit] = loader.translate_sources(request);
             entries = pair_cache_entries(dir);
             check(same_outcome(vertex_hit, vertex_a) && same_outcome(fragment_hit, fragment_a) &&
-                      entries.size() == 1 && file_inode(entries[0]) == inode_a,
+                      entries.size() == 1 && file_inode(entries[0]) == inodeA,
                 "the identical request hits the stored entry without rewriting");
 
             auto layout_request = request;
-            const Gles2SidecarVolumeBinding layout_b =
+            const Gles2SidecarVolumeBinding layoutB =
                 volume_binding("hypr_volume", 1, 2, hyprimate::gl::Gles2VolumeFilter::Nearest);
-            layout_request.volume_atlases =
-                std::span<const Gles2SidecarVolumeBinding>(&layout_b, 1);
+            layout_request.volume_atlases = std::span<const Gles2SidecarVolumeBinding>(&layoutB, 1);
             const auto [vertex_b, fragment_b] = loader.translate_sources(layout_request);
             check(vertex_b.status == Gles2SidecarStatus::Admitted &&
                       fragment_b.status == Gles2SidecarStatus::Admitted &&
@@ -841,10 +840,9 @@ void main() {
             check(entries.size() == 2, "the layout change stores a second entry");
 
             auto filter_request = request;
-            const Gles2SidecarVolumeBinding layout_c =
+            const Gles2SidecarVolumeBinding layoutC =
                 volume_binding("hypr_volume", 2, 1, hyprimate::gl::Gles2VolumeFilter::Linear);
-            filter_request.volume_atlases =
-                std::span<const Gles2SidecarVolumeBinding>(&layout_c, 1);
+            filter_request.volume_atlases = std::span<const Gles2SidecarVolumeBinding>(&layoutC, 1);
             const auto [vertex_c, fragment_c] = loader.translate_sources(filter_request);
             check(vertex_c.status == Gles2SidecarStatus::Admitted &&
                       fragment_c.status == Gles2SidecarStatus::Admitted &&
@@ -857,7 +855,7 @@ void main() {
     // An authored ESSL 300 es pair whose fragment writes two outputs at
     // explicit locations: the MRT split translates the vertex once and the
     // fragment into one single-output variant per original attachment.
-    constexpr const char *kMrtPairVertex = R"(#version 300 es
+    constexpr const char *K_MRT_PAIR_VERTEX = R"(#version 300 es
 in vec2 hypr_position;
 layout(location = 0) out float hypr_a;
 layout(location = 1) out float hypr_b;
@@ -868,7 +866,7 @@ void main() {
 }
 )";
 
-    constexpr const char *kMrtPairFragment = R"(#version 300 es
+    constexpr const char *K_MRT_PAIR_FRAGMENT = R"(#version 300 es
 precision highp float;
 in float hypr_a;
 in float hypr_b;
@@ -880,7 +878,7 @@ void main() {
 }
 )";
 
-    constexpr const char *kMrtPairFragmentDiscard = R"(#version 300 es
+    constexpr const char *K_MRT_PAIR_FRAGMENT_DISCARD = R"(#version 300 es
 precision highp float;
 in float hypr_a;
 in float hypr_b;
@@ -898,7 +896,7 @@ void main() {
         const ScopedCacheEnv env(dir);
         Gles2SidecarLoader loader(sidecar_path);
         {
-            const auto request = capable_source_request(kMrtPairVertex, kMrtPairFragment);
+            const auto request = capable_source_request(K_MRT_PAIR_VERTEX, K_MRT_PAIR_FRAGMENT);
             const auto outcome = loader.translate_mrt_sources(request);
             check(outcome.vertex.status == Gles2SidecarStatus::Admitted,
                 outcome.vertex.status == Gles2SidecarStatus::Declined
@@ -927,14 +925,14 @@ void main() {
 
             // Verify MRT-split disk cache (HYPG2MC1): cold call writes one entry,
             // identical second call hits the stored entry without rewriting.
-            const auto mrt_root = std::filesystem::path(dir) / "hyprimate" / "gles2-mrt-v1";
+            const auto mrtRoot = std::filesystem::path(dir) / "hyprimate" / "gles2-mrt-v1";
             std::vector<std::filesystem::path> mrt_entries;
-            if (std::filesystem::exists(mrt_root)) {
-                for (const auto &entry : std::filesystem::recursive_directory_iterator(mrt_root))
+            if (std::filesystem::exists(mrtRoot)) {
+                for (const auto &entry : std::filesystem::recursive_directory_iterator(mrtRoot))
                     if (entry.is_regular_file()) mrt_entries.push_back(entry.path());
             }
             check(mrt_entries.size() == 1, "the cold MRT-split call stored one gles2-mrt-v1 entry");
-            const std::uint64_t mrt_inode = file_inode(mrt_entries[0]);
+            const std::uint64_t mrtInode = file_inode(mrt_entries[0]);
 
             const auto hit = loader.translate_mrt_sources(request);
             check(same_outcome(hit.vertex, outcome.vertex) &&
@@ -943,12 +941,12 @@ void main() {
                       hit.variants[1].location == outcome.variants[1].location &&
                       same_outcome(hit.variants[0].fragment, outcome.variants[0].fragment) &&
                       same_outcome(hit.variants[1].fragment, outcome.variants[1].fragment) &&
-                      file_inode(mrt_entries[0]) == mrt_inode,
+                      file_inode(mrt_entries[0]) == mrtInode,
                 "the MRT-split cache hit returns the identical split without rewriting");
         }
         {
             const auto declined = loader.translate_mrt_sources(
-                capable_source_request(kMrtPairVertex, kMrtPairFragmentDiscard));
+                capable_source_request(K_MRT_PAIR_VERTEX, K_MRT_PAIR_FRAGMENT_DISCARD));
             check(declined.vertex.status == Gles2SidecarStatus::Declined,
                 "a discard declines the whole split");
             check(declined.variants.empty(), "a declined split carries no variants");
@@ -956,8 +954,8 @@ void main() {
                 "the discard decline names the splitter's precise reason");
         }
         {
-            const auto declined =
-                loader.translate_mrt_sources(capable_source_request(kPairVertex, kPairFragment));
+            const auto declined = loader.translate_mrt_sources(
+                capable_source_request(K_PAIR_VERTEX, K_PAIR_FRAGMENT));
             check(declined.vertex.status == Gles2SidecarStatus::Declined,
                 "a single-output fragment declines the split");
             check(declined.variants.empty(), "the single-output decline carries no variants");
@@ -976,7 +974,7 @@ void main() {
             // every entry point, not just the single-stage one.
             Gles2SidecarLoader mismatched(sidecar_path, HYPRIMATE_GLES2_ABI_VERSION + 1);
             const auto [vertex, fragment] = mismatched.translate_sources(
-                capable_source_request(kPairVertex, kPairFragmentPacked));
+                capable_source_request(K_PAIR_VERTEX, K_PAIR_FRAGMENT_PACKED));
             check(vertex.status == Gles2SidecarStatus::AbiMismatch &&
                       fragment.status == Gles2SidecarStatus::AbiMismatch,
                 "a mismatched-ABI sidecar declines the paired entry point");
@@ -984,8 +982,8 @@ void main() {
         {
             // No association: the integer sampler declines.
             Gles2SidecarLoader loader(sidecar_path);
-            const auto [vertex, fragment] =
-                loader.translate_sources(capable_source_request(kPairVertex, kPairFragmentPacked));
+            const auto [vertex, fragment] = loader.translate_sources(
+                capable_source_request(K_PAIR_VERTEX, K_PAIR_FRAGMENT_PACKED));
             check(vertex.status == Gles2SidecarStatus::Declined &&
                       fragment.status == Gles2SidecarStatus::Declined,
                 "a usampler2D without a registered association declines");
@@ -995,7 +993,7 @@ void main() {
             const std::string dir = make_temp_cache_dir();
             const ScopedCacheEnv env(dir);
             Gles2SidecarLoader loader(sidecar_path);
-            auto request = capable_source_request(kPairVertex, kPairFragmentPacked);
+            auto request = capable_source_request(K_PAIR_VERTEX, K_PAIR_FRAGMENT_PACKED);
             Gles2SidecarPackedFieldBinding zero_lanes;
             zero_lanes.sampler_name = "hypr_packed";
             zero_lanes.lanes = 0;
@@ -1037,7 +1035,7 @@ void main() {
             const std::string dir = make_temp_cache_dir();
             const ScopedCacheEnv env(dir);
             Gles2SidecarLoader loader(sidecar_path);
-            auto request = capable_source_request(kPairVertex, kPairFragmentPacked);
+            auto request = capable_source_request(K_PAIR_VERTEX, K_PAIR_FRAGMENT_PACKED);
             Gles2SidecarPackedFieldBinding binding_a;
             binding_a.sampler_name = "hypr_packed";
             binding_a.lanes = 1;
@@ -1049,12 +1047,12 @@ void main() {
                 "the registered binding admits the pair");
             auto entries = pair_cache_entries(dir);
             check(entries.size() == 1, "the cold call stored exactly one pair-cache entry");
-            const std::uint64_t inode_a = file_inode(entries[0]);
+            const std::uint64_t inodeA = file_inode(entries[0]);
 
             const auto [vertex_hit, fragment_hit] = loader.translate_sources(request);
             entries = pair_cache_entries(dir);
             check(same_outcome(vertex_hit, vertex_a) && same_outcome(fragment_hit, fragment_a) &&
-                      entries.size() == 1 && file_inode(entries[0]) == inode_a,
+                      entries.size() == 1 && file_inode(entries[0]) == inodeA,
                 "the identical request hits the stored entry without rewriting");
 
             auto lanes_request = request;
@@ -1093,17 +1091,17 @@ int main(int argc, char **argv) {
         // Keep every case hermetic: the sidecar resolves its caches under
         // $XDG_CACHE_HOME; point it at a per-run temporary directory so no
         // case can touch the real user cache.
-        const std::string cache_root = make_temp_cache_dir();
-        const ScopedCacheEnv cache_env(cache_root);
+        const std::string cacheRoot = make_temp_cache_dir();
+        const ScopedCacheEnv cacheEnv(cacheRoot);
         supported_shader_admitted(sidecar_path);
         declined_shader_reason(sidecar_path);
         absent_library_declined(sidecar_path);
         abi_mismatch_declined(sidecar_path);
         symbol_missing_declined(sidecar_path);
-        const std::string effects_root = effects_root_from_arguments(argc, argv);
-        fade_pair_admitted_and_reflected(sidecar_path, effects_root);
-        malformed_pair_declined(sidecar_path, effects_root);
-        numeric_profiles_admit_only_supported_operations(sidecar_path, effects_root);
+        const std::string effectsRoot = effects_root_from_arguments(argc, argv);
+        fade_pair_admitted_and_reflected(sidecar_path, effectsRoot);
+        malformed_pair_declined(sidecar_path, effectsRoot);
+        numeric_profiles_admit_only_supported_operations(sidecar_path, effectsRoot);
         pair_source_cache_round_trip(sidecar_path);
         pair_source_cache_corruption_rejected(sidecar_path);
         pair_source_cache_concurrent_writers(sidecar_path);
