@@ -5763,12 +5763,14 @@ namespace {
         if (!prepared) return;
         const auto capacity = ancillary_capacity(baseline);
         constexpr std::uint64_t candidate_bytes = 3 * 48 * 24 * 4;
+        constexpr std::uint64_t replaced_bytes = 3 * 32 * 32 * 4;
         CHECK(capacity > candidate_bytes);
         if (capacity <= candidate_bytes) return;
         baseline.release();
         for (unsigned over = 0; over != 2; ++over) {
             Instance instance;
-            const auto reservation = capacity - candidate_bytes + over;
+            // Held memory is what is bounded: the replaced objects do not count.
+            const auto reservation = capacity - candidate_bytes + replaced_bytes + over;
             if (!instance.initialize(program, 32, 32, error, reservation)) {
                 std::fprintf(
                     stderr, "initialize depth resize budget %u: %s\n", over, error.c_str());
@@ -5926,12 +5928,14 @@ namespace {
         }
         const auto capacity = ancillary_capacity(baseline);
         constexpr std::uint64_t candidate_bytes = 2 * 48 * 24 * 4;
+        constexpr std::uint64_t replaced_bytes = 2 * 32 * 32 * 4;
         CHECK(capacity > candidate_bytes);
         if (capacity <= candidate_bytes) return;
         baseline.release();
         for (unsigned over = 0; over != 2; ++over) {
             Instance instance;
-            const auto reservation = capacity - candidate_bytes + over;
+            // Held memory is what is bounded: the replaced objects do not count.
+            const auto reservation = capacity - candidate_bytes + replaced_bytes + over;
             if (!instance.initialize(program, 32, 32, error, reservation)) {
                 CHECK(false);
                 continue;
@@ -6366,7 +6370,12 @@ namespace {
         CHECK(project_capture(instance, capture, error));
         CHECK(instance.render_capture(source.source, captured.target, error));
         CHECK(pixel_is(captured.pixel(16, 16), {26, 0, 0, 255}, "capture before peak resize"));
+        // Old plus new textures exceed the lane's budget here, but what it holds
+        // afterwards fits, so the momentary peak uses the window headroom.
         capture.capture[2] = capture.capture[3] = 2048;
+        CHECK(project_capture(instance, capture, error));
+        CHECK(instance.render_capture(source.source, captured.target, error));
+        capture.capture[2] = capture.capture[3] = 2560;
         CHECK(project_capture(instance, capture, error));
         CHECK(!instance.render_capture(source.source, captured.target, error));
         CHECK(error.find("128 MiB") != std::string::npos);

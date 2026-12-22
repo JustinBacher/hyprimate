@@ -561,11 +561,16 @@ namespace hyprimate::shader {
         }
         const auto owned = owned_budget_bytes(stats.allocated_bytes);
         const auto ancillary = std::max<std::uint64_t>(ancillary_bytes, scratch_bytes);
-        // The budget bounds what the instance holds afterwards. Objects this resize
-        // replaces are released as soon as their successors exist.
-        const auto kept = owned - old_bytes;
+        // A window instance is budgeted for what it holds afterwards. The objects a
+        // resize replaces live until their successors exist, so that momentary
+        // peak may also use the window headroom.
+        const bool windowed = package.window_lifecycle.has_value();
+        const auto kept = windowed ? owned - old_bytes : owned;
+        const auto peak_limit =
+            limit && windowed ? std::optional{*limit + WINDOW_HEADROOM_BYTES} : limit;
         if (new_bytes > MAX_INSTANCE_BYTES || kept > MAX_INSTANCE_BYTES - new_bytes ||
-            !budget_fits(limit, kept + new_bytes, asset_budget_bytes, ancillary))
+            !budget_fits(limit, kept + new_bytes, asset_budget_bytes, ancillary) ||
+            !budget_fits(peak_limit, owned + new_bytes, asset_budget_bytes, ancillary))
             return fail(error, "shader instance exceeds its 128 MiB storage budget");
         if (depth_size.width || depth_size.height) {
             const auto current_depth = WindowOutputDepth::bytes(window_depth.size);

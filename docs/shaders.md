@@ -991,7 +991,9 @@ Packages are bounded to 32 passes, 32 iterations per pass, 16 textures,
 budget includes mutable storage, both ping-pong sides, immutable image and
 static index bytes, and applicable ancillary reservations. A mapped window's
 output color, blur matte and depth are sized by the window, so drawing them may
-use a further 64 MiB. Immutable assets
+use a further 64 MiB. A window resize may use the same headroom while the
+textures it replaces still exist; what the instance holds afterwards stays
+within the budget. Immutable assets
 are allocated once per prepared generation, not once per instance.
 A buffer is limited to 32 MiB; a pass is limited to 4,194,304 vertex
 invocations. Target images are limited to 8192 per dimension and 16,777,216

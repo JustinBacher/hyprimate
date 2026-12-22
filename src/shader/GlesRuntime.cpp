@@ -1647,7 +1647,7 @@ namespace hyprimate::shader {
         // the package, so they get headroom beyond the instance budget.
         auto limit = instance.storage_limit();
         if (!limit) return false;
-        *limit += WINDOW_OUTPUT_HEADROOM_BYTES;
+        *limit += WINDOW_HEADROOM_BYTES;
         return Impl::GpuResourceStore::budget_fits(limit,
                    instance.gpu.owned_budget_bytes(instance.stats.allocated_bytes),
                    instance.gpu.asset_budget_bytes,

@@ -20,7 +20,7 @@ namespace hyprimate::shader {
                               MAX_BUFFERS = 16, MAX_MESHES = 16, MAX_PARAMETERS = 64;
     static_assert(MAX_PARAMETERS <= 64);
     inline constexpr std::size_t MAX_INSTANCE_BYTES = 128ULL * 1024 * 1024;
-    inline constexpr std::size_t WINDOW_OUTPUT_HEADROOM_BYTES = 64ULL * 1024 * 1024;
+    inline constexpr std::size_t WINDOW_HEADROOM_BYTES = 64ULL * 1024 * 1024;
     enum class Event { Open, Close, Move, Resize, Workspace, Wallpaper };
     enum class Phase { Initialize, Update, Render };
     enum class Lifetime { Persistent, Transient };
