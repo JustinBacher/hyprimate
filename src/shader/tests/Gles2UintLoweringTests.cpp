@@ -90,7 +90,7 @@ namespace {
     // gl_FragCoord-derived operands keep every uint operation non-constant so the
     // emulation helpers survive into the ESSL 1.00 output. The runtime test reads
     // the center pixel of a 1920x1080 pbuffer, where gl_FragCoord is (960.5, 540.5).
-    constexpr const char *vertex_source = R"(#version 310 es
+    constexpr const char *VERTEX_SOURCE = R"(#version 310 es
 layout(location = 0) in vec2 position;
 void main() { gl_Position = vec4(position, 0.0, 1.0); }
 )";
@@ -464,7 +464,7 @@ void main() { color = vec4(gl_FragCoord.xy / 1024.0, 0.0, 1.0); }
         if (!context.valid) {
             status = 77;
         } else {
-            std::string vertex(vertex_source);
+            std::string vertex(VERTEX_SOURCE);
             std::string fragment(PARITY_FRAGMENT_SOURCE);
             vertex.replace(sizeof("#version ") - 1, 3, "300");
             fragment.replace(sizeof("#version ") - 1, 3, "300");
@@ -513,7 +513,7 @@ void main() { color = vec4(gl_FragCoord.xy / 1024.0, 0.0, 1.0); }
         const auto reference = es3_reference(executable);
         if (!reference) return 77;
 
-        const auto pair = compile_pair(vertex_source, PARITY_FRAGMENT_SOURCE);
+        const auto pair = compile_pair(VERTEX_SOURCE, PARITY_FRAGMENT_SOURCE);
         const auto emulatedVertex = translate(
             pair.vertex, hyprimate::shader::Gles2Stage::Vertex, hyprimate::shader::Gles2Options{});
         const auto emulatedFragment = translate_translation(pair.fragment,

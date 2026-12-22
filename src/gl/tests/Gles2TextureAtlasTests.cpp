@@ -863,7 +863,7 @@ void main() {
             EGLint major = 0, minor = 0;
             if (eglInitialize(display, &major, &minor) == EGL_FALSE) return 77;
             if (eglBindAPI(EGL_OPENGL_ES_API) == EGL_FALSE) return 77;
-            const EGLint config_attributes[] = {EGL_SURFACE_TYPE,
+            const EGLint configAttributes[] = {EGL_SURFACE_TYPE,
                 EGL_PBUFFER_BIT,
                 EGL_RENDERABLE_TYPE,
                 EGL_OPENGL_ES3_BIT,
@@ -878,13 +878,13 @@ void main() {
                 EGL_NONE};
             EGLConfig config{};
             EGLint config_count = 0;
-            if (eglChooseConfig(display, config_attributes, &config, 1, &config_count) ==
+            if (eglChooseConfig(display, configAttributes, &config, 1, &config_count) ==
                     EGL_FALSE ||
                 config_count != 1)
                 return 77;
-            const EGLint surface_attributes[] = {
+            const EGLint surfaceAttributes[] = {
                 EGL_WIDTH, K_GRID_SIDE, EGL_HEIGHT, K_GRID_SIDE, EGL_NONE};
-            const EGLSurface surface = eglCreatePbufferSurface(display, config, surface_attributes);
+            const EGLSurface surface = eglCreatePbufferSurface(display, config, surfaceAttributes);
             if (surface == EGL_NO_SURFACE) return 77;
             const Context es3 = create_context(display, surface, true);
             if (!es3.valid) return 77;
@@ -940,7 +940,7 @@ void main() {
             EGLint major = 0, minor = 0;
             if (eglInitialize(display, &major, &minor) == EGL_FALSE) return 77;
             if (eglBindAPI(EGL_OPENGL_ES_API) == EGL_FALSE) return 77;
-            const EGLint config_attributes[] = {EGL_SURFACE_TYPE,
+            const EGLint configAttributes[] = {EGL_SURFACE_TYPE,
                 EGL_PBUFFER_BIT,
                 EGL_RENDERABLE_TYPE,
                 EGL_OPENGL_ES2_BIT,
@@ -955,13 +955,13 @@ void main() {
                 EGL_NONE};
             EGLConfig config{};
             EGLint config_count = 0;
-            if (eglChooseConfig(display, config_attributes, &config, 1, &config_count) ==
+            if (eglChooseConfig(display, configAttributes, &config, 1, &config_count) ==
                     EGL_FALSE ||
                 config_count != 1)
                 return 77;
-            const EGLint surface_attributes[] = {
+            const EGLint surfaceAttributes[] = {
                 EGL_WIDTH, K_GRID_SIDE, EGL_HEIGHT, K_GRID_SIDE, EGL_NONE};
-            const EGLSurface surface = eglCreatePbufferSurface(display, config, surface_attributes);
+            const EGLSurface surface = eglCreatePbufferSurface(display, config, surfaceAttributes);
             if (surface == EGL_NO_SURFACE) return 77;
             const Context es2 = create_context(display, surface, false);
             if (!es2.valid) return 77;
